@@ -3,6 +3,33 @@ import { describe, expect, it, vi } from 'vitest'
 import { ACP_HISTORY_RPC_TIMEOUT_MS, ACP_PROMPT_RPC_TIMEOUT_MS, ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS, AgentAcpClient } from '../src/acp-client.js'
 
 describe('ACP image transfer', () => {
+  it('replays only oversized read-only workspace requests using the ACP transfer route', async () => {
+    await runScenarios([
+      { name: 'oversized read uses a bounded transfer', endpoint: 'workspaceFiles/readBytes', code: 'RESPONSE_TOO_LARGE', retry: true },
+      { name: 'terminal write is never replayed', endpoint: 'terminal/write', code: 'RESPONSE_TOO_LARGE', retry: false },
+      { name: 'unrelated read failure is returned', endpoint: 'workspaceFiles/readBytes', code: 'RPC_TIMEOUT', retry: false },
+    ].map(({ name, endpoint, code, retry }) => ({ name, run: async () => {
+      const result = { data: 'AP8=' }
+      const rpc = vi.fn(async (method: string) => {
+        if (method === 'agent.acp.call') throw Object.assign(new Error(code), { code })
+        if (method === 'agent.acp.transfer.commit') return { kind: 'inline', response: result }
+        return {}
+      })
+      const client = new AgentAcpClient({ rpc } as never)
+      const call = client.workspaceToolCall('session-1', 'cursor', endpoint as 'workspaceFiles/readBytes' | 'terminal/write', { path: 'sample' })
+      if (retry) {
+        await expect(call).resolves.toEqual(result)
+        expect(rpc.mock.calls.map(([method]) => method)).toEqual([
+          'agent.acp.call', 'agent.acp.transfer.open', 'agent.acp.transfer.chunk',
+          'agent.acp.transfer.commit', 'agent.acp.transfer.close',
+        ])
+      } else {
+        await expect(call).rejects.toMatchObject({ code })
+        expect(rpc).toHaveBeenCalledOnce()
+      }
+    } })))
+  })
+
   it('requires archive capability and the exact OpenCode confirmation', async () => {
     const confirmed = { backend: 'opencode', sessionId: 'ses_1', archived: true }
     const rpc = vi.fn(async () => confirmed)
@@ -20,6 +47,7 @@ describe('ACP image transfer', () => {
   it('preserves authoritative ACP catalog/history failures instead of returning an empty successful baseline', async () => {
     const reads = [
       { backend: 'pi', kind: 'workspaces' }, { backend: 'pi', kind: 'catalog' },
+      { backend: 'antigravity', kind: 'workspaces' }, { backend: 'antigravity', kind: 'catalog' },
       ...['pi', 'claude', 'opencode', 'antigravity', 'custom-cli'].map(backend => ({ backend, kind: 'history' })),
     ]
     await runScenarios(reads.flatMap(({ backend, kind }) => ['transport', 'malformed', 'empty', ...(kind === 'history' ? ['busy', 'oversized'] : [])].map(outcome => ({
@@ -549,6 +577,12 @@ describe('AgentAcpClient.openStream', () => {
 
           const pagedClient = new AgentAcpClient({ rpc } as never, ['agent.acp.v1', 'agent.acp.history.page.v1'])
           expect(pagedClient.supportsHistoryPagination()).toBe(true)
+          pagedClient.updateCapabilities(['agent.acp.v1', 'agent.acp.opencode.archive.v1'])
+          expect(pagedClient.supportsHistoryPagination()).toBe(false)
+          expect(pagedClient.supportsArchive('opencode')).toBe(true)
+          pagedClient.updateCapabilities(['agent.acp.v1', 'agent.acp.history.page.v1'])
+          expect(pagedClient.supportsHistoryPagination()).toBe(true)
+          expect(pagedClient.supportsArchive('opencode')).toBe(false)
           const page = await pagedClient.loadSessionDetails('ses-1', 'antigravity', undefined, { beforeSeq: 100, maxMessages: 60 })
           expect(sentChunks[1]).toEqual({
             method: 'dsh/sessionHistory',
@@ -568,6 +602,15 @@ describe('AgentAcpClient.openStream', () => {
             code: 'INVALID_RESPONSE',
             message: 'Invalid ACP transfer chunk.',
           })
+
+          const forkRpc = vi.fn(async () => ({ sessionId: 'ses-forked' }))
+          const forkClient = new AgentAcpClient({ rpc: forkRpc } as never, ['agent.acp.fork.message.v1'])
+          for (const badId of ['', '   ', 'step\n1']) {
+            await expect(forkClient.forkSession('ses-1', 'antigravity', undefined, { messageId: badId })).rejects.toMatchObject({
+              code: 'INVALID_MESSAGE',
+            })
+          }
+          expect(forkRpc).not.toHaveBeenCalled()
         },
       },
     ])

@@ -242,7 +242,7 @@ export function WorkspaceFilesPanel({
               <>
                 {path === '' && (
                   uploading
-                    ? <ActivityIndicator accessibilityLabel={t.tools.uploading} color={colors.primary} />
+                    ? <ActivityIndicator accessibilityLabel={t.tools.uploading} color={colors.muted} />
                     : <IconButton label={t.tools.upload} icon={Upload} onPress={() => void upload()} disabled={loading} />
                 )}
                 <IconButton label={t.tools.refresh} icon={RefreshCw} onPress={() => setRevision(v => v + 1)} disabled={loading || uploading} />
@@ -255,12 +255,12 @@ export function WorkspaceFilesPanel({
     >
       <View style={styles.toolbar}>
         <ScrollView style={styles.pathScroll} nestedScrollEnabled>
-          <Text selectable style={[styles.pathLabel, { color: colors.ink }]}>{path || t.tools.root}</Text>
+          <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={[styles.pathLabel, { color: colors.ink }]}>{path || t.tools.root}</Text>
         </ScrollView>
       </View>
       {loading && (
         <View style={styles.notice}>
-          <ActivityIndicator color={colors.primary} />
+          <ActivityIndicator color={colors.muted} />
           <Text style={{ color: colors.muted }}>{t.tools.previewLoading}</Text>
         </View>
       )}
@@ -281,7 +281,7 @@ export function WorkspaceFilesPanel({
             <Pressable
               accessibilityRole="button"
               disabled={item.type === 'other'}
-              style={[styles.row, { borderBottomColor: colors.separator }]}
+              style={[styles.row, { borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator }]}
               onPress={() => {
                 const next = [listing.path, item.name].filter(Boolean).join('/')
                 if (item.type === 'directory') {
@@ -292,7 +292,7 @@ export function WorkspaceFilesPanel({
                 }
               }}
             >
-              {item.type === 'directory' ? <Folder color={colors.primary} size={22} /> : <File color={colors.muted} size={22} />}
+              {item.type === 'directory' ? <Folder color={colors.muted} size={22} /> : <File color={colors.muted} size={22} />}
               <Text style={[styles.path, { color: colors.ink }]}>{item.name}</Text>
             </Pressable>
           )}

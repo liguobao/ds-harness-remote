@@ -1,19 +1,45 @@
+import { imageFrameReceiver, codexImagePath, codexToolImageSources } from '@ds-harness-remote/protocol'
+import { codexSubagentActivity } from './codex-subagent.js'
+import { isImageBase64, isInlineImageUrl } from './inline-image.js'
 import type {
   CodexAppFrameData,
   CodexAppStreamClosedData,
   CodexAppTransferCommitResult,
   CodexAppTransferReadResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   base64ToBytes as decodeCanonicalBase64,
   bytesToBase64,
   CODEX_APP_TRANSFER_CHUNK_BYTES,
   MAX_CODEX_APP_TRANSFER_BYTES,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type { RemoteClientCore } from './index.js'
 import { createRemoteId, RemoteGatewayError } from './remote-gateway.js'
 
 export type AgentBackend = 'harness' | 'codex'
+
+const codexGoalStatuses = ['active', 'paused', 'blocked', 'usageLimited', 'budgetLimited', 'complete'] as const
+type CodexGoalStatus = typeof codexGoalStatuses[number]
+
+export interface CodexThreadGoal {
+  threadId: string
+  objective: string
+  status: CodexGoalStatus
+  tokensUsed: number
+  tokenBudget?: number | null
+}
+
+function parseCodexThreadGoal(value: unknown, threadId: string): CodexThreadGoal | undefined {
+  if (!isRecord(value) || value.threadId !== threadId || typeof value.objective !== 'string'
+    || typeof value.tokensUsed !== 'number' || !Number.isSafeInteger(value.tokensUsed) || value.tokensUsed < 0) return
+  const status = codexGoalStatuses.find(candidate => candidate === value.status)
+  if (status === undefined) return
+  return {
+    threadId, objective: value.objective, status, tokensUsed: value.tokensUsed,
+    ...(value.tokenBudget === null || typeof value.tokenBudget === 'number' && Number.isSafeInteger(value.tokenBudget)
+      ? { tokenBudget: value.tokenBudget } : {}),
+  }
+}
 
 export interface DisplaySession {
   id: string
@@ -30,6 +56,7 @@ export interface DisplaySession {
   updatedAt: number
   status: 'idle' | 'running' | 'waiting' | 'failed'
   goalActive?: boolean
+  goal?: CodexThreadGoal | null
   archived?: boolean
   pinned?: boolean
 }
@@ -99,7 +126,6 @@ export interface CodexStream {
 
 const MAX_DISPLAY_ITEM_TEXT = 256 * 1024
 const CODEX_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-const DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u
 
 /** Shared Web/Android client for the independent Codex domain in Remote. */
 export class CodexRemoteClient {
@@ -116,7 +142,7 @@ export class CodexRemoteClient {
         if (code === 'INVALID_MESSAGE') this.previewSupported = false
       }
     }
-    const largeHistory = method === 'dsh/historyDetail' || method === 'dsh/sessionHistory'
+    const largeHistory = method === 'dsh/historyDetail' || method === 'dsh/sessionHistory' || method === 'dsh/sessionAttachment'
       || method === 'thread/read' && isRecord(params) && params.includeTurns === true
     return this.call(method, params, largeHistory || hasImageInput(params), signal)
   }
@@ -166,6 +192,26 @@ export class CodexRemoteClient {
     await this.call('thread/name/set', { threadId, name }, false, signal)
   }
 
+  async getGoal(threadId: string, signal?: AbortSignal): Promise<CodexThreadGoal | null> {
+    const result = await this.call('thread/goal/get', { threadId }, false, signal)
+    if (isRecord(result) && result.goal === null) return null
+    const goal = isRecord(result) ? parseCodexThreadGoal(result.goal, threadId) : undefined
+    if (goal === undefined) throw invalidResponse('thread goal')
+    return goal
+  }
+
+  async setGoal(threadId: string, update: { objective: string } | { status: 'active' | 'paused' }): Promise<CodexThreadGoal> {
+    const result = await this.call('thread/goal/set', { threadId, ...update, origin: 'user' }, false)
+    const goal = isRecord(result) ? parseCodexThreadGoal(result.goal, threadId) : undefined
+    if (goal === undefined) throw invalidResponse('thread goal')
+    return goal
+  }
+
+  async clearGoal(threadId: string): Promise<void> {
+    const result = await this.call('thread/goal/clear', { threadId, origin: 'user' }, false)
+    if (!isRecord(result) || typeof result.cleared !== 'boolean') throw invalidResponse('thread goal')
+  }
+
   async prompt(threadId: string, text: string, signal?: AbortSignal): Promise<unknown> {
     return this.call('turn/start', { threadId, input: [{ type: 'text', text }] }, false, signal)
   }
@@ -210,6 +256,7 @@ export class CodexRemoteClient {
       signal?.removeEventListener('abort', onAbort)
       return true
     }
+    const receive = imageFrameReceiver('codex')
     unsubscribe = this.core.onEvent(event => {
       if (!isRecord(event.data) || event.data.streamId !== streamId) return
       if (event.event === 'codex.app.stream.closed') {
@@ -219,7 +266,8 @@ export class CodexRemoteClient {
       }
       if (event.event !== 'codex.app.frame' || !isRecord(event.data.frame)
         || typeof event.data.frame.method !== 'string') return
-      onFrame(event.data.frame as CodexAppFrameData['frame'])
+      const data = receive(event.data as unknown as CodexAppFrameData)
+      if (data) onFrame(data.frame)
     })
     unsubscribeCoreClose = typeof this.core.onClose === 'function'
       ? this.core.onClose(() => {
@@ -476,6 +524,12 @@ function reduceCodexFrame(
   frame: { method: string; params: unknown },
 ): CodexTimelineState {
   const params = isRecord(frame.params) ? frame.params : {}
+  if (frame.method === 'thread/goal/updated' || frame.method === 'thread/goal/cleared') {
+    if (params.threadId !== state.session.nativeId) return state
+    const goal = frame.method === 'thread/goal/cleared' ? null : parseCodexThreadGoal(params.goal, state.session.nativeId)
+    if (goal === undefined) return state
+    return { ...state, session: { ...state.session, goal, goalActive: goal?.status === 'active' } }
+  }
   if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
     if (state.session.goalActive === params.goalActive) return state
     return { ...state, session: { ...state.session, goalActive: params.goalActive } }
@@ -708,7 +762,7 @@ export function projectCodexItem(
       text: toolCallText(item),
       ...(images.length === 0 ? {} : { images }),
       status: projectItemStatus(item.status),
-      details: { type },
+      details: type === 'subAgentActivity' ? { type, ...codexSubagentActivity(item) } : { type },
     }
   }
   if (type === 'fileChange') {
@@ -869,18 +923,12 @@ function itemImages(item: Record<string, unknown>): DisplayImage[] {
 }
 
 function toolItemImages(item: Record<string, unknown>): DisplayImage[] {
-  const candidates = [
-    isRecord(item.result) ? item.result : undefined,
-    isRecord(item.output) ? item.output : undefined,
-    Array.isArray(item.contentItems) ? { content: item.contentItems } : undefined,
-    Array.isArray(item.output) ? { content: item.output } : undefined,
-  ]
-  for (const candidate of candidates) {
-    if (candidate === undefined || !Array.isArray(candidate.content)) continue
-    const images = itemImages(candidate)
+  for (const content of codexToolImageSources(item)) {
+    const images = itemImages({ content })
     if (images.length > 0) return images
   }
-  return []
+  const uri = codexImagePath(item)
+  return uri === undefined ? [] : [{ uri }]
 }
 
 function isImageContent(value: Record<string, unknown>): boolean {
@@ -895,30 +943,15 @@ function imageDataUri(value: Record<string, unknown>): string | undefined {
       : isRecord(value.image_url) && typeof value.image_url.url === 'string'
         ? value.image_url.url
         : undefined
-  const parsed = url === undefined ? undefined : parseDataImageUrl(url)
-  if (parsed !== undefined) return parsed.url
+  if (url !== undefined && isInlineImageUrl(url, CODEX_IMAGE_MEDIA_TYPES)) return url
 
-  if (typeof value.data !== 'string' || !isCanonicalBase64(value.data)) return undefined
+  if (typeof value.data !== 'string' || !isImageBase64(value.data)) return undefined
   const mediaType = typeof value.mediaType === 'string'
     ? value.mediaType
     : typeof value.mimeType === 'string' ? value.mimeType : sniffImageMediaType(value.data)
   return mediaType !== undefined && CODEX_IMAGE_MEDIA_TYPES.has(mediaType)
     ? `data:${mediaType};base64,${value.data}`
     : undefined
-}
-
-function parseDataImageUrl(value: string): { url: string; mediaType: string; data: string } | undefined {
-  const match = DATA_IMAGE_URL.exec(value)
-  if (match === null) return undefined
-  const mediaType = match[1]!
-  const data = match[2]!
-  if (!CODEX_IMAGE_MEDIA_TYPES.has(mediaType) || !isCanonicalBase64(data)) return undefined
-  return { url: `data:${mediaType};base64,${data}`, mediaType, data }
-}
-
-function isCanonicalBase64(value: string): boolean {
-  return value.length >= 4 && value.length % 4 === 0
-    && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)
 }
 
 function sniffImageMediaType(data: string): string | undefined {

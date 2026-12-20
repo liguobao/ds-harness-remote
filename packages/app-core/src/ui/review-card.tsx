@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { ChevronDown, ChevronUp, FileDiff } from 'lucide-react-native'
 import type { ParsedDiffReviewPrompt } from '../lib/unified-diff'
 import { strings } from '../locales/i18n'
-import { triggerLightHaptic } from './haptics'
+import { triggerSelectionHaptic } from './haptics'
 import { continuousRadius, elevationStyle, monoFontFamily, tabularNumsStyle } from './platform-style'
 import { spacing, type ThemeColors } from './theme'
 import { useTheme } from './theme-context'
@@ -40,6 +40,7 @@ function DiffSnippet({ snippet, colors }: { snippet: string; colors: ThemeColors
           >
             <Text
               selectable
+              selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}
               style={[
                 styles.snippetText,
                 isAdd && { color: colors.success },
@@ -73,7 +74,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
   const hiddenCount = Math.max(0, parsed.items.length - PREVIEW_ROW_LIMIT)
 
   const toggleExpanded = () => {
-    triggerLightHaptic()
+    triggerSelectionHaptic()
     setExpanded((prev) => !prev)
   }
 
@@ -87,7 +88,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
         style={({ pressed }) => [styles.header, pressed && styles.headerPressed]}
       >
         <View style={styles.iconTile}>
-          <FileDiff size={20} color={colors.primary} strokeWidth={1.9} />
+          <FileDiff size={20} color={colors.muted} strokeWidth={1.9} />
         </View>
         <View style={styles.headerMeta}>
           <Text numberOfLines={1} style={styles.title}>
@@ -146,7 +147,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
                 <View style={styles.indexPill}>
                   <Text style={styles.indexPillText}>#{entry.index}</Text>
                 </View>
-                <Text selectable numberOfLines={1} style={styles.detailPath}>
+                <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} numberOfLines={1} style={styles.detailPath}>
                   {entry.path}
                 </Text>
                 <View style={styles.anchorPill}>
@@ -162,7 +163,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
                   </View>
                 )}
               </View>
-              <Text selectable style={styles.detailComment}>
+              <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.detailComment}>
                 {entry.body}
               </Text>
               {entry.hunkSnippet.trim().length > 0 && (
@@ -184,7 +185,7 @@ function createStyles(colors: ThemeColors) {
       maxWidth: 380,
       backgroundColor: colors.card,
       borderWidth: 1,
-      borderColor: colors.separator,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       overflow: 'hidden',
       ...continuousRadius(18),
       ...elevationStyle(colors, 1),
@@ -197,14 +198,14 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 12,
     },
     headerPressed: {
-      opacity: 0.9,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.9,
     },
     iconTile: {
       width: 42,
       height: 42,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       ...continuousRadius(12),
     },
     headerMeta: {
@@ -232,7 +233,7 @@ function createStyles(colors: ThemeColors) {
     },
     previewSection: {
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       paddingHorizontal: 14,
       paddingVertical: 10,
       gap: 8,
@@ -243,7 +244,7 @@ function createStyles(colors: ThemeColors) {
     previewRowSpaced: {
       paddingTop: 6,
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     previewTopRow: {
       flexDirection: 'row',
@@ -272,18 +273,18 @@ function createStyles(colors: ThemeColors) {
     anchorPill: {
       paddingHorizontal: 7,
       paddingVertical: 2,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       ...continuousRadius(7),
     },
     anchorPillText: {
       fontSize: 11,
       fontWeight: '600',
-      color: colors.primary,
+      color: colors.ink,
       ...tabularNumsStyle,
     },
     detailsSection: {
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     detailItem: {
       paddingHorizontal: 14,
@@ -292,7 +293,7 @@ function createStyles(colors: ThemeColors) {
     },
     detailItemBorder: {
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     detailHeaderRow: {
       flexDirection: 'row',
@@ -340,7 +341,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: spacing.xs / 2,
       backgroundColor: colors.codeSurface ?? colors.surfaceMuted ?? colors.card,
       borderWidth: hairline,
-      borderColor: colors.separator,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       paddingVertical: 6,
       overflow: 'hidden',
       ...continuousRadius(10),

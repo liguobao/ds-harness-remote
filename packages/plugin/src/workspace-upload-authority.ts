@@ -8,7 +8,7 @@ export function resolveSessionWorkspaceRoot(
   gateway: LocalTypertGateway | undefined,
   supportsHarnessSessions: () => boolean,
   codex: (threadId: string) => Promise<string | undefined>,
-  acp: (publicId: string) => string | Promise<string | undefined>,
+  acp: (publicId: string, signal?: AbortSignal) => string | Promise<string | undefined>,
   unavailableError: () => RpcError = unavailable,
   lookupHarnessSessionRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
 ): (sessionId: string, signal: AbortSignal) => Promise<string | undefined> {
@@ -31,7 +31,7 @@ export function resolveSessionWorkspaceRoot(
           && isValidAcpBackendId(prefix)
         )
       ) {
-        return acp(sessionId)
+        return acp(sessionId, signal)
       }
     }
     if (!gateway?.supportsCarrier || !supportsHarnessSessions()) throw unavailableError()
@@ -53,7 +53,7 @@ export function workspaceUploadRootResolver(
   gateway: LocalTypertGateway | undefined,
   supportsHarnessSessions: () => boolean,
   codex: (threadId: string) => Promise<string | undefined>,
-  acp: (publicId: string) => string,
+  acp: (publicId: string, signal?: AbortSignal) => string | Promise<string | undefined>,
   lookupHarnessSessionRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
 ): (sessionId: string, signal: AbortSignal) => Promise<string | undefined> {
   return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable, lookupHarnessSessionRoot)

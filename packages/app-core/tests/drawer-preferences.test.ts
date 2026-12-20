@@ -13,7 +13,7 @@ vi.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
 }))
 
-vi.mock('@dsh-remote/crypto', () => ({
+vi.mock('@ds-harness-remote/crypto', () => ({
   generateKeyPair: vi.fn(),
 }))
 

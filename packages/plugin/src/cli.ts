@@ -27,6 +27,14 @@ import {
   ServerCredentialsInvalidError,
   type ServerCredentials,
 } from './server-credentials.js'
+// Policy store and command helpers.
+import {
+  ModelShareStoreFile,
+  describeStore,
+  setBorrowSource,
+  setHostSharedModels,
+  setHostSharingEnabled,
+} from './model-share/index.js'
 
 const QR_POLL_INTERVAL_MS = 2_000
 const TERMINAL_QR_MARGIN = 4
@@ -85,6 +93,9 @@ export async function runCli(
     if (command === 'status') return await status(rest, runtime)
     if (command === 'logout') return await logout(rest, runtime)
     if (command === 'reset-identity') return await resetIdentity(rest, runtime)
+    // dispatch entry for the model-share command group.
+    // Lending/borrowing policy surface.
+    if (command === 'model-share') return await modelShareCommand(rest, runtime)
     if (command === 'help' || command === '--help' || command === '-h' || command === undefined) {
       write(runtime.stdout, helpText())
       return 0
@@ -155,7 +166,7 @@ async function login(args: readonly string[], runtime: CliRuntime): Promise<numb
 
 async function status(args: readonly string[], runtime: CliRuntime): Promise<number> {
   if (args.length !== 0) throw new CliUsageError('Usage: ds-harness-remote status')
-  const serverUrl = selectedServer()
+  const serverUrl = selectedServer(runtime.env)
   const root = await prepareDefaultIdentityDirectory({ env: runtime.env })
   const directory = serverStorageDirectory(root, serverUrl, 'host')
   const lines = [
@@ -201,7 +212,7 @@ async function status(args: readonly string[], runtime: CliRuntime): Promise<num
 
 async function logout(args: readonly string[], runtime: CliRuntime): Promise<number> {
   if (args.length !== 0) throw new CliUsageError('Usage: ds-harness-remote logout')
-  const serverUrl = selectedServer()
+  const serverUrl = selectedServer(runtime.env)
   const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname()
   let root: string
   try {
@@ -260,7 +271,7 @@ async function resetIdentity(args: readonly string[], runtime: CliRuntime): Prom
   if (roleArg !== undefined && roleArg !== 'host' && roleArg !== 'client' && roleArg !== 'all') {
     throw new CliUsageError('Usage: ds-harness-remote reset-identity [host|client|all]')
   }
-  const serverUrl = selectedServer()
+  const serverUrl = selectedServer(runtime.env)
   const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname()
   const roles: RemoteDeviceRole[] = roleArg === 'client' ? ['client'] : roleArg === 'host' ? ['host'] : ['host', 'client']
   await resetDefaultIdentityRoles(roles, serverUrl, deviceName, {
@@ -274,13 +285,71 @@ async function resetIdentity(args: readonly string[], runtime: CliRuntime): Prom
   return 0
 }
 
+// `model-share` command group implementation.
+/** `model-share` command group. */
+async function modelShareCommand(args: readonly string[], runtime: CliRuntime): Promise<number> {
+  const [action, ...rest] = args
+  const root = await prepareDefaultIdentityDirectory({ env: runtime.env })
+  const store = new ModelShareStoreFile(root)
+
+  const help = (): number => {
+    write(runtime.stdout, [
+      'Usage: ds-harness-remote model-share <command>',
+      '',
+      '  show                              Print the current sharing and borrowing settings.',
+      '  share [modelKey...]               Set the shared model list (empty shares none).',
+      '  enable <true|false>               Enable or pause sharing the configured models.',
+      '  borrow <hostId> [true|false]      Turn borrowing from one Host on or off.',
+      '',
+      'Who may borrow is not configured here: it follows the host-control switch',
+      '(whether this machine may be controlled remotely).',
+      '',
+    ].join('\n'))
+    return 0
+  }
+
+  const report = (result: { ok: boolean; message: string }): number => {
+    write(result.ok ? runtime.stdout : runtime.stderr, `${result.message}\n`)
+    return result.ok ? 0 : 1
+  }
+
+  if (action === undefined || action === 'show' || action === 'help') {
+    if (action === 'show') {
+      write(runtime.stdout, `${describeStore(await store.read())}\n`)
+      return 0
+    }
+    return help()
+  }
+
+  if (action === 'share') {
+    return report(await setHostSharedModels(store, rest))
+  }
+  if (action === 'enable') {
+    const [enabled] = rest
+    if (rest.length !== 1 || (enabled !== 'true' && enabled !== 'false')) {
+      throw new CliUsageError('Usage: ds-harness-remote model-share enable <true|false>')
+    }
+    return report(await setHostSharingEnabled(store, enabled === 'true'))
+  }
+  if (action === 'borrow') {
+    const [hostId, enabledArg, hostName] = rest
+    if (hostId === undefined || hostId.trim() === ''
+      || (enabledArg !== undefined && enabledArg !== 'true' && enabledArg !== 'false')) {
+      throw new CliUsageError('Usage: ds-harness-remote model-share borrow <hostId> [true|false] [hostName]')
+    }
+    return report(await setBorrowSource(store, hostId, enabledArg !== 'false', hostName))
+  }
+
+  throw new CliUsageError(`Unknown model-share command: ${action}`)
+}
+
 async function hostContext(runtime: CliRuntime): Promise<{
   api: CliHostApi
   identities: IdentityStore
   identity: HostIdentity
   deviceName: string
 }> {
-  const serverUrl = selectedServer()
+  const serverUrl = selectedServer(runtime.env)
   const root = await prepareDefaultIdentityDirectory({ env: runtime.env })
   const directory = serverStorageDirectory(root, serverUrl, 'host')
   const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname()
@@ -290,8 +359,8 @@ async function hostContext(runtime: CliRuntime): Promise<{
   return { api, identities, identity, deviceName }
 }
 
-function selectedServer(): string {
-  return normalizeServerUrl(DEFAULT_REMOTE_SERVER_URL)
+function selectedServer(env: NodeJS.ProcessEnv): string {
+  return normalizeServerUrl(env.DSH_REMOTE_SERVER ?? DEFAULT_REMOTE_SERVER_URL)
 }
 
 function resolveDependencies(input: RemoteCliDependencies): CliRuntime {
@@ -363,7 +432,7 @@ function helpText(): string {
     '  ds-harness-remote reset-identity [host|client|all]',
     '',
     'login uses an available QR provider (preferring Zhihu). Use login list to see available providers.',
-    `The Server is ${DEFAULT_REMOTE_SERVER_URL}.`,
+    `Set DSH_REMOTE_SERVER to select the Server (default ${DEFAULT_REMOTE_SERVER_URL}).`,
     'Host configuration is not exposed by this CLI yet. Restart the Harness instance after login or logout.',
     '',
   ].join('\n')

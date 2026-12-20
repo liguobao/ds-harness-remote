@@ -1,10 +1,10 @@
-import { waitForRelayCapacity, SerialSend, ControlLease } from '@dsh-remote/webrtc'
+import { RelaySendPacer, waitForRelayCapacity, SerialSend, ControlLease } from '@ds-harness-remote/webrtc'
 import {
   NoiseIkSession,
   createNoisePrologue,
   fromBase64Url,
   toBase64Url,
-} from '@dsh-remote/crypto'
+} from '@ds-harness-remote/crypto'
 import {
   ATTENTION_SIGNAL_CAPABILITY,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
@@ -40,8 +40,9 @@ import {
   type SignalIcePayload,
   type SignalPayload,
   type TransportSelectedPayload,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
+  RtcConnectError,
   RtcDataChannelTransport,
   stunOnlyIceServers,
   type RtcConnectionDiagnostics,
@@ -49,7 +50,7 @@ import {
   type RtcPeerConnectionFactory,
   type RtcSelectedTransport,
   type RtcSignal,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import type { ConnectionCloseDetail, ConnectionController } from './connection-controller.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.js'
@@ -90,6 +91,7 @@ interface PendingTunnel {
   transport: 'negotiating' | SelectedTransport
   transportMode?: 'LAN' | 'P2P' | 'TURN'
   rtc?: RtcDataChannelTransport
+  rtcOfferCount?: number
   drainingRtcs?: Set<RtcDataChannelTransport>
   channel?: ServerNoiseChannel
   pendingHandshake?: SecureHandshakePayload
@@ -100,6 +102,7 @@ interface PendingTunnel {
   dataReady?: boolean
   dataSocketOpening?: Promise<void>
   abortDataSocketOpen?: () => void
+  relayPacer?: RelaySendPacer
 }
 
 const DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS = 12_000
@@ -213,6 +216,7 @@ export class HostServerConnection {
   isReconnecting(): boolean { return !this.online && !this.stopped && this.running !== undefined }
 
   reconnect(): void {
+    this.online = false
     this.terminalError = undefined
     this.stopped = false
     if (this.running === undefined) {
@@ -463,6 +467,13 @@ export class HostServerConnection {
             finish(new ControlConnectionError('CREDENTIALS_REFRESHED', 'Retry hello with refreshed credentials.'))
             return
           }
+          // A locally requested close is a transition, not evidence that the
+          // Server is unavailable. Real failures on the next attempt still set
+          // terminalError through the normal failure path.
+          if (this.reconnectRequested && event.code === 4000 && event.reason === 'manual reconnect' && socketError === undefined) {
+            finish()
+            return
+          }
           const finalCode = socketError ?? closeCode(event.code)
           if (acknowledged && this.terminalError === undefined) this.terminalError = finalCode
           finish(acknowledged ? undefined : new ControlConnectionError(finalCode, event.reason || 'Server control connection closed.'))
@@ -517,7 +528,7 @@ export class HostServerConnection {
           protocols: [PROTOCOL_VERSION],
           clientVersion: PLUGIN_VERSION,
           ...(this.harnessVersion === undefined ? {} : { harnessVersion: this.harnessVersion }),
-          capabilities: offeredCapabilities,
+          capabilities: [...new Set([...offeredCapabilities, 'gateway.discovery.v1'])],
           ...(recoveryTickets.length ? { recoveryTickets } : {}),
         })
       }
@@ -873,6 +884,7 @@ export class HostServerConnection {
         })
       }
       tunnel.abortDataSocketOpen?.()
+      tunnel.relayPacer?.close()
       const dataSocket = tunnel.dataSocket
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
@@ -990,7 +1002,18 @@ export class HostServerConnection {
           throw new Error('Control heartbeat timed out')
         }
         this.sendControl('connection.lease.request', payload)
-      }, () => { void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED') })
+      }, () => { void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED') }, {
+        onAckRejected: event => {
+          this.logger.warn('control lease ack rejected', {
+            connectionId: shortId(event.connectionId),
+            reason: event.reason,
+            requestId: event.requestId,
+            ...(event.leaseMs === undefined ? {} : { leaseMs: event.leaseMs }),
+            ...(event.ageMs === undefined ? {} : { ageMs: event.ageMs }),
+            ...(event.remainingMs === undefined ? {} : { remainingMs: Math.round(event.remainingMs) }),
+          })
+        },
+      })
       tunnel.lease.start()
     }
     this.logger.info('authenticated peer channel ready', {
@@ -1047,6 +1070,7 @@ export class HostServerConnection {
       this.logger.warn('webrtc offer ignored: forceRelay is enabled', { connectionId: shortId(tunnel.connectionId) })
       return
     }
+    tunnel.rtcOfferCount = (tunnel.rtcOfferCount ?? 0) + 1
     if (this.rtcFactory === undefined && this.rtcFactoryProvider !== undefined) {
       this.rtcFactory = await this.rtcFactoryProvider().catch(() => undefined)
     }
@@ -1091,7 +1115,10 @@ export class HostServerConnection {
     tunnel.rtc = rtc
     rtc.onMessage(data => tunnel.channel?.receive(undefined, data))
     rtc.onClose(() => {
-      void this.handleRtcFailed(tunnel, rtc, new Error('WebRTC data channel closed.'))
+      void this.handleRtcFailed(tunnel, rtc, new RtcConnectError('RTC_CLOSED', 'WebRTC data channel closed.'))
+    })
+    rtc.onError(error => {
+      void this.handleRtcFailed(tunnel, rtc, error)
     })
     void rtc.connect().then(() => {
       this.handleRtcOpened(tunnel, rtc.selectedTransport() ?? 'p2p')
@@ -1153,6 +1180,13 @@ export class HostServerConnection {
     }
     if (payload.transport === 'relay') {
       const rtc = tunnel.rtc
+      if (tunnel.transport !== 'relay' && (rtc !== undefined || (tunnel.rtcOfferCount ?? 0) > 0)) {
+        this.logger.warn('client selected relay during webrtc negotiation', {
+          connectionId: shortId(tunnel.connectionId),
+          rtcOfferCountThisTunnel: tunnel.rtcOfferCount ?? 0,
+          ...webrtcSummaryLogFields(rtc === undefined ? undefined : rtcDiagnostics(rtc)),
+        })
+      }
       tunnel.rtc = undefined
       tunnel.transport = 'relay'
       tunnel.transportMode = undefined
@@ -1276,7 +1310,8 @@ export class HostServerConnection {
     if (tunnel.transport === 'lan' || tunnel.transport === 'p2p' || tunnel.transport === 'turn') {
       this.logger.warn('webrtc data channel failed; disconnecting peer', {
         connectionId: shortId(tunnel.connectionId),
-        reason: diagnosticReason(error),
+        reasonCode: rtcFailureCode(error),
+        ...webrtcSummaryLogFields(diagnostics),
       })
       if (diagnostics !== undefined) {
         this.logger.debug('webrtc data channel failure diagnostics', {
@@ -1292,7 +1327,9 @@ export class HostServerConnection {
     await rtc.close()
     this.logger.warn('webrtc negotiation failed; falling back to relay', {
       connectionId: shortId(tunnel.connectionId),
-      reason: diagnosticReason(error),
+      reasonCode: rtcFailureCode(error),
+      rtcOfferCountThisTunnel: tunnel.rtcOfferCount ?? 0,
+      ...webrtcSummaryLogFields(diagnostics),
     })
     if (diagnostics !== undefined) {
       this.logger.debug('webrtc negotiation failure diagnostics', {
@@ -1344,6 +1381,7 @@ export class HostServerConnection {
   private retireDataSocket(tunnel: PendingTunnel, socket: WebSocketLike | undefined): void {
     if (socket === undefined) return
     tunnel.channel?.releaseDrainingLeg(socket)
+    if (tunnel.transport !== 'relay') tunnel.relayPacer?.close()
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
@@ -1384,30 +1422,37 @@ export class HostServerConnection {
     const counter = Number(tunnel.noise.sendingCounter() - 1n)
     if (!Number.isSafeInteger(counter) || counter < 0) throw new ControlConnectionError('FRAME_TOO_LARGE', 'Noise transport counter overflowed.')
     const socket = tunnel.dataSocket ?? this.socket
-    if (socket === undefined) throw new Error('Relay transport closed')
-    await waitForRelayCapacity(socket)
-    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
-      throw new Error('Relay tunnel closed')
-    }
-    if (tunnel.dataSocket !== undefined) {
-      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
-        throw new Error('Relay data transport is not ready')
-      }
-      socket.send(encodeRelayDataFrame(createRelayDataFrame('relay', {
-        connectionId: tunnel.connectionId,
-        targetDeviceId: tunnel.peer.deviceId,
-        counter,
-        ciphertext: toBase64Url(ciphertext),
-      }), this.controlFrameLimits))
-      return
-    }
-    if (this.socket !== socket) throw new Error('Relay transport replaced')
-    this.sendControl('relay', {
+    if (socket === undefined || socket.readyState !== 1) throw new Error('Relay transport closed')
+    const relayPayload = {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
       counter,
       ciphertext: toBase64Url(ciphertext),
-    } satisfies RelayPayload)
+    }
+    const usingDataSocket = tunnel.dataSocket !== undefined
+    const wireFrame = usingDataSocket
+      ? encodeRelayDataFrame(createRelayDataFrame('relay', relayPayload), this.controlFrameLimits)
+      : encodeControlFrame(createControlFrame('relay', relayPayload), this.controlFrameLimits)
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer()
+    await pacer.consume(
+      Buffer.byteLength(wireFrame, 'utf8'),
+      () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== undefined && socket.readyState === 1,
+    )
+    await waitForRelayCapacity(socket)
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
+      throw new Error('Relay tunnel closed')
+    }
+    if (usingDataSocket) {
+      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
+        throw new Error('Relay data transport is not ready')
+      }
+      socket.send(wireFrame)
+      return
+    }
+    if (this.socket !== socket || tunnel.dataSocket !== undefined || socket.readyState !== 1) {
+      throw new Error('Relay transport replaced')
+    }
+    socket.send(wireFrame)
   }
 
   private async openDataSocket(tunnel: PendingTunnel): Promise<void> {
@@ -1536,6 +1581,7 @@ export class HostServerConnection {
     await Promise.all(tunnels.map(async tunnel => {
       tunnel.lease?.stop()
       tunnel.abortDataSocketOpen?.()
+      tunnel.relayPacer?.close()
       if (tunnel.rtc !== undefined) await tunnel.rtc.close()
       const dataSocket = tunnel.dataSocket
       tunnel.dataSocket = undefined
@@ -1558,6 +1604,7 @@ export class HostServerConnection {
     this.tunnels.delete(connectionId)
     tunnel.lease?.stop()
     tunnel.abortDataSocketOpen?.()
+    tunnel.relayPacer?.close()
     try {
       await tunnel.rtc?.close()
       for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => undefined)
@@ -1621,9 +1668,11 @@ interface DrainingLeg {
   readonly dispose: () => void
 }
 
+const LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024
+
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   get memberRelayUpload(): boolean { return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now() }
-  private readonly sends = new SerialSend()
+  private readonly sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes)
   readonly security
   readonly peerDeviceId: string
   readonly peerIdentityKey: string
@@ -1637,8 +1686,6 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   private readonly incoming = new SecureMessageCodec()
   private readonly outgoing = new SecureMessageCodec()
   private closed = false
-  /** Noise + SecureMessageCodec counters are not re-entrant; serialize sends. */
-  private sendTail: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly tunnel: PendingTunnel,
@@ -1778,19 +1825,27 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     return received >= clientPreviousLegEndCounter
   }
 
-  async send(message: RemoteMessage): Promise<void> {
-    const run = this.sendTail.then(() => this.sendNow(message))
-    this.sendTail = run.catch(() => undefined)
-    return run
+  get maxSecureMessageBytes(): number { return this.outgoing.maxMessageBytes }
+
+  enableLargeSecureMessages(): void {
+    this.incoming.enableLargeMessages()
+    this.outgoing.enableLargeMessages()
   }
 
-  private async sendNow(message: RemoteMessage): Promise<void> {
-    if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error('Control lease expired')
+  async send(message: RemoteMessage): Promise<void> {
     if (this.closed) throw new Error('secure channel is closed')
-    const encoded = encodeMessage(message)
-    try {
-      await this.sends.run(encoded.byteLength, async () => {
-        if (this.closed) throw new Error('Secure channel closed')
+    await this.sendEncoded(message, encodeMessage(message))
+  }
+
+  async sendEncoded(message: RemoteMessage, encoded: Uint8Array): Promise<void> {
+    if (this.closed) throw new Error('secure channel is closed')
+    const priority = this.mode === 'Relay' && (message.type !== 'rpc.response' || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES)
+      ? 'high'
+      : 'normal'
+    await this.sends.run(encoded.byteLength, async () => {
+      try {
+        if (this.closed) throw new Error('secure channel is closed')
+        if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error('Control lease expired')
         for (const plaintext of this.outgoing.encode(encoded)) {
           if (this.closed) throw new Error('Secure channel closed')
           const ciphertext = this.tunnel.noise.encrypt(plaintext)
@@ -1801,11 +1856,11 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
             await this.transmit(ciphertext)
           }
         }
-      })
-    } catch (error) {
-      await this.close().catch(() => undefined)
-      throw error
-    }
+      } catch (error) {
+        await this.close().catch(() => undefined)
+        throw error
+      }
+    }, priority)
   }
 
   onMessage(handler: (message: RemoteMessage) => void): () => void {
@@ -1980,18 +2035,83 @@ function diagnosticReason(error: unknown): string {
   const message = asError(error).message.replace(/[\r\n]+/g, ' ').slice(0, 160)
   return message || 'Unknown Server connection error.'
 }
+function rtcFailureCode(error: Error): string {
+  const code = (error as Error & { code?: unknown }).code
+  return typeof code === 'string' && /^RTC_(?:FAILED|CLOSED|ABORTED|INVALID_STATE|CONNECT_TIMEOUT|SEND_TIMEOUT)$/.test(code)
+    ? code : 'RTC_FAILED'
+}
+function safeRtcState(state: string): string {
+  return /^(?:new|connecting|connected|disconnected|failed|closed|checking|completed|gathering|complete)$/.test(state)
+    ? state : 'unknown'
+}
+function candidateTypeCounts(types: RtcConnectionDiagnostics['localCandidates']['byType']): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const type of ['host', 'srflx', 'prflx', 'relay'] as const) {
+    const count = types[type]
+    if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) counts[type] = count
+  }
+  return counts
+}
+function webrtcSummaryLogFields(diagnostics: RtcConnectionDiagnostics | undefined): Record<string, unknown> {
+  if (diagnostics === undefined) return {}
+  const selected = diagnostics.selectedPath
+  return {
+    rtcConnectionState: safeRtcState(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
+    rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
+    ...(diagnostics.candidatePairsCollected ? {
+      rtcCandidatePairCount: diagnostics.candidatePairs.total,
+      rtcCandidatePairLocalTypes: candidateTypeCounts(diagnostics.candidatePairs.byLocalType),
+      rtcCandidatePairRemoteTypes: candidateTypeCounts(diagnostics.candidatePairs.byRemoteType),
+    } : {}),
+    rtcLocalCandidateTypes: candidateTypeCounts(diagnostics.localCandidates.byType),
+    rtcRemoteCandidateTypes: candidateTypeCounts(diagnostics.remoteCandidates.byType),
+    ...(selected === undefined ? {} : {
+      rtcSelectedCandidateTypes: {
+        local: selected.localCandidateType && /^(?:host|srflx|prflx|relay)$/.test(selected.localCandidateType)
+          ? selected.localCandidateType : 'unknown',
+        remote: selected.remoteCandidateType && /^(?:host|srflx|prflx|relay)$/.test(selected.remoteCandidateType)
+          ? selected.remoteCandidateType : 'unknown',
+      },
+    }),
+  }
+}
+function safeRtcSelectedPath(path: NonNullable<RtcConnectionDiagnostics['selectedPath']>): Record<string, unknown> {
+  const safeType = (value: string | undefined): string | undefined =>
+    value !== undefined && /^(?:host|srflx|prflx|relay)$/.test(value) ? value : undefined
+  const safeScope = (value: string | undefined): string | undefined =>
+    value !== undefined && /^(?:private|public|loopback|link-local|cgnat|reserved|unknown)$/.test(value) ? value : undefined
+  const safeProtocol = (value: string | undefined): string | undefined =>
+    value !== undefined && /^(?:udp|tcp|tls)$/.test(value.toLowerCase()) ? value.toLowerCase() : undefined
+  const safeNumber = (value: number | undefined): number | undefined =>
+    value !== undefined && Number.isFinite(value) && value >= 0 ? value : undefined
+  return {
+    ...(path.transport === 'lan' || path.transport === 'p2p' || path.transport === 'turn' ? { transport: path.transport } : {}),
+    ...(path.mode === 'LAN' || path.mode === 'P2P' || path.mode === 'TURN' ? { mode: path.mode } : {}),
+    ...(safeType(path.localCandidateType) === undefined ? {} : { localCandidateType: safeType(path.localCandidateType) }),
+    ...(safeType(path.remoteCandidateType) === undefined ? {} : { remoteCandidateType: safeType(path.remoteCandidateType) }),
+    ...(safeScope(path.localAddressScope) === undefined ? {} : { localAddressScope: safeScope(path.localAddressScope) }),
+    ...(safeScope(path.remoteAddressScope) === undefined ? {} : { remoteAddressScope: safeScope(path.remoteAddressScope) }),
+    ...(safeProtocol(path.protocol) === undefined ? {} : { protocol: safeProtocol(path.protocol) }),
+    ...(safeProtocol(path.relayProtocol) === undefined ? {} : { relayProtocol: safeProtocol(path.relayProtocol) }),
+    ...(safeNumber(path.currentRoundTripTimeMs) === undefined ? {} : { currentRoundTripTimeMs: safeNumber(path.currentRoundTripTimeMs) }),
+    ...(safeNumber(path.availableOutgoingBitrate) === undefined ? {} : { availableOutgoingBitrate: safeNumber(path.availableOutgoingBitrate) }),
+  }
+}
 function webrtcDiagnosticsLogFields(diagnostics: RtcConnectionDiagnostics | undefined): Record<string, unknown> {
   if (diagnostics === undefined) return {}
   return {
-    rtcConnectionState: diagnostics.connectionState,
-    rtcIceConnectionState: diagnostics.iceConnectionState,
-    rtcIceGatheringState: diagnostics.iceGatheringState,
+    rtcConnectionState: safeRtcState(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
     rtcLocalCandidates: diagnostics.localCandidates,
     rtcRemoteCandidates: diagnostics.remoteCandidates,
     rtcCandidatePairs: diagnostics.candidatePairs,
     rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
     rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
-    ...(diagnostics.selectedPath === undefined ? {} : { rtcSelectedPath: diagnostics.selectedPath }),
+    rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
+    ...(diagnostics.selectedPath === undefined ? {} : { rtcSelectedPath: safeRtcSelectedPath(diagnostics.selectedPath) }),
   }
 }
 function rtcDiagnostics(rtc: RtcDataChannelTransport): RtcConnectionDiagnostics | undefined {

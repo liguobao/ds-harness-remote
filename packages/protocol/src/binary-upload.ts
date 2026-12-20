@@ -1,4 +1,5 @@
 import type { RemoteMessage } from './index.js'
+import { parseWireJson } from './wire-json.js'
 
 export const BINARY_UPLOAD_CAPABILITY = 'workspace.upload.binary.v1' as const
 export const BINARY_UPLOAD_CHUNK_BYTES = 256 * 1024
@@ -30,7 +31,7 @@ export function decodeBinaryUpload(data: Uint8Array | string): unknown | undefin
   const headerBytes = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(8, false)
   const chunkBytes = data.byteLength - BINARY_UPLOAD_PREFIX_BYTES - headerBytes
   if (!headerBytes || headerBytes > BINARY_UPLOAD_MAX_HEADER_BYTES || chunkBytes < 1 || chunkBytes > BINARY_UPLOAD_CHUNK_BYTES) throw new Error('Invalid binary upload bounds')
-  const message: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(BINARY_UPLOAD_PREFIX_BYTES, BINARY_UPLOAD_PREFIX_BYTES + headerBytes)))
+  const message = parseWireJson(data.subarray(BINARY_UPLOAD_PREFIX_BYTES, BINARY_UPLOAD_PREFIX_BYTES + headerBytes))
   if (!isBinaryUploadRecord(message) || message.type !== 'rpc.request' || !isBinaryUploadRecord(message.payload)
     || message.payload.method !== BINARY_UPLOAD_METHOD || !isBinaryUploadRecord(message.payload.params) || 'data' in message.payload.params) throw new Error('Invalid binary upload header')
   return { ...message, payload: { ...message.payload, params: { ...message.payload.params, data: data.subarray(BINARY_UPLOAD_PREFIX_BYTES + headerBytes) } } }

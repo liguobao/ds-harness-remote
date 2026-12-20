@@ -34,6 +34,58 @@ afterEach(async () => {
 })
 
 describe('IdentityStore', () => {
+  it('keeps identities, credentials and the refresh gate together when moving Remote off DSH_HOME', async () => {
+    const home = await temporaryDirectory()
+    const storageHome = await temporaryDirectory()
+    const env = { DSH_HOME: home, DSH_REMOTE_STORAGE_HOME: storageHome }
+    const target = join(storageHome, 'ds-harness-remote')
+    const server = 'https://example.com'
+    const root = await prepareDefaultIdentityDirectory({ env: { DSH_HOME: home } })
+    const directory = serverStorageDirectory(root, server, 'host')
+    const identity = await new IdentityStore({ directory }).loadOrCreate('Host')
+    const credentials = new ServerCredentialStore(directory)
+    const record = await credentials.withRefreshLock(() => credentials.save({
+      serverUrl: server, deviceId: identity.deviceId, authorizationMethod: 'owned_device',
+      accessToken: 'fixture-access-token', accessTokenExpiresAt: 1,
+      refreshToken: 'fixture-refresh-token', refreshTokenExpiresAt: 2,
+    }))
+    const generation = await credentials.authorizationGeneration()
+
+    await expect(prepareDefaultIdentityDirectory({ env })).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+    expect(await readdir(storageHome)).toEqual([])
+    const coordination = '.ds-harness-remote-migration'
+    await rename(root, target)
+    await rename(join(home, coordination), join(storageHome, coordination))
+
+    expect(new IdentityStore({ env }).directory).toBe(target)
+    expect(await prepareDefaultIdentityDirectory({ env })).toBe(target)
+    const moved = serverStorageDirectory(target, server, 'host')
+    expect(await new IdentityStore({ directory: moved }).loadExisting()).toEqual(identity)
+    const movedCredentials = new ServerCredentialStore(moved)
+    expect(await movedCredentials.withRefreshLock(() => movedCredentials.load(server, identity.deviceId))).toEqual(record)
+    expect(await movedCredentials.authorizationGeneration()).toBe(generation)
+    expect(await readdir(home)).toEqual([])
+  })
+
+  it('rejects unusable Remote storage homes before creating state', async () => {
+    const home = await temporaryDirectory()
+    const storageHome = await temporaryDirectory()
+    const invalidHomes = ['relative', join(home, 'missing')]
+    if (process.platform !== 'win32') {
+      const linkHome = join(await temporaryDirectory(), 'alias')
+      await symlink(await temporaryDirectory(), linkHome)
+      await chmod(storageHome, 0o770)
+      invalidHomes.push(storageHome, linkHome)
+    }
+    for (const invalidHome of invalidHomes) {
+      await expect(prepareDefaultIdentityDirectory({
+        env: { DSH_HOME: home, DSH_REMOTE_STORAGE_HOME: invalidHome },
+      })).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+    }
+    expect(await readdir(home)).toEqual([])
+    expect(await readdir(storageHome)).toEqual([])
+  })
+
   it('moves all Server roles without changing identities, trust or credential bytes, and serializes repeated migration', async () => {
     const home = await temporaryDirectory()
     const env = { DSH_HOME: home }

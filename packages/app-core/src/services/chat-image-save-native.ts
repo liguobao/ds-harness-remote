@@ -1,12 +1,13 @@
 import * as RN from 'react-native'
-import { File as LocalFile, Paths } from 'expo-file-system'
+import { Paths } from 'expo-file-system'
 import * as FileSystem from 'expo-file-system/legacy'
 import { randomUUID } from 'expo-crypto'
 import { createChatImageSaver, type ChatImageSaveDeps } from './chat-image-save'
+import { exportIosFile } from './ios-file-export'
 
 /** Platform defaults for `createChatImageSaver`; see workspace-file-viewer for the same pipeline. */
 export function createDefaultChatImageSaver() {
-  const downloads = RN.NativeModules.DshRemoteDownloads as {
+  const downloads = (RN.Platform.OS === 'android' ? RN.NativeModules.DshRemoteDownloads : undefined) as {
     supported: boolean
     prepare(source: string, name: string): Promise<string>
     finish(uri: string, publish: boolean): Promise<void>
@@ -34,10 +35,7 @@ export function createDefaultChatImageSaver() {
     }),
     readCacheBase64: sourceUri => FileSystem.readAsStringAsync(sourceUri, { encoding: FileSystem.EncodingType.Base64 }),
     deleteFile: uri => FileSystem.deleteAsync(uri, { idempotent: true }),
-    moveToDocument: async (tempUri, name) => {
-      const saved = new LocalFile(Paths.document, name)
-      await new LocalFile(tempUri).move(saved, { overwrite: true })
-    },
+    exportOnIos: (name, destination, write, signal) => exportIosFile(name, destination, file => write(file.uri), signal),
     sweepStaleCacheFiles: async (prefix, maxAgeMs) => {
       const cacheDirUri = Paths.cache.uri
       if (!cacheDirUri) return

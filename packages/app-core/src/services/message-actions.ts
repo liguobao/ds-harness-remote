@@ -1,4 +1,4 @@
-import type { HarnessAlphaClient } from '@dsh-remote/client-core'
+import type { HarnessAlphaClient } from '@ds-harness-remote/client-core'
 import type { ChatMessage } from '../types'
 
 type ActionClient = HarnessAlphaClient

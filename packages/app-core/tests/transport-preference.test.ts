@@ -18,23 +18,21 @@ describe('explicit transport selection', () => {
         storage.saveTransportPreference.mockClear()
         const active = ['connected', 'connecting', 'reconnecting'].includes(phase)
         const runtime = {
-          webRtcFallbackStreak: 2,
           connectionGeneration: 4,
           sessionLoadGeneration: 8,
           reconnectFlight: Promise.resolve(false),
         } as SessionRuntime
         const reconnect = vi.fn(async () => {
           expect(state.transportPreference).toBe(preference)
-          expect(state.relayOnlyUntil).toBeUndefined()
+          expect(state.relayDowngrades).toBeUndefined()
           expect(state.connection.phase).toBe('offline')
-          expect(runtime.webRtcFallbackStreak).toBe(0)
           expect(runtime.connectionGeneration).toBe(5)
           expect(runtime.reconnectFlight).toBeUndefined()
           return true
         })
         let state = {
           transportPreference: preference, // Reselecting the current mode must also retry it.
-          relayOnlyUntil: Date.now() + 600_000,
+          relayDowngrades: { 'lan+p2p+turn+relay': { until: Date.now() + 600_000, learnedTransport: 'p2p' } },
           connection: { phase, stats: { mode: 'Relay', connected: phase === 'connected' } },
           reconnect,
         } as unknown as AppState
@@ -45,8 +43,7 @@ describe('explicit transport selection', () => {
         const actions = createPreferenceActions({ ...access, runtime })
         await actions.setTransportPreference(preference)
         expect(storage.saveTransportPreference).toHaveBeenCalledWith(preference)
-        expect(state.relayOnlyUntil).toBeUndefined()
-        expect(runtime.webRtcFallbackStreak).toBe(0)
+        expect(state.relayDowngrades).toBeUndefined()
         expect(reconnect).toHaveBeenCalledTimes(active ? 1 : 0)
         expect(runtime.connectionGeneration).toBe(active ? 5 : 4)
         expect(runtime.sessionLoadGeneration).toBe(active ? 9 : 8)

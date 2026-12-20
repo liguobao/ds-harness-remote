@@ -1,6 +1,7 @@
-import { chmod, link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import { z } from 'zod'
+import { GATEWAY_CACHE_MS, isGatewayOrigin } from '@ds-harness-remote/protocol'
 import { uuidV7 } from './ids.js'
 import { CREDENTIALS_LOCK_DIRECTORY_MESSAGE, CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE, SafeCodedError } from './safe-error.js'
 
@@ -59,15 +60,20 @@ export class ServerCredentialStore {
 
   private get gatewayCachePath(): string { return join(dirname(this.generationPath), 'host-gateway.json') }
 
-  async cachedGateway(serverUrl: string, deviceId: string): Promise<'standard' | 'pro' | undefined> {
-    const cache = z.object({ serverUrl: z.string(), deviceId: z.string(), lane: z.enum(['standard', 'pro']), savedAt: z.number() })
+  async cachedGateway(serverUrl: string, deviceId: string) {
+    const cache = z.object({ serverUrl: z.string(), deviceId: z.string(), lane: z.enum(['standard', 'pro']),
+      origin: z.string().optional(), savedAt: z.number() })
       .safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => undefined))
     if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return undefined
-    return cache.data.lane
+    const { lane, origin, savedAt } = cache.data
+    // Lane-only entries cannot identify an endpoint. Expire both lanes after a deployment change.
+    const age = Date.now() - savedAt
+    if (age < 0 || age >= GATEWAY_CACHE_MS || !isGatewayOrigin(serverUrl, origin)) return undefined
+    return { lane, origin }
   }
 
-  async saveGateway(serverUrl: string, deviceId: string, lane: 'standard' | 'pro'): Promise<void> {
-    await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, savedAt: Date.now() }))
+  async saveGateway(serverUrl: string, deviceId: string, lane: 'standard' | 'pro', origin?: string): Promise<void> {
+    await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, origin, savedAt: Date.now() }))
   }
 
   async forgetGateway(): Promise<void> {
@@ -142,6 +148,17 @@ export class ServerCredentialStore {
 
   async requireGeneration(expected: string | undefined): Promise<void> {
     if (await this.authorizationGeneration() !== expected) throw new AuthorizationChangedError()
+  }
+
+  /** Enrollment precondition; caller holds the refresh lock. Reject any existing file, including invalid credentials. */
+  async requireNoCredentials(): Promise<void> {
+    try {
+      await lstat(this.path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+    throw new AuthorizationChangedError()
   }
 
   async requireIdentity(deviceId: string): Promise<void> {
@@ -383,10 +400,33 @@ async function ownerExited(pid: number): Promise<boolean> {
 export async function atomicWritePrivate(path: string, contents: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`
-  await writeFile(temporary, contents, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
-  await chmod(temporary, 0o600)
-  await rename(temporary, path)
-  await chmod(path, 0o600)
+  const file = await openPrivateFile(temporary, 'wx', 0o600)
+  try {
+    try {
+      await file.writeFile(contents, 'utf8')
+      await file.chmod(0o600)
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    await rename(temporary, path)
+  } catch (error) {
+    await rm(temporary, { force: true })
+    throw error
+  }
+  // Win32 cannot open directory handles with fs.open. The file itself is
+  // already flushed before publication on every platform.
+  if (process.platform !== 'win32') {
+    const directory = await openPrivateFile(dirname(path), 'r')
+    try {
+      await directory.sync()
+    } catch (error) {
+      // Some filesystems support file fsync but reject it on directories.
+      if (!['EINVAL', 'ENOTSUP', 'EOPNOTSUPP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    } finally {
+      await directory.close()
+    }
+  }
 }
 
 async function exists(path: string): Promise<boolean> {

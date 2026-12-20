@@ -21,6 +21,8 @@ const LEGACY_PROFILES = 'dshremote.hostPins.v1.profiles';
 const LEGACY_PROFILE_OWNERS = 'dshremote.legacyProfileOwners';
 /** 会话输入草稿：{ sessionId: 文本 }，切会话/重开 App 都能接着写。 */
 const KEY_DRAFTS = 'dshremote.drafts.v1';
+/** 会话待发送引用：{ sessionId: string[] }，与草稿同步持久化。 */
+const KEY_DRAFT_QUOTES = 'dshremote.draftQuotes.v1';
 /** 本地提示词库（纯本地，不上报任何东西）。 */
 const KEY_PROMPTS = 'dshremote.prompts.v1';
 /** 会话收藏与最近访问：{ favorites: string[], recents: string[] }。 */
@@ -42,6 +44,8 @@ const KEY_THEME_TINT = 'dshremote.themeTint.v1';
 const KEY_PET = 'dshremote.pet.v1';
 /** 已发送文本里的 Key/Token 默认打码。 */
 const KEY_SECRET_MASK = 'dshremote.secretMask.v1';
+/** 连接方式：0 自动 / 1 TURN 优先 / 2 仅服务器中继（与 Android 三档一致）。 */
+const KEY_TRANSPORT_PREFERENCE = 'dshremote.transportPreference.v1';
 // Secrets never live in the plaintext KV. They go to the system Asset Store, which is
 // guarded by the device lock credential and (with SyncType.NEVER) never leaves this device.
 const ASSET_ALIAS_CREDENTIALS = 'dshremote.credentials.v1';
@@ -784,6 +788,49 @@ export class SecureStore {
     }
   }
 
+  /** 会话待发送引用：按 sessionId 存，不含任何凭据。 */
+  loadDraftQuotes(): Record<string, string[]> {
+    const raw: string = this.getSync(KEY_DRAFT_QUOTES, '');
+    if (raw.length === 0) {
+      return {};
+    }
+    const out: Record<string, string[]> = {};
+    try {
+      const parsed: Object | null = JSON.parse(raw) as Object | null;
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return out;
+      }
+      const record: Record<string, Object> = parsed as Record<string, Object>;
+      for (const key of Object.keys(record)) {
+        const value: Object = record[key];
+        if (Array.isArray(value)) {
+          const items: string[] = [];
+          const list: Object[] = value as Object[];
+          for (let i: number = 0; i < list.length; i += 1) {
+            const entry: Object = list[i];
+            if (typeof entry === 'string' && entry.trim().length > 0) {
+              items.push(entry);
+            }
+          }
+          if (items.length > 0) {
+            out[key] = items;
+          }
+        }
+      }
+    } catch (error) {
+      logWarn('draft quotes parse failed');
+    }
+    return out;
+  }
+
+  saveDraftQuotes(draftQuotes: Record<string, string[]>): void {
+    try {
+      this.putSync(KEY_DRAFT_QUOTES, JSON.stringify(draftQuotes));
+    } catch (error) {
+      logWarn('draft quotes save failed');
+    }
+  }
+
   /** 提示词库：自定义条目，按顺序保存。 */
   loadPrompts(): string[] {
     const raw: string = this.getSync(KEY_PROMPTS, '');
@@ -884,11 +931,16 @@ export class SecureStore {
   }
 
   loadHostGateway(scope: string): string {
-    return this.getSync('hostGateway.v1.' + bytesToHex(sha256(utf8Encode(scope))), '');
+    const raw = this.getSync('hostGateway.v2.' + bytesToHex(sha256(utf8Encode(scope))), '');
+    const split = raw.indexOf('|');
+    if (split <= 0) return '';
+    const age = Date.now() - Number(raw.substring(0, split));
+    return age >= 0 && age < 5 * 60000 ? raw.substring(split + 1) : '';
   }
 
   async saveHostGateway(scope: string, origin: string): Promise<void> {
-    await this.putSync('hostGateway.v1.' + bytesToHex(sha256(utf8Encode(scope))), origin);
+    const value = origin === '' ? '' : Date.now().toString() + '|' + origin;
+    await this.putSync('hostGateway.v2.' + bytesToHex(sha256(utf8Encode(scope))), value);
   }
 
   saveLastHost(deviceId: string): void {
@@ -1007,6 +1059,24 @@ export class SecureStore {
       this.putSync(KEY_SECRET_MASK, enabled ? '1' : '0');
     } catch (error) {
       logWarn('secret mask save failed');
+    }
+  }
+
+  /** 连接方式偏好；越界或旧数据按「自动」处理。 */
+  loadTransportPreference(): number {
+    const raw: string = this.getSync(KEY_TRANSPORT_PREFERENCE, '0');
+    const parsed: number = Number.parseInt(raw);
+    if (parsed === 1 || parsed === 2) {
+      return parsed;
+    }
+    return 0;
+  }
+
+  saveTransportPreference(value: number): void {
+    try {
+      this.putSync(KEY_TRANSPORT_PREFERENCE, `${value}`);
+    } catch (error) {
+      logWarn('transport preference save failed');
     }
   }
 

@@ -1,12 +1,16 @@
-import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
-import type { SessionTools, WorkspaceFileStat } from './session-tools'
+import { base64ToBytes, bytesToBase64, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
+import { connectionLog } from './connection-log'
+import { IMAGE_EXTENSION_TYPES, imagePreviewMetadata, matchesPreviewMime, previewThumbnail, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
+import { MAX_PDF_PREVIEW_BYTES, type SessionTools, type WorkspaceFileStat } from './session-tools'
+import { decodeUtf8Bytes } from './utf8'
 
-export type PreviewKind = 'text' | 'image' | 'pdf' | 'office' | 'unsupported'
+export type WorkspaceReader = Pick<SessionTools, 'downloads' | 'downloadLimit' | 'statFile' | 'readBytes' | 'officeGeneration' | 'renderOfficePdf'>
+export type PreviewKind = 'text' | 'image' | 'pdf' | 'office' | 'video' | 'unsupported'
 
+/** Local image decoding budget. File transfers use the current connection limit. */
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
 export const MAX_PREVIEW_BYTES = 8 * 1024 * 1024
-/** PDF rendering keeps the document and decoded page data in the WebView. */
-export const MAX_PDF_PREVIEW_BYTES = 16 * 1024 * 1024
+export { MAX_PDF_PREVIEW_BYTES }
 export const PREVIEW_CHUNK_BYTES = 512 * 1024
 export const MAX_OFFICE_SOURCE_BYTES = 50 * 1024 * 1024
 export const MAX_MISSING_FONTS = 32
@@ -24,18 +28,31 @@ export interface WorkspacePreview {
   data: string
   mimeType: string
   missingFonts: string[]
+  originalUri?: () => string
+  /** File version verified when a direct image/PDF preview read completed. */
+  version?: string
 }
 
-const IMAGE_EXTENSION_TYPES: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
+export interface WorkspaceDownloadProgress {
+  receivedBytes: number
+  totalBytes?: number
 }
 
 /** Types the Host converts through officeKit / officeToPdf; nothing else is sent for conversion. */
 const OFFICE_EXTENSIONS = new Set(['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'])
+
+// Only local containers. Playlists may reference other resources, and .ts/.mts
+// are source files in the workspace viewer.
+const VIDEO_TYPES = {
+  mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', '3gp': 'video/3gpp',
+  webm: 'video/webm', mkv: 'video/x-matroska',
+}
+
+export function workspaceVideoExtension(path: string, platform: string): string | undefined {
+  const ext = extensionOf(path)
+  if (!ext || !Object.hasOwn(VIDEO_TYPES, ext)) return
+  if (platform === 'android' || (platform === 'ios' && ext !== 'webm' && ext !== 'mkv')) return ext
+}
 
 /** SVG and HTML are previewed as inert text; no renderer ever executes them. */
 const TEXT_EXTENSIONS = new Set([
@@ -64,27 +81,58 @@ export function classifyWorkspaceFile(path: string): PreviewKind {
   return extension === undefined && TEXT_NAMES.has(baseName(path).toLowerCase()) ? 'text' : 'unsupported'
 }
 
+export async function loadWorkspaceTextPreview(
+  tools: WorkspaceReader,
+  sessionId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  let stage: 'file-read' | 'text-decode' = 'file-read'
+  try {
+    const { bytes } = await readBoundedBytes(tools, sessionId, path, MAX_PREVIEW_BYTES, signal)
+    stage = 'text-decode'
+    const text = decodeUtf8Bytes(bytes)?.replace(/^\uFEFF/u, '')
+    if (text === undefined) throw invalid('The file is not valid UTF-8 text.')
+    connectionLog('workspace-text-preview', { outcome: 'completed' })
+    return text
+  } catch (error) {
+    if (!signal?.aborted) {
+      const details = isRecord(error) && isRecord(error.details) ? error.details : undefined
+      connectionLog('workspace-text-preview', {
+        outcome: 'failed',
+        stage,
+        errorName: error instanceof Error ? error.name : 'unknown',
+        ...(details?.reason === 'outside-root' ? { reason: 'outside-root' } : {}),
+      })
+    }
+    throw error
+  }
+}
+
 export async function loadWorkspacePreview(
-  tools: SessionTools,
+  tools: WorkspaceReader,
   sessionId: string,
   path: string,
   kind: 'image' | 'pdf' | 'office',
   signal?: AbortSignal,
+  onOfficeSource?: (stat: WorkspaceFileStat) => void,
 ): Promise<WorkspacePreview> {
-  if (kind === 'office') return loadOfficePreview(tools, sessionId, path, signal)
+  if (kind === 'office') return loadOfficePreview(tools, sessionId, path, signal, onOfficeSource)
   assertActive(signal)
-  const bytes = await readBoundedBytes(tools, sessionId, path,
-    kind === 'pdf' ? MAX_PDF_PREVIEW_BYTES : MAX_PREVIEW_BYTES, signal)
-  return kind === 'image'
-    ? { data: encodeBase64(bytes), mimeType: imagePreviewType(path, bytes), missingFonts: [] }
-    : { data: encodeBase64(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [] }
+  const { bytes, version } = await readBoundedBytes(tools, sessionId, path,
+    kind === 'pdf' ? MAX_PDF_PREVIEW_BYTES : MAX_DOWNLOAD_BYTES, signal)
+  if (kind === 'pdf') return { data: encodePreview(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [], version }
+  const result = await workspaceImagePreview(path, bytes)
+  assertActive(signal)
+  return { ...result, version }
 }
 
 async function loadOfficePreview(
-  tools: SessionTools,
+  tools: WorkspaceReader,
   sessionId: string,
   path: string,
   signal?: AbortSignal,
+  onOfficeSource?: (stat: WorkspaceFileStat) => void,
 ): Promise<WorkspacePreview> {
   if (!OFFICE_EXTENSIONS.has(extensionOf(path) ?? '')) {
     throw unsupported('Only known Office document types can be converted for preview.')
@@ -105,42 +153,65 @@ async function loadOfficePreview(
   const after = requireStat(await tools.statFile(sessionId, path, signal))
   if (!sameFileIdentity(before, after)) throw changed('The document changed while it was being converted.')
   assertActive(signal)
+  onOfficeSource?.(after)
   return preview
 }
 
 async function readBoundedBytes(
-  tools: SessionTools,
+  tools: WorkspaceReader,
   sessionId: string,
   path: string,
   limit: number,
   signal?: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<{ bytes: Uint8Array; version: string }> {
   const chunks: Uint8Array[] = []
   let total = 0
-  await readBoundedChunks(tools, sessionId, path, limit, bytes => {
+  const stat = await readBoundedChunks(tools, sessionId, path, limit, bytes => {
     chunks.push(bytes)
     total += bytes.byteLength
   }, signal)
-  return concatBytes(chunks, total)
+  return { bytes: concatBytes(chunks, total), version: stat.version }
 }
 
 async function readBoundedChunks(
-  tools: SessionTools,
+  tools: WorkspaceReader,
   sessionId: string,
   path: string,
   limit: number,
   write: (bytes: Uint8Array) => void | Promise<void>,
   signal?: AbortSignal,
-): Promise<void> {
+  onProgress?: (progress: WorkspaceDownloadProgress) => void,
+): Promise<WorkspaceFileStat> {
   assertActive(signal)
   const before = requireStat(await tools.statFile(sessionId, path, signal))
   if (before.bytes !== undefined && before.bytes > limit) {
     throw sizeLimit('The file exceeds the preview size limit.', { bytes: before.bytes, maxBytes: limit })
   }
+  const checkNetwork = (bytes: number) => {
+    if (tools.downloadLimit && bytes > tools.downloadLimit()) {
+      throw Object.assign(new Error('File exceeds the connection limit.'), { code: 'WORKSPACE_TOO_LARGE' })
+    }
+  }
+  checkNetwork(before.bytes ?? 0)
   let total = before.bytes
   let read = 0
   let ended = false
+  assertActive(signal)
+  onProgress?.({ receivedBytes: read, totalBytes: total })
+  // CodexWorkspaceBridge returns Base64 for readBytes. The Host's binary
+  // download endpoint requires Uint8Array, even when advertised globally.
+  // The scoped readBytes path below decodes and validates each bounded chunk.
+  if (tools.downloads?.binary && !sessionId.startsWith('codex:')) {
+    await tools.downloads.stream({ sessionId, path, maxBytes: limit, expectedBytes: total, signal }, async (bytes, offset, totalBytes) => {
+      await write(bytes)
+      assertActive(signal)
+      read = offset + bytes.byteLength
+      onProgress?.({ receivedBytes: read, totalBytes })
+    })
+    ended = true
+  }
   while (!ended) {
+    checkNetwork(total ?? read)
     assertActive(signal)
     if (total !== undefined && total > limit) {
       throw sizeLimit('The file exceeds the preview size limit.', { bytes: total, maxBytes: limit })
@@ -159,16 +230,20 @@ async function readBoundedChunks(
     if (chunk.totalBytes !== undefined) total = chunk.totalBytes
     read += chunk.data.byteLength
     if (read > limit) throw sizeLimit('The file exceeds the preview size limit.', { bytes: read, maxBytes: limit })
+    checkNetwork(total ?? read)
     if (total !== undefined && read > total) throw changed('The file grew while it was being read.')
     if (chunk.eof && total !== undefined && read !== total) throw changed('The file changed while it was being read.')
     assertActive(signal)
     await write(chunk.data)
+    assertActive(signal)
+    onProgress?.({ receivedBytes: read, totalBytes: total ?? (chunk.eof ? read : undefined) })
     ended = chunk.eof
   }
   assertActive(signal)
   const after = requireStat(await tools.statFile(sessionId, path, signal))
   if (!sameFileIdentity(before, after)) throw changed('The file changed while it was being read.')
   assertActive(signal)
+  return { ...after, bytes: read }
 }
 
 interface ChunkExpectation {
@@ -220,7 +295,7 @@ function parseOfficeRender(value: unknown, source: WorkspaceFileStat, generation
   if (!startsWithBytes(data, PDF_MAGIC) || !containsPdfTrailer(data)) {
     throw invalid('The Host returned a converted preview that is not a complete PDF.')
   }
-  return { data: typeof value.data === 'string' ? value.data : encodeBase64(data), mimeType: 'application/pdf', missingFonts: parseMissingFonts(value.missingFonts) }
+  return { data: typeof value.data === 'string' ? value.data : encodePreview(data), mimeType: 'application/pdf', missingFonts: parseMissingFonts(value.missingFonts) }
 }
 
 function parseMissingFonts(value: unknown): string[] {
@@ -231,26 +306,64 @@ function parseMissingFonts(value: unknown): string[] {
   return value.slice(0, MAX_MISSING_FONTS)
 }
 
-function imagePreviewType(path: string, bytes: Uint8Array): string {
-  const metadata = imagePreviewMetadata(bytes)
-  if (!metadata.ok) {
-    if (metadata.reason === 'too-large') {
-      throw sizeLimit('The image exceeds the preview decoding budget.', {
-        width: metadata.width,
-        height: metadata.height,
-        maxDimension: MAX_IMAGE_DIMENSION,
-        maxPixels: MAX_IMAGE_PIXELS,
-      })
+const PREVIEW_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+// Fill a bounded ASCII buffer instead of allocating a string per triplet.
+// Keep canonical padding and the no-TextDecoder fallback in the shared codec.
+function encodePreview(bytes: Uint8Array): string {
+  const stride = 3 * 64 * 1024
+  const parts: string[] = []
+  const end = bytes.length - bytes.length % 3
+  let offset = 0
+  if (end >= 4096 && typeof TextDecoder !== 'undefined') {
+    const ascii = new Uint8Array(Math.min(stride, end) / 3 * 4)
+    while (offset < end) {
+      const stop = Math.min(offset + stride, end)
+      let written = 0
+      for (let i = offset; i < stop; i += 3) {
+        const value = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt(value >>> 18)
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt((value >>> 12) & 63)
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt((value >>> 6) & 63)
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt(value & 63)
+      }
+      const part = decodeUtf8Bytes(ascii.subarray(0, written))
+      if (part === undefined) break
+      parts.push(part)
+      offset = stop
     }
+  }
+  for (; offset < bytes.length; offset += stride) {
+    parts.push(bytesToBase64(bytes.subarray(offset, offset + stride)))
+  }
+  return parts.join('')
+}
+
+async function workspaceImagePreview(path: string, bytes: Uint8Array): Promise<WorkspacePreview> {
+  const metadata = imagePreviewMetadata(bytes)
+  if (!metadata.ok && metadata.reason !== 'too-large') {
     if (metadata.reason === 'invalid') throw invalid('The image header cannot be read reliably.')
     throw unsupported('The file does not contain a supported image.')
   }
   const extension = extensionOf(path)
-  if (extension === undefined) return metadata.mimeType
-  const expected = IMAGE_EXTENSION_TYPES[extension]
-  if (expected === undefined) throw unsupported('Only PNG, JPEG, GIF, and WebP images can be previewed.')
-  if (expected !== metadata.mimeType) throw unsupported('The image content does not match its file extension.')
-  return metadata.mimeType
+  const mimeType = extension === undefined ? metadata.mimeType : IMAGE_EXTENSION_TYPES[extension]
+  if (!mimeType || !matchesPreviewMime(metadata.mimeType, mimeType)) {
+    throw unsupported('The image content does not match its file extension.')
+  }
+  if (metadata.ok) return { data: encodePreview(bytes), mimeType, missingFonts: [] }
+  const data = await previewThumbnail(bytes, metadata.mimeType)
+  if (!data) {
+    throw sizeLimit('The image exceeds the preview decoding budget.', {
+      width: metadata.width,
+      height: metadata.height,
+      maxDimension: MAX_IMAGE_DIMENSION,
+      maxPixels: MAX_IMAGE_PIXELS,
+    })
+  }
+  return {
+    data, mimeType: 'image/jpeg', missingFonts: [],
+    originalUri: () => `data:${mimeType};base64,${encodePreview(bytes)}`,
+  }
 }
 
 function pdfPreviewType(path: string, bytes: Uint8Array): string {
@@ -273,7 +386,7 @@ function requireStat(value: unknown): WorkspaceFileStat {
   return { absolutePath: value.absolutePath, version: value.version, ...(bytes === undefined ? {} : { bytes }) }
 }
 
-function sameFileIdentity(before: WorkspaceFileStat, after: WorkspaceFileStat): boolean {
+export function sameFileIdentity(before: WorkspaceFileStat, after: WorkspaceFileStat): boolean {
   if (before.absolutePath !== after.absolutePath || before.version !== after.version) return false
   return before.bytes === undefined || after.bytes === undefined || before.bytes === after.bytes
 }
@@ -309,6 +422,7 @@ function extensionKind(extension: string | undefined): PreviewKind | undefined {
   if (extension === undefined) return undefined
   if (IMAGE_EXTENSION_TYPES[extension] !== undefined) return 'image'
   if (extension === 'pdf') return 'pdf'
+  if (Object.hasOwn(VIDEO_TYPES, extension)) return 'video'
   if (OFFICE_EXTENSIONS.has(extension)) return 'office'
   if (TEXT_EXTENSIONS.has(extension)) return 'text'
   return undefined
@@ -336,14 +450,6 @@ function base64Length(maxBytes: number): number {
   return 4 * Math.ceil(maxBytes / 3)
 }
 
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let offset = 0; offset < bytes.byteLength; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.byteLength)))
-  }
-  return btoa(binary)
-}
-
 /** The shared Gateway restores byte arrays; ACP and older carriers keep Base64. */
 function previewBytes(value: unknown, maxBytes: number): Uint8Array {
   if (value instanceof Uint8Array) {
@@ -352,16 +458,12 @@ function previewBytes(value: unknown, maxBytes: number): Uint8Array {
   }
   if (typeof value !== 'string') throw invalid('The Host returned an invalid preview payload.')
   if (value.length > base64Length(maxBytes)) throw invalid('The Host returned a preview payload larger than allowed.')
-  let binary: string
-  try {
-    binary = atob(value)
-  } catch {
-    throw invalid('The Host returned malformed preview data.')
-  }
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  if (encodeBase64(bytes) !== value) throw invalid('The Host returned non-canonical preview data.')
-  return bytes
+  return base64ToBytes(value, {
+    canonical: true,
+    createError: reason => invalid(reason === 'non-canonical'
+      ? 'The Host returned non-canonical preview data.'
+      : 'The Host returned malformed preview data.'),
+  })
 }
 
 function assertActive(signal: AbortSignal | undefined): void {
@@ -394,22 +496,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Original bytes, including Office sources; never saves the converted preview. */
 export async function loadWorkspaceDownload(
-  tools: SessionTools,
+  tools: WorkspaceReader,
   sessionId: string,
   path: string,
   write: (bytes: Uint8Array) => void | Promise<void>,
   signal?: AbortSignal,
-): Promise<void> {
-  await readBoundedChunks(tools, sessionId, path, MAX_DOWNLOAD_BYTES, write, signal)
+  onProgress?: (progress: WorkspaceDownloadProgress) => void,
+): Promise<WorkspaceFileStat> {
+  const limit = tools.downloadLimit?.() ?? workspaceUploadMaxBytes(undefined)
+  return readBoundedChunks(tools, sessionId, path, limit, write, signal, onProgress)
 }
 
 const SAFE_OPEN_MIME_TYPES: Readonly<Record<string, string>> = {
   pdf: 'application/pdf',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
+  ...IMAGE_EXTENSION_TYPES,
+  ...VIDEO_TYPES,
+  avi: 'video/x-msvideo',
+  wmv: 'video/x-ms-wmv',
+  flv: 'video/x-flv',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel',
@@ -449,6 +553,6 @@ export function sanitizeOpenFileName(rawName: string): string {
 }
 
 export function safeOpenMimeType(fileName: string): string {
-  const ext = fileName.split('.').at(-1)?.toLowerCase() ?? ''
-  return SAFE_OPEN_MIME_TYPES[ext] ?? 'application/octet-stream'
+  const ext = extensionOf(fileName)
+  return ext && Object.hasOwn(SAFE_OPEN_MIME_TYPES, ext) ? SAFE_OPEN_MIME_TYPES[ext]! : 'application/octet-stream'
 }

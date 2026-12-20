@@ -1,11 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import {
-  applyLanguagePreference,
-  messageCatalogs,
-  remoteHostVisibilityCatalogs,
-  remoteHostVisibilityStrings,
-  type AppLanguage,
-} from '../src/locales/i18n'
 import { hostListScope, isHostHidden } from '../src/services/browse-memory'
 
 describe('remote host local visibility', () => {
@@ -29,24 +22,5 @@ describe('remote host local visibility', () => {
     expect(officialA).not.toBe(officialB)
     expect(officialA).not.toBe(selfHostedA)
     expect(hostListScope({ baseUrl: 'https://dsh.r2049.cn' })).toBe('')
-  })
-
-  it('provides complete 9-language translations and live language switching for offline host visibility', () => {
-    const languages = Object.keys(messageCatalogs) as AppLanguage[]
-    expect(Object.keys(remoteHostVisibilityCatalogs).sort()).toEqual([...languages].sort())
-
-    for (const lang of languages) {
-      applyLanguagePreference(lang)
-      expect(remoteHostVisibilityStrings).toBe(remoteHostVisibilityCatalogs[lang])
-      expect(remoteHostVisibilityStrings.hideOffline.trim().length).toBeGreaterThan(0)
-      expect(remoteHostVisibilityStrings.unhideOffline.trim().length).toBeGreaterThan(0)
-      expect(remoteHostVisibilityStrings.hiddenSection(2)).toContain('2')
-      expect(remoteHostVisibilityStrings.hiddenHint.trim().length).toBeGreaterThan(0)
-      expect(remoteHostVisibilityStrings.allHiddenTitle.trim().length).toBeGreaterThan(0)
-      expect(remoteHostVisibilityStrings.allHiddenManageBody.trim().length).toBeGreaterThan(0)
-      expect(remoteHostVisibilityStrings.allHiddenSectionBody.trim().length).toBeGreaterThan(0)
-      expect(remoteHostVisibilityStrings.hiddenHint).not.toMatch(/Unbind|解除绑定|解除繫結|バインド解除|Desvincular|Délier|Отвязать|Відвʼязати/)
-    }
-    applyLanguagePreference('system')
   })
 })

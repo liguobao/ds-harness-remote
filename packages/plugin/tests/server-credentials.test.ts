@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import { link, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -7,11 +7,11 @@ import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { build } from 'esbuild'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ServerCredentialStore, assertRefreshQueueIdle } from '../src/server-credentials.js'
+import { ServerCredentialStore, assertRefreshQueueIdle, atomicWritePrivate } from '../src/server-credentials.js'
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, link: vi.fn(actual.link) }
+  return { ...actual, link: vi.fn(actual.link), open: vi.fn(actual.open) }
 })
 
 const directories: string[] = []
@@ -31,6 +31,21 @@ const lockPath = (directory: string) => join(directory, 'server-credentials.json
 const holderPath = (directory: string, pid: number, suffix: string) => `${lockPath(directory)}.holder-${pid}-${suffix}`
 
 describe('credential refresh process lock', () => {
+  it('keeps the previous credential generation if flushing the replacement fails', async () => {
+    const dir = await directory()
+    const path = join(dir, 'generation.json')
+    await atomicWritePrivate(path, 'previous')
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    vi.mocked(open).mockImplementationOnce(async (...args) => {
+      const file = await actual.open(...args)
+      vi.spyOn(file, 'sync').mockRejectedValueOnce(new Error('flush failed'))
+      return file
+    })
+    await expect(atomicWritePrivate(path, 'next')).rejects.toThrow('flush failed')
+    expect(await readFile(path, 'utf8')).toBe('previous')
+    expect(await readdir(dir)).toEqual(['generation.json'])
+  })
+
   it('preserves a previous generation across storage migration without adding files to v1 role directories', async () => {
     const home = await directory()
     const scope = '0123456789abcdef01234567'

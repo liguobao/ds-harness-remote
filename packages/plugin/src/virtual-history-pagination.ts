@@ -1,4 +1,4 @@
-import { MAX_SECURE_MESSAGE_BYTES } from '@dsh-remote/protocol'
+import { MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 
 export const VIRTUAL_HISTORY_DEFAULT_MAX_MESSAGES = 50
 export const VIRTUAL_HISTORY_MAX_MESSAGES = 200

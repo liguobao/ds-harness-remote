@@ -1,30 +1,31 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Check, Code2, MessageSquare, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
+import { Check, Code2, Contrast, MessageSquare, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
 import Svg, { Polygon } from 'react-native-svg'
 import { strings as zhCN } from '../locales/i18n'
 import { useAppStore } from '../state/store'
 import { BlurHeaderFrame, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
 import { NativeMarkdown } from '../ui/markdown'
 import { continuousRadius, tabularNumsStyle } from '../ui/platform-style'
-import { useResponsiveLayout } from '../ui/responsive'
+import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
 import {
   COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
-  PALETTE_STOPS,
   THEME_PALETTE_IDS,
   TYPOGRAPHY_PRESETS,
   getUserBubblePalettes,
   radius,
   resolveChatMetrics,
   resolveThemeColors,
+  resolveThemePaletteId,
   spacing,
   type,
   type ChatAppearance,
   type ChatBubbleStyle,
   type ChatCodeTheme,
   type ChatFontScale,
+  type HighContrastPreference,
   type ThemePaletteId,
   type ThemePreference,
 } from '../ui/theme'
@@ -32,7 +33,7 @@ import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'typography'
+type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'typography' | 'contrast'
 
 const TYPOGRAPHY_SPECIMEN_FONT_SIZE: Readonly<Record<ChatFontScale, number>> = {
   sm: 14,
@@ -56,16 +57,17 @@ function themeOptions(): Array<{ value: ThemePreference; name: string }> {
   ]
 }
 
-function ThemeTile({ value, paletteId, label, selected, onPress }: {
+function ThemeTile({ value, paletteId, highContrast, label, selected, onPress }: {
   value: ThemePreference
   paletteId: ThemePaletteId
+  highContrast: boolean
   label: string
   selected: boolean
   onPress: () => void
 }) {
   const styles = useThemedStyles(createStyles)
-  const light = resolveThemeColors('light', paletteId)
-  const dark = resolveThemeColors('dark', paletteId)
+  const light = resolveThemeColors('light', paletteId, highContrast)
+  const dark = resolveThemeColors('dark', paletteId, highContrast)
   const page = (palette: ThemeColors) => (
     <View style={[StyleSheet.absoluteFill, styles.themeTilePage]}>
       <View style={[styles.themeTileLine, { width: '58%', backgroundColor: palette.subtle }]} />
@@ -98,20 +100,34 @@ function ThemeTile({ value, paletteId, label, selected, onPress }: {
   )
 }
 
-export function ChatAppearanceScreen({ active = true, onBack }: { active?: boolean; onBack: () => void }) {
-  const { colors, appearance } = useTheme()
+export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sectionResetKey = 0, children }: {
+  active?: boolean
+  onBack: () => void
+  embeddedTitle?: string
+  sectionResetKey?: number
+  children?: ReactNode
+}) {
+  const { colors, scheme, appearance, highContrast } = useTheme()
   const themePreference = useAppStore(state => state.themePreference)
   const setThemePreference = useAppStore(state => state.setThemePreference)
+  const highContrastPreference = useAppStore(state => state.highContrastPreference)
+  const setHighContrastPreference = useAppStore(state => state.setHighContrastPreference)
   const setChatAppearance = useAppStore(state => state.setChatAppearance)
   const resetChatAppearance = useAppStore(state => state.resetChatAppearance)
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
   const { contentMaxWidth, landscape, compactHeight, sheetMaxHeight } = useResponsiveLayout()
+  const embedded = embeddedTitle !== undefined
+  const columnWidth = embedded ? SETTINGS_DETAIL_MAX_WIDTH : landscape ? contentMaxWidth : undefined
   const [activePicker, setActivePicker] = useState<AppearancePickerKey | undefined>(undefined)
   const [scrolled, setScrolled] = useState(false)
   const scrolledRef = useRef(false)
-  const backStateRef = useRef({ active, activePicker, onBack })
-  backStateRef.current = { active, activePicker, onBack }
+  const backStateRef = useRef({ active, activePicker, embedded, onBack })
+  backStateRef.current = { active, activePicker, embedded, onBack }
+
+  useEffect(() => {
+    if (embedded) setActivePicker(undefined)
+  }, [embedded, sectionResetKey])
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -120,6 +136,7 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
         setActivePicker(undefined)
         return true
       }
+      if (backStateRef.current.embedded) return false
       backStateRef.current.onBack()
       return true
     })
@@ -128,6 +145,7 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
 
   const isDefault =
     themePreference === 'system'
+    && highContrastPreference === 'system'
     && appearance.fontScale === DEFAULT_CHAT_APPEARANCE.fontScale
     && appearance.accent === DEFAULT_CHAT_APPEARANCE.accent
     && appearance.bubbleStyle === DEFAULT_CHAT_APPEARANCE.bubbleStyle
@@ -143,7 +161,7 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
         : appearance.bubbleStyle === 'minimal'
           ? styles.previewBubbleMinimal
           : styles.previewBubbleSoft
-  const userPalettes = getUserBubblePalettes(colors)
+  const userPalettes = getUserBubblePalettes(colors, highContrast)
   const bubblePalette = isSolid ? userPalettes.solid : userPalettes.soft
 
   const bubbleOptions: { value: ChatBubbleStyle; label: string }[] = [
@@ -169,23 +187,41 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
   const activeBubbleLabel = bubbleOptions.find(o => o.value === appearance.bubbleStyle)?.label ?? zhCN.settings.bubbleSoft
   const activeCodeThemeLabel = codeThemeOptions.find(o => o.value === appearance.codeTheme)?.label ?? zhCN.settings.codeThemeAuto
   const activeTypographyLabel = typographyOptions.find(o => o.value === appearance.fontScale)?.label ?? zhCN.settings.fontSizeMd
+  const contrastOptions: { value: HighContrastPreference; label: string }[] = [
+    { value: 'system', label: zhCN.settings.highContrastFollowSystem },
+    { value: 'on', label: zhCN.settings.highContrastOn },
+    { value: 'off', label: zhCN.settings.highContrastOff },
+  ]
+  const activeContrastLabel = contrastOptions.find(o => o.value === highContrastPreference)?.label ?? zhCN.settings.highContrastFollowSystem
   const activeTypographySummary = `${activeTypographyLabel} · ${metrics.bodyFontSize} pt`
 
   const update = (patch: Partial<ChatAppearance>) => {
     void setChatAppearance(patch)
   }
 
+  const showDetail = embedded && activePicker !== undefined
   const closePicker = () => setActivePicker(undefined)
 
   const pickerTitle =
     activePicker === 'accent' ? zhCN.settings.accentColor
       : activePicker === 'bubble' ? zhCN.settings.bubbleStyle
         : activePicker === 'codeTheme' ? zhCN.settings.codeTheme
-          : activePicker === 'typography' ? zhCN.settings.typographyPreset
+          : activePicker === 'contrast' ? zhCN.settings.highContrast
+            : activePicker === 'typography' ? zhCN.settings.typographyPreset
             : ''
 
   const pickerListOptions: readonly { value: string; label: string; chosen: boolean; onSelect: () => void }[] =
-    activePicker === 'bubble'
+    activePicker === 'contrast'
+      ? contrastOptions.map(o => ({
+          value: o.value,
+          label: o.label,
+          chosen: o.value === highContrastPreference,
+          onSelect: () => {
+            closePicker()
+            void setHighContrastPreference(o.value)
+          },
+        }))
+      : activePicker === 'bubble'
       ? bubbleOptions.map(o => ({
           value: o.value,
           label: o.label,
@@ -207,261 +243,309 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
           }))
         : []
 
-  return (
-    <View style={styles.flex}>
-      <BlurHeaderFrame
-        inset
-        header={(
-          <TopBar
-            title={zhCN.settings.appearance}
-            centered={48}
-            onBack={onBack}
-            action={(
-              <IconButton
-                label={zhCN.settings.chatAppearanceReset}
-                icon={RotateCcw}
-                dense
-                disabled={isDefault}
-                onPress={() => {
-                  void Promise.all([setThemePreference('system'), resetChatAppearance()])
-                }}
-              />
-            )}
-          />
-        )}
-      >
-        <View style={[styles.stickyPreviewArea, scrolled && styles.stickyPreviewAreaScrolled]}>
-          <View style={[styles.column, landscape && { maxWidth: contentMaxWidth }]}>
-            <View style={styles.previewCanvas}>
-              <ScrollView
-                style={(landscape || compactHeight) ? styles.previewScrollCompact : styles.previewScroll}
-                contentContainerStyle={styles.previewScrollContent}
-                nestedScrollEnabled
-                showsVerticalScrollIndicator={false}
-              >
-                <View pointerEvents="none">
-                  <View style={[styles.previewUserWrap, { marginBottom: Math.max(8, metrics.turnBottomGap - 2) }]}>
-                    <View
-                      style={[
-                        styles.previewUserBubble,
-                        {
-                          paddingHorizontal: metrics.bubblePaddingH,
-                          paddingVertical: metrics.bubblePaddingV,
-                          borderRadius: metrics.bubbleRadius,
-                        },
-                        bubbleContainerStyle,
-                      ]}
-                    >
-                      <View style={{ marginBottom: -metrics.paragraphGap }}>
-                        <NativeMarkdown text={zhCN.settings.chatAppearancePreviewUser} colors={bubblePalette} />
-                      </View>
+  const pickerContent = (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={embedded
+        ? [styles.scrollContent, styles.column, { maxWidth: columnWidth, paddingBottom: spacing.xxxl + insets.bottom }]
+        : styles.pickerList}>
+      {activePicker === 'accent'
+        ? (
+          <View style={styles.paletteGrid} accessibilityRole="radiogroup">
+            {THEME_PALETTE_IDS.map(id => {
+              const def = COLOR_PALETTES[id]
+              const chosen = id === resolveThemePaletteId(appearance.accent)
+              const { scale } = def
+              const resolved = resolveThemeColors(scheme, id, highContrast)
+              const swatches = highContrast
+                ? [resolved.primarySoft, resolved.primary, resolved.primaryStrong ?? resolved.primary]
+                : scheme === 'dark'
+                  ? [scale[900], scale[700], scale[400]]
+                  : [scale[50], scale[300], scale[600]]
+              return (
+                <Pressable
+                  key={id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={def.name}
+                  accessibilityState={{ checked: chosen }}
+                  onPress={() => {
+                    closePicker()
+                    update({ accent: id })
+                  }}
+                  style={({ pressed }) => [
+                    styles.paletteCard,
+                    chosen && styles.paletteCardSelected,
+                    pressed && styles.paletteCardPressed,
+                  ]}
+                >
+                  <View style={styles.paletteCardHeader}>
+                    <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
+                      {def.name}
+                    </Text>
+                    {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
+                  </View>
+                  <View style={styles.paletteStrip}>
+                    {swatches.map((swatch, swatchIdx) => (
+                      <View key={swatchIdx} style={[styles.paletteStripStop, { backgroundColor: swatch }]} />
+                    ))}
+                  </View>
+                </Pressable>
+              )
+            })}
+          </View>
+        )
+        : activePicker === 'typography'
+          ? (
+            <View style={styles.paletteGrid} accessibilityRole="radiogroup" accessibilityLabel={zhCN.settings.typographyPreset}>
+              {typographyOptions.map(option => {
+                const chosen = option.value === appearance.fontScale
+                const preset = TYPOGRAPHY_PRESETS[option.value]
+                const trackingText = preset.letterSpacing === 0 ? '0' : `+${preset.letterSpacing}`
+                const specText = zhCN.settings.typographySpec(preset.bodyFontSize, preset.bodyLineHeight, trackingText)
+                const barColor = chosen ? colors.primary : colors.subtle
+                return (
+                  <Pressable
+                    key={option.value}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${option.label} ${specText}`}
+                    accessibilityState={{ checked: chosen }}
+                    onPress={() => {
+                      closePicker()
+                      update({ fontScale: option.value })
+                    }}
+                    style={({ pressed }) => [
+                      styles.paletteCard,
+                      chosen && styles.paletteCardSelected,
+                      pressed && styles.paletteCardPressed,
+                    ]}
+                  >
+                    <View style={styles.paletteCardHeader}>
+                      <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
+                        {option.label}
+                      </Text>
+                      {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
                     </View>
-                  </View>
-                  <View style={[styles.previewAssistantWrap, { marginBottom: -metrics.paragraphGap }]}>
-                    <NativeMarkdown text={zhCN.settings.chatAppearancePreviewAssistant} />
-                  </View>
-                </View>
-              </ScrollView>
-            </View>
-          </View>
-        </View>
-
-        <ScrollView
-          style={styles.flex}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingTop: 4, paddingBottom: spacing.xxxl + insets.bottom },
-          ]}
-          scrollEventThrottle={16}
-          onScroll={event => {
-            const next = event.nativeEvent.contentOffset.y > 2
-            if (next !== scrolledRef.current) {
-              scrolledRef.current = next
-              setScrolled(next)
-            }
-          }}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={[styles.column, landscape && { maxWidth: contentMaxWidth }]}>
-            <Text style={styles.sectionLabelFirst}>{zhCN.settings.themeAndColor}</Text>
-            <GroupCard>
-              <View style={styles.themeTilesWrap}>
-                <View style={styles.themeTiles} accessibilityRole="radiogroup">
-                  {themeOptions().map(option => (
-                    <ThemeTile
-                      key={option.value}
-                      value={option.value}
-                      paletteId={appearance.accent}
-                      label={option.name}
-                      selected={option.value === themePreference}
-                      onPress={() => void setThemePreference(option.value)}
-                    />
-                  ))}
-                </View>
-              </View>
-              <GroupRow
-                icon={Palette}
-                label={zhCN.settings.accentColor}
-                value={COLOR_PALETTES[appearance.accent].name}
-                accessory={<View style={[styles.accentDot, { backgroundColor: colors.primary }]} />}
-                chevron
-                onPress={() => setActivePicker('accent')}
-              />
-            </GroupCard>
-
-            <Text style={styles.sectionLabel}>{zhCN.settings.chat}</Text>
-            <GroupCard>
-              <GroupRow
-                first
-                icon={MessageSquare}
-                label={zhCN.settings.bubbleStyle}
-                value={activeBubbleLabel}
-                chevron
-                onPress={() => setActivePicker('bubble')}
-              />
-              <GroupRow
-                icon={Code2}
-                label={zhCN.settings.codeTheme}
-                value={activeCodeThemeLabel}
-                chevron
-                onPress={() => setActivePicker('codeTheme')}
-              />
-            </GroupCard>
-
-            <Text style={styles.sectionLabel}>{zhCN.bots.layoutLabel}</Text>
-            <GroupCard>
-              <GroupRow
-                first
-                icon={TypeIcon}
-                label={zhCN.settings.typographyPreset}
-                value={activeTypographySummary}
-                chevron
-                onPress={() => setActivePicker('typography')}
-              />
-            </GroupCard>
-          </View>
-        </ScrollView>
-      </BlurHeaderFrame>
-
-      <SheetModal
-        visible={activePicker !== undefined}
-        onClose={closePicker}
-        sheetStyle={[styles.pickerDialog, { maxHeight: sheetMaxHeight }]}
-      >
-        <View style={styles.pickerHeader}>
-          <Text style={styles.pickerTitle} accessibilityRole="header">{pickerTitle}</Text>
-          <IconButton label={zhCN.common.close} icon={X} onPress={closePicker} />
-        </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pickerList}>
-          {activePicker === 'accent'
-            ? (
-              <View style={styles.paletteGrid} accessibilityRole="radiogroup">
-                {THEME_PALETTE_IDS.map(id => {
-                  const def = COLOR_PALETTES[id]
-                  const chosen = id === appearance.accent
-                  return (
-                    <Pressable
-                      key={id}
-                      accessibilityRole="radio"
-                      accessibilityLabel={def.name}
-                      accessibilityState={{ checked: chosen }}
-                      onPress={() => {
-                        closePicker()
-                        update({ accent: id })
-                      }}
-                      style={({ pressed }) => [
-                        styles.paletteCard,
-                        chosen && styles.paletteCardSelected,
-                        pressed && styles.paletteCardPressed,
-                      ]}
-                    >
-                      <View style={styles.paletteCardHeader}>
-                        <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
-                          {def.name}
-                        </Text>
-                        {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
-                      </View>
-                      <View style={styles.paletteStrip}>
-                        {PALETTE_STOPS.map(stop => (
-                          <View key={stop} style={[styles.paletteStripStop, { backgroundColor: def.scale[stop] }]} />
-                        ))}
-                      </View>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            )
-            : activePicker === 'typography'
-              ? (
-                <View style={styles.paletteGrid} accessibilityRole="radiogroup" accessibilityLabel={zhCN.settings.typographyPreset}>
-                  {typographyOptions.map(option => {
-                    const chosen = option.value === appearance.fontScale
-                    const preset = TYPOGRAPHY_PRESETS[option.value]
-                    const trackingText = preset.letterSpacing === 0 ? '0' : `+${preset.letterSpacing}`
-                    const specText = zhCN.settings.typographySpec(preset.bodyFontSize, preset.bodyLineHeight, trackingText)
-                    const barColor = chosen ? colors.primary : colors.subtle
-                    return (
-                      <Pressable
-                        key={option.value}
-                        accessibilityRole="radio"
-                        accessibilityLabel={`${option.label} ${specText}`}
-                        accessibilityState={{ checked: chosen }}
-                        onPress={() => {
-                          closePicker()
-                          update({ fontScale: option.value })
-                        }}
-                        style={({ pressed }) => [
-                          styles.paletteCard,
-                          chosen && styles.paletteCardSelected,
-                          pressed && styles.paletteCardPressed,
+                    <View style={[styles.typographyCardSpecimen, chosen && styles.typographyCardSpecimenSelected]}>
+                      <Text
+                        style={[
+                          styles.typographyCardAa,
+                          { fontSize: TYPOGRAPHY_SPECIMEN_FONT_SIZE[option.value], letterSpacing: preset.letterSpacing },
+                          chosen && styles.typographyCardAaSelected,
                         ]}
                       >
-                        <View style={styles.paletteCardHeader}>
-                          <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
-                            {option.label}
-                          </Text>
-                          {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
-                        </View>
-                        <View style={[styles.typographyCardSpecimen, chosen && styles.typographyCardSpecimenSelected]}>
-                          <Text
-                            style={[
-                              styles.typographyCardAa,
-                              { fontSize: TYPOGRAPHY_SPECIMEN_FONT_SIZE[option.value], letterSpacing: preset.letterSpacing },
-                              chosen && styles.typographyCardAaSelected,
-                            ]}
-                          >
-                            Aa
-                          </Text>
-                          <View style={[styles.typographyCardBars, { gap: TYPOGRAPHY_SPECIMEN_BAR_GAP[option.value] }]}>
-                            <View style={[styles.typographyCardBar, { width: '100%', backgroundColor: barColor }]} />
-                            <View style={[styles.typographyCardBar, { width: '74%', backgroundColor: barColor, opacity: 0.72 }]} />
-                          </View>
-                        </View>
-                        <Text style={[styles.typographyCardMeta, chosen && styles.typographyCardMetaSelected]} numberOfLines={1}>
-                          {specText}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              )
-              : (
-                <GroupCard>
-                  {pickerListOptions.map((option, index) => (
-                    <GroupRow
-                      key={option.value}
-                      first={index === 0}
-                      label={option.label}
-                      selected={option.chosen}
-                      chevron={false}
-                      accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                      onPress={option.onSelect}
-                    />
-                  ))}
-                </GroupCard>
+                        Aa
+                      </Text>
+                      <View style={[styles.typographyCardBars, { gap: TYPOGRAPHY_SPECIMEN_BAR_GAP[option.value] }]}>
+                        <View style={[styles.typographyCardBar, { width: '100%', backgroundColor: barColor }]} />
+                        <View style={[styles.typographyCardBar, { width: '74%', backgroundColor: barColor, opacity: 0.72 }]} />
+                      </View>
+                    </View>
+                    <Text style={[styles.typographyCardMeta, chosen && styles.typographyCardMetaSelected]} numberOfLines={1}>
+                      {specText}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          )
+          : (
+            <GroupCard>
+              {pickerListOptions.map((option, index) => (
+                <GroupRow
+                  key={option.value}
+                  first={index === 0}
+                  label={option.label}
+                  selected={option.chosen}
+                  chevron={false}
+                  accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
+                  onPress={option.onSelect}
+                />
+              ))}
+            </GroupCard>
+          )}
+    </ScrollView>
+  )
+
+  const previewMessages = (
+    <View pointerEvents="none">
+      <View style={[styles.previewUserWrap, { marginBottom: Math.max(8, metrics.turnBottomGap - 2) }]}>
+        <View
+          style={[
+            styles.previewUserBubble,
+            {
+              paddingHorizontal: metrics.bubblePaddingH,
+              paddingVertical: metrics.bubblePaddingV,
+              borderRadius: metrics.bubbleRadius,
+            },
+            bubbleContainerStyle,
+          ]}
+        >
+          <View style={{ marginBottom: -metrics.paragraphGap }}>
+            <NativeMarkdown text={zhCN.settings.chatAppearancePreviewUser} colors={bubblePalette} />
+          </View>
+        </View>
+      </View>
+      <View style={[styles.previewAssistantWrap, { marginBottom: -metrics.paragraphGap }]}>
+        <NativeMarkdown text={zhCN.settings.chatAppearancePreviewAssistant} />
+      </View>
+    </View>
+  )
+
+  return (
+    <View style={styles.flex}>
+      <View style={styles.flex} pointerEvents={showDetail ? 'none' : 'auto'}
+        accessibilityElementsHidden={showDetail} importantForAccessibility={showDetail ? 'no-hide-descendants' : 'auto'}>
+        <BlurHeaderFrame
+          inset
+          hasHeaderChip={embedded}
+          header={(
+            <TopBar
+              title={embeddedTitle ?? zhCN.settings.appearance}
+              centered={48}
+              onBack={embedded ? undefined : onBack}
+              action={(
+                <IconButton
+                  label={zhCN.settings.chatAppearanceReset}
+                  icon={RotateCcw}
+                  dense
+                  disabled={isDefault}
+                  onPress={() => {
+                    void Promise.all([setThemePreference('system'), setHighContrastPreference('system'), resetChatAppearance()])
+                  }}
+                />
               )}
-        </ScrollView>
-      </SheetModal>
+            />
+          )}
+        >
+          {!embedded && (
+            <View style={[styles.stickyPreviewArea, scrolled && styles.stickyPreviewAreaScrolled]}>
+              <View style={[styles.column, { maxWidth: columnWidth }]}>
+                <View style={styles.previewCanvas}>
+                  <ScrollView
+                    style={(landscape || compactHeight) ? styles.previewScrollCompact : styles.previewScroll}
+                    contentContainerStyle={styles.previewScrollContent}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator={false}
+                  >
+                    {previewMessages}
+                  </ScrollView>
+                </View>
+              </View>
+            </View>
+          )}
+
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingTop: 4, paddingBottom: spacing.xxxl + insets.bottom },
+            ]}
+            scrollEventThrottle={16}
+            onScroll={embedded ? undefined : event => {
+              const next = event.nativeEvent.contentOffset.y > 2
+              if (next !== scrolledRef.current) {
+                scrolledRef.current = next
+                setScrolled(next)
+              }
+            }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={[styles.column, { maxWidth: columnWidth }]}>
+              {embedded && (
+                <View style={[styles.previewCanvas, styles.previewScrollContent, styles.inlinePreview]}>
+                  {previewMessages}
+                </View>
+              )}
+              {children}
+              <Text style={styles.sectionLabelFirst}>{zhCN.settings.themeAndColor}</Text>
+              <GroupCard>
+                <View style={styles.themeTilesWrap}>
+                  <View style={styles.themeTiles} accessibilityRole="radiogroup">
+                    {themeOptions().map(option => (
+                      <ThemeTile
+                        key={option.value}
+                        value={option.value}
+                        paletteId={appearance.accent}
+                        highContrast={highContrast}
+                        label={option.name}
+                        selected={option.value === themePreference}
+                        onPress={() => void setThemePreference(option.value)}
+                      />
+                    ))}
+                  </View>
+                </View>
+                <GroupRow
+                  icon={Contrast}
+                  label={zhCN.settings.highContrast}
+                  value={activeContrastLabel}
+                  accessibilityLabel={`${zhCN.settings.highContrast}: ${activeContrastLabel}`}
+                  chevron
+                  onPress={() => setActivePicker('contrast')}
+                />
+                <GroupRow
+                  icon={Palette}
+                  label={zhCN.settings.accentColor}
+                  value={COLOR_PALETTES[resolveThemePaletteId(appearance.accent)].name}
+                  accessory={<View style={[styles.accentDot, { backgroundColor: colors.primary }]} />}
+                  chevron
+                  onPress={() => setActivePicker('accent')}
+                />
+              </GroupCard>
+
+              <Text style={styles.sectionLabel}>{zhCN.settings.chat}</Text>
+              <GroupCard>
+                <GroupRow
+                  first
+                  icon={MessageSquare}
+                  label={zhCN.settings.bubbleStyle}
+                  value={activeBubbleLabel}
+                  chevron
+                  onPress={() => setActivePicker('bubble')}
+                />
+                <GroupRow
+                  icon={Code2}
+                  label={zhCN.settings.codeTheme}
+                  value={activeCodeThemeLabel}
+                  chevron
+                  onPress={() => setActivePicker('codeTheme')}
+                />
+              </GroupCard>
+
+              <Text style={styles.sectionLabel}>{zhCN.bots.layoutLabel}</Text>
+              <GroupCard>
+                <GroupRow
+                  first
+                  icon={TypeIcon}
+                  label={zhCN.settings.typographyPreset}
+                  value={activeTypographySummary}
+                  chevron
+                  onPress={() => setActivePicker('typography')}
+                />
+              </GroupCard>
+            </View>
+          </ScrollView>
+        </BlurHeaderFrame>
+      </View>
+
+      {embedded ? (
+        activePicker !== undefined && (
+          <View style={[StyleSheet.absoluteFill, styles.flex]}>
+            <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={pickerTitle} onBack={closePicker} />}>
+              {pickerContent}
+            </BlurHeaderFrame>
+          </View>
+        )
+      ) : (
+        <SheetModal
+          visible={activePicker !== undefined}
+          onClose={closePicker}
+          sheetStyle={[styles.pickerDialog, { maxHeight: sheetMaxHeight }]}
+        >
+          <View style={styles.pickerHeader}>
+            <Text style={styles.pickerTitle} accessibilityRole="header">{pickerTitle}</Text>
+            <IconButton label={zhCN.common.close} icon={X} onPress={closePicker} />
+          </View>
+          {pickerContent}
+        </SheetModal>
+      )}
     </View>
   )
 }
@@ -476,17 +560,17 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.lg,
       paddingTop: 2,
       paddingBottom: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderBottomColor: 'transparent',
     },
     stickyPreviewAreaScrolled: {
-      borderBottomColor: colors.separator,
+      borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     previewCanvas: {
       ...continuousRadius(radius.xl),
       backgroundColor: colors.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       overflow: 'hidden',
     },
     previewScroll: {
@@ -499,6 +583,7 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 14,
       paddingVertical: 12,
     },
+    inlinePreview: { marginBottom: spacing.lg },
     previewUserWrap: {
       alignSelf: 'flex-end',
       maxWidth: '88%',
@@ -508,11 +593,13 @@ function createStyles(colors: ThemeColors) {
     },
     previewBubbleSoft: {
       backgroundColor: colors.userBubble ?? colors.surfaceStrong,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     previewBubbleTinted: {
       backgroundColor: colors.primarySoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     previewBubbleSolid: {
       backgroundColor: colors.primary,
@@ -520,7 +607,7 @@ function createStyles(colors: ThemeColors) {
     previewBubbleMinimal: {
       backgroundColor: 'transparent',
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     previewAssistantWrap: {
       alignSelf: 'stretch',
@@ -553,8 +640,8 @@ function createStyles(colors: ThemeColors) {
       width: 12,
       height: 12,
       borderRadius: 6,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     typographyCardSpecimen: {
       flexDirection: 'row',
@@ -564,8 +651,8 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 9,
       borderRadius: radius.sm,
       backgroundColor: colors.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     typographyCardSpecimenSelected: {
       borderColor: colors.primary,
@@ -619,8 +706,8 @@ function createStyles(colors: ThemeColors) {
       aspectRatio: 1.55,
       borderRadius: radius.md,
       overflow: 'hidden',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     themeTilePage: {
       padding: 10,
@@ -659,7 +746,7 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 9,
       borderRadius: radius.md,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       backgroundColor: colors.surfaceStrong,
       gap: 7,
     },
@@ -668,7 +755,7 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.primarySoft,
     },
     paletteCardPressed: {
-      opacity: 0.82,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.82,
     },
     paletteCardHeader: {
       flexDirection: 'row',
@@ -687,11 +774,11 @@ function createStyles(colors: ThemeColors) {
     },
     paletteStrip: {
       flexDirection: 'row',
-      height: 9,
-      borderRadius: 5,
+      height: 11,
+      borderRadius: 5.5,
       overflow: 'hidden',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     paletteStripStop: {
       flex: 1,

@@ -41,8 +41,11 @@ describe('Remote file download integrity', () => {
     } })))
   })
 
-  it('rejects paths outside the requested workspace before connecting', () => {
-    for (const path of ['../secret', '/etc/passwd', 'C:\\secret', 'dir/../secret', 'bad\0name']) {
+  it('rejects malformed paths before connecting and delegates absolute path authorization to the Host', () => {
+    for (const path of ['/etc/hosts', 'C:\\reports\\file.txt']) {
+      expect(sessionToolInputs.remote_download_file.safeParse({ hostId: 'host', backend: 'harness', workspaceId: 'workspace', sessionId: 'session', path }).success).toBe(true)
+    }
+    for (const path of ['../secret', '//server/share', 'C:secret', 'dir/../secret', 'bad\0name']) {
       expect(sessionToolInputs.remote_download_file.safeParse({ hostId: 'host', backend: 'harness', workspaceId: 'workspace', sessionId: 'session', path }).success).toBe(false)
     }
   })

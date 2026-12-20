@@ -1,4 +1,4 @@
-import { base64ToBytes as decodeBase64, bytesToBase64 } from '@dsh-remote/protocol'
+import { base64ToBytes as decodeBase64, bytesToBase64 } from '@ds-harness-remote/protocol'
 import { isBotObject, object, text, type BotRemoteClient } from './bot-catalog'
 
 export const BOT_STAGED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
@@ -248,6 +248,7 @@ export async function saveBotDownloadedFile(file: BotDownloadedFile): Promise<bo
   }
 
   const temp = new LocalFile(Paths.cache, `bot-${Date.now()}-${safeName}`)
+  temp.create()
   const handle = temp.open(FileMode.Truncate)
   try {
     handle.writeBytes(file.bytes)
@@ -255,8 +256,8 @@ export async function saveBotDownloadedFile(file: BotDownloadedFile): Promise<bo
     handle.close()
   }
   try {
-    await Share.share({ url: temp.uri, title: safeName })
-    return true
+    const result = await Share.share({ url: temp.uri, title: safeName })
+    return result.action === Share.sharedAction
   } finally {
     try {
       if (temp.exists) temp.delete()

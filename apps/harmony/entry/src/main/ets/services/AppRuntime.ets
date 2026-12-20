@@ -1,22 +1,24 @@
+import { ImageLoad } from '../util/ImageLoad';
 import { DshWebLan } from '../net/DshWebLan';
 import { DshWebGrant, parseDshWebGrant } from '../net/DshWebGrant';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
 import { BotCatalog, BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
 import { TerminalSession } from '../net/TerminalSession';
 import { HostPluginBundle } from '../net/PluginInventory';
-import { common } from '@kit.AbilityKit';
+import { common, wantAgent } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
 import { SecureStore, StoredServerConfig } from './SecureStore';
-import { RemoteServerApi, RemoteApiError, normalizeServerUrl, proGateway, websocketUrl, QrLoginSession, QrLoginPoll,
+import { RemoteServerApi, RemoteApiError, normalizeServerUrl, isGatewayOrigin, websocketUrl, QrLoginSession, QrLoginPoll,
   AccountMembership, OAuthProvider, HostPresence, initClientVersion } from '../net/ServerApi';
 import { CloseVerdict, RelayConnectionInfo, RelayTransport, RelayTransportOptions } from '../net/RelayTransport';
 import { SecureTransport } from '../net/SecureTransport';
 import { TransportUpgrader, TransportUpgraderOptions, TransportUpgradeTelemetry } from '../net/TransportUpgrader';
 import { TRANSPORT_UPGRADE_CAPABILITY } from '../protocol/TransportUpgrade';
+import { normalizeTransportPreference, TRANSPORT_AUTO, TRANSPORT_RELAY, TransportPlan, transportPlan } from '../net/TransportPreference';
 import { RemoteClientCore, RemoteClientError } from '../net/RemoteClientCore';
-import { RemoteGateway, RemoteGatewayError, RemoteHostFeatures } from '../net/RemoteGateway';
+import { RemoteGateway, RemoteGatewayError, RemoteHostFeatures, toGatewayError } from '../net/RemoteGateway';
 import { HarnessAlphaClient, HarnessClientFrame, HarnessHistoryEntry, HarnessRemoteSession,
   DirectoryEntry, HarnessSchedule, HarnessScheduleDelivery, HarnessSessionEvent, HarnessWorkspace,
   HarnessWorkspaceSnapshot, HistoryPage, PromptImagePart, WorkspaceTextPage, WorkspaceGitStatus, WorkspaceGitDiff,
@@ -28,8 +30,10 @@ import { logInfo, logWarn, logError } from '../util/Log';
 import { isVisibleSession } from '../util/SessionVisibility';
 import { keepModelSelection } from '../util/ModelSelection';
 import { keepQueuedUnlessHostSaysIn } from '../util/QueuedPrompts';
+import { SessionDraftStore } from '../util/ComposerQuotes';
 import { setEnglish, resolveEnglish, systemEnglish, english, t } from './I18n';
 import { RtcBridge } from './RtcBridge';
+import { ConnectAttemptGuard } from './ConnectAttemptGuard';
 import { NetworkMonitor, networkTypeLabel } from './NetworkMonitor';
 import { NetTrace, TraceSample } from '../util/NetTrace';
 import { LinkLog } from './LinkLog';
@@ -121,6 +125,19 @@ export class ChatItem {
  * Application state machine: login -> devices -> connect -> chat.
  * The UI subscribes via `onUiUpdate` and copies the public fields into @State.
  */
+// 审批、提问使用互不重叠的正整数区间，避开固定的完成通知 ID。
+const NOTICE_RANGE: number = 1000000000;
+const APPROVAL_NOTICE_BASE: number = 102000;
+const QUESTION_NOTICE_BASE: number = APPROVAL_NOTICE_BASE + NOTICE_RANGE;
+
+function noticeIdFor(base: number, key: string): number {
+  let hash: number = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 131 + key.charCodeAt(i)) % NOTICE_RANGE;
+  }
+  return base + hash;
+}
+
 /** commands/execute 的回执是 `{commandId, result:{kind,text}}`，文案在里层。 */
 function commandReplyText(result: Record<string, Object> | undefined): string {
   if (result === undefined) {
@@ -137,6 +154,10 @@ export class AppRuntime {
   private store: SecureStore = new SecureStore();
   /** 应用沙箱目录（导出诊断文件用）。 */
   private filesDir: string = '';
+  /** 通知点击回拉用的自身 ability 身份（从 UIAbilityContext 读取，别硬编码包名）。 */
+  private noticeOperations: Map<number, Promise<void>> = new Map<number, Promise<void>>();
+  private notifyBundleName: string = '';
+  private notifyAbilityName: string = '';
   private config: StoredServerConfig | undefined = undefined;
   private identity: DeviceIdentity | undefined = undefined;
   private credentials: TokenPair | undefined = undefined;
@@ -187,6 +208,9 @@ export class AppRuntime {
    *  concurrent refreshes would log the user out for good. */
   private authPromise: Promise<RemoteServerApi> | undefined = undefined;
   private connectCancelled: boolean = false;
+  /** 每次 connectDevice 的代际；旧异步尝试不得触碰新连接的共享状态。 */
+  private readonly connectAttempts: ConnectAttemptGuard = new ConnectAttemptGuard();
+  private activeConnectAttempt: number = 0;
   /** QR login state: the scanned URL plus the poll timer that watches it. */
   qrUrl: string = '';
   /** Login providers offered by the Server; empty until loaded. */
@@ -202,6 +226,10 @@ export class AppRuntime {
   private lastDeviceId: string = '';
   /** 会话列表失败后是否已经排过一次自动重试（防抖，别循环）。 */
   private sessionListAutoRetried: boolean = false;
+  private archivedSessionsLoaded: boolean = false;
+  private archivedSessionsLoading: boolean = false;
+  private archivedSessionsLoadedSignature: string = '';
+  private sessionCatalogRevision: number = 0;
   /** 上一次成功拉到的会话列表（按主机记）：抖动时侧栏不要一下清空。 */
   private sessionsSnapshot: HarnessRemoteSession[] = [];
   private sessionsSnapshotHost: string = '';
@@ -258,6 +286,8 @@ export class AppRuntime {
   compactHistory: boolean = false;
   /** 已发送文本里的 Key/Token 默认打码（点气泡可看原文）。 */
   secretMask: boolean = true;
+  /** 连接方式：0 自动 / 1 TURN 优先 / 2 仅服务器中继（设置页可切换）。 */
+  transportPreference: number = TRANSPORT_AUTO;
   /** 本轮开始时刻/步数：用来看「这一轮跑了多久、走了几步」。 */
   private turnStartedAt: number = 0;
   private turnSteps: number = 0;
@@ -281,6 +311,8 @@ export class AppRuntime {
   steerMode: boolean = false;
   /** 会话搜索结果；null 表示未在搜索。 */
   searchResults: HarnessRemoteSession[] | undefined = undefined;
+  private searchGeneration: number = 0;
+  private searchNavigationGeneration: number = 0;
   /** 当前会话的上下文占用百分比（0 表示未知）。 */
   contextPercent: number = 0;
   /** 当前会话的权限预设；空表示未从主机读到。 */
@@ -371,8 +403,11 @@ export class AppRuntime {
   petEnabled: boolean = true;
   /** 桌宠「完成」动作只亮一会儿，记录时刻。 */
   petDoneAt: number = 0;
-  /** 会话输入草稿（sessionId -> 文本）。 */
+  /** 会话输入草稿（sessionId -> 文本 / 待发送引用）。 */
   drafts: Record<string, string> = {};
+  draftQuotes: Record<string, string[]> = {};
+  draftRevision: number = 0;
+  private draftStore: SessionDraftStore = new SessionDraftStore();
   /** 本地提示词库。 */
   prompts: string[] = [];
   /** 主机侧的归档 / 置顶集合（workspace/follow baseline 与归档、置顶回执同步）。 */
@@ -590,6 +625,14 @@ export class AppRuntime {
     } catch (error) {
       this.filesDir = '';
     }
+    try {
+      const abilityContext: common.UIAbilityContext = context as common.UIAbilityContext;
+      this.notifyBundleName = abilityContext.abilityInfo.bundleName;
+      this.notifyAbilityName = abilityContext.abilityInfo.name;
+    } catch (error) {
+      this.notifyBundleName = '';
+      this.notifyAbilityName = '';
+    }
     LinkLog.init(context);
     this.startNetworkMonitor();
     this.startLinkProbe();
@@ -623,7 +666,12 @@ export class AppRuntime {
       this.showInspector = this.store.loadShowInspector();
       this.compactHistory = this.store.loadCompactHistory();
       this.secretMask = this.store.loadSecretMask();
+      this.transportPreference = this.store.loadTransportPreference();
       this.drafts = this.store.loadDrafts();
+      this.draftQuotes = this.store.loadDraftQuotes();
+      this.draftStore.load(this.drafts, this.draftQuotes);
+      this.drafts = this.draftStore.textSnapshot();
+      this.draftQuotes = this.draftStore.quotesSnapshot();
       this.prompts = this.store.loadPrompts();
       const meta: Record<string, string[]> = this.store.loadSessionMeta();
       this.favoriteSessions = meta['favorites'] !== undefined ? meta['favorites'] : [];
@@ -652,7 +700,7 @@ export class AppRuntime {
         logInfo('auto-connect last host ' + lastHost);
         LinkLog.write('conn', '启动后自动连接上次的主机 ' + lastHost);
         setTimeout(() => {
-          if (this.phase === PHASE_DEVICES && this.core === undefined && this.autoConnectLastHost) {
+          if (this.phase === PHASE_DEVICES && this.core === undefined && this.autoConnectLastHost && !this.autoConnectSuppressed) {
             this.connectDevice(lastHost).catch((error: Error) => {
               logWarn('auto connect failed');
             });
@@ -905,6 +953,8 @@ export class AppRuntime {
       this.teardownConnection();
       this.keepAliveDeviceId = '';
     }
+    const attempt: number = this.connectAttempts.begin();
+    this.activeConnectAttempt = attempt;
     this.connectCancelled = false;
     this.lastDeviceId = deviceId;
     this.phase = PHASE_CONNECTING;
@@ -912,11 +962,30 @@ export class AppRuntime {
     this.connectStage = '';
     this.errorMsg = '';
     this.notify();
-    this.armConnectDeadline(deviceId);
+    this.armConnectDeadline(deviceId, attempt);
     let routeKey: string = '';
     let openingGateway: boolean = false;
     let routeRelay: RelayTransport | undefined = undefined;
+    let attemptCore: RemoteClientCore | undefined = undefined;
+    let attemptHarness: HarnessAlphaClient | undefined = undefined;
     let usedCachedGateway: boolean = false;
+    const discardStaleAttempt = (): void => {
+      if (attemptHarness !== undefined) {
+        attemptHarness.close(false).catch(() => undefined);
+      }
+      if (attemptCore !== undefined) {
+        attemptCore.close();
+      }
+      if (routeRelay !== undefined) {
+        if (routeRelay === this.activeRelay) {
+          this.activeRelay = undefined;
+        }
+        if (routeRelay === this.pendingRelay) {
+          this.pendingRelay = undefined;
+        }
+        routeRelay.close();
+      }
+    };
     try {
       const config: StoredServerConfig | undefined = this.config;
       const identity: DeviceIdentity | undefined = this.identity;
@@ -939,26 +1008,39 @@ export class AppRuntime {
       // 二者互不依赖（RelayTransport 只需要 deviceId，身份公钥是给 Noise 用的）。
       routeKey = JSON.stringify([config.baseUrl, config.email, identity.deviceId, deviceId]);
       const stored = this.store.loadHostGateway(routeKey);
-      usedCachedGateway = stored === config.baseUrl || stored === proGateway(config.baseUrl);
+      usedCachedGateway = isGatewayOrigin(config.baseUrl, stored);
       const gatewayOrigin = usedCachedGateway
         ? stored : await (await this.ensureApi()).discoverHostGateway(deviceId);
-      if (this.config !== config || this.connectCancelled) throw new Error('Connection cancelled');
+      if (this.config !== config || !this.isCurrentConnectAttempt(attempt)) throw new Error('Connection cancelled');
       const relayOptions: RelayTransportOptions = new RelayTransportOptions();
       relayOptions.deviceId = identity.deviceId;
       relayOptions.accessToken = credentials.accessToken;
       relayOptions.targetDeviceId = deviceId;
       // 隐藏的 Web 桥要 onPageEnd 之后才算 ready；刚启动就点「连接」时它常常还没好，
       // 那样会直接判「桥未就绪」回落中继，用户看到的就是"明明同网段却显示中继"。
-      await this.waitForRtcBridge(2500);
-      relayOptions.rtc = this.rtcBridge;
-      // LAN 请求保持直连优先；回落中继后仍可经认证 RPC 带内升级。
-      relayOptions.relayFirst = this.rtcBridge !== undefined && this.rtcBridge.isReady();
+      // 「仅服务器中继」完全不碰 WebRTC，也就不必白等一个用不上的桥。
+      const preference: number = normalizeTransportPreference(this.transportPreference);
+      if (preference !== TRANSPORT_RELAY) {
+        await this.waitForRtcBridge(2500);
+      }
+      if (!this.isCurrentConnectAttempt(attempt)) throw new Error('Connection cancelled');
+      const bridgeReady: boolean = this.rtcBridge !== undefined && this.rtcBridge.isReady();
+      const plan: TransportPlan = transportPlan(preference, bridgeReady);
+      relayOptions.rtc = plan.useRtc ? this.rtcBridge : undefined;
+      relayOptions.preferredTransports = plan.preferredTransports;
+      relayOptions.iceTransportPolicy = plan.iceTransportPolicy;
+      // 自动模式先在中继上认证、再带内升级；TURN 模式认证前就谈 RTC；中继模式只走中继。
+      relayOptions.relayFirst = plan.relayFirst;
       // WebRTC 要 TURN/STUN 配置时现取：接口要求 active connection，正好在 connect.accepted 之后
       relayOptions.fetchIceServers = (connectionId: string): Promise<string> => {
         return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId, gatewayOrigin));
       };
       let relay: RelayTransport = new RelayTransport(websocketUrl(gatewayOrigin), relayOptions);
       routeRelay = relay;
+      if (!this.isCurrentConnectAttempt(attempt)) {
+        relay.close();
+        throw new Error('Connection cancelled');
+      }
       this.pendingRelay = relay;
       const tokenFresh: boolean = credentials.accessTokenExpiresAt - Date.now() > 120000;
       this.setConnectStage(0, '读取主机信息…');
@@ -999,7 +1081,7 @@ export class AppRuntime {
       if (config !== this.config || this.credentials === undefined) throw new Error('Account changed');
       const current: TokenPair = this.credentials;
       const rotated: boolean = current.accessToken !== credentials.accessToken;
-      if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
+      if (relay.closeVerdict?.rediscoverGateway || relay.closeVerdict?.stopAutoReconnect) throw new Error(relay.closeVerdict.message);
       if (!warmed || rotated) {
         // 预热失败，或凭证在 REST 期间轮换过（旧 token 的 socket 不能拿去握手）就重建一条
         if (warmed) {
@@ -1008,18 +1090,33 @@ export class AppRuntime {
         relayOptions.accessToken = current.accessToken;
         relay = new RelayTransport(websocketUrl(gatewayOrigin), relayOptions);
         routeRelay = relay;
+        if (!this.isCurrentConnectAttempt(attempt)) {
+          relay.close();
+          throw new Error('Connection cancelled');
+        }
         this.pendingRelay = relay;
       }
       const secure: SecureTransport = new SecureTransport(relay, identity, host, pinnedHostKey);
       // 通道所有权交给 SecureTransport → Core，之后由 teardownConnection 关
-      this.pendingRelay = undefined;
+      if (!this.isCurrentConnectAttempt(attempt)) {
+        relay.close();
+        throw new Error('Connection cancelled');
+      }
+      if (this.pendingRelay === relay) {
+        this.pendingRelay = undefined;
+      }
       // 留着引用只为断线时读关闭判词（RelayTransport.closeVerdict）：
       // 4003/授权失败要靠它决定「停止自动重连」。
       this.activeRelay = relay;
       const core: RemoteClientCore = new RemoteClientCore(secure, 45000);
+      attemptCore = core;
+      if (!this.isCurrentConnectAttempt(attempt)) {
+        core.close();
+        throw new Error('Connection cancelled');
+      }
       this.core = core;
       this.unsubscribeClose = core.onClose((error: Error | undefined) => {
-        if (this.core !== core) return;
+        if (this.core !== core || this.activeConnectAttempt !== attempt) return;
         if (relay.closeVerdict?.rediscoverGateway) this.store.saveHostGateway(routeKey, '').catch(() => undefined);
         this.handleDisconnect();
       });
@@ -1031,15 +1128,16 @@ export class AppRuntime {
       if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
       if (stored !== gatewayOrigin) await this.store.saveHostGateway(routeKey, gatewayOrigin).catch(() => undefined);
       const tSecure: number = Date.now();
-      if (this.connectCancelled) {
+      if (!this.isCurrentConnectAttempt(attempt)) {
+        discardStaleAttempt();
         return;
       }
       // ICE 体检只用于诊断，绝不能挡在连接主链路上（慢链路下单次 HTTP 可能几十秒）
-      this.probeIceConfig(relay, gatewayOrigin).catch(() => undefined);
+      this.probeIceConfig(relay, gatewayOrigin, attempt).catch(() => undefined);
       this.setConnectStage(2, '读取主机能力…');
       const gateway: RemoteGateway = new RemoteGateway(core);
       const features: RemoteHostFeatures = await gateway.probeHostFeatures();
-      if (this.connectCancelled || this.core !== core) return;
+      if (!this.isCurrentConnectAttempt(attempt) || this.core !== core) return;
       this.hostFeatures = features;
       logInfo('host features: sessionFormat=' + features.sessionFormat + ' apiProxy=' + features.apiProxy
         + ' remoteGateway=' + features.remoteGateway + ' caps=' + features.capabilities.join(','));
@@ -1047,7 +1145,7 @@ export class AppRuntime {
       // 与主机并行协商 WebRTC 直连；切腿不重建 Noise、不重置订阅，失败就留在中继。
       const upgradeBridge: RtcBridge | undefined = this.rtcBridge;
       const upgradeCapable: boolean = features.capabilities.indexOf(TRANSPORT_UPGRADE_CAPABILITY) >= 0;
-      if (relayOptions.relayFirst && relay.transportKind() === 'relay'
+      if (plan.liveUpgrade && relay.transportKind() === 'relay'
         && upgradeCapable && upgradeBridge !== undefined) {
         const bearer: string = this.netMonitor !== undefined ? this.netMonitor.type : 'unknown';
         // Wi-Fi/有线/未知链路先按 LAN 思路只吃本地候选；蜂窝网络才去取 TURN 配置。
@@ -1063,7 +1161,8 @@ export class AppRuntime {
           return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId, gatewayOrigin));
         };
         upgraderOptions.onUpgraded = (mode: string): void => {
-          if (createdUpgrader === undefined || this.upgrader !== createdUpgrader) {
+          if (createdUpgrader === undefined || this.upgrader !== createdUpgrader
+            || !this.isCurrentConnectAttempt(attempt) || this.core !== core || this.activeRelay !== relay) {
             return;
           }
           this.transportLabel = mode;
@@ -1097,17 +1196,27 @@ export class AppRuntime {
         // 高延迟蜂窝网络最多等 250ms 就回落到中继，不乱拖连接速度。
         this.setConnectStage(2, '尝试直连数据面…');
         await upgrader.waitForInitialWindow(waitMs);
-        if (this.connectCancelled) {
+        if (!this.isCurrentConnectAttempt(attempt)) {
+          discardStaleAttempt();
           return;
         }
-      } else if (relayOptions.relayFirst && !upgradeCapable) {
+      } else if (plan.liveUpgrade && !upgradeCapable) {
         // 老 Host 不认升级：relay-first 下没有 pre-auth 直连可回落，保持中继数据面。
         logInfo('host does not advertise ' + TRANSPORT_UPGRADE_CAPABILITY + '; staying on relay');
+      } else if (!plan.liveUpgrade) {
+        // 用户选了 TURN 优先或仅服务器中继：不做带内升级，别偷偷换掉用户指定的路径。
+        logInfo('transport preference disables in-band upgrade (mode='
+          + (preference === TRANSPORT_RELAY ? 'relay' : 'turn') + ')');
       }
       const harness: HarnessAlphaClient =
         new HarnessAlphaClient(core, features.sessionFormat, (frame: HarnessClientFrame) => {
           this.handleFrame(frame);
         }, features.capabilities);
+      attemptHarness = harness;
+      if (!this.isCurrentConnectAttempt(attempt) || this.core !== core) {
+        harness.close(false).catch(() => undefined);
+        throw new Error('Connection cancelled');
+      }
       this.harness = harness;
       this.setConnectStage(3, '订阅会话事件…');
       await harness.start();
@@ -1115,7 +1224,8 @@ export class AppRuntime {
       NetTrace.record('connect 分段', tHarness - t0,
         '设备信息 ' + (tDevice - t0) + 'ms · 中继+握手 ' + (tSecure - tRelay) + 'ms'
         + ' · 订阅 ' + (tHarness - tSecure) + 'ms', true);
-      if (this.connectCancelled) {
+      if (!this.isCurrentConnectAttempt(attempt)) {
+        discardStaleAttempt();
         return;
       }
       // Enter the chat as soon as the secure harness channel is live: the session
@@ -1165,7 +1275,10 @@ export class AppRuntime {
       this.phase = PHASE_CHAT;
       this.notify();
       await this.loadSessionsAfterConnect();
-      if (this.harness === harness && !this.modelCatalogLoaded) {
+      if (!this.isCurrentConnectAttempt(attempt) || this.harness !== harness) {
+        return;
+      }
+      if (!this.modelCatalogLoaded) {
         this.refreshModelCatalog();
       }
       // 工作区快照实测要 6.4 秒，且与会话列表/首帧抢同一条中继：挪到首屏之后再做，
@@ -1177,7 +1290,16 @@ export class AppRuntime {
       }, 4000);
       return;
     } catch (error) {
-      const rediscover: boolean = routeRelay?.closeVerdict?.rediscoverGateway === true;
+      if (this.activeConnectAttempt !== attempt) {
+        discardStaleAttempt();
+        return;
+      }
+      const verdict: CloseVerdict | undefined = routeRelay?.closeVerdict;
+      if (verdict?.stopAutoReconnect) {
+        this.stopAfterControlClose(verdict);
+        return;
+      }
+      const rediscover: boolean = verdict?.rediscoverGateway === true;
       logError('connect failed');
       LinkLog.write('conn', '连接失败 device');
       // 「主机不在线」= 服务器已经回来了、只是主机插件还没重新注册：这不是连接失败，
@@ -1186,7 +1308,13 @@ export class AppRuntime {
       const hostOffline: boolean = failureText.toLowerCase().indexOf('host is offline') >= 0
         || failureText.indexOf('设备不在线') >= 0;
       const staleRoute: boolean = rediscover || (usedCachedGateway && hostOffline);
-      if (openingGateway || staleRoute) await this.store.saveHostGateway(routeKey, '').catch(() => undefined);
+      if (openingGateway || staleRoute) {
+        await this.store.saveHostGateway(routeKey, '').catch(() => undefined);
+        if (!this.isCurrentConnectAttempt(attempt)) {
+          discardStaleAttempt();
+          return;
+        }
+      }
       if (hostOffline && !this.connectCancelled) {
         if (this.offlineWaitSince === 0) {
           this.offlineWaitSince = Date.now();
@@ -1198,16 +1326,20 @@ export class AppRuntime {
           this.offlineWaitSince = 0;
         }
       }
-      const autoRetry: boolean = !this.connectCancelled && deviceId === this.lastDeviceId
+      const autoRetry: boolean = this.isCurrentConnectAttempt(attempt) && deviceId === this.lastDeviceId
         && (staleRoute || this.reconnectAttempt > 0 || this.autoRecovering)
         && this.reconnectAttempt < AppRuntime.MAX_RECONNECT_ATTEMPTS;
-      if (!this.connectCancelled && !autoRetry) {
+      if (this.isCurrentConnectAttempt(attempt) && !autoRetry) {
         this.errorMsg = errorMessage(error);
         this.setRetry('重新连接', () => {
           this.connectDevice(deviceId);
         });
       }
-      this.teardownConnection();
+      if (!this.isCurrentConnectAttempt(attempt)) {
+        discardStaleAttempt();
+        return;
+      }
+      this.teardownConnection(false, attempt);
       if (this.phase !== PHASE_DEVICES) {
         this.phase = PHASE_DEVICES;
       }
@@ -1235,19 +1367,23 @@ export class AppRuntime {
         this.scheduleReconnect(deviceId, delay);
       }
     } finally {
-      this.clearConnectDeadline();
+      this.clearConnectDeadline(attempt);
     }
     this.notify();
   }
 
+  private isCurrentConnectAttempt(attempt: number): boolean {
+    return this.activeConnectAttempt === attempt && this.connectAttempts.isCurrent(attempt);
+  }
+
   /** 起连接看门狗：不这么做的话，某条路径卡住会让界面永远停在「正在连接」。 */
-  private armConnectDeadline(deviceId: string): void {
+  private armConnectDeadline(deviceId: string, attempt: number): void {
     this.clearConnectDeadline();
     this.connectDeadlineTimer = setTimeout(() => {
-      this.connectDeadlineTimer = -1;
-      if (this.phase !== PHASE_CONNECTING) {
+      if (!this.isCurrentConnectAttempt(attempt) || this.phase !== PHASE_CONNECTING) {
         return;
       }
+      this.connectDeadlineTimer = -1;
       const seconds: number = Math.round(AppRuntime.CONNECT_DEADLINE_MS / 1000);
       logWarn('connect deadline hit after ' + seconds + 's');
       LinkLog.write('conn', '连接超过 ' + seconds + ' 秒没完成，判超时并放弃（stage='
@@ -1264,7 +1400,10 @@ export class AppRuntime {
     }, AppRuntime.CONNECT_DEADLINE_MS);
   }
 
-  private clearConnectDeadline(): void {
+  private clearConnectDeadline(attempt?: number): void {
+    if (attempt !== undefined && attempt !== this.activeConnectAttempt) {
+      return;
+    }
     if (this.connectDeadlineTimer !== -1) {
       clearTimeout(this.connectDeadlineTimer);
       this.connectDeadlineTimer = -1;
@@ -1420,11 +1559,6 @@ export class AppRuntime {
     this.notify();
   }
 
-  /**
-   * 把「主机不接受这条路径」的原始报错翻成人话。
-   * 协议收紧后 workspaceFiles/read* 只允许 Session 工作区内、且拒绝越界符号链接，
-   * 报错原文是英文的路径/权限描述，直接弹给用户等于没说。
-   */
   private fileAccessHint(error: Object): Error {
     const text: string = errorMessage(error).toLowerCase();
     const denied: boolean = text.indexOf('outside') >= 0 || text.indexOf('escape') >= 0
@@ -1433,8 +1567,7 @@ export class AppRuntime {
     if (!denied) {
       return asError(error);
     }
-    return new Error('主机拒绝读取这个路径：新版主机只允许读取当前会话工作区内（cwd）的文件。'
-      + '把文件放到该工作区，或让主机上的 agent 先复制过来。');
+    return new Error(t('主机拒绝读取此路径。'));
   }
 
   /** 取主机上一张图片的 base64（消息里的本地图片路径）。 */
@@ -1448,6 +1581,22 @@ export class AppRuntime {
       return await harness.readFileBase64(sessionId, path);
     } catch (error) {
       throw this.fileAccessHint(asError(error));
+    }
+  }
+
+  /** 经 Host loopback 白名单端口拉一张图片（base64），用于 rinko 等 Host 本地图片服务。 */
+  async readHostImage(port: number, path: string, task: ImageLoad): Promise<string> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    if (harness === undefined) {
+      throw new Error('尚未连接主机');
+    }
+    try {
+      return await harness.loopbackHttpGet(port, path, task);
+    } catch (error) {
+      if (error instanceof RemoteGatewayError && error.code === 'RPC_TIMEOUT') {
+        throw new Error(t('加载超时（Host 无响应）'));
+      }
+      throw toGatewayError(error);
     }
   }
 
@@ -1466,13 +1615,40 @@ export class AppRuntime {
     }
   }
 
-  /** 发一条完成通知；App 在前台或开关关闭时什么也不做。 */
-  private publishCompletionNotice(title: string, text: string): void {
-    if (!this.notificationsEnabled || !this.appBackground) {
+  /** 发一条系统通知；App 在前台或开关关闭时什么也不做。 */
+  private publishNotice(title: string, text: string, id: number): void {
+    if (!this.notificationsEnabled) {
+      LinkLog.write('notice', '跳过 #' + id + '：开关关闭');
       return;
     }
+    if (!this.appBackground) {
+      LinkLog.write('notice', '跳过 #' + id + '：App 在前台');
+      return;
+    }
+    this.queueNotice(id, () => this.sendNotice(title, text, id));
+  }
+
+  // 同一通知的撤销须等在途 WantAgent 和 publish 完成，避免已处理的提醒重新出现。
+  private queueNotice(id: number, operation: () => Promise<void>): void {
+    const previous: Promise<void> = this.noticeOperations.get(id) ?? Promise.resolve();
+    const pending: Promise<void> = previous.then(operation).catch(() => {
+      logWarn('notification operation failed');
+    });
+    this.noticeOperations.set(id, pending);
+    pending.then(() => {
+      if (this.noticeOperations.get(id) === pending) {
+        this.noticeOperations.delete(id);
+      }
+    });
+  }
+
+  private async sendNotice(title: string, text: string, id: number): Promise<void> {
+    // 默认渠道是「静默」级别：只进通知栏、不响不震。审批/提问要人立刻处理，
+    // 注册成社交通信渠道（对应 LEVEL_HIGH，状态栏图标 + 横幅 + 声音）。
+    notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION).catch(() => undefined);
     const request: notificationManager.NotificationRequest = {
-      id: 101,
+      id: id,
+      notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
@@ -1481,9 +1657,26 @@ export class AppRuntime {
         }
       }
     };
-    notificationManager.publish(request).catch((error: Error) => {
-      logWarn('publish notification failed');
-    });
+    const bundleName: string = this.notifyBundleName;
+    const abilityName: string = this.notifyAbilityName;
+    if (bundleName.length > 0 && abilityName.length > 0) {
+      const info: wantAgent.WantAgentInfo = {
+        wants: [{ bundleName: bundleName, abilityName: abilityName }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: id,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      };
+      request.wantAgent = await wantAgent.getWantAgent(info);
+    }
+    if (this.notificationsEnabled && this.appBackground) {
+      await notificationManager.publish(request);
+      LinkLog.write('notice', '已发通知 #' + id);
+    }
+  }
+
+  /** 撤销一条通知（同一条审批/提问在别的端处理完后，别在通知栏留过期提醒）。 */
+  private cancelNotice(id: number): void {
+    this.queueNotice(id, () => notificationManager.cancel(id));
   }
 
   /** 读主机上的文件字节（不转文本），给 PDF 这类需要二进制的内容用。 */
@@ -1616,11 +1809,15 @@ export class AppRuntime {
 
   /** 清空本地偏好（草稿、提示词、收藏、最近访问），不动登录态与凭据。 */
   clearLocalPreferences(): void {
+    this.draftStore.clear();
     this.drafts = {};
+    this.draftQuotes = {};
+    this.draftRevision += 1;
     this.prompts = [];
     this.favoriteSessions = [];
     this.recentSessions = [];
     this.store.saveDrafts({});
+    this.store.saveDraftQuotes({});
     this.store.savePrompts([]);
     this.store.saveSessionMeta([], []);
     this.notify();
@@ -1704,26 +1901,30 @@ export class AppRuntime {
 
   /** 读某会话的草稿（没有就空串）。 */
   draftOf(sessionId: string): string {
-    const value: string | undefined = this.drafts[sessionId];
-    return value === undefined ? '' : value;
+    return this.draftStore.textOf(sessionId);
   }
 
-  /** 记一条草稿；空文本即删除，避免脏数据堆积。 */
-  saveDraft(sessionId: string, text: string): void {
+  /** 读某会话的待发送引用列表（浅拷贝，避免外部直接改内部数组）。 */
+  draftQuotesOf(sessionId: string): string[] {
+    return this.draftStore.quotesOf(sessionId);
+  }
+
+  /** 某会话是否有文本草稿或待发送引用。 */
+  hasDraft(sessionId: string): boolean {
+    return this.draftStore.hasDraft(sessionId);
+  }
+
+  /** 记一条草稿（可选同步保存待发送引用）；空文本/空列表即删除，避免脏数据堆积。 */
+  saveDraft(sessionId: string, text: string, quotes?: string[]): void {
     if (sessionId.length === 0) {
       return;
     }
-    const next: Record<string, string> = {};
-    for (const key of Object.keys(this.drafts)) {
-      if (key !== sessionId) {
-        next[key] = this.drafts[key];
-      }
+    this.drafts = this.draftStore.saveText(sessionId, text);
+    this.store.saveDrafts(this.drafts);
+    if (quotes !== undefined) {
+      this.draftQuotes = this.draftStore.saveQuotes(sessionId, quotes);
+      this.store.saveDraftQuotes(this.draftQuotes);
     }
-    if (text.trim().length > 0) {
-      next[sessionId] = text;
-    }
-    this.drafts = next;
-    this.store.saveDrafts(next);
   }
 
   /** 提示词库增删（纯本地）。 */
@@ -1794,6 +1995,7 @@ export class AppRuntime {
   }
 
   async openSession(sessionId: string): Promise<void> {
+    this.searchNavigationGeneration++;
     if (this.phase !== PHASE_CHAT || sessionId === this.currentSessionId) {
       return;
     }
@@ -1927,50 +2129,35 @@ export class AppRuntime {
     return '打开会话失败：' + text;
   }
 
-  /**
-   * 尝试把一行斜杠命令交给主机执行。
-   * 返回 true 表示已被命令通道消费；false 表示应回退成普通 prompt。
-   */
-  private async trySlashCommand(harness: HarnessAlphaClient, sessionId: string,
-    line: string): Promise<boolean> {
+  /** 命令可能已执行，即使回执丢失也不能再按普通 Prompt 发送。 */
+  private async executeSlashCommand(harness: HarnessAlphaClient, sessionId: string,
+    line: string): Promise<void> {
+    this.clearRetry();
+    this.errorMsg = '';
     try {
       const result: Record<string, Object> | undefined = await harness.commandsExecute(sessionId, line);
+      if (this.harness !== harness || this.currentSessionId !== sessionId) return;
+      const reply: Record<string, Object> | undefined = result === undefined
+        ? undefined : asRecord(result['result']) ?? result;
+      const kind: string = reply === undefined ? '' : jsonStr(reply, 'kind', '');
       const text: string = commandReplyText(result);
-      if (text.length === 0) {
-        // 有些命令（如 /permission）只产生副作用、没有文字回执。
-        // 不能静默吞掉输入，否则用户会以为消息丢了。
-        const note: ChatItem = new ChatItem();
-        note.id = `cmd:${randomId()}`;
-        note.kind = 'assistant';
-        note.role = 'assistant';
-        note.text = '已执行 ' + line.split(' ')[0];
-        note.sessionId = sessionId;
-        note.timestamp = Date.now();
-        const noted: ChatItem[] = this.messages.slice();
-        noted.push(note);
-        this.messages = noted;
-        this.notify();
-        return true;
-      }
-      if (text.length > 0) {
+      if (kind !== 'success') {
+        this.errorMsg = kind === 'error' && text.length > 0 ? text : t('未能确认命令结果，请先检查会话状态。');
+      } else {
         const item: ChatItem = new ChatItem();
         item.id = `cmd:${randomId()}`;
         item.kind = 'assistant';
         item.role = 'assistant';
-        item.text = text;
+        item.text = text.length > 0 ? text : '已执行 ' + line.split(' ')[0];
         item.sessionId = sessionId;
         item.timestamp = Date.now();
-        const next: ChatItem[] = this.messages.slice();
-        next.push(item);
-        this.messages = next;
-        this.notify();
+        this.messages = this.messages.concat([item]);
       }
-      return true;
     } catch (error) {
-      // 主机不认识这条命令（或该后端未实现）时静默回退成普通消息。
-      logInfo('slash command not handled, falling back to prompt: ' + line.split(' ')[0]);
-      return false;
+      if (this.harness !== harness || this.currentSessionId !== sessionId) return;
+      this.errorMsg = error instanceof Error ? errorMessage(error) : t('未能确认命令结果，请先检查会话状态。');
     }
+    this.notify();
   }
 
   /** 载入 Host 工作区列表。 */
@@ -1985,6 +2172,7 @@ export class AppRuntime {
       this.archivedSessionIds = snapshot.archivedSessionIds;
       this.pinnedSessionIds = snapshot.pinnedSessionIds;
       this.notify();
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
     } catch (error) {
       logWarn('workspace/list unavailable');
     }
@@ -2469,6 +2657,8 @@ export class AppRuntime {
     }
     try {
       await harness.sessionRename(sessionId, trimmed);
+      if (this.harness !== harness) return;
+      this.sessionCatalogRevision++;
       this.currentSessionTitle = trimmed;
       const next: HarnessRemoteSession[] = this.sessions.slice();
       for (const session of next) {
@@ -2542,7 +2732,7 @@ export class AppRuntime {
     this.notify();
     try {
       const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
-      if (this.currentSessionId !== sessionId) {
+      if (this.currentSessionId !== sessionId || this.harness !== harness) {
         return;
       }
       const older: ChatItem[] = foldHistory(page.entries);
@@ -2669,6 +2859,40 @@ export class AppRuntime {
     this.notify();
   }
 
+  /**
+   * 切换连接方式（0 自动 / 1 TURN 优先 / 2 仅服务器中继）。
+   * 已连接时立刻按新模式重连，与 Android 端「更改后重连生效」保持一致；
+   * 只改未连接状态时仅落盘，下次连接生效。
+   */
+  async setTransportPreference(value: number): Promise<void> {
+    const next: number = normalizeTransportPreference(value);
+    const changed: boolean = next !== this.transportPreference;
+    this.transportPreference = next;
+    this.store.saveTransportPreference(next);
+    this.notify();
+    if (!changed) {
+      return;
+    }
+    if (this.phase === PHASE_CONNECTING) {
+      // 半路改了模式：先收掉这趟没完成的连接，再用新模式重来。
+      this.cancelConnect();
+    } else if (this.phase === PHASE_CHAT || this.reconnecting) {
+      this.pushLinkEvent('连接方式已切换，正在重连');
+      await this.reconnectAndReopen('');
+      return;
+    } else if (this.core !== undefined) {
+      // 设备页但连接还活着（keep-alive）：拆掉旧连接，按新模式重建。
+      this.teardownConnection();
+      this.keepAliveDeviceId = '';
+    } else {
+      return;
+    }
+    if (this.lastDeviceId.length > 0) {
+      this.pushLinkEvent('连接方式已切换，重新连接');
+      await this.connectDevice(this.lastDeviceId);
+    }
+  }
+
   setSessionView(groupBy: string, orderBy: string, filterMode: string): void {
     if (groupBy !== 'workspace' && groupBy !== 'workspace-tree' && groupBy !== 'list') {
       return;
@@ -2684,6 +2908,9 @@ export class AppRuntime {
     this.sessionFilterMode = filterMode;
     this.store.saveSessionView(groupBy, orderBy, filterMode);
     this.notify();
+    if (filterMode === 'all' || filterMode === 'archivedOnly') {
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
+    }
   }
 
   /** 右侧详情栏开关。 */
@@ -2695,9 +2922,11 @@ export class AppRuntime {
     this.notify();
   }
 
-  /** 记住分栏宽度（拖完分隔条调用）。 */
+  /** 记住分栏宽度（拖完分隔条调用）；0 表示恢复默认宽度。 */
   setSplitWidth(width: number): void {
-    const clamped: number = Math.max(240, Math.min(460, Math.round(width)));
+    const rounded: number = Math.round(width);
+    // 0 是「恢复默认」的哨兵值：loadSplitWidth 也把 0 当默认，别在这里夹成 240。
+    const clamped: number = rounded <= 0 ? 0 : Math.max(240, Math.min(460, rounded));
     this.splitWidth = clamped;
     this.store.saveSplitWidth(clamped).catch((error: Error) => {
       logWarn('save split width failed');
@@ -2712,7 +2941,10 @@ export class AppRuntime {
       return;
     }
     try {
-      this.archivedSessionIds = await harness.sessionArchive(sessionId);
+      const archivedIds: string[] = await harness.sessionArchive(sessionId);
+      if (this.harness !== harness) return;
+      this.sessionCatalogRevision++;
+      this.archivedSessionIds = archivedIds;
       // 归档同时会取消置顶，别让旧置顶留在本地
       this.pinnedSessionIds = this.pinnedSessionIds.filter((id: string) => id !== sessionId);
       if (this.currentSessionId === sessionId) {
@@ -2738,9 +2970,15 @@ export class AppRuntime {
       return;
     }
     try {
-      this.archivedSessionIds = await harness.sessionUnarchive(sessionId);
+      const archivedIds: string[] = await harness.sessionUnarchive(sessionId);
+      if (this.harness !== harness) return;
+      this.sessionCatalogRevision++;
+      this.archivedSessionIds = archivedIds;
       this.clearRetry();
       this.notify();
+      if (!this.sessions.some((item: HarnessRemoteSession) => item.sessionId === sessionId)) {
+        await this.refreshSessions();
+      }
     } catch (error) {
       this.errorMsg = errorMessage(error);
       this.setRetry('重新取消归档', () => {
@@ -2792,7 +3030,8 @@ export class AppRuntime {
   /** 全文搜索会话；空字符串表示退出搜索。 */
   async searchSessions(query: string): Promise<void> {
     const harness: HarnessAlphaClient | undefined = this.harness;
-    const trimmed: string = query.trim();
+    const generation: number = ++this.searchGeneration;
+    const trimmed: string = query.replace(/\0/g, '').trim();
     if (trimmed.length === 0) {
       this.searchResults = undefined;
       this.notify();
@@ -2803,19 +3042,56 @@ export class AppRuntime {
     }
     try {
       const found: HarnessRemoteSession[] = await harness.sessionSearch(trimmed);
+      if (generation !== this.searchGeneration || harness !== this.harness) return;
       const visible: HarnessRemoteSession[] = [];
       for (const session of found) {
         // 空白占位与 subagent 会话不参与搜索（对齐 Desktop/Android）。
+        const catalog: HarnessRemoteSession | undefined = this.sessions.find(item => item.sessionId === session.sessionId);
+        if (catalog !== undefined) {
+          session.title = catalog.title;
+          session.cwd = catalog.cwd;
+          session.updatedAt = catalog.updatedAt;
+          session.blank = catalog.blank;
+          session.origin = catalog.origin;
+          session.running = catalog.running;
+        }
         if (isVisibleSession(session.sessionId, session.blank, session.origin, this.currentSessionId, trimmed)) {
           visible.push(session);
         }
       }
       this.searchResults = visible;
     } catch (error) {
+      if (generation !== this.searchGeneration || harness !== this.harness) return;
       this.searchResults = [];
       this.errorMsg = errorMessage(error);
     }
     this.notify();
+  }
+
+  async openSearchResult(sessionId: string, query: string, snippet: string): Promise<string> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    const pending: Promise<void> = this.openSession(sessionId);
+    const generation: number = this.searchNavigationGeneration;
+    await pending;
+    const needle: string = query.replace(/\0/g, '').trim().toLowerCase();
+    const context: string = snippet.replace(/^[…\s]+|[…\s]+$/g, '').toLowerCase();
+    let fallback: string = '';
+    while (harness === this.harness && generation === this.searchNavigationGeneration
+      && sessionId === this.currentSessionId && needle.length > 0) {
+      for (let index: number = this.messages.length - 1; index >= 0; index--) {
+        const item: ChatItem = this.messages[index];
+        if (item.kind !== 'user' && item.kind !== 'assistant') continue;
+        const text: string = item.text.toLowerCase();
+        if (!text.includes(needle)) continue;
+        if (context.length === 0 || text.includes(context)) return item.id;
+        if (fallback.length === 0) fallback = item.id;
+      }
+      if (!this.historyHasMore) return fallback;
+      const before: number = this.oldestHistorySeq;
+      await this.loadOlderHistory();
+      if (before === this.oldestHistorySeq) return fallback;
+    }
+    return '';
   }
 
   /** 读取当前会话的上下文占用与用量。 */
@@ -3093,39 +3369,41 @@ export class AppRuntime {
       }
     }
     item.queued = !this.steerMode && sessionRunning;
-    const next: ChatItem[] = this.messages.slice();
-    next.push(item);
-    this.messages = next;
     // 以 / 开头且未生成中的单行输入，先按斜杠命令交给主机执行。
     if (images.length === 0 && trimmed.startsWith('/') && !trimmed.includes('\n') && !this.generating) {
-      const handled: boolean = await this.trySlashCommand(harness, sessionId, trimmed);
-      if (handled) {
-        return;
-      }
+      this.messages = this.messages.concat([item]);
+      await this.executeSlashCommand(harness, sessionId, trimmed);
+      return;
     }
+    await this.submitPrompt(harness, item, images, this.steerMode ? 'steer' : 'queue');
+  }
+
+  private async submitPrompt(harness: HarnessAlphaClient, item: ChatItem, images: PromptImagePart[],
+    mode: string): Promise<void> {
+    const current = (): boolean => this.harness === harness && this.currentSessionId === item.sessionId;
+    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting) return;
+    // 回执可能晚于会话事件到达。已在历史中确认的请求不再提供重试。
+    const confirmed = (): boolean => this.messages.some((row: ChatItem) =>
+      row.requestRpcId === item.requestRpcId && row.id !== item.id);
+    if (confirmed()) return;
+    this.messages = this.messages.concat([item]);
     this.generating = true;
     this.errorMsg = '';
+    this.clearRetry();
     this.notify();
     try {
-      await harness.sessionPrompt(sessionId, trimmed, requestId,
-        this.steerMode ? 'steer' : 'queue', images);
+      await harness.sessionPrompt(item.sessionId, item.text, item.requestRpcId, mode, images);
       this.clearRetry();
       // 主机是否把这条排进队列，只有它的 inbox 投影说了算。拉一次列表把
       // 乐观行的 queued 标记校正过来，否则本轮在别处跑着时它会直接进内容区。
       this.refreshSessionsSoon();
     } catch (error) {
-      this.errorMsg = errorMessage(error);
+      if (!current() || confirmed()) return;
+      this.errorMsg = error instanceof Error ? errorMessage(error) : '操作失败';
       this.generating = false;
-      // 主机没收到：先把乐观插入的气泡撤掉，重试时按原样重发一次，避免重复两条
-      const kept: ChatItem[] = [];
-      for (const item of this.messages) {
-        if (item.id !== `local:${requestId}`) {
-          kept.push(item);
-        }
-      }
-      this.messages = kept;
+      this.messages = this.messages.filter((row: ChatItem) => row.id !== item.id);
       this.setRetry('重新发送', () => {
-        this.sendPrompt(trimmed, images);
+        this.submitPrompt(harness, item, images, mode);
       });
       this.notify();
     }
@@ -3529,14 +3807,62 @@ export class AppRuntime {
     try {
       const sessions: HarnessRemoteSession[] = await harness.sessionList(12000);
       if (this.harness === harness && this.phase === PHASE_CHAT) {
-        this.sessions = sortSessions(sessions);
+        this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
         this.rememberSessions(this.sessions);
         // 每次拿到会话列表就顺手对一次排队账：主机的 inbox 才是权威。
         this.reconcileQueuedWithInbox();
         this.notify();
+        if (this.sessionFilterMode === 'all' || this.sessionFilterMode === 'archivedOnly') {
+          this.ensureArchivedSessionsLoaded(true).catch(() => undefined);
+        }
       }
     } catch (error) {
       return;
+    }
+  }
+
+  private async ensureArchivedSessionsLoaded(force: boolean = false): Promise<void> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    if (harness === undefined || this.phase !== PHASE_CHAT || !harness.supportsSessionListArchiveFilter) {
+      return;
+    }
+    if (this.sessionFilterMode !== 'all' && this.sessionFilterMode !== 'archivedOnly') {
+      return;
+    }
+    if (this.archivedSessionIds.length === 0 || this.archivedSessionsLoading) {
+      return;
+    }
+    const signature: string = this.archivedSessionIds.slice().sort().join('\u0000');
+    const revision: number = this.sessionCatalogRevision;
+    if (!force && this.archivedSessionsLoaded && this.archivedSessionsLoadedSignature === signature) {
+      return;
+    }
+    this.archivedSessionsLoading = true;
+    try {
+      const archivedRows: HarnessRemoteSession[] = await harness.sessionList(AppRuntime.SESSION_LIST_BUDGET_MS, 'archived');
+      if (this.harness !== harness || this.phase !== PHASE_CHAT) {
+        return;
+      }
+      if (revision !== this.sessionCatalogRevision || signature !== this.archivedSessionIds.slice().sort().join('\u0000')) {
+        return;
+      }
+      this.archivedSessionsLoaded = true;
+      this.archivedSessionsLoadedSignature = signature;
+      this.sessions = sortSessions(mergeHarnessArchivedSessions(this.sessions, archivedRows, this.archivedSessionIds));
+      this.rememberSessions(this.sessions);
+      this.persistSessionSnapshot(this.sessions);
+      this.notify();
+    } catch (error) {
+      logWarn('archived session/list unavailable');
+    } finally {
+      if (this.harness === harness) {
+        this.archivedSessionsLoading = false;
+        // A mutation may have changed the archive set while this read was pending.
+        // Refresh only the read; never replay the archive/unarchive operation.
+        if (revision !== this.sessionCatalogRevision || signature !== this.archivedSessionIds.slice().sort().join('\u0000')) {
+          await this.ensureArchivedSessionsLoaded(true);
+        }
+      }
     }
   }
 
@@ -3746,11 +4072,14 @@ export class AppRuntime {
   }
 
   /** 探测服务端是否给本连接下发 TURN/STUN 配置，供后续 WebRTC 直连使用。 */
-  private async probeIceConfig(relay: RelayTransport, gatewayOrigin: string): Promise<void> {
+  private async probeIceConfig(relay: RelayTransport, gatewayOrigin: string, attempt: number): Promise<void> {
     try {
       const info: RelayConnectionInfo = relay.connectionInfo();
       const api: RemoteServerApi = await this.ensureApi();
       const ice: string = await api.iceServersJson(info.connectionId, gatewayOrigin);
+      if (!this.isCurrentConnectAttempt(attempt) || this.activeRelay !== relay) {
+        return;
+      }
       if (ice.length === 0) {
         logInfo('turn/credentials -> empty（服务端未配置 TURN/STUN，直连不可用）');
         return;
@@ -4035,13 +4364,14 @@ export class AppRuntime {
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
         return;
       }
-      this.sessions = sortSessions(sessions);
+      this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
       this.rememberSessions(this.sessions);
       this.persistSessionSnapshot(this.sessions);
       this.lastListError = undefined;
       this.setBusy(false);
       this.sessionsLoadFailed = false;
       this.notify();
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
       if (earlyResume !== undefined) {
         // 已经在原会话里了，不再按更新时间另挑一个（那会把用户切到别的会话）
         await earlyResume;
@@ -4114,7 +4444,7 @@ export class AppRuntime {
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
         return;
       }
-      this.sessions = sortSessions(sessions);
+      this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
       this.rememberSessions(this.sessions);
       this.persistSessionSnapshot(this.sessions);
       this.setBusy(false);
@@ -4124,6 +4454,7 @@ export class AppRuntime {
         this.pushLinkEvent('会话列表已自动恢复（累计 ' + NetTrace.stats().listAutoRecovered + ' 次）');
       }
       this.notify();
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
       await this.pickInitialSession();
     } catch (error) {
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
@@ -4261,7 +4592,17 @@ export class AppRuntime {
     this.refreshProjections().catch(() => undefined);
   }
 
-  private teardownConnection(): void {
+  private teardownConnection(cancelAttempt: boolean = true, ownerAttempt?: number): void {
+    if (ownerAttempt !== undefined && !this.isCurrentConnectAttempt(ownerAttempt)) {
+      return;
+    }
+    // 先清当前代的看门狗，再使旧异步尝试失效；其 finally 不能清理后来者的 deadline。
+    this.clearConnectDeadline();
+    if (cancelAttempt) {
+      this.connectCancelled = true;
+      this.connectAttempts.invalidate();
+      this.activeConnectAttempt = 0;
+    }
     // 连接没了就别再占着长时任务（通知栏那条也会跟着消失）
     KeepAlive.stop().catch(() => undefined);
     const unsubscribe: (() => void) | undefined = this.unsubscribeClose;
@@ -4302,6 +4643,9 @@ export class AppRuntime {
     this.currentSessionId = '';
     this.currentSessionTitle = '';
     this.sessions = [];
+    this.archivedSessionsLoaded = false;
+    this.archivedSessionsLoading = false;
+    this.archivedSessionsLoadedSignature = '';
     this.messages = [];
     this.generating = false;
     if (harness !== undefined) {
@@ -4315,14 +4659,28 @@ export class AppRuntime {
     }
   }
 
+  private stopAfterControlClose(verdict: CloseVerdict): void {
+    this.teardownConnection();
+    this.autoConnectSuppressed = true;
+    this.offlineWaitSince = 0;
+    this.phase = PHASE_DEVICES;
+    this.clearRetry();
+    this.errorMsg = verdict.message;
+    this.pushLinkEvent('断线（不重连）：' + verdict.message);
+    this.cancelReconnect();
+  }
+
   private handleDisconnect(): void {
+    // 预热、握手和已连接阶段都必须服从替换与撤销，不能退回另一条线路继续抢占。
+    const verdict: CloseVerdict | undefined = this.activeRelay?.closeVerdict;
+    if (verdict?.stopAutoReconnect) {
+      this.stopAfterControlClose(verdict);
+      return;
+    }
     if (this.phase !== PHASE_CHAT) {
       LinkLog.write('disc', '链路断开但当前不在会话页（phase=' + this.phase + '），不回连');
       return;
     }
-    // 关闭判词必须在 teardown 之前取：teardown 会把 activeRelay 清掉。
-    const verdict: CloseVerdict | undefined = this.activeRelay !== undefined
-      ? this.activeRelay.closeVerdict : undefined;
     this.disconnectCount += 1;
     this.lastDisconnectAt = Date.now();
     const uptimeMs: number = this.connectedAt > 0 ? this.lastDisconnectAt - this.connectedAt : -1;
@@ -4338,18 +4696,6 @@ export class AppRuntime {
     const target: string = this.lastDeviceId;
     if (verdict !== undefined && verdict.reason === 'link-silent') {
       NetTrace.linkDeath();
-    }
-    if (verdict !== undefined && verdict.stopAutoReconnect) {
-      // 4003 连接被顶掉 / 4001 授权失败 / 未知关闭码：自动重连只会让用户以为在恢复。
-      this.clearReconnectTimer();
-      this.reconnectAttempt = 0;
-      this.phase = PHASE_DEVICES;
-      this.reconnectStatus = '';
-      this.errorMsg = verdict.message;
-      logWarn('disconnect without auto-reconnect');
-      this.pushLinkEvent('断线（不重连）：' + verdict.message);
-      this.notify();
-      return;
     }
     if (target.length > 0 && this.reconnectAttempt < AppRuntime.MAX_RECONNECT_ATTEMPTS) {
       const index: number = Math.min(this.reconnectAttempt, AppRuntime.RECONNECT_DELAYS_MS.length - 1);
@@ -5205,14 +5551,18 @@ export class AppRuntime {
     }
     if (type === 'approval/requested') {
       const sessionId: string = jsonStr(payload, 'sessionId', '');
+      const approvalId: string = jsonStr(payload, 'approvalId', '');
       if (sessionId.length === 0 || sessionId === this.currentSessionId) {
         this.messages = addApproval(this.messages, payload, frame.rpcId);
         this.notify();
       }
+      this.publishNotice(t('需要审批'), t('打开 App 处理'),
+        noticeIdFor(APPROVAL_NOTICE_BASE, approvalId.length > 0 ? approvalId : frame.rpcId));
       return;
     }
     if (type === 'approval/resolved') {
       this.messages = resolveApproval(this.messages, payload);
+      this.cancelNotice(noticeIdFor(APPROVAL_NOTICE_BASE, jsonStr(payload, 'approvalId', '')));
       this.notify();
       return;
     }
@@ -5222,10 +5572,12 @@ export class AppRuntime {
         this.messages = addQuestion(this.messages, payload, frame.rpcId);
         this.notify();
       }
+      this.publishNotice(t('需要回答'), t('主机有新的提问，打开 App 处理'), noticeIdFor(QUESTION_NOTICE_BASE, frame.rpcId));
       return;
     }
     if (type === 'question/resolved') {
       this.messages = resolveQuestion(this.messages, payload);
+      this.cancelNotice(noticeIdFor(QUESTION_NOTICE_BASE, jsonStr(payload, 'questionRpcId', '')));
       this.notify();
       return;
     }
@@ -5413,7 +5765,7 @@ export class AppRuntime {
       // 一轮结束后刷新上下文占用（不阻塞 UI）。
       this.refreshProjections().catch(() => undefined);
       // 后台时给一条完成提醒；前台不打扰
-      this.publishCompletionNotice('DSH 远程', '「' + (this.currentSessionTitle.length > 0 ? this.currentSessionTitle : '当前会话') + '」这一轮已完成');
+      this.publishNotice(t('本轮已完成'), t('打开 App 查看回复'), 101);
     }
     this.notify();
   }
@@ -6577,4 +6929,45 @@ function boundedText(text: string): string {
     return text;
   }
   return text.substring(0, MAX_TOOL_DETAIL_CHARS);
+}
+
+function mergeHarnessActiveSessions(
+  existingSessions: HarnessRemoteSession[],
+  activeHarnessSessions: HarnessRemoteSession[],
+  archivedSessionIds: string[],
+): HarnessRemoteSession[] {
+  const archivedSet: Set<string> = new Set<string>(archivedSessionIds);
+  const activeIds: Set<string> = new Set<string>();
+  for (const item of activeHarnessSessions) {
+    activeIds.add(item.sessionId);
+  }
+  const merged: HarnessRemoteSession[] = activeHarnessSessions.slice();
+  for (const existing of existingSessions) {
+    if (archivedSet.has(existing.sessionId) && !activeIds.has(existing.sessionId)) {
+      merged.push(existing);
+    }
+  }
+  return merged;
+}
+
+function mergeHarnessArchivedSessions(
+  existingSessions: HarnessRemoteSession[],
+  archivedHarnessSessions: HarnessRemoteSession[],
+  archivedSessionIds: string[],
+): HarnessRemoteSession[] {
+  const archivedSet: Set<string> = new Set<string>(archivedSessionIds);
+  const incomingIds: Set<string> = new Set<string>();
+  for (const item of archivedHarnessSessions) {
+    incomingIds.add(item.sessionId);
+  }
+  const merged: HarnessRemoteSession[] = [];
+  for (const existing of existingSessions) {
+    if (!archivedSet.has(existing.sessionId) && !incomingIds.has(existing.sessionId)) {
+      merged.push(existing);
+    }
+  }
+  for (const item of archivedHarnessSessions) {
+    merged.push(item);
+  }
+  return merged;
 }

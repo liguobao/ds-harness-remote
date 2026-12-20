@@ -17,6 +17,7 @@ import {
   markdownFilePath,
   openSafeExternalUrl,
 } from '../src/ui/link-helpers'
+import { classifyDshFileType } from '../src/ui/file-glyph'
 
 const parser = createMarkdownParser()
 
@@ -104,6 +105,7 @@ describe('openSafeExternalUrl', () => {
 
 describe('markdownFilePath', () => {
   it('keeps workspace-relative paths', () => {
+    expect(markdownFilePath('1000000161.png')).toBe('1000000161.png')
     expect(markdownFilePath('src/index.ts')).toBe('src/index.ts')
     expect(markdownFilePath('docs/guide.md')).toBe('docs/guide.md')
   })
@@ -131,6 +133,8 @@ describe('markdownFilePath', () => {
 
   it('returns absolute paths unchanged', () => {
     expect(markdownFilePath('/workspace/src/index.ts')).toBe('/workspace/src/index.ts')
+    expect(markdownFilePath('/home/user/Downloads/My%20File.md#L2')).toBe('/home/user/Downloads/My File.md')
+    expect(markdownFilePath('workspace:src/index.ts#L2')).toBe('src/index.ts')
   })
 
   it('normalizes file: URLs', () => {
@@ -152,6 +156,13 @@ describe('markdownFilePath', () => {
   })
 
   it.each([
+    'file://server/share/a.md',
+    'file:///home/user/%2e%2e/secret.txt',
+    'workspace:/home/user/file.txt',
+    'workspace:../file.txt',
+    '../file.txt',
+    '%2F%2Fserver/share/a.md',
+    'content://host/path',
     'https://example.com/a.ts',
     'http://example.com',
     'mailto:dev@example.com',
@@ -160,6 +171,14 @@ describe('markdownFilePath', () => {
     'dsh-session:eyJhIjoxfQ==',
   ])('does not classify %p as a workspace path', (href) => {
     expect(markdownFilePath(href)).toBeUndefined()
+  })
+})
+
+describe('classifyDshFileType', () => {
+  it('classifies image and code files', () => {
+    expect(classifyDshFileType('1000000161.png')).toBe('image')
+    expect(classifyDshFileType('src/main.ts')).toBe('code')
+    expect(classifyDshFileType('script.py')).toBe('code')
   })
 })
 
@@ -245,6 +264,13 @@ describe('parser linkification', () => {
   it('does not linkify fenced or indented code blocks', () => {
     expect(collectLinkHrefs('```\nhttps://example.com\n```')).toEqual([])
     expect(collectLinkHrefs('    https://example.com')).toEqual([])
+  })
+
+  it('keeps markdown links inside code fences as code', () => {
+    const source = 'Here is code:\n```markdown\n[example](./example.ts)\n```\nAnd a real link [real](1000000161.png)'
+    const fence = parser.parse(source, {}).find(token => token.type === 'fence')
+    expect(fence?.content.trim()).toBe('[example](./example.ts)')
+    expect(collectLinkHrefs(source)).toEqual(['1000000161.png'])
   })
 
   it('does not create duplicate link tokens', () => {

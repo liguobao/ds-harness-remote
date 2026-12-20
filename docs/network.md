@@ -38,6 +38,12 @@ LAN -> P2P -> TURN -> Relay
 
 Remote Server 负责账号授权、设备在线状态、连接协调、WebRTC signaling、短期 TURN credential 下发和 Relay 路由。本仓库另提供单账号最小 `apps/server`；完整多账号 Server、Remote Web 和 Admin 位于独立仓库。
 
+### 按 Host 发现网关
+
+Android、iOS 和 HarmonyOS 在本地没有有效线路缓存时向原 Server 查询 `GET /api/v1/routing/hosts/{id}`。普通和 Pro 线路均使用该 Server 下发的 API 与 WebSocket 地址。跨站只接受 HTTPS 和同主机、同端口的 WSS，路径固定为 `/ws/v1/connect`。普通线路可携带独立于域名的 `gatewayId`。只有旧版普通线路省略端点或旧 Server 不支持发现时才沿用配置地址。缓存按 Server、账号、Client 设备和目标 Host 隔离，成功建连后保存 5 分钟，命中不续期。收到 `1013 / rediscover gateway` 或网关建连失败后清除该记录，下次连接重新查询。自部署使用相同规则。
+
+控制 WebSocket 和本次连接的 TURN 请求使用选中的网关。登录、设备身份和令牌刷新始终使用配置的 Server。缓存到期不打断现有会话。旧客户端可通过已配置跨网关转发的原入口连接共享 Host。
+
 ## 2. 三个网络平面
 
 DSH Remote 把网络通信分为三个职责不同的平面。
@@ -162,6 +168,12 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 这套自动降级主要覆盖**连接建立阶段**。已建立连接在 Wi-Fi/移动网络切换、休眠唤醒或 DataChannel 关闭后的无缝迁移仍在完善；当前安全行为是关闭受影响的 Remote connection，再新建 transport 与 Noise channel，而不是在结果未知时把同一个 mutation 静默重发到另一条路径。
 
+### Node WebRTC 运行时回退
+
+默认配置下，Host 在独立 Node 子进程中运行原生 WebRTC。子进程异常崩溃后，当前连接失败，同一插件实例的后续连接使用 werift，包括已缓存的连接工厂。正常关闭不会触发切换。若仅原生 DataChannel 发送抛错，Host 关闭受影响的连接，不重发数据，也不禁用原生后端。
+
+非 glibc Linux 默认使用 werift。可设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 强制使用它。显式选择 `native-inprocess` 时，进程内原生后端不具备子进程崩溃隔离能力。
+
 ## 6. 防火墙、NAT 与代理
 
 ### 最低网络要求
@@ -174,6 +186,8 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 ### 严格企业网络
 
+Node Host 的控制连接和 Relay 数据连接按目标协议读取 `HTTP_PROXY`（WS）或 `HTTPS_PROXY`（WSS），支持小写变量和 `NO_PROXY` 例外。
+
 只允许 HTTP 代理、TLS inspection 或限制 UDP 的网络可能使 WebRTC 失败。此时客户端应降级到 WSS Relay；代理、证书和系统休眠/唤醒行为仍需要按各平台做真实环境验证。
 
 ## 7. 帧、顺序与大消息
@@ -182,7 +196,7 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 - Relay frame 携带 `connectionId`、目标设备、递增诊断 counter 与 Noise ciphertext。
 - Noise transport 单消息上限为 65,535 bytes；超过 48 KiB 的业务消息先在 secure channel 层分片，完整消息上限为 4 MiB。
 - WebRTC 层还会对较大的 Noise ciphertext 做透明 chunking，以适配不同 DataChannel 实现的发送限制；重组发生在 Noise 之下，不改变加密语义。
-- 图片 Prompt、attachment response 与 File Viewer range read 还有各自的有界业务分块和并发限制。
+- 图片 Prompt、attachment response 与工作区二进制下载（见[下载协议](protocol.md#workspacedownloadbinaryv1)）还有各自的有界业务分块和并发限制。
 
 任何未知 connection、错误 target、非法顺序、重复分片或超限消息都必须 fail closed，不能因为网络重试而放宽身份或消息校验。
 
@@ -253,7 +267,8 @@ Server、Host、Client 都声明相应能力且双端确认授权租约后，健
 
 - 统一传输接口：`packages/webrtc/src/transport.ts`
 - Client 自适应选路：`packages/webrtc/src/adaptive-transport.ts`
-- WebRTC DataChannel：`packages/webrtc/src/rtc-data-channel.ts`
+- 通用 WebRTC DataChannel、分片和选路诊断：[ds-harness-remote-p2p](../packages/p2p/README.md)。独立应用可用 `dsHarnessRemote.connect({ pairKey })` 自动匹配并验证双方持有同一密钥。默认信令地址为 `wss://share.r2049.cn/ws/v1/p2p`，显式指定 `host` 时仅使用该服务。双方的随机数、角色、会话标识及完整的 SDP offer 和 answer 一起参与 HMAC-SHA256 校验。底层 `RtcDataChannelTransport` 仍支持应用自行接入信令和认证。
+- DSH 适配层：`packages/webrtc/src/rtc.ts` 保留 `dsh` 通道名和原有 RTCH 分片格式，DSH 两端仍经 Noise 认证和加密。
 - Host signaling 与连接管理：`packages/plugin/src/server-connection.ts`
 - Client 连接编排：`packages/plugin/src/client-runtime.ts`
 - 规范性协议：[Remote Protocol v1 §10–14](protocol.md#10-control-channel)

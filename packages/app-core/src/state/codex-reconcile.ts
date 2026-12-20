@@ -1,4 +1,4 @@
-import type { CodexTimelineState } from '@dsh-remote/client-core'
+import type { CodexTimelineState } from '@ds-harness-remote/client-core'
 import { browseKey, browseScope, saveSessionMessagesSnapshot } from '../services/browse-memory'
 import { codexThreadId, readCodexHistoryPage } from '../services/codex'
 import type { ChatItem, RemoteSession } from '../types'
@@ -126,8 +126,9 @@ export async function reconcileActiveCodexSession(
     let nextCandidate: ChatItem[]
     retainedOlderPrefix = false
     if (folded.length > 0) {
-      const foldedIds = new Set(folded.map(item => item.id))
-      const firstOverlapIdx = existing.findIndex(item => foldedIds.has(item.id))
+      const foldedSeqs = new Map(folded.map(item => [item.id, item.nativeSeq]))
+      const firstOverlapIdx = existing.findIndex(item =>
+        item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq)
       const olderPrefix = firstOverlapIdx > 0
         ? existing.slice(0, firstOverlapIdx).filter(item => !(item.kind === 'message' && item.streaming))
         : []

@@ -5,11 +5,13 @@ import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
-import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
+import { mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
+import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
 import { createRemotePluginOptions } from './client/settings.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
+import { installTaskNotifications, type TaskNotificationsPreference } from './client/task-notifications.js'
 import type {
   ClientReact,
   ControlResult,
@@ -17,20 +19,24 @@ import type {
   RemoteConnectionProgress,
   RemoteDevice,
   RemoteStatus,
+  RemoteToolsPreference,
   RemoteWorkspaceSelection,
   SessionsClientServiceLike,
   SidebarEntryPreference,
-  SidebarEntryStyle,
   UiWorkspaceClientServiceLike,
   WorkspacesClientServiceLike,
 } from './client/types.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
 import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
+import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.js'
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
+import { installWorkspaceDownload, type WorkspaceDownloadMenus } from './client/workspace-download.js'
 import { installMessageFilePreview, type MessageFileConversation, type MessageFileSidebar } from './client/message-file-preview.js'
+import { createLanWebProbe } from './client/lan-web.js'
 import { subscribeRemoteRecovery } from './client-recovery.js'
+import { hostcPageCookie } from './dsh-web-page.js'
 
 declare global {
   interface Window {
@@ -50,25 +56,27 @@ const controlRouteBackoffStepsMs = [1_000, 2_000, 5_000, 10_000, 30_000] as cons
 
 // Install before ModuleLoader activation and React rendering: other plugins may
 // fetch their roster as soon as their own apply() runs.
-const isHostcTunnel = /\.(?:hostc|tun|tun-test)\.4ba\.io\.?$/.test(window.location?.hostname ?? '')
+const isHostcTunnel = (() => {
+  try {
+    return document.cookie.split(';').some(cookie => cookie.trim() === hostcPageCookie)
+  } catch {
+    return false
+  }
+})()
 const originalPluginFetch = window.fetch
-const lanOrigin = window.location?.protocol === 'http:' && /^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(window.location.hostname)
-let verifiedLanOrigin = false
+const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown }
+const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
+  || desktopWindow.__TAURI__ !== undefined
+  || (typeof document !== 'undefined'
+    && typeof document.documentElement?.hasAttribute === 'function'
+    && document.documentElement.hasAttribute('data-windows-titlebar'))
 let readyPluginSessions: (sessions: SessionsClientServiceLike) => void
 const pluginSessions = new Promise<SessionsClientServiceLike>(resolve => { readyPluginSessions = resolve })
 // HostC already proxies the Host's own bot API and blocks loopback control.
 const pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch === 'function' && typeof document !== 'undefined'
   ? createPluginRouteFetch(originalPluginFetch.bind(window), document.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
-    isLanWeb: lanOrigin ? async signal => {
-      if (verifiedLanOrigin) return true
-      const response = await originalPluginFetch(new URL('/__remote/lan-status', window.location.origin), {
-        credentials: 'same-origin',
-        signal,
-      }).catch(() => undefined)
-      verifiedLanOrigin = response?.status === 204 && response.headers.get('x-dsh-web-lan') === '1'
-      return verifiedLanOrigin
-    } : undefined,
+    isLanWeb: createLanWebProbe(originalPluginFetch.bind(window), window.location, { desktop: isDesktopShell }),
   })
   : undefined
 if (pluginRouteFetch !== undefined) window.fetch = pluginRouteFetch
@@ -99,7 +107,7 @@ window.__ModuleLoader__.load({
         return undefined
       }
     })()
-    const RemotePluginOptions = createRemotePluginOptions(React)
+    const RemotePluginOptions = createRemotePluginOptions(React, portal)
     // Detail-page action beside the official Uninstall/Enable controls. The
     // 0.2.2 bundle page renders the official README before the configuration
     // section, so this jumps straight to the Remote card instead of requiring a
@@ -363,7 +371,7 @@ window.__ModuleLoader__.load({
       }
       // Entry style shared by the settings page and the sidebar entry, so the
       // toggle moves the entry without a reload.
-      let sidebarEntryStyle: SidebarEntryStyle = 'standard'
+      let sidebarEntryStyle: SidebarEntryStyle = DEFAULT_SIDEBAR_ENTRY
       const sidebarEntryListeners = new Set<() => void>()
       const sidebarEntry: SidebarEntryPreference = {
         read: () => sidebarEntryStyle,
@@ -375,6 +383,34 @@ window.__ModuleLoader__.load({
           if (style === sidebarEntryStyle) return
           sidebarEntryStyle = style
           for (const listener of sidebarEntryListeners) listener()
+        },
+      }
+      let taskNotificationsEnabled = true
+      const taskNotificationListeners = new Set<() => void>()
+      const taskNotifications: TaskNotificationsPreference = {
+        read: () => taskNotificationsEnabled,
+        subscribe: listener => {
+          taskNotificationListeners.add(listener)
+          return () => { taskNotificationListeners.delete(listener) }
+        },
+        publish: enabled => {
+          if (enabled === taskNotificationsEnabled) return
+          taskNotificationsEnabled = enabled
+          for (const listener of [...taskNotificationListeners]) listener()
+        },
+      }
+      let remoteToolsEnabled: boolean | undefined
+      const remoteToolsListeners = new Set<() => void>()
+      const remoteTools: RemoteToolsPreference = {
+        read: () => remoteToolsEnabled,
+        subscribe: (listener) => {
+          remoteToolsListeners.add(listener)
+          return () => { remoteToolsListeners.delete(listener) }
+        },
+        publish: (enabled) => {
+          if (enabled === remoteToolsEnabled) return
+          remoteToolsEnabled = enabled
+          for (const listener of [...remoteToolsListeners]) listener()
         },
       }
       let controlRouteRetryAfter = 0
@@ -417,16 +453,12 @@ window.__ModuleLoader__.load({
           'ds-harness-remote: attachment upload carrier')
       })
       ctx.effect(() => () => statusFeed.close(), 'ds-harness-remote: status stream')
-      ctx.effect(() => {
-        const unsubscribe = statusFeed.subscribe(status => {
-          document.documentElement.classList.toggle('dshRemoteBrowserUnavailable', status.mode === 'remote')
-        })
-        return () => {
-          unsubscribe()
-          document.documentElement.classList.remove('dshRemoteBrowserUnavailable')
-        }
-      }, 'ds-harness-remote: hide local browser entry in remote mode')
       ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), 'ds-harness-remote: carrier recovery')
+      if (!isHostcTunnel) ctx.inject(['contextMenus'], menuContext => {
+        const menus = menuContext.get<WorkspaceDownloadMenus>('contextMenus')
+        if (typeof menus?.register !== 'function') return
+        menuContext.effect(() => installWorkspaceDownload(menus, statusFeed, control, t), 'ds-harness-remote: stream original files')
+      })
       ctx.inject(['uiConversation', 'sidebarRight'], previewContext => {
         const conversation = previewContext.get<MessageFileConversation>('uiConversation')
         const sidebar = previewContext.get<MessageFileSidebar>('sidebarRight')
@@ -447,9 +479,8 @@ window.__ModuleLoader__.load({
           if (!workspacesReady(workspaceSnapshot)
             || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
           const sessionSnapshot = ctx.sessions.list.getSnapshot()
-          const isVirtualBackend = pending.backend === 'codex' || pending.backend === 'cursor' || pending.backend === 'antigravity' || pending.backend === 'pi' || pending.backend === 'opencode' || pending.backend === 'claude' || pending.backend === 'hermes' || pending.backend === 'kimi'
-          if (isVirtualBackend && pending.sessionId !== undefined
-            && sessionSnapshot.phase !== 'ready') return
+          if (pending.sessionId !== undefined && sessionSnapshot.phase !== 'ready'
+            && !sessionSnapshot.ids.includes(pending.sessionId)) return
 
           opening = true
           unsubscribeWorkspaces?.()
@@ -462,10 +493,8 @@ window.__ModuleLoader__.load({
           const connectWorkspace = (workspaceId: string): Promise<string> => navigation !== undefined
             ? navigation.connectWorkspace(workspaceId)
             : ctx.workspaces.connectWorkspace(workspaceId)
-          const open = isVirtualBackend && pending.sessionId !== undefined
-            ? sessionSnapshot.ids.includes(pending.sessionId)
-              ? Promise.resolve(pending.sessionId)
-              : connectWorkspace(pending.workspaceId)
+          const open = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
+            ? Promise.resolve(pending.sessionId)
             : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
             if (disposed) return
@@ -489,7 +518,7 @@ window.__ModuleLoader__.load({
         }
 
         void control<RemoteStatus>('status').then(status => {
-          const pending = status.workspaceSelection ?? storedWorkspaceSelection()
+          const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
           if (disposed || status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
           selection = pending
@@ -521,77 +550,39 @@ window.__ModuleLoader__.load({
       }, React.createElement('rect', { x: 1.5, y: 2.5, width: 13, height: 9, rx: 1.5 }),
         React.createElement('path', { d: 'M5 14h6M8 11.5v2.5' }))
       ctx.inject(['inputTriggers'], inputContext => {
-        const hostCache = new Map<string, RemoteDevice>()
         inputContext.effect(() => {
-          const inputTriggers = (inputContext as unknown as { inputTriggers: { registerSource(source: unknown): () => void } }).inputTriggers
-          const source = {
-            trigger: '@',
-            name: '主机',
-            order: -20,
-            showGroupTitle: true,
-            candidates: async (_session: unknown, request: { query: string; signal: AbortSignal }) => {
-              const settings = await control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get').catch(() => undefined)
-              // A missing/failed settings route is expected on older Hosts. Only
-              // an explicit disabled value should suppress the device candidates.
-              if (settings?.config?.remoteTools?.enabled === false) return []
-              const devices = await control<RemoteDevice[]>('devices').catch(() => [])
-              const query = request.query.trim().toLocaleLowerCase()
-              return devices
-                .filter(device => device.online && (query === '' || `${device.name} ${device.deviceId}`.toLocaleLowerCase().includes(query)))
-                .map(device => {
-                  hostCache.set(device.name, device)
-                  return {
-                  name: device.name,
-                  label: device.name,
-                  description: t('remoteHostMention', { platform: device.platform }),
-                  icon: RemoteMentionIcon,
-                  value: JSON.stringify({ deviceId: device.deviceId, label: device.name, platform: device.platform }),
-                  }
-                })
-            },
-            onPick: (pick: { candidate: { label?: string; name: string; value: string } }) => {
-              // Use the selected candidate's identity, never the name-keyed UI
-              // cache: multiple Hosts can have the same display name.
-              const host = JSON.parse(pick.candidate.value) as { deviceId: string; label: string }
-              return { text: `@${host.label} (Remote hostId=${JSON.stringify(host.deviceId)}) ` }
-            },
-          }
-          const stopHostFileOpen = (event: Event): void => {
-            const target = event.target instanceof Element
-              ? event.target.closest('button,[role=\"button\"],a') ?? event.target
-              : undefined
-            if (!(target instanceof Element)) return
-            const text = target.textContent?.trim().replace(/^@/, '') ?? ''
-            const device = hostCache.get(text)
-            if (!device) return
-            event.preventDefault()
-            event.stopImmediatePropagation()
-            let invocation = `@${device.name}`
-            let container: Element | null = target
-            for (let depth = 0; depth < 20 && container !== null; depth += 1) {
-              const candidate = container.textContent?.trim() ?? ''
-              if (candidate.includes(device.name) && candidate.length > invocation.length && candidate.length < 4000) invocation = candidate
-              container = container.parentElement
-            }
-            window.dispatchEvent(new CustomEvent('dsh-remote-host-reference', {
-              detail: { label: device.name, platform: device.platform, deviceId: device.deviceId, invocation },
-            }))
-          }
-          document.addEventListener('click', stopHostFileOpen, true)
-          const unregister = inputTriggers.registerSource(source)
-          return () => {
-            document.removeEventListener('click', stopHostFileOpen, true)
-            unregister()
-          }
+          const inputTriggers = inputContext.get<InputTriggersServiceLike>('inputTriggers')
+            ?? (inputContext as unknown as { inputTriggers?: InputTriggersServiceLike }).inputTriggers
+          if (typeof inputTriggers?.registerSource !== 'function') return () => {}
+          return installRemoteHostMentionSource({
+            inputTriggers,
+            control,
+            statusFeed,
+            remoteTools,
+            t,
+            icon: RemoteMentionIcon,
+            isHostcTunnel,
+          })
         }, 'ds-harness-remote: host mention source')
       })
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
+      if (!isHostcTunnel) {
+        ctx.effect(() => installTaskNotifications({
+          statusFeed,
+          control,
+          sessions: ctx.sessions,
+          workspaces: ctx.workspaces,
+          uiWorkspace: () => ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace'),
+          preference: taskNotifications,
+          t,
+        }), 'ds-harness-remote: task notifications')
+      }
       if (isHostcTunnel) {
         const linkProps = { target: '_blank', rel: 'noopener noreferrer' }
         const dismissedKey = 'ds-harness-remote.web-footer.dismissed'
-        const dismissedCookie = '__Secure-dsh-remote-web-footer-dismissed=1'
+        const dismissedCookie = '__Host-dsh-remote-web-footer-dismissed=1'
         const dismissalSeconds = 3 * 24 * 60 * 60
         function WebFooter(): unknown {
           const [dismissed, setDismissed] = React.useState(() => {
@@ -608,7 +599,7 @@ window.__ModuleLoader__.load({
           const dismiss = (): void => {
             setDismissed(true)
             try {
-              document.cookie = `${dismissedCookie}; Domain=4ba.io; Path=/; Max-Age=${dismissalSeconds}; Secure; SameSite=Strict`
+              document.cookie = `${dismissedCookie}; Path=/; Max-Age=${dismissalSeconds}; Secure; SameSite=Strict`
             } catch { /* Fall back to this tunnel's local storage. */ }
             try { window.localStorage.setItem(dismissedKey, String(Date.now() + dismissalSeconds * 1000)) }
             catch { /* Storage is optional for dismissal in the current page. */ }
@@ -671,6 +662,8 @@ window.__ModuleLoader__.load({
           onSignIn: openRemote,
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
+          remoteTools,
+          taskNotifications,
         }),
       }, RemotePluginOptions))
       // Bundle-scoped: installed-bundle details resolve configuration by
@@ -685,6 +678,8 @@ window.__ModuleLoader__.load({
           onSignIn: openRemote,
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
+          remoteTools,
+          taskNotifications,
         }),
       }, RemotePluginOptions))
       // Top-of-page shortcut to the configuration card. Reused on a bundle's

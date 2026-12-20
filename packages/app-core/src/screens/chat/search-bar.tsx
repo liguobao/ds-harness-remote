@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
-import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings } from '../../locales/i18n'
@@ -15,6 +16,7 @@ export interface ChatSearchBarProps {
   hasActiveQuery: boolean
   matchCount: number
   activeIndex: number
+  locating?: boolean
   onChangeQuery: (value: string) => void
   onPrev: () => void
   onNext: () => void
@@ -28,6 +30,7 @@ export function ChatSearchBar({
   hasActiveQuery,
   matchCount,
   activeIndex,
+  locating = false,
   onChangeQuery,
   onPrev,
   onNext,
@@ -36,8 +39,9 @@ export function ChatSearchBar({
 }: ChatSearchBarProps) {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const focus = useInputFocus()
   const styles = useThemedStyles(createStyles)
-  const navDisabled = matchCount === 0
+  const navDisabled = locating || matchCount === 0
   const countLabel = matchCount > 0 && activeIndex >= 0
     ? `${activeIndex + 1}/${matchCount}`
     : strings.chat.searchNoResults
@@ -52,7 +56,7 @@ export function ChatSearchBar({
       ]}
     >
       <HeaderBlurBackdrop />
-      <View style={styles.pill}>
+      <View style={[styles.pill, focus.frameStyle]}>
         <Search size={18} color={colors.muted} strokeWidth={2} />
         <TextInput
           ref={inputRef}
@@ -60,7 +64,7 @@ export function ChatSearchBar({
           onChangeText={onChangeQuery}
           placeholder={strings.chat.searchInChat}
           placeholderTextColor={colors.muted}
-          selectionColor={colors.primary}
+          {...focus.inputProps}
           returnKeyType="search"
           autoCapitalize="none"
           autoCorrect={false}
@@ -68,7 +72,7 @@ export function ChatSearchBar({
           accessibilityLabel={strings.chat.searchInChat}
           style={styles.input}
         />
-        {hasActiveQuery && (
+        {locating ? <ActivityIndicator color={colors.muted} /> : hasActiveQuery && (
           <Text
             style={[styles.countText, matchCount === 0 && styles.countEmpty]}
             accessibilityLiveRegion="polite"
@@ -115,8 +119,8 @@ const createStyles = (colors: ThemeColors) =>
       minHeight: 46,
       ...continuousRadius(radius.pill),
       backgroundColor: colors.elevated,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       flexDirection: 'row',
       alignItems: 'center',
       paddingLeft: 14,

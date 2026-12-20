@@ -1,7 +1,9 @@
+import { agyReply } from './reply.js'
+import { acpOutputImages } from '../../image-content.js'
 import { AGY_IMAGE_ROOT, stripAgyImageReferences, agyImageReferences, readAgyImage } from './image-store.js'
 import { Buffer } from 'node:buffer'
 import { promises as fs } from 'node:fs'
-import { MAX_AGENT_ACP_TRANSFER_BYTES } from '@dsh-remote/protocol'
+import { MAX_AGENT_ACP_TRANSFER_BYTES } from '@ds-harness-remote/protocol'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
@@ -209,7 +211,10 @@ function parseTranscriptLine(offset: number, text: string): ParsedTranscriptLine
   }
   if (record.type === 'PLANNER_RESPONSE') {
     const toolCount = Array.isArray(record.tool_calls) ? record.tool_calls.length : 0
-    const hasContent = typeof record.content === 'string' && record.content.trim() !== ''
+    const reply = agyReply(record.content, record.images)
+    record.content = reply.text
+    record.images = reply.images
+    const hasContent = reply.text.trim() !== '' || reply.images.length > 0
     const visibleCount = toolCount + (hasContent ? 1 : 0)
     if (visibleCount === 0) return undefined
     return { offset, record, visibleCount }
@@ -296,8 +301,11 @@ async function hydrateTranscriptRecords(
             status: isError ? 'failed' : 'finished',
           }, time, false)
           if (call.status !== 'CALLING' && call.status !== 'EXECUTING') {
+            const reply = agyReply(call.result)
+            const images = acpOutputImages(reply.images, `${sessionId}:${callId}`)
             let resultText = ''
-            if (typeof call.result === 'string') {
+            if (images.length) resultText = reply.text
+            else if (typeof call.result === 'string') {
               resultText = call.result
             } else if (call.result !== undefined && call.result !== null) {
               try {
@@ -316,7 +324,7 @@ async function hydrateTranscriptRecords(
                 content: [{
                   type: 'tool-result',
                   toolCallId: callId,
-                  content: resultText.length > 0 ? [{ type: 'text', text: resultText }] : [],
+                  content: [...(resultText.length > 0 ? [{ type: 'text', text: resultText }] : []), ...images],
                   ...(isError ? { isError: true } : {}),
                 }],
               },
@@ -325,12 +333,13 @@ async function hydrateTranscriptRecords(
         }
       }
 
-      if (record.content && record.content.trim() !== '') {
-        const contentBlocks: Array<{ type: string; text: string }> = []
+      if (record.content?.trim() || record.images?.length) {
+        const contentBlocks: Record<string, unknown>[] = []
         if (record.thinking && record.thinking.trim() !== '') {
           contentBlocks.push({ type: 'reasoning', text: record.thinking.trim() })
         }
-        contentBlocks.push({ type: 'text', text: record.content.trim() })
+        if (record.content?.trim()) contentBlocks.push({ type: 'text', text: record.content.trim() })
+        contentBlocks.push(...acpOutputImages(record.images ?? [], `${sessionId}:${record.step_index}`))
 
         push('assistant/message', {
           turn: currentTurn,

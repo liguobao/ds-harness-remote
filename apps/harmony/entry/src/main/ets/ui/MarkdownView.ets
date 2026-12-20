@@ -3,6 +3,7 @@ import { promptAction } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { t } from '../services/I18n';
 import { lightPalette, Palette } from '../services/Theme';
+import { LocalFileLink, parseLocalFileLink } from '../util/LocalFileLink';
 import { MdBlock, MdCell, MdItem, MdRow, MdSpan, parseMarkdownCached } from '../util/Markdown';
 
 /**
@@ -29,6 +30,11 @@ export struct MarkdownView {
   onLoadImage: (src: string) => void = () => {};
   onOpenImage: (src: string) => void = () => {};
   onOpenLink: (span: MdSpan) => void = () => {};
+  menuOptions: (text: string, stripCursor?: boolean) => EditMenuOptions = (text: string) => ({
+    onCreateMenu: (menuItems: Array<TextMenuItem>): Array<TextMenuItem> => menuItems,
+    onMenuItemClick: (menuItem: TextMenuItem, textRange: TextRange): boolean => false
+  });
+  onSelectionChange: (start: number, end: number) => void = () => {};
 
   private fs(base: number): number {
     return Math.round(base * this.fontScale * 10) / 10;
@@ -58,6 +64,8 @@ export struct MarkdownView {
       .lineHeight(this.headingSize(block.level) * 1.4)
       .textAlign(TextAlign.Start)
       .copyOption(CopyOptions.LocalDevice)
+      .editMenuOptions(this.menuOptions(this.textOfBlock(block)))
+      .onTextSelectionChange((start: number, end: number) => { this.onSelectionChange(start, end); })
       .margin({ top: block.level <= 2 ? 10 : 6, bottom: 2 })
     } else if (block.kind === 'code') {
       this.CodeBlock(block)
@@ -94,7 +102,9 @@ export struct MarkdownView {
   @Builder
   Paragraph(block: MdBlock, path: string) {
     Column({ space: 4 }) {
-      if (hasImage(block.spans)) {
+      if (block.spans.length === 1 && block.spans[0].linkKind === 'file') {
+        this.FileCard(block.spans[0])
+      } else if (hasImage(block.spans)) {
         Text() {
           this.InlineSpans(textOnly(block.spans), path)
         }
@@ -104,6 +114,8 @@ export struct MarkdownView {
         .lineHeight(this.fs(22))
         .textAlign(TextAlign.Start)
         .copyOption(CopyOptions.LocalDevice)
+        .editMenuOptions(this.menuOptions(textOfSpans(textOnly(block.spans))))
+        .onTextSelectionChange((start: number, end: number) => { this.onSelectionChange(start, end); })
         ForEach(imageSpans(block.spans), (span: MdSpan, index: number) => {
           this.ImageCard(span, path + ':' + index)
         }, (span: MdSpan, index: number) => path + ':' + index + ':' + span.imageSrc)
@@ -117,6 +129,8 @@ export struct MarkdownView {
         .lineHeight(this.fs(22))
         .textAlign(TextAlign.Start)
         .copyOption(CopyOptions.LocalDevice)
+        .editMenuOptions(this.menuOptions(textOfSpans(textOnly(block.spans))))
+        .onTextSelectionChange((start: number, end: number) => { this.onSelectionChange(start, end); })
       }
     }
     .width('100%')
@@ -229,6 +243,8 @@ export struct MarkdownView {
               .textAlign(TextAlign.Start)
               .wordBreak(WordBreak.BREAK_ALL)
               .copyOption(CopyOptions.LocalDevice)
+              .editMenuOptions(this.menuOptions(line.length > 0 ? line : ' ', false))
+              .onTextSelectionChange((start: number, end: number) => { this.onSelectionChange(start, end); })
           }, (line: string, index: number) => index.toString())
         }
         // 没有 nowrap，横向滚动的文本必须给一个确定宽度，否则会按视口宽度折行。
@@ -267,6 +283,8 @@ export struct MarkdownView {
               .textAlign(cellAlign(cell.align))
               .padding(8)
               .copyOption(CopyOptions.LocalDevice)
+              .editMenuOptions(this.menuOptions(textOfSpans(cell.spans)))
+              .onTextSelectionChange((start: number, end: number) => { this.onSelectionChange(start, end); })
             }, (cell: MdCell, columnIndex: number) => rowIndex.toString() + '.' + columnIndex)
           }
           .alignItems(VerticalAlign.Top)
@@ -377,6 +395,62 @@ export struct MarkdownView {
     return this.palette.primary;
   }
 
+  private textOfBlock(block: MdBlock): string {
+    return textOfSpans(block.spans);
+  }
+
+  private fileCardKind(span: MdSpan): string {
+    const target: LocalFileLink | undefined = parseLocalFileLink(span.linkHref);
+    return fileKindLabel(target !== undefined ? target.path : span.text);
+  }
+
+  @Builder
+  FileCard(span: MdSpan) {
+    Row({ space: 10 }) {
+      Column() {
+        Image($r('app.media.ic_file'))
+          .width(18)
+          .height(18)
+          .fillColor(this.palette.primary)
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(8)
+      .backgroundColor(this.palette.inputBg)
+      .justifyContent(FlexAlign.Center)
+
+      Column({ space: 2 }) {
+        Text(span.text)
+          .fontSize(this.fs(14))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.text)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        Text(this.fileCardKind(span) + ' · ' + t('点击预览'))
+          .fontSize(this.fs(11))
+          .fontColor(this.palette.text3)
+          .maxLines(1)
+          .width('100%')
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Text(t('打开') + ' ›')
+        .fontSize(this.fs(12))
+        .fontColor(this.palette.primary)
+    }
+    .width('100%')
+    .constraintSize({ maxWidth: 460 })
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .backgroundColor(this.palette.chip)
+    .borderRadius(12)
+    .border({ width: 1, color: this.palette.border })
+    .onClick(() => {
+      this.onOpenLink(span);
+    })
+  }
+
   private copy(text: string): void {
     const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
     pasteboard.getSystemPasteboard().setData(data).then(() => {
@@ -420,6 +494,46 @@ function textOnly(spans: MdSpan[]): MdSpan[] {
     }
   }
   return out;
+}
+
+function textOfSpans(spans: MdSpan[]): string {
+  let text: string = '';
+  for (const span of spans) {
+    text += span.imageSrc.length > 0 ? span.imageAlt : span.text;
+  }
+  return text;
+}
+
+function fileKindLabel(name: string): string {
+  const dot: number = name.lastIndexOf('.');
+  const ext: string = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+  if (ext === 'md' || ext === 'markdown') {
+    return 'Markdown';
+  }
+  if (ext === 'txt') {
+    return 'Text';
+  }
+  if (ext === 'json' || ext === 'json5') {
+    return 'JSON';
+  }
+  if (ext === 'log') {
+    return 'Log';
+  }
+  if (ext === 'csv') {
+    return 'CSV';
+  }
+  if (ext === 'html' || ext === 'htm') {
+    return 'HTML';
+  }
+  if (ext === 'pdf') {
+    return 'PDF';
+  }
+  const codeExts: string[] = ['ts', 'tsx', 'js', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cc', 'cpp',
+    'h', 'hpp', 'cs', 'css', 'sh', 'bash', 'ps1', 'bat', 'xml', 'sql', 'yml', 'yaml', 'toml', 'ini'];
+  if (codeExts.indexOf(ext) >= 0) {
+    return 'Code';
+  }
+  return ext.length > 0 ? ext.toUpperCase() : 'File';
 }
 
 /**

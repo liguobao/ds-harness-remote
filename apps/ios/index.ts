@@ -1,8 +1,8 @@
-import '@dsh-remote/app-core/polyfills';
+import '@ds-harness-remote/app-core/polyfills';
 import { registerRootComponent } from 'expo';
 import { registerGlobals } from 'react-native-webrtc';
 
-import App from '@dsh-remote/app-core/app';
+import App from '@ds-harness-remote/app-core/app';
 
 registerGlobals();
 

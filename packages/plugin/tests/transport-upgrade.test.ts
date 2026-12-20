@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
+import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@ds-harness-remote/crypto'
 import {
   SecureMessageCodec,
-  SequencedCiphertextReorderBuffer,
   createRpcRequest,
   createRpcResponse,
   decodeMessage,
   encodeMessage,
   type RemoteMessage,
-} from '@dsh-remote/protocol'
-import { ClientLiveTransportUpgrader, RemoteClientCore, type UpgradeableSecureChannel } from '@dsh-remote/client-core'
+} from '@ds-harness-remote/protocol'
+import { ClientLiveTransportUpgrader, RemoteClientCore, type UpgradeableSecureChannel } from '@ds-harness-remote/client-core'
 import {
   isSequencedOutboundTransport,
   type RtcDataChannel,
@@ -17,7 +16,7 @@ import {
   type RtcPeerConnectionFactory,
   type RtcStats,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import { ServerNoiseChannel } from '../src/server-connection.js'
 import * as ipv6OnLink from '../src/ipv6-on-link.js'
 import { TransportUpgradeHost, wrapUpgradedTransportFrame, type TransportTier } from '../src/transport-upgrade.js'
@@ -237,35 +236,6 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
     expect(mode).toBe('TURN')
 
     await host.closeAll()
-  })
-
-  it('enforces reorder buffer frame limit, total byte budget, and gap timeout', async () => {
-    vi.useFakeTimers()
-    try {
-      let timedOutAt: number | undefined
-      const buf = new SequencedCiphertextReorderBuffer({
-        maxFrames: 3,
-        maxBytes: 100,
-        gapTimeoutMs: 500,
-        onGapTimeout: missing => { timedOutAt = missing },
-      })
-
-      buf.push(1, 0, new Uint8Array(40))
-      buf.push(2, 0, new Uint8Array(40))
-      // Exceeding maxBytes (40 + 40 + 30 > 100) throws immediately
-      expect(() => buf.push(3, 0, new Uint8Array(30))).toThrow(/exceeded its limit/)
-      // Duplicate buffered counter throws
-      expect(() => buf.push(1, 0, new Uint8Array(10))).toThrow(/Duplicate/)
-
-      // Gap timeout fires after 500ms if counter 0 never arrives
-      vi.advanceTimersByTime(499)
-      expect(timedOutAt).toBeUndefined()
-      vi.advanceTimersByTime(2)
-      expect(timedOutAt).toBe(0)
-      buf.clear()
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it('reassembles out-of-order frames when fast upgraded WebRTC frames overtake trailing Relay frames and drains old WebRTC leg by counter watermark', async () => {

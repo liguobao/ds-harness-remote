@@ -1,0 +1,22 @@
+{
+  "request": {
+    "v": 1,
+    "id": "secure-limit-request",
+    "type": "rpc.request",
+    "timestamp": 1,
+    "payload": {
+      "method": "remote.secure.negotiate",
+      "params": { "maxMessageBytes": 16777216 }
+    }
+  },
+  "accepted": {
+    "v": 1,
+    "id": "secure-limit-response",
+    "type": "rpc.response",
+    "timestamp": 2,
+    "payload": {
+      "requestId": "secure-limit-request",
+      "result": { "maxMessageBytes": 16777216 }
+    }
+  }
+}

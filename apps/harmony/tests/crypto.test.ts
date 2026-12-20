@@ -8,7 +8,7 @@
  * in the HAP.
  */
 import { build } from 'esbuild'
-import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -16,22 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 const here = dirname(fileURLToPath(import.meta.url))
 const etsRoot = join(here, '..', 'entry', 'src', 'main', 'ets')
 const bundlePath = join(here, '.crypto-bundle.mjs')
-// Locate the shared fixtures independently of the application directory depth.
-function findRepoRoot(start: string): string {
-  let dir = start
-  for (let depth = 0; depth < 6; depth += 1) {
-    if (existsSync(join(dir, 'fixtures', 'crypto', 'v1', 'noise-ik.json'))) {
-      return dir
-    }
-    const parent = dirname(dir)
-    if (parent === dir) break
-    dir = parent
-  }
-  throw new Error(`fixtures/crypto/v1/noise-ik.json not found above ${start}`)
-}
-
-const repoRoot = findRepoRoot(here)
-const fixturePath = join(repoRoot, 'fixtures', 'crypto', 'v1', 'noise-ik.json')
+const fixturePath = new URL('../../../packages/protocol/fixtures/crypto/v1/noise-ik.json', import.meta.url)
 
 interface CryptoModule {
   NoiseIkInitiator: new (

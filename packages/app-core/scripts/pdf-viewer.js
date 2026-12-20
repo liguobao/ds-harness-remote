@@ -2,7 +2,7 @@
 // through globalThis.pdfjsWorker, which the bundled worker module installs, so the worker runs on
 // the main thread and this page spawns no Worker, fetches nothing and touches no file.
 ;(() => {
-  const MAX_BASE64_CHARS = Math.ceil((16 * 1024 * 1024) / 3) * 4
+  const MAX_PDF_BYTES = 32 * 1024 * 1024
   const MAX_CANVAS_PIXELS = 4_000_000
   const MAX_TOTAL_CANVAS_PIXELS = 12_000_000
   const MAX_CANVAS_DIMENSION = 8192
@@ -16,7 +16,6 @@
   const THUMB_MAX_DIM = 160
   const THUMB_MAX_DATA_URL = 65_536
   const MAX_THUMB_QUEUE = 24
-  const { computeActivePageWindow, findPageAtScrollOffset } = globalThis.__dshPdfViewportMath
   const RESIZE_DEBOUNCE_MS = 120
   const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 
@@ -31,7 +30,8 @@
   window.pdfState = state
 
   let session = null
-  let chunks = []
+  let buffer = null
+  let chunkIndex = 0
   let chunkLength = 0
   let beginToken = 0
   let loadToken = 0
@@ -74,7 +74,8 @@
     return 'failed'
   }
   const dropChunks = () => {
-    chunks = []
+    buffer = null
+    chunkIndex = 0
     chunkLength = 0
   }
   const abortTask = async () => {
@@ -165,6 +166,39 @@
     if (previous !== null) {
       try { await previous.destroy() } catch { /* Superseded loads own their own teardown. */ }
     }
+  }
+
+  function computeActivePageWindow(currentPage, totalPages, zoom) {
+    if (!Number.isFinite(totalPages) || totalPages < 1) {
+      return { start: 1, end: 1 }
+    }
+    const pages = Math.floor(totalPages)
+    const clamped = Math.min(Math.max(1, Math.floor(currentPage) || 1), pages)
+    const behind = 1
+    const ahead = zoom > 1.5 ? 1 : 2
+    return {
+      start: Math.max(1, clamped - behind),
+      end: Math.min(pages, clamped + ahead),
+    }
+  }
+
+  function findPageAtScrollOffset(targetY, slots) {
+    if (!Array.isArray(slots) || slots.length === 0) return 1
+    if (targetY <= slots[0].top) return 1
+
+    let low = 0
+    let high = slots.length - 1
+    let answer = 0
+    while (low <= high) {
+      const mid = (low + high) >>> 1
+      if (slots[mid].top <= targetY) {
+        answer = mid
+        low = mid + 1
+      } else {
+        high = mid - 1
+      }
+    }
+    return answer + 1
   }
 
   const activeWindow = () => computeActivePageWindow(currentPage, pageCount, zoom)
@@ -441,7 +475,7 @@
     }
   }
 
-  const load = async value => {
+  const load = async bytes => {
     const mine = ++loadToken
     let reported = false
     const stop = code => {
@@ -449,17 +483,8 @@
       reported = true
       fail(code)
     }
-    if (typeof value !== 'string' || value.length === 0) { stop('invalid'); return }
-    if (value.length > MAX_BASE64_CHARS) { stop('tooLarge'); return }
-    if (!BASE64.test(value)) { stop('invalid'); return }
     await abortTask()
     if (disposed || mine !== loadToken) return
-    let bytes
-    try {
-      const binary = atob(value)
-      bytes = new Uint8Array(binary.length)
-      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
-    } catch { stop('invalid'); return }
     let task
     try {
       task = getDocument({
@@ -546,12 +571,15 @@
     schedulePump()
   }
 
-  const begin = async id => {
+  const begin = async (id, totalBytes) => {
     const mine = ++beginToken
     await reset()
     if (disposed || mine !== beginToken) return
     session = typeof id === 'string' ? id : null
     dropChunks()
+    if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) { fail('invalid'); return }
+    if (totalBytes > MAX_PDF_BYTES) { fail('tooLarge'); return }
+    try { buffer = new Uint8Array(totalBytes) } catch { fail('tooLarge'); return }
     state.status = 'loading'
     state.error = null
     state.page = 0
@@ -564,18 +592,27 @@
 
   const append = (id, chunk) => {
     if (session === null || id !== session) return
-    if (typeof chunk !== 'string' || chunk.length === 0) { fail('invalid'); return }
-    if (chunkLength + chunk.length > MAX_BASE64_CHARS) { fail('tooLarge'); return }
-    chunks.push(chunk)
-    chunkLength += chunk.length
-    send({ type: 'ack', id: session, index: chunks.length })
+    if (!buffer || typeof chunk !== 'string' || chunk.length > 65536 || chunk.length % 4 || !BASE64.test(chunk)) {
+      fail('invalid')
+      return
+    }
+    // React Native sends triplet-aligned slices. Decode once into the bounded PDF.js buffer.
+    try {
+      const binary = atob(chunk)
+      const end = chunkLength + binary.length
+      if (end > buffer.length || (chunk.endsWith('=') && end !== buffer.length)) { fail('invalid'); return }
+      for (let i = 0; i < binary.length; i++) buffer[chunkLength + i] = binary.charCodeAt(i)
+      chunkLength = end
+    } catch { fail('invalid'); return }
+    send({ type: 'ack', id: session, index: ++chunkIndex })
   }
 
   const finish = async id => {
     if (session === null || id !== session) return
-    const value = chunks.join('')
+    if (!buffer || chunkLength !== buffer.length) { fail('invalid'); return }
+    const bytes = buffer
     dropChunks()
-    await load(value)
+    await load(bytes)
   }
 
   const onScroll = () => {
@@ -624,16 +661,24 @@
     }, RESIZE_DEBOUNCE_MS)
   }
 
-  window.beginPdf = id => { void begin(id) }
+  window.beginPdf = (id, totalBytes) => { void begin(id, totalBytes) }
   window.appendPdfChunk = (id, chunk) => { append(id, chunk) }
   window.finishPdf = id => { void finish(id) }
   window.loadPdf = async base64 => {
-    await begin('local')
-    append('local', base64)
-    await finish('local')
+    if (typeof base64 !== 'string' || base64.length % 4) { fail('invalid'); return }
+    const total = base64.length / 4 * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0)
+    await begin('local', total)
+    for (let offset = 0; buffer && offset < base64.length; offset += 65536) {
+      append('local', base64.slice(offset, offset + 65536))
+    }
+    if (buffer) await finish('local')
   }
   window.setPdfTheme = theme => {
-    document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light'
+    var scheme = typeof theme === 'string' ? theme : theme && theme.scheme
+    var highContrast = Boolean(theme && typeof theme === 'object' && theme.highContrast === true)
+    document.documentElement.dataset.theme = scheme === 'dark' ? 'dark' : 'light'
+    if (highContrast) document.documentElement.dataset.contrast = 'high'
+    else delete document.documentElement.dataset.contrast
   }
   window.setPdfTopPadding = px => {
     const value = Number(px)

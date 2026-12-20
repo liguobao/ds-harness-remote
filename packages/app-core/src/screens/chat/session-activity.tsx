@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { ChevronDown, ChevronUp, Flag, Layers, PauseCircle, Users, X } from 'lucide-react-native'
-import type { RemoteGatewayStream } from '@dsh-remote/client-core'
+import type { RemoteGatewayStream } from '@ds-harness-remote/client-core'
 import type { BackgroundJob } from '../../services/session-tools'
 import type { RemoteSession, TeamMemberSnapshot, TeamTaskSnapshot } from '../../types'
 import { IconChecklistOutline, IconJobOutline } from '../../ui/dsh-icons'
@@ -15,6 +15,8 @@ import { useThemedStyles } from '../../ui/use-themed-styles'
 import { formatTaskProgress, TaskProgressChecklist, TaskStatusGlyph } from './task-progress-checklist'
 import { BackgroundJobsCard, JobStatusGlyph, formatJobStats } from './background-jobs-card'
 import { AgentStatusGlyph, AgentTeamCard, SubagentsCard, formatSubagentStats, formatTeamStats } from './agents'
+import { readTimeline } from '../../lib/harness-timeline'
+import { TimelineDock } from './timeline-dock'
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 type Todo = { content: string; status: 'pending' | 'in_progress' | 'completed' }
@@ -67,6 +69,9 @@ export function SessionActivityDock({
   const goal = record(projection?.goal) && typeof projection.goal.objective === 'string' ? projection.goal : undefined
   const scopeKey = `${session.sessionId}:${connectionGeneration ?? 0}`
   const panelScopeKey = `${scopeKey}:${effectiveMode}`
+  const timelineValue = useAppStore(state => (session.backend ?? 'harness') === 'harness'
+    && state.harnessTimeline?.sessionId === session.sessionId ? state.harnessTimeline.value : undefined)
+  const timeline = useMemo(() => readTimeline(timelineValue), [timelineValue])
   const [expandedState, setExpandedState] = useState<{
     scope: string
     section: 'todos' | 'goal' | 'jobs' | 'subagents' | 'team' | undefined
@@ -100,15 +105,18 @@ export function SessionActivityDock({
   }))
   const jobs = jobsState.scope === scopeKey ? jobsState.jobs : (initialJobs ?? [])
   const jobError = jobsState.scope === scopeKey ? jobsState.error : false
-  const jobsLoading = jobsState.scope === scopeKey ? jobsState.loading : (initialJobs === undefined)
+  const jobsLoading = session.backend !== 'codex' && (jobsState.scope === scopeKey ? jobsState.loading : initialJobs === undefined)
   const [attempt, setAttempt] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const phase = (value: unknown) => value === 'complete' || value === 'completed' ? copy.complete
-    : value === 'paused' ? copy.paused : value === 'blocked' ? copy.blocked
+    : value === 'usageLimited' ? copy.usageLimited : value === 'budgetLimited' ? copy.budgetLimited
+      : value === 'paused' ? copy.paused : value === 'blocked' ? copy.blocked
       : value === 'failed' ? copy.failed : value === 'killed' ? copy.killed
         : value === 'stopping' ? copy.stopping : value === 'pending' ? copy.pending : copy.active
 
   useEffect(() => {
+    // Codex goals and child threads share the dock, but have no Harness jobs.
+    if (session.backend === 'codex') return
     const controller = new AbortController()
     let stream: RemoteGatewayStream | undefined
     setJobsState(prev => (
@@ -147,7 +155,7 @@ export function SessionActivityDock({
       }
     })()
     return () => { controller.abort(); void stream?.close?.().catch(() => {}) }
-  }, [session.sessionId, connectionGeneration, scopeKey, attempt])
+  }, [session.backend, session.sessionId, connectionGeneration, scopeKey, attempt])
 
   const hasTodos = todos.length > 0
   const hasGoal = goal !== undefined
@@ -164,7 +172,8 @@ export function SessionActivityDock({
   )
 
   const isTodosActive = todoStats.activeItem !== null
-  const isGoalActive = hasGoal && !['complete', 'completed', 'paused', 'killed', 'failed'].includes(String(goal.phase ?? ''))
+  const isGoalActive = hasGoal && (session.backend === 'codex' ? goal.phase === 'active'
+    : !['complete', 'completed', 'paused', 'killed', 'failed'].includes(String(goal.phase ?? '')))
   const isJobsActive = jobStats.runningCount > 0
   const isSubagentsActive = subagentStats.runningCount > 0
   const isTeamActive = teamStats.activeCount > 0
@@ -191,6 +200,7 @@ export function SessionActivityDock({
   const cardModalOpen = openModal === 'jobs' || openModal === 'subagents' || openModal === 'team'
 
   return <View style={styles.dock}>
+    {effectiveMode === 'cards' && timeline && <TimelineDock key={panelScopeKey} view={timeline} compact={false} />}
     {effectiveMode !== 'compact' && hasTodos && (
       <TaskProgressChecklist
         todos={todos}
@@ -203,13 +213,13 @@ export function SessionActivityDock({
       icon={goal.phase === 'paused' ? <PauseCircle size={18} color={colors.muted} /> : <Flag size={18} color={colors.muted} />}
       open={expanded === 'goal'} onPress={() => toggle('goal')}>
       <ScrollView style={[styles.details, { maxHeight: detailsHeight }]} nestedScrollEnabled>
-        <Text selectable style={styles.detailText}>{String(goal.objective)}</Text>
+        <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.detailText}>{String(goal.objective)}</Text>
         <Text style={styles.muted}>{phase(goal.phase)}{typeof projection?.roundsStarted === 'number' && typeof goal.maxGoalRounds === 'number' ? ` · ${projection.roundsStarted}/${goal.maxGoalRounds}` : ''}</Text>
-        {record(goal.blockedReason) && typeof goal.blockedReason.message === 'string' && <Text selectable style={styles.detailText}>{goal.blockedReason.message}</Text>}
+        {record(goal.blockedReason) && typeof goal.blockedReason.message === 'string' && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.detailText}>{goal.blockedReason.message}</Text>}
       </ScrollView>
     </Disclosure>}
 
-    {effectiveMode === 'compact' && (hasTodos || hasGoal || hasJobs || hasSubagents || hasTeam) && (
+    {effectiveMode === 'compact' && (timeline || hasTodos || hasGoal || hasJobs || hasSubagents || hasTeam) && (
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -218,6 +228,7 @@ export function SessionActivityDock({
         keyboardShouldPersistTaps="handled"
         testID="activity-pill-bar"
       >
+        {timeline && <TimelineDock key={panelScopeKey} view={timeline} compact />}
         {hasTodos && (
           <Pressable
             accessibilityRole="button"
@@ -259,7 +270,7 @@ export function SessionActivityDock({
             {goal.phase === 'paused' ? (
               <PauseCircle size={14} color={colors.muted} />
             ) : (
-              <Flag size={14} color={isGoalActive ? colors.primary : colors.muted} />
+              <Flag size={14} color={colors.muted} />
             )}
             <Text style={[styles.pillText, isGoalActive && styles.pillTextActive]} numberOfLines={1}>
               {copy.goal}
@@ -419,7 +430,7 @@ export function SessionActivityDock({
         <View style={styles.sheetBody} testID="activity-goal-sheet">
           <View style={styles.sheetHeader}>
             <View style={styles.sheetTitleGroup}>
-              {goal.phase === 'paused' ? <PauseCircle size={18} color={colors.muted} /> : <Flag size={18} color={colors.primary} />}
+              {goal.phase === 'paused' ? <PauseCircle size={18} color={colors.muted} /> : <Flag size={18} color={colors.muted} />}
               <Text style={styles.sheetTitle}>{copy.goal}</Text>
             </View>
             <Pressable
@@ -433,7 +444,7 @@ export function SessionActivityDock({
             </Pressable>
           </View>
           <ScrollView style={{ maxHeight: modalDetailsHeight }} nestedScrollEnabled>
-            <Text selectable style={styles.goalObjective}>{String(goal.objective)}</Text>
+            <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.goalObjective}>{String(goal.objective)}</Text>
             <Text style={styles.muted}>
               {phase(goal.phase)}
               {typeof projection?.roundsStarted === 'number' && typeof goal.maxGoalRounds === 'number'
@@ -441,7 +452,7 @@ export function SessionActivityDock({
                 : ''}
             </Text>
             {record(goal.blockedReason) && typeof goal.blockedReason.message === 'string' && (
-              <Text selectable style={styles.goalBlocked}>{goal.blockedReason.message}</Text>
+              <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.goalBlocked}>{goal.blockedReason.message}</Text>
             )}
           </ScrollView>
         </View>
@@ -534,15 +545,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 5,
     ...continuousRadius(radius.pill),
     backgroundColor: colors.surfaceMuted ?? colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.separator,
+    borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   pillActive: {
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.primary,
+    backgroundColor: colors.surfaceStrong,
+    borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
   },
   pillText: {
     ...typography.caption,
@@ -550,7 +561,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   pillTextActive: {
-    color: colors.primary,
+    color: colors.ink,
   },
   pillBadge: {
     ...typography.caption,
@@ -558,7 +569,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   pillBadgeActive: {
-    color: colors.primary,
+    color: colors.ink,
     fontWeight: '600',
   },
   sheetBody: {
@@ -601,7 +612,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: colors.modalBackdrop ?? 'rgba(0,0,0,0.45)',
+    backgroundColor: colors.modalBackdrop,
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
   },
@@ -629,7 +640,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   detailText: { ...typography.small, color: colors.ink, paddingBottom: spacing.xs },
   muted: { ...typography.caption, color: colors.muted },
   progressTrack: { height: 3, backgroundColor: colors.surfaceStrong, marginHorizontal: spacing.sm, marginBottom: spacing.xs, borderRadius: 2 },
-  progressFill: { height: 3, backgroundColor: colors.primary, borderRadius: 2 },
+  progressFill: { height: 3, backgroundColor: colors.muted, borderRadius: 2 },
   progressComplete: { backgroundColor: colors.success },
   jobHeader: { minHeight: 48, padding: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   jobCopy: { flex: 1, gap: spacing.xxs },
@@ -638,5 +649,5 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   empty: { ...typography.small, color: colors.muted, padding: spacing.sm },
   jobActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   retry: { minHeight: 44, paddingHorizontal: spacing.sm, justifyContent: 'center' },
-  retryText: { ...typography.small, color: colors.primary },
+  retryText: { ...typography.small, color: colors.ink },
 })

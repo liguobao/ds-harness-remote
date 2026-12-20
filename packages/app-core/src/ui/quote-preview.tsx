@@ -9,8 +9,9 @@ import {
 } from 'react-native'
 import Svg, { G, Path } from 'react-native-svg'
 import { X } from 'lucide-react-native'
-import { useTheme } from './theme-context'
 import { strings } from '../locales/i18n'
+import { useTheme } from './theme-context'
+import type { ThemeColors } from './theme'
 import {
   formatQuoteDraftSnippet,
   formatQuoteText,
@@ -36,7 +37,7 @@ export {
 /** Exact upstream double-quote icon geometry from deepseek-harness QuotePreview. */
 export function QuoteMarkIcon({ size = 14, color }: { readonly size?: number; readonly color?: string }) {
   const { colors } = useTheme()
-  const iconColor = color ?? colors.primary
+  const iconColor = color ?? colors.muted
   return (
     <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
       <G transform="translate(4, 2)">
@@ -62,6 +63,7 @@ export interface QuotePreviewProps {
   readonly text: string
   readonly removal?: QuotePreviewRemoval
   readonly compact?: boolean
+  readonly colors?: ThemeColors
   readonly style?: StyleProp<ViewStyle>
 }
 
@@ -69,23 +71,24 @@ export interface QuotePreviewProps {
  * Shared compact presentation for draft and sent text quotes.
  * Upstream deepseek-harness: packages/client/ui-primitives/src/QuotePreview.tsx
  */
-export function QuotePreview({ text, removal, compact = true, style }: QuotePreviewProps) {
-  const { colors } = useTheme()
+export function QuotePreview({ text, removal, compact = true, colors: palette, style }: QuotePreviewProps) {
+  const theme = useTheme()
+  const colors = palette ?? theme.colors
   const [expanded, setExpanded] = useState(false)
   const isCompact = compact && !expanded
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }, style]}>
+    <View style={[styles.container, { backgroundColor: colors.surfaceStrong, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border }, style]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={text}
         accessibilityState={{ expanded }}
-        accessibilityHint={isCompact ? '点击展开引用原文' : '点击收起引用原文'}
+        accessibilityHint={isCompact ? strings.chat.expandQuote : strings.chat.collapseQuote}
         style={styles.contentPressable}
         onPress={() => setExpanded(prev => !prev)}
       >
         <View style={styles.marker} aria-hidden>
-          <QuoteMarkIcon size={14} color={colors.primary} />
+          <QuoteMarkIcon size={14} color={colors.muted} />
         </View>
         <Text
           numberOfLines={isCompact ? 1 : undefined}
@@ -148,74 +151,5 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     marginLeft: 4,
     flexShrink: 0,
-  },
-})
-
-/**
- * Figure 3: In-composer inline quote preview.
- * Displays inline at the top of the composer card with quote marks,
- * truncated text in primary/brand color, and a quick remove button.
- */
-export function InlineQuotePreview({
-  text,
-  onRemove,
-  removalLabel,
-  style,
-}: {
-  readonly key?: string | number
-  readonly text: string
-  readonly onRemove?: () => void
-  readonly removalLabel?: string
-  readonly style?: StyleProp<ViewStyle>
-}) {
-  const { colors } = useTheme()
-  const snippet = formatQuoteDraftSnippet(text)
-
-  return (
-    <View style={[inlineStyles.container, style]}>
-      <View style={inlineStyles.quoteRow}>
-        <QuoteMarkIcon size={13} color={colors.primary} />
-        <Text style={[inlineStyles.quoteText, { color: colors.primary }]} numberOfLines={1}>
-          “{snippet}”
-        </Text>
-      </View>
-      {onRemove !== undefined && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={removalLabel ?? strings.chat.removeQuote}
-          hitSlop={8}
-          onPress={onRemove}
-          style={inlineStyles.closeButton}
-        >
-          <X size={13} color={colors.primary} />
-        </Pressable>
-      )}
-    </View>
-  )
-}
-
-const inlineStyles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 2,
-  },
-  quoteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-    marginRight: 8,
-  },
-  quoteText: {
-    fontSize: 14,
-    fontWeight: '500',
-    flex: 1,
-  },
-  closeButton: {
-    padding: 4,
   },
 })

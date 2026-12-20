@@ -3,15 +3,8 @@ import { logInfo } from './Log';
 /**
  * 链路打点与抖动计数。
  *
- * 为什么要它：TURN 模式下用户报的是「抖一下就卡住」，但症状背后可能是三种完全不同的原因
- * （授权窗口重发、follow 流打开慢、链路判死后重连）。只靠人眼读日志分不清，
- * 所以这里把两件事量化：
- *
- * 1. **打点**：每次 RPC 记「发出多久 / 重发几次 / 等回多久」，每次 follow 流记
- *    「打开 RPC 多久 + 首帧快照多久」。诊断面板直接显示最近一次，
- *    hilog 里慢请求（≥200ms）或发生过重发的才落日志，避免刷屏。
- * 2. **计数**：抖动发生过几次、其中几次被自动恢复。复现时看这一行就知道
- *    「抖了 5 次、自己好了 4 次」还是「抖了 1 次就再没起来」。
+ * 记录 RPC 发送、等待和首帧耗时，以及断线后的恢复次数。
+ * 诊断面板保留最近的样本，慢请求和显式标记的事件写入 hilog。
  *
  * 抓取：`hdc shell hilog -x | grep DSHREMOTE | grep trace`
  */
@@ -19,15 +12,13 @@ export class TraceSample {
   /** 'session/list' / 'session/follow 首帧' / 'session/prompt' … */
   label: string = '';
   totalMs: number = 0;
-  /** '发出 12ms · 重发 0 · 等回 808ms' 这类分段说明。 */
+  /** '发出 12ms · 等回 808ms' 这类分段说明。 */
   detail: string = '';
   at: number = 0;
 }
 
 /** 抖动与自愈的累计计数（进程生命周期内累加，不随重连清零）。 */
 export class JitterCounters {
-  /** 发送撞上「relay connection has not been authorized」，同一帧重发的次数。 */
-  authRetries: number = 0;
   /** 会话列表因传输类失败，3 秒后自动重拉的次数。 */
   listAutoRetries: number = 0;
   /** 其中自动重拉成功的次数。 */
@@ -102,10 +93,6 @@ export class NetTrace {
     return NetTrace.counters;
   }
 
-  static authRetry(): void {
-    NetTrace.counters.authRetries += 1;
-  }
-
   static listAutoRetry(): void {
     NetTrace.counters.listAutoRetries += 1;
   }
@@ -133,15 +120,12 @@ export class NetTrace {
   /** 诊断面板的一行：「抖动自愈：…」；一次没抖过就明确说没抖过。 */
   static jitterLine(): string {
     const c: JitterCounters = NetTrace.counters;
-    const total: number = c.authRetries + c.listAutoRetries + c.streamReopens
+    const total: number = c.listAutoRetries + c.streamReopens
       + c.autoReconnects + c.netFlaps + c.linkDeaths;
     if (total === 0) {
       return '抖动自愈：本次运行没抖过';
     }
     const parts: string[] = [];
-    if (c.authRetries > 0) {
-      parts.push('授权重发 ' + c.authRetries);
-    }
     if (c.listAutoRetries > 0) {
       parts.push('列表自动重拉 ' + c.listAutoRetries + '（成功 ' + c.listAutoRecovered + '）');
     }

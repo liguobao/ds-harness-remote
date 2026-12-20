@@ -1,3 +1,5 @@
+import { ImageLoad } from '../util/ImageLoad';
+import { LocalFileLink, parseLocalFileLink } from '../util/LocalFileLink';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
 import { PluginSettingsPage } from '../ui/PluginSettingsPage';
 import { BotCatalogRow } from '../net/BotCatalog';
@@ -33,6 +35,11 @@ import { heartbeatBodyOf } from '../services/Heartbeat';
 import { isVisibleSession } from '../util/SessionVisibility';
 import { rankSlashCandidates, slashQuery } from '../util/SlashMatches';
 import { lastNameOfUri, sanitizeUploadName } from '../util/UploadName';
+import {
+  STREAMING_CURSOR, appendPendingQuote, canSendComposer, composePromptWithQuotes, extractSelectedQuote,
+  formatQuoteSummary, pendingQuoteCardKey, removeExpandedQuoteIndex, removePendingQuoteAt,
+  stripTrailingStreamingCursor, toggleExpandedQuoteIndex
+} from '../util/ComposerQuotes';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { ServerSetupScreen } from '../ui/ServerSetupScreen';
@@ -51,6 +58,9 @@ import BuildProfile from 'BuildProfile';
 
 const MEMBERSHIP_PRICING_URL: string = 'https://dsh.r2049.cn/pricing';
 const RELEASES_URL: string = 'https://github.com/liguobao/ds-harness-remote/releases/latest';
+const ASK_AGENT_MENU_ID: string = 'dsh_ask_agent';
+const COMPOSER_INPUT_ID: string = 'composer_prompt_input';
+const EXPANDED_COMPOSER_INPUT_ID: string = 'expanded_composer_prompt_input';
 
 /** 轨迹分类 tab，顺序与 Android chat-trajectory 的 CATEGORIES 一致。 */
 const TRAJECTORY_FILTERS: string[] = ['all', 'system', 'user', 'context', 'assistant', 'tool'];
@@ -226,6 +236,8 @@ struct Index {
   @State trajectoryQuery: string = '';
   /** 轨迹里已展开全文的条目 id。 */
   @State trajectoryExpanded: string[] = [];
+  /** 新建会话时选择工作区。 */
+  @State newSessionSheetOpen: boolean = false;
   /** 新建工作区面板。 */
   @State workspaceCreateOpen: boolean = false;
   /** 文本文件预览面板。 */
@@ -293,6 +305,7 @@ struct Index {
   @State promptDraftInput: string = '';
   /** 上一次同步到的会话 id，用来判断「切了会话」并搬运草稿。 */
   private lastSyncedSessionId: string = '';
+  private lastSyncedDraftRevision: number = 0;
   private draftSaveTimer: number = -1;
   /** 每个会话自己的「是否跟随底部」：切走再回来不强行把你拽到底部。 */
   private stickBySession: Record<string, boolean> = {};
@@ -316,6 +329,24 @@ struct Index {
   @State workspaceTitleInput: string = '';
 
   @State autoConnectLastHost: boolean = true;
+  /** 连接方式（0 自动 / 1 TURN 优先 / 2 仅中继）：设置行与选择面板都读这份镜像，
+   *  否则 runtime 字段变化不会触发该行的刷新，只能退出设置再进来才看得到新值。 */
+  @State transportMode: number = 0;
+  /**
+   * 设置页其余动态值的镜像。
+   *
+   * 这些值原本直接读 `runtime` 字段，而设置行是 @Builder 值传参，不会注册状态依赖：
+   * 在设置里切换后行文本要退出重进才更新。统一镜像成 @State，配合
+   * `DynamicSettingsRow` 的取值函数，值一变这一行就立即刷新。
+   */
+  @State layoutDensity: number = 0;
+  @State steerMode: boolean = false;
+  @State showInspector: boolean = true;
+  @State splitWidth: number = 0;
+  @State compactHistory: boolean = false;
+  @State secretMask: boolean = true;
+  @State notificationsEnabled: boolean = true;
+  @State themeTint: number = 0;
   @State hostSwitcherOpen: boolean = false;
   @State hostsManagementOpen: boolean = false;
   @State workspaceOptionsOpen: boolean = false;
@@ -339,6 +370,9 @@ struct Index {
   @State promptInput: string = '';
   /** 斜杠候选的排好序结果：输入变化时算一次，别在 @Builder 里每帧重算两遍。 */
   @State slashMatches: SlashCommand[] = [];
+  @State pendingQuotes: string[] = [];
+  @State expandedQuoteIndices: number[] = [];
+  private activeSelectionMessageId: string = '';
   @State qrUrl: string = '';
   @State providers: OAuthProvider[] = [];
   private providersRequested: boolean = false;
@@ -404,6 +438,8 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.cancelDraftSaveTimer();
+    this.images.cancelPending();
     if (this.mainWindow !== undefined) {
       this.mainWindow.off('avoidAreaChange');
       this.mainWindow.off('windowSizeChange');
@@ -715,12 +751,11 @@ struct Index {
       return;
     }
     if (span.linkKind === 'file') {
-      const target: string = span.linkHref.startsWith('workspace:')
-        ? span.linkHref.substring('workspace:'.length) : span.linkHref;
-      const anchor: number = target.indexOf('#L');
-      const path: string = anchor >= 0 ? target.substring(0, anchor) : target;
-      const offset: number = anchor >= 0 ? parseInt(target.substring(anchor + 2), 10) : 1;
-      this.openFilePreview(path, offset > 0 ? offset : 1);
+      const local: LocalFileLink | undefined = parseLocalFileLink(span.linkHref);
+      if (local !== undefined) {
+        this.openFilePreview(local.path, local.line > 0 ? local.line : 1);
+        this.filePreviewOpen = true;
+      }
     }
   }
 
@@ -776,6 +811,15 @@ struct Index {
     this.errorMsg = this.runtime.errorMsg;
     this.devices = this.runtime.devices.slice();
     this.autoConnectLastHost = this.runtime.autoConnectLastHost;
+    this.transportMode = this.runtime.transportPreference;
+    this.layoutDensity = this.runtime.layoutDensity;
+    this.steerMode = this.runtime.steerMode;
+    this.showInspector = this.runtime.showInspector;
+    this.splitWidth = this.runtime.splitWidth;
+    this.compactHistory = this.runtime.compactHistory;
+    this.secretMask = this.runtime.secretMask;
+    this.notificationsEnabled = this.runtime.notificationsEnabled;
+    this.themeTint = this.runtime.themeTint;
     this.sessions = this.runtime.sessions.slice();
     this.sessionsLoadFailed = this.runtime.sessionsLoadFailed;
     this.archivedIds = this.runtime.archivedSessionIds.slice();
@@ -788,6 +832,9 @@ struct Index {
     }
     this.generating = this.runtime.generating;
     this.queuedRows = this.runtime.queuedPrompts();
+    if (this.phase !== PHASE_CHAT || this.currentSessionId !== this.runtime.currentSessionId) {
+      this.images.cancelPending();
+    }
     this.currentSessionId = this.runtime.currentSessionId;
     this.currentSessionTitle = this.runtime.currentSessionTitle;
     this.infoMsg = '';
@@ -853,14 +900,27 @@ struct Index {
       const found: HarnessRemoteSession[] | undefined = this.runtime.searchResults;
       this.sessionSearchResults = found !== undefined ? found : [];
     }
+    // 本地草稿被清空（如设置页清空本地数据）：直接重载，不把旧 UI 状态写回
+    if (this.lastSyncedDraftRevision !== this.runtime.draftRevision) {
+      this.cancelDraftSaveTimer();
+      this.lastSyncedDraftRevision = this.runtime.draftRevision;
+      this.lastSyncedSessionId = this.currentSessionId;
+      this.promptInput = this.runtime.draftOf(this.currentSessionId);
+      this.pendingQuotes = this.runtime.draftQuotesOf(this.currentSessionId);
+      this.expandedQuoteIndices = [];
+    }
     // 切了会话：先把上一段草稿存回去，再把新会话的草稿捞出来
     if (this.lastSyncedSessionId !== this.currentSessionId) {
+      this.cancelDraftSaveTimer();
+      this.activeSelectionMessageId = '';
       if (this.lastSyncedSessionId.length > 0) {
-        this.runtime.saveDraft(this.lastSyncedSessionId, this.promptInput);
+        this.runtime.saveDraft(this.lastSyncedSessionId, this.promptInput, this.pendingQuotes);
         this.stickBySession[this.lastSyncedSessionId] = this.stickToBottom;
       }
       this.lastSyncedSessionId = this.currentSessionId;
       this.promptInput = this.runtime.draftOf(this.currentSessionId);
+      this.pendingQuotes = this.runtime.draftQuotesOf(this.currentSessionId);
+      this.expandedQuoteIndices = [];
       const restored: boolean | undefined = this.stickBySession[this.currentSessionId];
       this.stickToBottom = restored === undefined ? true : restored;
       if (!this.stickToBottom) {
@@ -899,7 +959,9 @@ struct Index {
         this.pluginSelected = '';
       }
     }
+    const hostChanged: boolean = this.connectedDeviceId !== this.runtime.connectedDeviceId;
     this.connectedDeviceId = this.runtime.connectedDeviceId;
+    if (hostChanged && this.sessionSearchActive) this.clearWorkspaceSearch();
     this.deviceAliases = this.runtime.deviceAliases;
     this.accountEmail = this.runtime.email;
     this.accountServer = this.runtime.serverUrl;
@@ -984,16 +1046,183 @@ struct Index {
     }).catch(() => undefined);
   }
 
+  private cancelDraftSaveTimer(): void {
+    if (this.draftSaveTimer >= 0) {
+      clearTimeout(this.draftSaveTimer);
+      this.draftSaveTimer = -1;
+    }
+  }
+
+  private focusComposerInput(): void {
+    const targetId: string = this.composerExpanded ? EXPANDED_COMPOSER_INPUT_ID : COMPOSER_INPUT_ID;
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus(targetId);
+      } catch (error) {
+        // Ignore if input is temporarily unmounted during overlay transitions.
+      }
+    }, 50);
+  }
+
+  private attachQuote(rawText: string, showToast: boolean = false): void {
+    const next: string[] = appendPendingQuote(this.pendingQuotes, rawText);
+    if (next === this.pendingQuotes) {
+      return;
+    }
+    this.cancelDraftSaveTimer();
+    this.pendingQuotes = next;
+    this.runtime.saveDraft(this.currentSessionId, this.promptInput, this.pendingQuotes);
+    if (showToast) {
+      promptAction.showToast({ message: this.tr('已引用到输入框') });
+    }
+    this.focusComposerInput();
+  }
+
+  private removePendingQuote(index: number): void {
+    const next: string[] = removePendingQuoteAt(this.pendingQuotes, index);
+    if (next === this.pendingQuotes) {
+      return;
+    }
+    this.cancelDraftSaveTimer();
+    this.pendingQuotes = next;
+    this.expandedQuoteIndices = removeExpandedQuoteIndex(this.expandedQuoteIndices, index);
+    this.runtime.saveDraft(this.currentSessionId, this.promptInput, this.pendingQuotes);
+  }
+
+  private isQuoteExpanded(index: number): boolean {
+    return this.expandedQuoteIndices.includes(index);
+  }
+
+  private toggleQuoteExpanded(index: number): void {
+    this.expandedQuoteIndices = toggleExpandedQuoteIndex(this.expandedQuoteIndices, index);
+  }
+
+  private handleTextSelectionChange(messageId: string, selectionStart: number, selectionEnd: number): void {
+    const hasSelection: boolean = selectionStart !== selectionEnd && selectionStart >= 0 && selectionEnd >= 0;
+    if (hasSelection) {
+      this.activeSelectionMessageId = messageId;
+    } else if (this.activeSelectionMessageId === messageId) {
+      this.activeSelectionMessageId = '';
+    }
+  }
+
+  private textEditMenuOptions(sourceText: string, stripTrailingCursor: boolean = false): EditMenuOptions {
+    return {
+      onCreateMenu: (menuItems: Array<TextMenuItem>): Array<TextMenuItem> => {
+        const askItem: TextMenuItem = {
+          content: this.tr('询问智能体'),
+          id: TextMenuItemId.of(ASK_AGENT_MENU_ID)
+        };
+        return [askItem].concat(menuItems);
+      },
+      onMenuItemClick: (menuItem: TextMenuItem, textRange: TextRange): boolean => {
+        if (!menuItem.id.equals(TextMenuItemId.of(ASK_AGENT_MENU_ID))) {
+          return false;
+        }
+        const start: number = textRange.start !== undefined ? textRange.start : 0;
+        const end: number = textRange.end !== undefined ? textRange.end : sourceText.length;
+        const selected: string = extractSelectedQuote(sourceText, start, end, stripTrailingCursor);
+        this.activeSelectionMessageId = '';
+        if (selected.length > 0) {
+          this.attachQuote(selected, false);
+        }
+        return true;
+      }
+    };
+  }
+
+  @Builder
+  QuotePreviewCard(quote: string, index: number, expanded: boolean) {
+    Row({ space: 6 }) {
+      Row({ space: 6 }) {
+        Column()
+          .width(2.5)
+          .height(expanded ? 16 : 14)
+          .borderRadius(1.5)
+          .backgroundColor(this.pal().primary)
+          .margin({ top: expanded ? 2 : 0 })
+        if (expanded) {
+          Text(quote)
+            .fontSize(this.fs(12))
+            .lineHeight(this.fs(18))
+            .fontColor(this.pal().text)
+            .wordBreak(WordBreak.BREAK_WORD)
+            .textAlign(TextAlign.Start)
+            .layoutWeight(1)
+        } else {
+          Text(formatQuoteSummary(quote, this.isWideLayout() ? 140 : 80))
+            .fontSize(this.fs(12))
+            .lineHeight(this.fs(17))
+            .fontColor(this.pal().text2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .textAlign(TextAlign.Start)
+            .layoutWeight(1)
+        }
+        Image(expanded ? $r('app.media.ic_chevron_up') : $r('app.media.ic_chevron_down'))
+          .width(12)
+          .height(12)
+          .fillColor(this.pal().text3)
+          .margin({ top: expanded ? 3 : 0 })
+      }
+      .layoutWeight(1)
+      .alignItems(expanded ? VerticalAlign.Top : VerticalAlign.Center)
+      .padding({ top: 2, bottom: 2 })
+      .accessibilityText(expanded ? this.tr('收起引用') : this.tr('展开引用'))
+      .onClick(() => {
+        this.toggleQuoteExpanded(index);
+      })
+      Button({ type: ButtonType.Circle }) {
+        Image($r('app.media.ic_close'))
+          .width(12)
+          .height(12)
+          .fillColor(this.pal().text3)
+      }
+      .width(28)
+      .height(28)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText(this.tr('移除引用'))
+      .onClick(() => {
+        this.removePendingQuote(index);
+      })
+    }
+    .width('100%')
+    .alignItems(expanded ? VerticalAlign.Top : VerticalAlign.Center)
+    .padding({ left: 10, right: 4, top: 4, bottom: 4 })
+    .backgroundColor(this.pal().chip)
+    .borderRadius(10)
+    .border({ width: 1, color: this.pal().border })
+  }
+
+  @Builder
+  PendingQuotesTray() {
+    Scroll() {
+      Column({ space: 6 }) {
+        ForEach(this.pendingQuotes, (quote: string, index: number) => {
+          this.QuotePreviewCard(quote, index, this.isQuoteExpanded(index))
+        }, (quote: string, index: number) => pendingQuoteCardKey(quote, index, this.isQuoteExpanded(index)))
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: this.isWideLayout() ? 180 : 128 })
+    .scrollBar(BarState.Auto)
+    .padding({ top: 2, bottom: 2 })
+  }
+
   private sendTap(): void {
     if (this.phase !== PHASE_CHAT || this.reconnecting) {
       promptAction.showToast({ message: this.tr('正在重连，连上后再发') });
       return;
     }
     const text: string = this.promptInput;
+    const quotes: string[] = this.pendingQuotes;
     const picked: PickedImage[] = this.pendingImages;
-    if (text.trim().length === 0 && picked.length === 0) {
+    if (!canSendComposer(text, quotes, picked.length)) {
       return;
     }
+    const outgoing: string = composePromptWithQuotes(quotes, text);
     // Bot 会话只收文字：图片走普通 prompt 会绕过 Bot 的工作流。
     // 只有当前会话就是那个 Bot 的会话时才走 bot 发送：中途新建/切换会话后
     // botTarget 会留在旧值上，照它发会把消息送进另一个对话。
@@ -1013,11 +1242,16 @@ struct Index {
         return;
       }
       this.promptInput = '';
-      this.runtime.saveDraft(this.currentSessionId, '');
-      this.runtime.sendBotMessage(bot, text);
+      this.pendingQuotes = [];
+      this.expandedQuoteIndices = [];
+      this.runtime.saveDraft(this.currentSessionId, '', []);
+      this.runtime.sendBotMessage(bot, outgoing);
       return;
     }
+    this.cancelDraftSaveTimer();
     this.promptInput = '';
+    this.pendingQuotes = [];
+    this.expandedQuoteIndices = [];
     this.pendingImages = [];
     const parts: PromptImagePart[] = [];
     for (const image of picked) {
@@ -1028,8 +1262,8 @@ struct Index {
       parts.push(part);
     }
     // 发出去就把草稿清掉：onChange 不会因为代码里清空而触发，不清的话切回来还是这段文字
-    this.runtime.saveDraft(this.currentSessionId, '');
-    this.runtime.sendPrompt(text, parts);
+    this.runtime.saveDraft(this.currentSessionId, '', []);
+    this.runtime.sendPrompt(outgoing, parts);
     // 发送后输入框会从多行缩回单行、坞跟着变矮。必须等这一帧布局落定再滚，
     // 否则滚动是按旧高度算的，收回去之后新消息就矮到坞后面去了。
     this.stickToBottom = true;
@@ -1350,7 +1584,7 @@ struct Index {
   /** 折叠到前 18 行，行尾加省略提示。 */
   /** 气泡里实际显示的文本：开了打码且没点「看原文」就把 Key/Token 遮掉。 */
   private bubbleText(item: ChatItem): string {
-    if (!this.runtime.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
+    if (!this.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
       return item.text;
     }
     return maskSecrets(item.text);
@@ -1358,7 +1592,7 @@ struct Index {
 
   /** 这条气泡是否「被遮挡过，可以展开看原文」。 */
   private showsMaskedHint(item: ChatItem): boolean {
-    if (!this.runtime.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
+    if (!this.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
       return false;
     }
     return maskSecrets(item.text) !== item.text;
@@ -1500,9 +1734,15 @@ struct Index {
   }
 
   private visibleSessions(): HarnessRemoteSession[] {
-    const base: HarnessRemoteSession[] = this.sessionSearchActive
-      ? this.sessionSearchResults : this.sessions;
     const query: string = this.sessionSearchActive ? this.sessionSearchInput.trim() : '';
+    let base: HarnessRemoteSession[] = this.sessions;
+    if (this.sessionSearchActive) {
+      const needle: string = query.toLowerCase();
+      const metadata: HarnessRemoteSession[] = this.sessions.filter((session: HarnessRemoteSession) =>
+        (session.title.toLowerCase().includes(needle) || session.cwd.toLowerCase().includes(needle))
+        && !this.sessionSearchResults.some(hit => hit.sessionId === session.sessionId));
+      base = this.sessionSearchResults.concat(metadata);
+    }
     const list: HarnessRemoteSession[] = [];
     for (const session of base) {
       // 空白占位只保留当前打开的那个；subagent 会话不进平铺列表（对齐 Desktop/Android）。
@@ -1699,6 +1939,9 @@ struct Index {
   }
 
   private toggleHeartbeat(item: ChatItem): void {
+    if (this.activeSelectionMessageId === item.id) {
+      this.activeSelectionMessageId = '';
+    }
     if (this.heartbeatOpen(item)) {
       this.heartbeatExpanded = this.heartbeatExpanded.filter((id: string) => id !== item.id);
       return;
@@ -1753,7 +1996,7 @@ struct Index {
    * 阈值取 1180vp——再窄右栏会把消息区压到 600 以下。
    */
   private showThreePane(): boolean {
-    return this.runtime.showInspector && this.windowWidthVp >= 1180
+    return this.showInspector && this.windowWidthVp >= 1180
       && this.windowHeightVp >= 560 && this.phase === PHASE_CHAT;
   }
 
@@ -1779,7 +2022,7 @@ struct Index {
 
   /** 分栏里会话栏的宽度：用户拖过就用记住的值，否则按窗口比例（夹在 240–460）。 */
   private splitPaneWidth(): number {
-    const saved: number = this.runtime.splitWidth;
+    const saved: number = this.splitWidth;
     const w: number = this.windowWidthVp > 0 ? this.windowWidthVp : 900;
     if (saved > 0) {
       return saved;
@@ -1874,7 +2117,7 @@ struct Index {
    * 「自动」时只在分栏下收紧，单列保持宽松版。
    */
   private compactRows(): boolean {
-    if (this.runtime.layoutDensity === 1 || this.runtime.layoutDensity === 2) {
+    if (this.layoutDensity === 1 || this.layoutDensity === 2) {
       return true;
     }
     return this.showTwoPane() || this.showThreePane();
@@ -1882,7 +2125,7 @@ struct Index {
 
   /** 分栏里会话栏宽度：拖过分隔条就用记住的值，否则按窗口 20%（夹在 260–380）。 */
   private listPanelWidth(): number {
-    const saved: number = this.runtime.splitWidth;
+    const saved: number = this.splitWidth;
     if (saved > 0) {
       return saved;
     }
@@ -1912,7 +2155,7 @@ struct Index {
   }
 
   private themeTintLabel(): string {
-    const tint: number = this.runtime.themeTint;
+    const tint: number = this.themeTint;
     if (tint === 1) {
       return this.tr('深海');
     }
@@ -1991,7 +2234,7 @@ struct Index {
 
   /** Active palette, re-evaluated whenever the theme or system mode flips. */
   private pal(): Palette {
-    return applyTint(this.isDarkUi ? darkPalette() : lightPalette(), this.runtime.themeTint, this.isDarkUi);
+    return applyTint(this.isDarkUi ? darkPalette() : lightPalette(), this.themeTint, this.isDarkUi);
   }
 
   /** 读一下 languageMode 再取文案：让 Text 节点依赖到状态，切语言时才会重算。 */
@@ -2576,6 +2819,9 @@ struct Index {
       if (this.trajectoryOpen) {
         this.TrajectoryOverlay()
       }
+      if (this.newSessionSheetOpen) {
+        this.NewSessionWorkspaceOverlay()
+      }
       if (this.workspaceCreateOpen) {
         this.WorkspaceCreateOverlay()
       }
@@ -2835,13 +3081,13 @@ struct Index {
             .backgroundColor(this.pal().card)
             .borderRadius(22)
             Column() {
-              this.SettingsRow(this.tr('聊天外观'), this.textScaleLabel() + ' · ' + this.themeTintLabel(), false, () => {
+              this.DynamicSettingsRow(this.tr('聊天外观'), () => this.textScaleLabel() + ' · ' + this.themeTintLabel(), false, () => {
                 this.appearanceOpen = true;
               })
-              this.SettingsRow(this.tr('列表密度'), this.layoutDensityLabel(), false, () => {
+              this.DynamicSettingsRow(this.tr('列表密度'), () => this.layoutDensityLabel(), false, () => {
                 this.openChoice('density');
               })
-              this.SettingsRow(this.tr('生成时发送'), this.runtime.steerMode ? this.tr('插话打断') : this.tr('排队发送'),
+              this.DynamicSettingsRow(this.tr('生成时发送'), () => this.sendModeLabel(),
                 false, () => { this.sendModeOpen = true; })
             }
             .width('100%')
@@ -2854,7 +3100,7 @@ struct Index {
               .width('100%')
               .padding({ left: 14, top: 8 })
             Column() {
-              this.SettingsRow(this.tr('语言'), this.languageLabel(), false, () => {
+              this.DynamicSettingsRow(this.tr('语言'), () => this.languageLabel(), false, () => {
                 this.openChoice('language');
               })
             }
@@ -2869,18 +3115,18 @@ struct Index {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.pal().text2)
               .width('100%')
-              .padding({ left: 14, top: 8 })
+            .padding({ left: 14, top: 8 })
             Column() {
-              if (this.runtime.serverUrl.length > 0) {
-                this.SettingsRow(this.tr('服务器'), serverHostLabel(this.runtime.serverUrl), false,
-                  () => { this.openBrowserLink(this.runtime.serverUrl); })
+              if (this.accountServer.length > 0) {
+                this.DynamicSettingsRow(this.tr('服务器'), () => serverHostLabel(this.accountServer), false,
+                  () => { this.openBrowserLink(this.accountServer); })
               }
-              if (this.runtime.email.length > 0 && this.runtime.serverUrl.length > 0 && this.phase !== PHASE_SETUP) {
-                this.SettingsRow(this.tr('账号'), this.runtime.email, false, () => { this.copyAccountId(); })
+              if (this.accountEmail.length > 0 && this.accountServer.length > 0 && this.phase !== PHASE_SETUP) {
+                this.DynamicSettingsRow(this.tr('账号'), () => this.accountEmail, false, () => { this.copyAccountId(); })
                 this.MembershipStatusRow()
                 if (this.membershipExpiry > 0) {
-                  this.SettingsRow(this.tr('到期日期'),
-                    new Date(this.membershipExpiry).toLocaleDateString(this.en() ? 'en-US' : 'zh-CN'), false, undefined)
+                  this.DynamicSettingsRow(this.tr('到期日期'),
+                    () => new Date(this.membershipExpiry).toLocaleDateString(this.en() ? 'en-US' : 'zh-CN'), false, undefined)
                 }
               }
             }
@@ -2894,15 +3140,18 @@ struct Index {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.pal().text2)
               .width('100%')
-              .padding({ left: 14, top: 8 })
+            .padding({ left: 14, top: 8 })
             Column() {
-              this.SettingsRow(this.tr('右侧详情栏'),
-                this.runtime.showInspector ? this.tr('显示') : this.tr('隐藏'), false, () => {
-                  this.runtime.setShowInspector(!this.runtime.showInspector);
+              this.DynamicSettingsRow(this.tr('右侧详情栏'),
+                () => this.showInspector ? this.tr('显示') : this.tr('隐藏'), false, () => {
+                  const next: boolean = !this.showInspector;
+                  this.showInspector = next;
+                  this.runtime.setShowInspector(next);
                 })
-              if (this.runtime.splitWidth > 0) {
-                this.SettingsRow(this.tr('会话栏宽度'),
-                  this.runtime.splitWidth + 'vp', true, () => {
+              if (this.splitWidth > 0) {
+                this.DynamicSettingsRow(this.tr('会话栏宽度'),
+                  () => this.splitWidth + 'vp', true, () => {
+                    this.splitWidth = 0;
                     this.runtime.setSplitWidth(0);
                     promptAction.showToast({ message: this.tr('已恢复默认宽度') });
                   })
@@ -2934,33 +3183,43 @@ struct Index {
                     value: this.tr('清空'),
                     fontColor: this.pal().danger,
                     action: () => {
+                      this.cancelDraftSaveTimer();
+                      this.promptInput = '';
+                      this.pendingQuotes = [];
+                      this.expandedQuoteIndices = [];
                       this.runtime.clearLocalPreferences();
                       promptAction.showToast({ message: this.tr('已清空本地数据') });
                     }
                   }
                 });
               })
-              this.SettingsRow(this.tr('精简历史'),
-                this.runtime.compactHistory ? this.tr('开 · 历史工具输出转摘要') : this.tr('关 · 传完整历史'),
+              this.DynamicSettingsRow(this.tr('精简历史'), () => this.compactHistoryLabel(),
                 false, () => {
-                  this.runtime.setCompactHistory(!this.runtime.compactHistory).then(() => {
-                    promptAction.showToast({ message: this.runtime.compactHistory
+                  const next: boolean = !this.compactHistory;
+                  this.compactHistory = next;
+                  this.runtime.setCompactHistory(next).then(() => {
+                    promptAction.showToast({ message: next
                       ? this.tr('已开启：下次打开会话生效') : this.tr('已关闭：下次打开会话生效') });
                   }).catch(() => undefined);
                 })
-              this.SettingsRow(this.tr('敏感内容打码'),
-                this.runtime.secretMask ? this.tr('开 · 点气泡看原文') : this.tr('关 · 原文显示'),
+              this.DynamicSettingsRow(this.tr('敏感内容打码'), () => this.secretMaskLabel(),
                 false, () => {
-                  this.runtime.setSecretMask(!this.runtime.secretMask);
+                  const next: boolean = !this.secretMask;
+                  this.secretMask = next;
+                  this.runtime.setSecretMask(next);
                 })
-              this.SettingsRow(this.tr('连接诊断'),
-                this.connectedTransport.length > 0 ? this.transportBadgeText() : this.tr('未连接'), false, () => {
+              this.DynamicSettingsRow(this.tr('连接方式'), () => this.transportPreferenceLabel(), false, () => {
+                this.openChoice('transport');
+              })
+              this.DynamicSettingsRow(this.tr('连接诊断'),
+                () => this.connectedTransport.length > 0 ? this.transportBadgeText() : this.tr('未连接'),
+                false, () => {
                   this.diagnosticsOpen = true;
                 })
               this.SettingsRow(this.tr('关于'), appVersion(), false, () => { this.aboutOpen = true; })
-              this.SettingsRow(this.tr('完成通知'),
-                this.runtime.notificationsEnabled ? this.tr('开') : this.tr('关'), false, () => {
-                  const next: boolean = !this.runtime.notificationsEnabled;
+              this.DynamicSettingsRow(this.tr('完成通知'), () => this.notificationsLabel(), false, () => {
+                  const next: boolean = !this.notificationsEnabled;
+                  this.notificationsEnabled = next;
                   this.runtime.notificationsEnabled = next;
                   if (next) {
                     const ability: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
@@ -3226,7 +3485,7 @@ struct Index {
             ForEach([0, 1, 2, 3, 4], (tint: number) => {
               Column({ space: 6 }) {
                 Button({ type: ButtonType.Circle }) {
-                  if (this.runtime.themeTint === tint) {
+                  if (this.themeTint === tint) {
                     Image($r('app.media.ic_check')).width(18).height(18).fillColor(this.pal().primary)
                   }
                 }
@@ -3235,24 +3494,27 @@ struct Index {
                   .padding(0)
                   .backgroundColor(applyTint(this.isDarkUi ? darkPalette() : lightPalette(), tint,
                     this.isDarkUi).bg)
-                  .border({ width: 2, color: this.runtime.themeTint === tint
+                  .border({ width: 2, color: this.themeTint === tint
                     ? this.pal().primary : this.pal().borderStrong })
                   .accessibilityText(this.tintName(tint))
-                  .onClick(() => { this.runtime.setThemeTint(tint); })
+                  .onClick(() => {
+                    this.themeTint = tint;
+                    this.runtime.setThemeTint(tint);
+                  })
                 Text(this.tintName(tint))
                   .fontSize(this.fs(10))
                   .maxLines(1)
                   .fontColor(this.pal().text2)
               }
               .layoutWeight(1)
-            }, (tint: number) => tint.toString())
+            }, (tint: number) => tint.toString() + (this.themeTint === tint ? ':on' : ':off'))
           }
           .width('100%')
           .padding({ left: 8, right: 8, top: 12, bottom: 12 })
           .backgroundColor(this.pal().card)
           .borderRadius(22)
           Column() {
-            this.SettingsRow(this.tr('文字大小'), this.textScaleLabel(), false, () => {
+            this.DynamicSettingsRow(this.tr('文字大小'), () => this.textScaleLabel(), false, () => {
               this.openChoice('scale');
             })
           }
@@ -3386,6 +3648,41 @@ struct Index {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /**
+   * 值会随 @State 变化的设置行。
+   *
+   * `SettingsRow` 的 value 是值传递参数，@Builder 不会为它注册状态依赖：
+   * 值改变后这一行仍显示旧文本，得退出设置页再进来才更新。这里改传取值函数，
+   * 让 Text 在构建时直接读 @State，把依赖建立在文本节点上，切换后立即刷新。
+   */
+  @Builder
+  DynamicSettingsRow(title: string, valueOf: () => string, danger: boolean, action: (() => void) | undefined) {
+    Row({ space: 10 }) {
+      Text(title)
+        .fontSize(16)
+        .fontColor(danger ? this.pal().danger : this.pal().text)
+      Blank()
+      if (valueOf().length > 0) {
+        Text(valueOf())
+          .fontSize(14)
+          .fontColor(this.pal().text3)
+          .maxLines(1)
+          .constraintSize({ maxWidth: 170 })
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      if (action !== undefined) {
+        Image($r('app.media.ic_chevron_right')).width(16).height(16).fillColor(this.pal().text3)
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 58 })
+    .padding({ top: 12, bottom: 12, left: 16, right: 16 })
+    .border({ width: { bottom: 0.5 }, color: this.pal().border })
+    .onClick(() => {
+      action?.();
+    })
+  }
+
   private textScaleLabel(): string {
     if (this.textScaleMode === 0) {
       return this.tr('小') + ' 0.9×';
@@ -3417,7 +3714,7 @@ struct Index {
 
   /** 布局密度文案：0 自动 / 1 紧凑 / 2 超紧凑。 */
   private layoutDensityLabel(): string {
-    const value: number = this.runtime.layoutDensity;
+    const value: number = this.layoutDensity;
     if (value === 1) {
       return this.tr('紧凑');
     }
@@ -3427,11 +3724,48 @@ struct Index {
     return this.tr('自动（分栏时紧凑）');
   }
 
+  /** 发送方式：排队 / 插话打断。 */
+  private sendModeLabel(): string {
+    return this.steerMode ? this.tr('插话打断') : this.tr('排队发送');
+  }
+
+  private compactHistoryLabel(): string {
+    return this.compactHistory ? this.tr('开 · 历史工具输出转摘要') : this.tr('关 · 传完整历史');
+  }
+
+  private secretMaskLabel(): string {
+    return this.secretMask ? this.tr('开 · 点气泡看原文') : this.tr('关 · 原文显示');
+  }
+
+  private notificationsLabel(): string {
+    return this.notificationsEnabled ? this.tr('开') : this.tr('关');
+  }
+
   private densityChoices(): ThemeChoice[] {
     return [
       new ThemeChoice(0, this.tr('自动'), this.tr('分栏时自动收紧，单列保持宽松')),
       new ThemeChoice(1, this.tr('紧凑'), this.tr('行高小一点，同屏多两行')),
       new ThemeChoice(2, this.tr('超紧凑'), this.tr('只留标题和时间，隐藏轮数与目录'))
+    ];
+  }
+
+  /** 连接方式的当前档位文案（与 Android 三档一致）。 */
+  private transportPreferenceLabel(): string {
+    const value: number = this.transportMode;
+    if (value === 1) {
+      return this.tr('TURN 中转');
+    }
+    if (value === 2) {
+      return this.tr('服务器转发');
+    }
+    return this.tr('自动（推荐）');
+  }
+
+  private transportChoices(): ThemeChoice[] {
+    return [
+      new ThemeChoice(0, this.tr('自动（推荐）'), this.tr('LAN / P2P 优先，逐级回退。')),
+      new ThemeChoice(1, this.tr('TURN 中转'), this.tr('跳过直连，TURN 优先，Relay 回退。')),
+      new ThemeChoice(2, this.tr('服务器转发'), this.tr('仅通过服务器 Relay 连接。'))
     ];
   }
 
@@ -3444,6 +3778,9 @@ struct Index {
     }
     if (this.choiceKind === 'density') {
       return this.tr('列表密度');
+    }
+    if (this.choiceKind === 'transport') {
+      return this.tr('连接方式');
     }
     return this.tr('语言');
   }
@@ -3458,6 +3795,9 @@ struct Index {
     if (this.choiceKind === 'density') {
       return this.densityChoices();
     }
+    if (this.choiceKind === 'transport') {
+      return this.transportChoices();
+    }
     return this.languageChoices();
   }
 
@@ -3469,7 +3809,10 @@ struct Index {
       return this.textScaleMode;
     }
     if (this.choiceKind === 'density') {
-      return this.runtime.layoutDensity;
+      return this.layoutDensity;
+    }
+    if (this.choiceKind === 'transport') {
+      return this.transportMode;
     }
     return this.languageMode;
   }
@@ -3481,6 +3824,10 @@ struct Index {
       this.runtime.setTextScaleMode(value);
     } else if (this.choiceKind === 'density') {
       this.runtime.setLayoutDensity(value);
+    } else if (this.choiceKind === 'transport') {
+      // 已连接时运行时会立刻按新模式重连；连不上也不回滚用户的选择。
+      this.transportMode = value;
+      this.runtime.setTransportPreference(value).catch(() => undefined);
     } else {
       this.runtime.setLanguageMode(value);
     }
@@ -3548,7 +3895,8 @@ struct Index {
           .onClick(() => {
             this.applyChoice(choice.value);
           })
-        }, (choice: ThemeChoice) => 'choice-' + choice.value)
+        }, (choice: ThemeChoice) => 'choice-' + choice.value
+          + (this.choiceCurrentValue() === choice.value ? ':on' : ':off'))
       }
       .width('100%')
       .constraintSize({ maxWidth: 480 })
@@ -4176,7 +4524,9 @@ struct Index {
         onCloseTrajectory: () => { this.trajectoryOpen = false; },
         onNewChat: () => {
           this.closeDrawer();
-          this.runtime.createNewSession();
+          // 先刷新工作区列表，再让用户选；连不上时列表为空也只影响可选项。
+          this.runtime.loadWorkspaces().catch(() => undefined);
+          this.newSessionSheetOpen = true;
         }
       })
       if (this.reconnecting) {
@@ -4714,9 +5064,9 @@ struct Index {
         }
         .width('100%')
         this.SendModeRow(this.tr('排队发送'), this.tr('本轮结束后再发，不打断'),
-          !this.runtime.steerMode, false)
+          !this.steerMode, false)
         this.SendModeRow(this.tr('插话打断'), this.tr('立刻发出去，打断当前这一轮'),
-          this.runtime.steerMode, true)
+          this.steerMode, true)
       }
       .width('100%')
       .constraintSize({ maxWidth: 460 })
@@ -4764,6 +5114,7 @@ struct Index {
     .border({ width: 1,
       color: selected ? (steer ? 'rgba(245,166,35,0.45)' : this.pal().primary) : this.pal().border })
     .onClick(() => {
+      this.steerMode = steer;
       this.runtime.setSteerMode(steer);
       this.sendModeOpen = false;
     })
@@ -4925,6 +5276,9 @@ struct Index {
           .width('100%')
           .padding({ top: 2, bottom: 2 })
         }
+        if (this.pendingQuotes.length > 0) {
+          this.PendingQuotesTray()
+        }
         Row({ space: this.compactDock() ? 6 : 12 }) {
           // 图片：选相册里的图，压完挂在输入框上方，随下一次发送一起交给主机
           Row() {
@@ -4969,10 +5323,11 @@ struct Index {
           TextArea({ text: this.promptInput,
             placeholder: this.generating
               ? (this.compactDock() ? this.tr('正在生成…') : this.tr('正在生成，可插话…'))
-              : (this.runtime.steerMode
+              : (this.steerMode
                 ? (this.compactDock() ? this.tr('插话发送…') : this.tr('插话发送（长按发送键切换）'))
                 : (this.isWideLayout() ? this.tr('发送消息…（Enter 换行 · Ctrl+Enter 发送）')
                   : this.tr('输入消息…'))) })
+            .id(COMPOSER_INPUT_ID)
             .layoutWeight(1)
             .constraintSize({ minHeight: this.compactDock() ? 44 : 46,
               maxHeight: this.isLandscape ? 160 : (this.isWideLayout() ? 240 : 132) })
@@ -5012,9 +5367,7 @@ struct Index {
               }
               this.refreshSlashMatches();
               // 草稿落盘做个 400ms 防抖，别每敲一个字就写一次 preferences
-              if (this.draftSaveTimer >= 0) {
-                clearTimeout(this.draftSaveTimer);
-              }
+              this.cancelDraftSaveTimer();
               this.draftSaveTimer = setTimeout(() => {
                 this.draftSaveTimer = -1;
                 this.runtime.saveDraft(this.currentSessionId, this.promptInput);
@@ -5052,8 +5405,8 @@ struct Index {
                 this.runtime.stopGeneration();
               })
           }
-          if (this.generating && this.compactDock() && this.promptInput.trim().length === 0
-            && this.pendingImages.length === 0) {
+          if (this.generating && this.compactDock()
+            && !canSendComposer(this.promptInput, this.pendingQuotes, this.pendingImages.length)) {
             // 手机上生成中且没输入：最右边这颗键直接用成「停止」，垂直居中一颗键，不再另占位
             Column() {
               Column()
@@ -5072,32 +5425,38 @@ struct Index {
               this.runtime.stopGeneration();
             })
           } else {
-          Image($r('app.media.ic_arrow_up'))
-            .width(this.compactDock() ? 36 : 42)
-            .height(this.compactDock() ? 36 : 42)
-            .padding(this.compactDock() ? 9 : 11)
-            .fillColor(this.promptInput.trim().length > 0 || this.pendingImages.length > 0
-              ? this.pal().onInverse : this.pal().text2)
-            .backgroundColor(this.promptInput.trim().length > 0 || this.pendingImages.length > 0
-              ? this.pal().inverse : this.pal().chip)
-            .borderRadius(23)
-            .clip(true)
-            .opacity(this.reconnecting ? 0.45 : 1)
-            // 不给键盘焦点：焦点落到发送键上时，Enter/Space 会变成「发送」，
-            // PC 用户按 Enter 想换行却把消息发出去了。鼠标点它照样能发。
-            .focusable(false)
-            .onClick(() => {
+          // 背景/圆角放在容器上：直接给带 padding 的 Image 设置大圆角 + clip，
+          // 会把箭头本身裁掉一块（有文字变黑底时特别明显）。
+          Column() {
+            Image($r('app.media.ic_send_arrow'))
+              .width(this.compactDock() ? 18 : 20)
+              .height(this.compactDock() ? 18 : 20)
+              .fillColor(canSendComposer(this.promptInput, this.pendingQuotes, this.pendingImages.length)
+                ? this.pal().onInverse : this.pal().text2)
+          }
+          .width(this.compactDock() ? 36 : 42)
+          .height(this.compactDock() ? 36 : 42)
+          .borderRadius(this.compactDock() ? 18 : 21)
+          .backgroundColor(canSendComposer(this.promptInput, this.pendingQuotes, this.pendingImages.length)
+            ? this.pal().inverse : this.pal().chip)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .opacity(this.reconnecting ? 0.45 : 1)
+          // 不给键盘焦点：焦点落到发送键上时，Enter/Space 会变成「发送」，
+          // PC 用户按 Enter 想换行却把消息发出去了。鼠标点它照样能发。
+          .focusable(false)
+          .onClick(() => {
+            this.sendTap();
+          })
+          .onKeyEvent((event: KeyEvent) => {
+            if (event.type === KeyType.Down
+              && (event.keyCode === KeyCode.KEYCODE_ENTER || event.keyCode === KeyCode.KEYCODE_SPACE)) {
               this.sendTap();
-            })
-            .onKeyEvent((event: KeyEvent) => {
-              if (event.type === KeyType.Down
-                && (event.keyCode === KeyCode.KEYCODE_ENTER || event.keyCode === KeyCode.KEYCODE_SPACE)) {
-                this.sendTap();
-              }
-            })
-            .gesture(LongPressGesture().onAction(() => {
-              this.sendModeOpen = true;
-            }))
+            }
+          })
+          .gesture(LongPressGesture().onAction(() => {
+            this.sendModeOpen = true;
+          }))
           }
         }
         .width('100%')
@@ -5410,6 +5769,10 @@ struct Index {
           }
         },
         onOptions: () => { this.workspaceOptionsOpen = true; },
+        onNewSession: () => {
+          this.runtime.loadWorkspaces().catch(() => undefined);
+          this.newSessionSheetOpen = true;
+        },
         onCreate: () => {
           this.workspacePathInput = '';
           this.workspaceNameDraft = '';
@@ -5428,7 +5791,7 @@ struct Index {
       } else {
       if (connected && this.workspaceSearchOpen) {
         Row({ space: 8 }) {
-          TextInput({ text: this.sessionSearchInput, placeholder: this.tr('搜索会话…') })
+          TextInput({ text: this.sessionSearchInput, placeholder: this.tr('搜索会话或消息…') })
             .layoutWeight(1)
             .height(36)
             .fontSize(this.fs(13))
@@ -5438,7 +5801,9 @@ struct Index {
             .borderRadius(10)
             .border({ width: 1, color: this.pal().border })
             .padding({ left: 12, right: 12 })
+            .maxLength(500)
             .onChange((value: string) => {
+              this.runtime.searchSessions('');
               this.sessionSearchInput = value;
               this.sessionSearchActive = value.trim().length > 0;
               // 每敲一个字就走一次中继 RPC 太贵（一次 400~600ms），加 250ms 防抖
@@ -5624,10 +5989,31 @@ struct Index {
   }
 
   private openCatalogSession(session: HarnessRemoteSession): void {
+    const bodyMatch: boolean = this.sessionSearchActive
+      && this.sessionSearchResults.some(hit => hit.sessionId === session.sessionId);
+    const query: string = bodyMatch ? this.sessionSearchInput : '';
+    const hostId: string = this.connectedDeviceId;
     this.closeDrawer();
     // 从普通会话进来就不是 Bot 对话了，发送得回到普通 prompt。
     this.botTarget = undefined;
-    this.runtime.openSession(session.sessionId);
+    if (query.trim().length === 0) {
+      this.runtime.openSession(session.sessionId);
+      return;
+    }
+    this.runtime.openSearchResult(session.sessionId, query, session.searchSnippet).then((messageId: string) => {
+      if (this.connectedDeviceId !== hostId || this.currentSessionId !== session.sessionId) return;
+      if (messageId.length === 0) {
+        this.inSessionQuery = query;
+        this.inSessionSearchOpen = true;
+        return;
+      }
+      this.stickToBottom = false;
+      setTimeout(() => {
+        if (this.connectedDeviceId === hostId && this.currentSessionId === session.sessionId) {
+          this.scrollToMessage(messageId);
+        }
+      }, 260);
+    });
   }
 
   /**
@@ -5689,39 +6075,50 @@ struct Index {
   SessionCatalogRow(session: HarnessRemoteSession) {
     Row({ space: 6 }) {
       Button({ type: ButtonType.Normal }) {
-        Row({ space: 6 }) {
-          // 状态标记，优先级对齐 Android attention-store：
-          // 等待问答 > 等待审批 > 运行中。没有状态就不显示，绝不因为主机的
-          // `running` 为 true 就点绿点——那个字段几乎对所有会话都是 true，
-          // 满屏绿点等于没有状态。
-          if (this.sessionStatusColor(session).length > 0) {
-            Column()
-              .width(6)
-              .height(6)
-              .borderRadius(3)
-              .backgroundColor(this.sessionStatusColor(session))
-              .accessibilityText(this.sessionStatusLabel(session))
+        Column({ space: 3 }) {
+          Row({ space: 6 }) {
+            // 状态标记，优先级对齐 Android attention-store：
+            // 等待问答 > 等待审批 > 运行中。没有状态就不显示，绝不因为主机的
+            // `running` 为 true 就点绿点——那个字段几乎对所有会话都是 true，
+            // 满屏绿点等于没有状态。
+            if (this.sessionStatusColor(session).length > 0) {
+              Column()
+                .width(6)
+                .height(6)
+                .borderRadius(3)
+                .backgroundColor(this.sessionStatusColor(session))
+                .accessibilityText(this.sessionStatusLabel(session))
+            }
+            Text(formatSessionTitle(session))
+              .layoutWeight(1)
+              .fontSize(this.fs(14))
+              .fontColor(this.pal().text)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (sessionBackendBadge(session.sessionId).length > 0) {
+              Text(sessionBackendBadge(session.sessionId)).fontSize(10).fontColor(this.pal().text2)
+            }
+            if (this.runtime.hasDraft(session.sessionId)) {
+              Text(this.tr('草稿')).fontSize(10).fontColor(this.pal().text2)
+            }
+            Text(this.sessionAge(session.updatedAt))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().text3)
           }
-          Text(formatSessionTitle(session))
-            .layoutWeight(1)
-            .fontSize(this.fs(14))
-            .fontColor(this.pal().text)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (sessionBackendBadge(session.sessionId).length > 0) {
-            Text(sessionBackendBadge(session.sessionId)).fontSize(10).fontColor(this.pal().text2)
+          .width('100%')
+          if (this.sessionSearchActive && session.searchSnippet.length > 0) {
+            Text(session.searchSnippet)
+              .width('100%')
+              .fontSize(this.fs(12))
+              .fontColor(this.pal().text3)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
-          if (this.runtime.draftOf(session.sessionId).length > 0) {
-            Text(this.tr('草稿')).fontSize(10).fontColor(this.pal().text2)
-          }
-          Text(this.sessionAge(session.updatedAt))
-            .fontSize(this.fs(11))
-            .fontColor(this.pal().text3)
         }
         .width('100%')
       }
       .layoutWeight(1)
-      .height(this.compactRows() ? 42 : 48)
+      .height(this.sessionSearchActive && session.searchSnippet.length > 0 ? 64 : (this.compactRows() ? 42 : 48))
       .padding(0)
       .backgroundColor(Color.Transparent)
       .onClick(() => { this.openCatalogSession(session); })
@@ -6825,6 +7222,11 @@ struct Index {
                   .fontSize(this.fs(this.heartbeatOpen(item) ? 12 : 15))
                   .fontColor(this.pal().text)
                   .textAlign(TextAlign.Start)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .editMenuOptions(this.textEditMenuOptions(this.heartbeatOpen(item) ? item.text : this.heartbeatBody(item)))
+                  .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
+                    this.handleTextSelectionChange(item.id, selectionStart, selectionEnd);
+                  })
                 Text(this.heartbeatOpen(item) ? this.tr('收起巡检原文') : this.tr('查看巡检原文'))
                   .fontSize(this.fs(11))
                   .fontColor('rgba(255,255,255,0.78)')
@@ -6837,6 +7239,11 @@ struct Index {
                   .fontSize(this.fs(15))
                   .fontColor(this.pal().text)
                   .textAlign(TextAlign.Start)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .editMenuOptions(this.textEditMenuOptions(item.text))
+                  .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
+                    this.handleTextSelectionChange(item.id, selectionStart, selectionEnd);
+                  })
               }
             }
             if (item.files.length > 0) {
@@ -6886,7 +7293,8 @@ struct Index {
           this.offerMessageActions(item);
         }))
         .onMouse((event: MouseEvent) => {
-          if (event.action === MouseAction.Press && event.button === MouseButton.Right) {
+          if (event.action === MouseAction.Press && event.button === MouseButton.Right
+            && this.activeSelectionMessageId !== item.id) {
             this.offerMessageActions(item);
           }
         })
@@ -6972,7 +7380,7 @@ struct Index {
 
   /** 点开图片：全屏查看，双指缩放 / 拖动 / 双击复位。 */
   private openPreview(src: string): void {
-    if (!isRemoteImage(src) && !this.images.has(src)) {
+    if (!(isRemoteImage(src) && parseHostImage(src) === undefined) && !this.images.has(src)) {
       // 慢链路下 300ms 定时器会落空，改成立即开、overlay 自己显示 loading
       this.loadMdImage(src);
     }
@@ -6999,7 +7407,7 @@ struct Index {
         .onClick(() => {
           this.previewActive = false;
         })
-      if (isRemoteImage(this.previewSrc)) {
+      if (isRemoteImage(this.previewSrc) && parseHostImage(this.previewSrc) === undefined) {
         Image(this.previewSrc)
           .width('100%')
           .height('100%')
@@ -7074,7 +7482,7 @@ struct Index {
             )
           )
       }
-      if (!isRemoteImage(this.previewSrc) && !this.previewReady()) {
+      if (!(isRemoteImage(this.previewSrc) && parseHostImage(this.previewSrc) === undefined) && !this.previewReady()) {
         Column({ space: 10 }) {
           LoadingProgress()
             .width(28)
@@ -7115,24 +7523,44 @@ struct Index {
   }
 
 
-  /** 懒加载：只对主机本地路径发请求，远端链接由 Image 自己拉。 */
+  /** 懒加载：主机本地路径走 readBytes；Host 127.0.0.1 图片走 loopback；真远端由 Image 自己拉。 */
   private loadMdImage(src: string): void {
-    if (src.length === 0 || isRemoteImage(src)) {
+    if (src.length === 0) {
+      return;
+    }
+    const host: HostImageTarget | undefined = parseHostImage(src);
+    if (host === undefined && isRemoteImage(src)) {
       return;
     }
     if (this.images.has(src) || this.images.isPending(src)) {
       return;
     }
-    this.images.markPending(src);
-    this.runtime.readImageBase64(src).then((base64: string) => {
+    const task: ImageLoad = new ImageLoad(() => {
+      this.images.fail(src, this.tr('加载超时（Host 无响应）'));
+      this.imageVersion = this.imageVersion + 1;
+    });
+    this.images.markPending(src, task);
+    const load: Promise<string> = host !== undefined
+      ? this.runtime.readHostImage(host.port, host.path, task)
+      : this.runtime.readImageBase64(src);
+    load.then((base64: string) => {
+      task.progress();
       if (base64.length === 0) {
         throw new Error('empty');
       }
       return decodeBase64Image(base64);
     }).then((pixel: PixelMap) => {
+      if (task.settled) {
+        return;
+      }
+      task.finish();
       this.images.put(src, pixel);
       this.imageVersion = this.imageVersion + 1;
     }).catch((error: Error) => {
+      if (task.settled) {
+        return;
+      }
+      task.finish();
       this.images.fail(src, errorMessage(error));
       this.imageVersion = this.imageVersion + 1;
     });
@@ -7228,11 +7656,7 @@ struct Index {
           .backgroundColor(this.pal().chip)
           .borderRadius(7)
           .onClick(() => {
-            const quoted: string = item.text.split('\n')
-              .map((line: string) => '> ' + line).join('\n') + '\n\n';
-            this.promptInput = quoted + this.promptInput;
-            this.runtime.saveDraft(this.currentSessionId, this.promptInput);
-            promptAction.showToast({ message: this.tr('已引用到输入框') });
+            this.attachQuote(item.text, true);
           })
       }
       if (item.text.length > 0) {
@@ -7265,6 +7689,7 @@ struct Index {
 
   /** 长按消息：复制正文 / 从这里分叉（分叉不再占用长按默认动作）。 */
   private offerMessageActions(item: ChatItem): void {
+    this.activeSelectionMessageId = '';
     this.messageActionText = item.text.length > 0 ? item.text : item.summary;
     this.messageActionKind = item.kind;
     this.messageActionSeq = item.seq;
@@ -7427,6 +7852,11 @@ struct Index {
               .maxLines(8)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .textAlign(TextAlign.Start)
+              .copyOption(CopyOptions.LocalDevice)
+              .editMenuOptions(this.textEditMenuOptions(item.reasoning))
+              .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
+                this.handleTextSelectionChange(item.id, selectionStart, selectionEnd);
+              })
           }
           if (item.text.length > 0 && this.heartbeatBody(item).length > 0) {
             // 巡检心跳：默认只显示可读正文，标签原文折叠起来
@@ -7440,7 +7870,11 @@ struct Index {
               imageError: (src: string) => this.images.errorOf(src),
               onLoadImage: (src: string) => { this.loadMdImage(src); },
               onOpenImage: (src: string) => { this.openPreview(src); },
-              onOpenLink: (span: MdSpan) => { this.openMdLink(span); }
+              onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
+              menuOptions: (text: string, stripCursor?: boolean) => this.textEditMenuOptions(text, stripCursor),
+              onSelectionChange: (start: number, end: number) => {
+                this.handleTextSelectionChange(item.id, start, end);
+              }
             })
             Text(this.heartbeatOpen(item) ? this.tr('收起巡检原文') : this.tr('查看巡检原文'))
               .fontSize(this.fs(11))
@@ -7457,6 +7891,9 @@ struct Index {
                 .fontColor(this.pal().primary)
                 .padding({ top: 2, bottom: 2 })
                 .onClick(() => {
+                  if (this.activeSelectionMessageId === item.id) {
+                    this.activeSelectionMessageId = '';
+                  }
                   this.revealedSecrets = this.revealedSecrets.concat([item.id]);
                 })
             }
@@ -7472,13 +7909,20 @@ struct Index {
                 imageError: (src: string) => this.images.errorOf(src),
                 onLoadImage: (src: string) => { this.loadMdImage(src); },
                 onOpenImage: (src: string) => { this.openPreview(src); },
-                onOpenLink: (span: MdSpan) => { this.openMdLink(span); }
+                onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
+                menuOptions: (text: string, stripCursor?: boolean) => this.textEditMenuOptions(text, stripCursor),
+                onSelectionChange: (start: number, end: number) => {
+                  this.handleTextSelectionChange(item.id, start, end);
+                }
               })
               Text(this.tr('展开全文') + ' · ' + this.textLineCount(item.text) + this.tr(' 行'))
                 .fontSize(this.fs(11))
                 .fontColor(this.pal().primary)
                 .padding({ top: 2, bottom: 2 })
                 .onClick(() => {
+                  if (this.activeSelectionMessageId === item.id) {
+                    this.activeSelectionMessageId = '';
+                  }
                   this.expandedMessages = this.expandedMessages.concat([item.id]);
                 })
             } else {
@@ -7492,7 +7936,11 @@ struct Index {
                 imageError: (src: string) => this.images.errorOf(src),
                 onLoadImage: (src: string) => { this.loadMdImage(src); },
                 onOpenImage: (src: string) => { this.openPreview(src); },
-                onOpenLink: (span: MdSpan) => { this.openMdLink(span); }
+                onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
+                menuOptions: (text: string, stripCursor?: boolean) => this.textEditMenuOptions(text, stripCursor),
+                onSelectionChange: (start: number, end: number) => {
+                  this.handleTextSelectionChange(item.id, start, end);
+                }
               })
             }
           }
@@ -7524,7 +7972,8 @@ struct Index {
           this.offerMessageActions(item);
         }))
         .onMouse((event: MouseEvent) => {
-          if (event.action === MouseAction.Press && event.button === MouseButton.Right) {
+          if (event.action === MouseAction.Press && event.button === MouseButton.Right
+            && this.activeSelectionMessageId !== item.id) {
             this.offerMessageActions(item);
           }
         })
@@ -7601,11 +8050,8 @@ struct Index {
           })
         }
         this.MessageActionRow('❝', this.tr('引用到输入框'), false, () => {
-          const quoted: string = this.messageActionText.split('\n')
-            .map((line: string) => '> ' + line).join('\n') + '\n\n';
-          this.promptInput = quoted + this.promptInput;
-          this.runtime.saveDraft(this.currentSessionId, this.promptInput);
           this.messageActionsOpen = false;
+          this.attachQuote(this.messageActionText, true);
         })
         if (this.messageActionSeq > 0 && this.runtime.currentSessionId.length > 0) {
           this.MessageActionRow('⑂', this.tr('从这里分叉'), false, () => {
@@ -8490,8 +8936,12 @@ struct Index {
             .onClick(() => { this.composerExpanded = false; })
         }
         .width('100%')
+        if (this.pendingQuotes.length > 0) {
+          this.PendingQuotesTray()
+        }
         TextArea({ text: this.promptInput,
           placeholder: this.tr('输入消息…') })
+          .id(EXPANDED_COMPOSER_INPUT_ID)
           .layoutWeight(1)
           .width('100%')
           .onKeyEvent((event: KeyEvent) => {
@@ -8511,6 +8961,7 @@ struct Index {
           .fontSize(this.fs(16))
           .padding(4)
           .onChange((value: string) => {
+            this.cancelDraftSaveTimer();
             this.promptInput = value;
             this.runtime.saveDraft(this.currentSessionId, value);
           })
@@ -8521,7 +8972,7 @@ struct Index {
               .fontColor(this.pal().text3)
           }
           Blank()
-          if (this.generating && this.promptInput.trim().length === 0 && this.pendingImages.length === 0) {
+          if (this.generating && !canSendComposer(this.promptInput, this.pendingQuotes, this.pendingImages.length)) {
             Button({ type: ButtonType.Circle }) {
               Image($r('app.media.ic_stop'))
                 .width(18)
@@ -8536,7 +8987,7 @@ struct Index {
               .onClick(() => { this.runtime.stopGeneration(); })
           } else {
             Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.ic_arrow_up'))
+              Image($r('app.media.ic_send_arrow'))
                 .width(20)
                 .height(20)
                 .fillColor(Color.White)
@@ -8546,7 +8997,7 @@ struct Index {
               .padding(0)
               .backgroundColor(this.pal().primary)
               .accessibilityText(this.tr('发送'))
-              .enabled(this.promptInput.trim().length > 0 || this.pendingImages.length > 0)
+              .enabled(canSendComposer(this.promptInput, this.pendingQuotes, this.pendingImages.length))
               .onClick(() => {
                 this.composerExpanded = false;
                 this.sendTap();
@@ -8564,6 +9015,116 @@ struct Index {
       .transition(TransitionEffect.translate({ y: 380 })
         .combine(TransitionEffect.opacity(0))
         .animation({ duration: 200, curve: Curve.Friction }))
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /** 新建会话前选工作区：默认沿用上一个会话，或从主机工作区列表里挑。 */
+  @Builder
+  NewSessionWorkspaceOverlay() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.pal().backdrop)
+        .onClick(() => {
+          this.newSessionSheetOpen = false;
+        })
+      Column({ space: 10 }) {
+        this.SheetTitle(this.tr('新建会话'), () => { this.newSessionSheetOpen = false; })
+        Text(this.tr('选择工作区（会话创建后不能修改）'))
+          .fontSize(this.fs(11))
+          .fontColor(this.pal().text3)
+          .width('100%')
+        Row({ space: 10 }) {
+          Column({ space: 2 }) {
+            Text(this.tr('当前工作区'))
+              .fontSize(this.fs(14))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.pal().text)
+            Text(this.tr('沿用上一个会话的目录'))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().text3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          Text('›')
+            .fontSize(this.fs(16))
+            .fontColor(this.pal().text3)
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+        .backgroundColor(this.pal().inputBg)
+        .borderRadius(12)
+        .onClick(() => {
+          this.runtime.setSelectedWorkspace('');
+          this.newSessionSheetOpen = false;
+          this.closeDrawer();
+          this.runtime.createNewSession();
+        })
+        if (this.workspaces.length > 0) {
+          Scroll() {
+            Column({ space: 6 }) {
+              ForEach(this.workspaces, (ws: HarnessWorkspace) => {
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Text(ws.title.length > 0 ? ws.title : ws.path)
+                      .fontSize(this.fs(14))
+                      .fontColor(this.pal().text)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                    Text(ws.path)
+                      .fontSize(this.fs(11))
+                      .fontColor(this.pal().text3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                  if (ws.workspaceId === this.runtime.selectedWorkspaceId) {
+                    Text('✓')
+                      .fontSize(this.fs(14))
+                      .fontColor(this.pal().primary)
+                  }
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                .backgroundColor(this.pal().inputBg)
+                .borderRadius(12)
+                .onClick(() => {
+                  this.runtime.setSelectedWorkspace(ws.workspaceId);
+                  this.newSessionSheetOpen = false;
+                  this.closeDrawer();
+                  this.runtime.createNewSession();
+                })
+              }, (ws: HarnessWorkspace) => ws.workspaceId)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .constraintSize({ maxHeight: 300 })
+        } else {
+          Text(this.tr('主机还没配置工作区，将沿用当前工作区'))
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+            .width('100%')
+        }
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: 420 })
+      .padding({ left: 16, right: 16, top: 14, bottom: 18 })
+      .backgroundColor(this.pal().panel)
+      .borderRadius({ topLeft: 20, topRight: 20 })
+      .border({ width: { top: 0.5 }, color: this.pal().borderStrong })
+      .transition(TransitionEffect.translate({ y: 320 })
+        .combine(TransitionEffect.opacity(0))
+        .animation({ duration: 220, curve: Curve.Friction }))
     }
     .width('100%')
     .height('100%')
@@ -9555,7 +10116,7 @@ function questionOutcomeLabel(outcome: string): string {
 class MarkdownImageCache {
   private pixels: Map<string, PixelMap> = new Map<string, PixelMap>();
   private failures: Map<string, string> = new Map<string, string>();
-  private pending: Map<string, boolean> = new Map<string, boolean>();
+  private pending: Map<string, ImageLoad> = new Map<string, ImageLoad>();
 
   has(key: string): boolean {
     return this.pixels.has(key);
@@ -9579,8 +10140,13 @@ class MarkdownImageCache {
     return this.pending.has(key);
   }
 
-  markPending(key: string): void {
-    this.pending.set(key, true);
+  markPending(key: string, task: ImageLoad): void {
+    this.pending.set(key, task);
+  }
+
+  cancelPending(): void {
+    this.pending.forEach((task: ImageLoad) => task.cancel());
+    this.pending.clear();
   }
 
   put(key: string, pixel: PixelMap): void {
@@ -9637,6 +10203,45 @@ function decodeSessionLink(href: string): string {
 
 function isRemoteImage(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:');
+}
+
+/** Host 本机图片地址（如 rinko 的 http://127.0.0.1:<port>/...），须经 loopback 通道拉取。 */
+class HostImageTarget {
+  port: number = 0;
+  path: string = '';
+}
+
+function parseHostImage(src: string): HostImageTarget | undefined {
+  const prefix: string = 'http://';
+  if (!src.startsWith(prefix)) {
+    return undefined;
+  }
+  const rest: string = src.substring(prefix.length);
+  const slash: number = rest.indexOf('/');
+  if (slash < 0) {
+    return undefined;
+  }
+  const hostPort: string = rest.substring(0, slash);
+  const colon: number = hostPort.lastIndexOf(':');
+  if (colon < 0) {
+    return undefined;
+  }
+  const host: string = hostPort.substring(0, colon);
+  if (host !== '127.0.0.1' && host !== 'localhost') {
+    return undefined;
+  }
+  const portText: string = hostPort.substring(colon + 1);
+  if (!/^\d+$/.test(portText)) {
+    return undefined;
+  }
+  const port: number = Number(portText);
+  if (port < 1024 || port > 65535) {
+    return undefined;
+  }
+  const target: HostImageTarget = new HostImageTarget();
+  target.port = port;
+  target.path = '/' + rest.substring(slash + 1);
+  return target;
 }
 
 /** base64 → PixelMap；主机 readBytes 给的是标准 base64。 */
@@ -9748,5 +10353,4 @@ function formatClock(timestamp: number): string {
   const mm: string = date.getMinutes() < 10 ? '0' + date.getMinutes() : '' + date.getMinutes();
   return hh + ':' + mm;
 }
-
 

@@ -4,7 +4,7 @@ The Android `@` reference and `/` command/skill menus use original SVG geometry 
 
 ## Source mapping
 
-All paths and path attributes are copied unchanged into `apps/android/src/ui/official-menu-icon-data.ts`. `official-menu-icons.tsx` adapts them to react-native-svg, replacing SVG currentColor with the supplied menu color. Display size is 16; Regular stroke width is 1. Original viewBoxes are preserved (skill: 17 × 17; other glyphs: 16 × 16), as are fill-only geometry, compact opacity and join/miter attributes.
+All paths and path attributes are copied unchanged into `packages/app-core/src/ui/official-menu-icon-data.ts`. `official-menu-icons.tsx` adapts them to react-native-svg, replacing SVG currentColor with the supplied menu color. Display size is 16; Regular stroke width is 1. Original viewBoxes are preserved (skill: 17 × 17; other glyphs: 16 × 16), as are fill-only geometry, compact opacity and join/miter attributes.
 
 Paths below are relative to the upstream repository:
 
@@ -24,8 +24,6 @@ Paths below are relative to the upstream repository:
 | /skill rows | IconSkillOutlineRegular | packages/client/ui-primitives/src/icons/index.tsx |
 
 Official menu bindings are in `packages/client/ui-input-trigger/src/client/MenuView.tsx`, `packages/client/ui-primitives/src/ReferenceIcon.tsx`, `packages/client/ui-commands/src/client/presentation.ts`, `packages/client/ui-conversation/src/client/apply.ts`, and `packages/client/ui-model-selection/src/client/index.ts`.
-
-`apps/android/tests/official-menu-icons.test.ts` contains immutable SHA-256 golden values extracted from the original SVG viewBoxes, Regular weights, paths and attributes, plus menu mapping and adapter assertions. Tests do not load React Native native modules or require an upstream checkout.
 
 ## Upstream license (complete)
 

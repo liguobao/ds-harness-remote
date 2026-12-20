@@ -141,7 +141,7 @@ export async function loadAcpDirectoryCatalog(spec: {
   warmPath?: string
   options?: AcpCatalogFilterOptions
   createWorkspace: (path: string, title?: string) => WorkspaceView
-  createSession: (input: { acpSessionId: string; cwd?: string; title?: string }) => RemoteSession
+  createSession: (input: { acpSessionId: string; cwd?: string; title?: string; titleOverridden?: boolean }) => RemoteSession
 }): Promise<{ workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] }> {
   const roots = await spec.client.call('dsh/workspaceList', { backend: spec.backend })
   if (!Array.isArray(roots)) throw new Error(`Invalid ${spec.label} workspace catalog.`)
@@ -208,6 +208,7 @@ export async function loadAcpDirectoryCatalog(spec: {
         acpSessionId: row.conversationId,
         cwd: workspace.path,
         ...(typeof row.title === 'string' && row.title.trim() ? { title: row.title } : {}),
+        ...(row.titleOverridden === true ? { titleOverridden: true } : {}),
       })
       if (typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt)) session.updatedAt = row.updatedAt
       sessions.set(session.sessionId, session)
@@ -239,7 +240,21 @@ export function mergeAcpDirectoryCatalog(spec: {
   )
   for (const session of spec.catalog.sessions) {
     const previous = byId.get(session.sessionId)
-    byId.set(session.sessionId, { ...previous, ...session, running: previous?.running ?? false })
+    const merged: RemoteSession = { ...previous, ...session, running: previous?.running ?? false }
+    // Catalog rows carry their own projection snapshot; key-wise merge keeps
+    // live-only keys (usage_update contextPressure, inbox state) that the
+    // catalog summary never includes instead of wiping them wholesale.
+    if (previous?.projections !== undefined && session.projections !== undefined) {
+      const values = {
+        ...previous.projections?.values,
+        ...session.projections?.values,
+      }
+      // A persisted catalog row is the Host's signal that a pending OpenCode
+      // session is durable; the marker is client-local and never echoed back.
+      if ('pendingCatalog' in values) values.pendingCatalog = undefined
+      merged.projections = { values }
+    }
+    byId.set(session.sessionId, merged)
   }
   const roots = new Map(spec.workspaces.filter(item => item.backend === spec.backend).map(item => [item.workspaceId, item]))
   for (const workspace of spec.catalog.workspaces) {

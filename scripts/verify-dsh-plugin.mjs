@@ -164,7 +164,7 @@ const publicTypes = readFileSync(join(root, 'packages/plugin/public.d.ts'), 'utf
 assert.match(publicTypes, /name:\s*'ds-harness-remote'/, 'public types must expose the canonical plugin id')
 
 const unpublishedWorkspaceImportPattern =
-  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*)['"]@dsh-remote\/|^\s*(?:import|export)\s+['"]@dsh-remote\//m
+  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*|^\s*(?:import|export)\s+)['"](?:@(?:ds-harness-remote|dsh-remote)\/|ds-harness-remote-p2p(?:\/|['"]))/m
 
 const hostBundle = readFileSync(join(root, 'packages/plugin/dist/index.js'), 'utf8')
 assert.doesNotMatch(hostBundle, unpublishedWorkspaceImportPattern, 'Host bundle must not import unpublished workspace packages')
@@ -200,6 +200,16 @@ assert.doesNotMatch(
   hostBundle,
   /\bsettingsNamespace\b/,
   'Host bundle must not import the settingsNamespace helper removed by DSH alpha.2',
+)
+assert.match(
+  hostBundle,
+  /connect timed out after/,
+  'Host bundle must ship the 0.26 werift StreamTransport built-in connect timeout',
+)
+assert.doesNotMatch(
+  hostBundle,
+  /this\.connecting\.catch\(/,
+  'Host bundle must not ship the stale 0.24.4 StreamTransport auto-redial defect',
 )
 
 const clientBundle = readFileSync(join(root, 'packages/plugin/dist/client.github.js'), 'utf8')

@@ -54,7 +54,9 @@ function canReconnect(error: unknown): boolean {
   // Explicit protocol/authentication failures fail closed, including 4003.
   // Unknown network exceptions (e.g. fetch TypeError) can recover.
   if (failure.code !== undefined && ![
-    'HOST_OFFLINE', 'CONNECTION_FAILED', 'CONNECTION_NOT_FOUND', 'TRANSPORT_CLOSED', 'RPC_TIMEOUT',
+    'HOST_OFFLINE', 'CONNECTION_FAILED', 'CONNECTION_NOT_FOUND', 'RPC_TIMEOUT',
+    // A failed dial clears the cached gateway. Retry discovery on the next backoff.
+    'TRANSPORT_SETUP_FAILED', 'TRANSPORT_CLOSED',
     'P2P_FAILED', 'TURN_UNAVAILABLE', 'RELAY_UNAVAILABLE', 'RATE_LIMITED', 'SLOW_CONSUMER', 'INTERNAL_ERROR',
   ].includes(String(failure.code))) return false
   return failure.retryable !== false

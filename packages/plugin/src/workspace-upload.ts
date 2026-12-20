@@ -1,4 +1,4 @@
-import { BINARY_UPLOAD_CHUNK_BYTES } from '@dsh-remote/protocol'
+import { BINARY_UPLOAD_CHUNK_BYTES } from '@ds-harness-remote/protocol'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'

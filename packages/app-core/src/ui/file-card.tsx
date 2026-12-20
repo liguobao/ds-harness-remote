@@ -24,9 +24,9 @@ export interface PresentedFileCardProps {
 }
 
 export const PresentedFileCard = memo(function PresentedFileCard({ file, onFilePress, style }: PresentedFileCardProps) {
-  const { colors } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const category = classifyDshFileType(file.path)
-  const theme = getDshCategoryTheme(category)
+  const theme = getDshCategoryTheme(category, scheme, highContrast)
   const filename = file.name || file.path.split(/[/\\]/u).pop() || file.path
   const actionLabel = file.action === 'created' ? 'Created' : file.action === 'deleted' ? 'Deleted' : file.action === 'edited' ? 'Edited' : ''
   const isImageOrBinary =
@@ -46,14 +46,14 @@ export const PresentedFileCard = memo(function PresentedFileCard({ file, onFileP
         styles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          opacity: pressed ? 0.75 : 1,
+          borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+          opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.75) : 1,
         },
         style,
       ]}
     >
-      <View style={[styles.tile, { backgroundColor: theme.bgTint, borderColor: colors.border }]}>
-        <DshFileTypeIcon path={file.path} size={22} />
+      <View style={[styles.tile, { backgroundColor: theme.bgTint, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border }]}>
+        <DshFileTypeIcon path={file.path} size={22} scheme={scheme} highContrast={highContrast} />
       </View>
       <View style={styles.info}>
         <Text numberOfLines={1} style={[styles.title, { color: colors.ink }]}>
@@ -142,7 +142,7 @@ export const SubmittedFileCard = memo(function SubmittedFileCard({
   onPress?: (path: string) => void
   style?: StyleProp<ViewStyle>
 }) {
-  const { colors } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const filename = file.name || file.path.split(/[/\\]/u).pop() || file.path
   const meta = formatSubmittedFileMeta(file.path, resolvedBytes ?? file.bytes)
 
@@ -156,14 +156,14 @@ export const SubmittedFileCard = memo(function SubmittedFileCard({
         submittedStyles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          opacity: pressed ? 0.78 : 1,
+          borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+          opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.78) : 1,
         },
         style,
       ]}
     >
       <View style={[submittedStyles.iconBox, { backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong }]}>
-        <DshFileTypeIcon path={file.path} size={28} />
+        <DshFileTypeIcon path={file.path} size={28} scheme={scheme} highContrast={highContrast} />
       </View>
       <View style={submittedStyles.meta}>
         <Text numberOfLines={1} ellipsizeMode="tail" style={[submittedStyles.name, { color: colors.ink }]}>

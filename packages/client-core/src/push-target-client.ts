@@ -3,7 +3,7 @@ import {
   pushTargetRegistrationRequestSchema,
   type LiveActivityTokenRegistrationRequest,
   type PushTargetRegistrationRequest,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 
 export type PushTargetResult =
   | { ok: true }

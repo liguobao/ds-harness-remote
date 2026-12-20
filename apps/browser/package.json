@@ -1,5 +1,5 @@
 {
-  "name": "@dsh-remote/browser",
+  "name": "@ds-harness-remote/browser",
   "displayName": "DeepSeek Harness Remote",
   "description": "Browser launcher for DeepSeek Harness Remote: authorize from Web, see online Hosts and open the selected machine.",
   "version": "0.5.21",
@@ -16,8 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@dsh-remote/crypto": "workspace:*",
-    "@dsh-remote/protocol": "workspace:*",
+    "@ds-harness-remote/crypto": "workspace:*",
+    "@ds-harness-remote/protocol": "workspace:*",
     "lucide": "^0.469.0"
   },
   "devDependencies": {

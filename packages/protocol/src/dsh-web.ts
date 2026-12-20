@@ -2,6 +2,8 @@ import { isLanUploadAddress } from './lan-upload.js'
 import { z } from 'zod'
 
 export const DSH_WEB_CAPABILITY = 'dsh.web.v1'
+export const DSH_WEB_SERVICE_CAPABILITY = 'dsh.web.service.v1'
+export const dshWebServicePortsSchema = z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16) }).strict()
 export const dshWebGrantSchema = z.object({
   url: z.url().refine(value => {
     const url = new URL(value)

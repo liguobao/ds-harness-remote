@@ -66,7 +66,7 @@ export function ConnectionHero({ secured, ready, failed }: {
   }, [done, ready])
 
   const line = failed ? colors.danger : colors.ink
-  const whale = failed ? colors.subtle : colors.primary
+  const whale = failed ? colors.subtle : (colors.brand ?? colors.primary)
 
   return (
     <View style={styles.stage} accessible={false} importantForAccessibility="no-hide-descendants">
@@ -98,10 +98,10 @@ export function ConnectionHero({ secured, ready, failed }: {
       </View>
 
       <Animated.View style={[styles.badge, styles.badgeLock, { opacity: lock, transform: [{ scale: lock }] }]}>
-        <Lock size={10} strokeWidth={2.6} color={colors.onPrimary ?? colors.white} />
+        <Lock size={10} strokeWidth={2.6} color={colors.onInverse} />
       </Animated.View>
       <Animated.View style={[styles.badge, styles.badgeReady, { opacity: done, transform: [{ scale: done }] }]}>
-        <Check size={11} strokeWidth={3} color={colors.onPrimary ?? colors.white} />
+        <Check size={11} strokeWidth={3} color={colors.onSuccess ?? colors.white} />
       </Animated.View>
       {failed && (
         <View style={[styles.badge, styles.badgeFailed]}>
@@ -115,13 +115,13 @@ export function ConnectionHero({ secured, ready, failed }: {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     stage: { width: TILE, height: TILE, alignSelf: 'center' },
-    halo: { position: 'absolute', left: 0, top: 0, width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.primarySoft },
-    tile: { width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.primarySoft },
+    halo: { position: 'absolute', left: 0, top: 0, width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.brandSoft ?? colors.surfaceStrong },
+    tile: { width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.brandSoft ?? colors.surfaceStrong },
     tileFailed: { backgroundColor: colors.dangerSoft },
     laptop: { position: 'absolute', left: LAPTOP_LEFT, top: LAPTOP_TOP },
     screen: { position: 'absolute', left: LAPTOP_LEFT + SCREEN.x, top: LAPTOP_TOP + SCREEN.y, width: SCREEN.width, height: SCREEN.height, alignItems: 'center', justifyContent: 'center' },
     badge: { position: 'absolute', right: -4, bottom: -4, width: 24, height: 24, borderRadius: 12, borderWidth: 2.5, borderColor: colors.background, alignItems: 'center', justifyContent: 'center' },
-    badgeLock: { backgroundColor: colors.primary },
+    badgeLock: { backgroundColor: colors.inverse },
     badgeReady: { backgroundColor: colors.success },
     badgeFailed: { backgroundColor: colors.danger },
   })

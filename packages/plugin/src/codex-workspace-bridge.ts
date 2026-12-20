@@ -7,9 +7,13 @@ export type CodexCwdResolver = WorkspaceCwdResolver
 /** CodeX supplies thread authority to the shared workspace implementation. */
 export class CodexWorkspaceBridge extends WorkspaceBridge {
   constructor(resolveCwd: WorkspaceCwdResolver, terminalEnabled: () => boolean,
-    state = new WorkspaceBridgeState(), spawnTerminal: RemoteTerminalSpawner = pipeTerminalSpawner()) {
+    state = new WorkspaceBridgeState(), spawnTerminal: RemoteTerminalSpawner = pipeTerminalSpawner(), canReadOutside?: (threadId: string) => boolean) {
     super(resolveCwd, terminalEnabled, state, spawnTerminal, {
       parse: value => { const parsed = parseCodexSessionId(value); return parsed ? { sessionId: parsed.sessionId, nativeId: parsed.threadId } : undefined }, domain: 'CODEX', owns: value => typeof value === 'string' && value.startsWith('codex:'),
+      canReadOutside: sessionId => {
+        const parsed = parseCodexSessionId(sessionId)
+        return parsed !== undefined && canReadOutside?.(parsed.threadId) === true
+      },
     })
   }
   isCodeXScope(value: unknown): boolean { return this.isScope(value) }

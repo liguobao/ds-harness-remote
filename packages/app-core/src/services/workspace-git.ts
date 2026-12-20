@@ -6,7 +6,7 @@ import {
   type WorkspaceGitScope,
   type WorkspaceGitStatusResult,
   type WorkspaceGitTurnsResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { requireConnectionRpc } from '../state/store'
 
 export async function fetchWorkspaceGitStatus(

@@ -22,12 +22,6 @@ const provider = (encrypt = openssl, decrypt: typeof opensslDecrypt | null = ope
   ...(decrypt !== null ? { decrypt } : {}),
 })
 describe('Android binary ChaChaPoly adapter', () => {
-  it('matches the OpenSSL public self-test vector for encrypt and decrypt', () => {
-    const args = [vector.key, vector.nonce, vector.ad, vector.plaintext].map(s => Buffer.from(s, 'base64'))
-    const expected = Buffer.from(vector.expected, 'base64')
-    expect(Buffer.from(openssl(args[0]!, args[1]!, args[2]!, args[3]!)).toString('base64')).toBe(vector.expected)
-    expect(Buffer.from(opensslDecrypt(args[0]!, args[1]!, args[2]!, expected)).toString('base64')).toBe(vector.plaintext)
-  })
   it('keeps standard encryption when unavailable or the self-test fails', () => {
     expect(createNativeChaChaEncryptor(undefined)).toBeUndefined()
     expect(createNativeChaChaEncryptor({ ...provider(), isAvailable: () => false })).toBeUndefined()

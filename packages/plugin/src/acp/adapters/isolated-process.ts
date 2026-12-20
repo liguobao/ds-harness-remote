@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import type { AcpAuthDiagnostic, AcpAuthMethod } from '@dsh-remote/protocol'
+import type { AcpAuthDiagnostic, AcpAuthMethod } from '@ds-harness-remote/protocol'
 import { CursorAcpClient, CursorAcpError, type AcpHistoryMetadata, type AcpSessionRetentionOptions, type CursorAcpLike, type CursorAcpInbound, type CursorAcpInboundHandler, type CursorAcpUnavailableHandler } from './cursor-process.js'
 import type { SafeLogger } from '../../logging.js'
 import {

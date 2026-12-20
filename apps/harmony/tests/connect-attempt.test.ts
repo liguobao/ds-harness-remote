@@ -1,0 +1,653 @@
+/** 使用真实 AppRuntime 验证连接尝试的边界隔离。 */
+import { build } from 'esbuild'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { classifyControlClose } from '../../../packages/protocol/src/close-semantics'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const etsRoot = join(here, '..', 'entry', 'src', 'main', 'ets')
+let directory: string
+let Runtime: new () => any
+let Relay: any
+let Core: any
+let Harness: any
+let ImageLoad: any
+let parseLocalFileLink: any
+let notifications: any
+
+beforeAll(async () => {
+  directory = mkdtempSync(join(here, '.connect-attempt-'))
+  const output = join(directory, 'runtime.mjs')
+  const result = await build({
+    stdin: {
+      contents: `export { ImageLoad } from "../entry/src/main/ets/util/ImageLoad.ets";
+        export { parseLocalFileLink } from "../entry/src/main/ets/util/LocalFileLink.ets";
+        export { notificationManager } from "@kit.NotificationKit";
+        export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
+        `export { RelayTransport } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))};\n` +
+        `export { RemoteClientCore } from ${JSON.stringify(join(etsRoot, 'net', 'RemoteClientCore.ets'))};\n` +
+        `export { HarnessAlphaClient } from ${JSON.stringify(join(etsRoot, 'net', 'HarnessClient.ets'))};\n`,
+      resolveDir: here,
+      loader: 'ts'
+    },
+    bundle: true,
+    format: 'esm',
+    write: false,
+    platform: 'neutral',
+    loader: { '.ets': 'ts' },
+    resolveExtensions: ['.ets', '.ts', '.js'],
+    plugins: [{
+      name: 'kit-stub',
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^@kit\./ }, () => ({ path: 'kit', namespace: 'kit-stub' }))
+        pluginBuild.onLoad({ filter: /.*/, namespace: 'kit-stub' }, () => ({
+          contents: `
+            export const hilog = { info() {}, warn() {}, error() {} };
+            let sequence = 0;
+            export const cryptoFramework = { createRandom: () => ({ generateRandomSync: n => ({ data: new Uint8Array(n).fill(++sequence) }) }) };
+            export const fileIo = {}; export const notificationManager = {
+              SlotType: {}, ContentType: {}, addSlot: async () => {}
+            };
+            export const util = { Base64Helper: class {
+              decodeSync(value) { return Buffer.from(value, 'base64') }
+              encodeToStringSync(value) { return Buffer.from(value).toString('base64') }
+            } };
+            export const url = { URL }; export const http = {}; export const bundleManager = {};
+            export const preferences = {}; export const asset = {}; export const i18n = {};
+            export const webSocket = {}; export const webview = { WebviewController: class {} };
+            export const connection = {}; export const backgroundTaskManager = {}; export const wantAgent = {};
+          `,
+          loader: 'js'
+        }))
+      }
+    }]
+  })
+  writeFileSync(output, result.outputFiles[0].text)
+  const mod = await import(pathToFileURL(output).href)
+  ImageLoad = mod.ImageLoad
+  parseLocalFileLink = mod.parseLocalFileLink
+  notifications = mod.notificationManager
+  Runtime = mod.AppRuntime
+  Relay = mod.RelayTransport
+  Core = mod.RemoteClientCore
+  Harness = mod.HarnessAlphaClient
+})
+
+afterAll(() => {
+  if (directory !== undefined) rmSync(directory, { recursive: true, force: true })
+})
+
+describe('AppRuntime session body search', () => {
+  it('drops late search responses after switching query, closing search or replacing the client', async () => {
+    await runScenarios(['query', 'clear', 'host'].map(change => ({
+      name: change,
+      run: async () => {
+        const app = new Runtime()
+        const old = deferred<object[]>()
+        app.notify = vi.fn()
+        app.harness = { sessionSearch: vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue([{ sessionId: 'new' }]) }
+        const pending = app.searchSessions('first')
+        if (change === 'host') app.harness = {}
+        else await app.searchSessions(change === 'clear' ? '' : 'second')
+        old.resolve([{ sessionId: 'old' }])
+        await pending
+        expect(app.searchResults?.map((item: any) => item.sessionId)).toEqual(change === 'query' ? ['new'] : undefined)
+      },
+    })))
+  })
+
+  it('prefers a matching snippet on an older page and stops when the cursor stalls', async () => {
+    await runScenarios(['older', 'stalled'].map(mode => ({
+      name: mode,
+      run: async () => {
+        const app = new Runtime()
+        app.harness = {}
+        app.phase = 'chat'
+        app.currentSessionId = 'a'
+        app.historyHasMore = true
+        app.oldestHistorySeq = 20
+        app.messages = [{ id: 'recent', kind: 'user', text: 'needle' }]
+        app.loadOlderHistory = vi.fn(async () => {
+          if (mode === 'older') {
+            app.oldestHistorySeq = 10
+            app.messages.unshift({ id: 'first', kind: 'assistant', text: 'old needle here' })
+          }
+        })
+        expect(await app.openSearchResult('a', 'needle', '…old needle…')).toBe(mode === 'older' ? 'first' : 'recent')
+        expect(app.loadOlderHistory).toHaveBeenCalledTimes(1)
+      },
+    })))
+  })
+})
+
+describe('AppRuntime archived catalog read isolation', () => {
+  it('refreshes stale archive reads after archive/unarchive/rename without replaying writes', async () => {
+    await runScenarios(['archive', 'unarchive', 'rename'].map(operation => ({
+      name: operation,
+      run: async () => {
+        const app = new Runtime()
+        const a = { sessionId: 'a', updatedAt: 1 }, b = { sessionId: 'b', updatedAt: 2 }
+        const oldRead = deferred<object[]>(), freshRead = deferred<object[]>()
+        const harness = {
+          supportsSessionListArchiveFilter: true,
+          sessionList: vi.fn().mockReturnValueOnce(oldRead.promise).mockReturnValueOnce(freshRead.promise),
+          sessionArchive: vi.fn(async () => ['a', 'b']),
+          sessionUnarchive: vi.fn(async () => ['a']),
+          sessionRename: vi.fn(async () => undefined),
+        }
+        app.harness = harness
+        app.phase = 'chat'
+        app.sessionFilterMode = 'all'
+        app.sessions = [{ ...a }, { ...b }]
+        app.archivedSessionIds = operation === 'archive' ? ['a'] : ['a', 'b']
+        app.notify = vi.fn()
+        app.rememberSessions = vi.fn()
+        app.persistSessionSnapshot = vi.fn()
+        const loading = app.ensureArchivedSessionsLoaded()
+        if (operation === 'archive') await app.archiveSession('b')
+        else if (operation === 'unarchive') {
+          await app.unarchiveSession('b')
+          app.sessions = [a, { ...b, title: 'Current active title' }]
+        } else {
+          app.currentSessionId = 'b'
+          await app.renameCurrentSession('Renamed archived session')
+        }
+        await app.ensureArchivedSessionsLoaded()
+        oldRead.resolve(operation === 'archive' ? [a] : [a, b])
+        for (let i = 0; i < 12; i++) await Promise.resolve()
+        expect(app.sessions.map((row: any) => row.sessionId)).toEqual(['a', 'b'])
+        if (operation === 'unarchive') expect(app.sessions[1].title).toBe('Current active title')
+        if (operation === 'rename') expect(app.sessions[1].title).toBe('Renamed archived session')
+        expect(harness.sessionList).toHaveBeenCalledTimes(2)
+        freshRead.resolve(operation === 'archive' ? [a, b] : operation === 'rename' ? [a, { ...b, title: 'Renamed archived session' }] : [a])
+        await loading
+        expect(app.sessions.map((row: any) => row.sessionId).sort()).toEqual(['a', 'b'])
+        expect(app.archivedSessionsLoading).toBe(false)
+        await app.ensureArchivedSessionsLoaded()
+        expect(harness.sessionList).toHaveBeenCalledTimes(2)
+        expect(operation === 'archive' ? harness.sessionArchive : operation === 'rename' ? harness.sessionRename : harness.sessionUnarchive).toHaveBeenCalledTimes(1)
+      },
+    })))
+  })
+})
+
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function setupApp() {
+  const app = new Runtime()
+  app.phase = 'devices'
+  app.config = { baseUrl: 'https://server.test', email: 'a@test' }
+  app.identity = { deviceId: 'client', publicKey: 'client-key', privateKey: 'client-secret' }
+  app.credentials = { accessToken: 'token', refreshToken: 'refresh', accessTokenExpiresAt: Date.now() + 3600000 }
+  app.store = {
+    loadHostGateway: vi.fn(() => 'https://gateway.test'),
+    saveHostGateway: vi.fn(async () => undefined),
+    saveLastHost: vi.fn(),
+    saveHostInfo: vi.fn(),
+    saveTransportPreference: vi.fn(),
+    loadHostPins: vi.fn(() => ({})),
+    saveHostPin: vi.fn(async () => undefined),
+    loadHostInfo: vi.fn(() => '')
+  }
+  app.notify = vi.fn()
+  app.ensureApi = vi.fn(async () => ({
+    discoverHostGateway: vi.fn(async () => 'https://gateway.test'),
+    iceServersJson: vi.fn(async () => '[]')
+  }))
+  app.deviceForWithRetry = vi.fn(async (deviceId: string) => ({
+    deviceId,
+    name: deviceId,
+    platform: 'test',
+    identityKey: 'host-key-' + deviceId,
+    clientVersion: 'test',
+    harnessVersion: 'test',
+    online: true,
+    presenceKnown: true
+  }))
+  app.enforceHostPin = vi.fn(async () => '')
+  app.loadSessionsAfterConnect = vi.fn(async () => undefined)
+  app.applyCompactHistory = vi.fn(async () => undefined)
+  app.probeIceConfig = vi.fn(async () => undefined)
+  return app
+}
+
+function installBoundaries(options: { failFirstCore?: boolean; holdHarness?: boolean } = {}) {
+  const dials: string[] = []
+  const pending = new Map<string, ReturnType<typeof deferred<void>>>()
+  const coreInstances: any[] = []
+  const relayInstances: any[] = []
+  const harnessInstances: any[] = []
+  const harnessRelease = deferred<void>()
+  const originals = {
+    relayConnect: Relay.prototype.connect,
+    relayClose: Relay.prototype.close,
+    coreConnect: Core.prototype.connect,
+    coreClose: Core.prototype.close,
+    coreRpc: Core.prototype.rpc,
+    harnessStart: Harness.prototype.start,
+    harnessClose: Harness.prototype.close
+  }
+
+  Relay.prototype.connect = vi.fn(function (this: any) {
+    const target = this.options?.targetDeviceId ?? ''
+    dials.push(target)
+    relayInstances.push(this)
+    const wait = deferred<void>()
+    pending.set(target, wait)
+    return wait.promise
+  })
+  Relay.prototype.close = vi.fn(function (this: any) {
+    this.closedForTest = true
+    const target = this.options?.targetDeviceId ?? ''
+    pending.get(target)?.reject(new Error('closed by test boundary'))
+    return undefined
+  })
+  Core.prototype.connect = vi.fn(async function (this: any) {
+    coreInstances.push(this)
+    if (options.failFirstCore && coreInstances.length === 1) {
+      throw new Error('A core connect failed')
+    }
+  })
+  Core.prototype.rpc = vi.fn(async function (method: string) {
+    if (method === 'harness.transport.describe') {
+      return { capabilities: ['harness.remote.v1'] }
+    }
+    return { items: [] }
+  })
+  Core.prototype.close = vi.fn(function (this: any) {
+    this.closedForTest = true
+    return undefined
+  })
+  Harness.prototype.start = vi.fn(async function (this: any) {
+    harnessInstances.push(this)
+    if (options.holdHarness) await harnessRelease.promise
+  })
+  Harness.prototype.close = vi.fn(async function (this: any) {
+    this.closedForTest = true
+  })
+
+  return {
+    dials,
+    pending,
+    coreInstances,
+    relayInstances,
+    harnessInstances,
+    harnessRelease,
+    restore() {
+      Relay.prototype.connect = originals.relayConnect
+      Relay.prototype.close = originals.relayClose
+      Core.prototype.connect = originals.coreConnect
+      Core.prototype.close = originals.coreClose
+      Core.prototype.rpc = originals.coreRpc
+      Harness.prototype.start = originals.harnessStart
+      Harness.prototype.close = originals.harnessClose
+    }
+  }
+}
+
+describe('Harmony request delivery', () => {
+  it('never falls back to a prompt after a failed or unconfirmed command', async () => {
+    await runScenarios(['timeout', 'denied', 'empty', 'switched', 'success'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = setupApp()
+        app.phase = 'chat'
+        app.currentSessionId = 'A'
+        const reply = deferred<object | undefined>()
+        const harness = { commandsExecute: vi.fn(() => reply.promise), sessionPrompt: vi.fn() }
+        app.harness = harness
+        const pending = app.sendPrompt('/compact')
+        if (kind === 'switched') {
+          app.currentSessionId = 'B'
+          app.messages = []
+          reply.resolve({ result: { kind: 'success', text: 'done' } })
+        } else if (kind === 'success') reply.resolve({ result: { kind: 'success', text: 'done' } })
+        else if (kind === 'empty') reply.resolve({})
+        else reply.reject(new Error(kind))
+        await pending
+        expect(harness.commandsExecute).toHaveBeenCalledTimes(1)
+        expect(harness.sessionPrompt).not.toHaveBeenCalled()
+        if (kind === 'switched') expect(app.messages).toEqual([])
+        else if (kind === 'success') expect(app.messages.at(-1)).toMatchObject({ kind: 'assistant', sessionId: 'A' })
+        else expect(app.errorMsg).not.toBe('')
+      },
+    })))
+  })
+
+  it('keeps a manual prompt retry on its original host, session and request ID', async () => {
+    await runScenarios(['host', 'session', 'late', 'confirmed', 'same'].map(change => ({
+      name: change,
+      run: async () => {
+        const app = setupApp()
+        app.phase = 'chat'
+        app.currentSessionId = 'A'
+        const send = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(undefined)
+        app.harness = { sessionPrompt: send }
+        const pending = app.sendPrompt('test')
+        if (change === 'late') app.currentSessionId = 'B'
+        if (change === 'confirmed') app.messages = [{ ...app.messages[0], id: 'acknowledged' }]
+        await pending
+        if (change === 'late' || change === 'confirmed') expect(app.retryLabel()).toBe('')
+        if (change === 'session') app.currentSessionId = 'B'
+        if (change === 'host') app.harness = { sessionPrompt: send }
+        app.steerMode = !app.steerMode
+        app.retryLastError()
+        expect(send).toHaveBeenCalledTimes(change === 'same' ? 2 : 1)
+        if (change === 'same') expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+      },
+    })))
+  })
+
+  it('does not resubmit an RPC or replay a relay frame after an uncertain send', async () => {
+    vi.useFakeTimers()
+    try {
+      const send = vi.fn().mockRejectedValue(new Error('relay connection has not been authorized'))
+      const core = new Core({ send })
+      const failed = core.rpc('harness.remote.call', { endpoint: 'session/prompt' }).catch((e: Error) => e)
+      const relay = new Relay('wss://server.test', { targetDeviceId: 'host' })
+      const socket = {
+        send: vi.fn((_data, cb) => cb(new Error('write failed'), false)),
+        off: vi.fn(), close: vi.fn(),
+      }
+      relay.socket = socket
+      relay.connectionId = 'connection'
+      await relay.send(new Uint8Array([1]))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await failed).toMatchObject({ code: 'CONNECTION_FAILED' })
+      expect(send).toHaveBeenCalledOnce()
+      expect(socket.send).toHaveBeenCalledOnce()
+      expect(relay.isAuthorized()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('AppRuntime 连接尝试边界', () => {
+  it('stops a replaced connection during warmup, handshake or chat, including after network recovery', async () => {
+    await runScenarios(['warmup', 'handshake', 'chat'].map(stage => ({
+      name: stage,
+      run: async () => {
+        vi.useFakeTimers()
+        const boundary = installBoundaries()
+        try {
+          const app = setupApp()
+          app.reconnecting = true
+          app.reconnectAttempt = 1
+          app.autoRecovering = true
+          const attempt = app.connectDevice('A')
+          await vi.advanceTimersByTimeAsync(1)
+          const relay = boundary.relayInstances[0]
+          const replace = () => relay.handleControlClose({ code: 4003, reason: 'replaced' })
+          if (stage === 'warmup') {
+            replace()
+            boundary.pending.get('A')!.reject(new Error('replaced'))
+          } else if (stage === 'handshake') {
+            Core.prototype.connect.mockImplementationOnce(async () => {
+              replace()
+              throw new Error('replaced')
+            })
+            boundary.pending.get('A')!.resolve()
+          } else {
+            boundary.pending.get('A')!.resolve()
+            await attempt
+            expect(app.phase).toBe('chat')
+            replace()
+            app.handleDisconnect()
+          }
+          await attempt
+          expect(app.phase).toBe('devices')
+          expect(Core.prototype.connect).toHaveBeenCalledTimes(stage === 'warmup' ? 0 : 1)
+          expect(app.reconnecting).toBe(false)
+          expect(app.reconnectAttempt).toBe(0)
+          expect(app.autoRecovering).toBe(false)
+          app.recoverAfterNetwork()
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(boundary.dials).toEqual(['A'])
+        } finally {
+          boundary.restore()
+          vi.useRealTimers()
+        }
+      },
+    })))
+  })
+
+  it('matches the shared close policy for heartbeats, shutdowns and terminal application closes', async () => {
+    const cases = [
+      [4001, 'CONNECTION_FAILED'], [4001, ''], [4001, 'connection_failed'], [4001, 'OTHER_CONNECTION_FAILED'],
+      [4001, 'AUTH_INVALID'], [4001, 'server shutdown'], [1013, 'server shutdown'],
+      [4009, 'server shutdown'], [4009, 'heartbeat timeout'], [4009, 'unknown'], [4009, ''],
+      [4003, 'server shutdown'], [4004, 'CONNECTION_FAILED'],
+    ] as const
+    await runScenarios(cases.map(([code, reason]) => ({
+      name: `${code} ${reason}`,
+      run: () => {
+        const relay = new Relay('wss://server.test', {})
+        relay.handleControlClose({ code, reason })
+        expect(relay.closeVerdict.stopAutoReconnect).toBe(!classifyControlClose(code, reason).retryable)
+      },
+    })))
+  })
+
+  it('A 自动等桥，切到仅中继后由公开 API 重启且旧尝试不再拨号', async () => {
+    const boundary = installBoundaries()
+    try {
+      let ready = false
+      const app = setupApp()
+      app.attachRtcBridge({ isReady: () => ready })
+      const attemptA = app.connectDevice('A')
+      await vi.waitFor(() => expect(app.phase).toBe('connecting'))
+      const switching = app.setTransportPreference(2)
+      await expect.poll(() => boundary.dials.length).toBe(1)
+      expect(boundary.dials).toEqual(['A'])
+
+      ready = true
+      await attemptA
+      boundary.pending.get('A')?.resolve()
+      await switching
+      expect(boundary.dials).toEqual(['A'])
+    } finally {
+      boundary.restore()
+    }
+  })
+
+  it('A 的迟到失败不关闭 B，且不清掉 B 的 30 秒看门狗', async () => {
+    vi.useFakeTimers()
+    const boundary = installBoundaries()
+    try {
+      const app = setupApp()
+      const attemptA = app.connectDevice('A')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A'])
+      app.cancelConnect()
+      const attemptB = app.connectDevice('B')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A', 'B'])
+
+      boundary.pending.get('A')?.reject(new Error('A 延迟失败'))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(29990)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(app.phase).toBe('devices')
+      expect(app.errorMsg).toContain('30 秒')
+
+      boundary.pending.get('B')?.resolve()
+      await attemptA
+      await attemptB
+    } finally {
+      boundary.restore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('A catch 等待 saveHostGateway 时，不能清理已经建立的 B', async () => {
+    vi.useFakeTimers()
+    const boundary = installBoundaries({ failFirstCore: true, holdHarness: true })
+    const saveGate = deferred<void>()
+    const saveStarted = deferred<void>()
+    try {
+      const app = setupApp()
+      app.store.saveHostGateway = vi.fn(() => {
+        saveStarted.resolve()
+        return saveGate.promise
+      })
+      const attemptA = app.connectDevice('A')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A'])
+      boundary.pending.get('A')?.resolve()
+      await saveStarted.promise
+      app.cancelConnect()
+      const attemptB = app.connectDevice('B')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A', 'B'])
+      expect(app.phase).toBe('connecting')
+      boundary.pending.get('B')?.resolve()
+      await expect.poll(() => boundary.coreInstances.length).toBeGreaterThanOrEqual(2)
+      const bCore = boundary.coreInstances[boundary.coreInstances.length - 1]
+      const bRelay = boundary.relayInstances[boundary.relayInstances.length - 1]
+      saveGate.resolve()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(app.phase).toBe('connecting')
+      expect(bCore.closedForTest).not.toBe(true)
+      expect(bRelay.closedForTest).not.toBe(true)
+      await vi.advanceTimersByTimeAsync(29000)
+      expect(app.phase).toBe('connecting')
+      expect(bCore.closedForTest).not.toBe(true)
+      expect(bRelay.closedForTest).not.toBe(true)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(app.phase).toBe('devices')
+      boundary.harnessRelease.resolve()
+      await attemptA
+      await attemptB
+    } finally {
+      boundary.restore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('A 的迟到完成也不关闭 B，B 的看门狗仍按自身时刻判定', async () => {
+    vi.useFakeTimers()
+    const boundary = installBoundaries()
+    try {
+      const app = setupApp()
+      const attemptA = app.connectDevice('A')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A'])
+      app.cancelConnect()
+      const attemptB = app.connectDevice('B')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A', 'B'])
+
+      boundary.pending.get('A')?.resolve()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(29990)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(app.phase).toBe('devices')
+      expect(app.errorMsg).toContain('30 秒')
+
+      boundary.pending.get('B')?.resolve()
+      await attemptA
+      await attemptB
+    } finally {
+      boundary.restore()
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('Harmony chat resources', () => {
+  it('normalizes local links without treating remote URLs as Host files', async () => {
+    await runScenarios([
+      { url: 'file:///a%20b/%E4%B8%AD.ts#L42', expected: { path: '/a b/中.ts', line: 42 } },
+      { url: 'file:///C:/a.ts:12:3', expected: { path: 'C:/a.ts', line: 12 } },
+      { url: '/a%23L2:9', expected: { path: '/a#L2', line: 9 } },
+      { url: 'https://example.org/x:1', expected: undefined }
+    ].map(({ url, expected }) => ({
+      name: url,
+      run: async () => { expect(parseLocalFileLink(url)).toEqual(expected) }
+    })))
+  })
+
+  it('keeps progressing transfers alive and closes a stalled or abandoned read once', async () => {
+    await runScenarios(['progress', 'timeout', 'leave'].map(mode => ({
+      name: mode,
+      run: async () => {
+        vi.useFakeTimers()
+        try {
+          const expired = vi.fn()
+          const task = new ImageLoad(expired)
+          const operations: string[] = []
+          let reads = 0
+          const rpc = async (_method: string, { op }: { op: string }) => {
+            operations.push(op)
+            if (op === 'http.open') return { status: 200 }
+            if (op === 'http.read') {
+              reads++
+              await new Promise(resolve => setTimeout(resolve, mode === 'progress' ? 16000 : 70000))
+              return { data: 'YQ==', done: reads === 4 }
+            }
+            return {}
+          }
+          const client = new Harness({ rpc }, 1, () => {}, [])
+          const result = client.loopbackHttpGet(8000, '/image', task).finally(() => task.finish())
+          await vi.advanceTimersByTimeAsync(1000)
+          if (mode === 'progress') {
+            await vi.advanceTimersByTimeAsync(64000)
+            expect(await result).toBe('YWFhYQ==')
+            expect(reads).toBe(4)
+          } else {
+            if (mode === 'leave') task.cancel()
+            else await vi.advanceTimersByTimeAsync(60000)
+            expect(operations).toEqual(['http.open', 'http.read', 'close'])
+            const rejected = expect(result).rejects.toThrow('LOOPBACK_CANCELLED')
+            await vi.advanceTimersByTimeAsync(70000)
+            await rejected
+            expect(reads).toBe(1)
+          }
+          expect(expired).toHaveBeenCalledTimes(mode === 'timeout' ? 1 : 0)
+          expect(operations.filter(op => op === 'close')).toHaveLength(1)
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+    })))
+  })
+
+  it('withdraws only the resolved request after its pending publish finishes', async () => {
+    const app = new Runtime()
+    app.notificationsEnabled = true
+    app.appBackground = true
+    let finish!: () => void
+    const delayed = new Promise<void>(resolve => { finish = resolve })
+    notifications.publish = vi.fn(() => delayed)
+    notifications.cancel = vi.fn(async () => {})
+    for (const approvalId of ['Aa', 'BB']) {
+      app.handleFrame({ rpcId: approvalId, payload: {
+        type: 'approval/requested', sessionId: 'other', approvalId, toolName: 'private-tool', reason: 'private-path'
+      } })
+    }
+    await Promise.resolve()
+    expect(notifications.publish).toHaveBeenCalledTimes(2)
+    const [first, second] = notifications.publish.mock.calls.map(([request]: any[]) => request)
+    expect(first.id).not.toBe(second.id)
+    expect(JSON.stringify(first.content)).not.toContain('private-')
+    app.handleFrame({ rpcId: '', payload: { type: 'approval/resolved', approvalId: 'Aa', outcome: 'cancelled' } })
+    await Promise.resolve()
+    expect(notifications.cancel).not.toHaveBeenCalled()
+    finish()
+    await Promise.all(app.noticeOperations.values())
+    expect(notifications.cancel.mock.calls).toEqual([[first.id]])
+  })
+})

@@ -68,3 +68,15 @@ describe('protocol ICE server parsing', () => {
     expect(parseRtcIceServers('not-an-array')).toEqual([])
   })
 })
+
+it('reassembles the ordered ACP image fixture only for its own data plane', async () => {
+  const { imageFrameReceiver } = await import('../src/index.js')
+  const { readFile } = await import('node:fs/promises')
+  const parts = JSON.parse(await readFile(new URL('../fixtures/protocol/v1/acp/image-fragments.json', import.meta.url), 'utf8'))
+  expect(parts.map(imageFrameReceiver('codex'))).toEqual([undefined, undefined])
+  expect(parts.map(imageFrameReceiver('acp'))).toMatchObject([undefined, {
+    streamId: 'session:external', frame: { method: 'session/update', params: {
+      sessionId: 'external', update: { content: { type: 'image', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } },
+    } },
+  }])
+})

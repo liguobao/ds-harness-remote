@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { Buffer } from 'node:buffer'
-import { spawnCommand } from '../acp/windows-spawn.js'
+import { isPromiseLike, spawnCommandAsync } from '../acp/windows-spawn.js'
 import type { SafeLogger } from '../logging.js'
 import { attachSessionUpstreamFailure } from '../session-upstream-failure.js'
 import { PLUGIN_VERSION } from '../version.js'
@@ -33,7 +33,7 @@ export interface CodexAppServerRequest {
 export type CodexAppServerInbound = CodexAppServerNotification | CodexAppServerRequest
 export type CodexAppServerInboundHandler = (message: CodexAppServerInbound) => void
 export type CodexAppServerUnavailableHandler = (code: string) => void
-export type SpawnCodexAppServer = (binary: string) => ChildProcessWithoutNullStreams
+export type SpawnCodexAppServer = (binary: string, signal?: AbortSignal) => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>
 
 export interface CodexAppServerLike {
   start(): Promise<void>
@@ -71,6 +71,8 @@ export class CodexAppServerClient implements CodexAppServerLike {
   private closed = false
   private failureNotified = false
   private startPromise?: Promise<void>
+  private closePromise?: Promise<void>
+  private readonly startupAbort = new AbortController()
   private readonly exitedChildren = new WeakSet<ChildProcessWithoutNullStreams>()
   private readonly childExitPromises = new WeakMap<ChildProcessWithoutNullStreams, Promise<void>>()
   private readonly terminatingChildren = new WeakMap<ChildProcessWithoutNullStreams, Promise<void>>()
@@ -79,10 +81,10 @@ export class CodexAppServerClient implements CodexAppServerLike {
   constructor(
     private readonly binary: string,
     private readonly logger?: SafeLogger,
-    private readonly spawnAppServer: SpawnCodexAppServer = binary => spawnCommand(binary, ['app-server', '-c', 'thread_unload_delay_secs=0'], {
+    private readonly spawnAppServer: SpawnCodexAppServer = (binary, signal) => spawnCommandAsync(binary, ['app-server', '-c', 'thread_unload_delay_secs=0'], {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-    }),
+    }, signal ? { signal } : {}),
   ) {}
 
   start(): Promise<void> {
@@ -117,16 +119,24 @@ export class CodexAppServerClient implements CodexAppServerLike {
     return () => this.unavailableHandlers.delete(handler)
   }
 
-  async close(): Promise<void> {
-    if (!this.closed) {
-      this.closed = true
-      this.ready = false
-      this.resetStdoutBuffer()
-      this.failPending(new CodexAppServerError('CODEX_CLOSED', 'Codex App Server was closed.'))
-      const child = this.process
-      this.process = undefined
-      await this.terminateChild(child)
-    }
+  close(): Promise<void> {
+    return this.closePromise ??= this.closeInternal()
+  }
+
+  private async closeInternal(): Promise<void> {
+    this.closed = true
+    this.startupAbort.abort()
+    this.ready = false
+    this.resetStdoutBuffer()
+    this.failPending(new CodexAppServerError('CODEX_CLOSED', 'Codex App Server was closed.'))
+    const inFlightStart = this.startPromise
+    const child = this.process
+    this.process = undefined
+    await Promise.all([
+      this.terminateChild(child),
+      this.pendingTermination,
+      inFlightStart?.catch(() => undefined),
+    ])
     await this.pendingTermination
   }
 
@@ -137,11 +147,20 @@ export class CodexAppServerClient implements CodexAppServerLike {
     this.failureNotified = false
     let child: ChildProcessWithoutNullStreams
     try {
-      child = this.spawnAppServer(this.binary)
+      const maybeChild = this.spawnAppServer(this.binary, this.startupAbort.signal)
+      child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild
     } catch (error) {
+      if (this.closed || this.startupAbort.signal.aborted) {
+        throw new CodexAppServerError('CODEX_CLOSED', 'Codex App Server was closed.')
+      }
       const cause = error instanceof Error ? error : new Error(String(error))
       this.handleProcessFailure('CODEX_BINARY_UNAVAILABLE', cause)
       throw new CodexAppServerError('CODEX_BINARY_UNAVAILABLE', 'Codex App Server binary is unavailable.', { cause })
+    }
+    if (this.closed || this.startupAbort.signal.aborted) {
+      child.on('error', () => undefined)
+      await this.terminateChild(child)
+      throw new CodexAppServerError('CODEX_CLOSED', 'Codex App Server was closed.')
     }
     let resolveExit!: () => void
     const exitPromise = new Promise<void>(resolve => { resolveExit = resolve })

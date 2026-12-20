@@ -2,6 +2,7 @@
 **/build
 /.hvigor
 /.signing/
+/.sign/
 .cxx
 /.clangd
 /.clang-format

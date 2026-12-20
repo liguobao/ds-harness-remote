@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { strings as s } from '../../locales/i18n'
 import { object, text, type BotEntry, type BotObject, type BotState } from '../../services/bot-catalog'
 import { Button } from '../../ui/components'
@@ -51,8 +52,8 @@ export function BotApprovalCard({
       </View>
 
       {reviewStatus !== '' && (
-        <View style={[styles.badge, { alignSelf: 'flex-start', backgroundColor: colors.primarySoft }]}>
-          <Text style={[styles.badgeText, { color: colors.primary }]}>
+        <View style={[styles.badge, { alignSelf: 'flex-start', backgroundColor: colors.surfaceStrong }]}>
+          <Text style={[styles.badgeText, { color: colors.muted }]}>
             {s.bots.autoReviewStatus(reviewStatus)}
           </Text>
         </View>
@@ -63,7 +64,7 @@ export function BotApprovalCard({
 
       {Boolean(codeText) && (
         <View style={styles.codeBox}>
-          <Text style={styles.codeText} selectable>{codeText}</Text>
+          <Text style={styles.codeText} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}>{codeText}</Text>
         </View>
       )}
       {Boolean(noteText) && noteText !== codeText && (
@@ -171,7 +172,7 @@ export function BotSecretRequestCard({
 
       {needsFill && (
         <>
-          <TextInput
+          <ThemedTextInput
             value={value}
             onChangeText={setValue}
             editable={!disabled}
@@ -485,8 +486,8 @@ const createInteractiveStyles = (colors: ThemeColors) =>
     card: {
       padding: 16,
       borderRadius: 20,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: colors.surface,
       gap: 8,
     },
@@ -499,7 +500,7 @@ const createInteractiveStyles = (colors: ThemeColors) =>
     kicker: {
       fontSize: 12,
       fontWeight: '600',
-      color: colors.primary,
+      color: colors.muted,
     },
     heading: {
       ...type.bodyStrong,
@@ -541,8 +542,8 @@ const createInteractiveStyles = (colors: ThemeColors) =>
       ...type.body,
       color: colors.ink,
       backgroundColor: colors.grouped,
-      borderColor: colors.border,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderRadius: radius.md,
       paddingHorizontal: 12,
       paddingVertical: 10,

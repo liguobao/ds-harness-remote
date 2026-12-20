@@ -1,13 +1,14 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, constants, accessSync, statSync } from 'node:fs'
+import { access, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
-import { isWindowsExecutablePath, selectWindowsExecutable } from './windows-spawn.js'
+import { isWindowsExecutablePath, selectWindowsExecutable, selectWindowsExecutableAsync, WINDOWS_EXECUTABLE_EXTENSIONS } from './windows-spawn.js'
 
 const execFileAsync = promisify(execFile)
 
-export type BuiltinAcpBackend = 'codex' | 'cursor' | 'antigravity' | 'pi' | 'claude' | 'opencode' | 'hermes' | 'kimi'
+export type BuiltinAcpBackend = 'codex' | 'cursor' | 'antigravity' | 'pi' | 'claude' | 'opencode' | 'hermes' | 'kimi' | 'copilot'
 
 export interface BackendInstallSpec {
   id: BuiltinAcpBackend
@@ -67,8 +68,16 @@ export const BUILTIN_ACP_SPECS: Readonly<Record<BuiltinAcpBackend, Readonly<Back
   kimi: Object.freeze({
     id: 'kimi',
     name: 'Kimi',
-    kind: 'desktop_cli',
-    downloadUrl: 'https://moonshotai.github.io/kimi-code/',
+    kind: 'npm_package',
+    npmPackage: '@moonshot-ai/kimi-code',
+    downloadUrl: 'https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html',
+  }),
+  copilot: Object.freeze({
+    id: 'copilot',
+    name: 'Copilot',
+    kind: 'npm_package',
+    npmPackage: '@github/copilot',
+    downloadUrl: 'https://github.com/github/copilot-cli',
   }),
 })
 
@@ -82,6 +91,10 @@ export interface CandidateScanOptions {
   homedir?: string
   npmPrefix?: string
   checkExecutable?: (path: string) => boolean
+}
+
+export interface AsyncCandidateScanOptions extends Omit<CandidateScanOptions, 'checkExecutable'> {
+  checkExecutable?: (path: string) => Promise<boolean> | boolean
 }
 
 /** Check that a path exists, is a regular file, and is executable (Windows extension or POSIX +x). */
@@ -98,8 +111,25 @@ export function defaultCheckExecutable(candidate: string, platform: NodeJS.Platf
   }
 }
 
+/** Asynchronously check that a path exists, is a regular file, and is executable. */
+export async function defaultCheckExecutableAsync(
+  candidate: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<boolean> {
+  try {
+    const info = await stat(candidate)
+    if (!info.isFile()) return false
+    if (platform === 'win32') return isWindowsExecutablePath(candidate)
+    await access(candidate, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 let cachedNpmPrefix: string | undefined
 let npmPrefixDiscovered = false
+let npmPrefixPromise: Promise<string | undefined> | undefined
 
 /** Safely discover the global npm prefix once without shell, using node + npm-cli.js. */
 export function discoverSystemNpmPrefix(platform: NodeJS.Platform = process.platform): string | undefined {
@@ -126,12 +156,78 @@ export function discoverSystemNpmPrefix(platform: NodeJS.Platform = process.plat
   return undefined
 }
 
+/** Asynchronously discover the global npm prefix once without blocking the event loop. */
+export function discoverSystemNpmPrefixAsync(_platform: NodeJS.Platform = process.platform): Promise<string | undefined> {
+  if (npmPrefixDiscovered) return Promise.resolve(cachedNpmPrefix)
+  if (npmPrefixPromise !== undefined) return npmPrefixPromise
+  npmPrefixPromise = (async () => {
+    const npmCli = await findNodeNpmCliAsync()
+    if (!npmCli) {
+      npmPrefixDiscovered = true
+      return undefined
+    }
+    try {
+      const { stdout } = await execFileAsync(process.execPath, [npmCli, 'config', 'get', 'prefix'], {
+        encoding: 'utf8',
+        timeout: 3000,
+        windowsHide: true,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      })
+      const trimmed = String(stdout ?? '').trim()
+      if (trimmed.length > 0) {
+        await access(trimmed)
+        cachedNpmPrefix = trimmed
+        npmPrefixDiscovered = true
+        return trimmed
+      }
+    } catch {
+      // Ignore detection failures; fallback lists apply
+    }
+    npmPrefixDiscovered = true
+    return undefined
+  })().finally(() => {
+    npmPrefixPromise = undefined
+  })
+  return npmPrefixPromise
+}
+
+function usesNpm(id: string): boolean {
+  return isBuiltinAcpBackend(id) && BUILTIN_ACP_SPECS[id].kind === 'npm_package'
+}
+
 /** Resolves candidate paths for an ACP backend on Windows / macOS / Linux. */
 export function candidateBinaryPaths(id: string, options: CandidateScanOptions = {}): string[] {
   const platform = options.platform ?? process.platform
-  const pJoin = platform === 'win32' ? win32.join : posix.join
   const env = options.env ?? process.env
   const home = options.homedir ?? homedir()
+  const resolvedPrefix = usesNpm(id)
+    ? (options.npmPrefix ?? discoverSystemNpmPrefix(platform))
+    : undefined
+  return buildCandidateBinaryPaths(id, platform, env, home, resolvedPrefix)
+}
+
+/** Asynchronously resolves candidate paths for an ACP backend without blocking the event loop. */
+export async function candidateBinaryPathsAsync(
+  id: string,
+  options: AsyncCandidateScanOptions = {},
+): Promise<string[]> {
+  const platform = options.platform ?? process.platform
+  const env = options.env ?? process.env
+  const home = options.homedir ?? homedir()
+  const resolvedPrefix = usesNpm(id)
+    ? (options.npmPrefix ?? await discoverSystemNpmPrefixAsync(platform))
+    : undefined
+  return buildCandidateBinaryPaths(id, platform, env, home, resolvedPrefix)
+}
+
+function buildCandidateBinaryPaths(
+  id: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  home: string,
+  resolvedPrefix: string | undefined,
+): string[] {
+  const pJoin = platform === 'win32' ? win32.join : posix.join
   const localAppData = env.LOCALAPPDATA ?? (platform === 'win32' ? pJoin(home, 'AppData', 'Local') : '')
   const appData = env.APPDATA ?? (platform === 'win32' ? pJoin(home, 'AppData', 'Roaming') : '')
   const programFiles = env.ProgramFiles ?? (platform === 'win32' ? 'C:\\Program Files' : '')
@@ -139,10 +235,8 @@ export function candidateBinaryPaths(id: string, options: CandidateScanOptions =
   const candidates: string[] = []
 
   // Collect candidate npm global bin directories only when needed for npm-based backends
-  const npmBackends = new Set(['codex', 'claude', 'pi', 'opencode'])
   const npmBinDirs: string[] = []
-  if (npmBackends.has(id)) {
-    const resolvedPrefix = options.npmPrefix ?? discoverSystemNpmPrefix(platform)
+  if (usesNpm(id)) {
     if (resolvedPrefix) {
       npmBinDirs.push(platform === 'win32' ? resolvedPrefix : pJoin(resolvedPrefix, 'bin'))
     }
@@ -172,6 +266,9 @@ export function candidateBinaryPaths(id: string, options: CandidateScanOptions =
           pJoin(localAppData, 'Programs', 'kimi-code', 'kimi.exe'),
           pJoin(home, '.local', 'bin', 'kimi.exe'),
         )
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, 'kimi.exe'), pJoin(dir, 'kimi.cmd'))
+        }
         break
       case 'cursor':
         candidates.push(
@@ -215,6 +312,16 @@ export function candidateBinaryPaths(id: string, options: CandidateScanOptions =
         )
         for (const dir of npmBinDirs) {
           candidates.push(pJoin(dir, 'opencode.exe'), pJoin(dir, 'opencode.cmd'))
+        }
+        break
+      case 'copilot':
+        candidates.push(
+          pJoin(localAppData, 'Microsoft', 'WinGet', 'Links', 'copilot.exe'),
+          pJoin(localAppData, 'Programs', 'copilot', 'copilot.exe'),
+          pJoin(home, '.local', 'bin', 'copilot.exe'),
+        )
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, 'copilot.exe'), pJoin(dir, 'copilot.cmd'))
         }
         break
     }
@@ -279,8 +386,13 @@ export function candidateBinaryPaths(id: string, options: CandidateScanOptions =
         candidates.push(
           pJoin(home, '.kimi-code', 'bin', 'kimi'),
           pJoin(home, '.local', 'bin', 'kimi'),
-          '/usr/local/bin/kimi',
-          '/opt/homebrew/bin/kimi',
+          ...npmBinDirs.map(dir => pJoin(dir, 'kimi')),
+        )
+        break
+      case 'copilot':
+        candidates.push(
+          pJoin(home, '.local', 'bin', 'copilot'),
+          ...npmBinDirs.map(dir => pJoin(dir, 'copilot')),
         )
         break
     }
@@ -288,6 +400,18 @@ export function candidateBinaryPaths(id: string, options: CandidateScanOptions =
 
   // Deduplicate and filter empty
   return [...new Set(candidates.filter(p => typeof p === 'string' && p.trim().length > 0))]
+}
+
+const DEFAULT_BACKEND_COMMANDS: Readonly<Record<string, string>> = {
+  codex: 'codex',
+  cursor: 'agent',
+  antigravity: 'agy',
+  pi: 'pi-acp',
+  claude: 'claude-agent-acp',
+  opencode: 'opencode',
+  hermes: 'hermes',
+  kimi: 'kimi',
+  copilot: 'copilot',
 }
 
 /** Check PATH using where (Win) or which (Unix) with timeout and return full path if found. */
@@ -318,6 +442,33 @@ export function lookupSystemPath(
   }
 }
 
+/** Asynchronously check PATH using where (Win) or which (Unix) with timeout and return full path if found. */
+export async function lookupSystemPathAsync(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+  checkExecutable: (candidate: string) => Promise<boolean> | boolean = candidate => defaultCheckExecutableAsync(candidate, platform),
+): Promise<string | undefined> {
+  try {
+    const probe = platform === 'win32' ? 'where' : 'which'
+    const { stdout } = await execFileAsync(probe, [command], {
+      encoding: 'utf8',
+      timeout: 5000,
+      windowsHide: true,
+    })
+    const lines = String(stdout ?? '').split(/\r?\n/)
+    if (platform === 'win32') {
+      return await selectWindowsExecutableAsync(lines, checkExecutable)
+    }
+    const firstLine = lines.find(line => line.trim().length > 0)
+    if (firstLine && await checkExecutable(firstLine.trim())) {
+      return posix.resolve(firstLine.trim())
+    }
+    return undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Scan for an existing executable binary on the system. */
 export function findExistingBinary(id: string, options: CandidateScanOptions = {}): string | undefined {
   const platform = options.platform ?? process.platform
@@ -328,18 +479,7 @@ export function findExistingBinary(id: string, options: CandidateScanOptions = {
       return platform === 'win32' ? win32.resolve(candidate) : posix.resolve(candidate)
     }
   }
-  // Fallback to checking default command on system PATH
-  const defaultCommands: Record<string, string> = {
-    codex: 'codex',
-    cursor: 'agent',
-    antigravity: 'agy',
-    pi: 'pi-acp',
-    claude: 'claude-agent-acp',
-    opencode: 'opencode',
-    hermes: 'hermes',
-    kimi: 'kimi',
-  }
-  const defaultCmd = defaultCommands[id] ?? id
+  const defaultCmd = DEFAULT_BACKEND_COMMANDS[id] ?? id
   const fromPath = lookupSystemPath(defaultCmd, platform, check)
   if (fromPath && check(fromPath)) {
     return fromPath
@@ -347,22 +487,107 @@ export function findExistingBinary(id: string, options: CandidateScanOptions = {
   return undefined
 }
 
-/** Find the Node-bundled npm-cli.js to execute npm directly with Node without invoking any shell. */
-export function findNodeNpmCli(nodeExecPath: string = process.execPath): string | undefined {
+/** Asynchronously scan for an existing executable binary on the system. */
+export async function findExistingBinaryAsync(id: string, options: AsyncCandidateScanOptions = {}): Promise<string | undefined> {
+  const platform = options.platform ?? process.platform
+  const check = options.checkExecutable ?? (path => defaultCheckExecutableAsync(path, platform))
+  const candidates = await candidateBinaryPathsAsync(id, options)
+  for (const candidate of candidates) {
+    if (await check(candidate)) {
+      return platform === 'win32' ? win32.resolve(candidate) : posix.resolve(candidate)
+    }
+  }
+  const defaultCmd = DEFAULT_BACKEND_COMMANDS[id] ?? id
+  const fromPath = await lookupSystemPathAsync(defaultCmd, platform, check)
+  if (fromPath && await check(fromPath)) {
+    return fromPath
+  }
+  return undefined
+}
+
+export interface CommandResolvableOptions {
+  platform?: NodeJS.Platform
+  /** Directory path-like relative commands resolve against (the backend spawn cwd). */
+  cwd?: string
+  checkExecutable?: (path: string) => Promise<boolean> | boolean
+}
+
+/**
+ * Cheap existence recheck used to revalidate a cached `*_BINARY_UNAVAILABLE`
+ * probe result: a probe fingerprint cannot observe a binary installed into a
+ * directory that was already on PATH, so a cache hit must not be trusted
+ * blindly for the rest of its TTL. Relative path-like commands resolve
+ * against `cwd` (the directory the backend would spawn in); bare names go
+ * through the system PATH lookup (`which` on POSIX, `where` on Windows),
+ * and extensionless Windows paths try the usual executable extensions,
+ * mirroring spawn-time resolution. Resolvability is only a gate for
+ * retrying the real spawn, which remains authoritative.
+ */
+export async function isCommandResolvableAsync(
+  command: string,
+  options: CommandResolvableOptions = {},
+): Promise<boolean> {
+  const platform = options.platform ?? process.platform
+  const check = options.checkExecutable ?? (path => defaultCheckExecutableAsync(path, platform))
+  const trimmed = command.trim()
+  if (trimmed.length === 0) return false
+  if (!trimmed.includes('/') && !trimmed.includes('\\')) {
+    return await lookupSystemPathAsync(trimmed, platform, check) !== undefined
+  }
+  const paths = platform === 'win32' ? win32 : posix
+  const resolved = paths.isAbsolute(trimmed) ? trimmed : paths.resolve(options.cwd ?? process.cwd(), trimmed)
+  if (await check(resolved)) return true
+  if (platform === 'win32' && !isWindowsExecutablePath(trimmed)) {
+    for (const extension of WINDOWS_EXECUTABLE_EXTENSIONS) {
+      if (await check(`${resolved}${extension}`)) return true
+    }
+  }
+  return false
+}
+
+/** Sequentially check whether any candidate command is currently resolvable. */
+export async function isAnyCommandResolvableAsync(
+  commands: readonly string[],
+  options: CommandResolvableOptions = {},
+): Promise<boolean> {
+  for (const command of commands) {
+    if (await isCommandResolvableAsync(command, options)) return true
+  }
+  return false
+}
+
+function nodeNpmCliCandidates(nodeExecPath: string): string[] {
   const nodeDir = dirname(nodeExecPath)
-  const candidates = [
+  return [
     join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
     join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
     'D:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js',
     'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js',
   ]
-  for (const candidate of candidates) {
+}
+
+/** Find the Node-bundled npm-cli.js to execute npm directly with Node without invoking any shell. */
+export function findNodeNpmCli(nodeExecPath: string = process.execPath): string | undefined {
+  for (const candidate of nodeNpmCliCandidates(nodeExecPath)) {
     if (existsSync(candidate)) return candidate
   }
   return undefined
 }
 
-export interface InstallAcpOptions extends CandidateScanOptions {
+/** Asynchronously find the Node-bundled npm-cli.js. */
+export async function findNodeNpmCliAsync(nodeExecPath: string = process.execPath): Promise<string | undefined> {
+  for (const candidate of nodeNpmCliCandidates(nodeExecPath)) {
+    try {
+      await access(candidate)
+      return candidate
+    } catch {
+      // Try next candidate
+    }
+  }
+  return undefined
+}
+
+export interface InstallAcpOptions extends AsyncCandidateScanOptions {
   timeoutMs?: number
   npmCliPath?: string
   execFileImpl?: (
@@ -382,7 +607,7 @@ export interface InstallOrConfigureOutcome {
  * High-level workflow:
  * 1. Search existing local paths for the backend. If found, return 'configured'.
  * 2. If not found and it is a desktop app (Cursor, AGY, Hermes), return 'download_required' with URL.
- * 3. If not found and it is an npm package (Claude, Pi, CodeX, OpenCode), execute silent npm install and return 'installed'.
+ * 3. If not found and it is an npm package, execute silent npm install and return 'installed'.
  */
 export async function installOrConfigureBackend(
   backendId: string,
@@ -395,7 +620,7 @@ export async function installOrConfigureBackend(
   const spec = BUILTIN_ACP_SPECS[backendId]
 
   // Phase 1: Check existing local binary
-  const existing = findExistingBinary(backendId, options)
+  const existing = await findExistingBinaryAsync(backendId, options)
   if (existing) {
     return {
       action: 'configured',
@@ -417,7 +642,7 @@ export async function installOrConfigureBackend(
   const timeoutMs = options.timeoutMs ?? 120_000
 
   // Resolve npm execution safely: prefer Node executable + npm-cli.js directly (no shell).
-  const npmCli = options.npmCliPath ?? findNodeNpmCli()
+  const npmCli = options.npmCliPath ?? await findNodeNpmCliAsync()
   if (!npmCli && platform === 'win32') {
     throw new Error('Node package manager (npm-cli.js) could not be located on this host.')
   }
@@ -443,7 +668,7 @@ export async function installOrConfigureBackend(
   }
 
   // Re-scan after install: must resolve to a valid existing binary file!
-  const newlyInstalled = findExistingBinary(backendId, options)
+  const newlyInstalled = await findExistingBinaryAsync(backendId, options)
   if (newlyInstalled) {
     return {
       action: 'installed',

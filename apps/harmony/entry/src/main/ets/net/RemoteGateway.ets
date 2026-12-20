@@ -224,11 +224,14 @@ export class RemoteGateway {
   }
 
   /** One `harness.remote.call` round trip; unwraps the Gateway result envelope. */
-  async call(endpoint: string, payload: Object, timeoutMs?: number): Promise<Object> {
+  async call(endpoint: string, payload: Object, timeoutMs?: number, archivedFilter?: string): Promise<Object> {
     const params: Record<string, Object> = {
       'endpoint': endpoint,
       'payload': payload
     };
+    if (archivedFilter !== undefined && archivedFilter.length > 0) {
+      params['archivedFilter'] = archivedFilter;
+    }
     let response: Object;
     try {
       response = await this.client.rpc('harness.remote.call', params, timeoutMs, endpoint);

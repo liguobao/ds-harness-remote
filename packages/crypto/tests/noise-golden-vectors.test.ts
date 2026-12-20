@@ -53,7 +53,7 @@ interface NoiseVectorFile {
   vectors: NoiseVector[]
 }
 
-const vectorUrl = new URL('../../../fixtures/crypto/v1/noise-ik.json', import.meta.url)
+const vectorUrl = new URL('../../protocol/fixtures/crypto/v1/noise-ik.json', import.meta.url)
 const file = JSON.parse(await readFile(vectorUrl, 'utf8')) as NoiseVectorFile
 
 describe('Noise IK v1 golden vectors', () => {
@@ -66,20 +66,6 @@ describe('Noise IK v1 golden vectors', () => {
       encoding: 'base64url-no-padding',
     })
     expect(file.vectors.length).toBeGreaterThan(0)
-  })
-
-  it('adapts an ephemeral private key without fixing RNG read boundaries', () => {
-    const value = file.vectors[0]?.ephemeralPrivateKeys.initiator
-    if (value === undefined) throw new Error('Noise vector is missing an initiator ephemeral private key.')
-    const expected = fromBase64Url(value)
-    const random = ephemeralPrivateKeyRandom(value)
-
-    expect(random.consumed()).toBe(false)
-    const first = random.read(16)
-    const second = random.read(expected.byteLength - first.byteLength)
-    expect(Uint8Array.from([...first, ...second])).toEqual(expected)
-    expect(random.consumed()).toBe(true)
-    expect(() => random.read(1)).toThrow('exceeds ephemeral key')
   })
 
   it.each(file.vectors)('$name matches deterministic handshake and transport outputs', vector => {

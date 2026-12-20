@@ -1,4 +1,4 @@
-import type { RemoteMessage, SameLinkIpv6Pair } from '@dsh-remote/protocol'
+import type { RemoteMessage, SameLinkIpv6Pair } from '@ds-harness-remote/protocol'
 
 export interface AuthenticatedPeerChannel {
   /**
@@ -18,7 +18,10 @@ export interface AuthenticatedPeerChannel {
   readonly lanWebAddress?: (pair?: SameLinkIpv6Pair) => Promise<string | undefined>
   readonly mode?: 'LAN' | 'P2P' | 'TURN' | 'Relay'
   readonly createTransportUpgradeHost?: (publishEvent: (message: RemoteMessage) => Promise<void>) => import('./transport-upgrade.js').TransportUpgradeHost | undefined
+  readonly maxSecureMessageBytes?: number
+  enableLargeSecureMessages?(): void
   send(message: RemoteMessage): Promise<void>
+  sendEncoded?(message: RemoteMessage, encoded: Uint8Array): Promise<void>
   onMessage(handler: (message: RemoteMessage) => void): () => void
   close(code?: string): Promise<void>
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import * as Haptics from 'expo-haptics'
+import { useInputFocus } from '../../ui/themed-text-input'
+import { triggerSelectionHaptic } from '../../ui/haptics'
 import { CalendarDays, ImagePlus, MessageCircle, MessageSquare, Paperclip, Search, X } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
 import type { BotState } from '../../services/bot-catalog'
@@ -129,6 +130,7 @@ export function ReferenceChatModal({
   const effectiveBotState = propBotState ?? storeBotState
 
   const [query, setQuery] = useState('')
+  const searchFocus = useInputFocus()
 
   useEffect(() => {
     if (!visible) {
@@ -157,7 +159,7 @@ export function ReferenceChatModal({
   const isEmpty = groups.bots.length === 0 && groups.conversations.length === 0
 
   const handleSelect = (item: ReferenceChatCandidate) => {
-    void Haptics.selectionAsync().catch(() => undefined)
+    triggerSelectionHaptic()
     onPick(item.mentionText, item)
     onClose()
   }
@@ -173,9 +175,10 @@ export function ReferenceChatModal({
           <IconButton label={strings.common.close} icon={X} onPress={onClose} />
         </View>
 
-        <View style={styles.searchBar}>
+        <View style={[styles.searchBar, searchFocus.frameStyle]}>
           <Search size={16} color={colors.muted} />
           <TextInput
+            {...searchFocus.inputProps}
             value={query}
             onChangeText={setQuery}
             placeholder={strings.bots.search}
@@ -228,7 +231,7 @@ export function ReferenceChatModal({
                       <BotAvatar bot={item.bot} size={34} />
                     ) : (
                       <View style={styles.sessionIconWrap}>
-                        <OfficialMenuIcons.referenceSession size={16} color={colors.primary} />
+                        <OfficialMenuIcons.referenceSession size={16} color={colors.muted} />
                       </View>
                     )}
                     <View style={styles.candidateBody}>
@@ -269,7 +272,7 @@ export function ReferenceChatModal({
                     ]}
                   >
                     <View style={styles.sessionIconWrap}>
-                      <OfficialMenuIcons.referenceSession size={16} color={colors.primary} />
+                      <OfficialMenuIcons.referenceSession size={16} color={colors.muted} />
                     </View>
                     <View style={styles.candidateBody}>
                       <View style={styles.candidateTitleRow}>
@@ -321,7 +324,7 @@ export function ReferencedChatPills({
             {item.bot ? (
               <BotAvatar bot={item.bot} size={18} />
             ) : (
-              <MessageSquare size={14} color={colors.primary} />
+              <MessageSquare size={14} color={colors.muted} />
             )}
             <Text numberOfLines={1} style={styles.referencePillText}>
               {strings.chat.referencedChat(item.mentionLabel)}
@@ -333,7 +336,7 @@ export function ReferencedChatPills({
               onPress={() => onRemove(item.sessionId)}
               style={styles.referencePillRemove}
             >
-              <X size={13} color={colors.primary} />
+              <X size={13} color={colors.muted} />
             </Pressable>
           </View>
         ))}
@@ -405,8 +408,8 @@ function createStyles(colors: ThemeColors) {
       minHeight: 54,
     },
     rowDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     rowPressed: {
       backgroundColor: colors.surfaceStrong,
@@ -415,7 +418,7 @@ function createStyles(colors: ThemeColors) {
       width: 34,
       height: 34,
       borderRadius: radius.md,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -477,14 +480,14 @@ function createStyles(colors: ThemeColors) {
       paddingRight: 8,
       paddingVertical: 5,
       borderRadius: radius.pill,
-      backgroundColor: colors.primarySoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.primary,
+      backgroundColor: colors.surfaceStrong,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     referencePillText: {
       ...type.smallStrong,
       fontSize: 13,
-      color: colors.primary,
+      color: colors.ink,
       flexShrink: 1,
     },
     referencePillRemove: {

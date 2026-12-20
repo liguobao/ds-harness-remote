@@ -6,6 +6,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from haru_android import DISPOSABLE, DeviceError, android_target
+
 CHECKS = {
     "BUILD": ["build_failed", "host_offline", "server_start_failed"],
     "DEVICE": ["adb_offline", "fresh_user_creation_failed", "app_unavailable"],
@@ -28,20 +30,63 @@ OPTIONS = {
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(CHECKS),
           "properties": {s: {"type": "string", "enum": values} for s, values in OPTIONS.items()}}
 PROMPT = """Use the installed $dsh-e2e skill on haru, testing the exact checked-out HARU_TARGET_SHA.
-Build isolated Server and Host. Create a fresh Android user and use the installed phone APK.
-Test saving the server URL, disabling and restoring that user's app network permission.
+Before building, read AGENTS.md and docs/CONTRIBUTING.zh.md. Select Node satisfying the
+checked-out packages/tui/package.json engines and pnpm from root packageManager;
+put both on PATH for every build and runtime command, not only the initial shell.
+In the isolated source checkout run pnpm install --frozen-lockfile, then
+pnpm --filter './packages/**' -r build, then pnpm --filter @ds-harness-remote/server build.
+Do not build Plugin with only protocol/server selected: crypto, webrtc, client-core
+and the other workspace dependencies must have their generated outputs first.
+Build isolated Server and Host. The runner has already selected the Android target.
+Use only adb -s "$ANDROID_SERIAL" for all Android operations, including cleanup. Do not
+select another device, use reverse/proxies, or report emulator results as physical.
+{device_setup}
+Test saving the server URL, disabling and restoring application network access. Confirm
+the app actually loses access and recovers against the same healthy LAN endpoint.
 Verify actual LAN and forced Relay, session creation/rename/readback by ID, and automatic
 recovery of the original foreground app after a Server restart with the same session ID.
-Clean up all run resources and verify the original user, owner state and closed ports.
+Clean up all run resources and verify closed ports. {device_cleanup}
 Before each stage send a standalone progress message containing exactly the stage key
 from the schema. On observing a failure immediately emit STAGE=failed:reason as a
 standalone message using the enum for that stage, before moving to cleanup.
 In the final object mark unobserved checks unverified. Use cause_undetermined only
 when the cause could not be established.
 """
+INSTALLED = """Create a fresh Android user and use the device-installed APK. Never replace it.
+Only change the temporary user's app settings. After install-existing
+and switch-user, wait up to 60 seconds for the expected current user to be unlocked and
+for that user's package manager to resolve the installed app's launcher activity before
+starting it. Treat a readiness timeout as app_unavailable; report any subsequent
+launch failure normally rather than suppressing it.
+"""
+RESTORE_USER = """During cleanup, restore the original user, verify the owner state is unchanged
+and wait for the user switch to finish;
+use adb shell am switch-user -w when supported. get-current-user alone is not a
+completion barrier: it can report the original user while Android still considers
+the test user current for removal. Within a bounded 60-second cleanup budget, use
+adb shell pm remove-user --wait for only this run's test user. If removal is refused
+because that user is still current during the switch, wait for switch completion
+and retry removal within the same budget; never target the original or other users.
+Confirm the test user is absent from pm list users. Report cleanup failure if the
+budget expires or another error remains, not for an intermediate switch refusal.
+Android removal is asynchronous without --wait; its Removing state is not completion.
+"""
+FRESH_AVD = """This is a new, isolated Android phone AVD for this run only. Its initial
+user is fresh and will be destroyed with the AVD by the runner. Use this user directly.
+The runner has built the checkout APK for this AVD, installed it, checked the launcher
+and started the app. Do not rebuild, reinstall or switch users. In DEVICE verify that
+the app is running and its UI is usable. For PERMISSION use the AVD's Android debugging
+commands 'cmd connectivity set-chain3-enabled true' and 'cmd connectivity
+set-package-networking-enabled false PACKAGE' for the app package from apps/android/app.json.
+Restore package networking to true and the chain to false even on failure.
+"""
 
 
-def run():
+def run(target):
+    disposable = target == DISPOSABLE
+    prompt = PROMPT.format(device_setup=FRESH_AVD if disposable else INSTALLED,
+                           device_cleanup="Leave AVD teardown to the runner." if disposable else RESTORE_USER)
+    client = "checkout APK" if disposable else "device-installed APK"
     artifact = Path(os.environ["HARU_REPORT"])
     stage = "STARTUP"
     observed = {}
@@ -55,7 +100,7 @@ def run():
 
     def publish(outcome):
         lines = ["## Haru Android E2E", "", f"- Host and Server commit: `{os.environ['HARU_TARGET_SHA']}`",
-                 "- Android client: device-installed APK", f"- Last reported stage: {stage}",
+                 f"- Android client: {target} ({client})", f"- Last reported stage: {stage}",
                  f"- Run outcome: {outcome}", ""]
         lines.extend(f"- {name}: {value.replace(':', ' — ').replace('_', ' ')}"
                      for name, value in observed.items())
@@ -73,7 +118,7 @@ def run():
                     "--output-last-message", str(result), "-C", os.environ["GITHUB_WORKSPACE"], "-"]
             with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL) as proc:
-                proc.stdin.write(PROMPT.encode())
+                proc.stdin.write(prompt.encode())
                 proc.stdin.close()
                 for raw in proc.stdout:
                     try:
@@ -110,5 +155,29 @@ def run():
         return 1
 
 
+def main():
+    selected = False
+    try:
+        with android_target() as (target, serial):
+            selected = True
+            os.environ["ANDROID_SERIAL"] = serial
+            print(f"Android target: {target}", flush=True)
+            return run(target)
+    except (OSError, DeviceError, subprocess.SubprocessError) as error:
+        # Never forward raw ADB or Docker exceptions to Actions.
+        phase = "CLEANUP" if selected else "DEVICE"
+        reason = "emulator cleanup failed" if selected else "no ready Android target or emulator startup failed"
+        if isinstance(error, DeviceError):
+            reason = str(error)
+        report = Path(os.environ["HARU_REPORT"])
+        # A teardown failure must override a previously successful test outcome.
+        lines = report.read_text().splitlines() if selected and report.exists() else []
+        lines = [line for line in lines if not line.startswith(("- Run outcome:", f"- {phase}:"))]
+        lines.extend(["- Run outcome: Failed or incomplete checks", f"- {phase}: failed — {reason}"])
+        report.write_text("\n".join(lines) + "\n")
+        print(f"{phase}: {reason}", flush=True)
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(run())
+    sys.exit(main())

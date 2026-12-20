@@ -1,8 +1,8 @@
-import type { CodexPermissionPreset } from '@dsh-remote/protocol'
+import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import type { TypertRpcResult } from '../typert-gateway-contract.js'
 import { isCanonicalBase64 } from './codex-image-codec.js'
 import type { JsonRecord } from './virtual-values.js'
-import { errorCode, isRecord, record, requiredString, string } from './virtual-values.js'
+import { errorCode, isRecord, requiredString } from './virtual-values.js'
 import {
   AsyncValueQueue,
   business as sharedBusiness,
@@ -138,12 +138,14 @@ export function codexPermissionsProjection(preset: CodexPermissionPreset | undef
 }
 
 export function codexImageLimitsProjection(): unknown {
+  const maxImagePixels = 40_000_000
   return {
     maxImageBytes: 20 * 1024 * 1024,
     maxImagesPerMessage: MAX_CODEX_PROMPT_PARTS,
     maxMessageImageBytes: 100 * 1024 * 1024,
-    maxImagePixels: 40_000_000,
-    maxImageDimension: 8_192,
+    maxImagePixels,
+    // Keep the required projection field without imposing a separate side limit.
+    maxImageDimension: maxImagePixels,
     mediaTypes: [...CODEX_IMAGE_MEDIA_TYPES],
   }
 }

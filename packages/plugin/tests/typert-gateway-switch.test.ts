@@ -1,13 +1,43 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { apply as applyConnection, type HostConnectionService } from '@deepseek-ai/dsh-client-connection'
-import type { RemoteClientCore } from '@dsh-remote/client-core'
+import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { TypertGatewayLike } from '../src/typert-gateway-contract.js'
 import { TypertGatewaySwitch } from '../src/typert-gateway-switch.js'
 
 describe('TypertGatewaySwitch', () => {
+  it('uses existing Remote wire names for renamed unary endpoints only in remote mode', async () => {
+    const local = {
+      invoke: vi.fn<TypertGatewayLike['invoke']>(async () => 'local'),
+      dispatchRpc: vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({ ok: true as const })),
+    }
+    const remote = {
+      invoke: vi.fn<TypertGatewayLike['invoke']>(async () => 'remote'),
+      dispatch: vi.fn(async () => ({ ok: true as const })),
+      open: vi.fn(async () => (async function* () {})()),
+    }
+    const switching = new TypertGatewaySwitch(local)
+    const localInvoke = local.invoke
+    switching.install()
+    const signal = new AbortController().signal
+    const args = {}
+    try {
+      await expect(local.invoke({ namespace: 'models', method: 'catalog', args, signal })).resolves.toBe('local')
+      expect(localInvoke).toHaveBeenCalledWith({ namespace: 'models', method: 'catalog', args, signal })
+      switching.selectRemote(remote)
+      await expect(local.invoke({ namespace: 'models', method: 'catalog', args, signal })).resolves.toBe('remote')
+      expect(remote.invoke).toHaveBeenCalledWith({ namespace: 'session', method: 'modelCatalog', args, signal })
+      await local.dispatchRpc('models/initializeDefaultModel', { args }, signal)
+      await local.dispatchRpc('desktopFiles/canOpen', { args }, signal)
+      expect(remote.dispatch).toHaveBeenNthCalledWith(1, 'session/initializeDefaultModel', { args }, signal)
+      expect(remote.dispatch).toHaveBeenNthCalledWith(2, 'session/canOpenWorkspacePath', { args }, signal)
+    } finally {
+      switching.restore()
+    }
+  })
+
   it('preserves the calling peer on local RPC paths without forwarding it to a remote Host', async () => {
     const signal = new AbortController().signal
     const peer = { signal: new AbortController().signal }

@@ -31,7 +31,7 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.6.9</string>
+	<string>0.6.11</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleURLTypes</key>
@@ -45,7 +45,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>77</string>
+	<string>79</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSMinimumSystemVersion</key>
@@ -65,6 +65,8 @@
 	<string>DSH Remote connects to trusted Harness hosts on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>DSH Remote does not capture or transmit audio. Microphone access is declared because the WebRTC peer-to-peer framework links the system microphone APIs.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Allow DSH Remote to save images you select to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Allow DSH Remote to select images that you choose to send in a conversation.</string>
 	<key>NSSupportsLiveActivities</key>

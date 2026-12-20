@@ -1,4 +1,5 @@
 import type { ChatItem, ChatMessage, ToolActivity } from '../types'
+import { commandDescription, isCommandTool } from '../lib/command-description'
 import { hasVisibleMessageText } from '../state/event-reducer'
 import { strings } from '../locales/i18n'
 
@@ -7,6 +8,26 @@ import { strings } from '../locales/i18n'
 export type ProcessSegment =
   | { kind: 'activity'; key: string; items: ChatItem[] }
   | { kind: 'response'; key: string; item: ChatMessage }
+
+const responseViewCache = new WeakMap<ChatMessage, ChatMessage>()
+const reasoningViewCache = new WeakMap<ChatMessage, ChatMessage>()
+
+/** Keep projected rows referentially stable while their source item is unchanged. */
+function responseView(item: ChatMessage): ChatMessage {
+  const cached = responseViewCache.get(item)
+  if (cached !== undefined) return cached
+  const view = { ...item, reasoning: undefined }
+  responseViewCache.set(item, view)
+  return view
+}
+
+function reasoningView(item: ChatMessage): ChatMessage {
+  const cached = reasoningViewCache.get(item)
+  if (cached !== undefined) return cached
+  const view = { ...item, text: '', images: undefined }
+  reasoningViewCache.set(item, view)
+  return view
+}
 
 export function processSegments(items: ChatItem[]): ProcessSegment[] {
   const segments: ProcessSegment[] = []
@@ -20,13 +41,29 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
       pending.push(item)
       continue
     }
-    if (hasVisibleMessageText(item.reasoning ?? '')) pending.push({ ...item, text: '', images: undefined })
+    if (hasVisibleMessageText(item.reasoning ?? '')) pending.push(reasoningView(item))
     if (hasVisibleMessageText(item.text) || (item.images?.length ?? 0) > 0) {
       flush()
-      segments.push({ kind: 'response', key: `response:${item.id}`, item: { ...item, reasoning: undefined } })
+      segments.push({ kind: 'response', key: `response:${item.id}`, item: responseView(item) })
     }
   }
   flush()
+  // A live Codex tool and the following reply often arrive in separate batches.
+  // Project at turn scope so changing the final reply never mutates stored rows.
+  const images = items.flatMap(item => item.kind === 'tool' && item.sessionId.startsWith('codex:') ? item.images ?? [] : [])
+  if (images.length) {
+    const response = segments.findLast(segment => segment.kind === 'response')
+    if (response?.kind === 'response') {
+      const merged = [...(response.item.images ?? [])]
+      for (const image of images) {
+        if (!merged.some(existing => image.attachmentId ? image.attachmentId === existing.attachmentId : image.uri === existing.uri)) merged.push(image)
+      }
+      // `response.item` may be the cached projection shared with earlier
+      // renders. Build a fresh row instead of mutating its images in place,
+      // so removing/replacing a Codex tool image is reflected.
+      response.item = { ...response.item, images: merged }
+    }
+  }
   return segments
 }
 
@@ -45,6 +82,14 @@ export function shouldShowTurnResponseActions(options: {
   if (options.segmentIndex !== options.lastResponseIndex) return false
   if (options.turnEnded) return true
   return !options.isTurnRunning && !options.hasActiveItem
+}
+
+export function isActiveChatItem(item: ChatItem): boolean {
+  if (item.turnEnd !== undefined) return false
+  if (item.kind === 'message') return item.streaming === true
+  if (item.kind === 'tool') return item.state === 'running'
+  if (item.kind === 'approval' || item.kind === 'question') return item.outcome === undefined
+  return false
 }
 
 /**
@@ -154,13 +199,41 @@ export function aggregateTurnUsageByTurn(items: readonly ChatItem[]): Map<string
   return aggregated
 }
 
+/** Keep FlatList's render callback stable when only reply text changes. */
+export function createTurnUsageSelector() {
+  let previous: Pick<ChatMessage, 'turn' | 'usage'>[] = []
+  let totals = new Map<string, NonNullable<ChatMessage['usage']>>()
+  return (items: readonly ChatItem[]) => {
+    let index = 0
+    for (const item of items) {
+      if (item.kind !== 'message' || item.role !== 'assistant' || item.context || !item.usage) continue
+      const old = previous[index]
+      if (!old || (item.turn ?? item.replyGroup) !== old.turn || !sameUsage(item.usage, old.usage)) {
+        index = -1
+        break
+      }
+      index++
+    }
+    if (index !== previous.length) {
+      totals = aggregateTurnUsageByTurn(items)
+      previous = []
+      for (const item of items) {
+        if (item.kind === 'message' && item.role === 'assistant' && !item.context && item.usage) {
+          previous.push({ turn: item.turn ?? item.replyGroup, usage: item.usage })
+        }
+      }
+    }
+    return totals
+  }
+}
+
 export type ProcessActivity = 'thinking' | 'read' | 'readImage' | 'write' | 'search' | 'edit' | 'commands'
   | 'code' | 'webSearch' | 'webFetch' | 'subagents' | 'plan' | 'questions' | 'tools'
 
 /** Official ui-chat/process-activity.ts categories, retaining display-title fallbacks for old Hosts. */
 export function toolActivity(tool: ToolActivity): ProcessActivity {
   const name = (tool.toolKey ?? tool.toolName).toLowerCase().split(/[./]/).at(-1)!
-  if (['read', 'view_file', 'read_file'].includes(name)) return 'read'
+  if (['read', 'view_file', 'read_file', 'view_file_outline', 'view_code_item'].includes(name)) return 'read'
   if (name === 'str_replace_editor') {
     try {
       const command = JSON.parse(tool.arguments ?? '{}').command
@@ -168,21 +241,32 @@ export function toolActivity(tool: ToolActivity): ProcessActivity {
     } catch { return 'tools' }
   }
   if (name === 'read_image') return 'readImage'
-  if (name === 'grep' || name === 'glob' || name.endsWith('_inspect')) return 'search'
-  if (name === 'write' || name === 'write_file') return 'write'
-  if (['edit', 'edit_file', 'apply_patch', 'patch'].includes(name)) return 'edit'
-  if (['bash', 'pwsh', 'exec_command', 'write_stdin', 'run_command'].includes(name) || name.startsWith('terminal_')) return 'commands'
+  if (['grep', 'glob', 'grep_search', 'find_by_name', 'list_dir'].includes(name) || name.endsWith('_inspect')) return 'search'
+  if (['write', 'write_file', 'write_to_file'].includes(name)) return 'write'
+  if (['edit', 'edit_file', 'apply_patch', 'patch', 'replace_file_content', 'multi_replace_file_content'].includes(name)) return 'edit'
+  if (isCommandTool(tool.toolKey ?? tool.toolName)) return 'commands'
   if (name === 'run_code') return 'code'
-  if (name === 'web_search') return 'webSearch'
-  if (name === 'web_fetch') return 'webFetch'
-  if (name === 'subagent' || name.startsWith('subagent_')) return 'subagents'
-  if (['todo_write', 'create_goal', 'update_goal', 'get_goal'].includes(name)) return 'plan'
-  if (name === 'ask_user_question' || name === 'request_user_input') return 'questions'
+  if (name === 'web_search' || name === 'search_web') return 'webSearch'
+  if (name === 'web_fetch' || name === 'read_url_content') return 'webFetch'
+  if (name === 'subagent' || name === 'browser_subagent' || name.startsWith('subagent_')) return 'subagents'
+  if (['todo_write', 'create_goal', 'update_goal', 'get_goal', 'task_boundary', 'update_steps'].includes(name)) return 'plan'
+  if (['ask_user_question', 'request_user_input', 'ask_question'].includes(name)) return 'questions'
   if (tool.toolKey === undefined && /运行命令|run command|shell|bash/i.test(name)) return 'commands'
   return 'tools'
 }
 
+const processDetailCache = new WeakMap<ToolActivity, { value: string | undefined }>()
+
+/** Tool items are immutable between updates; reuse the parsed one-line detail. */
 export function processDetail(tool: ToolActivity): string | undefined {
+  const cached = processDetailCache.get(tool)
+  if (cached !== undefined) return cached.value
+  const value = computeProcessDetail(tool)
+  processDetailCache.set(tool, { value })
+  return value
+}
+
+function computeProcessDetail(tool: ToolActivity): string | undefined {
   const normalize = (value: unknown): string => {
     const text = typeof value === 'string' ? value
       : Array.isArray(value) && value.every(item => typeof item === 'string') ? value.join(', ') : ''
@@ -204,8 +288,11 @@ export function processDetail(tool: ToolActivity): string | undefined {
         const active = validTodos.find(t => t.status === 'in_progress')?.content
         return active ? `${done}/${total} · ${normalize(active)}` : `${done}/${total}`
       }
-      for (const key of ['title', 'description', 'objective', 'task', 'task_name', 'name', 'question', 'questions', 'prompt',
-        'message', 'command', 'cmd', 'queries', 'query', 'pattern', 'url', 'uri', 'file_path', 'path', 'target', 'action', 'status']) {
+      const description = commandDescription(args)
+      if (description !== undefined && ('command' in args || 'cmd' in args || 'CommandLine' in args)) return normalize(description)
+      for (const key of ['title', 'description', 'objective', 'task', 'task_name', 'TaskName', 'name', 'question', 'questions', 'prompt',
+        'message', 'command', 'cmd', 'CommandLine', 'queries', 'query', 'Query', 'pattern', 'Pattern', 'url', 'Url', 'uri',
+        'file_path', 'path', 'target', 'TargetFile', 'AbsolutePath', 'DirectoryPath', 'SearchPath', 'action', 'status']) {
         const detail: unknown = Reflect.get(args, key)
         if (key === 'questions' && Array.isArray(detail)) {
           for (const question of detail) {
@@ -254,7 +341,7 @@ export function processSummary(counts: ReadonlyMap<ProcessActivity, number>): st
   const ranked = [...merged].sort((a, b) => b[1] - a[1])
   if (ranked.length === 0) return completedProcessTitle([])
   return ranked.map(([kind, count]) => {
-    if (kind === 'commands' || kind === 'read' || kind === 'edit') return strings.chatProcess.activityCounts[kind](count)
-    return `${strings.chatProcess.processActivity[kind].done} × ${count}`
+    const label = strings.chatProcess.processActivity[kind].done
+    return count > 1 ? `${label} × ${count}` : label
   }).join(' · ')
 }

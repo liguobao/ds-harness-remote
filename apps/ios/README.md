@@ -18,7 +18,7 @@ the Android client.
 | File | Purpose |
 | --- | --- |
 | `app.json` | Expo configuration: version, build number, `Info.plist` keys, privacy manifest, plugin list |
-| `app.config.js` | Injects the Apple team from the environment so no account identity is committed |
+| `app.config.js` | Reads the Apple team and bundle identifier overrides from the environment |
 | `index.ts` | Entry point: polyfills, WebRTC globals, root component |
 | `plugins/` | Expo configuration plugins and the lock screen / Dynamic Island widget |
 | `modules/remote-native/` | Local ActivityKit updates and CryptoKit acceleration for Noise frames |
@@ -37,7 +37,7 @@ The repository includes the generated `ios/` workspace and its embedded widget t
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter './packages/**' -r build
-pnpm --filter @dsh-remote/app-core run build:renderers
+pnpm --filter @ds-harness-remote/app-core run build:renderers
 pnpm --dir apps/ios run generate:ios
 (cd apps/ios/ios && pod install)
 pnpm --dir apps/ios run ios
@@ -51,7 +51,7 @@ native modules, so it requires a development build or a release archive.
 
 Full build, signing and release documentation is in
 [docs/ios-build-and-release.md](../../docs/ios-build-and-release.md), and the
-Xcode Cloud alternative is in
+Xcode Cloud signing workflow is in
 [docs/ios-xcode-cloud.md](../../docs/ios-xcode-cloud.md).
 
 ## Contributing

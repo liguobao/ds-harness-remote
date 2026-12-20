@@ -1,9 +1,10 @@
 import { webSocket } from '@kit.NetworkKit';
 import { buildControlFrameJson, buildRelayDataFrameJson, PROTOCOL_VERSION } from '../protocol/Protocol';
-import { parseFrame, jsonStr, jsonNum, jsonValue, jsonStrArr, ParsedFrame } from '../protocol/Types';
+import { asArray, asRecord, parseFrame, jsonStr, jsonNum, jsonValue, jsonStrArr, ParsedFrame } from '../protocol/Types';
 import { toBase64Url, fromBase64Url } from '../crypto/Bytes';
 import { logInfo, logWarn, logError } from '../util/Log';
 import { RtcBridge } from '../services/RtcBridge';
+import { parseServerFallbackBudgetMs, resolveDataChannelWaitMs, resolveSignalWaitMs } from './WebRtcFallbackBudget';
 
 export class RelayTransportOptions {
   deviceId: string = '';
@@ -35,60 +36,21 @@ export class RelayTransportOptions {
    * 拿不到就直接回落 relay，不需要任何开关。
    */
   rtc: RtcBridge | undefined = undefined;
-  /** 取 ICE 配置（TURN/STUN）的回调；拿不到就退回 LAN-only。 */
+  /** 取 ICE 配置（TURN/STUN）的回调；拿不到就回落服务器中继。 */
   fetchIceServers: ((connectionId: string) => Promise<string>) | undefined = undefined;
-  /** 等 ICE 配置最多等多久，超了就先 LAN-only 开协商。 */
+  /** ArkWeb ICE 策略；TURN 档使用 relay，自动档使用 all。 */
+  iceTransportPolicy: string = 'all';
+  /** 等 ICE 配置最多等多久；TURN 档超时直接回落服务器中继。 */
   iceFetchTimeoutMs: number = 2500;
   /**
-   * 等 signal.answer 的预算。主机自己的协商超时是 12s，我们取 16s：
-   * 实测 12s 时出现过「我们刚放弃、主机 answer 后脚就到」的竞态，白丢一次直连。
+   * 等 signal.answer 的预算。主机自己的协商超时由服务端下发（`webrtcFallbackTimeoutMs`，
+   * 有 TURN 12s、无 TURN 3s），我们一律在它之上留 4s 余量：
+   * 实测按主机预算掐死时出现过「我们刚放弃、主机 answer 后脚就到」的竞态，白丢一次直连。
    */
   webrtcSignalTimeoutMs: number = 16000;
-  /** 收到 answer 之后等 DataChannel 打通的预算（ICE 连通性检查 + DTLS）。 */
+  /** 收到 answer 之后等 DataChannel 打通的预算（ICE 连通性检查 + DTLS）；服务端下发预算时以它为准。 */
   webrtcConnectTimeoutMs: number = 12000;
 }
-
-/**
- * 服务器只给一个 relayEndpoint。同一集群里还有 gz-turn / turn 等候选节点。
- *
- * 注意（2026-11-05 实测）：`connect.accepted.relayTicket` 是**绑节点**的，
- * 拿同一张票去 gz-turn / turn.r2049.cn 一律回 `4008 invalid relay ticket claims`。
- * 所以候选列表只用于日志与排障，真正 attach 只打服务端指定的那一台；
- * 那台满了就重新要票再试同一台，别把仅有的两次重试烧在必然被拒的节点上。
- */
-export function buildRelayCandidates(endpoint: string): string[] {
-  const out: string[] = [];
-  // 上次连通的节点优先：服务端按区域分配，但它不知道哪台刚满过
-  const preferred: string = hostOfRelay(preferredRelayHost(endpoint));
-  if (preferred.length > 0 && preferred !== hostOfRelay(endpoint)) {
-    out.push(withHost(endpoint, preferred));
-  }
-  out.push(endpoint);
-  const match: RegExpMatchArray | null = endpoint.match(/^(wss?:\/\/)([^/]+)(.*)$/);
-  if (match === null) {
-    return out;
-  }
-  const scheme: string = match[1];
-  const tail: string = match[3];
-  const host: string = match[2];
-  const suffixes: string[] = ['r2049.cn'];
-  const dot: number = host.indexOf('.');
-  if (dot > 0) {
-    const suffix: string = host.substring(dot + 1);
-    suffixes[0] = suffix;
-  }
-  const alternatives: string[] = ['gz-turn', 'turn', 'sh-turn'];
-  for (const prefix of alternatives) {
-    const candidate: string = scheme + prefix + '.' + suffixes[0] + tail;
-    if (candidate !== endpoint && !out.includes(candidate)) {
-      out.push(candidate);
-    }
-  }
-  return out;
-}
-
-/** 最近一次 attach 成功的中继 endpoint（同一次 App 运行内记忆）。 */
-let lastGoodRelayEndpoint: string = '';
 
 /**
  * 直连（WebRTC）失败冷却：主机侧不支持直连时，每次连接都白等十几秒，
@@ -96,23 +58,6 @@ let lastGoodRelayEndpoint: string = '';
  */
 let lanCooldownUntil: number = 0;
 let lanFailureStreak: number = 0;
-
-function preferredRelayHost(endpoint: string): string {
-  return lastGoodRelayEndpoint;
-}
-
-function hostOfRelay(endpoint: string): string {
-  const match: RegExpMatchArray | null = endpoint.match(/^wss?:\/\/([^/]+)/);
-  return match === null ? '' : match[1];
-}
-
-function withHost(endpoint: string, host: string): string {
-  const match: RegExpMatchArray | null = endpoint.match(/^(wss?:\/\/)([^/]+)(.*)$/);
-  if (match === null) {
-    return endpoint;
-  }
-  return match[1] + host + match[3];
-}
 
 /** attach 失败的具体原因（带「是否值得重试」），供上层决定要不要换票重来。 */
 export class RelayAttachError extends Error {
@@ -172,20 +117,11 @@ export class CloseVerdict {
   code: number = 0;
   reason: string = '';
   message: string = '';
-  /**
-   * false = 自动重连没有意义（授权失败 / 连接被顶掉 / 未知原因）。
-   * protocol.md §22：只有 4001 + CONNECTION_FAILED 这一精确组合可重试。
-   */
+  /** 授权失败、连接被替换或未知应用关闭码时停止自动重连。 */
   stopAutoReconnect: boolean = false;
 }
 
-/**
- * 把 Control 通道的关闭码翻译成判词。
- *
- * 之前 ws.on('close') 把 CloseResult 整个丢掉，导致 4003（别的设备登录顶掉本机）
- * 也照样自动重连六次，用户看到的是「一直在重连、连不上、再重连」。
- * 4001 是双语义码：reason 为 CONNECTION_FAILED 才是心跳超时（可重试），其余按授权失败处理。
- */
+/** 按 protocol/close-semantics 的关闭码与原因组合区分服务器重启、心跳超时和授权失败。 */
 export function describeControlClose(code: number, reason: string): CloseVerdict {
   const verdict: CloseVerdict = new CloseVerdict();
   verdict.code = code;
@@ -195,17 +131,21 @@ export function describeControlClose(code: number, reason: string): CloseVerdict
     verdict.message = '服务器要求重新选择网关';
     return verdict;
   }
-  const text: string = reason.toLowerCase();
+  const text: string = reason.trim();
+  if ((code === 4001 || code === 4009 || code === 1013) && text === 'server shutdown') {
+    verdict.message = '服务器正在重启，稍后自动重连';
+    return verdict;
+  }
+  if ((code === 4001 && text === 'CONNECTION_FAILED') || (code === 4009 && text === 'heartbeat timeout')) {
+    verdict.message = '心跳超时，正在重新连接';
+    return verdict;
+  }
   if (code === 4003) {
     verdict.message = '该主机已在其他设备上建立连接，本机已断开';
     verdict.stopAutoReconnect = true;
     return verdict;
   }
   if (code === 4001) {
-    if (text.length === 0 || text.indexOf('connection_failed') >= 0) {
-      verdict.message = '心跳超时，正在重新连接';
-      return verdict;
-    }
     verdict.message = '服务器拒绝了本次连接（4001 ' + reason + '），请重新登录后再试';
     verdict.stopAutoReconnect = true;
     return verdict;
@@ -224,14 +164,6 @@ export function describeControlClose(code: number, reason: string): CloseVerdict
   if (code === 4002) {
     verdict.message = '登录凭据已失效（4002）：请在设置的「远程」里退出授权后重新登录';
     verdict.stopAutoReconnect = true;
-    return verdict;
-  }
-  // 4009 = 服务器主动下线（server shutdown）：典型场景是运维重启 relay，
-  // 属于「等一会儿就好」的瞬时状态，必须自动重连，不能交回用户手动点。
-  // 实测：停服 12 秒后，此前被判成「不重连」，客户端一直停在设备列表，
-  // 直到 App 回前台才恢复（23 秒）。
-  if (code === 4009) {
-    verdict.message = '服务器正在重启（4009 server shutdown），稍后自动重连';
     return verdict;
   }
   if (code === 1006) {
@@ -270,8 +202,6 @@ export class RelayTransport {
   private connectionId: string | undefined = undefined;
   /** 已经用掉几次 attach 机会（每次都会重新要 ticket）。 */
   private attachAttempt: number = 0;
-  /** 服务器给的中继端点 + 同集群备选（节点打满时换一台试）。 */
-  private relayCandidates: string[] = [];
   private relayCounter: number = 0;
   private connectResolve: (() => void) | undefined = undefined;
   private connectReject: ((err: Error) => void) | undefined = undefined;
@@ -287,6 +217,7 @@ export class RelayTransport {
   private rtcLocalCandidates: number = 0;
   /** 已经因为 WebRTC 失败回落过一次，避免来回抖。 */
   private rtcAttempted: boolean = false;
+  private rtcDataOpen: boolean = false;
   /** DataChannel 实际选中的路径：'lan' | 'p2p' | 'turn'。 */
   private rtcTransport: string = '';
   /** 断开时的判词（含关闭码与「是否值得自动重连」），上层在 onClosed 之后读它。 */
@@ -295,6 +226,8 @@ export class RelayTransport {
   private lastInboundAt: number = 0;
   /** 服务器 hello.ack 下发的心跳间隔（拿不到就用协议默认 25s）。 */
   private serverHeartbeatMs: number = 25000;
+  /** 服务端下发的直连回退预算（毫秒）；0 = 没下发，沿用本地默认值。 */
+  private serverFallbackBudgetMs: number = 0;
   private linkTimer: number = -1;
   private suspectLogged: boolean = false;
   /** 这次为什么没走直连（诊断面板与徽标提示用）；走成了就留空。 */
@@ -320,9 +253,9 @@ export class RelayTransport {
     }
     this.notifiedClosed = false;
     this.attachAttempt = 0;
-    this.relayCandidates = [];
     this.closeVerdict = undefined;
     this.isUpgradedLegActive = undefined;
+    this.serverFallbackBudgetMs = 0;
     return new Promise<void>((resolve, reject) => {
       this.connectResolve = resolve;
       this.connectReject = reject;
@@ -392,7 +325,6 @@ export class RelayTransport {
     };
     const ds = this.dataSocket;
     if (ds !== undefined && this.dataReady) {
-      // 同控制帧：数据帧发送失败也先重试一次，别让一次拥塞把会话打死
       try {
         ds.send(buildRelayDataFrameJson('relay', payload), (err: Error, value: boolean) => {
           if (err) {
@@ -493,36 +425,21 @@ export class RelayTransport {
     this.sendControl('hello', payload);
   }
 
-  private sendControl(type: string, payload: Record<string, Object>, retried: boolean = false): void {
+  private sendControl(type: string, payload: Record<string, Object>): void {
     const ws = this.socket;
     if (ws === undefined) {
       throw new Error('relay control socket is not open');
     }
-    // 发送回调失败不等于链路已死：中继拥塞时 send 也会返回错误。
-    // 先重发一次同一帧（控制帧幂等），两次都失败才判死——以前一次失败就把整条连接掐了。
-    const onError = (detail: string): void => {
-      if (!retried) {
-        logWarn('relay control send failed; retrying');
-        setTimeout(() => {
-          try {
-            this.sendControl(type, payload, true);
-          } catch (e) {
-            this.fail(new Error('relay control send failed'));
-          }
-        }, 120);
-        return;
-      }
-      logWarn('relay control send failed twice; closing');
-      this.fail(new Error('relay control send failed'));
+    // 同一 socket 也承载握手与中继密文。发送失败不能证明对端没收到，禁止重发。
+    const onError = (): void => {
+      if (this.socket === ws) this.fail(new Error('relay control send failed'));
     };
     try {
       ws.send(buildControlFrameJson(type, payload), (err: Error, value: boolean) => {
-        if (err) {
-          onError('callback');
-        }
+        if (err) onError();
       });
     } catch (e) {
-      onError('throw');
+      onError();
     }
   }
 
@@ -572,9 +489,10 @@ export class RelayTransport {
           logInfo('webrtc: signal.answer 收到 len=' + sdp.length + '，等 DataChannel');
           this.clearRtcSignalTimer();
           if (this.rtcConnectTimer === -1) {
+            const waitMs: number = this.dataChannelWaitMs();
             this.rtcConnectTimer = setTimeout(() => {
-              this.fallBackToRelay('DataChannel 没打通（' + this.options.webrtcConnectTimeoutMs + 'ms）');
-            }, this.options.webrtcConnectTimeoutMs);
+              this.fallBackToRelay('DataChannel 没打通（' + waitMs + 'ms）');
+            }, waitMs);
           }
           rtc.applyAnswer(sdp);
         }
@@ -637,11 +555,33 @@ export class RelayTransport {
       const deadBudget: number = Math.max(heartbeat * 3, 90000);
       logInfo('link heartbeat budget interval=' + heartbeat + 'ms dead=' + deadBudget + 'ms');
     }
+    // 服务端下发了直连回退预算就按它等：无 TURN 的服务器给 3s，别自己固定等 12s。
+    this.applyServerFallbackBudget(jsonValue(frame.payload, 'webrtcFallbackTimeoutMs'));
     const payload: Record<string, Object> = {
       'hostDeviceId': this.options.targetDeviceId,
       'preferredTransports': this.options.preferredTransports
     };
     this.sendControl('connect.request', payload);
+  }
+
+  /** 记下服务端下发的直连回退预算；字段缺失或非法时保留上一次的判定。 */
+  private applyServerFallbackBudget(raw: Object | undefined): void {
+    const budgetMs: number = parseServerFallbackBudgetMs(raw);
+    if (budgetMs <= 0) {
+      return;
+    }
+    this.serverFallbackBudgetMs = budgetMs;
+    logInfo('server webrtc fallback budget=' + budgetMs + 'ms');
+  }
+
+  /** 等 DataChannel 打通的预算：服务端给了就按它（夹在 2s..12s），没给用本机默认。 */
+  private dataChannelWaitMs(): number {
+    return resolveDataChannelWaitMs(this.options.webrtcConnectTimeoutMs, this.serverFallbackBudgetMs);
+  }
+
+  /** 等 signal.answer 的预算：主机预算 + 4s 余量，没下发就用本机默认。 */
+  private signalWaitMs(): number {
+    return resolveSignalWaitMs(this.options.webrtcSignalTimeoutMs, this.serverFallbackBudgetMs);
   }
 
   private handleConnectAccepted(frame: ParsedFrame): void {
@@ -658,10 +598,8 @@ export class RelayTransport {
     this.relayNodeIdValue = jsonStr(frame.payload, 'relayNodeId', '');
     this.relayTicketValue = relayTicket;
     this.relayEpochValue = relayEpoch;
-    if (relayEndpoint.length > 0 && relayTicket.length > 0 && this.relayCandidates.length === 0) {
-      this.relayCandidates = buildRelayCandidates(relayEndpoint);
-      logInfo('relay candidate count=' + this.relayCandidates.length);
-    }
+    // 协议允许网关在 connect.accepted 里覆盖这条连接的回退预算，有就按更近的一次算。
+    this.applyServerFallbackBudget(jsonValue(frame.payload, 'webrtcFallbackTimeoutMs'));
     // 先试 LAN 直连：成功就不用中继的数据面（中继节点满容量时这是唯一活路）。
     // 注意别把它塞进「有中继端点」的分支里——本机服务器经常压根不下发 relayEndpoint，
     // 数据面直接跑在 Control WS 上，那种情况下以前永远不会尝试直连。
@@ -735,6 +673,8 @@ export class RelayTransport {
       return false;
     }
     this.rtcAttempted = true;
+    this.rtcTransport = '';
+    this.rtcDataOpen = false;
     const connId = this.connectionId;
     if (connId === undefined) {
       this.lanSkipReasonValue = '中继还没分配 connectionId，WebRTC 无法开局';
@@ -742,30 +682,74 @@ export class RelayTransport {
       return false;
     }
     logInfo('webrtc: 准备协商 conn=' + connId);
-    // 先要 ICE 配置（TURN/STUN）；失败或太慢就 LAN-only，不能因为取票把连接卡住
+    // TURN 档没有可用配置就直接用已分配的中继；自动档仍允许空配置下的 LAN 协商。
     let iceSettled: boolean = false;
+    let iceTimer: number = -1;
     const begin = (iceJson: string): void => {
       if (iceSettled) {
         return;
       }
       iceSettled = true;
+      if (iceTimer !== -1) {
+        clearTimeout(iceTimer);
+      }
+      if (this.notifiedClosed || this.connectionId !== connId || this.socket === undefined) {
+        return;
+      }
+      if (this.options.iceTransportPolicy === 'relay' && !this.hasTurnServer(iceJson)) {
+        this.lanSkipReasonValue = '未拿到有效 TURN 配置，使用服务器中继';
+        this.attachOrFinishRelay();
+        return;
+      }
       this.beginRtc(iceJson.length > 0 ? iceJson : '[]');
     };
     const fetcher = this.options.fetchIceServers;
     if (fetcher === undefined) {
       begin('[]');
     } else {
-      fetcher(connId)
-        .then((json: string) => begin(json))
-        .catch(() => begin('[]'));
-      setTimeout(() => {
-        if (!iceSettled) {
-          logWarn('webrtc: ICE 配置超时，先按 LAN-only 协商');
-        }
-        begin('[]');
-      }, this.options.iceFetchTimeoutMs);
+      iceTimer = setTimeout(() => begin('[]'), this.options.iceFetchTimeoutMs);
+      Promise.resolve().then((): Promise<string> => fetcher(connId)).then(begin, () => begin('[]'));
     }
     return true;
+  }
+
+  /** 仅把带有 TURN URL 和凭据的 ICE 配置视为可用于 relay-only。 */
+  private hasTurnServer(iceJson: string): boolean {
+    try {
+      const root: Object = JSON.parse(iceJson) as Object;
+      const record: Record<string, Object> | undefined = asRecord(root);
+      const servers: Object[] | undefined = asArray(root) ?? asArray(record?.['iceServers']);
+      if (servers === undefined) {
+        return false;
+      }
+      for (const item of servers) {
+        const server: Record<string, Object> | undefined = asRecord(item);
+        if (server === undefined) {
+          continue;
+        }
+        if (jsonStr(server, 'username', '').trim().length === 0 ||
+          jsonStr(server, 'credential', '').trim().length === 0) {
+          continue;
+        }
+        const urls: Object | undefined = server['urls'];
+        if (typeof urls === 'string' && this.isTurnUrl(urls)) {
+          return true;
+        }
+        for (const url of asArray(urls) ?? []) {
+          if (typeof url === 'string' && this.isTurnUrl(url)) {
+            return true;
+          }
+        }
+      }
+    } catch (error) {
+      return false;
+    }
+    return false;
+  }
+
+  private isTurnUrl(url: string): boolean {
+    const lower: string = url.trim().toLowerCase();
+    return lower.indexOf('turn:') === 0 || lower.indexOf('turns:') === 0;
   }
 
   /** 真正开始 RTC 协商：挂回调、开 offer、起信号超时。 */
@@ -774,14 +758,16 @@ export class RelayTransport {
     if (rtc === undefined || this.notifiedClosed) {
       return;
     }
-    if (!rtc.beginOffer(iceJson)) {
+    if (!rtc.beginOffer(iceJson, this.options.iceTransportPolicy)) {
       this.fallBackToRelay('桥拒绝开 offer');
       return;
     }
-    logInfo('webrtc: 已开 offer（ICE 配置 ' + (iceJson.length > 2 ? '有' : '空，LAN-only') + '）');
+    logInfo('webrtc: 已开 offer（ICE 配置 ' + (iceJson.length > 2 ? '有' : '空')
+      + ' policy=' + this.options.iceTransportPolicy + '）');
+    const signalWaitMs: number = this.signalWaitMs();
     this.rtcSignalTimer = setTimeout(() => {
-      this.fallBackToRelay('没等到 signal.answer（' + this.options.webrtcSignalTimeoutMs + 'ms）');
-    }, this.options.webrtcSignalTimeoutMs);
+      this.fallBackToRelay('没等到 signal.answer（' + signalWaitMs + 'ms）');
+    }, signalWaitMs);
     rtc.onLocalSdp = (sdp: string) => {
       try {
         const payload: Record<string, Object> = {
@@ -821,9 +807,13 @@ export class RelayTransport {
     rtc.onTransport = (kind: string) => {
       if (kind.length > 0) {
         this.rtcTransport = kind;
+        if (this.rtcDataOpen) {
+          this.rtcOpened();
+        }
       }
     };
     rtc.onDataOpen = () => {
+      this.rtcDataOpen = true;
       this.rtcOpened();
     };
     rtc.onDataClosed = () => {
@@ -855,21 +845,27 @@ export class RelayTransport {
     };
   }
 
-  /** DataChannel 打开：先发 transport.selected，再让 Noise 握手继续。 */
+  /** 等通道打开且路径确认后，先发 transport.selected，再让 Noise 握手继续。 */
   private rtcOpened(): void {
-    if (this.dataMode === 'lan') {
+    if (this.notifiedClosed || this.dataMode !== '' || !this.rtcDataOpen || this.rtcTransport.length === 0) {
+      return;
+    }
+    const selected: string = this.rtcTransport;
+    if (!this.options.preferredTransports.includes(selected) ||
+      (this.options.iceTransportPolicy === 'relay' && selected !== 'turn')) {
+      this.fallBackToRelay('已选 ICE 路径不符合连接方式');
       return;
     }
     this.clearRtcTimer();
+    this.rtcDataOpen = false;
     this.dataMode = 'lan';
     this.dataReady = true;
-    // transport.selected 由 finishConnect('lan') 统一发，别发两遍
+    // transport.selected 由 finishConnect 统一发，别发两遍
     const rtc = this.options.rtc;
     if (rtc !== undefined) {
       rtc.onLocalSdp = undefined;
       // onIce 继续挂着：后续 trickle candidate 还要发
     }
-    const selected: string = this.rtcTransport.length > 0 ? this.rtcTransport : 'lan';
     lanFailureStreak = 0;
     lanCooldownUntil = 0;
     logInfo('webrtc: 数据面路径=' + selected);
@@ -895,6 +891,8 @@ export class RelayTransport {
       rtc.onDataOpen = undefined;
       rtc.onDataBinary = undefined;
       rtc.onDataClosed = undefined;
+      rtc.onTransport = undefined;
+      rtc.onPath = undefined;
       rtc.onError = undefined;
       rtc.closeAll();
     }
@@ -903,6 +901,8 @@ export class RelayTransport {
       lanCooldownUntil = Date.now() + 10 * 60 * 1000;
       logWarn('webrtc: 直连连续失败 ' + lanFailureStreak + ' 次，冷却 10 分钟');
     }
+    this.rtcDataOpen = false;
+    this.rtcTransport = '';
     this.dataMode = '';
     if (this.relayEndpointValue.length === 0 || this.relayTicketValue.length === 0) {
       // 服务器本来就没给中继端点：数据面直接回到 Control WS，别去重新要票
@@ -1069,9 +1069,7 @@ export class RelayTransport {
             // Diagnostics expose only the authority, excluding credentials, path and query.
             const authority: RegExpMatchArray | null = relayEndpoint.match(/^wss?:\/\/(?:[^/?#]*@)?([^@/?#]+)/i);
             this.activeRelayHost = authority === null ? '' : authority[1];
-            lastGoodRelayEndpoint = relayEndpoint;
-            logInfo('relay.ready epoch=' + relayEpoch + ' conn=' + this.connectionId
-              + ' host=' + hostOfRelay(relayEndpoint));
+            logInfo('relay.ready epoch=' + relayEpoch + ' conn=' + this.connectionId);
             resolve();
             return;
           }

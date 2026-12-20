@@ -14,7 +14,7 @@ import {
   encodeMessage,
   MAX_SECURE_MESSAGE_BYTES,
   SecureMessageCodec,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   utf8JsonByteLength,
   VIRTUAL_HISTORY_HARD_MAX_BYTES,
@@ -157,6 +157,26 @@ describe('CodexVirtualHarness', () => {
       { workspaceId: 'codex-workspace:project:repo-project', sessionIds: ['codex:thr_1'] },
     ] } })
     await emptyTarget.close()
+  })
+
+  it('discovers cross-provider threads on the last allowed page and rejects a repeating cursor', async () => {
+    const client = fakeCodex()
+    const original = client.request.getMockImplementation()!
+    const signal = new AbortController().signal
+    let cycle = false
+    client.request.mockImplementation(async (method, params, requestSignal) => {
+      if (method === 'thread/list') {
+        expect(requestSignal).toBe(signal)
+        expect(params).toMatchObject({ modelProviders: [], archived: false })
+        const page = Number(params?.cursor ?? 0)
+        if (cycle || page < 255) return { data: [], nextCursor: cycle ? 'stuck' : String(page + 1) }
+      }
+      return original(method, params, requestSignal)
+    })
+    const workspaces = await discoverCodexVirtualWorkspaces(client, signal)
+    expect(workspaces[0]?.sessionIds).toEqual(['codex:thr_1'])
+    cycle = true
+    await expect(discoverCodexVirtualWorkspaces(client, signal)).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
   })
 
   it('hydrates read-only permission snapshots through Typert history and follow and clears unsupported live policies', async () => {
@@ -494,6 +514,7 @@ describe('CodexVirtualHarness', () => {
     }
     const toolImage = tool.message.content[0]!.content[1]!
     expect(toolImage).not.toHaveProperty('data')
+    expect(toolImage.attachment?.attachmentId).toBe(assistant.message.content[1]!.attachment?.attachmentId)
     expect(toolImage).toMatchObject({
       type: 'image',
       attachment: { mediaType: 'image/png', name: 'current-browser.png' },
@@ -642,7 +663,7 @@ describe('CodexVirtualHarness', () => {
   })
 
   it('emits Session V3 history, replacements, and assistant stream frames for v0.1.5', async () => {
-    const sessionSurface = await import('@deepseek-ai/dsh-session/surface') as unknown as {
+    const sessionSurface = await import('@deepseek-ai/dsh-session/types') as unknown as {
       validateSurfaceMetadata(event: unknown): void
       validateSessionEventData(event: unknown, subject: string): void
     }
@@ -1124,6 +1145,28 @@ describe('CodexVirtualHarness', () => {
     ])
   }, 10000)
 
+  it('removes an archived blank Thread even when it never appeared in thread/list', async () => {
+    const client = fakeCodex()
+    const original = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method, ...args) =>
+      method === 'thread/list' ? { data: [] } : original(method, ...args))
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const workspaceId = 'codex-workspace:project:repo-project'
+    try {
+      await target.selectWorkspace(workspaceId)
+      await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
+      const sessionId = 'codex:new_1'
+      await vi.waitFor(async () => {
+        expect(await target.dispatch('session/list', { args: {} }, signal))
+          .toMatchObject({ value: { items: [{ sessionId }] } })
+      })
+      expect(await target.dispatch('workspace/archiveSession', { args: { request: { sessionId } } }, signal))
+        .toMatchObject({ ok: true, value: { archivedSessionIds: [sessionId] } })
+      expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: { items: [] } })
+    } finally { await target.close() }
+  })
+
   it('starts the first turn in a freshly created CodeX Thread without resuming it first', async () => {
     const client = fakeCodex()
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
@@ -1191,7 +1234,9 @@ describe('CodexVirtualHarness', () => {
       projections: { values: { sessionListMetadata: { blank: true } } },
     })
     await iterator.return?.()
+    expect(client.request).not.toHaveBeenCalledWith('thread/unsubscribe', { threadId: 'new_1' })
     await target.close()
+    expect(client.request).toHaveBeenCalledWith('thread/unsubscribe', { threadId: 'new_1' })
   })
 
   it('restores catalog sessions without busy-read probes or cross-workspace navigation', async () => {
@@ -2074,6 +2119,187 @@ describe('CodexVirtualHarness', () => {
       await events.return?.()
       await target.close()
     }
+  })
+
+  it('maps thread/tokenUsage/updated onto tokenUsage and contextPressure projections', async () => {
+    await runScenarios([
+      {
+        name: 'camelCase notification with cache split seeds projections and summaries',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          const snapshot = await follow.next()
+          expect(snapshot.value).toMatchObject({ type: 'snapshot', projections: { values: {} } })
+          expect(JSON.stringify(snapshot.value)).not.toContain('tokenUsage')
+          expect(JSON.stringify(snapshot.value)).not.toContain('contextPressure')
+
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              tokenUsage: {
+                total: { totalTokens: 21_478, inputTokens: 21_348, cachedInputTokens: 5_888, cacheWriteInputTokens: 0, outputTokens: 130 },
+                last: { totalTokens: 21_478, inputTokens: 21_348, cachedInputTokens: 5_888, cacheWriteInputTokens: 0, outputTokens: 130 },
+                modelContextWindow: 258_400,
+              },
+            },
+          })
+
+          expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: {
+            items: [expect.objectContaining({ projections: expect.objectContaining({ values: expect.objectContaining({
+              tokenUsage: { uncachedInputTokens: 15_460, outputTokens: 130, cacheReadTokens: 5_888, cacheWriteTokens: 0 },
+              contextPressure: { used: 21_478, size: 258_400, ratio: 21_478 / 258_400 },
+            }) }) })],
+          } })
+
+          // A follow opened after the notification snapshots the stored usage.
+          const reopened = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await expect(reopened.next()).resolves.toMatchObject({ value: { type: 'snapshot', projections: { values: {
+            tokenUsage: { uncachedInputTokens: 15_460 },
+            contextPressure: { size: 258_400 },
+          } } } })
+          await reopened.return?.()
+          await follow.return?.()
+          await target.close()
+        },
+      },
+      {
+        name: 'snake_case token_count payload without a context window maps token usage only',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await follow.next()
+
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              token_usage: {
+                total_token_usage: { total_tokens: 2_336, input_tokens: 2_191, cached_input_tokens: 700, cache_write_input_tokens: 45, output_tokens: 145 },
+                last_token_usage: { total_tokens: 2_336, input_tokens: 2_191, cached_input_tokens: 700, cache_write_input_tokens: 45, output_tokens: 145 },
+              },
+            },
+          })
+
+          expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: {
+            items: [expect.objectContaining({ projections: expect.objectContaining({ values: expect.objectContaining({
+              tokenUsage: { uncachedInputTokens: 1_446, outputTokens: 145, cacheReadTokens: 700, cacheWriteTokens: 45 },
+            }) }) })],
+          } })
+          const listed = await target.dispatch('session/list', { args: {} }, signal) as {
+            value: { items: Array<{ projections: { values: Record<string, unknown> } }> }
+          }
+          expect(listed.value.items[0]?.projections.values.contextPressure).toBeNull()
+          await follow.return?.()
+          await target.close()
+        },
+      },
+      {
+        name: 'total without a last breakdown keeps cumulative usage and clears the stale window share',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await follow.next()
+
+          const windowValues = async () => {
+            const listed = await target.dispatch('session/list', { args: {} }, signal) as {
+              value: { items: Array<{ projections: { values: Record<string, unknown> } }> }
+            }
+            return listed.value.items[0]?.projections.values
+          }
+
+          // Valid occupancy first, then a valid notification without `last`:
+          // the window share must be invalidated explicitly (null), not kept.
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              tokenUsage: {
+                total: { totalTokens: 21_478, inputTokens: 21_348, cachedInputTokens: 5_888, cacheWriteInputTokens: 0, outputTokens: 130 },
+                last: { totalTokens: 2_374, inputTokens: 2_300, cachedInputTokens: 2_120, cacheWriteInputTokens: 0, outputTokens: 74 },
+                modelContextWindow: 258_400,
+              },
+            },
+          })
+          expect((await windowValues())?.contextPressure).toEqual({ used: 2_374, size: 258_400, ratio: 2_374 / 258_400 })
+
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              tokenUsage: {
+                total: { totalTokens: 44_949, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+                modelContextWindow: 258_400,
+              },
+            },
+          })
+          const cleared = await windowValues()
+          expect(cleared?.tokenUsage).toEqual({
+            uncachedInputTokens: 17_941, outputTokens: 275, cacheReadTokens: 27_008, cacheWriteTokens: 0,
+          })
+          expect(cleared?.contextPressure).toBeNull()
+
+          // A follow snapshot merged by the client must not resurrect the old value either.
+          const reopened = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          const snapshot = await reopened.next() as { value: { projections: { values: Record<string, unknown> } } }
+          expect(snapshot.value.projections.values.contextPressure).toBeNull()
+          await reopened.return?.()
+
+          // A fresh last-turn sample restores occupancy.
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              tokenUsage: {
+                total: { totalTokens: 45_224, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+                last: { totalTokens: 7_000, inputTokens: 6_900, cachedInputTokens: 6_400, cacheWriteInputTokens: 0, outputTokens: 100 },
+                modelContextWindow: 258_400,
+              },
+            },
+          })
+          expect((await windowValues())?.contextPressure).toEqual({ used: 7_000, size: 258_400, ratio: 7_000 / 258_400 })
+          await follow.return?.()
+          await target.close()
+        },
+      },
+      {
+        name: 'malformed usage frames are ignored without failing the follow',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await follow.next()
+          client.emit('thr_1', { method: 'thread/tokenUsage/updated', params: { threadId: 'thr_1', tokenUsage: { total: { inputTokens: -1 } } } })
+          client.emit('thr_1', { method: 'thread/tokenUsage/updated', params: { threadId: 'thr_1' } })
+          expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: {
+            items: [expect.objectContaining({ projections: expect.objectContaining({ values: expect.not.objectContaining({
+              tokenUsage: expect.anything(),
+            }) }) })],
+          } })
+          await follow.return?.()
+          await target.close()
+        },
+      },
+    ])
   })
 })
 

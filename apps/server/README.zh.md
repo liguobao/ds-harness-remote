@@ -45,7 +45,7 @@ docker compose up -d --no-build server
 
 `latest` 指向最近一次 Tag 工作流发布的镜像，不跟随 main 分支。若要从当前源码自行构建，执行 `docker compose up -d --build server`。
 
-若旧镜像启动时无法解析 `@dsh-remote/protocol`，更新源码后执行 `docker compose build --no-cache server && docker compose up -d server`。镜像显式包含 protocol 编译产物，并在构建阶段校验 Server 的模块加载；重建会保留数据卷。
+若镜像启动时无法解析 `@ds-harness-remote/protocol`（旧镜像为 `@dsh-remote/protocol`），更新源码后执行 `docker compose build --no-cache server && docker compose up -d server`。镜像显式包含 protocol 编译产物，并在构建阶段校验 Server 的模块加载；重建会保留数据卷。
 
 GitHub Tag 工作流发布包含 `linux/amd64` 和 `linux/arm64` 的多架构生产镜像，拉取时 Docker 自动选择匹配的架构。生产环境应使用 HTTPS 反向代理，不要直接把 Node 监听端口暴露到公网。
 
@@ -69,8 +69,8 @@ DSH_SERVER_PUBLIC_URL=https://remote.example.com
 
 ```bash
 pnpm install
-pnpm --filter @dsh-remote/protocol build
-pnpm --filter @dsh-remote/server build
+pnpm --filter @ds-harness-remote/protocol build
+pnpm --filter @ds-harness-remote/server build
 cp apps/server/.env.example apps/server/.env
 ```
 
@@ -92,7 +92,9 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_PORT` | 默认 `8080` |
 | `DSH_SERVER_DATA_FILE` | 默认 `data/state.json`，相对启动目录 |
 | `DSH_SERVER_TRUSTED_PROXY_IPS` | 受信任反向代理 peer IP 列表，逗号分隔；留空（默认）时忽略转发 IP |
+| `DSH_SERVER_P2P_ENABLED` | 独立信令服务，默认 `0`。仅设为 `1` 时开放 `/ws/v1/p2p` |
 | `DSH_SERVER_STUN_URLS` | 下发给 Host/Client 的 STUN URL，逗号分隔；留空（默认）时只使用 host candidate |
+| `DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS` | 在 `hello.ack` 下发的 WebRTC 回退超时提示，单位毫秒（整数 1–2147483647）。留空时，仅支持直连 WebRTC 的握手下发 3000，其余下发 12000。实际等待时间由客户端按自身规则决定。 |
 | `DSH_SERVER_TURN_URLS` | TURN URL，逗号分隔；必须同时配置 `DSH_SERVER_TURN_SECRET` 或 `DSH_SERVER_TURN_USERNAME` + `DSH_SERVER_TURN_PASSWORD` |
 | `DSH_SERVER_TURN_SECRET` | coturn REST API 共享密钥；不会下发给客户端 |
 | `DSH_SERVER_TURN_USERNAME` | 无法使用共享密钥的部署的静态 TURN 用户名；与 `DSH_SERVER_TURN_SECRET` 互斥 |
@@ -101,6 +103,14 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | 可选，零明文盲唤醒 Webhook 地址；留空（默认）关闭。仅允许 `https:` 或本机回环 `http://127.0.0.1` / `http://localhost` / `http://[::1]`，禁止内嵌用户名/密码且不跟随 HTTP 重定向 |
 
 公网使用 HTTPS 反向代理，并将 `DSH_SERVER_PUBLIC_URL` 设为实际域名；代理需支持 `/ws/v1/connect` 的 WebSocket Upgrade，空闲超时大于 75 秒。
+
+## 可选的独立 P2P 信令
+
+默认关闭。只在需要为两个外部客户端提供打洞服务时，在 `.env` 中设置 `DSH_SERVER_P2P_ENABLED=1`，并让反向代理转发 `/ws/v1/p2p` 的 WebSocket Upgrade。此开关不影响原有 `/ws/v1/connect` 和 DSH 的 WebRTC、TURN、Relay。独立接口只使用 `DSH_SERVER_STUN_URLS`，留空时仅使用本机候选。浏览器的 Origin 必须匹配 `DSH_SERVER_PUBLIC_URL`。
+
+此接口无需 DSH 登录。双方在 5 秒内发送 `{"type":"join","roomId":"…","deviceId":"…"}`。房间标识是双方约定的 32 字节随机值的无填充 base64url 编码，也可由共享密钥在本地派生。可选的 `deviceId` 为安装时随机生成的 UUID，省略时每次分配新标识。第一端收到 `waiting`，匹配后双方收到 `matched`、角色、会话 ID 和 STUN 配置。双方交换 `offer`、`answer` 和 `ice`，各发 `ready` 后关闭信令。房间最多保留 60 秒。房间匹配不验证身份，客户端应在传输业务数据前自行完成双向认证，切勿发送共享密钥。
+
+沿用现有数据卷。每次加入向 `<DSH_SERVER_DATA_FILE>.p2p-devices.jsonl` 追加一条设备摘要和时间记录，每次信令结束向 `<DSH_SERVER_DATA_FILE>.p2p-connections.jsonl` 追加一条连接摘要。两份文件按会话 ID 关联，长期保留，不写入原始设备 ID、房间标识、IP、SDP 或 ICE。请按磁盘容量安排轮转。异常停机可能缺少结束记录。
 
 ## WebRTC 与 TURN
 
@@ -136,7 +146,7 @@ DSH_SERVER_TRUSTED_PROXY_IPS=172.18.0.2,2001:db8::2
 - 支持设备注册、凭据刷新、设备发现、Control、WebRTC LAN/P2P/TURN 协调与端到端加密 Relay。
 - 单进程运行；持久化保存 `data` 目录。重启后设备凭据保留，Web 需重新登录；修改密码后设备需重新授权。
 
-验证：`pnpm --filter @dsh-remote/server test`。真实跨机与长期连接仍待回归。UI 复用来源见 [web/UPSTREAM.md](web/UPSTREAM.md)。
+验证：`pnpm --filter @ds-harness-remote/server test`。真实跨机与长期连接仍待回归。UI 复用来源见 [web/UPSTREAM.md](web/UPSTREAM.md)。
 
 ## 常见问题
 

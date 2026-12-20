@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { connectPreferredTransport } from '../src/preferred-connection.js'
-import type { AdaptiveTransport, AdaptiveTransportOptions } from '@dsh-remote/webrtc'
+import type { AdaptiveTransport, AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 it('selects compatible independent connections with bounded waits and cleans up every loser', async () => {
   for (const scenario of ['direct-first', 'turn-first', 'turn-window', 'both-failed', 'legacy', 'cancel', 'auth-error', 'deadline', 'standby-closed', 'standby-timeout', 'long-config'] as const) {

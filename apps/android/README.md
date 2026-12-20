@@ -17,7 +17,7 @@ Harness `0.1.1-rc.2` ApiProxy-only Hosts are no longer supported; capability dis
   Saving refreshes the available login methods from that server; only configured
   OAuth providers are shown, and QR entry points follow their advertised support.
   Switching servers disconnects the old host and clears its credentials and trust.
-- Sign-in tabs offer Zhihu, GitHub, Google, and email. Each OAuth tab can switch
+- Available sign-in methods follow server discovery and can include QQ, Zhihu, GitHub, Google, and email. Supported OAuth providers can switch
   between direct authorization and its own QR code when supported by the Server;
   email uses the password form. Zhihu direct authorization opens the installed
   Zhihu app first and falls back to the browser if it cannot be launched.
@@ -80,10 +80,9 @@ Large Codex tool results load when expanded on supporting Hosts; older Hosts ret
 existing bounded-transfer path.
 
 Text drafts, favorites, reading anchors and recent visits are stored encrypted and isolated by
-server/account/Host identity. Conversation text previews are no longer persisted; hydration
-removes legacy previews while preserving drafts and preferences. Image drafts remain in memory
-for the current process. Approval handles, pending sends, permissions and tool output are not
-persisted as conversation previews.
+server/account/Host identity. For offline reading, the encrypted cache retains up to 30 recent
+message, tool or question entries per conversation, across up to 10 conversations. Cached text
+can include reasoning and tool input or output. Image drafts remain in memory.
 
 Settings offers optional last-conversation restoration (off by default), completion/live-input
 notifications and system notification settings. Notifications require a live connection and
@@ -97,16 +96,16 @@ rules and records, delete a task, and open its session. Creation and updates use
 
 ```bash
 pnpm install
-pnpm --filter @dsh-remote/android start
+pnpm --filter @ds-harness-remote/android start
 ```
 
 To generate and install the native Android development build:
 
 ```bash
-pnpm --filter @dsh-remote/android android
+pnpm --filter @ds-harness-remote/android android
 ```
 
-The Android `start`, `android`, `ios`, and `build` commands rebuild the shared protocol, crypto,
+The Android `start`, `android`, and `build` commands rebuild the shared protocol, crypto,
 WebRTC, and client-core packages first, then verify that the compiled client contains the
 Typert Remote, CodeX Remote, and Agent ACP capability paths. This prevents Metro or Gradle from
 silently packaging stale workspace `dist` files.
@@ -133,9 +132,9 @@ Node, pnpm, a JDK, and the Android SDK must already be installed. The current Gr
 configuration uses the development keystore; this script does not change signing configuration.
 
 ```bash
-pnpm --filter @dsh-remote/android check
-pnpm --filter @dsh-remote/android test
-NODE_ENV=production pnpm --filter @dsh-remote/android build
+pnpm --filter @ds-harness-remote/android check
+pnpm --filter @ds-harness-remote/app-core test
+NODE_ENV=production pnpm --filter @ds-harness-remote/android build
 pnpm dlx expo-doctor@latest
 
 cd apps/android
@@ -145,10 +144,12 @@ cd android
 ./gradlew assembleDebug
 ```
 
+When invoking Gradle `:app:assembleRelease` directly after editing workspace packages such as `packages/app-core`, run `pnpm --filter @ds-harness-remote/android run clean:js-bundle` first (`createBundleReleaseJsAndAssets` excludes `node_modules` and can otherwise reuse a stale bundle; `android`/`build` already clear it via `prepare:workspace`). Verify freshness by comparing the hash of `assets/index.android.bundle` inside the APK (Hermes bytecode stores ASCII strings directly and CJK strings as UTF-16LE).
+
 ## Structure
 
 ```text
-src/
+packages/app-core/src/
   lib/       URL validation and user-facing errors
   screens/   server sign-in, devices, sessions, chat, settings
   services/  REST, secure storage, secure transport, Remote Runtime, Typert and CodeX clients
@@ -193,7 +194,7 @@ and deep Doze can still suspend networking; a foreground service and wake lock d
 the app from those policies. If necessary, allow notifications and unrestricted battery use in
 Android app settings. Long screen-off/background behavior still requires device validation.
 
-Harness conversations expose **Files** and **Terminal** from `+` → **Tool access** through the Host's fixed official Typert allowlist, requiring the native APIs in DSH 0.1.6-alpha.2 or later. Files lists workspace directories and previews UTF-8 text in 200-line pages without mutations; its title-bar Back returns from a file to its directory and closes the panel only at the workspace root, and refresh stays in the title bar. PNG/JPEG/GIF/WebP images and PDFs use bounded `workspaceFiles/stat` / `readBytes` reads, with size, offset, version, and content validation. DOC/DOCX/XLS/XLSX/PPT/PPTX use the Host's existing `officeKit` (or legacy `officeToPdf`) service, when available, and the same PDF viewer. The app allows up to 8 MiB per image preview, 16 MiB per PDF preview, and 50 MiB per Office source. Unsupported binary formats are not opened as text; HTML and SVG are never executed.
+Harness conversations expose **Files** and **Terminal** from `+` → **Tool access** through the Host's fixed official Typert allowlist, requiring the native APIs in DSH 0.1.6-alpha.2 or later. Files lists workspace directories and previews UTF-8 text in 200-line pages without mutations; its title-bar Back returns from a file to its directory and closes the panel only at the workspace root, and refresh stays in the title bar. PNG/JPEG/GIF/WebP images and PDFs use bounded `workspaceFiles/stat` / `readBytes` reads, with size, offset, version, and content validation. DOC/DOCX/XLS/XLSX/PPT/PPTX use the Host's existing `officeKit` (or legacy `officeToPdf`) service, when available, and the same PDF viewer. Capable Hosts stream original files and converted PDFs as encrypted binary chunks. Image previews allow up to 100 MiB, PDF previews up to 32 MiB and Office sources up to 50 MiB. The connection limit also applies to the bytes transferred. Unsupported binary formats are not opened as text; HTML and SVG are never executed.
 
 PDF.js is pinned and bundled into a local, navigation-blocked WebView with no external resources, PDF scripts, links, forms, or downloads. Documents stay in memory: there is no app-managed plaintext file cache or external viewer handoff. Only one page is rendered at a time with a bounded canvas. Office conversions get a longer client request timeout, but Host limits still apply. Large conversion responses use the existing transfer carrier; mobile limits do not change the Host conversion limits. Encrypted PDFs and text selection in the PDF canvas are not supported. The bounded text overlay is best-effort; TalkBack still needs device validation. External CMaps and WebAssembly decoders are not bundled, so some legacy CJK PDFs or JPEG2000 images may render incompletely. Missing Host fonts are shown as a layout warning. Images are capped at 8192 pixels per side and 16 million pixels total. Closing or navigating away cancels pending reads and discards preview state. Markdown images referenced in chat messages use the same session workspace containment rules and symlink restrictions as `workspaceFiles/*`; images stored outside the session workspace cannot be previewed remotely (write generated charts/images inside the session workspace or view them locally on the Host).
 
@@ -245,6 +246,9 @@ Older Host responses, disconnects and replaced connections fail closed. Mutation
 are never automatically retried. Team state remains in memory and polling pauses
 when the app is backgrounded. Settings translations use the App locale dictionaries.
 
+The main composer in Bot chats and groups saves text drafts in the encrypted local
+cache. Reopen the same chat after restarting the app to recover saved text.
+
 DS Bot 0.2.1 support adds `/btw <question>` in private Bot chats, answer/cancel cards,
 side questions from earlier parts, and **Continue group** when Bot relays reach the
 Host's limit. Update Remote on the Host as well as the Android app. Side questions
@@ -269,7 +273,7 @@ New Bots ask only for a name and optional model; omitted model/avatar settings u
 
 ### Saving workspace files
 
-The file preview header offers Save to phone. On Android 10 and newer it writes to the system Downloads folder using MediaStore, without directory access permission. Android 8–9 use the system directory picker. Saves are limited to 100 MiB and use a temporary app-cache file, deleted after completion or cancellation; normal preview does not create this download cache. Incomplete MediaStore entries are not published. A short toast confirms successful saves.
+The file preview header offers Save to phone. On Android 10 and newer it writes to the system Downloads folder using MediaStore, without directory access permission. Android 8–9 use the system directory picker. Saves allow 1 GiB on LAN or direct P2P, 20 MiB on TURN or Relay (100 MiB with active membership), and 20 MiB on unknown paths. Saves use a temporary app-cache file, deleted after completion or cancellation; normal preview does not create this download cache. Incomplete MediaStore entries are not published. A short toast confirms successful saves. Repeated saves verify the source version and local export before transferring again. For older exports without a version record, Android 10+ asks before downloading a matching name and size again. The offline cache retains up to 500 MiB of encrypted data. Android also remembers verified exports that exceed the cache budget.
 
 ## Live task notifications
 

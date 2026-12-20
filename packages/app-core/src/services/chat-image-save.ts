@@ -1,3 +1,7 @@
+import { MAX_DOWNLOAD_BYTES } from './workspace-file-preview'
+import { PREVIEW_IMAGE_MIMES } from './image-preview-metadata'
+import type { IosFileDestination } from './ios-file-export'
+
 /**
  * Pure save-to-device pipeline for fullscreen chat images. No react-native or
  * expo imports: every platform capability is injected via `ChatImageSaveDeps`,
@@ -5,8 +9,7 @@
  * defaults live in `chat-image-save-native.ts`.
  */
 
-export const IMAGE_SAVE_MAX_BYTES = 8 * 1024 * 1024
-const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+export const IMAGE_SAVE_MAX_BYTES = MAX_DOWNLOAD_BYTES
 /**
  * Must match the native `DshRemoteDownloads.prepare` allowlist prefix (see
  * `RemoteDownloadsModule.kt`); the workspace file viewer shares it, so stale
@@ -18,6 +21,8 @@ const EXTENSION_BY_MIME: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/webp': '.webp',
   'image/gif': '.gif',
+  'image/heic': '.heic',
+  'image/heif': '.heif',
 }
 const MIME_BY_EXTENSION: Record<string, string> = {
   '.png': 'image/png',
@@ -49,13 +54,17 @@ export interface ChatImageSaveDeps {
   writeCacheBase64(targetUri: string, base64: string): Promise<void>
   readCacheBase64(sourceUri: string): Promise<string>
   deleteFile(uri: string): Promise<void>
-  moveToDocument(tempUri: string, name: string): Promise<void>
+  exportOnIos(
+    name: string, destination: IosFileDestination, write: (uri: string) => Promise<void>, signal?: AbortSignal,
+  ): Promise<boolean>
   /** Best-effort sweep of stale temp files from crashed runs. */
   sweepStaleCacheFiles(prefix: string, maxAgeMs: number): Promise<void>
   uuid(): string
 }
 
-export type ChatImageSaver = (uri: string, name?: string) => Promise<'downloads' | 'saved' | 'cancelled'>
+export type ChatImageSaver = (
+  uri: string, name?: string, destination?: IosFileDestination, signal?: AbortSignal,
+) => Promise<'downloads' | 'saved' | 'cancelled'>
 
 export const IMAGE_SAVE_TEMP_MAX_AGE_MS = 10 * 60_000
 
@@ -89,10 +98,12 @@ export function decodeBase64(value: string): Uint8Array {
  */
 export function validatedDataUriPayload(uri: string): { mediaType: string; base64: string } {
   const match = /^data:([^;,]+);base64,([\s\S]+)$/u.exec(uri)
-  if (match === null || !SUPPORTED_IMAGE_MIMES.has(match[1]!)) throw new Error('Unsupported image data')
+  if (match === null || !PREVIEW_IMAGE_MIMES.has(match[1]!)) throw new Error('Unsupported image data')
   const base64 = match[2]!
   if (base64.length > Math.ceil(IMAGE_SAVE_MAX_BYTES / 3) * 4) throw new Error('Image too large to save')
-  if (!/^[A-Za-z\d+/=\s]+$/u.test(base64)) throw new Error('Invalid base64 payload')
+  if (base64.length % 4 || !/^[A-Za-z\d+/]+={0,2}$/u.test(base64)) throw new Error('Invalid base64 payload')
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0
+  if (base64.length / 4 * 3 - padding > IMAGE_SAVE_MAX_BYTES) throw new Error('Image too large to save')
   return { mediaType: match[1]!, base64 }
 }
 
@@ -118,7 +129,7 @@ export function sanitizeImageFileName(name: string | undefined, mediaType?: stri
     base = (dot > 0 ? base.slice(0, dot) : base).slice(0, MAX_FILE_NAME_LENGTH)
   }
   const hasExtension = /\.[A-Za-z\d]{2,8}$/u.test(base)
-  if (mediaType !== undefined && SUPPORTED_IMAGE_MIMES.has(mediaType)) {
+  if (mediaType !== undefined && PREVIEW_IMAGE_MIMES.has(mediaType)) {
     const wanted = EXTENSION_BY_MIME[mediaType]!
     if (!hasExtension) base += wanted
   } else if (!hasExtension) {
@@ -142,35 +153,35 @@ function extensionFromUri(uri: string): string | undefined {
  */
 export function createChatImageSaver(deps: ChatImageSaveDeps): ChatImageSaver {
   let active = false
-  return async (uri, name) => {
-    if (active) return 'cancelled'
+  return async (uri, name, destination = 'photos', signal) => {
+    if (active || signal?.aborted) return 'cancelled'
     active = true
     let tempUri: string | undefined
     try {
-      await deps.sweepStaleCacheFiles(IMAGE_SAVE_TEMP_PREFIX, IMAGE_SAVE_TEMP_MAX_AGE_MS).catch(() => {})
       let fileName: string
       let base64Payload: string | undefined
       let mediaType: string | undefined
+      let write: (target: string) => Promise<void>
       if (uri.startsWith('data:')) {
         const validated = validatedDataUriPayload(uri)
         base64Payload = validated.base64
         mediaType = validated.mediaType
         fileName = sanitizeImageFileName(name, mediaType)
-        tempUri = deps.joinCachePath(`${IMAGE_SAVE_TEMP_PREFIX}${deps.uuid()}-${fileName}`)
-        await deps.writeCacheBase64(tempUri, base64Payload)
+        write = target => deps.writeCacheBase64(target, validated.base64)
       } else if (/^(?:file|content):/u.test(uri)) {
         const extension = extensionFromUri(uri)
         fileName = sanitizeImageFileName(name, extension)
         mediaType = extension === undefined ? undefined : MIME_BY_EXTENSION[extension]
-        tempUri = deps.joinCachePath(`${IMAGE_SAVE_TEMP_PREFIX}${deps.uuid()}-${fileName}`)
-        await deps.copyToCache(uri, tempUri)
+        write = target => deps.copyToCache(uri, target)
       } else {
         throw new Error('Unsupported image source')
       }
-      if (deps.platform !== 'android') {
-        await deps.moveToDocument(tempUri, fileName)
-        return 'saved'
+      if (deps.platform === 'ios') {
+        return await deps.exportOnIos(fileName, destination, write, signal) ? 'saved' : 'cancelled'
       }
+      await deps.sweepStaleCacheFiles(IMAGE_SAVE_TEMP_PREFIX, IMAGE_SAVE_TEMP_MAX_AGE_MS).catch(() => {})
+      tempUri = deps.joinCachePath(`${IMAGE_SAVE_TEMP_PREFIX}${deps.uuid()}-${fileName}`)
+      await write(tempUri)
       if (deps.downloads?.supported) {
         const pending = await deps.downloads.prepare(tempUri, fileName)
         try {

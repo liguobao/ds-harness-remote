@@ -1,12 +1,12 @@
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
+import { codexChildSessions } from '../../services/codex-subagents'
 import { isSubagentSession } from '../../lib/session-kind'
 import { hasVisibleMessageText } from '../../state/event-reducer'
-import type { ChatSection } from '../../state/message-helpers'
-import { chatSections, inboxQueuedItems, inboxRpcIds, mergeReplyReasoning } from '../../state/message-helpers'
+import { inboxQueuedItems, inboxRpcIds, mergeReplyReasoning } from '../../state/message-helpers'
 import { extractReferencedFiles, parseMarkdownBlocks } from '../../ui/markdown'
-import { aggregateTurnUsageByTurn } from '../chat-process'
+import { createTurnUsageSelector } from '../chat-process'
 import type { AgentTeamState, ChatItem, RemoteSession, TeamMemberSnapshot, TeamTaskSnapshot } from '../../types'
-import { chunkTranscriptSections, isSectionLive, type DisplayChatSection } from './transcript-chunks'
+import { createTranscriptLayout } from './transcript-chunks'
 import { useSessionUiArtifacts } from './use-session-ui-artifacts'
 
 const parseBlocksForChunk = (text: string) => parseMarkdownBlocks(text)
@@ -27,51 +27,17 @@ export function useChatTranscript({ session, sessions, messages, hostId }: { ses
         // Output-less failure turns keep an empty assistant row carrying only the
         // turnEnd reason — it must stay visible so the failure is explainable.
         || item.turnEnd !== undefined))), [messages, session?.backend, idleSubmissionIds])
-  const turnUsageByTurn = useMemo(() => aggregateTurnUsageByTurn(messages), [messages])
-  // Feed the previous list back so untouched groups keep their identity; the
-  // streaming delta then only rebuilds the group that actually changed.
-  // Track sessionId inline so switching sessions never scans the prior session's
-  // sections on the first frame.
-  const previousSectionsRef = useRef<{ sessionId: string | undefined; sections: readonly ChatSection[] }>({
-    sessionId: undefined,
-    sections: [],
-  })
-  const visibleSections = useMemo(() => {
-    const prev = previousSectionsRef.current.sessionId === session?.sessionId
-      ? previousSectionsRef.current.sections
-      : []
-    const next = chatSections(visibleMessages, prev)
-    previousSectionsRef.current = { sessionId: session?.sessionId, sections: next }
-    return next
-  }, [visibleMessages, session?.sessionId])
-  // Keep any turn that was ever observed live/streaming unchunked for the rest
-  // of this session visit so turn completion never swaps FlatList row keys.
-  const liveTurnKeysRef = useRef<{ sessionId: string | undefined; keys: Set<string> }>({
-    sessionId: undefined,
-    keys: new Set(),
-  })
-  const chunkCacheRef = useRef(new WeakMap<ChatSection, readonly DisplayChatSection[]>())
-  const isSessionRunning = session?.running === true
-  const chunkedSections = useMemo(() => {
-    if (liveTurnKeysRef.current.sessionId !== session?.sessionId) {
-      liveTurnKeysRef.current = { sessionId: session?.sessionId, keys: new Set() }
-    }
-    const liveKeys = liveTurnKeysRef.current.keys
-    for (let i = 0; i < visibleSections.length; i += 1) {
-      const sec = visibleSections[i]!
-      if (isSectionLive(sec, i === visibleSections.length - 1, isSessionRunning)) {
-        liveKeys.add(sec.key)
-      }
-    }
-    return chunkTranscriptSections(visibleSections, {
-      liveTurnKeys: liveKeys,
-      isSessionRunning,
-      backend: session?.backend,
-      parseBlocks: parseBlocksForChunk,
-      extractFiles: extractReferencedFiles,
-      cache: chunkCacheRef.current,
-    })
-  }, [visibleSections, isSessionRunning, session?.sessionId, session?.backend])
+  const selectUsage = useMemo(createTurnUsageSelector, [hostId, session?.sessionId, session?.backend])
+  const turnUsageByTurn = useMemo(() => selectUsage(messages), [selectUsage, messages])
+  const layout = useMemo(() => createTranscriptLayout({
+    backend: session?.backend,
+    parseBlocks: parseBlocksForChunk,
+    extractFiles: extractReferencedFiles,
+  }), [hostId, session?.sessionId, session?.backend])
+  const { visibleSections, chunkedSections } = useMemo(
+    () => layout(visibleMessages, session?.running === true),
+    [layout, visibleMessages, session?.running],
+  )
   const { uiBySection, visibleUiIds } = useSessionUiArtifacts({
     messages,
     visibleSections,
@@ -98,9 +64,13 @@ export function useChatTranscript({ session, sessions, messages, hostId }: { ses
     return [...inboxItems, ...pending]
   }, [inboxProjection, messages, idleSubmissionIds])
   // Fork ancestry does not make a conversation a subagent child.
+  const codexParent = session?.backend === 'codex' ? session : undefined
+  const codexMessages = codexParent && messages
   const childSessions = useMemo(
-    () => sessions.filter(item => isSubagentSession(item) && item.parentSessionId === session?.sessionId),
-    [sessions, session?.sessionId])
+    () => codexParent && codexMessages
+      ? codexChildSessions(codexParent, codexMessages)
+      : sessions.filter(item => isSubagentSession(item) && item.parentSessionId === session?.sessionId),
+    [sessions, session?.sessionId, codexParent, codexMessages])
   // Agent team: the `agentTeam` projection carries the durable roster
   // (member name + role description + phase) and the task board (subject +
   // status + owning member). This is the team view — distinct from the

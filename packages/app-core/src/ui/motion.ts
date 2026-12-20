@@ -122,6 +122,33 @@ export function finishSheetExit(phase: SheetPhase, waitForNativeDismiss = false)
 }
 
 /**
+ * Three-phase lifecycle for native `Modal`-backed popovers and context menus:
+ * `open` while presented, `dismissing` while waiting for iOS UIKit `onDismiss`
+ * before unmounting, and `unmounted` when settled.
+ */
+export type ModalDismissPhase = 'unmounted' | 'open' | 'dismissing'
+
+/**
+ * Pure phase transition for `useNativeModalDismiss`. While `dismissing` on iOS,
+ * a re-open request stays in `dismissing` until the native dismissal settles
+ * through `unmounted` so UIKit never receives a concurrent present.
+ */
+export function nextModalDismissPhase(
+  phase: ModalDismissPhase,
+  visible: boolean,
+  waitForNativeDismiss = false,
+): ModalDismissPhase {
+  if (visible) {
+    if (phase === 'dismissing') return 'dismissing'
+    return 'open'
+  }
+  if (phase === 'open') {
+    return waitForNativeDismiss ? 'dismissing' : 'unmounted'
+  }
+  return phase
+}
+
+/**
  * Vertical travel for a sheet that grows out of its trigger. Bottom-half
  * triggers rise from below; top-half triggers drop in from above so a menu
  * under a toolbar does not slide up from off screen.
@@ -132,45 +159,6 @@ export function anchorRise(anchor: Rect | undefined, windowHeight: number): numb
   if (!Number.isFinite(windowHeight) || windowHeight <= 0) return fallback
   const center = anchor.y + anchor.height / 2
   return center < windowHeight / 2 ? -16 : fallback
-}
-
-/**
- * Shared-rectangle tween for a view positioned at `from` with its natural
- * size: progress 0 is the identity (thumbnail), progress 1 lands exactly on
- * `to`. Only transform output so no layout property is ever animated.
- */
-export function sharedFrame(from: Rect, to: Rect, progress: number): {
-  translateX: number
-  translateY: number
-  scaleX: number
-  scaleY: number
-} {
-  const p = clamp(progress, 0, 1)
-  if (!isRect(from) || !isRect(to) || from.width <= 0 || from.height <= 0 || p === 0) {
-    return { translateX: 0, translateY: 0, scaleX: 1, scaleY: 1 }
-  }
-  return {
-    translateX: (to.x - from.x) * p,
-    translateY: (to.y - from.y) * p,
-    scaleX: (from.width + (to.width - from.width) * p) / from.width,
-    scaleY: (from.height + (to.height - from.height) * p) / from.height,
-  }
-}
-
-/**
- * Two equal-width segments (`flex: 1`) with an inset track: index 0 sits at the
- * inset, index 1 one segment further. Zero/unknown widths collapse to a
- * zero-width indicator instead of jumping to an arbitrary position.
- */
-export function indicatorGeometry(index: 0 | 1, trackWidth: number, inset: number): {
-  x: number
-  width: number
-} {
-  const safeInset = Math.max(0, Number.isFinite(inset) ? inset : 0)
-  const width = Number.isFinite(trackWidth) && trackWidth > 0
-    ? Math.max(0, (trackWidth - safeInset * 2) / 2)
-    : 0
-  return { x: safeInset + (index === 1 ? width : 0), width }
 }
 
 /**
@@ -213,4 +201,226 @@ export function shouldCommitEdgeSwipeBack(
     return false
   }
   return dx > Math.max(72, screenWidth * 0.28) || (dx > 24 && vx > 0.55)
+}
+
+export type ToolLifecycleState = 'pending' | 'running' | 'finished' | 'failed'
+
+/**
+ * Unified 5-phase task-lifecycle motion tokens shared by ChatActivityGroup,
+ * ToolRow, and ReasoningDisclosure:
+ * 1. `entrance` — live step/group arrival (skipped on historical mounts)
+ * 2. `execution` — calm continuous momentum (tool micro-motion)
+ * 3. `statusMorph` — critically damped state-transition settle
+ * 4. `completion` — one-shot completion confirmation + subtle halo
+ * 5. `disclosure` & `press` — coordinated expand/collapse and tactile press
+ *
+ * Kept pure (no `react-native` import) so reduced-motion & phase contracts stay
+ * unit-testable in Node.
+ */
+export const toolMotionTokens = {
+  curves: {
+    enter: [0.22, 1, 0.36, 1] as const,
+    exit: [0.4, 0, 1, 1] as const,
+    standard: [0.25, 0.1, 0.25, 1] as const,
+  },
+  entrance: {
+    duration: 220,
+    translateY: 6,
+    fromScale: 0.985,
+  },
+  disclosure: {
+    duration: 200,
+    exitDuration: 130,
+    translateY: -4,
+    exitTranslateY: -3,
+    spring: { bounciness: 0, speed: 22 },
+  },
+  press: {
+    pressedScale: 0.99,
+    pressedOpacity: 0.88,
+    reducedPressedOpacity: 0.78,
+    spring: { bounciness: 0, speed: 30 },
+  },
+  orbital: {
+    duration: 1050,
+  },
+  labelPulse: {
+    duration: 1100,
+    minOpacity: 0.62,
+  },
+  pendingPulse: {
+    duration: 1200,
+    minOpacity: 0.48,
+  },
+  statusMorph: {
+    fromScale: 0.84,
+    fromOpacity: 0.35,
+    duration: 200,
+    spring: { bounciness: 0, speed: 24 },
+  },
+  completion: {
+    haloDuration: 380,
+    haloFromScale: 0.82,
+    haloToScale: 1.45,
+    haloPeakOpacity: 0.42,
+  },
+} as const
+
+export interface ToolEntranceMotionConfig {
+  animated: boolean
+  duration: number
+  translateY: number
+  fromScale: number
+}
+
+export function resolveToolEntranceMotion(reduceMotion: boolean): ToolEntranceMotionConfig {
+  if (reduceMotion) {
+    return {
+      animated: false,
+      duration: 0,
+      translateY: 0,
+      fromScale: 1,
+    }
+  }
+  return {
+    animated: true,
+    duration: toolMotionTokens.entrance.duration,
+    translateY: toolMotionTokens.entrance.translateY,
+    fromScale: toolMotionTokens.entrance.fromScale,
+  }
+}
+
+/**
+ * Only animate entrance for live/active items entering the stream; historical
+ * or already-settled transcript items mount statically to avoid scroll flicker.
+ */
+export function shouldAnimateToolEntrance(
+  state: ToolLifecycleState,
+  reduceMotion: boolean,
+): boolean {
+  if (reduceMotion) return false
+  return state === 'running' || state === 'pending'
+}
+
+export interface ToolDisclosureMotionConfig {
+  animated: boolean
+  duration: number
+  exitDuration: number
+  translateY: number
+  exitTranslateY: number
+  spring: { readonly bounciness: number; readonly speed: number }
+}
+
+export function resolveToolDisclosureMotion(reduceMotion: boolean): ToolDisclosureMotionConfig {
+  if (reduceMotion) {
+    return {
+      animated: false,
+      duration: 0,
+      exitDuration: 0,
+      translateY: 0,
+      exitTranslateY: 0,
+      spring: toolMotionTokens.disclosure.spring,
+    }
+  }
+  return {
+    animated: true,
+    duration: toolMotionTokens.disclosure.duration,
+    exitDuration: toolMotionTokens.disclosure.exitDuration,
+    translateY: toolMotionTokens.disclosure.translateY,
+    exitTranslateY: toolMotionTokens.disclosure.exitTranslateY,
+    spring: toolMotionTokens.disclosure.spring,
+  }
+}
+
+export interface ToolPressMotionConfig {
+  animated: boolean
+  pressedScale: number
+  pressedOpacity: number
+  spring: { readonly bounciness: number; readonly speed: number }
+}
+
+export function resolveToolPressMotion(reduceMotion: boolean): ToolPressMotionConfig {
+  if (reduceMotion) {
+    return {
+      animated: false,
+      pressedScale: 1,
+      pressedOpacity: toolMotionTokens.press.reducedPressedOpacity,
+      spring: toolMotionTokens.press.spring,
+    }
+  }
+  return {
+    animated: true,
+    pressedScale: toolMotionTokens.press.pressedScale,
+    pressedOpacity: toolMotionTokens.press.pressedOpacity,
+    spring: toolMotionTokens.press.spring,
+  }
+}
+
+export interface ToolLiveEffectConfig {
+  spinIcon: boolean
+  pendingPulse: boolean
+  labelPulse: boolean
+  morphOnSettle: boolean
+}
+
+/**
+ * Coordinates continuous lifecycle effects by state and reduced-motion preference:
+ * - `running`: active tool micro-motion and subtle label cadence
+ * - `pending`: calm waiting-for-user amber pulse only (no spinner)
+ * - `finished` / `failed`: zero continuous motion; allows one-shot settle morph
+ */
+export function resolveToolLiveEffect(
+  state: ToolLifecycleState,
+  reduceMotion: boolean,
+): ToolLiveEffectConfig {
+  if (reduceMotion) {
+    return {
+      spinIcon: false,
+      pendingPulse: false,
+      labelPulse: false,
+      morphOnSettle: false,
+    }
+  }
+  if (state === 'running') {
+    return {
+      spinIcon: true,
+      pendingPulse: false,
+      labelPulse: true,
+      morphOnSettle: false,
+    }
+  }
+  if (state === 'pending') {
+    return {
+      spinIcon: false,
+      pendingPulse: true,
+      labelPulse: false,
+      morphOnSettle: false,
+    }
+  }
+  return {
+    spinIcon: false,
+    pendingPulse: false,
+    labelPulse: false,
+    morphOnSettle: true,
+  }
+}
+
+/**
+ * Only animate a status-glyph morph on genuine live lifecycle transitions
+ * (`running -> finished | failed`, `pending -> running | finished | failed`),
+ * avoiding pop-in noise on initial mount or historical transcript renders.
+ */
+export function shouldAnimateStatusTransition(
+  prevState: ToolLifecycleState | undefined,
+  nextState: ToolLifecycleState,
+  reduceMotion: boolean,
+): boolean {
+  if (reduceMotion || prevState === undefined || prevState === nextState) return false
+  if (prevState === 'running') {
+    return nextState === 'finished' || nextState === 'failed' || nextState === 'pending'
+  }
+  if (prevState === 'pending') {
+    return nextState === 'running' || nextState === 'finished' || nextState === 'failed'
+  }
+  return false
 }

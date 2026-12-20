@@ -6,8 +6,8 @@ import type {
   AgentAcpFrameData,
   AgentAcpStreamClosedData,
   AgentAcpStreamOpenParams,
-} from '@dsh-remote/protocol'
-import { ACP_TOOL_CALL_ENDPOINTS } from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
+import { ACP_TOOL_CALL_ENDPOINTS } from '@ds-harness-remote/protocol'
 import type { TypertRpcResult } from '../typert-gateway-contract.js'
 import { projectSessionUpstreamFailure } from '../session-upstream-failure.js'
 import type { AcpImage } from './image-content.js'
@@ -27,6 +27,7 @@ const SESSION_PREFIXES: Record<string, string> = {
   claude: 'claude:',
   hermes: 'hermes:',
   kimi: 'kimi:',
+  copilot: 'copilot:',
 }
 
 export type JsonRecord = Record<string, unknown>
@@ -137,7 +138,7 @@ export interface FollowState {
   accumulatedReasoning?: string
   activeToolCalls: Set<string>
   piToolOutputs: Map<string, { text: string; overflow: boolean }>
-  piToolCalls: Map<string, { name: string; input?: unknown }>
+  piToolCalls: Map<string, { name: string; input?: unknown; titleArguments?: string }>
   piStep?: number
   piAfterTools?: boolean
   piReasoning?: string
@@ -190,6 +191,7 @@ export interface AcpClientLike {
     modes?: AcpSessionModes
     availableCommands?: AcpAvailableCommand[]
     commands?: AcpAvailableCommand[]
+    contextUsage?: AcpContextUsage
     permissionPreset?: string
     running?: boolean
     hasMore?: boolean

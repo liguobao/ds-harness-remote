@@ -61,11 +61,51 @@ describe('classifyControlClose', () => {
   })
 
   it('never retries replacement, revocation, protocol or authorization closes', () => {
-    for (const [code, reason] of [[4003, 'connection replaced'], [4002, 'auth failed'], [4004, 'device revoked'], [4008, 'invalid control frame'], [4011, 'unsupported version']] as const) {
+    for (const [code, reason] of [
+      [4001, ''],
+      [4001, 'AUTH_INVALID'],
+      [4001, 'TOKEN_EXPIRED'],
+      [4001, 'DEVICE_REVOKED'],
+      [4001, 'SLOW_CONSUMER'],
+      [4001, 'CONNECTION_FAILED: extra'],
+      [4001, 'connection_failed'],
+      [4002, 'auth failed'],
+      [4003, ''],
+      [4003, 'connection replaced'],
+      [4003, 'CONNECTION_FAILED'],
+      [4003, 'server shutdown'],
+      [4004, 'device revoked'],
+      [4004, 'server shutdown'],
+      [4008, 'invalid control frame'],
+      [4009, ''],
+      [4009, 'other'],
+      [4011, 'unsupported version'],
+      [1008, 'CONNECTION_FAILED'],
+      [4000, 'unknown'],
+      [4005, 'unknown'],
+      [4099, 'unknown'],
+    ] as const) {
       const result = classifyControlClose(code, reason)
-      expect(result.retryable, `${code} should not be retryable`).toBe(false)
+      expect(result.retryable, `${code}/${reason} should not be retryable`).toBe(false)
+      expect(result.serverShutdown, `${code}/${reason} should not be serverShutdown`).toBe(false)
+      expect(result.heartbeatTimeout, `${code}/${reason} should not be heartbeatTimeout`).toBe(false)
+      expect(result.replaced, `${code}/${reason} replaced flag`).toBe(code === 4003)
     }
-    expect(classifyControlClose(4003, 'connection replaced').replaced).toBe(true)
+  })
+
+  it('classifies exact 4001/CONNECTION_FAILED as retryable heartbeat without serverShutdown or replaced', () => {
+    expect(classifyControlClose(4001, 'CONNECTION_FAILED')).toEqual({
+      serverShutdown: false,
+      heartbeatTimeout: true,
+      retryable: true,
+      replaced: false,
+    })
+    expect(classifyControlClose(4001, '  CONNECTION_FAILED  ')).toEqual({
+      serverShutdown: false,
+      heartbeatTimeout: true,
+      retryable: true,
+      replaced: false,
+    })
   })
 
   it('keeps ordinary network loss retryable', () => {

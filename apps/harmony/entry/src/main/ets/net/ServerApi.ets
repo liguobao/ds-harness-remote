@@ -1,10 +1,11 @@
 import { http } from '@kit.NetworkKit';
+import { url } from '@kit.ArkTS';
 import { bundleManager } from '@kit.AbilityKit';
 import { jsonStr, jsonNum, jsonBool, jsonArr, asArray, asRecord } from '../protocol/Types';
 import { AccountLoginResult, TokenPair, RemoteHostDevice, AuthorizedPeerDevice, DeviceIdentity } from '../model/Types';
 
 /** Fallback when the bundle info cannot be read; must match AppScope/app.json5. */
-const CLIENT_VERSION_FALLBACK: string = '0.6.9';
+const CLIENT_VERSION_FALLBACK: string = '0.6.11';
 
 let clientVersionValue: string = CLIENT_VERSION_FALLBACK;
 
@@ -164,10 +165,15 @@ export function normalizeServerUrl(input: string): string {
   return `${scheme}://${hostPort}${pathPart}`;
 }
 
-export function proGateway(baseUrl: string): string {
-  if (baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn';
-  if (baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn';
-  return baseUrl;
+export function isGatewayOrigin(server: string, candidate: string): boolean {
+  if (candidate === '') return false;
+  try {
+    const parsed = url.URL.parseURL(candidate);
+    return parsed.origin === candidate && parsed.port !== '0' &&
+      (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && candidate === server));
+  } catch {
+    return false;
+  }
 }
 
 export function websocketUrl(baseUrl: string): string {
@@ -475,10 +481,6 @@ export class RemoteServerApi {
     return peer;
   }
 
-  /**
-   * 拉取本连接的短期 ICE 配置（STUN/TURN）。
-   * 直连（lan/p2p/turn）的前提就是这个接口能返回 iceServers；返回空数组说明服务端没配 TURN。
-   */
   async discoverHostGateway(hostId: string): Promise<string> {
     let text: string;
     try {
@@ -488,14 +490,26 @@ export class RemoteServerApi {
         ['NOT_FOUND', 'METHOD_NOT_FOUND', 'REQUEST_FAILED', 'INVALID_MESSAGE'].includes(error.code)) return this.baseUrl;
       throw error as Error;
     }
-    const route = JSON.parse(text) as Record<string, Object>;
+    let route: Record<string, Object> | undefined;
+    try {
+      route = asRecord(JSON.parse(text) as Object);
+    } catch {
+      throw new RemoteApiError('INVALID_MESSAGE', 'Invalid Host gateway response.', 0);
+    }
+    if (route === undefined) throw new RemoteApiError('INVALID_MESSAGE', 'Invalid Host gateway response.', 0);
     const lane = jsonStr(route, 'lane', '');
-    if (lane === 'standard') return this.baseUrl;
-    const peer = proGateway(this.baseUrl);
-    if (lane !== 'pro' || jsonStr(route, 'apiBaseUrl', '') !== peer || jsonStr(route, 'deviceWsUrl', '') !== websocketUrl(peer)) {
+    const id = route['gatewayId'];
+    const api = route['apiBaseUrl'];
+    const ws = route['deviceWsUrl'];
+    if (lane === 'standard' && id === undefined && ws === undefined && (api === undefined || api === this.baseUrl)) {
+      return this.baseUrl;
+    }
+    if ((lane !== 'standard' && lane !== 'pro') ||
+      (id !== undefined && (lane !== 'standard' || typeof id !== 'string' || id.trim() === '')) ||
+      typeof api !== 'string' || !isGatewayOrigin(this.baseUrl, api) || ws !== websocketUrl(api)) {
       throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);
     }
-    return peer;
+    return api;
   }
 
   async iceServersJson(connectionId: string, gateway: string = this.baseUrl): Promise<string> {

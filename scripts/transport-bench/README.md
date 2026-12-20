@@ -111,15 +111,11 @@ DSH_BENCH_MIB=200 DSH_BENCH_TRANSPORT=websocket DSH_BENCH_NATIVE_WS=1 pnpm exec 
 # Then build-device.sh as above.
 ```
 
-The dedicated builder injects `native-websocket-bench.kt.txt` into its temporary
-native source snapshot and restores the original after building. The bridge
-uses RN 0.86's public `WebSocketModule.sendBinary(ByteString, Int)` API on the
-existing socket, avoiding `WebSocket.send(ArrayBuffer)`'s JS Base64 conversion.
-No WebSocket connection, key, nonce, authorization or retransmission is owned by
-the bridge. The JS entry serializes Noise encryption and uses the same upload
-window/credit bounds. This hook is deliberately absent from production sources
-and normal release APKs; promoting it requires a supported production transport
-contract and corresponding reconnect/authorization/compatibility testing.
+With `DSH_BENCH_NATIVE_WS=1`, the benchmark uses the same `RemoteWebSocketBinary`
+sender as the Android LAN upload client. It sends encrypted bytes on the existing
+socket without JS Base64 conversion. The run fails if the native sender is
+unavailable. Omit the flag to measure the standard `WebSocket.send(ArrayBuffer)`
+path with the same upload windows and credit limits.
 
 ## Production LAN upload implementation on a phone
 

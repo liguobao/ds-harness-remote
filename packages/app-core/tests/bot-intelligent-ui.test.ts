@@ -3,7 +3,7 @@ import type { ChatItem, ToolActivity } from '../src/types'
 import { placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
 import { chatSections } from '../src/state/message-helpers'
 import { processSegments } from '../src/screens/chat-process'
-import { botMessageRequest } from '../src/services/bot-catalog'
+import { botMessageRequest, filterVisibleBotMessages } from '../src/services/bot-catalog'
 
 function tool(
   id: string,
@@ -203,12 +203,39 @@ describe('[Feature][Android Bot Mode] Intelligent UI Support (Issue #260)', () =
     const bot1Artifacts = projectUiArtifacts([bot1Tool, bot2Tool], 'host-1', 'bot-session-1')
     expect(bot1Artifacts.map(a => a.uiId)).toEqual(['ui-bot-1'])
 
-    // Hidden turn filtering (simulate exchangeTurns)
-    const hiddenTurns = new Set(['turn-hidden'])
-    const messages = [bot1Tool, hiddenExchangeTool]
-    const visibleMessages = messages.filter(item => !(item.turn !== undefined && hiddenTurns.has(item.turn)))
-    expect(visibleMessages).toHaveLength(1)
-    expect(visibleMessages[0]?.id).toBe('ui-bot-1')
+    // Hidden turn filtering via real filterVisibleBotMessages (keeps approvals/questions, drops hidden turn tools and usageOnly)
+    const hiddenApproval: ChatItem = {
+      kind: 'approval',
+      id: 'app-hidden',
+      sessionId: 'bot-session-1',
+      approvalId: 'ap-1',
+      toolName: 'bash',
+      reason: 'Run command',
+      createdAt: 302,
+      turn: 'turn-hidden',
+    }
+    const hiddenQuestion: ChatItem = {
+      kind: 'question',
+      id: 'q-hidden',
+      sessionId: 'bot-session-1',
+      callId: 'call-q-1',
+      questions: [],
+      createdAt: 303,
+      turn: 'turn-hidden',
+    }
+    const usageMsg: ChatItem = {
+      kind: 'message',
+      id: 'm-usage',
+      sessionId: 'bot-session-1',
+      role: 'assistant',
+      text: 'tokens',
+      usageOnly: true,
+      createdAt: 304,
+      turn: 'turn-1',
+    }
+    const messages = [bot1Tool, hiddenExchangeTool, hiddenApproval, hiddenQuestion, usageMsg]
+    const visibleMessages = filterVisibleBotMessages(messages, ['turn-hidden'])
+    expect(visibleMessages.map(m => m.id)).toEqual(['ui-bot-1', 'app-hidden', 'q-hidden'])
 
     const visibleSections = chatSections(visibleMessages)
     const placed = placeUiArtifacts(projectUiArtifacts(visibleMessages, 'host-1', 'bot-session-1'), visibleSections)
@@ -231,12 +258,21 @@ describe('[Feature][Android Bot Mode] Intelligent UI Support (Issue #260)', () =
 
     // Hidden internal exchange turn patches the card to v2
     const hiddenPatchTool = tool('patch-1', 'ui_patch', 201, patchTable, { ok: true, ui: tableSnapshotV2 }, 'finished', 'bot-session-1', 'turn-hidden')
+    const usageMsg: ChatItem = {
+      kind: 'message',
+      id: 'u-only',
+      role: 'assistant',
+      sessionId: 'bot-session-1',
+      text: '',
+      usageOnly: true,
+      createdAt: 202,
+      turn: 'turn-1',
+    }
 
-    const allMessages = [renderTool, botReply, hiddenPatchTool]
-    const hiddenTurns = new Set(['turn-hidden'])
+    const allMessages = [renderTool, botReply, hiddenPatchTool, usageMsg]
 
-    // Bot mode feeds visible messages to useSessionUiArtifacts
-    const visibleMessages = allMessages.filter(item => !(item.turn !== undefined && hiddenTurns.has(item.turn)))
+    // Bot mode feeds visible messages from filterVisibleBotMessages to useSessionUiArtifacts
+    const visibleMessages = filterVisibleBotMessages(allMessages, ['turn-hidden'])
     expect(visibleMessages).toHaveLength(2)
 
     const visibleSections = chatSections(visibleMessages)

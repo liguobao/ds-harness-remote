@@ -12,9 +12,9 @@ npm run build:renderer
 From the Remote repository root:
 ```sh
 export DSH_INTELLIGENT_UI_RENDERER_BUNDLE=/absolute/path/to/deepseek-harness-intelligent-ui/renderer/renderer.js
-pnpm --filter @dsh-remote/android run build:renderers
-pnpm --filter @dsh-remote/android run check
-pnpm --filter @dsh-remote/android run android
+pnpm --filter @ds-harness-remote/android run build:renderers
+pnpm --filter @ds-harness-remote/android run check
+pnpm --filter @ds-harness-remote/android run android
 ```
 For a future npm release that includes `renderer/renderer.js`, alternatively install `deepseek-harness-intelligent-ui` into the **Android build workspace**; the `build-intelligent-ui.mjs` script discovers the package export automatically. It builds the JS into a TypeScript string module at build time; no network or remote eval/bootstrap is required when the app runs. Rebuild the Android app after changing the renderer. Without the optional bundle the card explicitly falls back, and generated Widget code never executes.
 

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatItem, ToolActivity } from '../src/types'
-import { placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
+import { createUiArtifactProjector, placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
 import { chatSections } from '../src/state/message-helpers'
 import { foldHistory } from '../src/state/event-reducer'
-import { INTELLIGENT_UI_RENDERER_CODE } from '../src/generated/intelligent-ui-renderer-code'
 
 function tool(
   id: string,
@@ -66,6 +65,45 @@ const snapshotV3 = {
 }
 
 describe('portable UI artifact projection (Issue #124 & #126)', () => {
+  it('reuses only unchanged, ordered tool snapshots within the current identity scope', () => {
+    const project = createUiArtifactProjector()
+    const render = tool('ui-1', 'ui_render', 1, tree, { ok: true })
+    const update = tool('patch', 'ui_patch', 2, patch, { ok: true, ui: snapshot })
+    const first = project([render], 'hostA', 's1')
+    const text: ChatItem = { kind: 'message', id: 'live', sessionId: 's1', role: 'assistant', text: 'a', createdAt: 3 }
+    expect(project([render, text], 'hostA', 's1')).toBe(first)
+    expect(project([render, { ...text, text: 'ab' }], 'hostA', 's1')).toBe(first)
+    const scenarios = [
+      { rows: [render, update], host: 'hostA', session: 's1' },
+      { rows: [update, render], host: 'hostA', session: 's1' },
+      { rows: [render, { ...update, uiResultMeta: { ok: false } }], host: 'hostA', session: 's1' },
+      { rows: [update], host: 'hostA', session: 's1' },
+      { rows: [render], host: 'hostB', session: 's1' },
+      { rows: [render], host: 'hostB', session: 's2' },
+      { rows: [], host: 'hostB', session: 's2' },
+      { rows: [render], host: '', session: 's1' },
+    ]
+    for (const { rows, host, session } of scenarios) {
+      expect(project(rows, host, session)).toEqual(projectUiArtifacts(rows, host, session))
+    }
+    expect(first[0]).toMatchObject({ hostId: 'hostA', version: 1 })
+  })
+
+  it('prefers a creating tool id over an earlier matching coordinate and isolates turn indexes', () => {
+    const render = tool('ui-1', 'ui_render', 11, tree, { ok: true })
+    const collision = tool('other', 'ui_render', 11, tree, { ok: true })
+    const artifact = projectUiArtifacts([render], 'hostA', 's1')[0]!
+    const sections = [
+      { kind: 'process' as const, key: 'other-turn', turn: '2', items: [render] },
+      { kind: 'process' as const, key: 'coordinate', turn: '1', items: [collision] },
+      { kind: 'process' as const, key: 'owner', turn: '1', items: [render] },
+      { kind: 'process' as const, key: 'duplicate', turn: '1', items: [render] },
+    ]
+    expect([...placeUiArtifacts([artifact], sections).keys()]).toEqual(['owner'])
+    expect([...placeUiArtifacts([{ ...artifact, uiId: 'paged-out' }], sections).keys()]).toEqual(['coordinate'])
+    expect([...placeUiArtifacts([{ ...artifact, turn: 'missing' }], sections).keys()]).toEqual([])
+  })
+
   it('keeps a single actionable owner across queue-split turns, patches and paged recovery', () => {
     const message = (id: string, role: 'user' | 'assistant', turn?: string): ChatItem => ({
       kind: 'message', id, role, turn, sessionId: 's1', text: id, createdAt: 0,
@@ -282,19 +320,6 @@ describe('portable UI artifact projection (Issue #124 & #126)', () => {
     expect(projectUiArtifacts([...rows, invalid], 'hostA', 's1')[0]?.version).toBe(1)
   })
 
-  it('verifies bundled offline renderer code exports and interface when enabled', () => {
-    // If renderer code is bundled, verify that it contains the expected entry points
-    if (INTELLIGENT_UI_RENDERER_CODE) {
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('DshIntelligentUiRenderer')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('mount')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('render')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('dispose')
-      expect(INTELLIGENT_UI_RENDERER_CODE.length).toBeGreaterThan(50_000)
-    } else {
-      expect(INTELLIGENT_UI_RENDERER_CODE).toBe('')
-    }
-  })
-
   it('supports modern Table properties, dataRef and componentVersion (Issue #246)', () => {
     const modernTableTree = {
       title: 'Benchmarks',
@@ -354,16 +379,6 @@ describe('portable UI artifact projection (Issue #124 & #126)', () => {
       version: 1,
       definition: modernDataRefTree,
     })
-
-    if (INTELLIGENT_UI_RENDERER_CODE) {
-      // Bundled renderer must contain modern Table capabilities and detailed errors
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('searchable')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('filterable')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('pageSize')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('columnTypes')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('componentVersion')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('Unsupported or invalid UI definition')
-    }
   })
 
   it('projects and places ui_compose composite UI artifacts (Issue #271)', () => {

@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import type { AcpAuthDiagnostic, AcpAuthMethod } from '@dsh-remote/protocol'
+import type { AcpAuthDiagnostic, AcpAuthMethod } from '@ds-harness-remote/protocol'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { attachSessionUpstreamFailure } from '../../session-upstream-failure.js'
 import { detectUpstreamAuthFailure } from './auth-diagnostics.js'

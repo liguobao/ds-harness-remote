@@ -1,22 +1,167 @@
 package io.github.liguobao.dshremote
 
+import android.app.Activity
+import android.app.Dialog
+import android.content.ClipData
 import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Color
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.MimeTypeMap
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.MediaController
+import android.widget.VideoView
 import com.facebook.react.bridge.*
+import com.facebook.react.common.LifecycleState
 import java.io.File
 import java.util.concurrent.Executors
 
-/** Publishes only completed, bounded app-cache transfers into system Downloads. */
-class RemoteDownloadsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+/** Publishes or plays only completed, bounded app-cache transfers. */
+class RemoteDownloadsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context), LifecycleEventListener {
+  // The transfer enforces the current network quota. Bound local publication by the largest direct transfer.
+  private val maxFileBytes = 1024L * 1024 * 1024
   private val worker = Executors.newSingleThreadExecutor()
   private val pending = mutableSetOf<Uri>()
-  private var closed = false
+  @Volatile private var closed = false
+  private val videoName = Regex("""remote-video-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\.(mp4|mov|m4v|3gp|webm|mkv)""")
+  private var playback: Playback? = null
+
+  init {
+    context.addLifecycleEventListener(this)
+  }
+
   override fun getName() = "DshRemoteDownloads"
   override fun getConstants(): Map<String, Any> = mapOf("supported" to (Build.VERSION.SDK_INT >= 29))
+
+  // Playback and settlement stay on the UI thread. JS removes the file after settlement.
+  private inner class Playback(val uri: String, activity: Activity, val promise: Promise) {
+    private val dialog = Dialog(activity, android.R.style.Theme_Material_NoActionBar_Fullscreen)
+    private val video = VideoView(dialog.context)
+
+    fun show(file: File) {
+      val root = FrameLayout(dialog.context)
+      root.setBackgroundColor(Color.BLACK)
+      root.fitsSystemWindows = true
+      root.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
+      val close = ImageButton(dialog.context).apply {
+        setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+        contentDescription = context.getString(android.R.string.cancel)
+        setOnClickListener { finish() }
+      }
+      val size = (48 * root.resources.displayMetrics.density).toInt()
+      root.addView(close, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END))
+      dialog.setContentView(root)
+      dialog.setOnDismissListener { finish() }
+      video.setMediaController(MediaController(dialog.context))
+      video.setOnInfoListener { _, what, _ ->
+        if (what == MediaPlayer.MEDIA_INFO_VIDEO_NOT_PLAYING) finish(failed = true)
+        true
+      }
+      video.setOnErrorListener { _, _, _ ->
+        finish(failed = true)
+        true
+      }
+      video.setVideoURI(Uri.fromFile(file))
+      dialog.show()
+      video.start()
+    }
+
+    fun finish(failed: Boolean = false) {
+      if (playback !== this) return
+      playback = null
+      dialog.setOnDismissListener(null)
+      runCatching { video.stopPlayback() }
+      runCatching { dialog.dismiss() }
+      if (failed) promise.reject("VIDEO_FAILED", "Could not play this video")
+      else promise.resolve(null)
+    }
+  }
+
+  @ReactMethod
+  fun playVideo(uri: String, promise: Promise) {
+    context.runOnUiQueueThread {
+      if (playback != null) {
+        promise.reject("VIDEO_FAILED", "Another video is already playing")
+        return@runOnUiQueueThread
+      }
+      try {
+        val activity = requireNotNull(context.currentActivity)
+        check(!closed && context.lifecycleState == LifecycleState.RESUMED && !activity.isFinishing && !activity.isDestroyed)
+        val source = Uri.parse(uri)
+        require(source.scheme == "file" && source.authority.isNullOrEmpty() && source.query == null && source.fragment == null)
+        val file = File(requireNotNull(source.path))
+        val cache = context.cacheDir.canonicalFile
+        require(videoName.matches(file.name) && file.parentFile?.canonicalFile == cache)
+        require(file.canonicalFile == File(cache, file.name) && file.isFile && file.length() in 1L..maxFileBytes)
+        val player = Playback(uri, activity, promise)
+        playback = player
+        player.show(file)
+      } catch (_: Exception) {
+        playback?.finish(failed = true) ?: promise.reject("VIDEO_FAILED", "Could not open this video")
+      }
+    }
+  }
+
+  @ReactMethod
+  fun stopVideo(uri: String, promise: Promise) {
+    context.runOnUiQueueThread {
+      playback?.takeIf { it.uri == uri }?.finish()
+      promise.resolve(null)
+    }
+  }
+
+  // The viewer supplies an Expo FileProvider URI or a verified MediaStore/SAF export.
+  // Wrap VIEW so a saved default handler cannot bypass the user's choice.
+  @ReactMethod
+  fun chooseVideoPlayer(uri: String, mimeType: String, title: String, promise: Promise) {
+    context.runOnUiQueueThread {
+      try {
+        val activity = requireNotNull(context.currentActivity)
+        check(!closed && context.lifecycleState == LifecycleState.RESUMED && !activity.isFinishing && !activity.isDestroyed)
+        val source = Uri.parse(uri)
+        require(source.scheme == "content" && !source.authority.isNullOrEmpty() && mimeType.startsWith("video/"))
+        val view = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(source, mimeType)
+          clipData = ClipData.newRawUri(null, source)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        activity.startActivity(Intent.createChooser(view, title))
+        promise.resolve(null)
+      } catch (_: Exception) {
+        promise.reject("VIDEO_CHOOSER_FAILED", "Could not open the video player chooser")
+      }
+    }
+  }
+
+  override fun onHostResume() = Unit
+  override fun onHostPause() { playback?.finish() }
+  override fun onHostDestroy() { playback?.finish() }
+
+  // Pre-cache exports have no version receipt. Only detect app-owned, published files
+  // in Downloads so the UI can ask before creating another copy. Never infer identity here.
+  @ReactMethod
+  fun hasPriorExport(name: String, bytes: Double, promise: Promise) {
+    worker.execute {
+      val found = runCatching {
+        if (Build.VERSION.SDK_INT < 29 || !bytes.isFinite() || bytes < 0 || bytes > maxFileBytes) return@runCatching false
+        val columns = arrayOf(MediaStore.Downloads._ID)
+        val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.SIZE} = ? AND " +
+          "${MediaStore.Downloads.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.Downloads.IS_PENDING} = 0 AND " +
+          "${MediaStore.Downloads.RELATIVE_PATH} = ?"
+        val args = arrayOf(name, bytes.toLong().toString(), context.packageName, Environment.DIRECTORY_DOWNLOADS + "/")
+        context.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, columns, selection, args, null)
+          ?.use { it.moveToFirst() } ?: false
+      }.getOrDefault(false)
+      promise.resolve(found)
+    }
+  }
 
   @ReactMethod
   fun prepare(source: String, name: String, promise: Promise) {
@@ -28,7 +173,7 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
         require(sourceUri.scheme == "file")
         val file = File(requireNotNull(sourceUri.path)).canonicalFile
         require(file.parentFile == context.cacheDir.canonicalFile && file.name.startsWith("workspace-download-"))
-        require(file.isFile && file.length() <= 100L * 1024 * 1024)
+        require(file.isFile && file.length() <= maxFileBytes)
         require(name.isNotBlank() && name != "." && name != ".." && !name.any { it == '/' || it == '\\' || it.code < 32 })
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
         val values = ContentValues().apply {
@@ -46,7 +191,7 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
               val count = input.read(buffer)
               if (count < 0) break
               total += count
-              check(total <= 100L * 1024 * 1024)
+              check(total <= maxFileBytes)
               output.write(buffer, 0, count)
             }
           }
@@ -87,8 +232,10 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
   }
 
   override fun invalidate() {
+    closed = true
+    context.removeLifecycleEventListener(this)
+    context.runOnUiQueueThread { playback?.finish() }
     synchronized(pending) {
-      closed = true
       pending.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
       pending.clear()
     }

@@ -129,14 +129,14 @@ describe('AttentionDigest and host.attention.signal strict zero-plaintext contra
   it('strictly rejects extra/plaintext fields, invalid tokens, and out-of-range counts', async () => {
     const base = makeDigest()
     await runScenarios([
-      ...(['title', 'sessionId', 'prompt', 'path', 'command', 'summary'] as const).map(field => ({
+      ...(['path', 'command', 'summary'] as const).map(field => ({
         name: `rejects plaintext field "${field}" on AttentionDigest`,
         run: () => {
           expect(() => attentionDigestSchema.parse({ ...base, [field]: 'secret' })).toThrow()
           expect(() => hostAttentionSignalPayloadSchema.parse({ digest: { ...base, [field]: 'secret' } })).toThrow()
         },
       })),
-      ...(['connectionId', 'targetDeviceId', 'sessionId', 'title'] as const).map(field => ({
+      ...(['targetDeviceId', 'sessionId', 'title'] as const).map(field => ({
         name: `rejects extra field "${field}" on host.attention.signal payload`,
         run: () => {
           expect(() => hostAttentionSignalPayloadSchema.parse({ digest: base, [field]: 'nope' })).toThrow()

@@ -346,7 +346,7 @@ class RemoteForegroundService : Service() {
         val builder = NotificationCompat.Builder(this, LIVE_CHANNEL_ID)
           .setPriority(NotificationCompat.PRIORITY_DEFAULT)
           .setSmallIcon(R.mipmap.ic_launcher_foreground)
-          .setContentTitle("$status · $safeTitle")
+          .setContentTitle(safeTitle)
           .setContentText(task.summary.ifBlank { displayStatus })
           .setPublicVersion(publicNotification)
           .setContentIntent(pendingIntent)

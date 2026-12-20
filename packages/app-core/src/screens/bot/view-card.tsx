@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
-import { PanResponder, ScrollView, Text, TextInput, View } from 'react-native'
+import { PanResponder, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Toggle } from '../../ui/toggle'
 import { Minus, Plus } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
@@ -75,7 +76,7 @@ function ViewNode(props: NodeProps) {
       : resolvedTone === 'good'
         ? colors.success
         : resolvedTone === 'info'
-          ? colors.primary
+          ? colors.muted
           : resolvedTone === 'muted'
             ? colors.muted
             : colors.ink
@@ -102,11 +103,11 @@ function ViewNode(props: NodeProps) {
         <NativeMarkdown text={display(node.text)} />
       </View>
     )
-    case 'metric': return <View><Text style={styles.muted}>{text(node.label)}</Text><Text selectable style={[styles.title, { color: tone }]}>{display(node.value)}</Text>{!!node.caption && <Text style={styles.muted}>{display(node.caption)}</Text>}</View>
+    case 'metric': return <View><Text style={styles.muted}>{text(node.label)}</Text><Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={[styles.title, { color: tone }]}>{display(node.value)}</Text>{!!node.caption && <Text style={styles.muted}>{display(node.caption)}</Text>}</View>
     case 'progress': {
       const percent = node.percent !== undefined ? Number(value(node.percent)) : Number(value(node.max)) > 0 ? Number(value(node.value)) / Number(value(node.max)) * 100 : 0
       const bounded = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0
-      const barColor = resolvedTone === 'bad' || resolvedTone === 'warn' || resolvedTone === 'good' ? tone : colors.primary
+      const barColor = resolvedTone === 'bad' || resolvedTone === 'warn' || resolvedTone === 'good' ? tone : colors.muted
       return (
         <View style={{ gap: 6 }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: bounded }}>
           <Text style={styles.body}>{text(node.label)} · {Math.round(bounded)}%{node.valueLabel ? ` · ${display(node.valueLabel)}` : ''}</Text>
@@ -118,11 +119,11 @@ function ViewNode(props: NodeProps) {
     }
     case 'table': return <ScrollView horizontal><View>
       <View style={styles.tableRow}>{objects(node.columns).map((column, i) => <Text key={i} style={styles.cell}>{text(column.label) || text(column.key)}</Text>)}</View>
-      {(node.rows as unknown[][]).map((row, i) => <View key={i} style={styles.tableRow}>{row.map((cell, j) => <Text selectable key={j} style={styles.cell}>{display(cell)}</Text>)}</View>)}
+      {(node.rows as unknown[][]).map((row, i) => <View key={i} style={styles.tableRow}>{row.map((cell, j) => <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} key={j} style={styles.cell}>{display(cell)}</Text>)}</View>)}
     </View></ScrollView>
     case 'chart': return <BotChart node={node} scope={scope} />
     case 'sources': return <View style={styles.section}>{objects(node.items).map((item, i) => <View key={i}><Text style={styles.body}>{text(item.label)}</Text><NativeMarkdown text={`<${text(item.url)}>`} /></View>)}</View>
-    case 'html': return <View style={styles.section}>{!!text(node.summary) && <Text selectable style={styles.body}>{text(node.summary)}</Text>}<Text style={styles.muted}>{s.bots.htmlFallback}</Text></View>
+    case 'html': return <View style={styles.section}>{!!text(node.summary) && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.body}>{text(node.summary)}</Text>}<Text style={styles.muted}>{s.bots.htmlFallback}</Text></View>
     case 'slider': case 'number': return <NumberInput node={node} value={input} change={value => change(id, value)} />
     case 'toggle': return <View style={styles.row}><Text style={[styles.body, styles.grow]}>{text(node.label)}</Text><Toggle accessibilityLabel={text(node.label)} value={input === true} onValueChange={value => change(id, value)} trackColor={{ true: colors.primary }} /></View>
     case 'choice': return <View style={styles.section}><Text style={styles.body}>{text(node.label)}</Text>{objects(node.options).map((option, i) => <BotChoice key={i} label={text(option.label)} checked={input === choiceValue(option)} disabled={false} onPress={() => change(id, choiceValue(option))} />)}</View>
@@ -167,7 +168,7 @@ function ViewNode(props: NodeProps) {
         return (
           <View style={styles.field} key={i}>
             <Text style={styles.body}>{text(field.label)}</Text>
-            <TextInput
+            <ThemedTextInput
               accessibilityLabel={text(field.label)}
               placeholder={text(field.placeholder)}
               placeholderTextColor={colors.muted}
@@ -208,7 +209,7 @@ function NumberInput({ node, value, change }: { node: BotObject; value: unknown;
   return <View style={styles.field}>
     <Text style={styles.body}>{label}{node.unit ? ` (${text(node.unit)})` : ''}</Text>
     <View style={styles.row}><IconButton label={`${s.bots.decrease}: ${label}`} icon={Minus} disabled={min !== undefined && number <= min} onPress={() => increment(-1)} />
-      <TextInput accessibilityLabel={label} style={[styles.input, styles.grow]} keyboardType="numbers-and-punctuation" value={draft} maxLength={40} onChangeText={text => { setDraft(text); change(text.trim() ? Number(text) : NaN) }} />
+      <ThemedTextInput accessibilityLabel={label} style={[styles.input, styles.grow]} keyboardType="numbers-and-punctuation" value={draft} maxLength={40} onChangeText={text => { setDraft(text); change(text.trim() ? Number(text) : NaN) }} />
       <IconButton label={`${s.bots.increase}: ${label}`} icon={Plus} disabled={max !== undefined && number >= max} onPress={() => increment(1)} />
     </View>
     {node.type === 'slider' && min !== undefined && max !== undefined && max > min && <LocalSlider label={label} min={min} max={max} step={step} value={Number.isFinite(number) ? number : min} change={update} />}

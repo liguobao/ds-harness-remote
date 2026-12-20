@@ -1,4 +1,5 @@
 import assets from './assets/characters.json'
+import { hexRelativeLuminance, mixHexColors } from '../../ui/theme'
 
 export interface AvatarCharacter {
   label?: string
@@ -89,14 +90,29 @@ export function resolveAvatarColor(color: string | undefined, botId: string): st
   return botId ? defaultAvatarColor(botId) : 'black'
 }
 
-export function resolveAvatarFill(color: string, scheme: 'light' | 'dark'): string {
-  if (/^#[0-9a-f]{6}$/i.test(color)) return color
+export function resolveAvatarFill(color: string, scheme: 'light' | 'dark', highContrast = false): string {
   const resolved = Object.hasOwn(INKS, color)
     ? color
     : Object.hasOwn(LEGACY_INKS, color)
       ? LEGACY_INKS[color]!
       : 'deepseek'
-  return INKS[resolved]?.[scheme === 'dark' ? 1 : 0] ?? INKS.deepseek?.[0] ?? '#4D6BFE'
+  const raw = /^#[0-9a-f]{6}$/i.test(color)
+    ? color
+    : INKS[resolved]?.[scheme === 'dark' ? 1 : 0] ?? INKS.deepseek?.[0] ?? '#4D6BFE'
+  if (!highContrast) return raw
+  // The shape body is a large graphic on the canvas: keep >= 3:1 against the
+  // high-contrast page (pure white / pure black) by deepening light fills
+  // toward black and lifting dark fills toward white.
+  const backgroundLuminance = scheme === 'dark' ? 0 : 1
+  const target = scheme === 'dark' ? '#FFFFFF' : '#000000'
+  let adjusted = raw
+  for (const weight of [0.18, 0.36, 0.54, 0.72]) {
+    const luminance = hexRelativeLuminance(adjusted)
+    const ratio = (Math.max(luminance, backgroundLuminance) + 0.05) / (Math.min(luminance, backgroundLuminance) + 0.05)
+    if (ratio >= 3) break
+    adjusted = mixHexColors(target, raw, weight)
+  }
+  return adjusted
 }
 
 export function avatarCharacterOf(shapeId: string): AvatarCharacter {

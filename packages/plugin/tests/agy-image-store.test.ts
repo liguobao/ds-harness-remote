@@ -15,6 +15,16 @@ describe('AGY temporary image attachments', () => {
     expect(() => parseAcpCall('session/prompt', { sessionId: 'session', prompt: Array(5).fill(image) })).toThrow()
   })
 
+  it('reads JPEG dimensions after large metadata segments and marker padding', () => {
+    const metadata = Buffer.alloc(65537)
+    metadata.set([0xff, 0xe1, 0xff, 0xff])
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), metadata, metadata, metadata,
+      Buffer.from([0xff, 0xff, 0x01, 0xff, 0xc0, 0, 11, 8, 0, 20, 0, 30, 1, 1, 0x11, 0])])
+    const input = { type: 'image', mimeType: 'image/jpeg', data: jpeg.toString('base64') }
+    expect(parseAcpImage(input)).toEqual(input)
+    expect(() => parseAcpImage({ ...input, data: jpeg.subarray(0, -5).toString('base64') })).toThrow()
+  })
+
   it('stages private files, restores referenced images, isolates sessions and expires files', async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'agy-image-test-')))
     try {

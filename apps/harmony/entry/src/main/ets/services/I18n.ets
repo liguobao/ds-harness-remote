@@ -107,6 +107,7 @@ function buildEnglish(): Map<string, string> {
   map.set('信任并继续', 'Trust and continue');
   map.set('清除', 'Clear');
   map.set('主机详情', 'Host details');
+  map.set('未能确认命令结果，请先检查会话状态。', 'Command result unconfirmed. Check the session before trying again.');
   map.set('复制回复', 'Copy answer');
   map.set('远程', 'Remote');
   map.set('最近访问', 'Recently visited');
@@ -275,6 +276,7 @@ function buildEnglish(): Map<string, string> {
   map.set('NOISE IK 握手 · 能力协商需要几秒', 'Noise IK handshake · negotiating capabilities takes a few seconds');
   // —— 会话面板 ——
   map.set('搜索会话…', 'Search sessions…');
+  map.set('搜索会话或消息…', 'Search sessions or messages…');
   map.set('会话名称', 'Session name');
   map.set('新会话', 'New session');
   map.set('今天', 'Today');
@@ -342,6 +344,20 @@ function buildEnglish(): Map<string, string> {
   map.set('图片加载中…', 'Loading image…');
   map.set('图片加载失败', 'Image failed to load');
   map.set('无法打开链接', 'Could not open link');
+  map.set('点击预览', 'Tap to preview');
+  map.set('打开', 'Open');
+  map.set('新建会话', 'New session');
+  map.set('选择工作区（会话创建后不能修改）', 'Pick a workspace (fixed after creation)');
+  map.set('当前工作区', 'Current workspace');
+  map.set('沿用上一个会话的目录', 'Reuse the previous session folder');
+  map.set('主机还没配置工作区，将沿用当前工作区', 'No workspace is configured on the host; the current workspace will be reused.');
+  map.set('加载超时（Host 无响应）', 'Loading timed out (Host not responding)');
+  map.set('需要审批', 'Approval needed');
+  map.set('打开 App 处理', 'Open the app to handle it');
+  map.set('本轮已完成', 'Turn complete');
+  map.set('打开 App 查看回复', 'Open the app to view the reply');
+  map.set('需要回答', 'Input needed');
+  map.set('主机有新的提问，打开 App 处理', 'The host has a new question. Open the app to answer.');
   // —— 登录 / 设备页补漏 ——
   map.set('未配置服务器', 'No server configured');
   map.set('授权链接已复制', 'Authorization link copied');
@@ -366,6 +382,7 @@ function buildEnglish(): Map<string, string> {
   map.set('会话设置', 'Session settings');
   map.set('对话信息', 'Conversation info');
   map.set('工作区信息', 'Workspace info');
+  map.set('主机拒绝读取此路径。', 'The host denied read access to this path.');
   map.set('工作区目录', 'Workspace directory');
   map.set('服务器', 'Server');
   map.set('进入', 'Enter');
@@ -636,9 +653,20 @@ function buildEnglish(): Map<string, string> {
   map.set('连接中断，正在重连…', 'Connection lost — reconnecting…');
   map.set('连接诊断', 'Connection diagnostics');
   map.set('连接详情', 'Connection details');
+  map.set('连接方式', 'Connection mode');
+  map.set('自动（推荐）', 'Automatic (recommended)');
+  map.set('TURN 中转', 'TURN relay');
+  map.set('服务器转发', 'Server relay');
+  map.set('LAN / P2P 优先，逐级回退。', 'Prefer LAN / P2P, falling back step by step.');
+  map.set('跳过直连，TURN 优先，Relay 回退。', 'Skip direct links: prefer TURN, fall back to Relay.');
+  map.set('仅通过服务器 Relay 连接。', 'Connect only through the server Relay.');
   map.set('链路日志（已落盘，重启 App 也保留）', 'Link log (persisted; survives app restart)');
   map.set('鲸娘在干活', 'Mochi is working');
   map.set('鲸娘在待命（设置里可关掉）', 'Mochi is idle (can be turned off in settings)');
+  map.set('询问智能体', 'Ask Agent');
+  map.set('展开引用', 'Expand quote');
+  map.set('收起引用', 'Collapse quote');
+  map.set('移除引用', 'Remove quote');
 
   return map;
 }

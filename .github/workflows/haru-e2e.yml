@@ -40,13 +40,18 @@ jobs:
             echo "sha=$CI_SHA" >> "$GITHUB_OUTPUT"
           fi
 
-  android:
+  check-runner-hours:
     needs: select
     if: needs.select.outputs.sha != ''
+    uses: ./.github/workflows/harmony-runner-window.yml
+
+  android:
+    needs: [select, check-runner-hours]
+    if: needs.check-runner-hours.outputs.available == 'true'
     env:
       HARU_TARGET_SHA: ${{ needs.select.outputs.sha }}
     runs-on: [self-hosted, linux, x64, harmonyos]
-    timeout-minutes: 90
+    timeout-minutes: 105
     steps:
       - name: Initialize failure report
         shell: bash
@@ -60,6 +65,11 @@ jobs:
           ref: ${{ needs.select.outputs.sha }}
           persist-credentials: false
 
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: packages/tui/package.json
+
       - name: Run dsh-e2e on haru
         shell: bash
         run: |
@@ -71,14 +81,15 @@ jobs:
           [[ "$RUNNER_NAME" == haru-harmony ]]
           preflight "Locating Codex on the runner"
           if ! command -v codex >/dev/null; then
-            source "$HOME/.nvm/nvm.sh"
-            nvm use default >/dev/null
+            # Make Codex available without replacing the workspace Node and pnpm.
+            codex_bin=$(source "$HOME/.nvm/nvm.sh" && nvm which default)
+            export PATH="$PATH:$(dirname "$codex_bin")"
           fi
           command -v codex >/dev/null
           preflight "Checking installed dsh-e2e skill"
           test -r "${CODEX_HOME:-$HOME/.codex}/skills/dsh-e2e/SKILL.md"
           preflight "Starting report monitor"
-          python3 .github/scripts/haru_e2e.py
+          python3 -B .github/scripts/haru_e2e.py
 
       - name: Summarize acceptance
         if: always() && env.HARU_REPORT != ''

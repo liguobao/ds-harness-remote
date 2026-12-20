@@ -1,11 +1,12 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import { RemoteTypertGateway, type RemoteClientCore } from '@dsh-remote/client-core'
+import { RemoteTypertGateway, WorkspaceDownloads, type RemoteClientCore } from '@ds-harness-remote/client-core'
 import { HarnessSessionTools } from '../src/services/session-tools'
 import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from '../src/services/image-preview-metadata'
 import {
   classifyWorkspaceFile,
   loadWorkspacePreview,
+  loadWorkspaceTextPreview,
   loadWorkspaceDownload,
   MAX_DOWNLOAD_BYTES,
   MAX_MISSING_FONTS,
@@ -15,6 +16,7 @@ import {
   PREVIEW_CHUNK_BYTES,
   safeOpenMimeType,
   sanitizeOpenFileName,
+  workspaceVideoExtension,
   WORKSPACE_PREVIEW_CHANGED,
   WORKSPACE_PREVIEW_INVALID,
   WORKSPACE_PREVIEW_TOO_LARGE,
@@ -113,6 +115,7 @@ function webp(width: number, height: number, flavor: 'lossy' | 'lossless' | 'ext
 
 function fakeTools() {
   const mocks = {
+    downloadLimit: () => 100 * 1024 * 1024,
     statFile: vi.fn(),
     readBytes: vi.fn(),
     officeGeneration: vi.fn(),
@@ -136,6 +139,29 @@ function imageTools(image: Uint8Array, overrides: Record<string, unknown> = {}) 
     chunk(image.subarray(offset as number), offset as number, true, { bytes: image.byteLength }))
   return fixture
 }
+
+describe('workspace text preview', () => {
+  it('loads the full document and decodes UTF-8 across chunk boundaries', async () => {
+    const prefix = '# 标题\r\n'.padEnd(PREVIEW_CHUNK_BYTES - 5, 'a')
+    const text = prefix + '🙂\r\n' + '下一行\r\n'.repeat(201) + '文档末尾'
+    const bytes = encoder.encode(text)
+    const { tools, mocks } = fakeTools()
+    mocks.statFile.mockResolvedValue(stat({ bytes: bytes.byteLength }))
+    mocks.readBytes.mockImplementation(async (_session, _path, offset: number, length: number) => {
+      const end = Math.min(offset + length, bytes.byteLength)
+      return chunk(bytes.subarray(offset, end), offset, end === bytes.byteLength, { bytes: bytes.byteLength })
+    })
+
+    vi.stubGlobal('atob', undefined)
+    vi.stubGlobal('btoa', undefined)
+    try {
+      await expect(loadWorkspaceTextPreview(tools, 'session', 'draft.md')).resolves.toBe(text)
+      expect(mocks.readBytes).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
 
 describe('workspace bytes through the shared Remote Gateway', () => {
   it('previews and downloads bytes restored by the Gateway', async () => {
@@ -170,7 +196,12 @@ describe('workspace bytes through the shared Remote Gateway', () => {
         } else {
           const previewKind = isOffice ? 'office' : kind
           const preview = await loadWorkspacePreview(tools, 'codex:thread', path, previewKind)
-          expect(preview).toEqual({ data: base64(bytes), mimeType: kind === 'image' ? 'image/png' : 'application/pdf', missingFonts: [] })
+          expect(preview).toEqual({
+            data: base64(bytes),
+            mimeType: kind === 'image' ? 'image/png' : 'application/pdf',
+            missingFonts: [],
+            ...(isOffice ? {} : { version: VERSION }),
+          })
           if (kind === 'image') expect(rpc.mock.calls.filter(([, request]) => request.endpoint === 'workspaceFiles/readBytes')).toHaveLength(2)
           if (kind === 'office') {
             expect(rpc.mock.calls.map(([, request]) => request.endpoint)).toEqual([
@@ -196,6 +227,9 @@ describe('workspace file classification', () => {
     expect(classifyWorkspaceFile(DOC_PATH)).toBe('office')
     expect(classifyWorkspaceFile('docs/report.docm')).toBe('unsupported')
     expect(classifyWorkspaceFile('src/main.ts')).toBe('text')
+    expect(classifyWorkspaceFile('src/main.mts')).toBe('text')
+    expect(classifyWorkspaceFile('clips/demo.MP4')).toBe('video')
+    expect(classifyWorkspaceFile('clips/stream.m3u8')).toBe('unsupported')
     expect(classifyWorkspaceFile('Dockerfile')).toBe('text')
     expect(classifyWorkspaceFile('assets/logo.svg')).toBe('text')
     expect(classifyWorkspaceFile('index.html')).toBe('text')
@@ -278,6 +312,21 @@ describe('image preview metadata', () => {
 })
 
 describe('workspace image and PDF previews', () => {
+  it('preserves every byte and padding across preview encoding buffers', async () => {
+    const stride = 192 * 1024
+    for (const length of [stride, stride + 1, stride + 2, stride + 303]) {
+      const { mocks, tools } = fakeTools()
+      const image = new Uint8Array(length)
+      const header = png(2, 2)
+      image.set(header)
+      for (let i = header.length; i < length; i++) image[i] = (i * 37) & 255
+      mocks.statFile.mockResolvedValue(stat({ bytes: length }))
+      mocks.readBytes.mockResolvedValue(chunk(image, 0, true, { bytes: length }))
+      const preview = await loadWorkspacePreview(tools, 's1', IMAGE_PATH, 'image')
+      expect(preview.data).toBe(base64(image))
+    }
+  })
+
   it('assembles bounded readBytes chunks into canonical base64 and re-checks the file status', async () => {
     const { mocks, tools } = fakeTools()
     const image = png(2, 2, 7)
@@ -290,7 +339,7 @@ describe('workspace image and PDF previews', () => {
 
     const preview = await loadWorkspacePreview(tools, 's1', IMAGE_PATH, 'image', signal)
 
-    expect(preview).toEqual({ data: base64(image), mimeType: 'image/png', missingFonts: [] })
+    expect(preview).toEqual({ data: base64(image), mimeType: 'image/png', missingFonts: [], version: VERSION })
     expect(preview.data).not.toBe(base64(head) + base64(image.subarray(8)))
     expect(mocks.statFile).toHaveBeenCalledTimes(2)
     expect(mocks.readBytes.mock.calls).toEqual([
@@ -494,14 +543,14 @@ describe('workspace image and PDF previews', () => {
           const { mocks, tools } = fakeTools()
           mocks.statFile.mockResolvedValue(stat())
           mocks.readBytes.mockImplementation(async (_session, _path, offset, length) =>
-            chunk(new Uint8Array(length as number).fill(7), offset as number, false),
+            ({ ...chunk(new Uint8Array(), offset as number, false), data: new Uint8Array(length as number).fill(7) }),
           )
           await expect(loadWorkspacePreview(tools, 's1', IMAGE_PATH, 'image')).rejects.toMatchObject({
             code: WORKSPACE_PREVIEW_TOO_LARGE,
-            details: { maxBytes: MAX_PREVIEW_BYTES },
+            details: { maxBytes: MAX_DOWNLOAD_BYTES },
           })
           expect(mocks.readBytes.mock.calls.length).toBeLessThanOrEqual(
-            Math.ceil((MAX_PREVIEW_BYTES + 1) / PREVIEW_CHUNK_BYTES) + 1,
+            Math.ceil((MAX_DOWNLOAD_BYTES + 1) / PREVIEW_CHUNK_BYTES) + 1,
           )
         },
       },
@@ -510,7 +559,7 @@ describe('workspace image and PDF previews', () => {
 
   it('refuses oversized files before reading and cancels without replaying', async () => {
     const { mocks, tools } = fakeTools()
-    mocks.statFile.mockResolvedValue(stat({ bytes: MAX_PREVIEW_BYTES + 1 }))
+    mocks.statFile.mockResolvedValue(stat({ bytes: MAX_DOWNLOAD_BYTES + 1 }))
     await expect(loadWorkspacePreview(tools, 's1', IMAGE_PATH, 'image')).rejects.toMatchObject({ code: WORKSPACE_PREVIEW_TOO_LARGE })
     expect(mocks.readBytes).not.toHaveBeenCalled()
 
@@ -534,7 +583,7 @@ describe('workspace image and PDF previews', () => {
       absolutePath: '/workspace/docs/guide.pdf', version: VERSION, offset: 0, data: base64(PDF_BYTES), eof: true, bytes: PDF_BYTES.byteLength,
     })
     await expect(loadWorkspacePreview(tools, 's1', 'docs/guide.pdf', 'pdf')).resolves.toEqual({
-      data: base64(PDF_BYTES), mimeType: 'application/pdf', missingFonts: [],
+      data: base64(PDF_BYTES), mimeType: 'application/pdf', missingFonts: [], version: VERSION,
     })
 
     const renamed = fakeTools()
@@ -545,24 +594,24 @@ describe('workspace image and PDF previews', () => {
     await expect(loadWorkspacePreview(renamed.tools, 's1', IMAGE_PATH, 'pdf')).rejects.toMatchObject({ code: WORKSPACE_PREVIEW_UNSUPPORTED })
   })
 
-  it('allows the larger PDF preview budget without changing the image budget', async () => {
-    const largerThanImageBudget = new Uint8Array(MAX_PREVIEW_BYTES + 1)
-    largerThanImageBudget.set(new TextEncoder().encode('%PDF-1.4\n'))
-    largerThanImageBudget.set(new TextEncoder().encode('%%EOF'), largerThanImageBudget.length - 5)
+  it('keeps PDF limits independent of the download budget for images', async () => {
+    const largerThanTextBudget = new Uint8Array(MAX_PREVIEW_BYTES + 1)
+    largerThanTextBudget.set(new TextEncoder().encode('%PDF-1.4\n'))
+    largerThanTextBudget.set(new TextEncoder().encode('%%EOF'), largerThanTextBudget.length - 5)
     const pdf = fakeTools()
     pdf.mocks.statFile.mockResolvedValue({
-      absolutePath: '/workspace/docs/large.pdf', version: VERSION, bytes: largerThanImageBudget.byteLength,
+      absolutePath: '/workspace/docs/large.pdf', version: VERSION, bytes: largerThanTextBudget.byteLength,
     })
     pdf.mocks.readBytes.mockImplementation(async (_session, _path, offset, length) => {
       const start = offset as number
-      const end = Math.min(largerThanImageBudget.byteLength, start + (length as number))
+      const end = Math.min(largerThanTextBudget.byteLength, start + (length as number))
       return {
         absolutePath: '/workspace/docs/large.pdf', version: VERSION, offset: start,
-        data: base64(largerThanImageBudget.subarray(start, end)), eof: end === largerThanImageBudget.byteLength,
-        bytes: largerThanImageBudget.byteLength,
+        data: base64(largerThanTextBudget.subarray(start, end)), eof: end === largerThanTextBudget.byteLength,
+        bytes: largerThanTextBudget.byteLength,
       }
     })
-    // This file is larger than the image budget but remains within the PDF budget.
+    // This file is larger than the text budget but remains within the PDF budget.
     await expect(loadWorkspacePreview(pdf.tools, 's1', 'docs/large.pdf', 'pdf')).resolves.toMatchObject({ mimeType: 'application/pdf' })
 
     const oversized = fakeTools()
@@ -574,9 +623,19 @@ describe('workspace image and PDF previews', () => {
     expect(oversized.mocks.readBytes).not.toHaveBeenCalled()
 
     const image = fakeTools()
-    image.mocks.statFile.mockResolvedValue(stat({ bytes: MAX_PREVIEW_BYTES + 1 }))
+    image.mocks.statFile.mockResolvedValue(stat({ bytes: MAX_DOWNLOAD_BYTES + 1 }))
     await expect(loadWorkspacePreview(image.tools, 's1', IMAGE_PATH, 'image'))
-      .rejects.toMatchObject({ code: WORKSPACE_PREVIEW_TOO_LARGE, details: { maxBytes: MAX_PREVIEW_BYTES } })
+      .rejects.toMatchObject({ code: WORKSPACE_PREVIEW_TOO_LARGE, details: { maxBytes: MAX_DOWNLOAD_BYTES } })
+
+    const photo = png(1024, 768, MAX_PREVIEW_BYTES)
+    image.mocks.statFile.mockResolvedValue(stat({ bytes: photo.length }))
+    image.mocks.readBytes.mockImplementation(async (_session, _path, offset, length) => {
+      const start = offset as number
+      const end = Math.min(photo.length, start + (length as number))
+      return chunk(photo.subarray(start, end), start, end === photo.length, { bytes: photo.length })
+    })
+    const preview = await loadWorkspacePreview(image.tools, 's1', IMAGE_PATH, 'image')
+    expect(preview.data).toBe(base64(photo))
   })
 })
 
@@ -769,12 +828,17 @@ describe('workspace download bounds', () => {
       return chunk(bytes.subarray(start, end), start, end === bytes.length, { bytes: bytes.length })
     })
     let written = 0
+    const progress = vi.fn(({ receivedBytes, totalBytes }) => {
+      expect(receivedBytes).toBe(written)
+      expect(totalBytes).toBe(bytes.byteLength)
+    })
     await loadWorkspaceDownload(tools, 'session', 'archive.apk', data => {
       expect(data.byteLength).toBeLessThanOrEqual(PREVIEW_CHUNK_BYTES)
       expect(data.every(value => value === 42)).toBe(true)
       written += data.byteLength
-    })
+    }, undefined, progress)
     expect(written).toBe(bytes.byteLength)
+    expect(progress).toHaveBeenCalledTimes(1 + Math.ceil(bytes.byteLength / PREVIEW_CHUNK_BYTES))
   })
 })
 
@@ -794,11 +858,15 @@ describe('workspace download interruption', () => {
           if (name === 'cancel') controller.abort()
           if (name === 'write-failure') throw failure
         })
-        const download = loadWorkspaceDownload(tools, 'session', IMAGE_PATH, write, controller.signal)
+        const progress = vi.fn()
+        const download = loadWorkspaceDownload(tools, 'session', IMAGE_PATH, write, controller.signal, progress)
         if (name === 'write-failure') await expect(download).rejects.toBe(failure)
         else await expect(download).rejects.toMatchObject({ code: name === 'cancel' ? 'RPC_ABORTED' : WORKSPACE_PREVIEW_CHANGED })
         expect(write).toHaveBeenCalledTimes(1)
         expect(mocks.readBytes).toHaveBeenCalledTimes(1)
+        expect(progress.mock.calls).toEqual(name === 'changed'
+          ? [[{ receivedBytes: 0, totalBytes: 2 }], [{ receivedBytes: 2, totalBytes: 2 }]]
+          : [[{ receivedBytes: 0, totalBytes: 2 }]])
       },
     })))
   })
@@ -823,6 +891,27 @@ describe('workspace download maximum', () => {
 })
 
 describe('open/save filename sanitization and MIME allowlist', () => {
+  it('limits native playback to supported local containers and identifies videos for Android viewers', async () => {
+    await runScenarios([
+      ['clip.MP4', 'mp4', 'mp4', 'video/mp4'],
+      ['path/to/test.Mov', 'mov', 'mov', 'video/quicktime'],
+      ['clip.m4v', 'm4v', 'm4v', 'video/x-m4v'],
+      ['clip.3gp', '3gp', '3gp', 'video/3gpp'],
+      ['clip.webm', undefined, 'webm', 'video/webm'],
+      ['clip.mkv', undefined, 'mkv', 'video/x-matroska'],
+      ['clip.avi', undefined, undefined, 'video/x-msvideo'],
+      ...['clip.mp4.m3u8', 'clip.mp4.apk', 'src/main.ts', 'main.mts', 'mp4', '.mp4', 'clip.constructor']
+        .map(path => [path, undefined, undefined, 'application/octet-stream']),
+    ].map(([path, ios, android, mime]) => ({
+      name: path!,
+      run: () => {
+        expect(workspaceVideoExtension(path!, 'ios')).toBe(ios)
+        expect(workspaceVideoExtension(path!, 'android')).toBe(android)
+        expect(safeOpenMimeType(path!)).toBe(mime)
+      },
+    })))
+  })
+
   it('preserves file extension when truncating filenames longer than 120 chars', () => {
     const longPdf = `${'长文件名样本'.repeat(30)}.pdf`
     const sanitized = sanitizeOpenFileName(longPdf)
@@ -837,4 +926,61 @@ describe('open/save filename sanitization and MIME allowlist', () => {
     expect(safeOpenMimeType('vector.svg')).toBe('application/octet-stream')
     expect(sanitizeOpenFileName('../dir/..')).toBe('file')
   })
+})
+
+it('streams a converted XLSX above the secure frame size and saves only the original on Relay', async () => {
+  const transferId = '018f4321-1234-7123-8123-123456789abc'
+  const path = 'docs/report.xlsx'
+  const source = { absolutePath: '/workspace/docs/report.xlsx', version: VERSION, bytes: 270651 }
+  const original = new Uint8Array(source.bytes).fill(42)
+  const pdf = new Uint8Array(17 * 1024 * 1024 + 3)
+  pdf.set(encoder.encode('%PDF-1.7\n'))
+  pdf.set(encoder.encode('%%EOF\n'), pdf.length - 6)
+  const { bytes: _, ...metadata } = source
+  const office = { ...metadata, generation: 'g1', missingFonts: ['Example'] }
+  const chunkBytes = 1024 * 1024
+  let data = original
+  const rpc = vi.fn(async (method: string, args: { endpoint?: string; office?: string; index: number }) => {
+    if (method === 'harness.remote.call' && args.endpoint === 'workspaceFiles/stat') return { ok: true, value: source }
+    if (method === 'harness.remote.call' && args.endpoint === 'officeKit/generation') return { ok: true, value: 'g1' }
+    if (method === 'workspace.download.open') {
+      data = args.office === 'officeKit' ? pdf : original
+      return { transferId, chunkBytes, totalBytes: data.length, ...(args.office && { office }) }
+    }
+    if (method === 'workspace.download.close') return { closed: true }
+    if (method !== 'workspace.download.chunk') throw new Error('Unexpected fallback')
+    return { transferId, kind: 'workspace.binary.chunk', index: args.index, data: data.subarray(args.index * chunkBytes, (args.index + 1) * chunkBytes) }
+  })
+  const core = { rpc, getStats: () => ({ mode: 'Relay' }) } as unknown as RemoteClientCore
+  const tools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core,
+    ['workspace.download.binary.v1', 'workspace.download.chunk.1m.v1', 'workspace.download.office.v1']))
+  const preview = await loadWorkspacePreview(tools, 's1', path, 'office')
+  expect(preview.missingFonts).toEqual(['Example'])
+  expect(Buffer.from(preview.data, 'base64').equals(pdf)).toBe(true)
+  let saved = 0
+  const downloaded = await loadWorkspaceDownload(tools, 's1', path, chunk => {
+    expect(Buffer.from(chunk).equals(original)).toBe(true)
+    saved += chunk.length
+  })
+  expect(downloaded).toEqual(source)
+  expect(saved).toBe(original.length)
+  expect(rpc.mock.calls.filter(([method]) => method === 'workspace.download.close')).toHaveLength(2)
+}, 15000)
+
+it('reads Codex workspace images through scoped Base64 chunks even on a binary-capable Host', async () => {
+  const data = png(40, 30)
+  const source = stat({ bytes: data.length })
+  const rpc = vi.fn(async (method: string, request: { endpoint: string; payload: { args: { workspaceFileScopeId: string; path: string } } }) => {
+    expect(method).toBe('harness.remote.call')
+    expect(request.payload.args).toMatchObject({ workspaceFileScopeId: 'codex:thread', path: IMAGE_PATH })
+    if (request.endpoint === 'workspaceFiles/stat') return { ok: true, value: source }
+    expect(request.endpoint).toBe('workspaceFiles/readBytes')
+    return { ok: true, value: chunk(data, 0, true, { bytes: data.length }) }
+  })
+  const core = { rpc, getStats: () => ({ mode: 'Relay' }) } as unknown as RemoteClientCore
+  const tools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core, ['workspace.download.binary.v1']))
+  expect(tools.downloads?.binary).toBe(true)
+  await expect(loadWorkspacePreview(tools, 'codex:thread', IMAGE_PATH, 'image'))
+    .resolves.toMatchObject({ data: base64(data), mimeType: 'image/png' })
+  expect(rpc).toHaveBeenCalledTimes(3)
 })

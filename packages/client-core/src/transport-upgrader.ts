@@ -4,7 +4,7 @@ import {
   wireFromTransportTier,
   type TransportStats,
   type TransportTier,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   RtcDataChannelTransport,
   UpgradedRtcDataChannelTransport,
@@ -15,7 +15,7 @@ import {
   type RtcDiagnosticEvent,
   type RtcPeerConnectionFactory,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import type { RemoteClientCore } from './index.js'
 
 export interface UpgradeableSecureChannel {
@@ -286,6 +286,14 @@ export class ClientLiveTransportUpgrader {
         attachedLeg = undefined
         await this.options.channel.detachLeg(upgraded)
         emitTelemetry('rejected')
+        return false
+      }
+
+      if (this.closed || !upgraded.getStats().connected) {
+        void this.options.rpc.rpc('remote.transport.upgrade.abort', { attemptId }, undefined, 3_000).catch(() => undefined)
+        attachedLeg = undefined
+        await this.options.channel.detachLeg(upgraded)
+        emitTelemetry('aborted')
         return false
       }
 

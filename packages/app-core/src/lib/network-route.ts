@@ -9,12 +9,12 @@ export function networkRouteForNativeType(type: string | null | undefined): Netw
 }
 
 /**
- * Only confirmed moves between local-capable and remote networks require a
- * fresh ICE negotiation. NetInfo reports `unknown` transiently during app
+ * Only confirmed moves between local-capable and remote networks trigger a
+ * carrier health check. NetInfo reports `unknown` transiently during app
  * startup and Android network validation; treating that as a route change
  * tears down a healthy connection moments after it opens.
  */
-export function shouldReconnectForNetworkRoute(
+export function shouldProbeForNetworkRoute(
   previous: NetworkRoute | undefined,
   next: NetworkRoute,
 ): boolean {

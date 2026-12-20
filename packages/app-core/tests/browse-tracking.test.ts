@@ -7,6 +7,7 @@ const f=vi.hoisted(() => ({
   changed:()=>{},
   appStateChanged:undefined as ((p: string) => void) | undefined,
   notify:vi.fn(),
+  updateLiveTask:vi.fn(),
   flush:vi.fn(),
 }))
 vi.mock('react-native', () => ({Platform:{OS:'android'},AppState:{
@@ -14,14 +15,55 @@ vi.mock('react-native', () => ({Platform:{OS:'android'},AppState:{
   addEventListener:(_ev: string, fn: (p: string) => void)=>{f.appStateChanged=fn; return{remove(){f.appStateChanged=undefined}}},
 }}))
 vi.mock('../src/state/store', () => ({useAppStore:{getState:()=>f.state,subscribe:(fn:()=>void)=>{f.changed=fn;return()=>{}}}}))
-vi.mock('../src/services/foreground-service', () => ({foregroundService:{setWorkspace:vi.fn().mockResolvedValue(undefined),notifyTask:f.notify,updateLiveTask:vi.fn(),clearLiveTask:vi.fn()}}))
+vi.mock('../src/services/foreground-service', () => ({foregroundService:{setWorkspace:vi.fn().mockResolvedValue(undefined),notifyTask:f.notify,updateLiveTask:f.updateLiveTask,clearLiveTask:vi.fn()}}))
 vi.mock('../src/services/browse-memory', () => ({
   browseScope:()=> 'scope',browseKey:(s:string,id:string)=>s+id,useBrowseMemory:{getState:()=>f.memory,subscribe:()=>()=>{}},
   updateBrowseEntry:(s:string,id:string,p:unknown)=>{f.memory.entries[s+id]={...f.memory.entries[s+id],...p as object}},
   saveBrowseCatalog(){},browsePreference(){},flushBrowseMemory:()=>f.flush(),
 }))
 import {pickActiveLiveTask, startBrowseTracking} from '../src/services/browse-tracking'
+import { strings } from '../src/locales/i18n'
+import { useAttentionStore } from '../src/state/attention-store'
 afterEach(()=>{vi.clearAllTimers();vi.useRealTimers();vi.clearAllMocks()})
+
+it('updates the Android live task from the matching conversation when the attention title is missing', async () => {
+  vi.useFakeTimers()
+  f.phase = 'active'
+  f.memory = { ready: true, notifications: true, entries: {} }
+  const session = { sessionId: 'codex:running', backend: 'codex', updatedAt: 1 }
+  const selected = { sessionId: 'codex:other', title: 'Other conversation', updatedAt: 2 }
+  f.state = {
+    selectedDevice: { deviceId: 'host' },
+    connection: { phase: 'connected' },
+    sessions: [session, selected],
+    selectedSession: selected,
+    workspaces: [],
+    messages: {},
+  }
+  const previousAttention = useAttentionStore.getState()
+  useAttentionStore.setState({
+    supported: true,
+    items: [{
+      id: 'running', sessionId: session.sessionId, sessionTitle: session.sessionId,
+      backend: 'codex', mode: 'agent', status: 'running', updatedAt: 1,
+    }],
+    digest: null,
+  })
+  const stop = startBrowseTracking()
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    expect(f.updateLiveTask.mock.lastCall?.[3]).toBe(strings.comfort.liveTaskDefaultTitle)
+
+    f.state = { ...f.state, sessions: [{ ...session, title: 'Review Android notifications' }, selected] }
+    f.changed()
+    await vi.advanceTimersByTimeAsync(800)
+    expect(f.updateLiveTask.mock.lastCall?.[3]).toBe('Review Android notifications')
+  } finally {
+    stop()
+    await vi.advanceTimersByTimeAsync(0)
+    useAttentionStore.setState(previousAttention)
+  }
+})
 
 it('notifies once for confirmed completion and live questions, respecting foreground and preference', () => {
   vi.useFakeTimers();f.phase='active';f.memory={ready:true,notifications:true,entries:{}}

@@ -1,5 +1,5 @@
 import { requireOptionalNativeModule } from 'expo'
-import { browserRtcFactory, type RtcBinarySender, type RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
+import { browserRtcFactory, type RtcBinarySender, type RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
 
 type NativeRtc = {
   isAvailable(): boolean

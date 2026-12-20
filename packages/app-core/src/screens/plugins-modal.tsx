@@ -3,20 +3,21 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import { Alert } from '../ui/alert'
 import { Toggle } from '../ui/toggle'
 import { ArrowLeft, Check, ChevronRight, Copy, Download, Puzzle, RefreshCw, Smartphone, X } from 'lucide-react-native'
 import { SvgXml } from 'react-native-svg'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { HarnessSettingsNamespace, HarnessSettingsPathOp } from '@dsh-remote/client-core'
+import type { HarnessSettingsNamespace, HarnessSettingsPathOp } from '@ds-harness-remote/client-core'
 import { strings } from '../locales/i18n'
 import {
   loadPluginInventory,
@@ -32,6 +33,7 @@ import {
 import { sessionToolsError } from './session-tools-error'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, monoFontFamily } from '../ui/platform-style'
+import { resolveTopInset } from '../ui/responsive'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -45,6 +47,7 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
   const [inventory, setInventory] = useState<PluginInventory>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -193,7 +196,7 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={() => bundle === undefined ? onClose() : setSelected(undefined)}>
-      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={[styles.container, { paddingTop: Platform.OS === 'ios' && Platform.isPad ? Math.max(topInset, 44) : topInset, paddingBottom: insets.bottom }]}>
         {header}
         {body}
       </View>
@@ -225,7 +228,7 @@ function PluginIcon({ icon, remote }: { icon?: string; remote: boolean }) {
   let glyph
   if (svg !== undefined) glyph = <SvgXml xml={svg} width={26} height={26} />
   else if (icon !== undefined && !icon.startsWith('data:image/svg')) glyph = <Image source={{ uri: icon }} style={styles.iconImage} />
-  else glyph = remote ? <Smartphone size={20} color={colors.primary} /> : <Puzzle size={20} color={colors.primary} />
+  else glyph = remote ? <Smartphone size={20} color={colors.muted} /> : <Puzzle size={20} color={colors.muted} />
   return <View style={styles.icon}>{glyph}</View>
 }
 
@@ -269,7 +272,7 @@ function BundleCard({ bundle, busy, first, onToggle, onOpen }: {
           )}
           {detail && bundle.remoteFeature !== undefined && (
             <View style={styles.featureBox}>
-              <Smartphone size={14} color={colors.primary} />
+              <Smartphone size={14} color={colors.muted} />
               <Text style={styles.featureText}>{bundle.remoteFeature}</Text>
             </View>
           )}
@@ -326,7 +329,7 @@ function InstallHint({ bundle }: { bundle: PluginBundleView }) {
   return (
     <View style={[styles.card, styles.hintCard]}>
       <View style={styles.titleRow}>
-        <Download size={16} color={colors.primary} />
+        <Download size={16} color={colors.muted} />
         <Text style={styles.cardTitle}>{upgrade ? strings.plugins.upgradeTitle : strings.plugins.installTitle}</Text>
       </View>
       <Text style={styles.cardDescription}>
@@ -352,10 +355,10 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.plugins.copy}: ${value}`}
-        onPress={() => void Clipboard.setStringAsync(value).then(() => setCopied(true)).catch(() => undefined)}
+        onPress={() => void copyText(value).then(() => setCopied(true)).catch(() => undefined)}
         style={({ pressed }) => [styles.codeBox, pressed && styles.pressed]}
       >
-        <Text style={styles.codeText} selectable>{value}</Text>
+        <Text style={styles.codeText} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}>{value}</Text>
         {copied ? <Check size={16} color={colors.success} /> : <Copy size={16} color={colors.muted} />}
       </Pressable>
     </View>
@@ -526,7 +529,7 @@ function SettingsForm({ settings, writable, onSaved }: {
               )}
             </View>
             {(field.kind === 'number' || field.kind === 'string' || field.kind === 'string-list') && (
-              <TextInput
+              <ThemedTextInput
                 accessibilityLabel={fieldTitle}
                 value={String(draft[field.key] ?? '')}
                 editable={editable}
@@ -540,7 +543,8 @@ function SettingsForm({ settings, writable, onSaved }: {
                 autoCorrect={false}
                 placeholder={field.kind === 'string-list' ? strings.plugins.listHint : undefined}
                 placeholderTextColor={colors.subtle}
-                style={[styles.input, field.kind === 'string-list' && styles.inputMultiline, invalid === field.key && styles.inputInvalid]}
+                invalid={invalid === field.key}
+                style={[styles.input, field.kind === 'string-list' && styles.inputMultiline]}
               />
             )}
             {field.kind === 'number' && (
@@ -589,7 +593,7 @@ function createStyles(colors: ThemeColors) {
       height: 64,
       backgroundColor: colors.background,
     },
-    headerBtn: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    headerBtn: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, ...floatingShadow(colors) },
     headerTitle: { ...type.heading, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.2, flex: 1, color: colors.ink, textAlign: 'center' },
     content: { padding: spacing.md, paddingBottom: spacing.xxl, gap: spacing.sm },
     subtitle: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted, marginBottom: spacing.xs, paddingHorizontal: spacing.md },
@@ -599,22 +603,22 @@ function createStyles(colors: ThemeColors) {
     group: {
       backgroundColor: colors.card,
       ...continuousRadius(radius.xl),
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       overflow: 'hidden',
     },
     item: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
     itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0, paddingRight: spacing.xs },
     itemAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 0 },
     itemChevron: { padding: spacing.xs, alignItems: 'center', justifyContent: 'center' },
-    itemDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+    itemDivider: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     iconImage: { width: 26, height: 26 },
     badgeRemote: { color: colors.success, backgroundColor: colors.successSoft },
     featureBox: {
       flexDirection: 'row',
       gap: spacing.xs,
       alignItems: 'flex-start',
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       borderRadius: radius.lg,
       padding: spacing.md,
       marginTop: spacing.xs,
@@ -623,7 +627,7 @@ function createStyles(colors: ThemeColors) {
     metaWarning: { color: colors.warning },
     fieldLabel: { ...type.smallStrong, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.ink },
     resetBtn: { alignItems: 'center', paddingVertical: spacing.sm },
-    hintCard: { backgroundColor: colors.primarySoft, borderColor: colors.primarySoft },
+    hintCard: { backgroundColor: colors.surfaceStrong, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     copyRow: { gap: 4 },
     codeBox: {
       flexDirection: 'row',
@@ -631,8 +635,8 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.sm,
       backgroundColor: colors.surface,
       borderRadius: radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       paddingHorizontal: spacing.sm,
       paddingVertical: 8,
     },
@@ -652,17 +656,17 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.card,
       borderRadius: radius.xl,
       padding: spacing.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       gap: spacing.sm,
     },
-    pressed: { opacity: 0.7 },
+    pressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.7 },
     cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     icon: {
       width: 42,
       height: 42,
       borderRadius: radius.md,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -674,8 +678,8 @@ function createStyles(colors: ThemeColors) {
       fontSize: 12,
       lineHeight: 16,
       fontWeight: '600',
-      color: colors.primary,
-      backgroundColor: colors.primarySoft,
+      color: colors.muted,
+      backgroundColor: colors.surfaceStrong,
       paddingHorizontal: 8,
       paddingVertical: 2,
       borderRadius: radius.pill,
@@ -687,8 +691,8 @@ function createStyles(colors: ThemeColors) {
     field: {
       gap: spacing.xs,
       paddingVertical: spacing.xs,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     fieldHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     fieldDescription: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },
@@ -698,14 +702,13 @@ function createStyles(colors: ThemeColors) {
       ...type.body,
       color: colors.ink,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       borderRadius: radius.lg,
       paddingHorizontal: spacing.md,
       paddingVertical: 10,
       backgroundColor: colors.surface,
     },
     inputMultiline: { minHeight: 80, textAlignVertical: 'top' },
-    inputInvalid: { borderColor: colors.danger },
     saveBtn: {
       backgroundColor: colors.primary,
       borderRadius: radius.pill,

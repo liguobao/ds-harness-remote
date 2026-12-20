@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { uploadStagedFileToWorkspace, type RpcCaller } from '../src/screens/chat-files'
-import { BINARY_UPLOAD_CHUNK_BYTES } from '@dsh-remote/protocol'
+import { BINARY_UPLOAD_CHUNK_BYTES } from '@ds-harness-remote/protocol'
 it('uses binary only with negotiated support, including raw chunks and bounded window', async () => {
   const content = 'x'.repeat(BINARY_UPLOAD_CHUNK_BYTES * 5 + 9)
   const calls: { method: string; params: any }[] = []

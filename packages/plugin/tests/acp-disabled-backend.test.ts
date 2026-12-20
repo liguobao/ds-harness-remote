@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AcpRemoteGateway } from '../src/acp/gateway.js'
-import { CursorAcpClient } from '../src/acp/adapters/cursor-process.js'
+import { CursorAcpClient, CursorAcpError } from '../src/acp/adapters/cursor-process.js'
 import { PiAcpClient } from '../src/acp/adapters/pi-process.js'
 import { ClaudeAcpClient } from '../src/acp/adapters/claude-process.js'
 import { HermesAcpClient } from '../src/acp/adapters/hermes-process.js'
 import { KimiAcpClient } from '../src/acp/adapters/kimi-process.js'
+import { CopilotAcpClient } from '../src/acp/adapters/copilot-process.js'
 import type { CursorAcpLike } from '../src/acp/adapters/cursor-process.js'
 import type { SafeLogger } from '../src/logging.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
@@ -71,7 +72,10 @@ describe('disabled ACP backends', () => {
     try {
       await gateway.start()
       expect(create.mock.calls.map(([, , backend]) => backend.id).sort()).toEqual(['claude', 'opencode', 'pi'])
-      expect(logger.warn).not.toHaveBeenCalled()
+      // Enabled-but-missing backends are reported once by the gateway; the
+      // disabled Cursor/Antigravity backends must stay completely silent.
+      expect(warnMessages(logger).filter(message => message.includes('Cursor') || message.includes('communication failed'))).toEqual([])
+      expect(warnMessages(logger).filter(message => message === 'ACP backend startup failed')).toHaveLength(2)
       expect(gateway.enabledBackends()).toEqual(['pi', 'claude', 'opencode'])
       expect(gateway.availableBackends()).toEqual(['opencode'])
       expect(gateway.status().error).toBeUndefined()
@@ -136,6 +140,7 @@ describe('shared ACP stdio adapter attribution', () => {
       { name: 'claude', create: (logger: SafeLogger) => new ClaudeAcpClient(`${MISSING}claude-agent-acp`, logger), label: 'Claude', prefix: 'CLAUDE' },
       { name: 'hermes', create: (logger: SafeLogger) => new HermesAcpClient(`${MISSING}hermes`, logger), label: 'Hermes', prefix: 'HERMES' },
       { name: 'kimi', create: (logger: SafeLogger) => new KimiAcpClient(`${MISSING}kimi`, logger), label: 'Kimi', prefix: 'KIMI' },
+      { name: 'copilot', create: (logger: SafeLogger) => new CopilotAcpClient(`${MISSING}copilot`, logger), label: 'Copilot', prefix: 'COPILOT' },
     ]
     await runScenarios(cases.map(scenario => ({
       name: scenario.name,
@@ -149,5 +154,90 @@ describe('shared ACP stdio adapter attribution', () => {
         } finally { await client.close() }
       },
     })))
+  })
+})
+
+describe('ACP candidate startup logging', () => {
+  function fakeClient(
+    logger: SafeLogger,
+    label: string,
+    behavior: 'fail' | 'ready',
+    code: string,
+  ): CursorAcpLike {
+    const client = readyAcp()
+    client.start = vi.fn(async () => {
+      logger.info(`${label} ACP ready`)
+      if (behavior === 'fail') {
+        logger.warn(`${label} ACP communication failed`, { code })
+        throw new CursorAcpError(code, `${label} ACP communication failed.`)
+      }
+    })
+    return client
+  }
+
+  // Kimi/Copilot resolve through `cursorBinaryCandidates`: the preferred
+  // install path first, then the bare command on PATH. A missing preferred
+  // path must not warn when a later candidate starts successfully.
+  it('does not warn when a preferred candidate is missing but a later candidate starts', async () => {
+    for (const [id, prefix] of [['kimi', 'KIMI'], ['copilot', 'COPILOT']] as const) {
+      const logger = silentLogger()
+      const gateway = new AcpRemoteGateway(
+        { enabled: true, backends: [{ id, enabled: true, command: id, args: [] }] },
+        logger,
+        (binary, candidateLogger) => binary.includes('/') && !binary.endsWith(`/${id}`)
+          ? fakeClient(candidateLogger, id, 'fail', `${prefix}_BINARY_UNAVAILABLE`)
+          : fakeClient(candidateLogger, id, 'ready', `${prefix}_BINARY_UNAVAILABLE`),
+      )
+      try {
+        await gateway.start()
+        expect(gateway.availableBackends()).toEqual([id])
+        expect(warnMessages(logger)).toEqual([])
+        // The winning candidate's own startup log is still flushed.
+        expect(vi.mocked(logger.info).mock.calls.map(([message]) => String(message)))
+          .toEqual([`${id} ACP ready`])
+      } finally {
+        await gateway.close()
+      }
+    }
+  })
+
+  it('reports a single startup failure when every candidate fails', async () => {
+    const logger = silentLogger()
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'copilot', enabled: true, command: 'copilot', args: ['--acp'] }] },
+      logger,
+      (binary, candidateLogger) => fakeClient(candidateLogger, 'Copilot', 'fail', 'COPILOT_BINARY_UNAVAILABLE'),
+    )
+    try {
+      await gateway.start()
+      expect(gateway.availableBackends()).toEqual([])
+      // One gateway startup-failure line per backend, however many candidates
+      // were tried; the pre-existing domain-unavailable line follows it.
+      expect(warnMessages(logger).filter(message => message === 'ACP backend startup failed')).toEqual(['ACP backend startup failed'])
+      expect(warnCodes(logger)).toEqual(['COPILOT_BINARY_UNAVAILABLE', 'COPILOT_BINARY_UNAVAILABLE'])
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it('flushes a failed client\'s later live logs after discard', async () => {
+    const logger = silentLogger()
+    let liveLogger: SafeLogger | undefined
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'kimi', enabled: true, command: 'kimi', args: ['acp'] }] },
+      logger,
+      (binary, candidateLogger) => {
+        liveLogger = candidateLogger
+        return fakeClient(candidateLogger, 'Kimi', binary.endsWith('/kimi') || binary === 'kimi' ? 'ready' : 'fail', 'KIMI_BINARY_UNAVAILABLE')
+      },
+    )
+    try {
+      await gateway.start()
+      expect(gateway.availableBackends()).toEqual(['kimi'])
+      liveLogger?.warn('Kimi ACP exited', { code: 1 })
+      expect(warnMessages(logger)).toEqual(['Kimi ACP exited'])
+    } finally {
+      await gateway.close()
+    }
   })
 })

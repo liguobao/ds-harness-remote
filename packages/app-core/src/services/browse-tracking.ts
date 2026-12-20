@@ -1,8 +1,9 @@
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
-import { resolveSessionDisplayTitle } from '../screens/session-title'
+import { resolveSessionDisplayTitle, resolveSubagentRosterTitle } from '../screens/session-title'
 import { AppState, Platform } from 'react-native'
 import { deriveLegacyAttentionItems, useAttentionStore } from '../state/attention-store'
+import { isBareSessionId } from '../state/attention-text'
 import { useBotTeamStore } from '../state/bot-store'
 import { useAppStore } from '../state/store'
 import type { AgentBackend } from '../types'
@@ -28,6 +29,7 @@ export function backendBadge(backend?: string): string {
   switch ((backend ?? '').trim().toLowerCase()) {
     case 'hermes': return 'H'
     case 'kimi': return 'K'
+    case 'copilot': return 'G'
     case 'claude': return 'C'
     case 'codex': return 'X'
     case 'opencode': return 'O'
@@ -160,9 +162,12 @@ export function pickActiveLiveTask(state: LiveTaskEvaluationState): LiveTaskSumm
     storedOrigin,
     sessionMessages,
   )
-  const title = resolvedTitle && resolvedTitle.length > 0
+  const rosterTitle = resolvedTitle && resolvedTitle.length > 0 && !isBareSessionId(resolvedTitle, top.session.sessionId)
+    ? undefined
+    : resolveSubagentRosterTitle(top.session, state.sessions)
+  const title = resolvedTitle && resolvedTitle.length > 0 && !isBareSessionId(resolvedTitle, top.session.sessionId)
     ? resolvedTitle
-    : strings.comfort.liveTaskDefaultTitle
+    : rosterTitle ?? strings.comfort.liveTaskDefaultTitle
   const detail = taskPhase(state, top.session)
   const count = candidates.filter(item => item.active && !item.session.parentSessionId && item.session.origin === undefined).length
 
@@ -336,7 +341,22 @@ export function startBrowseTracking(): () => void {
         const session = state.sessions.find(row => row.sessionId === item.sessionId)
         return session ? taskPhase(state, session) : undefined
       },
+      conversationTitle: item => {
+        if (item.mode !== 'agent') return undefined
+        const session = selected?.sessionId === item.sessionId
+          ? selected
+          : state.sessions.find(row => row.sessionId === item.sessionId)
+        if (session === undefined) return undefined
+        const title = resolveSessionDisplayTitle(
+          session,
+          memory.handoffOrigins?.[scope]?.[item.sessionId],
+          state.messages[item.sessionId],
+        )
+        if (title !== undefined && title.length > 0 && !isBareSessionId(title, item.sessionId)) return title
+        return resolveSubagentRosterTitle(session, state.sessions)
+      },
       items: latestAttention.items,
+      workspaces: state.workspaces,
       digest: latestAttention.digest,
       shouldNotifyItem: latestAttention.supported
         ? undefined

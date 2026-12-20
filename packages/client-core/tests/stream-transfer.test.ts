@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { HARNESS_API_TRANSFER_CHUNK_BYTES as chunkSize, type EventPayload } from '@dsh-remote/protocol'
+import { HARNESS_API_TRANSFER_CHUNK_BYTES as chunkSize, type EventPayload } from '@ds-harness-remote/protocol'
 import type { RemoteClientCore } from '../src/index.js'
 import { canReplayOversizedResponse, probeRemoteHostFeatures, RemoteTypertGateway } from '../src/remote-gateway.js'
 

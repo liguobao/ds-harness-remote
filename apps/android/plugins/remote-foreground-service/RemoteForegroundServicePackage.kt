@@ -10,6 +10,7 @@ class RemoteForegroundServicePackage : ReactPackage {
     RemoteForegroundServiceModule(reactContext),
     RemoteDownloadsModule(reactContext),
     RemoteProcessTextModule(reactContext),
+    RemoteShareIntentModule(reactContext),
     RemoteKeyboardInsetsModule(reactContext),
   )
 

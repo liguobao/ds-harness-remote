@@ -1,0 +1,77 @@
+{
+  "name": "workspace-binary-headers",
+  "cases": [
+    {
+      "name": "upload-header-unique-fields",
+      "operation": "decodeBinaryWorkspaceFrame",
+      "input": {
+        "prefixHex": "4453485550010000",
+        "headerJson": "{\"v\":1,\"id\":\"m\",\"type\":\"rpc.request\",\"timestamp\":1,\"payload\":{\"method\":\"workspace.upload.chunk.binary\",\"params\":{\"sessionId\":\"s\",\"uploadId\":\"018f4321-1234-7123-8123-123456789abc\",\"offset\":0}}}",
+        "bodyHex": "ff00"
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "upload-header-duplicate-envelope-id",
+      "operation": "decodeBinaryWorkspaceFrame",
+      "input": {
+        "prefixHex": "4453485550010000",
+        "headerJson": "{\"v\":1,\"id\":\"m\",\"id\":\"m\",\"type\":\"rpc.request\",\"timestamp\":1,\"payload\":{\"method\":\"workspace.upload.chunk.binary\",\"params\":{\"sessionId\":\"s\",\"uploadId\":\"018f4321-1234-7123-8123-123456789abc\",\"offset\":0}}}",
+        "bodyHex": "ff00"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "upload-header-escaped-duplicate-offset",
+      "operation": "decodeBinaryWorkspaceFrame",
+      "input": {
+        "prefixHex": "4453485550010000",
+        "headerJson": "{\"v\":1,\"id\":\"m\",\"type\":\"rpc.request\",\"timestamp\":1,\"payload\":{\"method\":\"workspace.upload.chunk.binary\",\"params\":{\"sessionId\":\"s\",\"uploadId\":\"018f4321-1234-7123-8123-123456789abc\",\"offset\":0,\"\\u006fffset\":0}}}",
+        "bodyHex": "ff00"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "read-header-unique-fields",
+      "operation": "decodeBinaryWorkspaceFrame",
+      "input": {
+        "prefixHex": "4453485244010000",
+        "headerJson": "{\"v\":1,\"id\":\"m\",\"type\":\"rpc.response\",\"timestamp\":1,\"payload\":{\"requestId\":\"request-1\",\"result\":{\"kind\":\"workspace.binary.chunk\",\"transferId\":\"018f4321-1234-7123-8123-123456789abc\",\"index\":0}}}",
+        "bodyHex": "ff00"
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "read-header-duplicate-envelope-id",
+      "operation": "decodeBinaryWorkspaceFrame",
+      "input": {
+        "prefixHex": "4453485244010000",
+        "headerJson": "{\"v\":1,\"id\":\"m\",\"id\":\"m\",\"type\":\"rpc.response\",\"timestamp\":1,\"payload\":{\"requestId\":\"request-1\",\"result\":{\"kind\":\"workspace.binary.chunk\",\"transferId\":\"018f4321-1234-7123-8123-123456789abc\",\"index\":0}}}",
+        "bodyHex": "ff00"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "read-header-escaped-duplicate-index",
+      "operation": "decodeBinaryWorkspaceFrame",
+      "input": {
+        "prefixHex": "4453485244010000",
+        "headerJson": "{\"v\":1,\"id\":\"m\",\"type\":\"rpc.response\",\"timestamp\":1,\"payload\":{\"requestId\":\"request-1\",\"result\":{\"kind\":\"workspace.binary.chunk\",\"transferId\":\"018f4321-1234-7123-8123-123456789abc\",\"index\":0,\"\\u0069ndex\":0}}}",
+        "bodyHex": "ff00"
+      },
+      "expect": {
+        "accepted": false
+      }
+    }
+  ]
+}

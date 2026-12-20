@@ -1,3 +1,5 @@
+import { Agent as HttpAgent } from 'node:http'
+import { Agent as HttpsAgent } from 'node:https'
 import WebSocket from 'ws'
 
 /**
@@ -14,5 +16,11 @@ import WebSocket from 'ws'
  * for this fix and needs its own justification and coverage if required later.
  */
 export function createNodeWebSocket(url: string): WebSocket {
-  return new WebSocket(url, { perMessageDeflate: false })
+  const secure = new URL(url).protocol === 'wss:'
+  const proxy = secure
+    ? process.env.https_proxy ?? process.env.HTTPS_PROXY
+    : process.env.http_proxy ?? process.env.HTTP_PROXY
+  const Agent = secure ? HttpsAgent : HttpAgent
+  const agent = proxy ? new Agent({ proxyEnv: process.env }) : undefined
+  return new WebSocket(url, { perMessageDeflate: false, agent })
 }

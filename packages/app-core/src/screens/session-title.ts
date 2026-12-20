@@ -1,3 +1,4 @@
+import { MAX_ATTENTION_TITLE_CHARS } from '@ds-harness-remote/protocol'
 import { extractHandoffOriginFromItems } from '../lib/handoff-context'
 import {
   harnessDisplayName,
@@ -6,7 +7,9 @@ import {
   type HandoffPreviewInfo,
   type SessionHandoffOrigin,
 } from '../lib/handoff-preview'
+import { isSubagentSession } from '../lib/session-kind'
 import { strings } from '../locales/i18n'
+import { isBareSessionId } from '../state/attention-text'
 import type { ChatItem, RemoteSession } from '../types'
 
 type SessionMetadataRecord = Record<string, unknown>
@@ -62,7 +65,9 @@ function pickProjectTitleFromProjections(values: ProjectionRecord): string | und
     }
   }
 
-  const projectionContainers = ['summary', 'metadata', 'session', 'data', 'view'] as const
+  // DSH 0.3 subagent children carry their descriptor (`{mode,label,...}`) in
+  // the `subagent` projection instead of a `title` projection.
+  const projectionContainers = ['summary', 'metadata', 'session', 'data', 'view', 'subagent', 'descriptor'] as const
   for (const key of projectionContainers) {
     const nested = values[key]
     if (!isRecord(nested)) continue
@@ -70,6 +75,44 @@ function pickProjectTitleFromProjections(values: ProjectionRecord): string | und
     if (nestedTitle !== undefined) return nestedTitle
   }
 
+  return undefined
+}
+
+function firstStringField(record: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = trimString(record[key])
+    if (value !== undefined) return value
+  }
+  return undefined
+}
+
+/**
+ * Resolve a subagent child's specific name from its parent row: the DSH 0.3
+ * `subagentCatalog` entry (label/name) or the legacy `agentTeam` member row.
+ * Returns undefined for non-subagent sessions or when no roster entry matches.
+ */
+export function resolveSubagentRosterTitle(
+  session: RemoteSession,
+  sessions: readonly RemoteSession[] | undefined,
+): string | undefined {
+  if (sessions === undefined || sessions.length === 0 || !isSubagentSession(session)) return undefined
+  const parent = sessions.find(row => row.sessionId === session.parentSessionId)
+  if (parent === undefined) return undefined
+  const values = isRecord(parent.projections?.values) ? parent.projections.values : undefined
+  if (values === undefined) return undefined
+  const catalog = Array.isArray(values.subagentCatalog) ? values.subagentCatalog : undefined
+  for (const entry of catalog ?? []) {
+    if (!isRecord(entry) || entry.id !== session.sessionId) continue
+    const title = firstStringField(entry, ['label', 'name', 'description'])
+    if (title !== undefined && !isBareSessionId(title, session.sessionId)) return title
+  }
+  const team = isRecord(values.agentTeam) ? values.agentTeam : undefined
+  const members = Array.isArray(team?.members) ? team.members : undefined
+  for (const entry of members ?? []) {
+    if (!isRecord(entry) || entry.id !== session.sessionId) continue
+    const title = firstStringField(entry, ['description', 'name'])
+    if (title !== undefined && !isBareSessionId(title, session.sessionId)) return title
+  }
   return undefined
 }
 
@@ -223,4 +266,34 @@ export function resolveSessionDisplayTitle(
     ?? badge.origin?.fallbackTitle
     ?? formatHandoffDirectionTitle(badge.sourceBackend, badge.targetBackend)
     ?? strings.handoff.title
+}
+
+/**
+ * Rescue an attention item whose title already collapsed to the generic
+ * fallback (or a bare session id) using the local session catalog: the
+ * session row's own display title first, then the parent roster name for
+ * subagent children. Returns undefined when the item title is already
+ * specific or no catalog title is available.
+ */
+export function resolveCatalogAttentionTitle(
+  item: { mode: string; sessionId: string; sessionTitle: string },
+  sessions: readonly RemoteSession[] | undefined,
+  storedOrigin?: SessionHandoffOrigin,
+  messages?: readonly ChatItem[],
+): string | undefined {
+  if (item.mode !== 'agent' || sessions === undefined) return undefined
+  const session = sessions.find(row => row.sessionId === item.sessionId)
+  if (session === undefined) return undefined
+  const current = item.sessionTitle.trim()
+  const needsRescue = current.length === 0
+    || current === strings.comfort.liveTaskDefaultTitle
+    || isBareSessionId(current, item.sessionId)
+  if (!needsRescue) return undefined
+  const own = resolveSessionDisplayTitle(session, storedOrigin, messages)?.trim()
+  if (own !== undefined && own.length > 0 && own !== strings.comfort.liveTaskDefaultTitle
+    && !isBareSessionId(own, item.sessionId)) {
+    return own.slice(0, MAX_ATTENTION_TITLE_CHARS)
+  }
+  const roster = resolveSubagentRosterTitle(session, sessions)
+  return roster?.slice(0, MAX_ATTENTION_TITLE_CHARS)
 }

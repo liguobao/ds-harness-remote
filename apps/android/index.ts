@@ -1,10 +1,10 @@
-import '@dsh-remote/app-core/polyfills';
+import '@ds-harness-remote/app-core/polyfills';
 import { registerRootComponent } from 'expo';
 import { registerGlobals } from 'react-native-webrtc';
 import { AppRegistry } from 'react-native';
-import { foregroundService } from '@dsh-remote/app-core/services/foreground-service';
+import { foregroundService } from '@ds-harness-remote/app-core/services/foreground-service';
 
-import App from '@dsh-remote/app-core/app';
+import App from '@ds-harness-remote/app-core/app';
 
 registerGlobals();
 

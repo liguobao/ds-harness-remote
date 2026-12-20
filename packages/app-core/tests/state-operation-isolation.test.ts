@@ -11,13 +11,14 @@ const mocks = vi.hoisted(() => ({
     'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity', 'saveLanguagePreference',
     'saveCompactHistory', 'saveThemePreference', 'saveChatAppearance', 'loadChatAppearance', 'saveActivityDockMode', 'loadActivityDockMode', 'saveQuickPromptActionMode', 'loadQuickPromptActionMode', 'saveBusySendMode', 'loadBusySendMode', 'saveStatusBarVisible', 'saveDefaultPermissionPreset', 'saveFavoriteWorkspaces',
+    'saveHighContrast', 'loadHighContrast', 'saveHapticsEnabled',
     'saveRecentWorkspaces', 'loadCodexPermissionPresets', 'clearLastConnectedDeviceId',
   ].map(name => [name, vi.fn()])),
-  createCodex: vi.fn(), loadCodex: vi.fn(), loadAgy: vi.fn(), loadPi: vi.fn(), loadOpencode: vi.fn(), loadClaude: vi.fn(), loadHermes: vi.fn(), loadKimi: vi.fn(),
+  createCodex: vi.fn(), loadCodex: vi.fn(), loadAgy: vi.fn(), loadPi: vi.fn(), loadOpencode: vi.fn(), loadClaude: vi.fn(), loadHermes: vi.fn(), loadKimi: vi.fn(), loadCopilot: vi.fn(),
 }))
 vi.mock('expo-haptics', () => ({ notificationAsync: vi.fn(), NotificationFeedbackType: { Success: 'success' } }))
 vi.mock('../src/services/storage', () => mocks.storage)
-vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate } }))
+vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate, clearCredentials: (clear: () => Promise<void>) => clear() } }))
 vi.mock('../src/services/device-directory', () => ({ reconcileTrustedDevices: mocks.reconcile }))
 vi.mock('../src/services/login', () => ({
   loginFlow: { createContext: mocks.createContext, signInWith: mocks.signInWith, completeRedirect: mocks.completeRedirect },
@@ -40,6 +41,7 @@ vi.mock('../src/services/acp-backends', async importOriginal => {
         pi: mocks.loadPi,
         hermes: mocks.loadHermes,
         kimi: mocks.loadKimi,
+        copilot: mocks.loadCopilot,
         opencode: mocks.loadOpencode,
       } as Record<string, ((...args: unknown[]) => unknown) | undefined>)[backend]
       return mock ? mock(...rest) : actual.loadAcpBackendCatalog(backend, ...(rest as [never]))
@@ -223,7 +225,7 @@ describe('account directory operation isolation', () => {
       name: `${stage}/${transition}`,
       run: async () => {
         const store = accountFixture()
-        if (transition === 'sign-out' || transition === 'reset') store.set({ busySendMode: 'steer' })
+        if (transition === 'sign-out' || transition === 'reset') store.set({ busySendMode: 'steer', hapticsEnabled: false })
         const gate = deferred<any>()
         if (stage === 'authenticate') mocks.authenticate.mockReturnValueOnce(gate.promise)
         else {
@@ -248,9 +250,12 @@ describe('account directory operation isolation', () => {
         expect(store.get().account).toBe(transition === 'login' ? 'B' : undefined)
         expect(store.get().reauthRequired).toBe(transition === 'reauth')
         if (transition === 'sign-out') {
+          expect(mocks.storage.saveHapticsEnabled).toHaveBeenCalledWith(false)
+          expect(store.get().hapticsEnabled).toBe(false)
           expect(mocks.storage.saveBusySendMode).toHaveBeenCalledWith('steer')
           expect(store.get().busySendMode).toBe('steer')
         } else if (transition === 'reset') {
+          expect(store.get().hapticsEnabled).toBe(true)
           expect(store.get().busySendMode).toBe('queue')
         }
       },
@@ -307,8 +312,8 @@ function workspaceFixture() {
   }
   const runtime = {
     refreshBackends: vi.fn(), requireProxy: () => backend === proxy ? proxy : backend,
-    hasCodex: () => false, hasCursor: () => true, hasAntigravity: () => true, hasPi: () => true, hasOpencode: () => true, hasClaude: () => true, hasHermes: () => true, hasKimi: () => true,
-    requireCodex: () => backend, requireAntigravity: () => backend, requirePi: () => backend, requireOpencode: () => backend, requireClaude: () => backend, requireHermes: () => backend, requireKimi: () => backend,
+    hasCodex: () => false, hasCursor: () => true, hasAntigravity: () => true, hasPi: () => true, hasOpencode: () => true, hasClaude: () => true, hasHermes: () => true, hasKimi: () => true, hasCopilot: () => true,
+    requireCodex: () => backend, requireAntigravity: () => backend, requirePi: () => backend, requireOpencode: () => backend, requireClaude: () => backend, requireHermes: () => backend, requireKimi: () => backend, requireCopilot: () => backend,
   }
   backend = proxy
   const close = vi.fn(async () => undefined)
@@ -330,8 +335,8 @@ function createResponse(backend: typeof backendCases[number], id: string) {
 
 describe('workspace operation isolation', () => {
   it('loads only the requested backend and keeps other catalogs and failures isolated', async () => {
-    const loaders = { codex: mocks.loadCodex, antigravity: mocks.loadAgy, pi: mocks.loadPi, opencode: mocks.loadOpencode, claude: mocks.loadClaude, hermes: mocks.loadHermes, kimi: mocks.loadKimi }
-    await runScenarios((['harness', 'codex', 'cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'] as const).flatMap(backend =>
+    const loaders = { codex: mocks.loadCodex, antigravity: mocks.loadAgy, pi: mocks.loadPi, opencode: mocks.loadOpencode, claude: mocks.loadClaude, hermes: mocks.loadHermes, kimi: mocks.loadKimi, copilot: mocks.loadCopilot }
+    await runScenarios((['harness', 'codex', 'cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'] as const).flatMap(backend =>
       ['success', 'error'].map(outcome => ({ name: `${backend}/${outcome}`, run: async () => {
         const fixture = workspaceFixture()
         const other = workspace('other', backend === 'codex' ? 'harness' : 'codex')
@@ -348,12 +353,33 @@ describe('workspace operation isolation', () => {
         expect(fixture.get().error).toBe('unrelated error')
         if (outcome === 'success' && backend !== 'harness' && backend !== 'codex' && backend !== 'cursor') {
           const flag = { antigravity: 'antigravityAvailable', pi: 'piAvailable', opencode: 'opencodeAvailable',
-            claude: 'claudeAvailable', hermes: 'hermesAvailable', kimi: 'kimiAvailable' }[backend]
+            claude: 'claudeAvailable', hermes: 'hermesAvailable', kimi: 'kimiAvailable', copilot: 'copilotAvailable' }[backend]
           expect(fixture.get()[flag as 'hermesAvailable']).toBe(true)
         }
         expect(fixture.get().workspaceCatalog).toEqual({ backend, loading: false,
           ...(outcome === 'error' && backend !== 'cursor' ? { error: 'category unavailable' } : {}) })
       } }))), prepare)
+  })
+
+  it('keeps the Codex catalog refresh across thread restoration but not a new mutation', async () => {
+    const opening = 'session:codex:restored'
+    await runScenarios([
+      { name: 'open starts', before: undefined, after: opening, applied: true },
+      { name: 'open finishes', before: opening, after: undefined, applied: true },
+      { name: 'send starts', before: opening, after: 'send-message', applied: false },
+    ].map(({ name, before, after, applied }) => ({ name, run: async () => {
+      const fixture = workspaceFixture()
+      fixture.set({ busyAction: before })
+      const response = deferred<{ workspaces: WorkspaceView[]; sessions: never[] }>()
+      mocks.loadCodex.mockReturnValueOnce(response.promise)
+      const refresh = fixture.get().refreshWorkspaces('codex')
+      await vi.waitFor(() => expect(mocks.loadCodex).toHaveBeenCalledOnce())
+      fixture.set({ busyAction: after })
+      response.resolve({ workspaces: [workspace('fresh', 'codex')], sessions: [] })
+      await refresh
+      expect(fixture.get().workspaces.some(item => item.workspaceId === 'fresh')).toBe(applied)
+      expect(fixture.get().busyAction).toBe(after)
+    } })), prepare)
   })
 
   it('ignores catalog results and failures after another category opens', async () => {

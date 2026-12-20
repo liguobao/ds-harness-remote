@@ -1,4 +1,4 @@
-import type { AttentionMode } from '@dsh-remote/protocol'
+import type { AttentionMode } from '@ds-harness-remote/protocol'
 
 export type AppRoute =
   | { name: 'server' }
@@ -7,6 +7,7 @@ export type AppRoute =
   | {
       name: 'connecting'
       deviceId: string
+      manual?: boolean
       sheet?: boolean
       focusWorkspaceKey?: string
       sessionId?: string
@@ -60,31 +61,38 @@ export function isRouteActiveScreen(
 /**
  * Keep the native splash screen visible until boot completes AND the initial
  * route (`server` vs `chat`) has been committed, preventing a 1-frame flash
- * of the wrong initial screen.
+ * of the wrong initial screen. When the high-contrast preference follows the
+ * system, the first OS query must also have landed so the revealed first
+ * frame is not a normal-theme flash for high-contrast users.
  */
 export function shouldHideSplashScreen(params: {
   bootPhase: string
   browseReady: boolean
   initialRouteChosen: boolean
+  systemHighContrastResolved?: boolean
 }): boolean {
   if (params.bootPhase === 'error') return true
   return params.bootPhase === 'ready' && params.browseReady && params.initialRouteChosen
+    && (params.systemHighContrastResolved ?? true)
 }
 
 /**
  * Suppress ChatScreen's automatic session selection while a host connection is
- * in flight, a deep-link/resume session is being resolved, or the user is in
- * DS-Bot mode. Allowing auto-select during `connecting` picks a stale cached
- * session before the live catalog arrives and blocks live history loading.
+ * in flight, a deep-link/resume session is being resolved, the user is in
+ * DS-Bot mode, or an inbound share is waiting for an explicit session pick.
+ * Allowing auto-select during `connecting` picks a stale cached session before
+ * the live catalog arrives and blocks live history loading.
  */
 export function shouldSuppressAutoSessionSelect(params: {
   botMode: boolean
   routeName: AppRoute['name']
   connectionPhase: ConnectionPhaseLike
   resolvingKnownSession: boolean
+  inboundSharePickSession?: boolean
 }): boolean {
   if (params.botMode) return true
   if (params.resolvingKnownSession) return true
+  if (params.inboundSharePickSession) return true
   if (params.routeName === 'connecting') return true
   if (params.connectionPhase === 'connecting' || params.connectionPhase === 'reconnecting') {
     return true

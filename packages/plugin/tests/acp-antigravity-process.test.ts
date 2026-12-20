@@ -3,7 +3,6 @@ import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import { AntigravityAcpClient } from '../src/acp/adapters/antigravity-process.js'
-import { createAntigravityAcpAdapter } from '../src/acp/adapters/antigravity.js'
 import { cursorBinaryCandidates } from '../src/acp/gateway.js'
 import type { SafeLogger } from '../src/logging.js'
 
@@ -45,6 +44,7 @@ describe('AntigravityAcpClient', () => {
 
   it('handles stream-json init, prompt and step_updates', async () => {
     const fake = fakeProcess()
+    const image = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' }
     const outbound: Array<Record<string, unknown>> = []
 
     fake.child.stdin.on('data', chunk => {
@@ -73,6 +73,7 @@ describe('AntigravityAcpClient', () => {
               state: 'ACTIVE',
               step_type: 'agent_response',
               text_delta: 'hello from antigravity',
+              content: [image],
             },
           })}\n`)
 
@@ -150,6 +151,10 @@ describe('AntigravityAcpClient', () => {
       message: { content: 'hi' },
     })
 
+    expect(inbound).toHaveBeenCalledWith({
+      kind: 'notification', method: 'session/update',
+      params: { sessionId: 'conv_123', update: { sessionUpdate: 'agent_message_chunk', content: image } },
+    })
     // Verify notifications were delivered to inbound
     expect(inbound).toHaveBeenCalledWith({
       kind: 'notification',
@@ -313,7 +318,7 @@ describe('AntigravityAcpClient', () => {
     expect(client.isReady()).toBe(false)
   })
 
-  it('resolves binary candidates and creates adapter', () => {
+  it('resolves binary candidates', () => {
     const candidates = cursorBinaryCandidates('agent')
     expect(candidates).not.toContain('agy')
     expect(candidates).toContain('agent')
@@ -324,8 +329,6 @@ describe('AntigravityAcpClient', () => {
       'opencode',
     ])
     expect(cursorBinaryCandidates('custom-bin')).toEqual(['custom-bin'])
-    const adapter = createAntigravityAcpAdapter('agy-test', logger(), () => fakeProcess().child as any)
-    expect(adapter.id).toBe('antigravity')
   })
 
   it('passes skipPermissions and conversationId to agy args', async () => {

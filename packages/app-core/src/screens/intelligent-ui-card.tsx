@@ -67,7 +67,9 @@ function documentFor(token: string): string {
 }
 
 export function IntelligentUiCard({ artifact, onSendPrompt }: { artifact: UiArtifact; onSendPrompt?: (text: string) => Promise<boolean> }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
+  const frameColor = highContrast ? colors.outline : colors.border
+  const frameWidth = highContrast ? 1 : StyleSheet.hairlineWidth
   const token = useMemo(() => Crypto.randomUUID(), [artifact.hostId, artifact.sessionId, artifact.uiId])
   const html = useMemo(() => documentFor(token), [token])
   const source = useMemo(() => ({ html }), [html])
@@ -112,6 +114,9 @@ export function IntelligentUiCard({ artifact, onSendPrompt }: { artifact: UiArti
     ref.current?.injectJavaScript('window.__diuiSetArtifact && window.__diuiSetArtifact(' + data + '); true;')
   }, [])
   useEffect(() => { if (ready.current) postArtifact() }, [artifact, postArtifact])
+  // The bundled renderer's setTheme contract accepts only 'light' | 'dark' and exposes no
+  // high-contrast token mode. Widget internals therefore remain a limitation; only the host
+  // frame (below) can strengthen without faking renderer support or editing the third party.
   useEffect(() => {
     if (ready.current) ref.current?.injectJavaScript('window.__diuiSetTheme && window.__diuiSetTheme(' + JSON.stringify(scheme) + ');true;')
   }, [scheme])
@@ -204,14 +209,14 @@ export function IntelligentUiCard({ artifact, onSendPrompt }: { artifact: UiArti
   }
 
   if (!INTELLIGENT_UI_RENDERER_CODE) return (
-    <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+    <View style={[styles.card, { borderColor: frameColor, borderWidth: frameWidth, backgroundColor: colors.surface }]}>
       <Text style={[styles.title, { color: colors.ink }]}>{artifact.title || 'Intelligent UI'}</Text>
       <Text style={{ color: colors.muted }}>Interactive UI requires the optional offline renderer package. The Host content was not executed.</Text>
     </View>
   )
-  return <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-    <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.grouped }]}>
-      <Text style={[styles.titleIcon, { color: colors.primary }]}>◇</Text>
+  return <View style={[styles.card, { borderColor: frameColor, borderWidth: frameWidth, backgroundColor: colors.surface }]}>
+    <View style={[styles.header, { borderBottomColor: frameColor, backgroundColor: colors.grouped }]}>
+      <Text style={[styles.titleIcon, { color: colors.muted }]}>◇</Text>
       <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>
         {artifact.title || 'Intelligent UI'}
       </Text>

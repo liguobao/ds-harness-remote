@@ -8,7 +8,9 @@ import {
   saveDefaultPermissionPreset,
   saveQuickPromptActionMode,
   saveCompactHistory,
+  saveHapticsEnabled,
   saveLanguagePreference,
+  saveHighContrast,
   saveThemePreference,
   MEMBERSHIP_LINK_HIDE_MS,
   saveMemberShortcutScopes,
@@ -20,8 +22,18 @@ import type { AppState } from './store-state'
 import type { SessionAccess } from './session-runtime'
 
 export function createPreferenceActions({ set, get, runtime }: SessionAccess): Pick<AppState,
-  'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
+  'setHapticsEnabled' | 'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setHighContrastPreference' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
   return {
+    async setHapticsEnabled(hapticsEnabled) {
+      const previous = get().hapticsEnabled
+      set({ hapticsEnabled })
+      try {
+        await saveHapticsEnabled(hapticsEnabled)
+      } catch (error) {
+        set({ hapticsEnabled: previous })
+        throw error
+      }
+    },
     async setCompactHistory(compactHistory) {
       await saveCompactHistory(compactHistory)
       set({ compactHistory })
@@ -44,7 +56,6 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
       const wasActive = phase === 'connected' || phase === 'connecting' || phase === 'reconnecting'
       // An explicit choice starts a fresh attempt, including when reselecting
       // the same mode after an automatic Relay downgrade.
-      runtime.webRtcFallbackStreak = 0
       if (wasActive) {
         ++runtime.connectionGeneration
         ++runtime.sessionLoadGeneration
@@ -52,7 +63,7 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
       }
       set(state => ({
         transportPreference: preference,
-        relayOnlyUntil: undefined,
+        relayDowngrades: undefined,
         ...(wasActive ? { connection: { ...state.connection, phase: 'offline' as const } } : {}),
       }))
       if (wasActive) await get().reconnect()
@@ -95,6 +106,11 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
     async setThemePreference(themePreference) {
       await saveThemePreference(themePreference)
       set({ themePreference })
+    },
+
+    async setHighContrastPreference(highContrastPreference) {
+      await saveHighContrast(highContrastPreference)
+      set({ highContrastPreference })
     },
 
     async setChatAppearance(partial) {

@@ -1,4 +1,5 @@
-import { generateKeyPair } from '@dsh-remote/crypto'
+import { GATEWAY_CACHE_MS } from '@ds-harness-remote/protocol'
+import { generateKeyPair } from '@ds-harness-remote/crypto'
 import * as Application from 'expo-application'
 import * as Crypto from 'expo-crypto'
 import * as Device from 'expo-device'
@@ -7,7 +8,7 @@ import { Platform } from 'react-native'
 import { isLanguagePreference, messageCatalogs, strings, type LanguagePreference } from '../locales/i18n'
 import type { Messages } from '../locales/types'
 import zhCN from '../locales/zh-CN'
-import { isActivityDockMode, isThemePreference, normalizeChatAppearance, type ActivityDockMode, type ChatAppearance, type ThemePreference } from '../ui/theme'
+import { isActivityDockMode, isThemePreference, normalizeChatAppearance, parseHighContrastPreference, type ActivityDockMode, type ChatAppearance, type HighContrastPreference, type ThemePreference } from '../ui/theme'
 import { isBusySendMode, isQuickPromptActionMode, type BusySendMode, type QuickPromptActionMode } from '../screens/chat/composer-gate'
 import type { AgentBackend, CodexPermissionPreset, DefaultPermissionPreset, DeviceCredentials, DeviceIdentity, RemoteDevice, ServerConfig, WorkspaceShortcut } from '../types'
 
@@ -30,10 +31,12 @@ const KEYS = {
   transportPreference: 'dshremote.transport-preference.v1',
   languagePreference: 'dshremote.language-preference.v1',
   themePreference: 'dshremote.theme-preference.v1',
+  highContrast: 'dshremote.high-contrast.v1',
   chatAppearance: 'dshremote.chat-appearance.v1',
   activityDockMode: 'dshremote.activity-dock-mode.v1',
   quickPromptActionMode: 'dshremote.quick-prompt-action-mode.v1',
   busySendMode: 'dshremote.busy-send-mode.v1',
+  hapticsEnabled: 'dshremote.haptics.v1',
   compactHistory: 'dshremote.compact-history.v1',
   memberShortcutScopes: 'dshremote.member-shortcut-scopes.v1',
   membershipLinkHiddenUntil: 'dshremote.membership-link-hidden.v1',
@@ -140,17 +143,24 @@ export async function loadLastConnectedDeviceId(): Promise<string | undefined> {
 }
 
 async function gatewayStorageKey(scope: string): Promise<string> {
-  return 'dshremote.gateway.v1.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
+  return 'dshremote.gateway.v2.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
 }
 
 export async function loadHostGateway(scope: string): Promise<string | null> {
-  return SecureStore.getItemAsync(await gatewayStorageKey(scope), secureOptions)
+  const raw = await SecureStore.getItemAsync(await gatewayStorageKey(scope), secureOptions)
+  if (!raw) return null
+  try {
+    const { origin, savedAt } = JSON.parse(raw) as { origin?: unknown; savedAt?: unknown }
+    if (typeof savedAt !== 'number' || typeof origin !== 'string') return null
+    const age = Date.now() - savedAt
+    return age >= 0 && age < GATEWAY_CACHE_MS ? origin : null
+  } catch { return null }
 }
 
 export async function saveHostGateway(scope: string, origin: string | null): Promise<void> {
   const key = await gatewayStorageKey(scope)
   if (origin === null) await SecureStore.deleteItemAsync(key, secureOptions)
-  else await SecureStore.setItemAsync(key, origin, secureOptions)
+  else await SecureStore.setItemAsync(key, JSON.stringify({ origin, savedAt: Date.now() }), secureOptions)
 }
 
 export async function saveLastConnectedDeviceId(deviceId: string): Promise<void> {
@@ -264,6 +274,15 @@ export async function saveThemePreference(value: ThemePreference): Promise<void>
   await writeJson(KEYS.themePreference, { value })
 }
 
+export async function loadHighContrast(): Promise<HighContrastPreference> {
+  const stored = await readJson<{ value: unknown }>(KEYS.highContrast)
+  return parseHighContrastPreference(stored?.value)
+}
+
+export async function saveHighContrast(value: HighContrastPreference): Promise<void> {
+  await writeJson(KEYS.highContrast, { value })
+}
+
 export async function loadDefaultPermissionPreset(): Promise<DefaultPermissionPreset> {
   const stored = await readJson<{ value: unknown }>(KEYS.defaultPermissionPreset)
   return codexPermissionPreset(stored?.value) ?? 'default'
@@ -271,28 +290,6 @@ export async function loadDefaultPermissionPreset(): Promise<DefaultPermissionPr
 
 export async function saveDefaultPermissionPreset(value: DefaultPermissionPreset): Promise<void> {
   await writeJson(KEYS.defaultPermissionPreset, { value })
-}
-
-export async function loadCollapsedWorkspaceIds(deviceId: string): Promise<string[]> {
-  const stored = await readJson<{ byDevice?: Record<string, unknown> }>(KEYS.collapsedWorkspaces)
-  const deviceValue = stored?.byDevice?.[deviceId]
-  return Array.isArray(deviceValue)
-    ? deviceValue.filter((value): value is string => typeof value === 'string')
-    : []
-}
-
-let collapsedWorkspacesWrite = Promise.resolve()
-
-export function saveCollapsedWorkspaceIds(deviceId: string, workspaceIds: readonly string[]): Promise<void> {
-  const ids = [...new Set(workspaceIds)]
-  collapsedWorkspacesWrite = collapsedWorkspacesWrite.catch(() => undefined).then(async () => {
-    const stored = await readJson<{ byDevice?: Record<string, unknown> }>(KEYS.collapsedWorkspaces)
-    const byDevice = { ...stored?.byDevice }
-    if (ids.length === 0) delete byDevice[deviceId]
-    else byDevice[deviceId] = ids
-    await writeJson(KEYS.collapsedWorkspaces, { byDevice })
-  })
-  return collapsedWorkspacesWrite
 }
 
 // One queue protects read/modify/write across hosts and drawer remounts. A failed
@@ -422,12 +419,6 @@ export function saveHostSessionsDrawerPreferences(
   return nextWrite
 }
 
-export async function loadWorkspaceBackend(deviceId: string): Promise<AgentBackend | undefined> {
-  const stored = await readJson<{ byDevice?: Record<string, unknown> }>(KEYS.workspaceBackends)
-  const value = stored?.byDevice?.[deviceId]
-  return value === 'harness' || value === 'codex' || value === 'cursor' || value === 'antigravity' || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi' ? value : undefined
-}
-
 let workspaceBackendsWrite = Promise.resolve()
 
 export function saveWorkspaceBackend(deviceId: string, backend: AgentBackend): Promise<void> {
@@ -440,29 +431,7 @@ export function saveWorkspaceBackend(deviceId: string, backend: AgentBackend): P
   return workspaceBackendsWrite
 }
 
-export async function loadCodexPermissionPresets(hostDeviceId: string): Promise<Record<string, CodexPermissionPreset>> {
-  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
-  const byHost = isRecord(stored?.byHost) ? stored.byHost : {}
-  const raw = isRecord(byHost[hostDeviceId]) ? byHost[hostDeviceId] : {}
-  return Object.fromEntries(Object.entries(raw).flatMap(([threadId, value]) => {
-    const preset = codexPermissionPreset(value)
-    return preset === undefined ? [] : [[threadId, preset]]
-  }))
-}
-
-export async function saveCodexPermissionPreset(
-  hostDeviceId: string,
-  threadId: string,
-  preset: CodexPermissionPreset,
-): Promise<void> {
-  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
-  const byHost = isRecord(stored?.byHost) ? { ...stored.byHost } : {}
-  const current = await loadCodexPermissionPresets(hostDeviceId)
-  current[threadId] = preset
-  byHost[hostDeviceId] = current
-  await writeJson(KEYS.codexPermissionPresets, { byHost })
-}
-
+// Remove legacy per-thread preferences when a Host is forgotten. Never apply them.
 export async function clearCodexPermissionPresets(hostDeviceId: string): Promise<void> {
   const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
   const byHost = isRecord(stored?.byHost) ? { ...stored.byHost } : {}
@@ -544,7 +513,7 @@ function workspaceShortcut(value: unknown): WorkspaceShortcut | undefined {
 
 function agentBackend(value: unknown): AgentBackend {
   return value === 'harness' || value === 'codex' || value === 'cursor' || value === 'antigravity'
-    || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi'
+    || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi' || value === 'copilot'
     ? value
     : 'harness'
 }
@@ -650,6 +619,15 @@ export function saveCustomPrompts(items: readonly CustomPrompt[], removed: reado
   })
   customPromptsWrite = nextWrite.catch(() => undefined)
   return nextWrite
+}
+
+export async function loadHapticsEnabled(): Promise<boolean> {
+  const stored = await readJson<{ value: unknown }>(KEYS.hapticsEnabled)
+  return stored?.value !== false
+}
+
+export async function saveHapticsEnabled(value: boolean): Promise<void> {
+  await writeJson(KEYS.hapticsEnabled, { value })
 }
 
 export async function loadCompactHistory(): Promise<boolean> {

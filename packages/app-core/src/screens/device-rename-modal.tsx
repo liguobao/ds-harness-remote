@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import { X } from 'lucide-react-native'
-import { MAX_DEVICE_NAME_LENGTH } from '@dsh-remote/protocol'
+import { MAX_DEVICE_NAME_LENGTH } from '@ds-harness-remote/protocol'
 import { strings } from '../locales/i18n'
 import { useAppStore } from '../state/store'
 import type { RemoteDevice } from '../types'
@@ -59,7 +60,7 @@ export function DeviceRenameModal({ device, onClose }: { device: RemoteDevice; o
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <TextInput
+            <ThemedTextInput
               style={styles.input}
               accessibilityLabel={strings.devices.namePlaceholder}
               value={name}
@@ -94,7 +95,7 @@ function createStyles(colors: ThemeColors) {
     sheetScrollContent: { gap: spacing.sm },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
     title: { ...type.heading, flex: 1, color: colors.ink },
-    input: { ...type.body, color: colors.ink, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.sm, minHeight: 48 },
+    input: { ...type.body, color: colors.ink, borderWidth: 1, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, borderRadius: radius.md, padding: spacing.sm, minHeight: 48 },
     hint: { ...type.small, color: colors.muted },
     error: { ...type.small, color: colors.danger },
   })

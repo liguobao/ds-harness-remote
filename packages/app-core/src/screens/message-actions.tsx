@@ -1,9 +1,12 @@
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { AccessibilityInfo, Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { TextSelectionSheet } from '../ui/selectable-text'
+import { TextSelect } from 'lucide-react-native'
 import { Alert } from '../ui/alert'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import type { ChatItemBase, ChatMessage, RemoteSession } from '../types'
 import { useAppStore } from '../state/store'
+import { isSubagentSession } from '../lib/session-kind'
 import { strings } from '../locales/i18n'
 import { useTheme } from '../ui/theme-context'
 import { formatTokens } from '../ui/quote-helpers'
@@ -20,6 +23,14 @@ export { formatTokens }
 export function messageClock(time?: number): string {
   if (time === undefined || !Number.isFinite(time) || time <= 0) return strings.messageActions.timeUnavailable
   return new Date(time).toLocaleTimeString(strings.time.locale, { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+/** Full local date and clock, for audit-style rows where every entry needs its day. */
+export function messageDateTime(time?: number): string {
+  if (time === undefined || !Number.isFinite(time) || time <= 0) return strings.messageActions.timeUnavailable
+  const date = new Date(time)
+  const day = date.toLocaleDateString(strings.time.locale, { year: 'numeric', month: 'long', day: 'numeric' })
+  return `${day} ${messageClock(time)}`
 }
 
 /** History without an upstream timestamp must not inherit the time it was loaded. */
@@ -54,16 +65,20 @@ export function TurnUsageModal({
   const outputTokens = u.outputTokens ?? 0
   const reasoningTokens = u.reasoningTokens ?? 0
   const uncachedInput = resolveUncachedInputTokens(u)
-  const sessionModels = useAppStore.getState().sessionModels
-  const currentModelStr = sessionModels?.current
+  const storeState = useAppStore.getState()
+  const sessionModels = storeState.selectedSession?.sessionId === item.sessionId
+    ? storeState.sessionModels
+    : undefined
+  const modelMatchesSession = sessionModels?.current !== undefined
+    && (session?.backend === undefined || session.backend === 'harness' || sessionModels.current.provider === session.backend)
+  const currentModelStr = modelMatchesSession && sessionModels?.current
     ? `${sessionModels.current.provider ? `${sessionModels.current.provider}/` : ''}${sessionModels.current.model}`
     : undefined
   const modelName = (item as unknown as { model?: string }).model
     ?? (u as unknown as { model?: string }).model
     ?? (session as unknown as { model?: string })?.model
-    ?? (session?.backend ? `dsh/${session.backend}` : undefined)
     ?? currentModelStr
-    ?? 'deepseek-v4.1-flash'
+    ?? (session?.backend && session.backend !== 'harness' ? session.backend : undefined)
 
   return (
     <Modal
@@ -74,7 +89,7 @@ export function TurnUsageModal({
       statusBarTranslucent
     >
       <Pressable style={[styles.modalOverlay, { backgroundColor: colors.scrim }]} onPress={onClose}>
-        <View style={[styles.usageCard, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]} onStartShouldSetResponder={() => true}>
+        <View style={[styles.usageCard, { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, shadowColor: colors.shadow }]} onStartShouldSetResponder={() => true}>
           {/* Header row */}
           <View style={styles.usageTitleRow}>
             <View style={styles.usageTitleLeft}>
@@ -157,7 +172,12 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
     const row = state.selectedSession?.sessionId === item.sessionId
       ? state.selectedSession
       : state.sessions.find(candidate => candidate.sessionId === item.sessionId)
-    if (row?.backend === 'codex') return typeof item.turn === 'string' && item.turn.length > 0
+    if (row?.backend === 'codex') return !isSubagentSession(row) && typeof item.turn === 'string' && item.turn.length > 0
+    if (row?.backend === 'antigravity') {
+      return state.acpMessageForkSupported === true
+        && typeof item.acpMessageId === 'string'
+        && item.acpMessageId.trim().length > 0
+    }
     return row !== undefined && (row.backend === undefined || row.backend === 'harness')
       && item.nativeSeq !== undefined && Number.isSafeInteger(item.nativeSeq) && item.nativeSeq >= 0
   })
@@ -166,6 +186,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   ))
   const time = messageTime(item)
   const [copied, setCopied] = useState(false)
+  const [selection, setSelection] = useState<string>()
   const [usageOpen, setUsageOpen] = useState(false)
   const copyOpacity = useRef(new Animated.Value(1)).current
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -176,13 +197,14 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
     }
   }, [])
 
+  const highContrast = colors.outlineWidth > 0
   const disabled = branchDisabled || item.streaming === true
   const report = () => Alert.alert(strings.messageActions.failed, useAppStore.getState().error ?? strings.messageActions.unavailable)
 
   const handleCopy = () => {
     if (item.text.length === 0) return
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
-    Clipboard.setStringAsync(item.text)
+    copyText(item.text)
       .then(() => {
         Animated.sequence([
           Animated.timing(copyOpacity, { toValue: 0.3, duration: 80, useNativeDriver: true }),
@@ -204,33 +226,55 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
 
   const branch = async () => {
     if (!supportsBranch) return
-    Alert.alert(strings.messageActions.branch, undefined, [
-      { text: strings.common.cancel, style: 'cancel' },
-      { text: strings.messageActions.branch, onPress: () => { void useAppStore.getState().forkChatMessage(item).then(ok => { if (!ok) report() }) } },
-    ])
+    const ok = await useAppStore.getState().forkChatMessage(item)
+    if (!ok) report()
   }
+
+  const copyButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={copied ? strings.messageActions.copied : strings.messageActions.copy}
+      accessibilityState={{ disabled: item.text.length === 0 }}
+      disabled={item.text.length === 0}
+      pointerEvents="box-only"
+      hitSlop={actionHitSlop}
+      style={({ pressed }) => [styles.actionBtn, (pressed || !item.text.length) && (highContrast ? { backgroundColor: colors.surfaceStrong } : styles.dimmed)]}
+      onPress={handleCopy}
+    >
+      <Animated.View style={{ opacity: copyOpacity }}>
+        {copied ? (
+          <IconCheckOutline size={user ? 13 : 14} color={colors.muted} />
+        ) : (
+          <IconCopyOutline size={user ? 13 : 14} color={highContrast && !item.text.length ? colors.disabled : user ? colors.subtle : colors.muted} />
+        )}
+      </Animated.View>
+    </Pressable>
+  )
+  const selectionButton = item.text.length > 0 && (
+    <Pressable accessibilityRole="button" accessibilityLabel={strings.messageActions.selectText}
+      hitSlop={actionHitSlop} style={styles.selectionButton} onPress={() => setSelection(item.text)}>
+      <TextSelect size={14} color={colors.muted} />
+      <Text style={[styles.timeText, { color: colors.muted, marginLeft: 0 }]}>{strings.messageActions.selectText}</Text>
+    </Pressable>
+  )
+  const selectionSheet = selection !== undefined && (
+    <TextSelectionSheet
+      text={selection}
+      onClosed={() => setSelection(undefined)}
+      onAskAgent={botConversation ? undefined : selected => useAppStore.getState().quoteChatMessage(selected, item.sessionId)}
+    />
+  )
 
   if (user) {
     return (
+      <>
       <View style={[styles.row, styles.userRow]}>
         {time !== undefined && !hideTime && <Text style={[styles.userTimeText, { color: colors.subtle }]}>{messageClock(time)}</Text>}
-        <Animated.View style={{ opacity: copyOpacity }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={copied ? strings.messageActions.copied : strings.messageActions.copy}
-            disabled={item.text.length === 0}
-            hitSlop={8}
-            style={styles.actionBtn}
-            onPress={handleCopy}
-          >
-            {copied ? (
-              <IconCheckOutline size={13} color={colors.primary} />
-            ) : (
-              <IconCopyOutline size={13} color={colors.subtle} />
-            )}
-          </Pressable>
-        </Animated.View>
+        {copyButton}
+        {selectionButton}
       </View>
+      {selectionSheet}
+      </>
     )
   }
 
@@ -244,40 +288,27 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   return (
     <>
       <View style={[styles.assistantRow, botConversation && { justifyContent: 'flex-end' }]}>
-        <Animated.View style={{ opacity: copyOpacity }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={copied ? strings.messageActions.copied : strings.messageActions.copy}
-            disabled={item.text.length === 0}
-            hitSlop={8}
-            style={styles.actionBtn}
-            onPress={handleCopy}
-          >
-            {copied ? (
-              <IconCheckOutline size={14} color={colors.primary} />
-            ) : (
-              <IconCopyOutline size={14} color={colors.muted} />
-            )}
-          </Pressable>
-        </Animated.View>
+        {copyButton}
+        {selectionButton}
         {supportsBranch && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={strings.messageActions.branch}
             accessibilityState={{ disabled }}
             disabled={disabled}
-            hitSlop={8}
-            style={styles.actionBtn}
+            hitSlop={actionHitSlop}
+            pointerEvents="box-only"
+            style={({ pressed }) => [styles.actionBtn, (pressed || disabled) && (highContrast ? { backgroundColor: colors.surfaceStrong } : styles.dimmed)]}
             onPress={() => void branch()}
           >
-            <IconBranchOutline size={14} color={colors.muted} />
+            <IconBranchOutline size={14} color={highContrast && disabled ? colors.disabled : colors.muted} />
           </Pressable>
         )}
         {!botConversation && !pending && item.usage !== undefined && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={strings.messageActions.usage}
-            hitSlop={8}
+            hitSlop={actionHitSlop}
             style={styles.usageBtn}
             onPress={() => setUsageOpen(true)}
           >
@@ -294,6 +325,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
         )}
       </View>
 
+      {selectionSheet}
       {usageOpen && item.usage !== undefined && (
         <TurnUsageModal
           visible={usageOpen}
@@ -306,14 +338,20 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   )
 })
 
+// Give each iOS action its own touch target without overlapping adjacent hit slop.
+const ios = Platform.OS === 'ios'
+const actionHitSlop = ios ? 0 : 8
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 24 },
-  userRow: { justifyContent: 'flex-end', gap: 6, paddingTop: 3, paddingRight: 2 },
+  dimmed: { opacity: 0.4 },
+  selectionButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: ios ? 44 : 32 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 24 },
+  userRow: { justifyContent: 'flex-end', gap: ios ? 2 : 6, paddingTop: 3, paddingRight: 2 },
   userTimeText: { fontSize: 11, fontVariant: ['tabular-nums'] },
   assistantRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 10,
+    gap: ios ? 2 : 10,
     minHeight: 28,
     paddingTop: 6,
     paddingBottom: 2,
@@ -321,11 +359,11 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 11,
     fontVariant: ['tabular-nums'],
-    marginLeft: -2,
+    marginLeft: ios ? 4 : -2,
   },
   actionBtn: {
-    width: 26,
-    height: 26,
+    width: ios ? 44 : 26,
+    height: ios ? 44 : 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -333,7 +371,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 26,
+    height: ios ? 44 : 26,
     paddingHorizontal: 2,
   },
   usageText: {

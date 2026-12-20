@@ -20,6 +20,12 @@ export type ApiFactory = (baseUrl: string, accessToken?: string) => RemoteServer
 
 export class ServerSessionManager {
   private readonly inFlight = new Map<string, Promise<AuthenticatedServer>>()
+  private readonly loginInFlight = new Map<string, Promise<AuthenticatedServer>>()
+  // SecureStore has one active credential slot across all servers and devices.
+  // Only network requests are scoped by server/device. Serialize slot changes
+  // with reads and invalidate old refreshes even when the new identity differs.
+  private credentialEpoch = 0
+  private persistenceTail: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly persistence: CredentialPersistence,
@@ -37,14 +43,14 @@ export class ServerSessionManager {
     email: string,
     password: string,
   ): Promise<AuthenticatedServer> {
-    const key = `${baseUrl}\0${identity.deviceId}`
-    const pending = this.inFlight.get(key)
+    const key = this.credentialKey(baseUrl, identity.deviceId)
+    const pending = this.loginInFlight.get(key)
     if (pending !== undefined) return pending
 
     const created = this.authenticateWithAccountOnce(baseUrl, identity, email, password).finally(() => {
-      if (this.inFlight.get(key) === created) this.inFlight.delete(key)
+      if (this.loginInFlight.get(key) === created) this.loginInFlight.delete(key)
     })
-    this.inFlight.set(key, created)
+    this.loginInFlight.set(key, created)
     return created
   }
 
@@ -79,7 +85,7 @@ export class ServerSessionManager {
       account,
       ...tokens,
     }
-    await this.persistence.save(credentials)
+    await this.replaceCredentials(() => this.persistence.save(credentials))
     return {
       api: this.apiFactory(baseUrl, credentials.accessToken),
       credentials,
@@ -102,7 +108,7 @@ export class ServerSessionManager {
   }
 
   authenticate(baseUrl: string, identity: DeviceIdentity): Promise<AuthenticatedServer> {
-    const key = `${baseUrl}\0${identity.deviceId}`
+    const key = this.credentialKey(baseUrl, identity.deviceId)
     const pending = this.inFlight.get(key)
     if (pending !== undefined) return pending
 
@@ -111,6 +117,28 @@ export class ServerSessionManager {
     })
     this.inFlight.set(key, created)
     return created
+  }
+
+  private credentialKey(baseUrl: string, deviceId: string): string {
+    return `${baseUrl}\0${deviceId}`
+  }
+
+  private withPersistenceLock<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.persistenceTail.then(task)
+    this.persistenceTail = next.then(() => undefined, () => undefined)
+    return next
+  }
+
+  private replaceCredentials(write: () => Promise<void>): Promise<void> {
+    this.inFlight.clear()
+    return this.withPersistenceLock(async () => {
+      await write()
+      this.credentialEpoch++
+    })
+  }
+
+  clearCredentials(clear: () => Promise<void>): Promise<void> {
+    return this.replaceCredentials(clear)
   }
 
   private async authenticateWithAccountOnce(
@@ -125,8 +153,12 @@ export class ServerSessionManager {
   }
 
   private async authenticateOnce(baseUrl: string, identity: DeviceIdentity): Promise<AuthenticatedServer> {
+    const { credentials: loaded, epochBeforeRefresh } = await this.withPersistenceLock(async () => ({
+      credentials: await this.persistence.load(baseUrl, identity.deviceId),
+      epochBeforeRefresh: this.credentialEpoch,
+    }))
+    let credentials = loaded
     const now = Date.now()
-    let credentials = await this.persistence.load(baseUrl, identity.deviceId)
     if (credentials === undefined || credentials.accessTokenExpiresAt <= now + 30_000) {
       const publicApi = this.apiFactory(baseUrl)
       let tokens: TokenPair
@@ -136,11 +168,19 @@ export class ServerSessionManager {
         // No valid device credential: the user must log in again.
         throw new AccountRequiredError('The phone must be authorized for this server again.')
       }
-      credentials = {
+      const refreshed: DeviceCredentials = {
         ...credentials,
         ...tokens,
       }
-      await this.persistence.save(credentials)
+      credentials = await this.withPersistenceLock(async () => {
+        if (this.credentialEpoch !== epochBeforeRefresh) {
+          const fresh = await this.persistence.load(baseUrl, identity.deviceId)
+          if (!fresh) throw Object.assign(new Error('Device session changed.'), { name: 'AbortError' })
+          return fresh
+        }
+        await this.persistence.save(refreshed)
+        return refreshed
+      })
     }
     return {
       api: this.apiFactory(baseUrl, credentials.accessToken),

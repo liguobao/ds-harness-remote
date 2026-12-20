@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { realpath } from 'node:fs/promises'
 import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createRpcRequest } from '@dsh-remote/protocol'
+import { createRpcRequest } from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { AntigravityAcpClient } from '../src/acp/adapters/antigravity-process.js'
@@ -825,6 +825,8 @@ describe('session upstream failure diagnostics', () => {
                 } else {
                   fake.stdout.write(`${JSON.stringify({ id: msg.id, result: { turn: { id: 'turn-live' } } })}\n`)
                 }
+              } else if (msg.id !== undefined) {
+                fake.stdout.write(`${JSON.stringify({ id: msg.id, error: { code: -32601, message: 'Method not found' } })}\n`)
               }
             }
           })

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../copy-text'
 import { Code, Maximize2, Shapes, X } from 'lucide-react-native'
 import { SvgXml } from 'react-native-svg'
 import { WebView } from 'react-native-webview'
@@ -28,12 +28,12 @@ function useSettled(value: string): string {
 }
 
 export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const source = (code || '').replace(/\n+$/u, '')
   const settled = useSettled(source)
   const streaming = settled !== source
   const tooLarge = source.length > MAX_MERMAID_SOURCE_CHARS
-  const theme = useMemo(() => mermaidThemeFor(colors, scheme === 'dark'), [colors, scheme])
+  const theme = useMemo(() => mermaidThemeFor(colors, scheme === 'dark', highContrast), [colors, scheme, highContrast])
   const requested = !streaming && !tooLarge && source.trim() !== ''
   const state = useMermaidDiagram(requested ? source : undefined, theme)
   const [showSource, setShowSource] = useState(false)
@@ -46,7 +46,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
 
   const copy = useCallback(async () => {
     try {
-      await Clipboard.setStringAsync(source)
+      await copyText(source)
       setCopied(true)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopied(false), COPY_RESET_MS)
@@ -72,16 +72,16 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
     return <View>
       <CodeBlockView code={code} language="mermaid" />
       <Pressable accessibilityRole="button" onPress={() => setShowSource(false)} hitSlop={6} style={styles.backToDiagram}>
-        <Shapes size={14} color={colors.primary} />
-        <Text style={[styles.link, { color: colors.primary }]}>{t.diagram.showDiagram}</Text>
+        <Shapes size={14} color={colors.muted} />
+        <Text style={[styles.link, { color: colors.ink }]}>{t.diagram.showDiagram}</Text>
       </Pressable>
     </View>
   }
 
   const diagram = state?.status === 'ready' ? state.diagram : undefined
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surfaceStrong }]}>
+    <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border }]}>
+      <View style={[styles.header, { borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.border, backgroundColor: colors.surfaceStrong }]}>
         <Text numberOfLines={1} style={[styles.language, { color: colors.muted }]}>mermaid</Text>
         <View style={styles.actions}>
           <HeaderButton label={t.diagram.showSource} onPress={() => setShowSource(true)}>
@@ -98,7 +98,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
       <View onLayout={onLayout} style={styles.body}>
         {diagram === undefined
           ? <View style={styles.placeholder}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIndicator color={colors.muted} />
             <Text style={{ color: colors.muted }}>{t.diagram.rendering}</Text>
           </View>
           : <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${t.diagram.label}. ${t.diagram.openFullScreen}`}
@@ -107,8 +107,8 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
               ? <InlineDiagram diagram={diagram} xml={diagram.inline} width={width} />
               : diagram.inline !== undefined
                 ? <View style={styles.placeholder} />
-                : <View style={[styles.fullScreenCard, { backgroundColor: colors.primarySoft }]}>
-                  <Maximize2 size={18} color={colors.primary} />
+                : <View style={[styles.fullScreenCard, { backgroundColor: colors.surfaceStrong }]}>
+                  <Maximize2 size={18} color={colors.muted} />
                   <Text style={[styles.cardTitle, { color: colors.ink }]}>{t.diagram.fullScreenOnly}</Text>
                   <Text style={{ color: colors.muted }}>{t.diagram.tapToOpen}</Text>
                 </View>}
@@ -120,8 +120,9 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
 })
 
 function HeaderButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
+  const { colors } = useTheme()
   return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8}
-    style={({ pressed }) => [styles.actionButton, { opacity: pressed ? 0.6 : 1 }]}>
+    style={({ pressed }) => [styles.actionButton, { opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.6) : 1 }]}>
     {children}
   </Pressable>
 }
@@ -145,7 +146,7 @@ function DiagramViewer({ diagram, onClose, onCopy, copied }: { diagram: MermaidD
   const html = useMemo(() => viewerHtml(diagram, colors.background, width), [diagram, colors.background, width])
   return <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
     <SafeAreaView style={[styles.viewer, { backgroundColor: colors.background }]}>
-      <View style={[styles.viewerBar, { borderBottomColor: colors.border }]}>
+      <View style={[styles.viewerBar, { borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.border }]}>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.diagram.close} hitSlop={8} style={styles.viewerButton}>
           <X size={22} color={colors.ink} />
         </Pressable>

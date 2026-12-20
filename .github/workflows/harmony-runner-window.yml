@@ -1,0 +1,38 @@
+name: HarmonyOS runner hours
+
+on:
+  workflow_call:
+    inputs:
+      required:
+        description: Fail when the workflow requires the HarmonyOS runner
+        type: boolean
+        default: false
+    outputs:
+      available:
+        description: Whether it is 09:00–23:00 in Asia/Shanghai
+        value: ${{ jobs.check.outputs.available }}
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      available: ${{ steps.window.outputs.available }}
+    steps:
+      - name: Check Beijing time
+        id: window
+        env:
+          RUNNER_REQUIRED: ${{ inputs.required }}
+        run: |
+          hour=$(TZ=Asia/Shanghai date +%H)
+          if (( 10#$hour >= 9 && 10#$hour < 23 )); then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo 'HarmonyOS runner hours are 09:00–23:00 Beijing time.' >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$RUNNER_REQUIRED" == true ]]; then
+              echo '::error::HarmonyOS runner is unavailable. Retry the failed jobs during runner hours.'
+              exit 1
+            fi
+          fi

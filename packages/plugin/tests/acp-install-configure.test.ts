@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +13,8 @@ import {
   findExistingBinary,
   isBuiltinAcpBackend,
   BUILTIN_ACP_SPECS,
+  isAnyCommandResolvableAsync,
+  isCommandResolvableAsync,
 } from '../src/acp/backend-installer.js'
 
 const directories: string[] = []
@@ -26,6 +28,7 @@ describe('acp-backend-installer candidate paths & safety', () => {
   it('validates builtin backends whitelist', () => {
     expect(isBuiltinAcpBackend('hermes')).toBe(true)
     expect(isBuiltinAcpBackend('kimi')).toBe(true)
+    expect(isBuiltinAcpBackend('copilot')).toBe(true)
     expect(isBuiltinAcpBackend('cursor')).toBe(true)
     expect(isBuiltinAcpBackend('claude')).toBe(true)
     expect(isBuiltinAcpBackend('codex')).toBe(true)
@@ -33,6 +36,41 @@ describe('acp-backend-installer candidate paths & safety', () => {
     expect(isBuiltinAcpBackend('opencode')).toBe(true)
     expect(isBuiltinAcpBackend('antigravity')).toBe(true)
     expect(isBuiltinAcpBackend('malicious-pkg')).toBe(false)
+  })
+
+  it('isCommandResolvableAsync distinguishes missing and installed path-like commands', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-resolvable-'))
+    directories.push(dir)
+    const binaryPath = join(dir, process.platform === 'win32' ? 'fake-acp.cmd' : 'fake-acp')
+    expect(await isCommandResolvableAsync(binaryPath)).toBe(false)
+    expect(await isCommandResolvableAsync('dsh-definitely-missing-acp-binary-818')).toBe(false)
+    expect(await isCommandResolvableAsync('   ')).toBe(false)
+    await writeFile(binaryPath, process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    expect(await isCommandResolvableAsync(binaryPath)).toBe(true)
+    expect(await isCommandResolvableAsync(process.execPath)).toBe(true)
+    expect(await isAnyCommandResolvableAsync([join(dir, 'missing'), binaryPath])).toBe(true)
+    expect(await isAnyCommandResolvableAsync([join(dir, 'missing'), 'dsh-definitely-missing-acp-binary-818'])).toBe(false)
+    // Extensionless Windows paths try the usual executable extensions,
+    // mirroring spawn-time resolution.
+    expect(await isCommandResolvableAsync('C:\\tools\\fake-acp', {
+      platform: 'win32',
+      checkExecutable: candidate => candidate === 'C:\\tools\\fake-acp.cmd',
+    })).toBe(true)
+    expect(await isCommandResolvableAsync('C:\\tools\\fake-acp', {
+      platform: 'win32',
+      checkExecutable: () => false,
+    })).toBe(false)
+    // Relative paths resolve against the provided spawn cwd.
+    expect(await isCommandResolvableAsync('bin/fake-acp', {
+      platform: 'linux',
+      cwd: '/tmp/dsh-fixture-root',
+      checkExecutable: candidate => candidate === '/tmp/dsh-fixture-root/bin/fake-acp',
+    })).toBe(true)
+    expect(await isCommandResolvableAsync('bin/fake-acp', {
+      platform: 'linux',
+      cwd: '/tmp/dsh-fixture-root',
+      checkExecutable: () => false,
+    })).toBe(false)
   })
 
   it('generates Windows candidate paths including drive letters and AppData', () => {
@@ -56,8 +94,18 @@ describe('acp-backend-installer candidate paths & safety', () => {
     const kimiCandidates = candidateBinaryPaths('kimi', {
       platform: 'darwin',
       homedir: '/mock-env/fixture-user',
+      npmPrefix: '/mock-env/custom-npm',
     })
+    expect(kimiCandidates).toContain('/mock-env/custom-npm/bin/kimi')
     expect(kimiCandidates).toContain('/mock-env/fixture-user/.kimi-code/bin/kimi')
+
+    const copilotCandidates = candidateBinaryPaths('copilot', {
+      platform: 'darwin',
+      homedir: '/mock-env/fixture-user',
+      npmPrefix: '/mock-env/custom-npm',
+    })
+    expect(copilotCandidates).toContain('/mock-env/custom-npm/bin/copilot')
+    expect(copilotCandidates).toContain('/mock-env/fixture-user/.local/bin/copilot')
   })
 })
 
@@ -188,16 +236,20 @@ describe('settings.acp.installOrConfigure endpoint & workflow', () => {
     spy.mockRestore()
   })
 
-  it('backend-installer directly tests silent installer runner execution with mock execFile', async () => {
+  it.each([
+    ['pi', 'pi-acp', 'pi-acp.cmd'],
+    ['kimi', '@moonshot-ai/kimi-code', 'kimi.cmd'],
+    ['copilot', '@github/copilot', 'copilot.cmd'],
+  ])('installs the official npm package and resolves its Windows shim for %s', async (backend, npmPackage, shim) => {
     let installed = false
     const mockExec = vi.fn(async () => {
       installed = true
       return { stdout: 'added 1 package', stderr: '' }
     })
-    const checkExecutableMock = vi.fn((path: string) => installed && path.includes('pi-acp'))
+    const checkExecutableMock = vi.fn((path: string) => installed && path.endsWith(shim))
     const mockNpmCli = 'C:\\mock-env\\node_modules\\npm\\bin\\npm-cli.js'
 
-    const outcome = await installOrConfigureBackend('pi', {
+    const outcome = await installOrConfigureBackend(backend, {
       platform: 'win32',
       npmPrefix: 'D:\\npm-global',
       npmCliPath: mockNpmCli,
@@ -208,14 +260,14 @@ describe('settings.acp.installOrConfigure endpoint & workflow', () => {
     expect(mockExec).toHaveBeenCalled()
     const call = mockExec.mock.calls[0] as unknown as [string, string[], { timeout: number }]
     expect(call[0]).toBe(process.execPath)
-    expect(call[1]).toEqual([mockNpmCli, 'install', '-g', 'pi-acp', '--no-fund', '--no-audit'])
+    expect(call[1]).toEqual([mockNpmCli, 'install', '-g', npmPackage, '--no-fund', '--no-audit'])
     expect(call[2].timeout).toBe(120_000)
     // Verify no shell executable is passed
     expect(call[0]).not.toMatch(/cmd(?:\\.exe)?$/i)
     expect(call[0]).not.toMatch(/powershell(?:\\.exe)?$/i)
     expect(call[0]).not.toMatch(/bash(?:\\.exe)?$/i)
     expect(outcome.action).toBe('installed')
-    expect(outcome.detectedCommand).toContain('pi-acp')
+    expect(outcome.detectedCommand).toBe(`D:\\npm-global\\${shim}`)
   })
 
   it('backend-installer fails cleanly if installed binary cannot be located after npm install', async () => {

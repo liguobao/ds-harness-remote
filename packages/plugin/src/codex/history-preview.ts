@@ -41,9 +41,14 @@ export async function previewCall(peer: object, input: unknown, invoke: (input: 
     pending.set(id, {threadId: params.threadId as string, record: raw, bytes, until: Date.now() + 10 * 60_000})
     pendingBytes += bytes
     const message = object(data.message)
+    const images = Array.isArray(message.content) ? message.content.flatMap(value => {
+      const block = object(value)
+      return block.type === 'tool-result' && Array.isArray(block.content)
+        ? block.content.filter(part => object(part).type === 'image') : []
+    }) : []
     return {...record, view: undefined, event: {...event, data: {
       id: data.id, callId: data.callId, name: data.name, toolName: data.toolName, turn: data.turn, step: data.step,
-      message: {source: message.source, isError: message.isError === true || (Array.isArray(message.content) && message.content.some(v => object(v).isError === true)), content: [{type: 'text', text: 'Expand to load tool output'}]},
+      message: {source: message.source, isError: message.isError === true || (Array.isArray(message.content) && message.content.some(v => object(v).isError === true)), content: [{type: 'text', text: 'Expand to load tool output'}, ...images]},
       isError: data.isError === true, failed: data.failed, error: data.error ? {message: 'Tool execution failed'} : undefined,
       remoteDetail: {threadId: params.threadId, detailId: id},
     }}}

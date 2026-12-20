@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SafeLogger } from '../src/logging.js'
-import { createRpcRequest } from '@dsh-remote/protocol'
+import { createRpcRequest } from '@ds-harness-remote/protocol'
 import { WorkspaceUploadHost, WORKSPACE_UPLOAD_AUTHORITY_TTL_MS, WORKSPACE_UPLOAD_BYTES, WORKSPACE_UPLOAD_CHUNK } from '../src/workspace-upload.js'
 import { WorkspaceUploadBudget, UPLOAD_DISK_FREE_BYTES } from '../src/workspace-upload-budget.js'
 import { RpcRouter } from '../src/rpc-router.js'
@@ -436,8 +436,8 @@ it('keeps binary uploads connection/session scoped after a foreign session attem
   expect(await readFile(join(root, 'scoped.bin'))).toEqual(Buffer.from([42]))
 })
 it('carries binary chunks through the real client codec, RPC router and ordinary JSON responses', async () => {
-  const { RemoteClientCore } = await import('@dsh-remote/client-core')
-  const { encodeMessage, decodeMessage } = await import('@dsh-remote/protocol')
+  const { RemoteClientCore } = await import('@ds-harness-remote/client-core')
+  const { encodeMessage, decodeMessage } = await import('@ds-harness-remote/protocol')
   const { host, root } = await setup()
   const router = new RpcRouter(128, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, host)
   let receive: ((data: Uint8Array) => void) | undefined

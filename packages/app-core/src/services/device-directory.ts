@@ -1,4 +1,4 @@
-import { identityFingerprint } from '@dsh-remote/crypto'
+import { identityFingerprint } from '@ds-harness-remote/crypto'
 import type { DevicePresence, RemoteDevice } from '../types'
 import type { AuthorizedPeerDevice } from './api'
 import { connectionLog } from './connection-log'

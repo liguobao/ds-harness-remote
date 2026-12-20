@@ -2,9 +2,9 @@ import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { constants } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import type { RemoteClientCore } from '@dsh-remote/client-core'
+import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import { z } from 'zod'
-import { BINARY_UPLOAD_CHUNK_BYTES } from '@dsh-remote/protocol'
+import { BINARY_UPLOAD_CHUNK_BYTES } from '@ds-harness-remote/protocol'
 
 type UploadFeatures = { binaryUpload?: boolean; memberRelayUpload?: boolean }
 const CHUNK = 64 * 1024

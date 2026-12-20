@@ -2,11 +2,17 @@
 
 The Host plugin can expose its `remote_*` tools to the local Harness session. These tools let a session discover trusted Remote Hosts and workspaces, then perform explicitly requested operations such as reading sessions, sending messages, waiting, uploading, or downloading files.
 
-Injection is **enabled by default**. Turn off **Inject Remote Tools** in the detailed Remote settings when a session should not receive these tools. The setting is stored with the Host profile and takes effect after restarting the Host. Disabling it removes the tools from newly started sessions; it does not revoke existing Remote authorization or change the encrypted transport.
+Injection is **enabled by default**. Each session starts with only `remote_list_hosts`. Finding at least one online Host, or sending an `@Host` mention selected in the composer, makes the remaining 14 tools available to that session. The full definitions total about 8,000 characters. Activation lasts for the lifetime of the local Agent. A restored Agent can discover Hosts again. Harness versions without scoped registry inclusion or conditional registration expose all 15 tools at startup.
+
+Turn off **Inject Remote Tools** in the detailed Remote settings when a session should not receive these tools. The setting is stored with the Host profile and takes effect after restarting the Host. Disabling it removes the tools from newly started sessions; it does not revoke existing Remote authorization or change the encrypted transport.
 
 The tools are bounded by the same account, device trust, workspace authority, permission, and operation receipt checks as the native Remote UI. Tool descriptions treat Host and workspace names as untrusted data, and mutation tools require user authorization and an operation ID.
 
-中文说明：Host 插件可以把 `remote_*` 工具注入本地 Harness 会话，用于发现受信任的 Remote Host/工作区，以及在用户明确请求后读取会话、发送消息、等待、上传或下载文件。该开关**默认开启**，在详细 Remote 设置中关闭「注入 Remote Tools」即可停用，重启 Host 后生效。关闭只影响新启动会话中的工具注入，不会撤销已有授权或改变加密连接。
+中文说明：Host 插件可以把 `remote_*` 工具注入本地 Harness 会话，用于发现受信任的 Remote Host/工作区，以及在用户明确请求后读取会话、发送消息、等待、上传或下载文件。该开关**默认开启**。会话起初只加载 `remote_list_hosts`。发现至少一台在线主机，或发送在输入框选取的「@主机」后，当前会话才加载其余 14 个工具。全部定义约 8 千字符。恢复会话后可以重新发现主机；不支持按需加载的旧版 Harness 启动时直接提供全部工具。
+
+在详细 Remote 设置中关闭「注入 Remote Tools」即可停用，重启 Host 后生效。关闭只影响新启动会话中的工具注入，不会撤销已有授权或改变加密连接。
+
+Codex 工作区也会出现在发现结果中。请从 Remote 侧栏打开这些工作区；Agent 会话工具当前支持 Harness 与 ACP。
 
 ### ACP 会话
 

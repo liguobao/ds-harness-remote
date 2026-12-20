@@ -1,5 +1,6 @@
 import { WORKSPACE_BINARY_ENDPOINTS } from './remote-typert-gateway.js'
 import { openRemoteTerminal } from './terminal-carrier-compat.js'
+import { remoteUnaryEndpoint } from './typert-unary-compat.js'
 import type {
   LegacyWireStreamOpen,
   LocalTypertGateway,
@@ -149,7 +150,7 @@ export class TypertGatewaySwitch {
         // every carrier argument; Peer objects never cross the Remote tunnel.
         return this.remoteTarget === undefined || isLocalOnlyEndpoint(endpoint)
           ? this.localDispatch!(...args)
-          : this.remoteTarget.dispatch(endpoint, payload, signal).then(
+          : this.remoteTarget.dispatch(remoteUnaryEndpoint(endpoint), payload, signal).then(
             result => workspaceConnectionResult(endpoint, result),
             error => ({ ok: false, error: this.failure(error) }),
           )
@@ -224,8 +225,16 @@ export class TypertGatewaySwitch {
   }
 
   private selectInvoke(request: TypertGatewayRequest): Promise<unknown> {
-    if (isLocalOnlyEndpoint(endpointOf(request))) return this.localInvoke(request)
-    if (this.remoteTarget !== undefined) return this.remoteTarget.invoke(request).then(value => normalizeTerminalEnvironment(endpointOf(request), value))
+    const endpoint = endpointOf(request)
+    if (isLocalOnlyEndpoint(endpoint)) return this.localInvoke(request)
+    if (this.remoteTarget !== undefined) {
+      const remoteEndpoint = remoteUnaryEndpoint(endpoint)
+      if (remoteEndpoint === endpoint) {
+        return this.remoteTarget.invoke(request).then(value => normalizeTerminalEnvironment(endpoint, value))
+      }
+      const [namespace, method] = remoteEndpoint.split('/')
+      return this.remoteTarget.invoke({ ...request, namespace: namespace!, method: method! })
+    }
     if (request.namespace !== 'commands' || !isRemoteCommandMethod(request.method) || this.remoteInvoke === undefined) {
       return this.localInvoke(request)
     }

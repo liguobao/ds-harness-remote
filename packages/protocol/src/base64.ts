@@ -58,10 +58,11 @@ export function base64ToBytes(encoded: string, options: Base64DecodeOptions = {}
     throw fail('non-canonical')
   }
   if (clean.length === 0) return new Uint8Array(0)
-  if (clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) {
+  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0
+  const invalid = clean.search(/[^A-Za-z0-9+/]/u)
+  if (clean.length % 4 !== 0 || (invalid !== -1 && invalid !== clean.length - padding)) {
     throw fail('invalid')
   }
-  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0
   const outLength = (clean.length / 4) * 3 - padding
   const out = new Uint8Array(outLength)
   let offset = 0

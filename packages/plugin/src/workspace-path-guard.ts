@@ -27,7 +27,7 @@ export interface AssertWorkspacePathOptions extends WorkspacePathGuardOptions {
 }
 
 export const INVALID_WORKSPACE_PATH_MESSAGE = 'Workspace path must be an absolute, non-root directory path.'
-export const DENIED_WORKSPACE_PATH_MESSAGE = 'Workspace path cannot be the user home directory, DSH_HOME, or a system directory.'
+export const DENIED_WORKSPACE_PATH_MESSAGE = 'Workspace path cannot be the user home directory, Harness or Remote storage, or a system directory.'
 
 interface NormalizedPath {
   normalized: string
@@ -200,9 +200,11 @@ export async function inspectWorkspacePath(
   }
 
   const dshHomeSubtree = new Set<string>()
-  const explicitDshHome = readEnv(env, 'DSH_HOME')
-  if (explicitDshHome !== undefined) {
-    await addWithOptionalRealpath(dshHomeSubtree, explicitDshHome, targetPlatform, realpathFn)
+  for (const key of ['DSH_HOME', 'DSH_REMOTE_STORAGE_HOME']) {
+    const directory = readEnv(env, key)
+    if (directory !== undefined) {
+      await addWithOptionalRealpath(dshHomeSubtree, directory, targetPlatform, realpathFn)
+    }
   }
   for (const home of rawHomes) {
     const parsedHome = normalizeCandidate(home, targetPlatform)

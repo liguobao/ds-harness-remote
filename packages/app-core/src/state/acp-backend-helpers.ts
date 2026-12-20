@@ -1,4 +1,4 @@
-import type { AgentAcpClient } from '@dsh-remote/client-core'
+import type { AgentAcpClient } from '@ds-harness-remote/client-core'
 import { strings as zhCN } from '../locales/i18n'
 import type { RemoteSession } from '../types'
 import type { SessionAccess } from './session-runtime'
@@ -13,6 +13,7 @@ const LEGACY_HAS_METHOD: Readonly<Record<string, keyof AcpConnection>> = {
   claude: 'hasClaude',
   hermes: 'hasHermes',
   kimi: 'hasKimi',
+  copilot: 'hasCopilot',
 }
 
 const LEGACY_REQUIRE_METHOD: Readonly<Record<string, keyof AcpConnection>> = {
@@ -23,12 +24,14 @@ const LEGACY_REQUIRE_METHOD: Readonly<Record<string, keyof AcpConnection>> = {
   claude: 'requireClaude',
   hermes: 'requireHermes',
   kimi: 'requireKimi',
+  copilot: 'requireCopilot',
 }
 
 const UNAVAILABLE_MESSAGES: Readonly<Record<string, string>> = {
   claude: zhCN.runtime.claudeUnavailable,
   hermes: zhCN.runtime.hermesUnavailable,
   kimi: zhCN.runtime.kimiUnavailable,
+  copilot: zhCN.runtime.copilotUnavailable,
   opencode: zhCN.runtime.opencodeUnavailable,
   pi: zhCN.runtime.piUnavailable,
   antigravity: zhCN.runtime.antigravityUnavailable,

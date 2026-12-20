@@ -1,8 +1,9 @@
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
-import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FilePenLine, FileSearch, GitCompareArrows, HelpCircle, ListTree, RefreshCw, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
+import { workspaceImageKey } from '../../services/chat-image-loader'
+import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, CornerDownRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { matchTurnSummaryForSection } from '../../lib/turn-diff-matching'
 import {
   AccessibilityInfo,
@@ -13,14 +14,31 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
-  useWindowDimensions,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Alert } from '../../ui/alert'
+import { SheetModal } from '../../ui/sheet'
 import * as Clipboard from 'expo-clipboard'
-import { triggerLightHaptic } from '../../ui/haptics'
-import { elevationStyle, tabularNumsStyle } from '../../ui/platform-style'
+import { triggerLightHaptic, triggerSelectionHaptic } from '../../ui/haptics'
+import { useReduceMotion } from '../../ui/use-reduce-motion'
+import {
+  ReasoningPulseIcon,
+  ToolDisclosureBody,
+  ToolDisclosureChevron,
+  ToolInteractivePressable,
+  ToolLeadingGlyph,
+  ToolLifecycleEntrance,
+  ToolLiveLabel,
+} from './tool-call-effects'
+import {
+  computeToolGroupProgress,
+  extractToolSemanticView,
+  type ToolSemanticArchetype,
+  type ToolSemanticView,
+} from './tool-semantics'
+import type { ToolLifecycleState } from '../../ui/motion'
+import { tabularNumsStyle } from '../../ui/platform-style'
 import Svg, { Path } from 'react-native-svg'
 import { parseHandoffMessage, type ParsedHandoffMessage } from '../../lib/handoff-context'
 import { parseDiffReviewPrompt, type ParsedDiffReviewPrompt } from '../../lib/unified-diff'
@@ -47,7 +65,7 @@ import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
 import { SubmittedReviewCard } from '../../ui/review-card'
-import { COLOR_PALETTES, getUserBubblePalettes, hexToRgba } from '../../ui/theme'
+import { SEARCH_HIGHLIGHT_TOKENS, getUserBubblePalettes, isDarkHex } from '../../ui/theme'
 export { getUserBubblePalettes, type UserBubblePalettes } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -56,8 +74,10 @@ import { parseBotReplyPayload } from '../bot/replies'
 import { BotReplies } from '../bot/reply-view'
 import type { BotObject } from '../../services/bot-catalog'
 import type { ProcessActivity, ProcessSegment } from '../chat-process'
-import { aggregateTurnUsage, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, toolDisplayName } from '../chat-process'
+import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity } from '../chat-process'
+export { isActiveChatItem } from '../chat-process'
 import { MessageActions } from '../message-actions'
+import { SelectableText } from '../../ui/selectable-text'
 import { IntelligentUiCard } from '../intelligent-ui-card'
 import { harnessDisplayName, handoffPresetLabel } from './handoff-modal'
 import { createStyles } from './styles'
@@ -78,14 +98,26 @@ function sameSearchHighlight(a: SearchHighlightState | undefined, b: SearchHighl
   return a.query === b.query && a.activeLocalIndex === b.activeLocalIndex
 }
 
+function resolveSearchHighlightPalette(palette: ThemeColors) {
+  const fallback = SEARCH_HIGHLIGHT_TOKENS[isDarkHex(palette.background) ? 'dark' : 'light']
+  return {
+    bg: palette.searchMatchBg ?? fallback.bg,
+    fg: palette.searchMatchFg ?? fallback.fg,
+    activeBg: palette.searchMatchActiveBg ?? fallback.activeBg,
+    activeFg: palette.searchMatchActiveFg ?? fallback.activeFg,
+  }
+}
+
 function renderPlainSearchRuns(
   text: string,
   highlight: SearchHighlightState | undefined,
   keyPrefix: string,
+  palette: ThemeColors,
 ) {
   if (highlight === undefined || text.length === 0) return text
   const runs = splitHighlightRuns(text, highlight.query)
   if (runs.length === 1 && runs[0]!.matchOffset === null) return text
+  const hl = resolveSearchHighlightPalette(palette)
   return runs.map((run, idx) => {
     if (run.matchOffset === null) return run.text
     const isActive = highlight.activeLocalIndex === run.matchOffset
@@ -93,8 +125,8 @@ function renderPlainSearchRuns(
       <Text
         key={`${keyPrefix}:hl:${run.matchOffset}:${idx}`}
         style={{
-          backgroundColor: isActive ? COLOR_PALETTES.amber.scale[400] : COLOR_PALETTES.amber.scale[200],
-          color: COLOR_PALETTES.paper.scale[900],
+          backgroundColor: isActive ? hl.activeBg : hl.bg,
+          color: isActive ? hl.activeFg : hl.fg,
           fontWeight: isActive ? '700' : undefined,
         }}
       >
@@ -104,51 +136,68 @@ function renderPlainSearchRuns(
   })
 }
 
-function collectEditedFiles(items: readonly ChatItem[]): PresentedFileItem[] {
+const PRESENT_FILE_TOOL_NAMES = new Set(['present', 'present_files'])
+const FILE_WRITE_TOOL_NAMES = new Set(['write', 'write_file', 'write_to_file'])
+const FILE_EDIT_TOOL_NAMES = new Set(['edit', 'edit_file', 'patch', 'replace_file_content', 'multi_replace_file_content'])
+const toolArgumentCache = new WeakMap<ToolActivity, Record<string, unknown> | null>()
+
+/** Parse one immutable tool item once; streaming rebuilds keep the previous item refs. */
+function parsedToolArguments(item: ToolActivity): Record<string, unknown> | null {
+  if (toolArgumentCache.has(item)) return toolArgumentCache.get(item) ?? null
+  let parsed: Record<string, unknown> | null = null
+  try {
+    const value: unknown = JSON.parse(item.arguments ?? '')
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) parsed = value as Record<string, unknown>
+  } catch {}
+  toolArgumentCache.set(item, parsed)
+  return parsed
+}
+
+export function collectEditedFiles(items: readonly ChatItem[]): PresentedFileItem[] {
   const files: PresentedFileItem[] = []
   const seen = new Set<string>()
   for (const item of items) {
-    if (item.kind !== 'tool' || item.state !== 'finished') continue
+    if (item.kind !== 'tool' || item.state !== 'finished' || !item.arguments) continue
     const name = (item.toolKey ?? item.toolName).toLowerCase()
-    if (!item.arguments) continue
-    try {
-      const args = JSON.parse(item.arguments) as Record<string, unknown>
-      if (name === 'present' || name === 'present_files') {
-        if (!Array.isArray(args.files)) continue
-        for (const entry of args.files) {
-          if (typeof entry !== 'object' || entry === null || typeof entry.path !== 'string' || !entry.path.trim()) continue
-          const path = entry.path.trim()
-          const file: PresentedFileItem = {
-            path,
-            action: 'presented',
-            description: typeof entry.description === 'string' ? entry.description : undefined,
-          }
-          const existing = files.findIndex(file => file.path === path)
-          if (existing >= 0) files[existing] = file
-          else files.push(file)
-          seen.add(path)
+    if (!PRESENT_FILE_TOOL_NAMES.has(name) && !FILE_WRITE_TOOL_NAMES.has(name)
+      && !FILE_EDIT_TOOL_NAMES.has(name) && name !== 'str_replace_editor') continue
+    const args = parsedToolArguments(item)
+    if (args === null) continue
+    if (PRESENT_FILE_TOOL_NAMES.has(name)) {
+      if (!Array.isArray(args.files)) continue
+      for (const entry of args.files) {
+        if (typeof entry !== 'object' || entry === null || typeof entry.path !== 'string' || !entry.path.trim()) continue
+        const path = entry.path.trim()
+        const file: PresentedFileItem = {
+          path,
+          action: 'presented',
+          description: typeof entry.description === 'string' ? entry.description : undefined,
         }
-        continue
+        const existing = files.findIndex(file => file.path === path)
+        if (existing >= 0) files[existing] = file
+        else files.push(file)
+        seen.add(path)
       }
-      let path: string | undefined
-      let action: 'created' | 'edited' = 'edited'
-      if (name === 'write' || name === 'write_file') {
-        path = (args.file_path || args.path || args.filename) as string | undefined
-        action = 'created'
-      } else if (name === 'edit' || name === 'edit_file' || name === 'patch') {
-        path = (args.file_path || args.path || args.filename) as string | undefined
-        action = 'edited'
-      } else if (name === 'str_replace_editor') {
-        const cmd = args.command as string | undefined
-        if (cmd === 'view') continue // Read-only command does not modify files
-        path = (args.path || args.file_path) as string | undefined
-        action = cmd === 'create' ? 'created' : 'edited'
-      }
-      if (typeof path === 'string' && path.trim() && !seen.has(path.trim())) {
-        seen.add(path.trim())
-        files.push({ path: path.trim(), action })
-      }
-    } catch {}
+      continue
+    }
+    let path: string | undefined
+    let action: 'created' | 'edited' = 'edited'
+    if (FILE_WRITE_TOOL_NAMES.has(name)) {
+      path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
+      action = 'created'
+    } else if (FILE_EDIT_TOOL_NAMES.has(name)) {
+      path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
+      action = 'edited'
+    } else if (name === 'str_replace_editor') {
+      const cmd = args.command as string | undefined
+      if (cmd === 'view') continue // Read-only command does not modify files
+      path = (args.path || args.file_path) as string | undefined
+      action = cmd === 'create' ? 'created' : 'edited'
+    }
+    if (typeof path === 'string' && path.trim() && !seen.has(path.trim())) {
+      seen.add(path.trim())
+      files.push({ path: path.trim(), action })
+    }
   }
   return files
 }
@@ -193,26 +242,20 @@ function TurnDiffChip({
   onPress: () => void
 }) {
   const { colors } = useTheme()
+  // Flat footer meta row, same visual language as the `PresentedFileGroup` row:
+  // no border/elevation, muted icon + label, full-width 44pt hit target.
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${zhCN.tools.changesTurnChip(summary.totalFiles)} +${summary.totalAdditions} -${summary.totalDeletions}`}
-      onPress={() => {
-        triggerLightHaptic()
-        onPress()
-      }}
+      onPress={onPress}
       style={({ pressed }) => [
         turnDiffChipStyles.chip,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          opacity: pressed ? 0.78 : 1,
-        },
-        elevationStyle(colors, 1),
+        { backgroundColor: pressed ? colors.surfaceStrong : 'transparent' },
       ]}
     >
-      <GitCompareArrows size={13.5} color={colors.primary} />
-      <Text style={[turnDiffChipStyles.label, { color: colors.ink }]} numberOfLines={1}>
+      <GitCompareArrows size={17} color={colors.muted} />
+      <Text style={[turnDiffChipStyles.label, { color: colors.muted }]} numberOfLines={1}>
         {zhCN.tools.changesTurnChip(summary.totalFiles)}
       </Text>
       {summary.totalAdditions > 0 && (
@@ -225,37 +268,47 @@ function TurnDiffChip({
           -{summary.totalDeletions}
         </Text>
       )}
-      <ChevronRight size={13.5} color={colors.subtle} />
+      <ChevronRight size={16} color={colors.muted} style={turnDiffChipStyles.chevron} />
     </Pressable>
   )
 }
 
 const turnDiffChipStyles = StyleSheet.create({
   chip: {
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-    minHeight: 30,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    marginTop: 6,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+  },
+  // Stats hug the label (as in the design mock); the chevron stays pinned to the
+  // trailing edge like `PresentedFileGroup`.
+  chevron: {
+    marginLeft: 'auto',
   },
   label: {
-    fontSize: 12,
-    fontWeight: '600',
     flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '400',
   },
   stat: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '500',
     ...tabularNumsStyle,
   },
 })
+
+const botReplyPayloadCache = new WeakMap<ToolActivity, { value: ReturnType<typeof parseBotReplyPayload> }>()
+
+function cachedBotReplyPayload(item: ToolActivity): ReturnType<typeof parseBotReplyPayload> {
+  const hit = botReplyPayloadCache.get(item)
+  if (hit !== undefined) return hit.value
+  const value = parseBotReplyPayload(item.resultDetail?.text)
+  botReplyPayloadCache.set(item, { value })
+  return value
+}
 
 /** Only activity ranges fold; completing a turn must never hide spoken replies. */
 export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, artifacts, updatedArtifacts, availableUiIds, busyAction, isTurnRunning = false, turnUsage, hiddenResponseItemId, searchHighlight, turnDiffs, onOpenTurnDiff, onApproval, onQuestion }: {
@@ -313,7 +366,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
     let pending: ChatItem[] = []
     for (const item of segment.items) {
       const payload = item.kind === 'tool' && item.state === 'finished'
-        ? parseBotReplyPayload(item.resultDetail?.text) : undefined
+        ? cachedBotReplyPayload(item) : undefined
       if (!payload?.rows.length) { pending.push(item); continue }
       const groupRelay = item.kind === 'tool' && (item.toolKey ?? item.toolName) === 'group_relay'
       // A whole group relay is conversation content, not a visible tool step.
@@ -327,6 +380,9 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
     if (pending.length) result.push({ kind: 'activity', key: `activity:${pending[0]!.id}`, items: pending })
     return result
   }), [items])
+  const responseImages = useMemo(() => new Set(segments.flatMap(segment =>
+    segment.kind === 'response'
+      ? (segment.item.images ?? []).map(image => image.attachmentId ?? image.uri) : [])), [segments])
   const unavailableUi = useMemo(
     () => (hiddenResponseItemId !== undefined ? [] : collectUnavailableUi(items, availableUiIds)),
     [hiddenResponseItemId, items, availableUiIds],
@@ -334,8 +390,16 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
   const hasGroupRelayReplies = segments.some(segment => segment.kind === 'botReplies' && segment.groupRelay)
   const hasToolSummary = segments.some(segment => segment.kind === 'activity'
     && segment.items.some(item => item.kind === 'tool'))
-  const label = end?.reason === 'stopped' ? zhCN.chatProcess.stopped
+  const harnessFailed = end?.reason === 'failed' && (backend ?? 'harness') === 'harness'
+  const label = harnessFailed ? zhCN.chat.turnFailed
+    : end?.reason === 'stopped' ? zhCN.chatProcess.stopped
     : end?.reason === 'failed' ? zhCN.chat.failed : zhCN.chat.completed
+  // The failure detail is the evidence users report upstream, so it must be
+  // long-press selectable/copyable like message prose, not plain Text (#985).
+  const rawEndDetail = end?.reason !== 'completed' ? end?.detail : undefined
+  const endDetail = rawEndDetail !== undefined && rawEndDetail.trim().length > 0 ? rawEndDetail : undefined
+  const endLabel = harnessFailed ? <Text style={{ color: colors.danger }}>{label}</Text> : label
+  const endSuffix = endDetail ? ` · ${endDetail}` : ''
   const onFilePress = useWorkspaceFilePress()
   const editedFiles = useMemo(
     () => (hiddenResponseItemId !== undefined ? [] : collectEditedFiles(items)),
@@ -367,7 +431,11 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
   }, [searchHighlight, segments, hiddenResponseItemId, lastResponseIndex])
   return <View style={styles.processGroup}>
     {end !== undefined && !(end.reason === 'completed' && (hasGroupRelayReplies || hasToolSummary)) && <View style={styles.turnProcessHeader}>
-      <Text style={styles.turnProcessLabel}>{label}{end.reason !== 'completed' && end.detail !== undefined ? ` · ${end.detail}` : ''}</Text>
+      {endDetail ? (
+        <SelectableText selectionText={label + endSuffix} style={styles.turnProcessLabel}>{endLabel}{endSuffix}</SelectableText>
+      ) : (
+        <Text style={styles.turnProcessLabel}>{endLabel}</Text>
+      )}
     </View>}
     {segments.map((segment, index) => {
       if (segment.kind === 'response') {
@@ -400,6 +468,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
         <ChatActivityGroup
           key={segment.key}
           items={segment.items}
+          responseImages={responseImages}
           closed={end !== undefined || index < segments.length - 1}
           busyAction={busyAction}
           onApproval={onApproval}
@@ -526,7 +595,7 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
       ]}
     >
       {showReasoning && <ReasoningDisclosure item={item} />}
-      {showImages && <ChatImages images={item.images!} />}
+      {showImages && <ReplyImages item={item} />}
       <View style={styles.assistantProseWrap}>
         <NativeMarkdown
           text=""
@@ -573,7 +642,243 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
   return true
 })
 
-export const ChatActivityGroup = memo(function ChatActivityGroup({ items, closed, dense = false, busyAction, onApproval, onQuestion }: {
+function renderToolSemanticIcon(archetype: ToolSemanticArchetype, color: string, size = 14): ReactNode {
+  switch (archetype) {
+    case 'fileRead': return <FileText size={size} color={color} strokeWidth={1.85} />
+    case 'imageRead': return <ImageIcon size={size} color={color} strokeWidth={1.85} />
+    case 'contentSearch': return <Search size={size} color={color} strokeWidth={1.85} />
+    case 'fileFind': return <FolderSearch size={size} color={color} strokeWidth={1.85} />
+    case 'terminal': return <Terminal size={size} color={color} strokeWidth={1.85} />
+    case 'codeRun': return <Code2 size={size} color={color} strokeWidth={1.85} />
+    case 'codeEdit': return <FileDiff size={size} color={color} strokeWidth={1.85} />
+    case 'fileWrite': return <FilePlus2 size={size} color={color} strokeWidth={1.85} />
+    case 'subagent': return <Bot size={size} color={color} strokeWidth={1.85} />
+    case 'plan': return <ListChecks size={size} color={color} strokeWidth={1.85} />
+    case 'web': return <Globe size={size} color={color} strokeWidth={1.85} />
+    case 'question': return <HelpCircle size={size} color={color} strokeWidth={1.85} />
+    default: return <Wrench size={size} color={color} strokeWidth={1.85} />
+  }
+}
+
+/**
+ * Personalized semantic content layout tailored to each tool archetype:
+ * - Terminal/code: plain description or a monospace `$ command` fallback
+ * - Search/find: lightweight monospace query + muted scope
+ * - File read: focal basename + muted parent path + unboxed `L1–120` range
+ * - Code edit/write: focal basename + muted path + `+N -M` tabular diff stats
+ * - Subagent: muted role + delegated objective
+ * - Plan: active step + mini inline progress bar + unboxed `done/total` counter
+ * - Web/generic: semantic action + target
+ */
+function ToolSemanticInlineContent({
+  semantic,
+  running,
+  styles,
+}: {
+  semantic: ToolSemanticView
+  running: boolean
+  styles: ReturnType<typeof createStyles>
+}) {
+  if (semantic.archetype === 'terminal' || semantic.archetype === 'codeRun') {
+    if (semantic.primaryMonospace && semantic.primaryTarget !== undefined) {
+      return (
+        <View style={styles.toolCommandWrap}>
+          <Text style={styles.toolCommandPrompt}>$</Text>
+          <Text style={styles.toolCommandText} numberOfLines={1} ellipsizeMode="middle">{semantic.primaryTarget}</Text>
+        </View>
+      )
+    }
+    return (
+      <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
+        {semantic.primaryTarget ?? semantic.actionLabel}
+      </Text>
+    )
+  }
+
+  if (semantic.archetype === 'contentSearch' || semantic.archetype === 'fileFind') {
+    return (
+      <View style={styles.toolSemanticRow}>
+        {semantic.primaryTarget !== undefined ? (
+          <Text style={styles.toolQueryInline} numberOfLines={1}>{semantic.primaryTarget}</Text>
+        ) : (
+          <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
+            {semantic.actionLabel}
+          </Text>
+        )}
+        {semantic.secondaryContext !== undefined && (
+          <Text style={styles.toolSemanticSecondary} numberOfLines={1} ellipsizeMode="head">{semantic.secondaryContext}</Text>
+        )}
+      </View>
+    )
+  }
+
+  if (semantic.archetype === 'fileRead' || semantic.archetype === 'imageRead') {
+    return (
+      <View style={styles.toolSemanticRow}>
+        <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
+          {semantic.primaryTarget ?? semantic.actionLabel}
+        </Text>
+        {semantic.secondaryContext !== undefined && (
+          <Text style={styles.toolSemanticSecondary} numberOfLines={1} ellipsizeMode="head">{semantic.secondaryContext}</Text>
+        )}
+        {semantic.metaBadge !== undefined && (
+          <Text style={styles.toolMetaInline}>{semantic.metaBadge}</Text>
+        )}
+      </View>
+    )
+  }
+
+  if (semantic.archetype === 'codeEdit' || semantic.archetype === 'fileWrite') {
+    const diff = semantic.diffStats
+    return (
+      <View style={styles.toolSemanticRow}>
+        <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
+          {semantic.primaryTarget ?? semantic.actionLabel}
+        </Text>
+        {semantic.secondaryContext !== undefined && (
+          <Text style={styles.toolSemanticSecondary} numberOfLines={1} ellipsizeMode="head">{semantic.secondaryContext}</Text>
+        )}
+        {diff !== undefined && (
+          <View style={styles.toolDiffGroup}>
+            {diff.added > 0 && <Text style={styles.toolDiffAdded}>+{diff.added}</Text>}
+            {diff.removed > 0 && <Text style={styles.toolDiffRemoved}>-{diff.removed}</Text>}
+          </View>
+        )}
+      </View>
+    )
+  }
+
+  if (semantic.archetype === 'subagent') {
+    return (
+      <View style={styles.toolSemanticRow}>
+        {semantic.metaBadge !== undefined && (
+          <>
+            <Text style={styles.toolRoleInline} numberOfLines={1}>{semantic.metaBadge}</Text>
+            <Text style={styles.activitySeparator}>·</Text>
+          </>
+        )}
+        <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
+          {semantic.primaryTarget ?? semantic.actionLabel}
+        </Text>
+      </View>
+    )
+  }
+
+  if (semantic.archetype === 'plan') {
+    const progress = semantic.planProgress
+    const ratio = progress !== undefined && progress.total > 0 ? Math.min(1, progress.done / progress.total) : undefined
+    return (
+      <View style={styles.toolSemanticRow}>
+        <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
+          {semantic.primaryTarget ?? semantic.actionLabel}
+        </Text>
+        {ratio !== undefined && (
+          <View style={styles.toolPlanBarTrack}>
+            <View style={[styles.toolPlanBarFill, { width: `${Math.round(ratio * 100)}%` }]} />
+          </View>
+        )}
+        {semantic.metaBadge !== undefined && (
+          <Text style={styles.toolMetaInline}>{semantic.metaBadge}</Text>
+        )}
+      </View>
+    )
+  }
+
+  return (
+    <View style={styles.toolSemanticRow}>
+      <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
+        {semantic.actionLabel}
+      </Text>
+      {semantic.primaryTarget !== undefined && (
+        <Text style={styles.toolSemanticSecondary} numberOfLines={1}>{semantic.primaryTarget}</Text>
+      )}
+    </View>
+  )
+}
+
+function ActivityReasoningRow({ item }: { item: ChatMessage }) {
+  const { colors } = useTheme()
+  const styles = useThemedStyles(createStyles)
+  const reduceMotion = useReduceMotion()
+  const [expanded, setExpanded] = useState(false)
+  const active = item.streamingPhase === 'reasoning'
+  const label = active ? zhCN.chat.reasoningActive : zhCN.chat.reasoning
+  const preview = compactActivityText(item.reasoning) ?? ''
+  const actionLabel = expanded ? zhCN.chat.reasoningCollapse : zhCN.chat.reasoningExpand
+
+  return (
+    <View style={styles.activityReasoningRow}>
+      <ToolInteractivePressable
+        accessibilityRole="button"
+        accessibilityLabel={preview.length > 0 ? `${actionLabel} · ${preview}` : actionLabel}
+        accessibilityState={{ expanded }}
+        reduceMotion={reduceMotion}
+        onPress={() => {
+          triggerSelectionHaptic()
+          setExpanded(value => !value)
+        }}
+        style={styles.activityReasoningHeader}
+        pressedStyle={styles.toolRowPressed}
+      >
+        <View style={styles.toolTile}><ReasoningPulseIcon active={active} colors={colors} reduceMotion={reduceMotion} size={13.5} /></View>
+        <Text style={[styles.reasoningLabel, active && styles.reasoningLabelActive]}>{label}</Text>
+        {!expanded && preview.length > 0 && <Text style={styles.activitySeparator}>·</Text>}
+        {!expanded && preview.length > 0 && <Text style={styles.reasoningPreview} numberOfLines={1}>{preview}</Text>}
+        <ToolDisclosureChevron expanded={expanded} reduceMotion={reduceMotion} color={colors.subtle} size={13} variant="right" />
+      </ToolInteractivePressable>
+      <ToolDisclosureBody expanded={expanded} reduceMotion={reduceMotion} style={styles.activityReasoningBody}>
+        <NativeMarkdown text={item.reasoning ?? ''} compact />
+      </ToolDisclosureBody>
+    </View>
+  )
+}
+
+const COLLAPSED_TOOL_IMAGE_LIMIT = 4
+
+function sameItemReferences(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false
+  }
+  return true
+}
+
+function sameOptionalReferenceSet(
+  a: ReadonlySet<string | undefined> | undefined,
+  b: ReadonlySet<string | undefined> | undefined,
+): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined || a.size !== b.size) return false
+  for (const value of a) {
+    if (!b.has(value)) return false
+  }
+  return true
+}
+
+function collapsedToolImagePreviews(
+  items: readonly ChatItem[],
+  responseImages: ReadonlySet<string | undefined> | undefined,
+  limit: number,
+): { rows: { key: string; images: ChatImage[] }[]; hidden: number } {
+  const rows: { key: string; images: ChatImage[] }[] = []
+  let total = 0
+  let remaining = limit
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]!
+    if (item.kind !== 'tool' || !item.images?.length) continue
+    const images = item.images.filter(image => !responseImages?.has(image.attachmentId ?? image.uri))
+    total += images.length
+    if (images.length === 0 || remaining <= 0) continue
+    const start = Math.max(0, images.length - remaining)
+    rows.push({ key: item.id, images: images.slice(start) })
+    remaining -= images.length - start
+  }
+  return { rows: rows.reverse(), hidden: Math.max(0, total - Math.min(total, limit)) }
+}
+
+export const ChatActivityGroup = memo(function ChatActivityGroup({ items, responseImages, closed, dense = false, busyAction, onApproval, onQuestion }: {
+  responseImages?: ReadonlySet<string | undefined>
   items: ChatItem[]
   closed: boolean
   dense?: boolean
@@ -583,58 +888,187 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, closed
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const { height } = useWindowDimensions()
+  const reduceMotion = useReduceMotion()
   const [open, setOpen] = useState(false)
-  const body = useRef<ScrollView>(null)
-  const pending = items.some(item => (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined)
+  const waiting = useMemo(
+    () => items.filter(item => (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined),
+    [items],
+  )
+  const pending = waiting.length > 0
+  const waitingIds = new Set(waiting.map(item => item.id))
+  const scrollItems = pending ? items.filter(item => !waitingIds.has(item.id)) : items
   const expanded = pending || open
-  const tools = items.filter((item): item is ToolActivity => item.kind === 'tool')
+  const collapsedImages = useMemo(
+    () => (expanded
+      ? { rows: [], hidden: 0 }
+      : collapsedToolImagePreviews(items, responseImages, COLLAPSED_TOOL_IMAGE_LIMIT)),
+    [expanded, items, responseImages],
+  )
+  const tools = useMemo(() => items.filter((item): item is ToolActivity => item.kind === 'tool'), [items])
   const latestTool = tools.at(-1)
   const activeTool = closed ? undefined : tools.findLast(item => item.state === 'running')
   const runningReasoning = closed ? undefined : items.findLast(item => item.kind === 'message' && item.streamingPhase === 'reasoning')
   const running = activeTool !== undefined || runningReasoning !== undefined
+  const progress = useMemo(() => computeToolGroupProgress(tools, closed), [tools, closed])
+  const groupState: ToolLifecycleState = pending
+    ? 'pending'
+    : running
+      ? 'running'
+      : progress.failed > 0
+        ? 'failed'
+        : 'finished'
   const counts = new Map<ProcessActivity, number>()
   for (const tool of tools) counts.set(toolActivity(tool), (counts.get(toolActivity(tool)) ?? 0) + 1)
   const labels = zhCN.chatProcess.processActivity
-  const completedSummary = tools.length > 0 && !running && closed
-  const label = completedSummary
-    ? `${zhCN.chat.completed} · ${tools.length} ${zhCN.chatProcess.toolCalls}`
-    : tools.length > 0 ? processSummary(counts) : pending ? labels.questions.running
-      : running ? labels[activeTool === undefined ? 'thinking' : toolActivity(activeTool)].running
+  const completedSummary = tools.length > 0 && !running && !pending && closed
+  const label = pending
+    ? labels.questions.running
+    : running
+      ? labels[activeTool === undefined ? 'thinking' : toolActivity(activeTool)].running
+      : completedSummary
+        ? progress.failed > 0
+          ? progress.completed > 0
+            ? zhCN.chatProcess.completedRatio(progress.completed, progress.total)
+            : zhCN.chatProcess.toolCallCount(tools.length)
+          : `${zhCN.chat.completed} · ${zhCN.chatProcess.toolCallCount(tools.length)}`
         : processSummary(counts)
-  const primary = activeTool ? toolActivity(activeTool) : [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
-  const ActivityIcon = completedSummary ? CircleCheck : primary === 'commands' || primary === 'code' ? Terminal
-    : primary === 'read' || primary === 'search' || primary === 'readImage' ? FileSearch
-      : primary === 'edit' || primary === 'write' ? FilePenLine
-        : primary === 'plan' ? ListTree : tools.length > 0 ? Wrench : Sparkles
-  const detail = latestTool !== undefined ? processDetail(latestTool)
+  const focusTool = activeTool ?? latestTool
+  const focusSemantic = useMemo(
+    () => (focusTool !== undefined ? extractToolSemanticView(focusTool) : undefined),
+    [focusTool],
+  )
+  const commandPreview = focusSemantic?.archetype === 'terminal' || focusSemantic?.archetype === 'codeRun'
+  const detail = focusTool !== undefined ? (commandPreview ? focusSemantic.primaryTarget : processDetail(focusTool))
     : runningReasoning && runningReasoning.kind === 'message' ? compactActivityText(runningReasoning.reasoning)?.slice(-160) : undefined
-  return <View style={styles.activityGroup}>
-    <Pressable accessibilityRole="button" accessibilityLabel={detail === undefined ? label : `${label} · ${detail}`}
-      accessibilityState={{ expanded, disabled: pending }} disabled={pending}
-      onPress={() => setOpen(value => !value)}
-      hitSlop={{ top: 7, bottom: 7 }}
-      style={({ pressed }) => [styles.processHeader, dense && { minHeight: 32 }, pressed && styles.reasoningHeaderPressed]}>
-      <View style={styles.processIcon}><ActivityIcon size={15} color={running ? colors.primary : colors.muted} /></View>
-      <Text style={styles.processLabel} numberOfLines={1} ellipsizeMode="clip">{label}</Text>
-      {!pending && (expanded ? <ChevronUp size={16} color={colors.muted} /> : <ChevronDown size={16} color={colors.muted} />)}
-    </Pressable>
-    {(latestTool !== undefined || running) && !expanded && <View style={styles.processCurrent} accessibilityLiveRegion="polite">
-      {latestTool === undefined || (!closed && latestTool.state === 'running')
-        ? <ReplyStatusDots />
-        : latestTool.state === 'failed' ? <X size={13} color={colors.danger} /> : <CircleCheck size={13} color={colors.muted} />}
-      <Text style={styles.processCurrentText} numberOfLines={2}>{latestTool ? toolDisplayName(latestTool) : labels.thinking.running}{detail ? ` · ${detail}` : ''}</Text>
-    </View>}
-    {expanded && <ScrollView ref={body} style={[{ maxHeight: Math.min(400, height / 2) }, styles.processScroll, running && styles.processScrollActive]} nestedScrollEnabled
-      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      onLayout={() => { if (running || pending) body.current?.scrollToEnd({ animated: false }) }}
-      onContentSizeChange={() => { if (pending) body.current?.scrollToEnd({ animated: false }) }}
-      contentContainerStyle={styles.processBody}>
-      {items.map(item => item.kind === 'message' && item.role === 'assistant' && !hasVisibleMessageText(item.text) && !item.images?.length
-        ? <View key={item.id} style={styles.activityReasoning}><NativeMarkdown text={item.reasoning ?? ''} /></View>
-        : <ChatItemView key={item.id} item={item} compact={item.kind === 'tool'} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
-    </ScrollView>}
-  </View>
+  const focusRunning = !closed && focusTool?.state === 'running'
+  const settledGroupIcon = completedSummary ? (
+    <CircleCheck size={16} color={colors.success} strokeWidth={1.9} />
+  ) : focusSemantic !== undefined ? (
+    renderToolSemanticIcon(focusSemantic.archetype, colors.muted, 16)
+  ) : (
+    <Sparkles size={16} color={colors.muted} strokeWidth={1.8} />
+  )
+  // Only surface one live preview in the header: the running tool, or
+  // thinking text when no tool has run yet. Finished steps stay folded.
+  const showPreview = !expanded && !pending && (
+    (activeTool !== undefined && (focusSemantic !== undefined || detail !== undefined))
+    || (focusTool === undefined && runningReasoning !== undefined && detail !== undefined)
+  )
+  const showStepCounter = running && progress.total > 1
+  const showFailedCount = !running && !pending && progress.failed > 0
+
+  return (
+    <ToolLifecycleEntrance
+      state={groupState}
+      reduceMotion={reduceMotion}
+      style={[
+        styles.activityGroup,
+        expanded && styles.activityGroupExpanded,
+        groupState === 'running' && styles.activityGroupActive,
+        groupState === 'pending' && styles.activityGroupPending,
+      ]}
+    >
+      <ToolInteractivePressable
+        accessibilityRole="button"
+        accessibilityLabel={showPreview && detail !== undefined ? `${label} · ${detail}` : label}
+        accessibilityState={{ expanded, disabled: pending }}
+        disabled={pending}
+        reduceMotion={reduceMotion}
+        onPress={() => {
+          triggerSelectionHaptic()
+          setOpen(value => !value)
+        }}
+        hitSlop={{ top: 6, bottom: 6 }}
+        style={[
+          styles.processHeader,
+          (dense || (!running && !pending && !expanded)) && styles.processHeaderCompact,
+          groupState === 'pending' && styles.processHeaderPending,
+        ]}
+        pressedStyle={styles.reasoningHeaderPressed}
+      >
+        <View style={styles.toolTile}>
+          <ToolLeadingGlyph
+            state={groupState}
+            archetype={focusSemantic?.archetype}
+            colors={colors}
+            reduceMotion={reduceMotion}
+            size={16}
+            settledIcon={settledGroupIcon}
+          />
+        </View>
+        <ToolLiveLabel
+          active={running}
+          reduceMotion={reduceMotion}
+          accessibilityLiveRegion={showPreview ? 'polite' : undefined}
+          style={showPreview ? styles.processHeaderCopy : styles.processLabelWrap}
+        >
+          <Text
+            style={[
+              styles.processLabel,
+              groupState === 'running' && styles.processLabelActive,
+              groupState === 'pending' && styles.processLabelPending,
+              showPreview && styles.processLabelCapped,
+            ]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {label}
+          </Text>
+          {showPreview && <Text style={styles.activitySeparator}>·</Text>}
+          {showPreview && (
+            <View style={styles.processDetailSlot}>
+              {focusSemantic !== undefined ? (
+                <ToolSemanticInlineContent semantic={focusSemantic} running={focusRunning} styles={styles} />
+              ) : (
+                <Text style={[styles.processDetailText, running && styles.processDetailTextActive]} numberOfLines={1}>
+                  {detail ?? labels.thinking.running}
+                </Text>
+              )}
+            </View>
+          )}
+        </ToolLiveLabel>
+        {showStepCounter && (
+          <View style={styles.processCountPill}>
+            <Text style={styles.processCountText}>
+              {progress.completed}/{progress.total}
+            </Text>
+          </View>
+        )}
+        {showFailedCount && (
+          <View style={[styles.processCountPill, styles.processCountPillFailed]}>
+            <Text style={[styles.processCountText, styles.processCountTextFailed]}>
+              {zhCN.chatProcess.failedCount(progress.failed)}
+            </Text>
+          </View>
+        )}
+        <View style={styles.processChevronSlot}>
+          {!pending && <ToolDisclosureChevron expanded={expanded} reduceMotion={reduceMotion} color={colors.subtle} size={14} variant="down" />}
+        </View>
+      </ToolInteractivePressable>
+      {!expanded && collapsedImages.rows.map(row => <ChatImages key={row.key} images={row.images} tool />)}
+      {!expanded && collapsedImages.hidden > 0 && (
+        <Text style={[styles.pickerHint, { marginLeft: 48 }]}>+{collapsedImages.hidden}</Text>
+      )}
+      <ToolDisclosureBody expanded={expanded} reduceMotion={reduceMotion} style={[styles.processScroll, running && styles.processScrollActive]}>
+        {scrollItems.length > 0 && (
+          <View style={styles.processBody}>
+            <View style={styles.processTimelineWrap}>
+              <View pointerEvents="none" style={styles.processTimelineLine} />
+              {scrollItems.map(item => item.kind === 'message' && item.role === 'assistant' && !hasVisibleMessageText(item.text) && !item.images?.length
+                ? <ActivityReasoningRow key={item.id} item={item} />
+                : <ChatItemView key={item.id} item={item} compact={item.kind === 'tool'} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
+            </View>
+          </View>
+        )}
+        {waiting.map(item => <ChatItemView key={item.id} item={item} compact={false} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
+      </ToolDisclosureBody>
+    </ToolLifecycleEntrance>
+  )
+}, (prev, next) => {
+  if (prev.closed !== next.closed || prev.dense !== next.dense || prev.busyAction !== next.busyAction) return false
+  if (prev.onApproval !== next.onApproval || prev.onQuestion !== next.onQuestion) return false
+  if (!sameItemReferences(prev.items, next.items)) return false
+  return sameOptionalReferenceSet(prev.responseImages, next.responseImages)
 })
 
 export const ChatItemView = memo(function ChatItemView({ item, busyAction, compact, showActions, turnUsage, onApproval, onQuestion, artifacts, onSendPrompt, userBubble, searchHighlight }: {
@@ -714,19 +1148,20 @@ function UserRowResend({ item, status }: { item: ChatMessage; status: string }) 
     </Pressable>
   )
 }
-function HeartbeatMessage({ text, body, searchHighlight }: { text: string; body: string; searchHighlight?: SearchHighlightState }) {
+function HeartbeatMessage({ text, body, palette, searchHighlight }: { text: string; body: string; palette?: ThemeColors; searchHighlight?: SearchHighlightState }) {
   const [expanded, setExpanded] = useState(false)
   const { colors } = useTheme()
+  const activeColors = palette ?? colors
   const styles = useThemedStyles(createStyles)
   return <View>
-    <NativeMarkdown text={body} searchHighlight={searchHighlight} />
+    <NativeMarkdown text={body} colors={palette} searchHighlight={searchHighlight} />
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
       onPress={() => setExpanded(value => !value)} style={styles.reasoningHeader}>
-      <Code2 size={16} color={colors.muted} />
-      <Text style={styles.reasoningLabel}>{expanded ? zhCN.chat.heartbeatCollapse : zhCN.chat.heartbeatExpand}</Text>
-      {expanded ? <ChevronUp size={17} color={colors.muted} /> : <ChevronDown size={17} color={colors.muted} />}
+      <Code2 size={16} color={activeColors.muted} />
+      <Text style={[styles.reasoningLabel, { color: activeColors.muted }]}>{expanded ? zhCN.chat.heartbeatCollapse : zhCN.chat.heartbeatExpand}</Text>
+      {expanded ? <ChevronUp size={17} color={activeColors.muted} /> : <ChevronDown size={17} color={activeColors.muted} />}
     </Pressable>
-    {expanded && <Text selectable style={styles.toolDetailCode}>{text}</Text>}
+    {expanded && <Text selectable selectionColor={activeColors.outlineWidth > 0 ? activeColors.selectionBg : undefined} style={[styles.toolDetailCode, palette !== undefined && { color: activeColors.ink, backgroundColor: activeColors.toolSurface ?? activeColors.surfaceStrong }]}>{text}</Text>}
   </View>
 }
 
@@ -752,43 +1187,35 @@ function HandoffContextCard({
   parsed,
   userBubble,
   isSolid,
-  solidText,
   palette,
   hasTrailingBody,
 }: {
   parsed: ParsedHandoffMessage
   userBubble: boolean
   isSolid: boolean
-  solidText: string
   palette: ReturnType<typeof useTheme>['colors']
   hasTrailingBody: boolean
 }) {
-  const { colors, scheme } = useTheme()
+  const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const [expanded, setExpanded] = useState(true)
   const { meta } = parsed
-  const darkSolidText = isSolid && !/^#(?:fff|ffffff)$/iu.test(solidText.trim())
-  const cardBg = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.08 : 0.12)
-    : isSolid
-      ? hexToRgba(solidText, darkSolidText ? 0.08 : 0.14)
-      : colors.surface
-  const cardBorder = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.16 : 0.22)
-    : isSolid
-      ? hexToRgba(solidText, darkSolidText ? 0.14 : 0.24)
+  const nestedContrastSurface = userBubble || isSolid
+  const cardBg = nestedContrastSurface
+    ? (palette.toolSurface ?? palette.surfaceStrong)
+    : colors.surface
+  const cardBorder = nestedContrastSurface
+    ? palette.border
+    : colors.outlineWidth > 0
+      ? colors.separator
       : palette.surfaceStrong
-  const chipBg = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.12 : 0.18)
-    : isSolid
-      ? (darkSolidText ? hexToRgba(solidText, 0.12) : palette.surfaceStrong)
-      : colors.primarySoft
-  const chipText = userBubble || isSolid ? palette.ink : colors.primary
-  const bodyBg = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.08 : 0.16)
-    : isSolid
-      ? hexToRgba(solidText, darkSolidText ? 0.08 : 0.14)
-      : (colors.codeSurface ?? colors.surfaceStrong)
+  const chipBg = nestedContrastSurface
+    ? palette.surfaceStrong
+    : colors.surfaceStrong
+  const chipText = palette.ink
+  const bodyBg = nestedContrastSurface
+    ? 'transparent'
+    : (colors.codeSurface ?? colors.surfaceStrong)
   const stats = meta.filesCount > 0
     ? zhCN.handoff.cardStats(meta.turnsCount, meta.filesCount)
     : zhCN.handoff.cardStatsNoFiles(meta.turnsCount)
@@ -813,7 +1240,7 @@ function HandoffContextCard({
         style={styles.handoffCardHeader}
       >
         <View style={styles.handoffCardTitleRow}>
-          <ArrowRightLeft size={14} color={userBubble || isSolid ? palette.ink : palette.primary} />
+          <ArrowRightLeft size={14} color={palette.ink} />
           <Text style={[styles.handoffCardTitle, { color: palette.ink }]} numberOfLines={2}>
             {title}
           </Text>
@@ -840,7 +1267,7 @@ function HandoffContextCard({
       {expanded && (
         <View style={[styles.handoffCardBody, { borderTopColor: cardBorder, backgroundColor: bodyBg }]}>
           <ScrollView style={styles.handoffCardBodyScroll} nestedScrollEnabled showsVerticalScrollIndicator>
-            <Text selectable style={[styles.handoffCardBodyText, { color: palette.ink }]}>
+            <Text selectable selectionColor={palette.outlineWidth > 0 ? palette.selectionBg : undefined} style={[styles.handoffCardBodyText, { color: palette.ink }]}>
               {parsed.contextBody}
             </Text>
           </ScrollView>
@@ -853,10 +1280,12 @@ function HandoffContextCard({
 function PagedUserText({
   text,
   tint,
+  palette,
   searchHighlight,
 }: {
   text: string
   tint: string
+  palette: ThemeColors
   searchHighlight?: SearchHighlightState
 }) {
   const styles = useThemedStyles(createStyles)
@@ -882,9 +1311,9 @@ function PagedUserText({
         activeLocalIndex: matchLoc !== undefined && matchLoc.page === page ? matchLoc.pageLocalActiveIndex : null,
       }
   return <View>
-    <Text selectable style={[styles.userMessageInlineText, { color: tint }]}>
-      {renderPlainSearchRuns(slice, pageHighlight, `paged:${page}`)}
-    </Text>
+    <SelectableText selectionColor={palette.selectionBg} selectionText={slice} style={[styles.userMessageInlineText, { color: tint }]}>
+      {renderPlainSearchRuns(slice, pageHighlight, `paged:${page}`, palette)}
+    </SelectableText>
     <View style={styles.userTextPagination}>
       <IconButton dense label={zhCN.tools.previous} icon={ChevronLeft} tint={tint} disabled={page === 0} onPress={() => setSelectedPage(page - 1)} />
       <Text style={[styles.userTextPaginationLabel, { color: tint }]}>{page + 1} / {count}</Text>
@@ -905,7 +1334,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
   onSendPrompt?: (text: string) => Promise<boolean>
   searchHighlight?: SearchHighlightState
 }) {
-  const { colors, appearance } = useTheme()
+  const { colors, appearance, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const fallbackFilePress = useWorkspaceFilePress()
   const turnDiffCtx = useContext(TurnDiffContext)
@@ -948,7 +1377,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     return (
       <View style={styles.assistantBlock}>
         {showReasoning && <ReasoningDisclosure item={item} />}
-        {showImages && <ChatImages images={item.images!} />}
+        {showImages && <ReplyImages item={item} />}
         {showText && (
           <AssistantMessageCallout item={item} searchHighlight={searchHighlight} />
         )}
@@ -982,10 +1411,10 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     const showBubbleContent = hasBubbleText || showImages
     const solidText = colors.onPrimary ?? colors.white
     const isSolid = !userBubble && appearance.bubbleStyle === 'solid'
-    const userPalettes = getUserBubblePalettes(colors)
+    const userPalettes = getUserBubblePalettes(colors, highContrast)
     const activePalette = userBubble ? userPalettes.bubble : isSolid ? userPalettes.solid : userPalettes.soft
     const pagedBody = displayBody.length > USER_MESSAGE_INLINE_LIMIT
-      ? <PagedUserText key={item.id} text={displayBody} tint={activePalette.ink} searchHighlight={searchHighlight} />
+      ? <PagedUserText key={item.id} text={displayBody} tint={activePalette.ink} palette={activePalette} searchHighlight={searchHighlight} />
       : undefined
     const userBubbleStyle = userBubble
       ? styles.userBubble
@@ -998,7 +1427,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
             : appearance.bubbleStyle === 'minimal'
               ? styles.userMinimalBubble
               : styles.userSoftBubble
-    const quoteTint = userBubble ? colors.onInverse : isSolid ? solidText : colors.accent
+    const quoteTint = activePalette.muted
     const hasTrailingInstruction = quotes.length > 0 || hasVisibleMessageText(displayBody)
     const hasWideMarkdownBlock = parsedHandoff === undefined
       && heartbeatBody === undefined
@@ -1020,12 +1449,11 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               parsed={parsedHandoff}
               userBubble={Boolean(userBubble)}
               isSolid={isSolid}
-              solidText={solidText}
               palette={activePalette}
               hasTrailingBody={hasTrailingInstruction}
             />
           )}
-          {heartbeatBody !== undefined ? <HeartbeatMessage text={item.text} body={heartbeatBody} searchHighlight={searchHighlight} /> : quotes.length > 0 ? (
+          {heartbeatBody !== undefined ? <HeartbeatMessage text={item.text} body={heartbeatBody} palette={activePalette} searchHighlight={searchHighlight} /> : quotes.length > 0 ? (
             <View style={styles.userMessageInlineWrap}>
               {quotes.map((quoteText, index) => (
                 <View key={`quote:${index}`} style={styles.composerInlineQuoteBadge}>
@@ -1037,9 +1465,9 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               ))}
               {hasVisibleMessageText(displayBody) && (
                 pagedBody ?? (
-                  <Text selectable style={[styles.userMessageInlineText, userBubble && { color: colors.onInverse }, isSolid && { color: solidText }]}>
-                    {renderPlainSearchRuns(displayBody, searchHighlight, `uquotes:${item.id}`)}
-                  </Text>
+                  <SelectableText selectionColor={activePalette.selectionBg} selectionText={displayBody} style={[styles.userMessageInlineText, userBubble && { color: colors.onInverse }, isSolid && { color: solidText }]}>
+                    {renderPlainSearchRuns(displayBody, searchHighlight, `uquotes:${item.id}`, activePalette)}
+                  </SelectableText>
                 )
               )}
             </View>
@@ -1066,9 +1494,9 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     <View style={[styles.messageRow, user && styles.messageRowUser]}>
       <View style={[styles.avatar, user ? styles.avatarUser : styles.avatarAssistant]}>
         {user ? (
-          <User size={16} color={colors.onPrimary ?? colors.white} />
+          <User size={16} color={colors.onInverse} />
         ) : (
-          <Bot size={17} color={colors.primary} />
+          <Bot size={17} color={colors.muted} />
         )}
       </View>
       <View style={[styles.messageBody, user && styles.messageBodyUser]}>
@@ -1084,37 +1512,49 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
 function ReasoningDisclosure({ item }: { item: ChatMessage }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const reduceMotion = useReduceMotion()
   const [expanded, setExpanded] = useState(false)
   const active = item.streamingPhase === 'reasoning'
   const label = active ? zhCN.chat.reasoningActive : zhCN.chat.reasoning
   const preview = compactActivityText(item.reasoning) ?? ''
   const actionLabel = expanded ? zhCN.chat.reasoningCollapse : zhCN.chat.reasoningExpand
   return (
-    <View style={styles.reasoningCard}>
-      <Pressable
+    <View
+      style={[
+        styles.reasoningCard,
+        active && styles.reasoningCardActive,
+        expanded && styles.reasoningCardExpanded,
+      ]}
+    >
+      <ToolInteractivePressable
         accessibilityRole="button"
         accessibilityLabel={`${actionLabel}。${preview}`}
         accessibilityState={{ expanded }}
-        hitSlop={{ top: 7, bottom: 7 }}
-        onPress={() => setExpanded(value => !value)}
-        style={({ pressed }) => [styles.reasoningHeader, pressed && styles.reasoningHeaderPressed]}
+        hitSlop={{ top: 6, bottom: 6 }}
+        reduceMotion={reduceMotion}
+        onPress={() => {
+          triggerSelectionHaptic()
+          setExpanded(value => !value)
+        }}
+        style={styles.reasoningHeader}
+        pressedStyle={styles.reasoningHeaderPressed}
       >
-        <View style={styles.processIcon}>
-          <Sparkles size={15} color={active ? colors.accent : colors.muted} />
-        </View>
-        <Text style={[styles.reasoningLabel, active && styles.reasoningLabelActive]}>{label}</Text>
-        <Text style={styles.activitySeparator}>·</Text>
-        <Text style={styles.reasoningPreview} numberOfLines={1}>{preview}</Text>
-        {expanded
-          ? <ChevronDown size={16} color={colors.muted} />
-          : <ChevronRight size={16} color={colors.muted} />}
-      </Pressable>
-      {expanded && <View style={styles.reasoningBody}><NativeMarkdown text={item.reasoning ?? ''} /></View>}
+        <ReasoningPulseIcon active={active} colors={colors} reduceMotion={reduceMotion} size={14.5} />
+        <ToolLiveLabel active={active} reduceMotion={reduceMotion}>
+          <Text style={[styles.reasoningLabel, active && styles.reasoningLabelActive]}>{label}</Text>
+        </ToolLiveLabel>
+        {!expanded && preview.length > 0 && <Text style={styles.activitySeparator}>·</Text>}
+        {!expanded && preview.length > 0 && <Text style={styles.reasoningPreview} numberOfLines={1}>{preview}</Text>}
+        <ToolDisclosureChevron expanded={expanded} reduceMotion={reduceMotion} color={colors.subtle} size={14} variant="right" />
+      </ToolInteractivePressable>
+      <ToolDisclosureBody expanded={expanded} reduceMotion={reduceMotion} style={styles.reasoningBody}>
+        <NativeMarkdown text={item.reasoning ?? ''} compact />
+      </ToolDisclosureBody>
     </View>
   )
 }
 
-function ToolRow({ item: original, compact }: { item: ToolActivity; compact: boolean }) {
+function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
   const [loaded, setLoaded] = useState<ToolActivity>()
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [detailError, setDetailError] = useState<string>()
@@ -1136,60 +1576,151 @@ function ToolRow({ item: original, compact }: { item: ToolActivity; compact: boo
   }
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const [expanded, setExpanded] = useState(false)
-  const stateText = item.state === 'running' ? zhCN.status.running : item.state === 'failed' ? zhCN.chat.failed : zhCN.chat.completed
-  const detail = processDetail(item)
-  const name = toolDisplayName(item)
+  const reduceMotion = useReduceMotion()
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const running = item.state === 'running'
+  const failed = item.state === 'failed'
+  const stateText = running ? zhCN.status.running : failed ? zhCN.chat.failed : zhCN.chat.completed
+  const semantic = useMemo(() => extractToolSemanticView(item), [item])
+  const name = (semantic.archetype === 'terminal' || semantic.archetype === 'codeRun')
+    ? semantic.primaryTarget ?? semantic.actionLabel : semantic.actionLabel
   const hasDetail = (item.callDetail !== undefined || item.resultDetail !== undefined || item.remoteDetail !== undefined)
+  const settledIcon = item.toolName === 'todo_write' || (item.toolKey ?? '').endsWith('todo_write')
+    ? <IconChecklistOutline size={16} color={colors.muted} />
+    : renderToolSemanticIcon(semantic.archetype, colors.muted, 16)
+  const sheetTitle = semantic.primaryTarget ?? semantic.actionLabel
+  const sheetSubtitle = [
+    semantic.primaryTarget !== undefined ? semantic.actionLabel : undefined,
+    semantic.secondaryContext,
+    semantic.metaBadge,
+  ].filter((part): part is string => part !== undefined && part.length > 0).join(' · ')
+
   return (
-    <View style={[styles.toolCard, expanded && styles.toolCardExpanded]}>
-      <Pressable
+    <ToolLifecycleEntrance
+      state={item.state}
+      reduceMotion={reduceMotion}
+      style={[
+        styles.toolCard,
+        running && styles.toolCardRunning,
+        failed && styles.toolCardFailed,
+      ]}
+    >
+      <ToolInteractivePressable
         accessibilityRole={hasDetail ? 'button' : undefined}
-        accessibilityLabel={hasDetail ? (expanded ? zhCN.chat.toolCollapse(name) : zhCN.chat.toolExpand(name)) : undefined}
-        accessibilityState={hasDetail ? { expanded } : undefined}
+        accessibilityLabel={failed
+          ? hasDetail ? `${zhCN.chat.toolExpand(name)} · ${stateText}` : stateText
+          : hasDetail ? zhCN.chat.toolExpand(name) : undefined}
         disabled={!hasDetail}
-        onPress={() => {if (!expanded) void loadDetail(); setExpanded(value => !value)}}
-        style={({ pressed }) => [styles.toolRow, pressed && hasDetail && styles.toolRowPressed]}
+        reduceMotion={reduceMotion}
+        onPress={() => {
+          triggerSelectionHaptic()
+          void loadDetail()
+          setSheetOpen(true)
+        }}
+        style={styles.toolRow}
+        pressedStyle={hasDetail ? styles.toolRowPressed : undefined}
       >
-        <View style={styles.toolIcon}>
-          {item.toolName === 'todo_write' || (item.toolKey ?? '').endsWith('todo_write') ? (
-            <IconChecklistOutline size={15} color={colors.primary} />
-          ) : /command|bash|shell|命令|终端/i.test(item.toolName) ? (
-            <Terminal size={15} color={colors.muted} />
+        <View style={styles.toolTile}>
+          <ToolLeadingGlyph
+            state={item.state}
+            archetype={semantic.archetype}
+            colors={colors}
+            reduceMotion={reduceMotion}
+            size={16}
+            settledIcon={settledIcon}
+          />
+        </View>
+        <ToolLiveLabel active={running} reduceMotion={reduceMotion} style={styles.toolCopy}>
+          <ToolSemanticInlineContent semantic={semantic} running={running} styles={styles} />
+        </ToolLiveLabel>
+        <View style={styles.toolStateGroup}>
+          {hasDetail ? (
+            <ChevronRight size={15} color={colors.subtle} strokeWidth={1.9} />
           ) : (
-            <Code2 size={15} color={colors.muted} />
+            <View style={styles.toolTrailingSpacer} />
           )}
         </View>
-        <View style={styles.toolCopy}>
-          <Text style={styles.toolName} numberOfLines={1}>{name}</Text>
-          {detail !== undefined && <Text style={styles.activitySeparator}>·</Text>}
-          {detail !== undefined && <Text style={styles.toolSummary} numberOfLines={1}>{detail}</Text>}
-        </View>
-        {item.state === 'running' && (
-          <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
-        )}
-        {item.state === 'failed' && <Text style={styles.toolFailed}>{stateText}</Text>}
-        {hasDetail && (expanded
-          ? <ChevronDown size={16} color={colors.muted} />
-          : <ChevronRight size={16} color={colors.muted} />)}
-      </Pressable>
+      </ToolInteractivePressable>
       {item.images !== undefined && item.images.length > 0 && <ChatImages images={item.images} tool />}
-      {expanded && hasDetail && (
-        <View style={styles.toolDetails}>
-          {loadingDetail && <Text style={styles.toolDetailLabel}>{zhCN.comfort.toolLoading}</Text>}
-          {detailError !== undefined && (
-            <Pressable accessibilityRole="button" style={styles.toolDetailRetry} onPress={() => void loadDetail()}>
-              <Text style={styles.toolDetailLabel}>
-                {detailError} · <Text style={styles.toolDetailRetryAction}>{zhCN.common.retry}</Text>
-              </Text>
-            </Pressable>
-          )}
-          {item.callDetail !== undefined && <ToolDetailView label={zhCN.chat.toolCall} detail={item.callDetail} />}
-          {item.resultDetail !== undefined && <ToolDetailView label={zhCN.chat.toolResult} detail={item.resultDetail} />}
-        </View>
+      {hasDetail && (
+        <SheetModal
+          visible={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          presentation="adaptive"
+          showHandle
+        >
+          <View style={styles.toolSheetHeader}>
+            <View style={styles.toolSheetHeaderCopy}>
+              <ToolLeadingGlyph
+                state={item.state}
+                archetype={semantic.archetype}
+                colors={colors}
+                reduceMotion={reduceMotion}
+                size={16}
+                settledIcon={settledIcon}
+              />
+              <View style={styles.toolSheetTitleWrap}>
+                <Text style={styles.toolSheetTitle} numberOfLines={2}>{sheetTitle}</Text>
+                {sheetSubtitle.length > 0 && (
+                  <Text style={styles.toolSheetSubtitle} numberOfLines={2}>{sheetSubtitle}</Text>
+                )}
+              </View>
+            </View>
+            {failed && (
+              <View style={styles.toolFailedPill}>
+                <Text style={styles.toolFailed}>{stateText}</Text>
+              </View>
+            )}
+            <IconButton label={zhCN.common.close} icon={X} dense onPress={() => setSheetOpen(false)} />
+          </View>
+          <ScrollView
+            style={styles.toolSheetScroll}
+            contentContainerStyle={styles.toolSheetContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {loadingDetail && <Text style={styles.toolDetailLabel}>{zhCN.comfort.toolLoading}</Text>}
+            {detailError !== undefined && (
+              <Pressable accessibilityRole="button" style={styles.toolDetailRetry} onPress={() => void loadDetail()}>
+                <Text style={styles.toolDetailLabel}>
+                  {detailError} · <Text style={styles.toolDetailRetryAction}>{zhCN.common.retry}</Text>
+                </Text>
+              </Pressable>
+            )}
+            {item.callDetail !== undefined && <ToolDetailView label={zhCN.chat.toolCall} detail={item.callDetail} />}
+            {item.resultDetail !== undefined && <ToolDetailView label={zhCN.chat.toolResult} detail={item.resultDetail} />}
+          </ScrollView>
+        </SheetModal>
       )}
-    </View>
+    </ToolLifecycleEntrance>
   )
+}
+
+function ReplyImages({ item }: { item: ChatMessage }) {
+  const cwd = useAppStore(state => state.selectedSession?.sessionId === item.sessionId ? state.selectedSession.cwd : undefined)
+  const images = useMemo(() => {
+    const all = item.images ?? []
+    if (!item.sessionId.startsWith('codex:') || !item.text.includes('![')) return all
+    // A view_image result is useful while streaming. Once the reply embeds
+    // the same file, keep only the author's inline placement.
+    const embedded = new Set<string>()
+    const nodes = [...parseMarkdownBlocks(item.text)]
+    while (nodes.length) {
+      const node = nodes.pop()!
+      nodes.push(...node.children)
+      if (node.token.type !== 'inline') continue
+      for (const child of node.token.children ?? []) {
+        if (child.type !== 'image') continue
+        const key = workspaceImageKey(child.attrGet('src') ?? '', cwd)
+        if (key) embedded.add(key)
+      }
+    }
+    return all.filter(image => {
+      if (image.attachmentId || !image.uri) return true
+      const key = workspaceImageKey(image.uri, cwd)
+      return !key || !embedded.has(key)
+    })
+  }, [item.images, item.sessionId, item.text, cwd])
+  return images.length ? <ChatImages images={images} /> : null
 }
 
 export function ChatImages({ images, alignEnd = false, tool = false }: { images: ChatImage[]; alignEnd?: boolean; tool?: boolean }) {
@@ -1202,11 +1733,11 @@ export function ChatImages({ images, alignEnd = false, tool = false }: { images:
 }
 
 function ToolDetailView({ label, detail }: { label: string; detail: ToolDisplayDetail }) {
-  const { colors, scheme, paletteId, appearance } = useTheme()
+  const { colors, scheme, paletteId, appearance, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const useDarkCode = appearance.codeTheme === 'dark' || (appearance.codeTheme === 'auto' && scheme === 'dark')
   const codeScheme = useDarkCode ? 'dark' : 'light'
-  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId)
+  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId, highContrast)
   const trimmed = detail.text.trimStart()
   const likelyJson = detail.format !== 'markdown' && (trimmed.startsWith('{') || trimmed.startsWith('['))
   const tokens = useMemo(
@@ -1217,10 +1748,11 @@ function ToolDetailView({ label, detail }: { label: string; detail: ToolDisplayD
     <View style={styles.toolDetailBlock}>
       <Text style={styles.toolDetailLabel}>{label}</Text>
       {detail.format === 'markdown'
-        ? <NativeMarkdown text={detail.text} />
+        ? <NativeMarkdown text={detail.text} compact />
         : (
           <Text
             selectable
+            selectionColor={palette.selectionBg}
             style={[styles.toolDetailCode, { backgroundColor: palette.background, color: palette.plain }]}
           >
             {tokens.map((token, index) => (
@@ -1272,7 +1804,7 @@ function ApprovalCard({ item, busy, onRespond }: {
       </View>
       {item.reason !== undefined && item.reason.trim().length > 0 && (
         <View style={styles.permissionDetail}>
-          <Text selectable style={styles.permissionText}>{item.reason}</Text>
+          <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.permissionText}>{item.reason}</Text>
         </View>
       )}
       <Text style={styles.permissionScope}>{zhCN.chat.permissionScope}</Text>
@@ -1315,6 +1847,7 @@ function QuestionCard({ item, busy, onRespond }: {
   }
 
   const toggle = (questionId: string, label: string, multi: boolean) => {
+    triggerSelectionHaptic()
     const values = selected[questionId] ?? []
     const next = multi
       ? (values.includes(label) ? values.filter(value => value !== label) : [...values, label])
@@ -1342,7 +1875,7 @@ function QuestionCard({ item, busy, onRespond }: {
       {item.questions.map(question => (
         <View key={question.id} style={styles.questionBlock}>
           <Text style={styles.questionText}>{question.question}</Text>
-          {question.detail !== undefined && question.detail.trim().length > 0 && <Text selectable style={styles.questionDetail}>{question.detail}</Text>}
+          {question.detail !== undefined && question.detail.trim().length > 0 && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.questionDetail}>{question.detail}</Text>}
           {(question.options ?? []).map(option => {
             const chosen = (selected[question.id] ?? []).includes(option.label)
             return (
@@ -1353,7 +1886,7 @@ function QuestionCard({ item, busy, onRespond }: {
                 onPress={() => toggle(question.id, option.label, question.multiSelect === true)}
                 style={[styles.optionRow, chosen && styles.optionChosen]}
               >
-                <View style={[styles.optionDot, chosen && styles.optionDotChosen]}>{chosen && <Check size={11} color={colors.onInverse} strokeWidth={2.5} />}</View>
+                <View style={[styles.optionDot, chosen && styles.optionDotChosen]}>{chosen && <Check size={11} color={colors.onPrimary ?? colors.white} strokeWidth={2.5} />}</View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.optionLabel}>{option.label}</Text>
                   {option.description !== undefined && option.description.trim().length > 0 && (
@@ -1363,7 +1896,7 @@ function QuestionCard({ item, busy, onRespond }: {
               </Pressable>
             )
           })}
-          <TextInput
+          <ThemedTextInput
             style={styles.questionCustom}
             accessibilityLabel={zhCN.chat.questionCustomPlaceholder}
             placeholder={zhCN.chat.questionCustomPlaceholder}
@@ -1381,13 +1914,20 @@ function QuestionCard({ item, busy, onRespond }: {
           />
         </View>
       ))}
-      <Button label={zhCN.chat.submitAnswer} variant="inverse" onPress={() => void onRespond(item.id, selected, custom)} loading={isBusy} disabled={!allAnswered || (item.questionState === 'open' && remaining === 0)} />
+      <Button label={zhCN.chat.submitAnswer} onPress={() => void onRespond(item.id, selected, custom)} loading={isBusy} disabled={!allAnswered || (item.questionState === 'open' && remaining === 0)} />
     </View>
   )
 }
 
 /** Compact DSH QueueDock mirror: queued prompts waiting for the next turn. */
-export function QueueDock({ items }: { items: { id?: string; rpcId?: string; preview: string }[] }) {
+export function QueueDock({ sessionId, items, onSteer, showSteer = true, disabled = false, collapsible = false }: {
+  sessionId: string
+  collapsible?: boolean
+  items: { id?: string; rpcId?: string; preview: string }[]
+  onSteer?: (id: string, rpcId?: string) => Promise<boolean>
+  showSteer?: boolean
+  disabled?: boolean
+}) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const [pendingById, setPendingById] = useState<Record<string, 'steer' | 'remove'>>({})
@@ -1396,10 +1936,15 @@ export function QueueDock({ items }: { items: { id?: string; rpcId?: string; pre
   const handleQueueAction = async (itemId: string, action: 'steer' | 'remove', rpcId?: string) => {
     if (pendingIdsRef.current.has(itemId)) return
     pendingIdsRef.current.add(itemId)
-    triggerLightHaptic()
     setPendingById(current => ({ ...current, [itemId]: action }))
     try {
-      await useAppStore.getState().updateQueueItem(itemId, action, rpcId)
+      const applied = action === 'steer' && onSteer !== undefined
+        ? await onSteer(itemId, rpcId)
+        : await useAppStore.getState().updateQueueItem(itemId, action, rpcId)
+      if (applied && useAppStore.getState().selectedSession?.sessionId === sessionId) {
+        if (action === 'steer') triggerLightHaptic()
+        else triggerSelectionHaptic()
+      }
     } finally {
       pendingIdsRef.current.delete(itemId)
       setPendingById(current => {
@@ -1411,49 +1956,89 @@ export function QueueDock({ items }: { items: { id?: string; rpcId?: string; pre
     }
   }
 
-  return (
-    <View style={styles.queueDock} accessibilityRole="summary" accessibilityLabel={zhCN.chat.queueTitle(items.length)}>
-      <View style={styles.queueDockHeader}>
-        <ListTree size={14} color={colors.primary} />
-        <Text style={styles.queueDockTitle}>{zhCN.chat.queueTitle(items.length)}</Text>
+  const [expanded, setExpanded] = useState(false)
+  const title = zhCN.chat.queueTitle(items.length)
+  const SteerIcon = collapsible ? CornerDownRight : ArrowUp
+  const steerLabel = collapsible ? zhCN.settings.steerAction : zhCN.chat.queueSteer
+  const rows = () => items.map((item, index) => {
+    const preview = item.preview.trim() || zhCN.chat.queuePending
+    const itemId = item.id
+    const pendingAction = itemId === undefined ? undefined : pendingById[itemId]
+    const actionDisabled = disabled || itemId === undefined || pendingAction !== undefined
+    return (
+      <View key={itemId ?? `local:${index}`} style={styles.queueDockRow}>
+        {collapsible ? (
+          <Pressable
+            accessibilityRole="button"
+            style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
+            onPress={() => Alert.alert(title, preview)}
+          >
+            <Text style={styles.queueDockPreview} numberOfLines={1}>{index + 1}   {preview}</Text>
+          </Pressable>
+        ) : <Text style={styles.queueDockText} numberOfLines={1}>{preview}</Text>}
+        {showSteer && (onSteer === undefined || itemId !== undefined) && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={steerLabel}
+            accessibilityState={{ disabled: actionDisabled, busy: pendingAction === 'steer' }}
+            disabled={actionDisabled}
+            hitSlop={4}
+            onPress={() => { if (itemId !== undefined) void handleQueueAction(itemId, 'steer', item.rpcId) }}
+            style={({ pressed }) => [
+              styles.queueDockSteerButton,
+              pressed && !actionDisabled && styles.queueDockSteerPressed,
+              actionDisabled && styles.queueDockSteerDisabled,
+            ]}
+          >
+            {pendingAction === 'steer'
+              ? <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
+              : <SteerIcon size={13} color={colors.ink} strokeWidth={2.4} />}
+            <Text style={styles.queueDockSteerText}>{steerLabel}</Text>
+          </Pressable>
+        )}
+        {itemId !== undefined && (
+          <IconButton
+            label={zhCN.chat.queueRemove}
+            icon={X}
+            dense
+            disabled={actionDisabled}
+            onPress={() => void handleQueueAction(itemId, 'remove', item.rpcId)}
+          />
+        )}
       </View>
-      {items.map((item, index) => {
-        const itemId = item.id
-        const pendingAction = itemId === undefined ? undefined : pendingById[itemId]
-        const actionDisabled = itemId === undefined || pendingAction !== undefined
-        return (
-          <View key={itemId ?? `local:${index}`} style={styles.queueDockRow}>
-            <Text style={styles.queueDockText} numberOfLines={1}>{item.preview.trim().length > 0 ? item.preview.trim() : zhCN.chat.queuePending}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={zhCN.chat.queueSteer}
-              accessibilityState={{ disabled: actionDisabled, busy: pendingAction === 'steer' }}
-              disabled={actionDisabled}
-              hitSlop={4}
-              onPress={() => { if (itemId !== undefined) void handleQueueAction(itemId, 'steer', item.rpcId) }}
-              style={({ pressed }) => [
-                styles.queueDockSteerButton,
-                pressed && !actionDisabled && styles.queueDockSteerPressed,
-                actionDisabled && styles.queueDockSteerDisabled,
-              ]}
-            >
-              {pendingAction === 'steer'
-                ? <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
-                : <ArrowUp size={13} color={colors.primary} strokeWidth={2.4} />}
-              <Text style={styles.queueDockSteerText}>{zhCN.chat.queueSteer}</Text>
-            </Pressable>
-            {itemId !== undefined && (
-              <IconButton
-                label={zhCN.chat.queueRemove}
-                icon={X}
-                dense
-                disabled={actionDisabled}
-                onPress={() => void handleQueueAction(itemId, 'remove', item.rpcId)}
-              />
-            )}
-          </View>
-        )
-      })}
+    )
+  })
+
+  if (collapsible) {
+    const Chevron = expanded ? ChevronDown : ChevronUp
+    return (
+      <View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(value => !value)}
+          style={[styles.queueDockHeader, { minHeight: 36, paddingHorizontal: 8 }]}
+        >
+          <ListTree size={16} color={colors.muted} />
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[styles.queueDockTitle, { flexShrink: 1 }]}>{title}</Text>
+          <Text style={styles.queueDockText} numberOfLines={1}>{expanded ? '' : items[0]?.preview}</Text>
+          <Chevron size={16} color={colors.muted} />
+        </Pressable>
+        {expanded && (
+          <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ maxHeight: 132, paddingHorizontal: 8 }}>
+            {rows()}
+          </ScrollView>
+        )}
+      </View>
+    )
+  }
+  return (
+    <View style={styles.queueDock} accessibilityRole="summary" accessibilityLabel={title}>
+      <View style={styles.queueDockHeader}>
+        <ListTree size={14} color={colors.muted} />
+        <Text style={styles.queueDockTitle}>{title}</Text>
+      </View>
+      {rows()}
     </View>
   )
 }
@@ -1469,7 +2054,7 @@ export function ReplyStatusBanner({ label, stopping }: { label: string; stopping
       style={styles.replyStatus}
     >
       <Svg width={15} height={15} viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`} accessible={false}>
-        <Path d={FISH_LOGO_PATH} fill={colors.accent} />
+        <Path d={FISH_LOGO_PATH} fill={colors.muted} />
       </Svg>
       <Text style={styles.replyStatusText}>{label}</Text>
       {!stopping && <ReplyStatusDots />}
@@ -1555,7 +2140,7 @@ export function ReplyStatusDots() {
         <Animated.Text
           key={index}
           style={[styles.replyDot, {
-            color: colors.accent, opacity: reduceMotion ? 1 : progress.interpolate({
+            color: colors.muted, opacity: reduceMotion ? 1 : progress.interpolate({
               inputRange: [index, index + 0.5, index + 1],
               outputRange: [0.25, 1, 0.25],
               extrapolate: 'clamp',
@@ -1565,12 +2150,4 @@ export function ReplyStatusDots() {
       ))}
     </View>
   )
-}
-
-export function isActiveChatItem(item: ChatItem): boolean {
-  if (item.turnEnd !== undefined) return false
-  if (item.kind === 'message') return item.streaming === true
-  if (item.kind === 'tool') return item.state === 'running'
-  if (item.kind === 'approval' || item.kind === 'question') return item.outcome === undefined
-  return false
 }

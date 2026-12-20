@@ -1,7 +1,7 @@
-import '@dsh-remote/app-core/polyfills'
-import { LanUploadRoutes } from '@dsh-remote/app-core/services/lan-upload'
-import { nativeWebSocketSender } from '@dsh-remote/app-core/services/native-websocket-binary'
-import { uploadStagedFileToWorkspace, bytesToBase64 } from '@dsh-remote/app-core/screens/chat-files'
+import '@ds-harness-remote/app-core/polyfills'
+import { LanUploadRoutes } from '@ds-harness-remote/app-core/services/lan-upload'
+import { nativeWebSocketSender } from '@ds-harness-remote/app-core/services/native-websocket-binary'
+import { uploadStagedFileToWorkspace, bytesToBase64 } from '@ds-harness-remote/app-core/screens/chat-files'
 // Dedicated Gradle entry. Never imported by the shipping application.
 import React, { useEffect, useState } from 'react'
 import { ScrollView, Text } from 'react-native'
@@ -9,12 +9,12 @@ import { registerRootComponent, requireOptionalNativeModule } from 'expo'
 import { File, Paths } from 'expo-file-system'
 import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy'
 import { RTCPeerConnection, registerGlobals } from 'react-native-webrtc'
-import { generateKeyPair, NoiseIkSession, fromBase64Url } from '@dsh-remote/crypto'
-import { createRpcRequest, encodeMessage, decodeMessage, SecureMessageCodec, type RpcMethod } from '@dsh-remote/protocol'
+import { generateKeyPair, NoiseIkSession, fromBase64Url } from '@ds-harness-remote/crypto'
+import { createRpcRequest, encodeMessage, decodeMessage, SecureMessageCodec, type RpcMethod } from '@ds-harness-remote/protocol'
 import { RtcChunkCodec } from '../../../packages/webrtc/src/rtc-chunking'
 import { encodeBulkFrame, BULK_DATA_BYTES } from '../../../scripts/transport-bench/stream-codec'
-import { nativeChaChaDecryptor, nativeChaChaEncryptor } from '@dsh-remote/app-core/services/native-chacha-poly'
-import { createNativeRtcSender } from '@dsh-remote/app-core/services/native-rtc-binary'
+import { nativeChaChaDecryptor, nativeChaChaEncryptor } from '@ds-harness-remote/app-core/services/native-chacha-poly'
+import { createNativeRtcSender } from '@ds-harness-remote/app-core/services/native-rtc-binary'
 
 registerGlobals()
 const url = process.env.EXPO_PUBLIC_DSH_BENCH_URL!
@@ -73,8 +73,8 @@ async function run(log: (line: string) => void) {
  const noise = new NoiseIkSession({role:'initiator',localPrivateKey:identity.privateKey,localPublicKey:identity.publicKey,remotePublicKey:config.publicKey,prologue:new TextEncoder().encode('dsh-isolated-bench-v1'),encryptChaChaPoly:cipher,decryptChaChaPoly:decryptCipher})
  const websocket=config.transport === 'websocket'
  const channel: any = websocket ? new WebSocket(`${config.wsUrl}/${identity.publicKey}`) : pc.createDataChannel('bench',{ordered:true})
- const nativeSocket = websocket && config.nativeSocket ? requireOptionalNativeModule<any>('RemoteWebRtcBinary') : undefined
- if(websocket && config.nativeSocket && typeof nativeSocket?.sendSocket !== 'function') throw new Error('Native WebSocket benchmark bridge unavailable')
+ const nativeSocket = websocket && config.nativeSocket ? nativeWebSocketSender() : undefined
+ if(websocket && config.nativeSocket && !nativeSocket) throw new Error('Native WebSocket benchmark bridge unavailable')
  channel.binaryType = 'arraybuffer'
  const rtcOut = new RtcChunkCodec(), rtcIn = new RtcChunkCodec(), secureOut = new SecureMessageCodec(), secureIn = new SecureMessageCodec()
  const waiting = new Map<string,{resolve:(value:any)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>()
@@ -129,7 +129,7 @@ async function run(log: (line: string) => void) {
     for(const frame of websocket ? [encrypted] : rtcOut.encode(encrypted)) {
      while((channel.bufferedAmount ?? 0) > 512*1024) await pause(2)
      const buffer = frame.buffer.slice(frame.byteOffset,frame.byteOffset+frame.byteLength) as ArrayBuffer
-     if(nativeSocket) nativeSocket.sendSocket(channel._socketId,new Uint8Array(buffer))
+     if(nativeSocket) nativeSocket(channel,new Uint8Array(buffer))
      else if(!nativeSend?.(channel,buffer)) channel.send(buffer)
      metrics.frames++; metrics.maxBuffered = Math.max(metrics.maxBuffered,channel.bufferedAmount ?? 0)
     }
@@ -145,8 +145,8 @@ async function run(log: (line: string) => void) {
    for(const frame of (websocket || config.largeRtcFrames) ? [encrypted] : rtcOut.encode(encrypted)) {
     while((channel.bufferedAmount ?? 0)>512*1024) await pause(2)
     const buffer=frame.buffer.slice(frame.byteOffset,frame.byteOffset+frame.byteLength) as ArrayBuffer
-    if(nativeSocket) nativeSocket.sendSocket(channel._socketId,new Uint8Array(buffer))
-     else if(!nativeSend?.(channel,buffer)) channel.send(buffer)
+    if(nativeSocket) nativeSocket(channel,new Uint8Array(buffer))
+    else if(!nativeSend?.(channel,buffer)) channel.send(buffer)
     metrics.frames++;metrics.maxBuffered=Math.max(metrics.maxBuffered,channel.bufferedAmount ?? 0)
    }
    metrics.sendMs+=performance.now()-t

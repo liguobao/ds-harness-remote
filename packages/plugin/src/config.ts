@@ -2,6 +2,7 @@ import { hostname } from 'node:os'
 import type { Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
+import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.js'
 
 export const DEFAULT_REMOTE_SERVER_URL = 'https://dsh.r2049.cn'
 export const DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300
@@ -20,9 +21,12 @@ export interface Config {
   httpServerAllowlist?: string[]
   deviceName?: string
   terminal?: { enabled?: boolean }
+  hive?: { enabled?: boolean }
   remoteTools?: { enabled?: boolean }
   /** Where the Desktop client shows the Remote entry: beside Settings or in the account row. */
-  sidebar?: { entry?: 'standard' | 'compact' }
+  sidebar?: { entry?: SidebarEntryStyle }
+  /** Desktop completion and failure alerts while a Remote Host stays connected. */
+  notifications?: { enabled?: boolean }
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   forceRelay?: boolean
@@ -53,6 +57,15 @@ export interface Config {
   cursor?: {
     enabled?: boolean
     binary?: string
+  }
+  // optional master switch; upstream has no such key.
+  /**
+   * Turn the cross-device model lending/borrowing surface on.
+   * Grants and borrowed sources live in the plugin's own JSON store; this
+   * switch only decides whether the feature participates at all.
+   */
+  modelShare?: {
+    enabled?: boolean
   }
   acp?: { enabled?: boolean; backends?: Array<{ id:string; enabled?: boolean; command?: string; args?: string[]; cwd?: string }>; backend?: string; command?: string; args?: string[]; cwd?: string }
 }
@@ -97,13 +110,18 @@ export interface ResolvedConfig {
     jitter: number
   }
   terminal: { enabled: boolean }
+  hive?: { enabled: boolean }
   remoteTools?: { enabled: boolean }
-  sidebar: { entry: 'standard' | 'compact' }
+  sidebar: { entry: SidebarEntryStyle }
+  notifications?: { enabled: boolean }
   hostControl?: { enabled: boolean }
   loopback: { ports: number[] }
   codex: ResolvedCodexConfig
   cursor: ResolvedCursorConfig
   acp?: ResolvedAcpConfig
+  // required field; readers assume it is always present.
+  /** Master switch for the lending/borrowing surface. */
+  modelShare: { enabled: boolean }
 }
 
 /** The entry's volatile Cordis config: one stable reference for the whole section. */
@@ -127,8 +145,10 @@ export const entryConfigSchema: s<Config> = s.object({
   httpServerAllowlist: s.array(s.string()),
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
+  hive: s.object({ enabled: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
   sidebar: s.object({ entry: s.union(['standard', 'compact'] as const) }),
+  notifications: s.object({ enabled: s.boolean() }),
   hostControl: s.object({ enabled: s.boolean() }),
   loopback: s.object({ ports: s.array(s.number()) }),
   forceRelay: s.boolean(),
@@ -150,6 +170,9 @@ export const entryConfigSchema: s<Config> = s.object({
   cursor: s.object({
     enabled: s.boolean(),
     binary: s.string(),
+  }),
+  modelShare: s.object({
+    enabled: s.boolean(),
   }),
   acp: s.object({ enabled: s.boolean(), backends: s.array(s.object({ id:s.string(), enabled:s.boolean(), command:s.string(), args:s.array(s.string()), cwd:s.string() })) }),
 })
@@ -185,8 +208,10 @@ const configSchema = z.object({
   httpServerAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
+  hive: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   sidebar: z.object({ entry: z.enum(['standard', 'compact']).optional() }).strict().optional(),
+  notifications: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   hostControl: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   loopback: z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: z.boolean().optional(),
@@ -203,6 +228,9 @@ const configSchema = z.object({
     binary: z.string().trim().min(1).max(4096).optional(),
   }).strict().optional(),
   acp: z.object({ enabled:z.boolean().optional(), backends:z.array(z.object({ id:z.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i), enabled:z.boolean().optional(), command:z.string().trim().min(1).max(4096).optional(), args:z.array(z.string().max(4096)).max(32).optional(), cwd:z.string().max(4096).optional() }).strict()).max(12).optional(), backend:z.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i).optional(), command:z.string().trim().min(1).max(4096).optional(), args:z.array(z.string().max(4096)).max(32).optional(), cwd:z.string().max(4096).optional() }).strict().optional(),
+  // .strict() would reject a config carrying this key.
+  // Master switch only; grants live in the feature's own store.
+  modelShare: z.object({ enabled: z.boolean().optional() }).strict().optional(),
 }).strict()
 
 export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = process.env): ResolvedConfig {
@@ -214,7 +242,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     ?? legacyCursorEnabled
     ?? false
   const codexBackend = parsed.acp?.backends?.find(item => item.id === 'codex')
-  const codexEnabled = codexBackend?.enabled ?? parsed.codex?.enabled ?? true
+  const codexEnabled = codexBackend?.enabled ?? parsed.codex?.enabled ?? false
   const acpEnabled = parsed.acp?.enabled ?? true
   const reconnect = typeof parsed.reconnect === 'object' ? parsed.reconnect : {}
   const configuredServerUrl = parsed.serverUrl ?? env.DSH_REMOTE_SERVER
@@ -235,8 +263,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },
+    hive: { enabled: parsed.hive?.enabled ?? (env.DSH_REMOTE_HIVE === '1') },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
-    sidebar: { entry: parsed.sidebar?.entry === 'compact' ? 'compact' : 'standard' },
+    sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
+    notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
     detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
@@ -258,10 +288,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     },
     acp: {
       enabled: acpEnabled,
-      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', ...(parsed.acp?.backends?.map(item => item.id) ?? [])])].map(id => {
+      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot', ...(parsed.acp?.backends?.map(item => item.id) ?? [])])].map(id => {
         const configured = parsed.acp?.backends?.find(item => item.id === id)
         const legacy = parsed.acp?.backend === id ? parsed.acp : undefined
-        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes', kimi: 'kimi' }
+        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes', kimi: 'kimi', copilot: 'copilot' }
         const cursorCommand = id === 'codex' ? parsed.codex?.binary : id === 'cursor'
           ? parsed.cursor?.binary ?? env.DSH_REMOTE_CURSOR_BINARY ?? env.DSH_REMOTE_ACP_BINARY
           : undefined
@@ -269,16 +299,19 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
         return {
           id,
           enabled: configured?.enabled ?? legacy?.enabled
-            // Hermes and Kimi opt in explicitly: a Host without them installed must not spawn them by default.
-            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : id === 'pi' ? true : id === 'claude' ? true
-              : id === 'opencode' ? true : id === 'hermes' || id === 'kimi' ? false : parsed.acp !== undefined),
+            // Keep installed Agent CLIs idle until the Host enables a backend.
+            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : false),
           command: configured?.command ?? legacy?.command ?? cursorCommand ?? defaults[id] ?? id,
           args: id === 'codex' ? ['app-server'] : configured?.args ?? legacy?.args
-            ?? (id === 'pi' || id === 'claude' ? [] : ['acp']),
+            ?? (id === 'pi' || id === 'claude' ? [] : id === 'copilot' ? ['--acp'] : ['acp']),
           ...(cwd === undefined ? {} : { cwd }),
         }
       }),
     },
+    // default value; index.ts dereferences .enabled.
+    // On by default: the surface stays inert until the store
+    // enables a grant on the lending side or a source on the borrowing side.
+    modelShare: { enabled: parsed.modelShare?.enabled !== false },
   }
 }
 

@@ -1,17 +1,18 @@
-import { ArrowUp, CircleStop, Plus, X, Zap } from 'lucide-react-native'
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import { BusySendActions, type BusyActions } from './busy-send-actions'
+import { ArrowUp, CircleStop, Plus, Zap } from 'lucide-react-native'
+import { useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import { strings } from '../../locales/i18n'
 import type { RemoteSession } from '../../types'
 import { useComposerDraftMirror } from './composer-input-mirror'
+import { ComposerQuoteList } from './composer-quote-list'
 import { MentionPopover, splitDraftSegments, type MentionGroup } from '../../ui/mention-popover'
-import { formatQuoteDraftSnippet } from '../../ui/quote-helpers'
-import { QuoteMarkIcon } from '../../ui/quote-preview'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ExpandCornerIcon } from '../../ui/composer-expand-icons'
 import { triggerLightHaptic } from '../../ui/haptics'
-import { demotedOverflowLength, nextStackedOverflowLength, SAFE_INLINE_LENGTH, shouldShowExpandCorner, shouldUseStackedComposer, singleLineOverflowThreshold } from './composer-gate'
+import { shouldShowExpandCorner } from './composer-gate'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -27,6 +28,7 @@ export const BACKEND_CHAT_TEXT_KEYS: Partial<Record<string, BackendChatTextKeys>
   claude: { generating: 'claudeGenerating', messageLabel: 'claudeMessageLabel', placeholder: 'claudePlaceholder', policyHint: 'claudePolicyHint' },
   hermes: { generating: 'hermesGenerating', messageLabel: 'hermesMessageLabel', placeholder: 'hermesPlaceholder', policyHint: 'hermesPolicyHint' },
   kimi: { generating: 'kimiGenerating', messageLabel: 'kimiMessageLabel', placeholder: 'kimiPlaceholder', policyHint: 'kimiPolicyHint' },
+  copilot: { generating: 'copilotGenerating', messageLabel: 'copilotMessageLabel', placeholder: 'copilotPlaceholder', policyHint: 'copilotPolicyHint' },
   opencode: { generating: 'opencodeGenerating', messageLabel: 'opencodeMessageLabel', placeholder: 'opencodePlaceholder', policyHint: 'opencodePolicyHint' },
   pi: { generating: 'piGenerating', messageLabel: 'piMessageLabel', placeholder: 'piPlaceholder', policyHint: 'piPolicyHint' },
   antigravity: { generating: 'antigravityGenerating', messageLabel: 'antigravityMessageLabel', placeholder: 'antigravityPlaceholder', policyHint: 'antigravityPolicyHint' },
@@ -73,6 +75,7 @@ type Props = {
   onOpenExpand?: () => void
   onOpenActions: () => void
   onOpenPrompts?: () => void
+  busyActions?: BusyActions
   onSubmit: () => void
   onStop: () => void
 }
@@ -80,8 +83,9 @@ type Props = {
 export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot, input, accessibilityLabel, placeholder,
   highlightMentionTokens = true, replyActive, stopping, sending = false, commandRunning,
   hasComposerContent, connected, editable, composerDisabled, sendDisabled, compactComposer,
-  composerInputMaxHeight, onOpenExpand, onOpenActions, onOpenPrompts, onSubmit, onStop }: Props) {
+  composerInputMaxHeight, onOpenExpand, onOpenActions, onOpenPrompts, busyActions, onSubmit, onStop }: Props) {
   const { colors } = useTheme()
+  const focus = useInputFocus({ cursorColor: colors.accent })
   const styles = useThemedStyles(createStyles)
   const { composerInputRef, mentionType, mentionGroups, selection, closeMention, onChangeText, onSelectionChange } = input
   // Display mirror: the store round-trip can commit a frame late, and on
@@ -97,61 +101,28 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
       ? (
         <Text style={{ fontSize: 16, lineHeight: 22 }}>
           {draftSegments.map((segment, index) => (
-            <Text key={index} style={{ color: segment.token ? colors.primary : colors.ink }}>{segment.text}</Text>
+            <Text key={index} style={segment.token ? styles.draftReference : styles.draftText}>{segment.text}</Text>
           ))}
         </Text>
       )
       : undefined),
-    [colors.ink, colors.primary, draftSegments, hasTokens],
+    [styles, draftSegments, hasTokens],
   )
   const backendTextKeys = BACKEND_CHAT_TEXT_KEYS[backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness
   const resolvedLabel = accessibilityLabel ?? strings.chat[backendTextKeys.messageLabel]
   const resolvedPlaceholder = placeholder ?? strings.chat[backendTextKeys.placeholder]
   const [contentHeight, setContentHeight] = useState(0)
-  const [stackedOverflowLength, setStackedOverflowLength] = useState<number | null>(null)
-  // Both sides of the gate follow the system font scale: the single-line height
-  // grows with the scaled line height, and the guaranteed-single-line length
-  // shrinks with the scaled glyph width. `useWindowDimensions` keeps this
-  // reactive when the user changes the font size while the composer is mounted.
-  const { fontScale } = useWindowDimensions()
-  const oneLineContentHeight = singleLineOverflowThreshold(fontScale)
-  const demoteAtLength = Math.max(1, Math.floor(SAFE_INLINE_LENGTH / fontScale))
-  // Draft length whose demote proved wrong (the inline slot wrapped anyway);
-  // prevents a demote/promote ping-pong on very narrow slots.
-  const blockedDemoteLengthRef = useRef<number | null>(null)
-  // Re-evaluate the exit on every keystroke: `onContentSizeChange` only fires
-  // when the content size changes, so deleting characters inside an unchanged
-  // line emits nothing. Also resets the latch synchronously when the draft
-  // empties instead of waiting for an event that may never arrive.
-  useLayoutEffect(() => {
-    // A length that wrapped once stays wrapped until the draft grows again, so
-    // the same demote is never retried at that length.
-    const blocked = blockedDemoteLengthRef.current
-    const stale = blocked !== null && (localDraft.length === 0 || localDraft.length > blocked)
-    const blockedDemoteLength = stale ? null : blocked
-    if (stale) blockedDemoteLengthRef.current = null
-    setStackedOverflowLength(prev => {
-      if (prev === null) return null
-      // A system font-size change moves both ends of the gate: clamp the latch
-      // to the new guaranteed length so it cannot demote into a wrap.
-      const latch = Math.min(prev, demoteAtLength)
-      return demotedOverflowLength({ draft: localDraft, currentOverflowLength: latch, blockedDemoteLength })
-    })
-  }, [localDraft, demoteAtLength])
+  const [wrapsInline, setWrapsInline] = useState(false)
   const hasQuotes = quotes !== undefined && quotes.length > 0
   const effectiveContentHeight = localDraft.length === 0 ? 0 : contentHeight
-  const effectiveOverflowLength = localDraft.length === 0 ? null : stackedOverflowLength
-  const isStacked = shouldUseStackedComposer({
-    draft: localDraft,
-    hasQuotes,
-    overflowLength: effectiveOverflowLength,
-  })
+  const dual = busyActions && hasComposerContent && !sending
+  const isStacked = dual || hasQuotes || localDraft.includes('\n') || (localDraft.length > 0 && wrapsInline)
   const showExpand = isStacked && onOpenExpand !== undefined && shouldShowExpandCorner({
     draft: localDraft,
     contentHeight: effectiveContentHeight,
   })
   const showStopAndSend = (replyActive || commandRunning) && hasComposerContent
-  const showPromptsButton = onOpenPrompts !== undefined && !showStopAndSend
+  const showPromptsButton = onOpenPrompts !== undefined && !showStopAndSend && !dual
   const hasHeaderSlot = headerSlot !== undefined && headerSlot !== null && headerSlot !== false
   const rightInlineReserve = 40
     + (showPromptsButton ? 40 : 0)
@@ -161,34 +132,33 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
       {mentionType !== null && (
         <MentionPopover groups={mentionGroups} onDismiss={closeMention} emptyText={strings.mention.noMatches} />
       )}
-      <View style={[styles.composerCard, (hasQuotes || hasHeaderSlot) && styles.composerCardWithQuotes]}>
+      <View style={[styles.composerCard, (hasQuotes || hasHeaderSlot) && styles.composerCardWithQuotes, focus.frameStyle]}>
         {(hasHeaderSlot || hasQuotes) && (
           <View style={styles.composerTray}>
             {headerSlot}
             {hasQuotes && (
-              <View style={styles.composerQuotesWrap}>
-                {quotes.map((quoteText, index) => (
-                  <Pressable
-                    key={`inline-quote-${index}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${strings.chat.removeQuote ?? '删除引用'}: ${quoteText}`}
-                    onPress={() => onRemoveQuote?.(index)}
-                    hitSlop={4}
-                    style={styles.composerQuotePill}
-                  >
-                    <QuoteMarkIcon size={12} color={colors.primary} />
-                    <Text numberOfLines={1} style={styles.composerQuotePillText}>
-                      “{formatQuoteDraftSnippet(quoteText, 18)}”
-                    </Text>
-                    <X size={12} color={colors.primary} />
-                  </Pressable>
-                ))}
-              </View>
+              <ComposerQuoteList
+                quotes={quotes}
+                onRemoveQuote={onRemoveQuote}
+                maxListHeight={168}
+              />
             )}
           </View>
         )}
-        {/* Keep Child 0 (TextInput) and Child 1 (action bar) in fixed React tree positions so inline <-> stacked promotion never unmounts the input or drops IME focus. */}
+        {/* Keep the TextInput and action bar in fixed React tree positions so inline <-> stacked promotion never unmounts the input or drops IME focus. */}
         <View style={styles.composerBody}>
+          {/* Measure at the actual inline width even when the input is stacked.
+              Changing layout therefore cannot feed back into the wrap decision. */}
+          <Text
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+            pointerEvents="none"
+            numberOfLines={2}
+            textBreakStrategy="simple"
+            style={[styles.composerInput, { position: 'absolute', left: 44, right: rightInlineReserve + 4, opacity: 0 }]}
+            onTextLayout={event => setWrapsInline(event.nativeEvent.lines.length > 1)}
+          >{localDraft}</Text>
           <View
             style={[
               isStacked ? styles.composerInputSlotStacked : [styles.composerInputSlotInline, { marginLeft: 40, marginRight: rightInlineReserve }],
@@ -197,6 +167,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
           >
             <TextInput
               ref={composerInputRef}
+              textBreakStrategy="simple"
               accessibilityLabel={resolvedLabel}
               style={[
                 styles.composerInput,
@@ -207,25 +178,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               value={!hasTokens ? localDraft : undefined}
               onChangeText={report}
               onSelectionChange={onSelectionChange}
-              onContentSizeChange={(event) => {
-                const nextHeight = event.nativeEvent.contentSize.height
-                setContentHeight(nextHeight)
-                const draft = localDraftRef.current
-                const draftLength = draft.length
-                // Still inline and still wrapping at this length: the demote was
-                // wrong (narrow slot / large font). Record it outside the state
-                // updater — updaters must stay pure and may be replayed.
-                const wrappedWhileInline = !isStacked && draftLength > 0 && nextHeight > oneLineContentHeight
-                if (wrappedWhileInline) blockedDemoteLengthRef.current = draftLength
-                setStackedOverflowLength(prev => nextStackedOverflowLength({
-                  draft,
-                  contentHeight: nextHeight,
-                  singleLineContentHeight: oneLineContentHeight,
-                  demoteAtLength,
-                  blockedDemoteLength: wrappedWhileInline ? draftLength : blockedDemoteLengthRef.current,
-                  currentOverflowLength: prev,
-                }))
-              }}
+              onContentSizeChange={event => setContentHeight(event.nativeEvent.contentSize.height)}
               onKeyPress={({ nativeEvent }) => {
                 if (nativeEvent.key === 'Backspace' && localDraftRef.current.length === 0 && quotes && quotes.length > 0) {
                   onRemoveQuote?.(quotes.length - 1)
@@ -236,37 +189,30 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               placeholderTextColor={colors.muted}
               multiline
               editable={editable}
-              selectionColor={colors.accent}
-              cursorColor={colors.accent}
+              {...focus.inputProps}
               children={inputChildren}
             />
           </View>
-          <View pointerEvents="box-none" style={isStacked ? styles.composerActionsRow : styles.composerActionsOverlay}>
+          <View pointerEvents="box-none" style={isStacked ? [styles.composerActionsRow, dual && styles.busySendRow] : styles.composerActionsOverlay}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.moreActions}
               accessibilityState={{ disabled: composerDisabled }}
               disabled={composerDisabled}
-              onPress={() => {
-                triggerLightHaptic()
-                onOpenActions()
-              }}
+              onPress={onOpenActions}
               hitSlop={6}
               style={({ pressed }) => [styles.plusButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
             >
               <Plus size={20} color={!composerDisabled ? colors.ink : colors.disabled} />
             </Pressable>
-            <View style={styles.composerTrailing}>
+            <View style={[styles.composerTrailing, dual && styles.busySendTrailing]}>
               {showPromptsButton && (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={strings.chat.quickPrompts}
                   accessibilityState={{ disabled: composerDisabled }}
                   disabled={composerDisabled}
-                  onPress={() => {
-                    triggerLightHaptic()
-                    onOpenPrompts()
-                  }}
+                  onPress={onOpenPrompts}
                   hitSlop={6}
                   style={({ pressed }) => [styles.composerShortcutButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
                 >
@@ -284,7 +230,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     onStop()
                   }}
                   hitSlop={6}
-                  style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
+                  style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed]}
                 >
                   {stopping
                     ? <ActivityIndicator size="small" color={colors.onInverse} />
@@ -306,26 +252,30 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                         onStop()
                       }}
                       hitSlop={6}
-                      style={({ pressed }) => [styles.stopButtonSmall, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
+                      style={({ pressed }) => [styles.stopButtonSmall, pressed && !stopping && styles.stopPressed]}
                     >
                       {stopping
                         ? <ActivityIndicator size="small" color={colors.onInverse} />
                         : <CircleStop size={16} color={colors.onInverse} />}
                     </Pressable>
                   )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={strings.chat.send}
-                    accessibilityState={{ disabled: sendDisabled, busy: sending }}
-                    disabled={sendDisabled}
-                    onPress={onSubmit}
-                    hitSlop={6}
-                    style={({ pressed }) => [styles.sendButton, pressed && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
-                  >
-                    {sending
-                      ? <ActivityIndicator size="small" color={colors.onInverse ?? colors.white} />
-                      : <ArrowUp size={18} color={sendDisabled ? colors.subtle : (colors.onInverse ?? colors.white)} strokeWidth={2.4} />}
-                  </Pressable>
+                  {dual ? (
+                    <BusySendActions actions={busyActions} disabled={sendDisabled || stopping} />
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={strings.chat.send}
+                      accessibilityState={{ disabled: sendDisabled, busy: sending }}
+                      disabled={sendDisabled}
+                      onPress={onSubmit}
+                      hitSlop={6}
+                      style={({ pressed }) => [styles.sendButton, pressed && !sendDisabled && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
+                    >
+                      {sending
+                        ? <ActivityIndicator size="small" color={colors.onPrimary ?? colors.white} />
+                        : <ArrowUp size={18} color={sendDisabled ? colors.subtle : (colors.onPrimary ?? colors.white)} strokeWidth={2.4} />}
+                    </Pressable>
+                  )}
                 </>}
             </View>
           </View>

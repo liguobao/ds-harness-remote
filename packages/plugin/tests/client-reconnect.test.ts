@@ -1,9 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RemoteClientCore } from '@dsh-remote/client-core'
-import { BaseTransport } from '@dsh-remote/webrtc'
-import { createEvent, createRpcResponse, decodeMessage, encodeMessage } from '@dsh-remote/protocol'
+import { RemoteClientCore } from '@ds-harness-remote/client-core'
+import { BaseTransport } from '@ds-harness-remote/webrtc'
+import { createEvent, createRpcResponse, decodeMessage, encodeMessage } from '@ds-harness-remote/protocol'
 import { afterEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ClientModeRuntime, remoteHostFeatures } from '../src/client-runtime.js'
@@ -297,10 +297,10 @@ it('stops timers and retires late candidates on exit, sign-out, shutdown and Hos
 })
 
 it('does not reclaim replaced identities, revoked membership, rejected encryption or disabled reconnect', async () => {
-  await runScenarios(['CONNECTION_REPLACED', 'PEER_IDENTITY_MISMATCH', 'MEMBERSHIP_REQUIRED', 'DEVICE_REVOKED', 'SECURE_CHANNEL_FAILED', 'CLIENT_CLOSED', 'disabled'].flatMap(code =>
+  await runScenarios(['CONNECTION_REPLACED', 'PEER_IDENTITY_MISMATCH', 'MEMBERSHIP_REQUIRED', 'DEVICE_REVOKED', 'SECURE_CHANNEL_FAILED', 'CLIENT_CLOSED', 'TRANSPORT_SETUP_FAILED', 'disabled'].flatMap(code =>
     ['drop', 'retry'].map(phase => ({ name: `${code}: ${phase}`, run: async () => {
       const f = await fixture(code !== 'disabled')
-      const failure = Object.assign(new Error('rejected'), { code, retryable: true })
+      const failure = Object.assign(new Error('rejected'), { code, retryable: code !== 'TRANSPORT_SETUP_FAILED' })
       if (phase === 'retry') f.connect.mockRejectedValueOnce(failure)
       f.remotes[0]!.carrier.drop(phase === 'drop' ? failure : undefined)
       await vi.advanceTimersByTimeAsync(5000)

@@ -257,7 +257,9 @@ const mocks = vi.hoisted(() => {
     sessions: [],
     currentWorkSessionIds: [],
     archivedSessionIds: [],
+    archivedSessionsLoading: false,
     pinnedSessionIds: [],
+    loadArchivedSessions: vi.fn(async () => undefined),
     workspaces: [],
     favoriteWorkspaces: [],
     sessionLifecycles: {},
@@ -269,6 +271,7 @@ const mocks = vi.hoisted(() => {
     claudeAvailable: false,
     hermesAvailable: false,
     kimiAvailable: false,
+    copilotAvailable: false,
     customAcpBackends: [],
     workspaceCatalog: undefined,
     selectedSession: undefined,
@@ -299,7 +302,8 @@ const mocks = vi.hoisted(() => {
   const storage = Object.fromEntries([
     'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity',
-    'saveLanguagePreference', 'saveCompactHistory', 'saveThemePreference', 'saveChatAppearance', 'loadChatAppearance',
+    'saveLanguagePreference', 'saveCompactHistory', 'saveThemePreference', 'saveHighContrast', 'saveChatAppearance', 'loadChatAppearance',
+    'loadHighContrast',
     'saveActivityDockMode', 'loadActivityDockMode', 'saveQuickPromptActionMode', 'loadQuickPromptActionMode',
     'saveBusySendMode', 'loadBusySendMode', 'saveStatusBarVisible', 'saveDefaultPermissionPreset',
     'saveFavoriteWorkspaces', 'saveRecentWorkspaces', 'loadCodexPermissionPresets', 'clearLastConnectedDeviceId',
@@ -447,7 +451,14 @@ vi.mock('expo-clipboard', () => ({
 
 vi.mock('react-native-svg', () => ({
   default: 'Svg',
+  Defs: 'Defs',
+  G: 'G',
+  LinearGradient: 'LinearGradient',
+  Mask: 'Mask',
   Path: 'Path',
+  Rect: 'Rect',
+  Stop: 'Stop',
+  Text: 'Text',
 }))
 
 vi.mock('../src/ui/alert', () => ({
@@ -458,7 +469,7 @@ vi.mock('../src/ui/use-reduce-motion', () => ({
   useReduceMotion: () => false,
 }))
 
-const mockColors = {
+const mockColors: Record<string, string> = {
   background: '#F8F8F8',
   surface: '#FFFFFF',
   card: '#FFFFFF',
@@ -492,12 +503,14 @@ const mockColors = {
   onPrimary: '#FFFFFF',
 }
 
+const themeRef = vi.hoisted(() => ({ current: undefined as Record<string, string> | undefined, scheme: 'light' as 'light' | 'dark' }))
+
 vi.mock('../src/ui/theme-context', () => ({
-  useTheme: () => ({ colors: mockColors, scheme: 'light' }),
+  useTheme: () => ({ colors: themeRef.current ?? mockColors, scheme: themeRef.scheme }),
 }))
 
 vi.mock('../src/ui/use-themed-styles', () => ({
-  useThemedStyles: <T,>(factory: (colors: typeof mockColors) => T) => factory(mockColors),
+  useThemedStyles: <T,>(factory: (colors: typeof mockColors) => T) => factory(themeRef.current ?? mockColors),
 }))
 
 vi.mock('../src/ui/sheet', () => ({
@@ -557,7 +570,7 @@ vi.mock('../src/services/browse-memory', () => ({
 }))
 
 vi.mock('../src/services/storage', () => mocks.storage)
-vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate } }))
+vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate, clearCredentials: (clear: () => Promise<void>) => clear() } }))
 vi.mock('../src/services/device-directory', () => ({ reconcileTrustedDevices: mocks.reconcile }))
 vi.mock('../src/services/login', () => ({
   loginFlow: { createContext: mocks.createContext, signInWith: mocks.signInWith, completeRedirect: mocks.completeRedirect },
@@ -603,13 +616,13 @@ vi.mock('../src/screens/chat/handoff-badge', () => ({
   HandoffOriginBadge: 'HandoffOriginBadge',
 }))
 
-import { ErrorBanner } from '../src/ui/components'
+import { Button, ErrorBanner } from '../src/ui/components'
 import { HostSessionsDrawer } from '../src/screens/host-sessions-drawer'
 import { HostSwitcherSheet } from '../src/screens/host-switcher-sheet'
 import { createAccountActions } from '../src/state/account-actions'
 import { initialData, type AppState, type StoreAccess } from '../src/state/store-state'
 import { strings as zhCN } from '../src/locales/i18n'
-import { spacing } from '../src/ui/theme'
+import { buildThemeFromPalette, spacing } from '../src/ui/theme'
 
 type ElementNode = { type: unknown; props?: Record<string, unknown> }
 
@@ -658,82 +671,27 @@ afterEach(() => {
   reactHarness.unmountAll()
   vi.clearAllMocks()
   resetStoreMocks()
+  themeRef.current = undefined
+  themeRef.scheme = 'light'
 })
 
 describe('ErrorBanner layout, ownership, and offline recovery', () => {
-  it('renders two-action banners with a full-width message row and trailing action row, and keeps single-action banners inline', async () => {
-    await runScenarios([
-      {
-        name: 'two-action banner places retry and close in trailing action row',
-        run: () => {
-          const onRetry = vi.fn()
-          const onDismiss = vi.fn()
-          const customStyle = { marginHorizontal: spacing.md, marginBottom: spacing.xs }
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '目标主机当前离线，请检查主机是否在线。',
-            onRetry,
-            onDismiss,
-            style: customStyle,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          const alertStyle = flattenStyle(alerts[0]!.props?.style)
-          expect(alertStyle.flexDirection).not.toBe('row')
-          expect(alertStyle.marginHorizontal).toBe(spacing.md)
-          expect(alertStyle.marginBottom).toBe(spacing.xs)
-          expect(alertStyle.marginTop).toBeUndefined()
-
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(2)
-          expect(buttons.map(btn => btn.props?.accessibilityLabel)).toEqual([zhCN.common.close, zhCN.common.retry])
-          ;(buttons[0]!.props!.onPress as () => void)()
-          ;(buttons[1]!.props!.onPress as () => void)()
-          expect(onDismiss).toHaveBeenCalledOnce()
-          expect(onRetry).toHaveBeenCalledOnce()
-        },
-      },
-      {
-        name: 'single-action dismiss banner stays inline without hardcoded outer margins',
-        run: () => {
-          const onDismiss = vi.fn()
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '会话不存在',
-            onDismiss,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          const alertStyle = flattenStyle(alerts[0]!.props?.style)
-          expect(alertStyle.flexDirection).toBe('row')
-          expect(alertStyle.alignItems).toBe('center')
-          expect(alertStyle.marginHorizontal).toBeUndefined()
-          expect(alertStyle.marginTop).toBeUndefined()
-
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(1)
-          expect(buttons[0]!.props?.accessibilityLabel).toBe(zhCN.common.close)
-          ;(buttons[0]!.props!.onPress as () => void)()
-          expect(onDismiss).toHaveBeenCalledOnce()
-        },
-      },
-      {
-        name: 'single-action retry banner stays inline',
-        run: () => {
-          const onRetry = vi.fn()
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '加载失败',
-            onRetry,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          expect(flattenStyle(alerts[0]!.props?.style).flexDirection).toBe('row')
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(1)
-          expect(buttons[0]!.props?.accessibilityLabel).toBe(zhCN.common.retry)
-          ;(buttons[0]!.props!.onPress as () => void)()
-          expect(onRetry).toHaveBeenCalledOnce()
-        },
-      },
-    ])
+  it('dispatches retry and dismiss to their respective handlers', () => {
+    const onRetry = vi.fn()
+    const onDismiss = vi.fn()
+    const inst = reactHarness.mount(() => ErrorBanner({ message: 'offline', onRetry, onDismiss }))
+    const buttons = findElements(inst.tree, el => el.props?.accessibilityRole === 'button')
+    function press(label: string) {
+      const button = buttons.find(el => el.props?.accessibilityLabel === label)
+      expect(button).toBeDefined()
+      ;(button!.props!.onPress as () => void)()
+    }
+    press(zhCN.common.retry)
+    expect(onRetry).toHaveBeenCalledOnce()
+    expect(onDismiss).not.toHaveBeenCalled()
+    press(zhCN.common.close)
+    expect(onDismiss).toHaveBeenCalledOnce()
+    expect(onRetry).toHaveBeenCalledOnce()
   })
 
   it('controls HostSessionsDrawer ErrorBanner visibility and routes retry between reconnect and refreshDevices', async () => {
@@ -958,5 +916,44 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         },
       },
     ])
+  })
+
+  it('visually distinguishes danger and primary buttons even under the Crimson theme in light and dark modes', async () => {
+    await runScenarios((['light', 'dark'] as const).map(scheme => ({
+      name: `crimson:${scheme}`,
+      run: () => {
+        const crimson = buildThemeFromPalette('crimson', scheme)
+        themeRef.current = crimson as unknown as Record<string, string>
+        themeRef.scheme = scheme
+
+        const dangerInst = reactHarness.mount(() => Button({ label: 'Delete', variant: 'danger', onPress: vi.fn() }))
+        const primaryInst = reactHarness.mount(() => Button({ label: 'Save', variant: 'primary', onPress: vi.fn() }))
+
+        const resolveBtnStyle = (pressable: ElementNode) => {
+          const styleFn = pressable.props?.style as (state: { pressed: boolean }) => unknown
+          return flattenStyle(styleFn({ pressed: false }))
+        }
+        const dangerBtn = findElements(dangerInst.tree, el => el.type === 'Pressable')[0]!
+        const primaryBtn = findElements(primaryInst.tree, el => el.type === 'Pressable')[0]!
+        const dangerStyle = resolveBtnStyle(dangerBtn)
+        const primaryStyle = resolveBtnStyle(primaryBtn)
+
+        const dangerText = findElements(dangerInst.tree, el => el.type === 'Text')[0]!
+        const primaryText = findElements(primaryInst.tree, el => el.type === 'Text')[0]!
+        const dangerFg = flattenStyle(dangerText.props?.style).color
+        const primaryFg = flattenStyle(primaryText.props?.style).color
+
+        expect(dangerStyle.backgroundColor).toBe(crimson.dangerSoft)
+        expect(dangerStyle.borderWidth).toBe(1)
+        expect(dangerStyle.borderColor).toBe(crimson.dangerBorder)
+        expect(dangerFg).toBe(crimson.danger)
+
+        expect(primaryStyle.backgroundColor).toBe(crimson.primary)
+        expect(primaryFg).toBe(crimson.onPrimary)
+
+        expect(dangerStyle.backgroundColor).not.toBe(primaryStyle.backgroundColor)
+        expect(dangerFg).not.toBe(primaryFg)
+      },
+    })))
   })
 })

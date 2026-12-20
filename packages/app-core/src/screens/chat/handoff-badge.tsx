@@ -27,7 +27,7 @@ export function HandoffOriginBadge({
       ]}
       accessibilityLabel={label.length > 0 ? strings.handoff.badgeFrom(label) : strings.handoff.title}
     >
-      <ArrowRightLeft size={compact ? 10 : 11} color={colors.primary} strokeWidth={2.2} />
+      <ArrowRightLeft size={compact ? 10 : 11} color={colors.muted} strokeWidth={2.2} />
       {label.length > 0 && (
         <Text style={[styles.text, compact && styles.textCompact]} numberOfLines={1}>
           {label}
@@ -45,7 +45,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.pill,
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceStrong,
     maxWidth: 92,
     flexShrink: 0,
   },
@@ -62,7 +62,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontSize: 10.5,
     lineHeight: 13,
     fontWeight: '600',
-    color: colors.primary,
+    color: colors.muted,
     flexShrink: 1,
   },
   textCompact: {

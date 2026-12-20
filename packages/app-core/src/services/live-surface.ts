@@ -1,4 +1,5 @@
 import {
+  MAX_ATTENTION_TITLE_CHARS,
   attentionTokenSchema,
   compareAttentionItems,
   type AttentionDigest,
@@ -7,12 +8,12 @@ import {
   type AttentionStatus,
   type LiveActivityTokenRegistrationRequest,
   type PushTargetRegistrationRequest,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   createPushTargetClient,
   type PushTargetFetch,
   type PushTargetResult,
-} from '@dsh-remote/client-core'
+} from '@ds-harness-remote/client-core'
 import {
   buildAttentionDeepLinkUrl,
   buildConversationDeepLinkUrl,
@@ -20,11 +21,15 @@ import {
 import { resolveAttentionBackendIdentity } from '../lib/attention-backend'
 import { strings } from '../locales/i18n'
 import { normalizeAttentionTitle, selectAttentionCounts } from '../state/attention-store'
+import type { WorkspaceView } from '../types'
 import { foregroundService } from './foreground-service'
 
 export interface IosLiveActivityPayload {
   hostId: string
   hostName: string
+  workspaceLabel?: string
+  conversationTitle?: string
+  alertTitle?: string
   attentionToken?: string
   phase?: string
   startedAtMs?: number
@@ -53,11 +58,13 @@ export interface LiveSurfaceSnapshot {
   notificationsEnabled: boolean
   activeSessionId?: string
   activeMode?: AttentionMode
+  workspaces?: readonly WorkspaceView[]
   items: readonly AttentionItem[]
   digest: AttentionDigest | null
   /** Optional filter for legacy fallback hosts (e.g. watched-session gating). */
   localRunningItem?: () => AttentionItem | undefined
   taskDetail?: (item: AttentionItem) => { statusText: string; startedAtMs: number; isWaitingInput: boolean } | undefined
+  conversationTitle?: (item: AttentionItem) => string | undefined
   shouldNotifyItem?: (item: AttentionItem) => boolean
 }
 
@@ -206,7 +213,23 @@ export interface LiveSurfaceController {
   dispose(): Promise<void>
 }
 
-type IosAlert = { text: string; handled: boolean }
+type IosAlert = { item: AttentionItem; handled: boolean }
+
+function iosWorkspaceLabel(item: AttentionItem, workspaces: LiveSurfaceSnapshot['workspaces']) {
+  // Only the display name belongs on the lock screen, never a full path or opaque ID.
+  const name = (value?: string) => value?.trim().split(/[/\\]/).filter(Boolean).pop()?.trim()
+  const label = name(item.workspaceLabel)
+  if (label) return label
+  const workspace = workspaces?.find(row => item.workspaceId
+    ? row.workspaceId === item.workspaceId
+    : item.mode === 'agent' && row.sessionIds.includes(item.sessionId))
+  return (name(workspace?.title) || name(workspace?.path))?.slice(0, MAX_ATTENTION_TITLE_CHARS)
+}
+
+function liveConversationTitle(snapshot: LiveSurfaceSnapshot, item: AttentionItem): string {
+  const title = snapshot.conversationTitle?.(item)
+  return normalizeAttentionTitle(title === undefined ? item : { ...item, sessionTitle: title })
+}
 
 /**
  * Single owner of Android Live Task notifications, deduplicated Attention alerts,
@@ -306,7 +329,8 @@ export function createLiveSurfaceController(
           && (activeMode === undefined || activeMode === item.mode)
 
         if (ios) {
-          const alert = iosAlerts.get(key) ?? { text: statusTextForLiveItem(item.status), handled: false }
+          const alert = iosAlerts.get(key) ?? { item, handled: false }
+          alert.item = item
           if (!shouldUpdateIos || viewingThisSession || snapshot.shouldNotifyItem?.(item) === false) {
             alert.handled = true
           }
@@ -355,9 +379,14 @@ export function createLiveSurfaceController(
         if (!shouldUpdateIos) {
           return clearSurfaces(previousHost === hostId ? hostId : undefined)
         }
+        const leadingItem = sorted[0]
         const payload: IosLiveActivityPayload = {
           hostId,
           hostName: snapshot.hostName ?? hostId,
+          ...(leadingItem && {
+            workspaceLabel: iosWorkspaceLabel(leadingItem, snapshot.workspaces),
+            conversationTitle: liveConversationTitle(snapshot, leadingItem),
+          }),
           pendingApprovals: Math.min(99, iosSummary.pendingApprovals),
           pendingQuestions: Math.min(99, iosSummary.pendingQuestions),
           runningSessions: Math.min(99, iosSummary.runningSessions),
@@ -374,7 +403,11 @@ export function createLiveSurfaceController(
           )
           if (iosActivity?.key === key && alerts.length === 0) return
           try {
-            await ios.update(payload, alerts[0]?.text ?? null)
+            // A new alert may belong to a different workspace than the ongoing activity.
+            const item = alerts[0]?.item
+            const workspace = item && iosWorkspaceLabel(item, snapshot.workspaces)
+            const alert = item ? [workspace, statusTextForLiveItem(item.status)].filter(Boolean).join(' · ') : null
+            await ios.update(item ? { ...payload, alertTitle: liveConversationTitle(snapshot, item) } : payload, alert)
             iosActivity = { hostId, key }
             for (const alert of alerts) alert.handled = true
           } catch {
@@ -393,7 +426,7 @@ export function createLiveSurfaceController(
       const extraCount = Math.max(0, activeItems.length - 1)
       const isWaitingInput = topActive.status === 'waiting_approval' || topActive.status === 'waiting_question'
       const badge = attentionItemBadge(topActive)
-      const title = normalizeAttentionTitle(topActive)
+      const title = liveConversationTitle(snapshot, topActive)
       const statusText = `${resolveAttentionBackendIdentity(topActive).label} · ${phase}`
       const summary = topActive.summary ?? ''
       const updatedAtMs = topActive.updatedAt > 0 ? topActive.updatedAt : 0

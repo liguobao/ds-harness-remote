@@ -1,17 +1,19 @@
-import { NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
-import type { UpgradeableSecureChannel } from '@dsh-remote/client-core'
+import { NoiseIkSession, createNoisePrologue } from '@ds-harness-remote/crypto'
+import type { UpgradeableSecureChannel } from '@ds-harness-remote/client-core'
 import {
   DEFAULT_PREVIOUS_LEG_DRAIN_MS,
+  MAX_SECURE_MESSAGE_BYTES,
   SecureMessageCodec,
   SequencedCiphertextReorderBuffer,
   type TransportStats,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   isSequencedOutboundTransport,
+  paceRelayFragments,
   type RemoteTransport,
   type SecureHandshakeTransport,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import { connectionLog } from './connection-log'
 import { strings } from '../locales/i18n'
 import { nativeChaChaDecryptor, nativeChaChaEncryptor } from './native-chacha-poly'
@@ -48,6 +50,8 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
   private closed = false
   /** Noise + SecureMessageCodec counters are not re-entrant; serialize sends. */
   private sendTail: Promise<void> = Promise.resolve()
+  private queuedSendBytes = 0
+  private queuedSends = 0
 
   constructor(
     private readonly inner: SecureHandshakeTransport,
@@ -65,6 +69,13 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
       },
     })
   }
+
+  enableLargeSecureMessages(direction: 'incoming' | 'outgoing'): void {
+    this[direction].enableLargeMessages()
+  }
+
+  /** Only advances after Noise authentication, including across a leg switch. */
+  get authenticatedReceiveCount(): bigint { return this.noise?.receivingCounter() ?? 0n }
 
   get outboundCounter(): number { return this.noise ? Number(this.noise.sendingCounter()) : 0 }
 
@@ -231,15 +242,27 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
   }
 
   async send(data: Uint8Array): Promise<void> {
+    if (data.byteLength > this.outgoing.maxMessageBytes) throw new Error('Secure message exceeds the reassembly limit.')
+    if (this.queuedSends >= 256 || this.queuedSendBytes + data.byteLength > 2 * this.outgoing.maxMessageBytes) {
+      throw new Error('Encrypted send queue exceeds its limit')
+    }
+    this.queuedSendBytes += data.byteLength
+    this.queuedSends += 1
     const run = this.sendTail.then(() => this.sendNow(data))
     this.sendTail = run.catch(() => undefined)
-    return run
+    try { await run } finally {
+      this.queuedSendBytes -= data.byteLength
+      this.queuedSends -= 1
+    }
   }
 
   private async sendNow(data: Uint8Array): Promise<void> {
-    const plaintextFrames = this.outgoing.encode(data)
+    const frames = this.outgoing.encode(data)
+    const paced = data.byteLength > MAX_SECURE_MESSAGE_BYTES
+      ? paceRelayFragments(frames, () => (this.activeOutbound ?? this.inner).getStats().mode === 'Relay')
+      : frames
     try {
-      for (const plaintext of plaintextFrames) {
+      for await (const plaintext of paced) {
         const noise = this.requireNoise()
         const ciphertext = noise.encrypt(plaintext)
         const counter = Number(noise.sendingCounter() - 1n)

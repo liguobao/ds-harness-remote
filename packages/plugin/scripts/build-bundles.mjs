@@ -22,7 +22,7 @@ async function buildBundle(options) {
         // the committed GitHub bundle stable when CI builds from the repo
         // root while local package builds run from packages/plugin.
         .replace(/^([ \t]*(?:\/\/ |"))src\//gm, '$1packages/plugin/src/')
-        .replace(/^([ \t]*\/\/ )\.\.\/(protocol|client-core|crypto|webrtc)\//gm, '$1packages/$2/')
+        .replace(/^([ \t]*\/\/ )\.\.\/(protocol|client-core|crypto|p2p|webrtc)\//gm, '$1packages/$2/')
       : file.contents
     await mkdir(dirname(file.path), { recursive: true })
     await writeFile(file.path, content)

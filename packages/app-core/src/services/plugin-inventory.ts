@@ -1,4 +1,4 @@
-import type { HarnessSettingsDescribe, HarnessSettingsNamespace, HarnessSettingsPathOp } from '@dsh-remote/client-core'
+import type { HarnessSettingsDescribe, HarnessSettingsNamespace, HarnessSettingsPathOp } from '@ds-harness-remote/client-core'
 import { requireProxy } from '../state/store'
 import { getActiveLanguage, strings } from '../locales/i18n'
 
@@ -61,7 +61,14 @@ export const REMOTE_ADAPTED_PLUGINS: Readonly<Record<string, {
   feature: () => string
   /** First release whose settings the official settings service exposes (`volatile` fields). */
   settingsSince?: string
+  /** Experimental bundles may not exist in this Host's catalog. */
+  onlyWhenListed?: boolean
 }>> = {
+  '@deepseek-ai/dsh-timeline': {
+    title: 'Timeline',
+    feature: () => strings.timeline.feature,
+    onlyWhenListed: true,
+  },
   'deepseek-harness-intelligent-ui': {
     title: 'Intelligent UI',
     feature: () => strings.plugins.intelligentUiFeature,
@@ -151,7 +158,7 @@ export function joinInventory(bundles: unknown[], plugins: unknown[], settings: 
     })
   }
   for (const [name, adapted] of Object.entries(REMOTE_ADAPTED_PLUGINS)) {
-    if (views.some(view => view.name === name)) continue
+    if (adapted.onlyWhenListed || views.some(view => view.name === name)) continue
     views.push({
       name, title: adapted.title, category: 'remote', remoteFeature: adapted.feature(),
       official: false, enabled: false, available: false, readOnly: true, rows: [],

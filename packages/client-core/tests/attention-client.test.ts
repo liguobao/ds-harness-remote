@@ -6,7 +6,7 @@ import {
   type AttentionListResult,
   type LiveActivityTokenRegistrationRequest,
   type PushTargetRegistrationRequest,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {

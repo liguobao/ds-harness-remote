@@ -1,6 +1,7 @@
 import { Check, ChevronLeft, ChevronRight, Folder, GitCompareArrows, Pencil, Plus, Terminal, Trash2, X, Zap } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { strings as zhCN } from '../../locales/i18n'
 import type { CustomPrompt, QuickPromptActionMode } from '../../services/storage'
 import type {
@@ -9,6 +10,7 @@ import type {
   ModelProviderGroup,
   PermissionSelect,
 } from '../../types'
+import { UndoRow } from '../../ui/undo-row'
 import { Button, IconButton } from '../../ui/components'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -40,7 +42,7 @@ export function ModePicker({ visible, options, current, loading, selecting, onCl
         >
           {options === undefined || options.length === 0 ? (
             loading
-              ? <View style={styles.modeLoading}><ActivityIndicator color={colors.primary} /></View>
+              ? <View style={styles.modeLoading}><ActivityIndicator color={colors.muted} /></View>
               : <Text style={styles.modelFailures}>{zhCN.chat.modeLoadFailed}</Text>
           ) : options.map(option => {
             const isCurrent = option.id === current
@@ -90,7 +92,7 @@ export function PermissionPicker({ visible, permissions, onClose, onPick, loadin
           keyboardShouldPersistTaps="handled"
           nestedScrollEnabled
         >
-          {loading && <ActivityIndicator color={colors.primary} />}
+          {loading && <ActivityIndicator color={colors.muted} />}
           {error && <View><Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text><Button label={zhCN.tools.retry} onPress={onRetry} /></View>}
           {permissions.options.filter(option => option.value !== 'custom').map(option => {
             const current = option.value === permissions.currentValue
@@ -140,7 +142,7 @@ export function ToolAccessPicker({ visible, supportsChanges = true, onClose, onP
                 onPress={() => onPick(option.id)}
                 style={({ pressed }) => [styles.permissionOption, pressed && styles.plusMenuOptionPressed]}
               >
-                <Icon size={20} color={colors.primary} />
+                <Icon size={20} color={colors.muted} />
                 <View style={styles.permissionOptionCopy}>
                   <Text style={styles.permissionOptionName}>{option.name}</Text>
                   <Text style={styles.permissionOptionDescription}>{option.description}</Text>
@@ -209,7 +211,7 @@ export function PromptsPicker({ visible, prompts, actionMode = 'fill', onToggleA
             style={({ pressed }) => [styles.effortRow, pressed && styles.plusMenuOptionPressed]}
           >
             <View style={styles.plusMenuOptionValue}>
-              <Zap size={15} color={colors.primary} />
+              <Zap size={15} color={colors.muted} />
               <Text style={styles.effortRowLabel}>{zhCN.settings.quickPromptActionMode}</Text>
             </View>
             <View style={styles.plusMenuOptionValue}>
@@ -233,7 +235,8 @@ export function PromptsPicker({ visible, prompts, actionMode = 'fill', onToggleA
   )
 }
 
-export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClose, onAdd, onEdit, onDelete }: {
+export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClose, onAdd, onEdit, onDelete, undoPrompt }: {
+  undoPrompt?: { title: string; restore: () => void }
   visible: boolean
   prompts: readonly CustomPrompt[]
   promptsLoading?: boolean
@@ -254,7 +257,7 @@ export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClo
             <Text style={styles.modalTitle} numberOfLines={1}>{zhCN.chat.toolPromptEdit}</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <IconButton label={zhCN.chat.toolPromptAdd} icon={Plus} tint={colors.primary} onPress={onAdd} disabled={promptsLoading} />
+            <IconButton label={zhCN.chat.toolPromptAdd} icon={Plus} tint={colors.ink} onPress={onAdd} disabled={promptsLoading} />
             <IconButton label={zhCN.common.close} icon={X} onPress={onClose} />
           </View>
         </View>
@@ -280,6 +283,8 @@ export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClo
             </View>
           ))}
         </ScrollView>
+        {undoPrompt && <UndoRow message={`${zhCN.chat.promptDeleted} · ${undoPrompt.title}`}
+          disabled={promptsLoading} onUndo={undoPrompt.restore} />}
     </SheetModal>
   )
 }
@@ -316,7 +321,7 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
         </View>
         <ScrollView style={{ flexShrink: 1, maxHeight: listMaxHeight }} keyboardShouldPersistTaps="handled">
           <Text style={styles.promptInputLabel}>{zhCN.chat.toolPromptTitlePlaceholder}</Text>
-          <TextInput
+          <ThemedTextInput
             accessibilityLabel={zhCN.chat.toolPromptTitlePlaceholder}
             placeholder={zhCN.chat.toolPromptTitlePlaceholder}
             placeholderTextColor={colors.muted}
@@ -325,7 +330,7 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
             style={styles.promptInput}
           />
           <Text style={[styles.promptInputLabel, { marginTop: 12 }]}>{zhCN.chat.toolPromptTextPlaceholder}</Text>
-          <TextInput
+          <ThemedTextInput
             accessibilityLabel={zhCN.chat.toolPromptTextPlaceholder}
             placeholder={zhCN.chat.toolPromptTextPlaceholder}
             placeholderTextColor={colors.muted}
@@ -342,8 +347,8 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
           onPress={() => onSave(title, text)}
           style={({ pressed }) => [styles.effortRow, { justifyContent: 'center', backgroundColor: canSave ? colors.primary : colors.surface, marginTop: 12 }, pressed && canSave && styles.plusMenuOptionPressed]}
         >
-          <Check size={16} color={canSave ? colors.surface : colors.disabled} />
-          <Text style={[styles.effortRowLabel, { color: canSave ? colors.surface : colors.disabled, marginLeft: 6 }]}>{zhCN.chat.toolPromptSave}</Text>
+          <Check size={16} color={canSave ? (colors.onPrimary ?? colors.white) : colors.disabled} />
+          <Text style={[styles.effortRowLabel, { color: canSave ? (colors.onPrimary ?? colors.white) : colors.disabled, marginLeft: 6 }]}>{zhCN.chat.toolPromptSave}</Text>
         </Pressable>
     </SheetModal>
   )
@@ -497,6 +502,7 @@ function agentPresetDescription(option: AgentPresetOption): string | undefined {
 /** Official Chinese copy for the permission presets (DSH "ui-permission-presets"). */
 export function permissionDisplayName(value: string, fallback?: string): string {
   switch (value) {
+    case 'host-settings': return zhCN.chat.codexHostSettings
     case 'read-only': return zhCN.chat.permissionReadOnly
     case 'workspace-write': return zhCN.chat.permissionWorkspaceWrite
     case 'danger-full-access': return zhCN.chat.permissionFullAccess

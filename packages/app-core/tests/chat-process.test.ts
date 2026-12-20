@@ -3,10 +3,16 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   aggregateTurnUsage,
   aggregateTurnUsageByTurn,
+  createTurnUsageSelector,
+  processDetail,
   processSegments,
+  processSummary,
   resolveUncachedInputTokens,
   shouldShowTurnResponseActions,
+  toolActivity,
+  type ProcessActivity,
 } from '../src/screens/chat-process'
+import enUS from '../src/locales/en-US'
 import { applyCursorFrame } from '../src/services/cursor'
 import { foldHistory } from '../src/state/event-reducer'
 import type { ChatItem, ChatMessage, NativeSessionEvent, ToolActivity } from '../src/types'
@@ -242,4 +248,117 @@ describe('chat process turn footer & usage aggregation', () => {
       },
     ])
   })
+
+  it('classifies AGY tool names and extracts PascalCase tool details', () => {
+    const cases: Array<{ name: string; args: Record<string, unknown>; activity: ReturnType<typeof toolActivity>; detail: string }> = [
+      { name: 'replace_file_content', args: { TargetFile: 'src/app.ts' }, activity: 'edit', detail: 'src/app.ts' },
+      { name: 'multi_replace_file_content', args: { TargetFile: 'src/lib.ts' }, activity: 'edit', detail: 'src/lib.ts' },
+      { name: 'write_to_file', args: { TargetFile: 'src/new.ts' }, activity: 'write', detail: 'src/new.ts' },
+      { name: 'grep_search', args: { Query: 'handleCursorFrame', SearchPath: 'packages/app-core' }, activity: 'search', detail: 'handleCursorFrame' },
+      { name: 'find_by_name', args: { Pattern: '*.tsx', SearchPath: 'packages/app-core' }, activity: 'search', detail: '*.tsx' },
+      { name: 'list_dir', args: { DirectoryPath: 'packages/app-core/src' }, activity: 'search', detail: 'packages/app-core/src' },
+      { name: 'view_file_outline', args: { AbsolutePath: 'src/index.ts' }, activity: 'read', detail: 'src/index.ts' },
+      { name: 'view_code_item', args: { AbsolutePath: 'src/index.ts' }, activity: 'read', detail: 'src/index.ts' },
+      { name: 'search_web', args: { Query: 'expo sdk 57' }, activity: 'webSearch', detail: 'expo sdk 57' },
+      { name: 'read_url_content', args: { Url: 'https://example.invalid/docs' }, activity: 'webFetch', detail: 'https://example.invalid/docs' },
+      { name: 'browser_subagent', args: { TaskName: 'Verify page' }, activity: 'subagents', detail: 'Verify page' },
+      { name: 'task_boundary', args: { TaskName: 'Implement fix' }, activity: 'plan', detail: 'Implement fix' },
+      { name: 'update_steps', args: { TaskName: 'Run tests' }, activity: 'plan', detail: 'Run tests' },
+      { name: 'ask_question', args: { question: 'Proceed?' }, activity: 'questions', detail: 'Proceed?' },
+      { name: 'run_command', args: { CommandLine: 'pnpm test' }, activity: 'commands', detail: 'pnpm test' },
+    ]
+    for (const c of cases) {
+      const item: ToolActivity = {
+        kind: 'tool',
+        id: `t-${c.name}`,
+        sessionId: 'antigravity:s1',
+        toolName: c.name,
+        toolKey: c.name,
+        arguments: JSON.stringify(c.args),
+        state: 'finished',
+        createdAt: 1000,
+      }
+      expect(toolActivity(item)).toBe(c.activity)
+      expect(processDetail(item)).toBe(c.detail)
+    }
+  })
+
+  it('formats processSummary consistently and pluralizes English activity copy', () => {
+    const counts = new Map<ProcessActivity, number>([
+      ['read', 2],
+      ['search', 1],
+      ['commands', 3],
+    ])
+    const summary = processSummary(counts)
+    expect(summary).toContain('× 2')
+    expect(summary).toContain('× 3')
+    expect(summary).not.toContain('× 1')
+
+    expect(enUS.chat.failed).toBe('Failed')
+    expect(enUS.chatProcess.toolCallCount(1)).toBe('1 tool call')
+    expect(enUS.chatProcess.toolCallCount(7)).toBe('7 tool calls')
+    expect(enUS.chatProcess.failedCount(1)).toBe('1 failed')
+    expect(enUS.chatProcess.failedCount(3)).toBe('3 failed')
+    expect(enUS.chatProcess.completedRatio(6, 7)).toBe('6/7 completed')
+    expect(enUS.chatProcess.activityCounts.read(1)).toBe('1 file read')
+    expect(enUS.chatProcess.activityCounts.read(2)).toBe('2 file reads')
+    expect(enUS.chatProcess.activityCounts.commands(1)).toBe('1 command')
+    expect(enUS.chatProcess.activityCounts.commands(4)).toBe('4 commands')
+    expect(enUS.chatProcess.activityCounts.edit(1)).toBe('1 file edit')
+    expect(enUS.chatProcess.activityCounts.edit(3)).toBe('3 file edits')
+  })
+
+  it('reuses projected response and reasoning views until their source item changes', () => {
+    const response = assistant('a1', { text: 'streamed reply' })
+    const first = processSegments([response])[0]
+    const repeated = processSegments([response])[0]
+    expect(first?.kind).toBe('response')
+    if (first?.kind !== 'response' || repeated?.kind !== 'response') return
+    expect(repeated.item).toBe(first.item)
+
+    const updated = assistant('a1', { text: 'streamed reply with more' })
+    const next = processSegments([updated])[0]
+    expect(next?.kind).toBe('response')
+    if (next?.kind !== 'response') return
+    expect(next.item).not.toBe(first.item)
+
+    const reasoning = assistant('a2', { reasoning: 'thinking', text: '' })
+    const firstActivity = processSegments([reasoning])[0]
+    const repeatedActivity = processSegments([reasoning])[0]
+    expect(firstActivity?.kind).toBe('activity')
+    if (firstActivity?.kind !== 'activity' || repeatedActivity?.kind !== 'activity') return
+    expect(repeatedActivity.items[0]).toBe(firstActivity.items[0])
+  })
+
+  it('does not retain stale Codex tool images in a reused response view', () => {
+    const response = assistant('a1', { text: 'final answer', sessionId: 'codex:t1' })
+    const baseTool: ToolActivity = { ...tool('t1', 'finished'), sessionId: 'codex:t1' }
+    const imageA = { attachmentId: 'image-a', mediaType: 'image/png' }
+    const imageB = { attachmentId: 'image-b', mediaType: 'image/png' }
+    const responseImages = (items: ChatItem[]) => {
+      const segment = processSegments(items).findLast(entry => entry.kind === 'response')
+      return segment?.kind === 'response' ? segment.item.images : undefined
+    }
+
+    const first = responseImages([response, { ...baseTool, images: [imageA] }])
+    expect(first?.map(image => image.attachmentId)).toEqual(['image-a'])
+    expect(responseImages([response])).toBeUndefined()
+    expect(first?.map(image => image.attachmentId)).toEqual(['image-a'])
+    expect(responseImages([response, { ...baseTool, images: [imageB] }])?.map(image => image.attachmentId))
+      .toEqual(['image-b'])
+  })
+})
+
+it('keeps turn totals stable through text deltas and invalidates on silent usage, reassignment and removal', () => {
+  const select = createTurnUsageSelector()
+  const usage = { inputTokens: 10, outputTokens: 1 }
+  const answer = assistant('a', { usage })
+  const first = select([answer])
+  expect(select([{ ...answer, text: 'next', usage: { ...usage } }])).toBe(first)
+  const silent = assistant('b', { usageOnly: true, usage })
+  expect(select([answer, silent]).get('1')?.inputTokens).toBe(20)
+  expect(select([answer, { ...silent, turn: '2' }]).get('2')).toEqual(usage)
+  expect(select([{ ...answer, usage: { ...usage, outputTokens: 3 } }]).get('1')?.outputTokens).toBe(3)
+  expect(select([]).size).toBe(0)
+  expect(first.get('1')).toEqual(usage)
 })

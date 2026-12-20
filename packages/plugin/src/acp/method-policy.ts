@@ -1,5 +1,5 @@
-import { ACP_TOOL_CALL_ENDPOINTS, ACP_TOOL_STREAM_ENDPOINTS } from '@dsh-remote/protocol'
-export { ACP_TOOL_CALL_ENDPOINTS, ACP_TOOL_STREAM_ENDPOINTS } from '@dsh-remote/protocol'
+import { ACP_TOOL_CALL_ENDPOINTS, ACP_TOOL_STREAM_ENDPOINTS } from '@ds-harness-remote/protocol'
+export { ACP_TOOL_CALL_ENDPOINTS, ACP_TOOL_STREAM_ENDPOINTS } from '@ds-harness-remote/protocol'
 import { parseAcpImage } from './image-content.js'
 import { z } from 'zod'
 import { RpcError } from '../safe-error.js'
@@ -118,6 +118,7 @@ const schemas = {
   'session/fork': z.object({
     sessionId: id,
     backend: backendId.optional(),
+    messageId: id.refine(value => value.trim().length > 0 && !/[\r\n\0]/.test(value)).optional(),
   }).strict(),
   'session/set_mode': z.object({
     sessionId: id,

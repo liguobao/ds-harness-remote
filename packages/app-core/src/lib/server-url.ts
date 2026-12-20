@@ -56,10 +56,9 @@ export function normalizeServerUrl(input: string): string {
   return url.toString().replace(/\/$/, '')
 }
 
-export function proGateway(baseUrl: string): string {
-  if (baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn'
-  if (baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn'
-  return baseUrl
+// Cached routes only carry an origin. Do not infer membership from its hostname.
+export function gatewayLane(baseUrl: string, gateway: string): string {
+  return gateway === baseUrl ? 'primary' : 'other'
 }
 
 export function websocketUrl(baseUrl: string): string {

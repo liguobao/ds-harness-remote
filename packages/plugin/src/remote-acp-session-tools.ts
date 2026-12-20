@@ -1,4 +1,4 @@
-import { AgentAcpClient } from '@dsh-remote/client-core'
+import { AgentAcpClient } from '@ds-harness-remote/client-core'
 import { z } from 'zod'
 import { acpCwdWorkspaceId } from './acp/virtual-catalog.js'
 import { nativeAcpId, sessionPrefix } from './acp/virtual-contract.js'

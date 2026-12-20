@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { RemoteGatewayStream } from '@dsh-remote/client-core'
+import type { RemoteGatewayStream } from '@ds-harness-remote/client-core'
 import { HarnessSessionTools, type TerminalFrame, type TerminalInfo } from '../src/services/session-tools'
 import { TerminalAttachment } from '../src/services/terminal-attachment'
 

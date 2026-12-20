@@ -128,20 +128,23 @@ export class RtcBridge {
   }
 
   /**
-   * 作为 Initiator 开 offer（LAN-only：ICE 配置传空数组，只吃本地候选）。
+   * 作为 Initiator 开 offer。
+   * `relay` 策略只允许 ICE 使用 TURN relay candidate，避免 TURN 档意外选中 LAN/P2P。
    * 返回 false 表示桥还没就绪，调用方应直接走中继，别白等超时。
    */
-  beginOffer(iceServersJson: string): boolean {
+  beginOffer(iceServersJson: string, iceTransportPolicy: string = 'all'): boolean {
     if (!this.pageReady) {
       return false;
     }
-    this.run('window.dshRtc && window.dshRtc.startOffer(' + JSON.stringify(iceServersJson) + ');');
+    this.run('window.dshRtc && window.dshRtc.startOffer(' + JSON.stringify(iceServersJson)
+      + ', ' + JSON.stringify(iceTransportPolicy) + ');');
     return true;
   }
 
   /** 兼容旧调用点：无条件开 offer。 */
-  startOffer(iceServersJson: string): void {
-    this.run('window.dshRtc && window.dshRtc.startOffer(' + JSON.stringify(iceServersJson) + ');');
+  startOffer(iceServersJson: string, iceTransportPolicy: string = 'all'): void {
+    this.run('window.dshRtc && window.dshRtc.startOffer(' + JSON.stringify(iceServersJson)
+      + ', ' + JSON.stringify(iceTransportPolicy) + ');');
   }
 
   /** 收到 Host 的 answer。 */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyCursorFrame, foldAcpHistory, mergeAcpHistoryAndLive } from '../src/services/cursor'
+import { chatSections } from '../src/state/message-helpers'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { ChatItem } from '../src/types'
 
@@ -54,14 +55,19 @@ describe('applyCursorFrame', () => {
           { sessionUpdate: 'tool_call', callId: '2', name: 'run_command' },
           { sessionUpdate: 'agent_message_chunk', text: 'Finished.' },
         ]
+        const liveIds = new Set<string>()
         if (delivery === 'live') {
-          for (const update of updates) messages = applyCursorFrame(messages, sessionId, frame(update))
+          for (const update of updates) {
+            messages = applyCursorFrame(messages, sessionId, frame(update))
+            for (const item of messages) liveIds.add(item.id)
+          }
           expect(messages.every(item => item.turnEnd === undefined)).toBe(true)
         }
         messages = applyCursorFrame(messages, sessionId, frame({ sessionUpdate, stopReason,
           ...(delivery === 'catch-up' ? { catchUp: updates.map(update => frame(update).frame) } : {}),
         }))
         expect(new Set(messages.map(item => item.turn)).size).toBe(1)
+        if (delivery === 'live') expect([...liveIds]).toEqual(messages.map(item => item.id))
         expect(messages[0]?.turn).toMatch(/^acp-live:/)
         expect(messages.every(item => item.turnEnd?.reason === reason)).toBe(true)
         expect(messages.map(item => item.kind === 'tool' ? item.toolName : item.kind === 'message' ? item.text : '')).toEqual([
@@ -79,6 +85,22 @@ describe('applyCursorFrame', () => {
         expect(other[0]?.turn).not.toBe(messages.at(-1)?.turn)
       },
     }))))
+  })
+
+  it('keeps the AGY message and section identity from reasoning through long reply completion', () => {
+    const sid = 'antigravity:acp-1'
+    const thinking = applyCursorFrame([], sid, updateFrame('agent_thought_chunk', 'Thinking'))
+    const first = applyCursorFrame(thinking, sid, updateFrame('agent_message_chunk', 'Intro'))
+    const body = '\n\nParagraph.'.repeat(36)
+    const live = applyCursorFrame(first, sid, updateFrame('agent_message_chunk', body))
+    const done = applyCursorFrame(live, sid, completedFrame())
+    expect(done).toEqual([expect.objectContaining({
+      id: thinking[0]!.id, reasoning: 'Thinking', text: 'Intro' + body, streaming: false,
+    })])
+    expect(chatSections(done)[0]!.key).toBe(chatSections(live)[0]!.key)
+    const next = applyCursorFrame(done, sid, updateFrame('agent_message_chunk', 'Next'))
+    expect(next[1]!.id).not.toBe(done[0]!.id)
+    expect(next[1]!.turn).not.toBe(done[0]!.turn)
   })
 
   it('finalizes each prompt into its own assistant bubble', () => {
@@ -302,4 +324,22 @@ describe('applyCursorFrame', () => {
       },
     })))
   })
+})
+
+it('keeps image-only live replies and tool images through completion without displaying raw bytes as text', () => {
+  const image = { type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' }
+  const preview = { uri: 'data:image/png;base64,aW1hZ2U=' }
+  let items: ChatItem[] = []
+  const push = (update: Record<string, unknown>) => {
+    items = applyCursorFrame(items, 'cursor:s1', { streamId: 's', frame: { method: 'session/update', params: { update } } })
+  }
+  push({ sessionUpdate: 'agent_message_chunk', content: image })
+  push({ sessionUpdate: 'tool_call', toolCallId: 't', content: [{ type: 'content', content: image }] })
+  push({ sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed', rawOutput: { content: [image] } })
+  push({ sessionUpdate: 'agent_message', content: [image, { type: 'text', text: 'answer' }] })
+  push({ sessionUpdate: 'prompt_completed' })
+  expect(items[0]).toMatchObject({ kind: 'message', images: [preview], text: '', streaming: false })
+  expect(items[1]).toMatchObject({ kind: 'tool', images: [preview], state: 'finished' })
+  expect(items[1]).not.toHaveProperty('resultDetail')
+  expect(items[2]).toMatchObject({ kind: 'message', images: [preview], text: 'answer', streaming: false })
 })

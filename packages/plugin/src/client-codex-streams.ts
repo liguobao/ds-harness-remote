@@ -1,5 +1,5 @@
-import { RemoteClientCore } from '@dsh-remote/client-core'
-import type { CodexAppFrameData, CodexAppStreamClosedData } from '@dsh-remote/protocol'
+import { RemoteClientCore } from '@ds-harness-remote/client-core'
+import { imageFrameReceiver, type CodexAppFrameData, type CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
 import type { CodexLoopbackStream, ConnectedRemote, HostAuthorizationControl } from './client-runtime-contract.js'
 import { ClientModeError, isRecord, record, waitForCodexFrames } from './client-runtime-contract.js'
 
@@ -11,6 +11,8 @@ export interface ClientCodexStreamsContext {
 }
 
 export class ClientCodexStreams {
+  private readonly receivers = new WeakMap<CodexLoopbackStream, ReturnType<typeof imageFrameReceiver>>()
+
   constructor(private readonly context: ClientCodexStreamsContext) {}
 
   activeCodexRemote(): ConnectedRemote | undefined {
@@ -102,10 +104,17 @@ export class ClientCodexStreams {
 
   appendCodexFrame(stream: CodexLoopbackStream, data: unknown): void {
     if (!isRecord(data) || !isRecord(data.frame) || typeof data.frame.method !== 'string') return
+    let receive = this.receivers.get(stream)
+    if (!receive) {
+      receive = imageFrameReceiver('codex')
+      this.receivers.set(stream, receive)
+    }
+    const complete = receive(data as unknown as CodexAppFrameData)
+    if (!complete) return
     if (stream.frames.length >= 256) {
       stream.closed = 'overflow'
     } else {
-      stream.frames.push({ method: data.frame.method, params: data.frame.params })
+      stream.frames.push(complete.frame)
     }
     stream.wake()
   }

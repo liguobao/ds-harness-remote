@@ -8,11 +8,23 @@ import {
   deviceRegistrationRequestSchema,
   deviceTokenPairSchema,
   decodeControlFrame,
+  decodeMessage,
   decodeRelayDataFrame,
   encodeControlFrame,
   hostRegistrationCodeRequestSchema,
   parseControlFrame,
   rpcErrorPayloadSchema,
+  rpcRequestPayloadSchema,
+  attachRequestSchema,
+  attachResponseSchema,
+  listRequestSchema,
+  openRequestSchema,
+  chunkRequestSchema,
+  closeRequestSchema,
+  modelShareListResponseSchema,
+  modelShareOpenResponseSchema,
+  modelShareChunkResponseSchema,
+  modelShareCloseResponseSchema,
   selectCapabilities,
   selectProtocolVersion,
 } from '../src/index.js'
@@ -67,7 +79,30 @@ function executeFixture(testCase: ProtocolFixtureCase): unknown {
   if (testCase.operation === 'parseBrowserAuthorizationExchangeResponse') {
     return browserAuthorizationExchangeResponseSchema.parse(testCase.input)
   }
+  if (testCase.operation === 'parseRpcRequestPayload') return rpcRequestPayloadSchema.parse(testCase.input)
+  if (testCase.operation === 'decodeBinaryWorkspaceFrame') {
+    const prefix = Buffer.from(requiredString(input.prefixHex, 'prefixHex'), 'hex')
+    const header = Buffer.from(requiredString(input.headerJson, 'headerJson'), 'utf8')
+    const body = Buffer.from(requiredString(input.bodyHex, 'bodyHex'), 'hex')
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(header.length)
+    return decodeMessage(Buffer.concat([prefix, length, header, body]))
+  }
   if (testCase.operation === 'parseRpcErrorPayload') return rpcErrorPayloadSchema.parse(testCase.input)
+  if (testCase.operation === 'parseModelShareRequest') {
+    const method = requiredString(input.method, 'method')
+    const schemas = { list: listRequestSchema, open: openRequestSchema, chunk: chunkRequestSchema, close: closeRequestSchema, attach: attachRequestSchema }
+    const schema = schemas[method as keyof typeof schemas]
+    if (schema === undefined) throw new Error('Unknown model share method')
+    return schema.parse(input.params)
+  }
+  if (testCase.operation === 'parseModelShareResponse') {
+    const method = requiredString(input.method, 'method')
+    const schemas = { list: modelShareListResponseSchema, open: modelShareOpenResponseSchema, chunk: modelShareChunkResponseSchema, close: modelShareCloseResponseSchema, attach: attachResponseSchema }
+    const schema = schemas[method as keyof typeof schemas]
+    if (schema === undefined) throw new Error('Unknown model share method')
+    return schema.parse(input.result)
+  }
   if (testCase.operation === 'encodeControlFrameWithLimits') {
     const input = fixtureInput(testCase)
     return encodeControlFrame(parseControlFrame(input.frame), controlFrameLimits(input))

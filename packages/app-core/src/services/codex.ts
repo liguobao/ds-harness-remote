@@ -1,10 +1,13 @@
 import {
+  codexSubagentActivity,
+  codexThreadSubagent,
   deriveCodexCwdWorkspaces,
   projectCodexThread,
   type CodexRemoteClient,
+  type CodexThreadGoal,
   type DisplayHistoryItem,
   type DisplaySession,
-} from '@dsh-remote/client-core'
+} from '@ds-harness-remote/client-core'
 import { strings } from '../locales/i18n'
 import type {
   ChatItem,
@@ -22,8 +25,8 @@ import type {
 
 const PAGE_LIMIT = 100
 const MAX_PAGES = 32
+const MAX_THREAD_PAGES = 256
 const CODEX_PROVIDER = 'codex'
-const CODEX_PERMISSION_DEFAULT: CodexPermissionPreset = 'workspace-write'
 const CODEX_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 
 interface CodexProject {
@@ -98,7 +101,6 @@ export async function loadCodexCatalog(client: CodexRemoteClient): Promise<Codex
 export async function readCodexSession(
   client: CodexRemoteClient,
   threadId: string,
-  permissionPreset = CODEX_PERMISSION_DEFAULT,
   signal?: AbortSignal,
 ): Promise<CodexSessionRead> {
   const params = { threadId, includeTurns: false }
@@ -108,7 +110,16 @@ export async function readCodexSession(
   const thread = record(result.thread)
   const display = projectCodexThread(thread)
   if (display === undefined || display.nativeId !== threadId) throw new Error(strings.runtime.codexInvalidResponse)
-  return { thread, session: codexSession(display, permissionPreset) }
+  const session = codexSession(display)
+  const agent = codexThreadSubagent(thread)
+  if (agent?.parentThreadId !== undefined) {
+    session.origin = 'subagent'
+    session.parentSessionId = `codex:${agent.parentThreadId}`
+    session.codexSubagent = { agentPath: agent.agentPath }
+    session.title = session.title?.trim() || agent.taskName
+    session.blank = false
+  }
+  return { thread, session }
 }
 
 export async function readCodexHistoryPage(
@@ -130,19 +141,22 @@ export async function readCodexHistoryPage(
   if (header.id !== `codex:${threadId}` || !Array.isArray(page.records) || typeof page.hasMore !== 'boolean') {
     throw new Error(strings.runtime.codexInvalidResponse)
   }
-  const events = page.records.flatMap(value => {
+  const events = page.records.map(value => {
     const entry = record(value)
     const event = record(entry.event)
     if (entry.type !== 'event'
       || typeof event.type !== 'string'
-      || !Number.isSafeInteger(event.seq)
+      || typeof event.seq !== 'number' || !Number.isSafeInteger(event.seq) || event.seq < 0
+      || (beforeSeq !== undefined && event.seq >= beforeSeq)
       || !Number.isFinite(event.time)
-      || !isRecord(event.data)) return []
-    return [{
+      || !isRecord(event.data)) throw new Error(strings.runtime.codexInvalidResponse)
+    return {
       event: event as unknown as NativeSessionEvent,
       ...(isRecord(entry.view) ? { view: entry.view as HistoryEntry['view'] } : {}),
-    } satisfies HistoryEntry]
+    } satisfies HistoryEntry
   })
+  // A non-advancing page must not clear the caller's retry cursor.
+  if (page.hasMore && events.length === 0) throw new Error(strings.runtime.codexInvalidResponse)
   const activeTurnId = string(page.activeTurnId)
   const preset = string(page.permissionPreset)
   const permissionPreset = preset !== undefined && isCodexPermissionPreset(preset) ? preset : undefined
@@ -221,9 +235,15 @@ export async function loadCodexModels(client: CodexRemoteClient, current?: Model
   }
 }
 
+export function codexGoalFrame(threadId: string, goal: CodexThreadGoal | null) {
+  return goal === null
+    ? { method: 'thread/goal/cleared', params: { threadId } }
+    : { method: 'thread/goal/updated', params: { threadId, goal } }
+}
+
 export function codexSession(
   display: DisplaySession,
-  permissionPreset = CODEX_PERMISSION_DEFAULT,
+  permissionPreset?: CodexPermissionPreset,
 ): RemoteSession {
   return {
     sessionId: display.id,
@@ -245,6 +265,9 @@ export function codexSession(
           },
         }),
         codexStatus: display.status,
+        ...(display.goal === undefined ? {} : {
+          goal: display.goal === null ? null : { goal: { ...display.goal, phase: display.goal.status } },
+        }),
         permissions: codexPermissions(permissionPreset),
         imageLimits: codexImageLimits(),
       },
@@ -281,8 +304,8 @@ export function updateCodexSession(
   }
 }
 
-export function withCodexPermission(session: RemoteSession, preset: string): RemoteSession {
-  if (session.backend !== 'codex' || !isCodexPermissionPreset(preset)) return session
+export function withCodexPermission(session: RemoteSession, preset?: CodexPermissionPreset): RemoteSession {
+  if (session.backend !== 'codex') return session
   return {
     ...session,
     projections: {
@@ -294,9 +317,10 @@ export function withCodexPermission(session: RemoteSession, preset: string): Rem
   }
 }
 
-export function codexPermissionPreset(session: RemoteSession): CodexPermissionPreset {
+export function codexPermissionPreset(session: RemoteSession): CodexPermissionPreset | undefined {
   const permissions = record(session.projections?.values?.permissions)
-  return permissions.currentValue === 'danger-full-access' ? 'danger-full-access' : 'workspace-write'
+  const value = permissions.currentValue
+  return typeof value === 'string' && isCodexPermissionPreset(value) ? value : undefined
 }
 
 export function codexPermissionPresetFromResponse(value: unknown): CodexPermissionPreset | undefined {
@@ -327,10 +351,12 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
     const createdAt = typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) && item.createdAt > 0
       ? item.createdAt : 0
     const nativeTime = createdAt > 0 ? { nativeTime: createdAt } : {}
+    // Codex history uses the upstream item ID within each session bucket.
+    const id = item.nativeRef.itemId ?? item.id
     if (item.kind === 'message' && item.role !== undefined) {
       output.push({
         kind: 'message',
-        id: item.id,
+        id,
         sessionId: item.sessionId,
         role: item.role,
         text: item.text ?? '',
@@ -345,7 +371,7 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
     }
     if (item.kind === 'status' && item.details?.type === 'reasoning') {
       output.push({
-        kind: 'message', id: item.id, sessionId: item.sessionId, role: 'assistant', text: '',
+        kind: 'message', id, sessionId: item.sessionId, role: 'assistant', text: '',
         ...(item.nativeRef.turnId === undefined ? {} : { replyGroup: item.nativeRef.turnId }),
         ...(item.nativeRef.turnId === undefined ? {} : { turn: item.nativeRef.turnId }),
         reasoning: item.text ?? '',
@@ -357,7 +383,7 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
     }
     if (item.kind === 'error') {
       output.push({
-        kind: 'message', id: item.id, sessionId: item.sessionId, role: 'assistant',
+        kind: 'message', id, sessionId: item.sessionId, role: 'assistant',
         text: item.text ?? strings.chat.codexError, createdAt, ...nativeTime,
       })
       return
@@ -377,17 +403,24 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
       })
       return
     }
+    // Match the structured arguments in dsh/sessionHistory so live and
+    // paginated rows can be merged by the same native item id.
+    const activity = item.details?.type === 'subAgentActivity' ? codexSubagentActivity(item.details) : undefined
     const text = item.text ?? item.details?.type?.toString() ?? strings.chat.codexOperation
     output.push({
       kind: 'tool',
-      id: item.id,
+      id,
       sessionId: item.sessionId,
       toolName: codexToolName(item),
+      ...(activity === undefined ? {} : { arguments: JSON.stringify(activity) }),
       ...(item.kind === 'file-change' ? { toolKey: 'file_change' } : {}),
+      ...(item.details?.type === 'commandExecution' ? { toolKey: 'codex.command' } : {}),
       ...(item.details?.type === 'contextCompaction' ? { toolKey: 'codex.compaction' } : {}),
       ...(item.details?.type === 'collabAgentToolCall' || item.details?.type === 'subAgentActivity'
         ? { toolKey: 'codex.subagent' } : {}),
       ...(item.nativeRef.turnId === undefined ? {} : { turn: item.nativeRef.turnId }),
+      // For live Codex commandExecution, client-core puts command before output.
+      // This first line is a command fallback, not a separate description.
       summary: text.split('\n', 1)[0],
       ...(item.images === undefined || item.images.length === 0 ? {} : { images: item.images }),
       ...(text.length === 0 ? {} : {
@@ -406,12 +439,30 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
   return output
 }
 
+/** Upgrade legacy mobile snapshots that kept both the stream row and the history row. */
+export function normalizeCachedCodexItems(items: ChatItem[]): ChatItem[] {
+  const canonical = new Map<string, ChatItem>()
+  let changed = false
+  for (const item of items) {
+    const prefix = `${item.sessionId}:${item.turn}:`
+    const legacyId = item.nativeSeq === undefined && (item.kind === 'message' || item.kind === 'tool')
+      && item.turn !== undefined && item.id.startsWith(prefix) && item.id.length > prefix.length
+    const id = legacyId ? item.id.slice(prefix.length) : item.id
+    const previous = canonical.get(id)
+    if (legacyId || previous !== undefined) changed = true
+    if (previous?.nativeSeq !== undefined && item.nativeSeq === undefined) continue
+    canonical.set(id, legacyId ? { ...item, id } : item)
+  }
+  return changed ? [...canonical.values()] : items
+}
+
 export function mergeCodexLive(current: ChatItem[], live: ChatItem[]): ChatItem[] {
   if (live.length === 0) return current
-  let next = [...current]
+  const next = [...current]
   for (const rawItem of live) {
     let item = rawItem
-    if (item.kind === 'message' && item.role === 'user') {
+    const index = next.findIndex(value => value.id === item.id)
+    if (index < 0 && item.kind === 'message' && item.role === 'user') {
       const messageText = item.text
       // Text is the only echo correlation codex offers; prefer the same-text
       // candidate whose image presence matches so queued same-text sends do
@@ -436,16 +487,25 @@ export function mergeCodexLive(current: ChatItem[], live: ChatItem[]): ChatItem[
         next.splice(optimistic, 1)
       }
     }
-    const index = next.findIndex(value => value.id === item.id)
     if (index < 0) next.push(item.createdAt > 0 ? item : { ...item, createdAt: Date.now() })
     else {
       const previous = next[index]!
-      // Re-projecting the live timeline must retain both the first receipt time
-      // and any authoritative time already supplied by the history baseline.
+      if (previous.turnEnd !== undefined) continue
+      if (previous.nativeSeq !== undefined) {
+        // A subscription can replay only the tail of an item already in history.
+        if (previous.kind === 'message' && item.kind === 'message' && item.streaming
+          && (!item.text.startsWith(previous.text) || !(item.reasoning ?? '').startsWith(previous.reasoning ?? ''))) continue
+        if (previous.kind === 'tool' && previous.state !== 'running'
+          && item.kind === 'tool' && item.state === 'running') continue
+      }
       next[index] = preserveLocalOutcome(previous, {
         ...item,
-        createdAt: item.createdAt > 0 ? item.createdAt : previous.createdAt,
-        ...(item.nativeTime !== undefined || previous.nativeTime === undefined ? {} : { nativeTime: previous.nativeTime }),
+        createdAt: previous.nativeSeq !== undefined || item.createdAt <= 0 ? previous.createdAt : item.createdAt,
+        nativeTime: previous.nativeSeq !== undefined ? previous.nativeTime : item.nativeTime ?? previous.nativeTime,
+        nativeSeq: previous.nativeSeq,
+        nativeOrderSeq: previous.nativeOrderSeq,
+        nativeRevisionSeq: previous.nativeRevisionSeq,
+        turn: previous.nativeSeq !== undefined ? previous.turn : item.turn,
       })
     }
   }
@@ -456,14 +516,15 @@ function preserveLocalOutcome(current: ChatItem, incoming: ChatItem): ChatItem {
   if (current.kind === 'approval' && incoming.kind === 'approval' && current.outcome !== undefined) {
     return { ...incoming, outcome: current.outcome }
   }
-  if (
-    current.kind === 'message'
-    && incoming.kind === 'message'
-    && current.files !== undefined
-    && current.files.length > 0
-    && (incoming.files === undefined || incoming.files.length === 0)
-  ) {
-    return { ...incoming, files: current.files }
+  if (current.kind === 'message' && incoming.kind === 'message') {
+    return {
+      ...incoming,
+      ...(current.codexTurnId === undefined ? {} : { codexTurnId: current.codexTurnId }),
+      ...(current.nativeSeq === undefined ? {} : { replyGroup: current.replyGroup }),
+      ...(incoming.images === undefined || current.images?.some(image => image.attachmentId !== undefined)
+        ? { images: current.images ?? incoming.images } : {}),
+      ...((incoming.files?.length ?? 0) === 0 && current.files !== undefined ? { files: current.files } : {}),
+    }
   }
   return incoming
 }
@@ -513,10 +574,14 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
   // Native catalogs can list several rollout snapshots of the same thread,
   // including across page boundaries. Project only its newest complete row.
   const threads = new Map<string, Record<string, unknown>>()
+  const seen = new Set<string>()
   let cursor: string | undefined
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
     const result = record(await client.request('thread/list', {
       limit: PAGE_LIMIT,
+      // Omitting this filter restricts local App Server history to the
+      // current provider. Keep the default interactive source filter.
+      modelProviders: [],
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,
@@ -531,9 +596,12 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
       if (previous === undefined || timestamp(thread.updatedAt) > timestamp(previous.updatedAt)) threads.set(id, thread)
     }
     cursor = string(result.nextCursor)
-    if (cursor === undefined) break
+    if (cursor === undefined) return [...threads.values()]
+    if (seen.has(cursor)) throw new Error(strings.runtime.codexInvalidResponse)
+    seen.add(cursor)
   }
-  return [...threads.values()]
+  // Never replace a complete catalog with a partial scan.
+  throw new Error(strings.runtime.codexInvalidResponse)
 }
 
 function projectWorkspace(project: CodexProject): WorkspaceView {
@@ -566,7 +634,7 @@ function findThreadWorkspace(
   return match === undefined ? undefined : byProjectId.get(match.project.id)
 }
 
-function codexPermissions(currentValue: string) {
+function codexPermissions(currentValue: string = 'host-settings') {
   return {
     currentValue,
     options: [
@@ -577,12 +645,14 @@ function codexPermissions(currentValue: string) {
 }
 
 function codexImageLimits() {
+  const maxImagePixels = 40_000_000
   return {
     maxImageBytes: 20 * 1024 * 1024,
     maxImagesPerMessage: 16,
     maxMessageImageBytes: 100 * 1024 * 1024,
-    maxImagePixels: 40_000_000,
-    maxImageDimension: 8_192,
+    maxImagePixels,
+    // Keep the required projection field without imposing a separate side limit.
+    maxImageDimension: maxImagePixels,
     mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
   }
 }

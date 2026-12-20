@@ -1,4 +1,4 @@
-import type { CodexPermissionPreset } from '@dsh-remote/protocol'
+import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import type { AcpModelSelection } from './acp/virtual-catalog.js'
 import type { AcpPermissionPreset, NativeEvent as AcpNativeEvent } from './acp/virtual-contract.js'
 import type { CodexModelSelection } from './codex/virtual-catalog.js'
@@ -8,9 +8,11 @@ import type { VirtualHistoryTurnWindow } from './virtual-history-pagination.js'
 
 const MAX_CACHED_SESSIONS = 32
 const MAX_CACHED_RECORDS_PER_SESSION = 200
-const MAX_ACP_CACHED_EVENTS_PER_SESSION = 10_000
+export const MAX_ACP_CACHED_EVENTS_PER_SESSION = 10_000
 const MAX_UNARY_PAGES_PER_SESSION = 8
 const MAX_INVALIDATION_KEYS = 256
+const MAX_CLONE_DEPTH = 64
+const FALLBACK_SENTINEL = Symbol('cloneFallback')
 
 type JsonRecord = Record<string, unknown>
 
@@ -18,13 +20,112 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function cloneStructured<T>(value: T): T {
-  if (value === undefined || value === null || typeof value !== 'object') return value
+function cloneStructuredFallback<T>(value: T): T {
   try {
     return structuredClone(value)
   } catch {
     return JSON.parse(JSON.stringify(value)) as T
   }
+}
+
+function cloneFast(
+  value: object,
+  depth: number,
+  ancestors: Set<object> | undefined,
+): unknown {
+  if (depth >= MAX_CLONE_DEPTH) return FALLBACK_SENTINEL
+  if (ancestors !== undefined && ancestors.has(value)) return FALLBACK_SENTINEL
+
+  const proto: unknown = Object.getPrototypeOf(value)
+  if (Array.isArray(value)) {
+    if (proto !== Array.prototype) return FALLBACK_SENTINEL
+    const len = value.length
+    const out = new Array<unknown>(len)
+    let nextAncestors = ancestors
+    let added = false
+    for (let i = 0; i < len; i += 1) {
+      const item: unknown = value[i]
+      if (item === undefined) {
+        if (i in value) out[i] = undefined
+        continue
+      }
+      if (item === null || typeof item !== 'object') {
+        if (typeof item === 'function' || typeof item === 'symbol') {
+          if (added) nextAncestors!.delete(value)
+          return FALLBACK_SENTINEL
+        }
+        out[i] = item
+        continue
+      }
+      if (!added) {
+        if (nextAncestors === undefined) nextAncestors = new Set<object>()
+        nextAncestors.add(value)
+        added = true
+      }
+      const clonedItem = cloneFast(item, depth + 1, nextAncestors)
+      if (clonedItem === FALLBACK_SENTINEL) {
+        nextAncestors!.delete(value)
+        return FALLBACK_SENTINEL
+      }
+      out[i] = clonedItem
+    }
+    if (added) nextAncestors!.delete(value)
+    return out
+  }
+
+  if (proto !== Object.prototype && proto !== null) {
+    return FALLBACK_SENTINEL
+  }
+
+  const record = value as JsonRecord
+  const keys = Object.keys(record)
+  const out: JsonRecord = proto === null ? (Object.create(null) as JsonRecord) : {}
+  let nextAncestors = ancestors
+  let added = false
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!
+    const prop = record[key]
+    let clonedProp: unknown
+    if (prop === null || typeof prop !== 'object') {
+      if (typeof prop === 'function' || typeof prop === 'symbol') {
+        if (added) nextAncestors!.delete(value)
+        return FALLBACK_SENTINEL
+      }
+      clonedProp = prop
+    } else {
+      if (!added) {
+        if (nextAncestors === undefined) nextAncestors = new Set<object>()
+        nextAncestors.add(value)
+        added = true
+      }
+      clonedProp = cloneFast(prop, depth + 1, nextAncestors)
+      if (clonedProp === FALLBACK_SENTINEL) {
+        nextAncestors!.delete(value)
+        return FALLBACK_SENTINEL
+      }
+    }
+    if (key === '__proto__') {
+      Object.defineProperty(out, key, {
+        value: clonedProp,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    } else {
+      out[key] = clonedProp
+    }
+  }
+  if (added) nextAncestors!.delete(value)
+  return out
+}
+
+function cloneStructured<T>(value: T): T {
+  if (value === undefined || value === null || typeof value !== 'object') return value
+  const cloned = cloneFast(value, 0, undefined)
+  if (cloned === FALLBACK_SENTINEL) {
+    return cloneStructuredFallback(value)
+  }
+  return cloned as T
 }
 
 function touchLru<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
@@ -183,11 +284,15 @@ export class RemoteSessionHistoryCache {
         : ''
     if (id.length === 0) return
     const existing: CachedRemoteSessionEntry = this.sessions.get(id) ?? { unary: new Map() }
-    const cloned = cloneStructured(frame)
-    if (Array.isArray(cloned.records) && cloned.records.length > MAX_CACHED_RECORDS_PER_SESSION) {
-      cloned.records = cloned.records.slice(cloned.records.length - MAX_CACHED_RECORDS_PER_SESSION)
-      cloned.hasMore = true
-    }
+    const rawRecords = frame.records
+    const sourceFrame: JsonRecord = Array.isArray(rawRecords) && rawRecords.length > MAX_CACHED_RECORDS_PER_SESSION
+      ? {
+          ...frame,
+          records: rawRecords.slice(rawRecords.length - MAX_CACHED_RECORDS_PER_SESSION),
+          hasMore: true,
+        }
+      : frame
+    const cloned = cloneStructured(sourceFrame)
     this.invalidateUnary(id, existing)
     existing.client = client
     existing.snapshot = cloned
@@ -198,9 +303,17 @@ export class RemoteSessionHistoryCache {
     const entry = this.sessions.get(sessionId)
     if (entry === undefined || entry.client !== client || entry.snapshot === undefined || !Array.isArray(entry.snapshot.records)) return
     const bySeq = new Map<number, unknown>()
-    for (const item of [...backfilled, ...entry.snapshot.records]) {
+    for (let i = 0; i < backfilled.length; i += 1) {
+      const item = backfilled[i]
       if (isRecord(item) && isRecord(item.event) && typeof item.event.seq === 'number') {
         bySeq.set(item.event.seq, cloneStructured(item))
+      }
+    }
+    const existingRecords = entry.snapshot.records
+    for (let i = 0; i < existingRecords.length; i += 1) {
+      const item = existingRecords[i]
+      if (isRecord(item) && isRecord(item.event) && typeof item.event.seq === 'number') {
+        bySeq.set(item.event.seq, item)
       }
     }
     const sortedEntries = [...bySeq.entries()].sort((a, b) => a[0] - b[0])
@@ -285,13 +398,14 @@ export class RemoteSessionHistoryCache {
 
   setUnary(client: object, sessionId: string, key: string, value: unknown, readEpoch?: number): void {
     if (readEpoch !== undefined && !this.isReadEpochValid(sessionId, readEpoch)) return
+    const cloned = cloneStructured(value)
     const existing = this.sessions.get(sessionId)
     const entry: CachedRemoteSessionEntry = existing ?? { unary: new Map() }
     if (entry.client !== undefined && entry.client !== client) {
       entry.unary.clear()
     }
     entry.client = client
-    touchLru(entry.unary, key, { client, value: cloneStructured(value) }, MAX_UNARY_PAGES_PER_SESSION)
+    touchLru(entry.unary, key, { client, value: cloned }, MAX_UNARY_PAGES_PER_SESSION)
     touchLru(this.sessions, sessionId, entry, MAX_CACHED_SESSIONS)
   }
 
@@ -531,6 +645,7 @@ export class CodexSessionHistoryCache {
     readEpoch?: number,
   ): void {
     if (readEpoch !== undefined && !this.isReadEpochValid(threadId, readEpoch)) return
+    const cloned = cloneStructured(value)
     const existing = this.threads.get(threadId)
     const entry: CachedCodexThreadHistory = existing ?? { stale: false, pages: new Map() }
     if (entry.stale) {
@@ -541,7 +656,6 @@ export class CodexSessionHistoryCache {
     if (knownUpdatedAt !== undefined) {
       entry.updatedAt = knownUpdatedAt
     }
-    const cloned = cloneStructured(value)
     const key = CodexSessionHistoryCache.pageKey(generation, page)
     touchLru(entry.pages, key, cloned, MAX_UNARY_PAGES_PER_SESSION)
     if (page.beforeSeq === undefined && page.throughSeq === undefined) {
@@ -636,39 +750,170 @@ export interface CachedAcpSessionHistory {
   permissionPreset?: AcpPermissionPreset
 }
 
+export type CachedAcpSessionMetadata = Omit<CachedAcpSessionHistory, 'events'>
+
+function buildCachedAcpEntry(
+  events: Array<{ type: 'event'; event: AcpNativeEvent }>,
+  metadata: CachedAcpSessionMetadata,
+  forceTruncated: boolean,
+): CachedAcpSessionHistory {
+  const truncated = forceTruncated || metadata.truncated === true
+  return {
+    events,
+    blank: metadata.blank,
+    hydrated: metadata.hydrated,
+    ...(metadata.stale === undefined ? {} : { stale: metadata.stale }),
+    ...(truncated ? { truncated: true } : metadata.truncated === undefined ? {} : { truncated: metadata.truncated }),
+    ...(metadata.title === undefined ? {} : { title: metadata.title }),
+    ...(metadata.titleOverridden === undefined ? {} : { titleOverridden: metadata.titleOverridden }),
+    ...(metadata.titleFromPrompt === undefined ? {} : { titleFromPrompt: metadata.titleFromPrompt }),
+    hostUpdatedAt: metadata.hostUpdatedAt,
+    ...(metadata.selectedModel === undefined ? {} : { selectedModel: cloneStructured(metadata.selectedModel) }),
+    ...(metadata.permissionPreset === undefined ? {} : { permissionPreset: cloneStructured(metadata.permissionPreset) }),
+  }
+}
+
+interface StoredAcpSessionEntry {
+  readonly history: CachedAcpSessionHistory
+  readonly version: number
+  readonly capTruncated: boolean
+}
+
 /**
  * Bounded LRU cache for ACP virtual session histories (Claude, Hermes,
  * OpenCode, Pi, Antigravity, Cursor) across project switches.
  */
 export class AcpSessionHistoryCache {
-  private readonly sessions = new Map<string, CachedAcpSessionHistory>()
+  private readonly sessions = new Map<string, StoredAcpSessionEntry>()
+  private nextVersion = 0
+
+  getHostUpdatedAt(sessionId: string): number | undefined {
+    return this.sessions.get(sessionId)?.history.hostUpdatedAt
+  }
+
+  getVersion(sessionId: string): number | undefined {
+    return this.sessions.get(sessionId)?.version
+  }
 
   getFresh(sessionId: string): CachedAcpSessionHistory | undefined {
     const entry = this.sessions.get(sessionId)
-    if (entry === undefined || entry.stale || entry.truncated || !entry.hydrated || entry.events.length === 0) return undefined
+    if (
+      entry === undefined
+      || entry.history.stale
+      || entry.history.truncated
+      || !entry.history.hydrated
+      || entry.history.events.length === 0
+    ) {
+      return undefined
+    }
     touchLru(this.sessions, sessionId, entry, MAX_CACHED_SESSIONS)
-    return cloneStructured(entry)
+    return cloneStructured(entry.history)
   }
 
   getStale(sessionId: string): CachedAcpSessionHistory | undefined {
     const entry = this.sessions.get(sessionId)
     if (entry === undefined) return undefined
-    return cloneStructured(entry)
+    return cloneStructured(entry.history)
   }
 
-  set(sessionId: string, value: CachedAcpSessionHistory): void {
-    const cloned = cloneStructured(value)
-    if (cloned.events.length > MAX_ACP_CACHED_EVENTS_PER_SESSION) {
-      cloned.events = cloned.events.slice(cloned.events.length - MAX_ACP_CACHED_EVENTS_PER_SESSION)
-      cloned.truncated = true
+  set(sessionId: string, value: CachedAcpSessionHistory): number {
+    const capTruncated = value.events.length > MAX_ACP_CACHED_EVENTS_PER_SESSION
+    const source: CachedAcpSessionHistory = capTruncated
+      ? {
+          ...value,
+          events: value.events.slice(value.events.length - MAX_ACP_CACHED_EVENTS_PER_SESSION),
+          truncated: true,
+        }
+      : value
+    const cloned = cloneStructured(source)
+    const version = ++this.nextVersion
+    touchLru(this.sessions, sessionId, { history: cloned, version, capTruncated }, MAX_CACHED_SESSIONS)
+    return version
+  }
+
+  appendEvent(
+    sessionId: string,
+    event: { type: 'event'; event: AcpNativeEvent },
+    metadata: CachedAcpSessionMetadata,
+    expectedVersion: number,
+    priorEventCount: number,
+    priorFirstSeq: number | undefined,
+    priorLastSeq: number | undefined,
+  ): number | false {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion <= 0) return false
+    if (!Number.isSafeInteger(priorEventCount) || priorEventCount < 0) return false
+    const entry = this.sessions.get(sessionId)
+    if (entry === undefined || entry.version !== expectedVersion) return false
+    const expectedCachedLen = Math.min(priorEventCount, MAX_ACP_CACHED_EVENTS_PER_SESSION)
+    if (entry.history.events.length !== expectedCachedLen) return false
+    if (priorEventCount > MAX_ACP_CACHED_EVENTS_PER_SESSION && entry.history.truncated !== true) return false
+    if (
+      (entry.capTruncated || entry.history.truncated === true)
+      && priorEventCount <= MAX_ACP_CACHED_EVENTS_PER_SESSION
+      && metadata.truncated !== true
+    ) {
+      return false
     }
-    touchLru(this.sessions, sessionId, cloned, MAX_CACHED_SESSIONS)
+    const cachedFirstSeq = entry.history.events.length > 0 ? entry.history.events[0]?.event.seq : undefined
+    const cachedLastSeq = entry.history.events.length > 0
+      ? entry.history.events[entry.history.events.length - 1]?.event.seq
+      : undefined
+    if (cachedFirstSeq !== priorFirstSeq || cachedLastSeq !== priorLastSeq) return false
+
+    const willExceedCap = entry.history.events.length >= MAX_ACP_CACHED_EVENTS_PER_SESSION
+    const nextCapTruncated = entry.capTruncated
+      || priorEventCount + 1 > MAX_ACP_CACHED_EVENTS_PER_SESSION
+      || willExceedCap
+    // Clone event and metadata before mutating any cached state for exception safety.
+    const clonedEvent = cloneStructured(event)
+    const updatedHistory = buildCachedAcpEntry(entry.history.events, metadata, nextCapTruncated)
+    if (willExceedCap) {
+      const trimmed = entry.history.events.slice(entry.history.events.length - MAX_ACP_CACHED_EVENTS_PER_SESSION + 1)
+      trimmed.push(clonedEvent)
+      updatedHistory.events = trimmed
+    } else {
+      entry.history.events.push(clonedEvent)
+    }
+    const version = ++this.nextVersion
+    touchLru(this.sessions, sessionId, { history: updatedHistory, version, capTruncated: nextCapTruncated }, MAX_CACHED_SESSIONS)
+    return version
+  }
+
+  updateMetadata(
+    sessionId: string,
+    metadata: CachedAcpSessionMetadata,
+    expectedVersion: number,
+    expectedEventCount: number,
+    expectedFirstSeq: number | undefined,
+    expectedLastSeq: number | undefined,
+  ): number | false {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion <= 0) return false
+    if (!Number.isSafeInteger(expectedEventCount) || expectedEventCount < 0) return false
+    const entry = this.sessions.get(sessionId)
+    if (entry === undefined || entry.version !== expectedVersion) return false
+    const expectedCachedLen = Math.min(expectedEventCount, MAX_ACP_CACHED_EVENTS_PER_SESSION)
+    if (entry.history.events.length !== expectedCachedLen) return false
+    if (expectedEventCount > MAX_ACP_CACHED_EVENTS_PER_SESSION && entry.history.truncated !== true) return false
+    if (entry.capTruncated && expectedEventCount <= MAX_ACP_CACHED_EVENTS_PER_SESSION && metadata.truncated !== true) {
+      return false
+    }
+    const cachedFirstSeq = entry.history.events.length > 0 ? entry.history.events[0]?.event.seq : undefined
+    const cachedLastSeq = entry.history.events.length > 0
+      ? entry.history.events[entry.history.events.length - 1]?.event.seq
+      : undefined
+    if (cachedFirstSeq !== expectedFirstSeq || cachedLastSeq !== expectedLastSeq) return false
+
+    const forceTruncated = entry.capTruncated || expectedEventCount > MAX_ACP_CACHED_EVENTS_PER_SESSION
+    const updatedHistory = buildCachedAcpEntry(entry.history.events, metadata, forceTruncated)
+    const version = ++this.nextVersion
+    touchLru(this.sessions, sessionId, { history: updatedHistory, version, capTruncated: entry.capTruncated }, MAX_CACHED_SESSIONS)
+    return version
   }
 
   markStale(sessionId: string): void {
     const entry = this.sessions.get(sessionId)
     if (entry !== undefined) {
-      entry.stale = true
+      entry.history.stale = true
     }
   }
 

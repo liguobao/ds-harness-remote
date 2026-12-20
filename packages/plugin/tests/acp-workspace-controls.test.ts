@@ -1,10 +1,10 @@
-import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AcpRemoteGateway } from '../src/acp/gateway.js'
 import { AntigravityAcpClient } from '../src/acp/adapters/antigravity-process.js'
 import { cachedAgyModels, parseAgyModels } from '../src/acp/adapters/antigravity/models.js'
@@ -12,6 +12,7 @@ import { parseAcpCall } from '../src/acp/method-policy.js'
 import type { SafeLogger } from '../src/logging.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { RemoteTerminalSpawner } from '../src/remote-terminal-provider.js'
+import { createWorkspaceFixture } from './workspace-fixture.js'
 
 const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as SafeLogger
 
@@ -77,13 +78,17 @@ it('ACP reconfiguration stops changed backends despite failed cleanup and retrie
 })
 
 it('ACP tools enforce session authority, containment, terminal ownership and stream closure', async () => {
-  await runScenarios((['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'] as const).map(backend => ({ name: backend, run: async () => {
+  await runScenarios((['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'] as const).map(backend => ({ name: backend, run: async () => {
     const prefix = backend === 'antigravity' ? 'acp' : backend
     const scope = `${prefix}:native-1`
     const otherScope = `${prefix}:other`
     const wrongBackendScope = `${backend === 'cursor' ? 'opencode' : 'cursor'}:native-1`
-    const temp = await mkdtemp(join(tmpdir(), 'acp-tools-'))
-    const cwd = await realpath(temp)
+    const temp = await mkdtemp(join(homedir(), 'dsh-acp-tools-'))
+    const root = await realpath(temp)
+    const cwd = join(root, 'workspace')
+    const externalFile = join(root, 'outside.txt')
+    await mkdir(cwd)
+    await writeFile(externalFile, 'outside file')
     await writeFile(join(cwd, 'a.txt'), 'shared workspace')
     await symlink(tmpdir(), join(cwd, 'outside'))
     let enabled = true
@@ -112,6 +117,23 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
           details: { reason },
         })
       }
+      const outsideArgs = { workspaceFileScopeId: scope, path: externalFile }
+      const select = (preset: string) => peer.call({
+        method: 'dsh/selectPermission', params: { backend, sessionId: 'native-1', preset },
+      })
+      const denied = { code: 'ACP_WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
+      await expect(call('workspaceFiles/stat', outsideArgs)).resolves.toMatchObject({ bytes: 12 })
+      await expect(other.call({ method: 'dsh/toolCall', params: {
+        backend, sessionId: 'native-1', endpoint: 'workspaceFiles/readAll', args: outsideArgs,
+      } })).rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      await expect(select('danger-full-access')).resolves.toEqual({ preset: 'danger-full-access' })
+      await expect(call('workspaceFiles/readAll', outsideArgs)).resolves.toMatchObject({ text: 'outside file' })
+      await expect(call('workspaceFiles/readBytes', { ...outsideArgs, range: { offset: 0, length: 7 } }))
+        .resolves.toMatchObject({ data: Buffer.from('outside').toString('base64'), eof: false })
+      await expect(call('workspaceFiles/list', { ...outsideArgs, path: root })).rejects.toMatchObject(denied)
+      await expect(call('workspaceFiles/readAll', { ...outsideArgs, path: '../outside.txt' })).rejects.toMatchObject(denied)
+      await expect(select('workspace-write')).resolves.toEqual({ preset: 'workspace-write' })
+      await expect(call('workspaceFiles/readBytes', outsideArgs)).resolves.toMatchObject({ bytes: 12 })
       await expect(call('workspaceFiles/list', { workspaceFileScopeId: otherScope })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
       for (const args of [{}, { workspaceFileScopeId: wrongBackendScope }, { workspaceFileScopeId: scope, agentId: otherScope }]) {
         await expect(call('workspaceFiles/list', args)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
@@ -204,4 +226,208 @@ it('AGY model catalog coalesces concurrent reads and retries failed discovery', 
   expect(await first).toBe(catalog)
   expect(await read()).toBe(catalog)
   expect(load).toHaveBeenCalledTimes(2)
+})
+
+describe('ACP WorkspaceBridge external read path guard', () => {
+  it('blocks protected DSH_HOME, ~/.dsh, symlinked, and system paths under danger-full-access while allowing ordinary external files', async () => {
+    const fixture = await createWorkspaceFixture('dsh-acp-guard-')
+    const root = await realpath(fixture)
+    const cwd = join(root, 'workspace')
+    const dshHome = join(root, 'dsh-home')
+    const dshCanary = join(dshHome, 'canary.txt')
+    const dshMissing = join(dshHome, 'missing-key.pem')
+    const dshLink = join(root, 'dsh-link')
+    const ordinaryFile = join(root, 'outside.txt')
+    const dotDshMissing = join(homedir(), '.dsh', `acp-guard-nonexistent-${process.pid}.key`)
+    const systemPath = process.platform === 'win32'
+      ? 'C:\\Windows\\System32\\drivers\\etc\\hosts'
+      : '/etc/hosts'
+
+    await mkdir(cwd, { recursive: true })
+    await mkdir(dshHome, { recursive: true })
+    await writeFile(join(cwd, 'a.txt'), 'inside workspace')
+    await writeFile(dshCanary, 'dsh-secret-canary')
+    await writeFile(ordinaryFile, 'ordinary-outside-file')
+    await symlink(dshHome, dshLink, process.platform === 'win32' ? 'junction' : 'dir')
+
+    vi.stubEnv('DSH_HOME', dshHome)
+    const acp = {
+      start: async () => {},
+      isReady: () => true,
+      call: async () => ({ sessionId: 'native-1' }),
+      respond: async () => {},
+      respondError: async () => {},
+      onInbound: () => () => {},
+      onUnavailable: () => () => {},
+      close: async () => {},
+    }
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'cursor', args: ['acp'] }] },
+      logger,
+      () => acp,
+      undefined,
+      () => true,
+      async () => ({
+        output: (async function* () {})(),
+        write: () => {},
+        resize: () => {},
+        terminate: () => {},
+        completed: new Promise(() => {}),
+      }),
+    )
+
+    const endpoints = ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'] as const
+    try {
+      await gateway.start()
+      const peer = gateway.createPeer({ connectionId: 'peer-1', peerDeviceId: 'device-1' }, async () => {})!
+      await peer.call({ method: 'session/new', params: { backend: 'cursor', cwd } })
+      await expect(peer.call({
+        method: 'dsh/selectPermission',
+        params: { backend: 'cursor', sessionId: 'native-1', preset: 'danger-full-access' },
+      })).resolves.toEqual({ preset: 'danger-full-access' })
+
+      const call = (endpoint: typeof endpoints[number], path: string) => peer.call({
+        method: 'dsh/toolCall',
+        params: {
+          backend: 'cursor',
+          sessionId: 'native-1',
+          endpoint,
+          args: {
+            workspaceFileScopeId: 'cursor:native-1',
+            path,
+            ...(endpoint === 'workspaceFiles/read' ? { range: { offset: 1, limit: 10 } } : {}),
+            ...(endpoint === 'workspaceFiles/readBytes' ? { range: { offset: 0, length: 64 } } : {}),
+          },
+        },
+      })
+
+      await runScenarios([
+        ...([
+          { label: 'DSH_HOME canary file', path: dshCanary, reason: 'dsh-home' },
+          { label: 'DSH_HOME missing file', path: dshMissing, reason: 'dsh-home' },
+          { label: 'symlink/junction to DSH_HOME', path: join(dshLink, 'canary.txt'), reason: 'dsh-home' },
+          { label: '~/.dsh protected path', path: dotDshMissing, reason: 'dsh-home' },
+          { label: 'disallowed system path', path: systemPath, reason: 'system' },
+        ] as const).flatMap(({ label, path, reason }) =>
+          endpoints.map(endpoint => ({
+            name: `rejects ${endpoint} for ${label}`,
+            run: async () => {
+              await expect(call(endpoint, path)).rejects.toMatchObject({
+                code: 'ACP_WORKSPACE_PATH_DENIED',
+                details: { reason },
+              })
+            },
+          })),
+        ),
+        ...endpoints.map(endpoint => ({
+          name: `allows ${endpoint} for ordinary external file`,
+          run: async () => {
+            const res = await call(endpoint, ordinaryFile)
+            expect(res).toBeTruthy()
+          },
+        })),
+      ])
+    } finally {
+      vi.unstubAllEnvs()
+      await gateway.close()
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('blocks DSH_HOME under /tmp via tmpFileRoot regardless of danger-full-access while allowing ordinary /tmp files', async () => {
+    const cwd = await createWorkspaceFixture('.dsh-acp-tmp-cwd-')
+    const tmpBase = await mkdtemp(join('/tmp', 'dsh-acp-tmp-guard-'))
+    const dshHome = join(tmpBase, 'dsh-home')
+    const dshCanary = join(dshHome, 'identity.json')
+    const dshMissing = join(dshHome, 'missing-key.pem')
+    const ordinaryTmpFile = join(tmpBase, 'ordinary.txt')
+
+    await mkdir(dshHome, { recursive: true })
+    await writeFile(dshCanary, '{"privateKey":"secret"}')
+    await writeFile(ordinaryTmpFile, 'ordinary-tmp-preview')
+
+    vi.stubEnv('DSH_HOME', dshHome)
+    const acp = {
+      start: async () => {},
+      isReady: () => true,
+      call: async () => ({ sessionId: 'native-1' }),
+      respond: async () => {},
+      respondError: async () => {},
+      onInbound: () => () => {},
+      onUnavailable: () => () => {},
+      close: async () => {},
+    }
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'cursor', args: ['acp'] }] },
+      logger,
+      () => acp,
+      undefined,
+      () => true,
+      async () => ({
+        output: (async function* () {})(),
+        write: () => {},
+        resize: () => {},
+        terminate: () => {},
+        completed: new Promise(() => {}),
+      }),
+    )
+
+    const endpoints = ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'] as const
+    try {
+      await gateway.start()
+      const peer = gateway.createPeer({ connectionId: 'peer-1', peerDeviceId: 'device-1' }, async () => {})!
+      await peer.call({ method: 'session/new', params: { backend: 'cursor', cwd } })
+
+      const call = (endpoint: typeof endpoints[number], path: string) => peer.call({
+        method: 'dsh/toolCall',
+        params: {
+          backend: 'cursor',
+          sessionId: 'native-1',
+          endpoint,
+          args: {
+            workspaceFileScopeId: 'cursor:native-1',
+            path,
+            ...(endpoint === 'workspaceFiles/read' ? { range: { offset: 1, limit: 10 } } : {}),
+            ...(endpoint === 'workspaceFiles/readBytes' ? { range: { offset: 0, length: 64 } } : {}),
+          },
+        },
+      })
+
+      const makeScenarios = (modeLabel: string) => [
+        ...([
+          { label: 'existing file in /tmp DSH_HOME', path: dshCanary },
+          { label: 'missing file in /tmp DSH_HOME', path: dshMissing },
+        ] as const).flatMap(({ label, path }) =>
+          endpoints.map(endpoint => ({
+            name: `${modeLabel} rejects ${endpoint} for ${label}`,
+            run: async () => {
+              await expect(call(endpoint, path)).rejects.toMatchObject({
+                code: 'ACP_WORKSPACE_PATH_DENIED',
+                details: { reason: 'dsh-home' },
+              })
+            },
+          })),
+        ),
+        ...endpoints.map(endpoint => ({
+          name: `${modeLabel} allows ${endpoint} for ordinary /tmp file`,
+          run: async () => {
+            const res = await call(endpoint, ordinaryTmpFile)
+            expect(res).toBeTruthy()
+          },
+        })),
+      ]
+
+      await runScenarios(makeScenarios('default preset'))
+
+      await expect(peer.call({
+        method: 'dsh/selectPermission',
+        params: { backend: 'cursor', sessionId: 'native-1', preset: 'danger-full-access' },
+      })).resolves.toEqual({ preset: 'danger-full-access' })
+
+      await runScenarios(makeScenarios('danger-full-access'))
+    } finally {
+      vi.unstubAllEnvs()
+      await gateway.close()
+      await rm(tmpBase, { recursive: true, force: true })
+    }
+  })
 })

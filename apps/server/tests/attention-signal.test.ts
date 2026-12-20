@@ -11,7 +11,7 @@ import {
   acceptNegotiatedCapabilities,
   createControlFrame,
   type AttentionDigest,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { generateKeyPair } from '../../../packages/crypto/src/index.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { AttentionWebhookDispatcher } from '../src/attention-webhook.js'

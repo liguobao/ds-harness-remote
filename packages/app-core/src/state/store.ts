@@ -61,6 +61,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   hostSessionEvents: false,
   hostWorkspaceGit: false,
   hostWorkspaceGitTurns: false,
+  acpMessageForkSupported: false,
   codexAvailable: false,
   cursorAvailable: false,
   antigravityAvailable: false,
@@ -69,12 +70,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   claudeAvailable: false,
   hermesAvailable: false,
   kimiAvailable: false,
+  copilotAvailable: false,
   customAcpBackends: [],
   workspaceCatalog: undefined,
   workspaces: [],
   favoriteWorkspaces: [],
   recentWorkspaces: [],
   archivedSessionIds: [],
+  archivedSessionsLoading: false,
   pinnedSessionIds: [],
   sessions: [],
   currentWorkSessionIds: [],
@@ -101,8 +104,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   transportPreference: 'auto',
   languagePreference: 'system',
   language: getActiveLanguage(),
+  hapticsEnabled: false, // Stay quiet until local preferences are loaded.
   compactHistory: false,
   themePreference: 'system',
+  highContrastPreference: 'system',
   chatAppearance: { ...DEFAULT_CHAT_APPEARANCE },
   activityDockMode: 'compact',
   quickPromptActionMode: 'fill',
@@ -193,6 +198,11 @@ export function sessionChatImageLoader(session: RemoteSession) {
       if (runtime.connectionGeneration !== generation || state.connection.phase !== 'connected'
         || runtime.connection.requireProxy() !== proxy
         || state.selectedSession?.sessionId !== session.sessionId) throw new Error('Image connection expired')
+      // Cached ACP images must not outlive the Host capability that allowed
+      // reading them in the first place.
+      if (isAcpManagedBackend(session.backend) && !hasAcpBackendFor(runtime.connection, session.backend)) {
+        throw new Error('Image attachment unavailable')
+      }
     },
     attachment: async (sessionId, image, signal) => {
       if (session.backend === 'codex') {
@@ -207,8 +217,9 @@ export function sessionChatImageLoader(session: RemoteSession) {
         }
         const candidate = await loadAcpAttachment(session.backend, image.attachmentId)
         if (candidate?.uri === undefined) throw new Error('Image attachment unavailable')
-        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/u.exec(candidate.uri)
-        if (!match) throw new Error('Image attachment unavailable')
+        const comma = candidate.uri.indexOf(',')
+        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64$/u.exec(candidate.uri.slice(0, comma))
+        if (comma < 0 || !match) throw new Error('Image attachment unavailable')
         return {
           attachment: {
             attachmentId: image.attachmentId,
@@ -218,15 +229,17 @@ export function sessionChatImageLoader(session: RemoteSession) {
             ...(candidate.height !== undefined ? { height: candidate.height } : {}),
             ...(candidate.name !== undefined ? { name: candidate.name } : {}),
           },
-          data: match[2],
+          data: candidate.uri.slice(comma + 1),
         }
       }
       if (session.backend !== undefined && session.backend !== 'harness') throw new Error('Image attachment unavailable')
       return runtime.connection.readSessionImageAttachment(sessionId, chatImageAttachmentReference(image), signal)
     },
     workspace: (path, signal) => {
-      if (session.backend === 'codex') throw new Error('Image preview unavailable')
       return loadWorkspacePreview(runtime.connection.requireSessionTools(session.sessionId), session.sessionId, path, 'image', signal)
+    },
+    statWorkspace: (path, signal) => {
+      return runtime.connection.requireSessionTools(session.sessionId).statFile(session.sessionId, path, signal)
     },
   })
 }

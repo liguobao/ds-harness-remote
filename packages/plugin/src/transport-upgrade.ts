@@ -11,13 +11,13 @@ import {
   wrapUpgradedTransportFrame,
   type RemoteMessage,
   type TransportTier,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   RtcDataChannelTransport,
   type RtcIceCandidateInit,
   type RtcIceServer,
   type RtcPeerConnectionFactory,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import type { SafeLogger } from './logging.js'
 import { RpcError } from './safe-error.js'
 

@@ -1,4 +1,4 @@
-import type { AcpBackend, AcpInitializeParams, AcpInitializeResult, AcpPromptParams, AcpSessionParams, AcpPermissionResponseParams, AcpCancelParams, AcpSetModeParams, AcpSessionUpdate } from '@dsh-remote/protocol'
+import type { AcpBackend, AcpInitializeParams, AcpInitializeResult, AcpPromptParams, AcpSessionParams, AcpPermissionResponseParams, AcpCancelParams, AcpSetModeParams, AcpSessionUpdate } from '@ds-harness-remote/protocol'
 
 /** Backend-neutral ACP adapter. Implementations must keep state scoped to a connection. */
 export interface AcpBackendAdapter {
@@ -32,6 +32,7 @@ export const DEFAULT_ACP_IDES: readonly AcpIdeConfig[] = [
   { id: 'pi', command: 'pi-acp', args: [] },
   { id: 'cursor', command: 'agent', args: ['acp'] },
   { id: 'kimi', command: 'kimi', args: ['acp'] },
+  { id: 'copilot', command: 'copilot', args: ['--acp'] },
   { id: 'antigravity', command: 'agy', args: ['acp'] },
 ]
 

@@ -1,3 +1,4 @@
+import { decodeUtf8Bytes } from '../services/utf8'
 import { Linking } from 'react-native'
 import MarkdownIt from 'markdown-it'
 import { installMath } from './markdown-math'
@@ -10,6 +11,8 @@ import {
   type DshLinkIconKind,
   type DshParsedFileLink,
 } from './file-glyph'
+
+export { decodeUtf8Bytes } from '../services/utf8'
 
 export {
   markdownFilePath,
@@ -120,7 +123,7 @@ export function sanitizeAndValidateHref(rawHref: string): SanitizeResult {
 
   const schemeMatch = SCHEME_REGEX.exec(candidate)
 
-  // 无协议头：相对路径、页面锚点、Windows 盘符路径（D:/...）
+  // 无协议头：相对路径、页面锚点、Host 上的绝对路径
   if (!schemeMatch || (schemeMatch[1]!.length === 1 && (candidate.charAt(2) === '/' || candidate.charAt(2) === '\\'))) {
     // 页面内纯锚点直接放行
     if (candidate.startsWith('#')) {
@@ -130,7 +133,7 @@ export function sanitizeAndValidateHref(rawHref: string): SanitizeResult {
     if (/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(candidate)) {
       return { safeHref: null, isBlocked: true, reason: 'malformed_uri' }
     }
-    // Windows 盘符绝对路径与常规相对路径：必须通过本地解析器验证
+    // Host 文件路径必须通过路径解析器验证
     const parsed = parseDshFileLink(candidate)
     if (!parsed) {
       return { safeHref: null, isBlocked: true, reason: 'malformed_uri' }
@@ -271,7 +274,7 @@ function isBareUrlText(text: string, href: string): boolean {
  *  2. 会话内部引用（dsh-session:）
  *  3. 工作区内部协议（workspace:）
  *  4. 引用来源角标（isCitationLink：[^1], [1], [来源 1]）
- *  5. 本地工作区文件（parseDshFileLink：支持相对路径、盘符绝对路径、尖括号包路径、行号 #L...）
+ *  5. 本地工作区文件（parseDshFileLink：支持相对路径、POSIX 和 Windows 绝对路径、尖括号包路径、行号 #L...）
  *     注：非锚点的无协议相对路径若被 parseDshFileLink 拒绝（如路径穿越、带查询参数、UNC 等），一律严格阻断（isBlocked: true），绝不放行！
  *  6. 页面内部锚点（#...）与普通语义链接
  */
@@ -385,7 +388,7 @@ export function classifyMarkdownLink(href: string, text: string): MarkdownLinkIn
     }
   }
 
-  // 4. 本地工作区文件（1:1 官方 DSH ow(e) 规则，优先于纯文本角标匹配）
+  // 4. 会话文件引用优先于纯文本角标匹配
   const fileParsed = parseDshFileLink(trimmedHref)
   if (fileParsed) {
     const iconKind = classifyDshLinkPath(fileParsed.path)
@@ -513,62 +516,6 @@ export function decodeBase64ToBytes(input: string): Uint8Array | undefined {
   }
 
   return Uint8Array.from(bytes)
-}
-
-export function decodeUtf8Bytes(bytes: Uint8Array): string | undefined {
-  if (typeof TextDecoder !== 'undefined') {
-    try {
-      return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    } catch {
-      return undefined
-    }
-  }
-
-  let result = ''
-  let index = 0
-  while (index < bytes.length) {
-    const byte = bytes[index]!
-    let codePoint: number
-    let trailing: number
-    let minCodePoint: number
-
-    if (byte < 0x80) {
-      codePoint = byte
-      trailing = 0
-      minCodePoint = 0
-    } else if (byte >= 0xc2 && byte <= 0xdf) {
-      codePoint = byte & 0x1f
-      trailing = 1
-      minCodePoint = 0x80
-    } else if (byte >= 0xe0 && byte <= 0xef) {
-      codePoint = byte & 0x0f
-      trailing = 2
-      minCodePoint = 0x800
-    } else if (byte >= 0xf0 && byte <= 0xf4) {
-      codePoint = byte & 0x07
-      trailing = 3
-      minCodePoint = 0x10000
-    } else {
-      return undefined
-    }
-
-    if (index + trailing >= bytes.length) return undefined
-
-    for (let offset = 1; offset <= trailing; offset += 1) {
-      const continuation = bytes[index + offset]!
-      if ((continuation & 0xc0) !== 0x80) return undefined
-      codePoint = (codePoint << 6) | (continuation & 0x3f)
-    }
-
-    // Overlong or surrogate or above maximum Unicode
-    if (codePoint < minCodePoint || (codePoint >= 0xd800 && codePoint <= 0xdfff) || codePoint > 0x10ffff) {
-      return undefined
-    }
-
-    result += String.fromCodePoint(codePoint)
-    index += trailing + 1
-  }
-  return result
 }
 
 export function decodeSessionMentionUri(href: string): string | undefined {

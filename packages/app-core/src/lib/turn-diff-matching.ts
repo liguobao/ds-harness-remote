@@ -1,4 +1,4 @@
-import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 
 const TURN_END_TIMESTAMP_TOLERANCE_MS = 60_000
 

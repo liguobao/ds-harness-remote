@@ -105,7 +105,7 @@ export function MentionPopover({ groups, onDismiss, emptyText, active = true }: 
                       style={({ pressed }) => [styles.row, item.highlighted === true && styles.rowActive, pressed && styles.rowActive]}
                     >
                       <View style={styles.iconWrap}>
-                        <Icon size={16} color={colors.primary} />
+                        <Icon size={16} color={colors.muted} />
                       </View>
                       <View style={styles.rowCopy}>
                         <View style={styles.rowLine}>
@@ -135,8 +135,8 @@ function createStyles(colors: ThemeColors) {
       marginBottom: spacing.xs,
       maxHeight: 260,
       ...continuousRadius(radius.lg),
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: colors.surface,
       overflow: 'hidden',
       ...elevationStyle(colors, 2),
@@ -149,7 +149,7 @@ function createStyles(colors: ThemeColors) {
       width: 28,
       height: 28,
       ...continuousRadius(radius.sm),
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,

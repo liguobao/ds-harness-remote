@@ -1,5 +1,5 @@
-import { generateKeyPair, NoiseIkSession, createNoisePrologue, fromBase64Url, toBase64Url } from '@dsh-remote/crypto'
-import { createControlFrame, createRpcResponse, decodeMessage, encodeMessage, SecureMessageCodec } from '@dsh-remote/protocol'
+import { generateKeyPair, NoiseIkSession, createNoisePrologue, fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
+import { createControlFrame, createRpcResponse, decodeMessage, encodeMessage, SecureMessageCodec } from '@ds-harness-remote/protocol'
 import { expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ClientModeRuntime } from '../src/client-runtime.js'
@@ -9,17 +9,19 @@ import type { ClientServerApi } from '../src/server-api.js'
 import type { SafeLogger } from '../src/logging.js'
 
 it('rechecks membership and pinned keys with a fresh Noise channel after relay loss, stopping on takeover or revocation', async () => {
-  await runScenarios(['recover', 'sleep', 'long-outage', 'replaced', 'revoked', 'key-changed', 'replaced-during-discovery'].map(action => ({ name: action, run: async () => {
+  await runScenarios(['recover', 'gateway-failover', 'sleep', 'long-outage', 'replaced', 'revoked', 'key-changed', 'replaced-during-discovery'].map(action => ({ name: action, run: async () => {
     const clientKeys = generateKeyPair(new Uint8Array(32).fill(41))
     const hostKeys = generateKeyPair(new Uint8Array(32).fill(42))
     const identity = { schemaVersion: 1, deviceId: 'client', name: 'Client', fingerprint: 'CLIENT', ...clientKeys }
     const host = { deviceId: 'host', name: 'Host', role: 'host', platform: 'linux', membershipId: 'member', identityKey: hostKeys.publicKey }
+    const failover = action === 'gateway-failover'
     const sockets: Socket[] = []
     class Socket {
       static OPEN = 1
       readyState = 0
       binaryType = ''
       onopen?: () => void
+      onerror?: () => void
       onmessage?: (event: { data: string }) => void
       onclose?: (event: { code: number; reason: string }) => void
       readonly id = `connection-${sockets.length + 1}`
@@ -27,7 +29,16 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
       private incoming = new SecureMessageCodec()
       private outgoing = new SecureMessageCodec()
       private counter = 0
-      constructor() { sockets.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.() }) }
+      constructor(readonly url: string) {
+        sockets.push(this)
+        // The cached gateway goes away after the first successful session.
+        const unavailable = failover && sockets.length > 1 && new URL(url).hostname === 'relay.test'
+        queueMicrotask(() => {
+          if (unavailable) { this.onerror?.(); return }
+          this.readyState = 1
+          this.onopen?.()
+        })
+      }
       receive(type: Parameters<typeof createControlFrame>[0], payload: unknown) {
         queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(createControlFrame(type, payload)) }))
       }
@@ -65,7 +76,9 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
       close() { this.readyState = 3; this.noise?.destroy() }
     }
     vi.stubGlobal('WebSocket', Socket)
-    const server = { baseUrl: 'https://relay.test', bindIdentity() {}, discoverPeerGateway: async () => 'https://relay.test',
+    let route = 'https://relay.test'
+    const server = { baseUrl: route, bindIdentity() {}, discoverPeerGateway: async () => route,
+      forgetPeerGateway: vi.fn(() => { route = 'https://replacement.test' }),
       listDevices: vi.fn(async () => [host]), deviceFor: vi.fn(async () => host),
       presenceFor: async () => ({ online: true }), authenticate: vi.fn(async () => ({ accessToken: 'test-token' })),
     }
@@ -108,14 +121,21 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
         server.listDevices.mockResolvedValue([host])
       }
       await vi.advanceTimersByTimeAsync(30000)
-      const recovered = action === 'recover' || heartbeat
+      if (failover) {
+        expect(server.forgetPeerGateway).toHaveBeenCalledWith('host', 'https://relay.test')
+        expect(runtime.status()).toMatchObject({ connected: false, recoveryGeneration: 0 })
+        expect(sockets).toHaveLength(2)
+        await vi.advanceTimersByTimeAsync(30000)
+        expect(sockets.map(socket => new URL(socket.url).hostname)).toEqual(['relay.test', 'relay.test', 'replacement.test'])
+      }
+      const recovered = action === 'recover' || heartbeat || failover
       expect(runtime.status()).toMatchObject({ mode: 'remote', connected: recovered, recoveryGeneration: recovered ? 1 : 0 })
-      expect(server.listDevices).toHaveBeenCalledTimes(action === 'replaced' ? 1 : 2 + attempts.length)
-      expect(server.authenticate).toHaveBeenCalledTimes(recovered || action === 'replaced-during-discovery' ? 2 : 1)
+      expect(server.listDevices).toHaveBeenCalledTimes(action === 'replaced' ? 1 : 2 + attempts.length + Number(failover))
+      expect(server.authenticate).toHaveBeenCalledTimes(failover ? 3 : recovered || action === 'replaced-during-discovery' ? 2 : 1)
       if (recovered) {
         const invoke = gateway.invoke as (request: unknown) => Promise<unknown>
         await expect(invoke({ namespace: 'session', method: 'list', args: {} })).resolves.toEqual([{ id: 'original-session' }])
-        expect(sockets.map(socket => socket.id)).toEqual(['connection-1', 'connection-2'])
+        expect(sockets.map(socket => socket.id)).toEqual(failover ? ['connection-1', 'connection-2', 'connection-3'] : ['connection-1', 'connection-2'])
       }
       expect(local).not.toHaveBeenCalled()
     } finally {

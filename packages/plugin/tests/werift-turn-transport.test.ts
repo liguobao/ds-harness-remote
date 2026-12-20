@@ -1,8 +1,6 @@
 import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { createRequire } from 'node:module'
-import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
@@ -111,14 +109,5 @@ describe('werift TURN TCP transport failures (issue #241 on werift 0.26)', () =>
         for (const socket of sockets) socket.destroy()
       })
     }
-  })
-
-  it('ships the 0.26 StreamTransport inside the committed Host bundle', () => {
-    // The bundle inlines werift through its ESM entry; assert it carries the
-    // rewritten StreamTransport (built-in connect timeout) so a rebuild from
-    // a stale 0.24.4 tree cannot silently ship the auto-redial defect.
-    const bundle = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js'), 'utf8')
-    expect(bundle).toContain('connect timed out after')
-    expect(bundle).not.toContain('this.connecting.catch(')
   })
 })

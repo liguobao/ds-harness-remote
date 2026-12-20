@@ -1,7 +1,8 @@
+import { HiveHost } from '../src/hive/host.js'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -11,7 +12,7 @@ import {
   encodeMessage,
   MAX_SECURE_MESSAGE_BYTES,
   SecureMessageCodec,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   CodexAppServerInbound,
@@ -22,9 +23,15 @@ import type {
 import {
   CODEX_THREAD_UNMATERIALIZED,
   CODEX_UNMATERIALIZED_THREAD_MESSAGE,
+  CodexAppServerClient,
   CodexAppServerError,
 } from '../src/codex/app-server.js'
-import { CodexRemoteDomain, codexBinaryCandidates } from '../src/codex/domain.js'
+import { CodexRemoteDomain, codexBinaryCandidates, codexBinaryCandidatesAsync } from '../src/codex/domain.js'
+import { CodexWorkspaceBridge } from '../src/codex-workspace-bridge.js'
+import { createWorkspaceFixture } from './workspace-fixture.js'
+import { CodexWorkspaceAuthorityService } from '../src/codex/workspace-authority.js'
+import { HostAttentionTracker } from '../src/attention-tracker.js'
+import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
 import type { SafeLogger } from '../src/logging.js'
 import { RpcError } from '../src/safe-error.js'
 
@@ -36,6 +43,74 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('changes only the selected Go Codex thread after opening with workspace defaults', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const peer = domain.createPeer({ connectionId: 'owner', peerDeviceId: 'phone' } as never, async (_, data) => {
+      hive.consume(data)
+    })!
+    const hive = new HiveHost(peer, () => domain.isAvailable())
+    const run = (request: unknown) => hive.call({ args: { request } })
+    try {
+      const open = { op: 'open', backend: 'codex', feed: true, lang: 'zh', mode: 'full-access' }
+      const created = await run({ ...open, target: { kind: 'create', cwd: root } })
+      expect(created).toMatchObject({ ok: true, result: { capabilities: { modes: { current: 'full-access' } } } })
+      const { key } = created.result as { key: string }
+      const settings = () => app.calls.filter(c => c.method === 'thread/settings/update').map(c => c.params)
+      expect(app.calls.find(c => c.method === 'thread/start')?.params).toMatchObject({
+        sandbox: 'workspace-write', approvalPolicy: 'on-request',
+      })
+      expect(settings()).toEqual([{ threadId: 'new-thread', sandboxPolicy: { type: 'dangerFullAccess' }, approvalPolicy: 'never' }])
+      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: true, result: { mode: 'auto', synthetic: false } })
+      expect(settings()[1]).toMatchObject({ threadId: 'new-thread', sandboxPolicy: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
+      expect(await run({ ...open, target: { kind: 'resume', sessionId: 'new-thread' } })).toMatchObject({
+        ok: true, result: { key, capabilities: { modes: { current: 'full-access' } } },
+      })
+      expect(await run({ op: 'submit', key, input: { clientMessageId: 'one', text: 'sample' } })).toMatchObject({ ok: true })
+      const turn = app.calls.find(c => c.method === 'turn/start')!
+      expect(turn.params).not.toHaveProperty('approvalPolicy')
+      expect(turn.params).not.toHaveProperty('sandboxPolicy')
+      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: false })
+      expect(settings()).toHaveLength(3)
+    } finally {
+      hive.close()
+      await domain.close()
+    }
+  })
+
+  it('keeps Hive text turns inside workspace authority and rejects duplicate or cross-peer commands', async () => {
+    const { base, root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const makeHost = (connectionId: string) => {
+      const peer = domain.createPeer({ connectionId, peerDeviceId: connectionId } as never, async (_, data) => {
+        host.consume(data)
+      })!
+      const host = new HiveHost(peer, () => domain.isAvailable())
+      return (request: unknown) => host.call({ args: { request } })
+    }
+    try {
+      const run = makeHost('owner')
+      const open = (cwd: string) => run({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd } })
+      expect(await open(join(base, 'missing'))).toMatchObject({ ok: false })
+      const created = await open(root)
+      expect(created).toMatchObject({ ok: true, result: { sessionId: 'new-thread' } })
+      const { key } = created.result as { key: string }
+      const submit = { op: 'submit', key, input: { clientMessageId: 'first', text: 'sample' } }
+      expect(await makeHost('other')(submit)).toMatchObject({ ok: false })
+      expect(await run(submit)).toMatchObject({ ok: true, result: { accepted: true } })
+      expect(await run(submit)).toMatchObject({ result: { accepted: false } })
+      expect(app.calls.filter(call => call.method === 'turn/start')).toHaveLength(1)
+      expect(await run({ op: 'cancel', key, target: { instanceId: key, turnToken: 0 } })).toMatchObject({ result: { outcome: 'unknown' } })
+      expect(app.calls.some(call => call.method === 'turn/interrupt')).toBe(false)
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('enables and disables CodeX live without replacing authenticated peers', async () => {
     const app = new FakeAppServer('/unused')
     const domain = new CodexRemoteDomain({ enabled: false, binary: 'codex' }, logger(), () => app)
@@ -489,6 +564,87 @@ describe('CodexRemoteDomain', () => {
     )
   }, 10000)
 
+  it('keeps external previews independent of live and historical execution permissions without resuming', async () => {
+    const snapshots = JSON.parse(await readFile(new URL(
+      '../../protocol/fixtures/protocol/v1/codex/permission-snapshots.json', import.meta.url,
+    ), 'utf8'))
+    await runScenarios(['danger-full-access', 'workspace-write', 'notLoaded', 'unknown'].map(mode => ({
+      name: mode,
+      run: async () => {
+        const { root } = await directories()
+        const app = new FakeAppServer(root)
+        const threadId = 'allowed-thread'
+        const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+        await domain.start()
+        const frames: unknown[] = []
+        const peer = domain.createPeer({ connectionId: 'web', peerDeviceId: 'device' }, async (event, data) => {
+          if (event === 'codex.app.frame' && isRecord(data) && isRecord(data.frame)
+            && data.frame.method === 'thread/settings/updated') frames.push(data.frame.params)
+        })!
+        const history = { method: 'dsh/sessionHistory', params: { threadId } }
+        try {
+          if (mode !== 'unknown') {
+            await peer.call({ method: 'thread/resume', params: {
+              threadId, permissionPreset: mode === 'notLoaded' ? 'danger-full-access' : mode,
+            } })
+          }
+          if (mode === 'notLoaded') {
+            const upstream = app.call.bind(app)
+            vi.spyOn(app, 'call').mockImplementation(async (method, params) => method === 'thread/read'
+              ? { thread: { id: threadId, cwd: root, status: { type: 'notLoaded' } } }
+              : upstream(method, params))
+          }
+          app.calls.length = 0
+          const known = mode !== 'notLoaded' && mode !== 'unknown'
+          for (const streamId of ['first', 'second']) {
+            await peer.openStream({ streamId, threadId })
+            await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: known ? mode : null })
+          }
+          expect(frames).toHaveLength(known ? 2 : 0)
+          if (known) expect(frames[1]).toMatchObject({ threadId, threadSettings: {
+            approvalPolicy: mode === 'workspace-write' ? 'on-request' : 'never',
+            sandboxPolicy: { type: mode === 'workspace-write' ? 'workspaceWrite' : 'dangerFullAccess' },
+          } })
+          const released = mode === 'unknown' ? snapshots.unknown
+            : mode === 'workspace-write' ? snapshots.releasedWorkspaceWrite : snapshots.releasedFullAccess
+          const preview = new CodexWorkspaceBridge(id => domain.resolveThreadWorkspace('web', id), () => false,
+            undefined, undefined, () => domain.hasWorkspacePeer('web'))
+          const path = join(await createWorkspaceFixture('dsh-preview-'), 'outside.png')
+          const content = Buffer.alloc(2_000_000, 0x5a)
+          content.write('boundary', 524286)
+          await writeFile(path, content)
+          const read = (offset: number) => preview.call('workspaceFiles/readBytes', {
+            args: { workspaceFileScopeId: `codex:${threadId}`, path, options: { range: { offset, length: 524288 } } },
+          }, new AbortController().signal)
+          expect(domain.hasWorkspacePeer('other')).toBe(false)
+          await expect(read(0)).resolves.toMatchObject({ ok: true, value: { bytes: content.length } })
+          await peer.closeStream({ streamId: 'first' })
+          await peer.closeStream({ streamId: 'second' })
+          await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
+          await peer.openStream({ streamId: 'reopened', threadId })
+          const reopened = await peer.call(history)
+          expect(reopened).toMatchObject(released)
+          if (mode === 'unknown') expect(reopened).not.toHaveProperty('lastConfirmedPermissionPreset')
+          const chunks: Buffer[] = []
+          for (let offset = 0; offset < content.length; offset += 524288) {
+            const result = await read(offset)
+            if (!result?.ok || !isRecord(result.value) || typeof result.value.data !== 'string') throw new Error('missing byte window')
+            expect(result.value.offset).toBe(offset)
+            chunks.push(Buffer.from(result.value.data, 'base64'))
+          }
+          expect(Buffer.concat(chunks).equals(content)).toBe(true)
+          expect(frames).toHaveLength(known ? 2 : 0)
+          expect(app.calls.some(call => ['thread/resume', 'thread/settings/update'].includes(call.method))).toBe(false)
+          await peer.closeAll()
+          await expect(read(0)).rejects.toMatchObject({ code: 'CODEX_THREAD_UNAVAILABLE' })
+          await preview.closeAll()
+        } finally {
+          await domain.close()
+        }
+      },
+    })), cleanupScenario1)
+  })
+
   it('confirms permission changes and fails closed on rejected updates', async () => {
     await runScenarios(
       [
@@ -617,7 +773,7 @@ describe('CodexRemoteDomain', () => {
           },
         },
         {
-          name: 'keeps new-session permission changes working before the App Server persists the thread',
+          name: 'does not report Full access when an unpersisted thread rejects both operations',
           run: async () => {
             const { root } = await directories()
             const app = new FakeAppServer(root)
@@ -630,21 +786,15 @@ describe('CodexRemoteDomain', () => {
             )
             await domain.start()
 
-            // Regression: ChatGPT.app codex 0.162 rejects thread/resume with
-            // "no rollout found" for threads created in this process, which
-            // surfaced as "Codex App Server rejected the request." on the
-            // Remote client during new-session permission changes.
             await expect(
               domain.call('connection-1', {
                 method: 'thread/resume',
                 params: { threadId: 'allowed-thread', permissionPreset: 'danger-full-access' },
               }),
-            ).resolves.toMatchObject({
-              thread: { id: 'allowed-thread', cwd: root },
-              approvalPolicy: 'never',
-              sandbox: { type: 'dangerFullAccess' },
-            })
-            expect(app.calls.some((call) => call.method === 'thread/settings/updated')).toBe(false)
+            ).rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+            await expect(domain.call('connection-1', {
+              method: 'dsh/sessionHistory', params: { threadId: 'allowed-thread' },
+            })).resolves.toMatchObject({ permissionPreset: null })
             await domain.close()
           },
         },
@@ -794,6 +944,34 @@ describe('CodexRemoteDomain', () => {
       },
     )
   }, 10000)
+
+  it('resolves tool-only image attachments against the current authorized thread', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const original = app.call.bind(app)
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+    let items: unknown[] = [{ id: 'generated', type: 'imageGeneration', result: data }]
+    vi.spyOn(app, 'call').mockImplementation(async (method, params) => method === 'thread/turns/list'
+      ? { data: [{ id: 'turn', status: 'completed', itemsView: 'full', items }], nextCursor: null }
+      : original(method, params))
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    try {
+      await domain.start()
+      const threadId = 'allowed-thread'
+      const history = await domain.call('observer', { method: 'dsh/sessionHistory', params: { threadId } }) as {
+        records: Array<{ event: { type: string; data: { message: { content: Array<{ content: Array<{ attachment?: { attachmentId: string } }> }> } } } }>
+      }
+      const tool = history.records.find(row => row.event.type === 'tool/result')!
+      const image = tool.event.data.message.content[0]!.content.find(block => block.attachment)!
+      expect(image).not.toHaveProperty('data')
+      const read = () => domain.call('observer', {
+        method: 'dsh/sessionAttachment', params: { threadId, attachmentId: image.attachment!.attachmentId },
+      })
+      await expect(read()).resolves.toMatchObject({ data, attachment: image.attachment })
+      items = []
+      await expect(read()).rejects.toMatchObject({ code: 'CODEX_ATTACHMENT_NOT_FOUND' })
+    } finally { await domain.close() }
+  })
 
   it('reads summary history item pages in parallel while retaining turn order', async () => {
     const { root } = await directories()
@@ -1174,6 +1352,76 @@ describe('CodexRemoteDomain', () => {
     await domain.close()
   })
 
+  it('keeps an unsent Thread readable across stream switches until the creator or first turn releases it', async () => {
+    await runScenarios(['first-turn', 'disconnect', 'unsubscribe', 'archive', 'rejected-archive', 'rejected-turn'].map(action => ({
+      name: action,
+      run: async () => {
+        const { root } = await directories()
+        const app = new FakeAppServer(root)
+        app.unmaterializedThread = true
+        const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+        await domain.start()
+        const peer = domain.createPeer({ connectionId: 'creator', peerDeviceId: 'one' }, async () => undefined)!
+        const observer = domain.createPeer({ connectionId: 'observer', peerDeviceId: 'two' }, async () => undefined)!
+        const threadId = 'new-thread'
+        const releases = () => app.calls.filter(call => call.method === 'thread/unsubscribe')
+        const original = app.call.bind(app)
+        let moved = false
+        vi.spyOn(app, 'call').mockImplementation(async (method, params) => {
+          if (method === 'thread/archive' && action === 'rejected-archive') {
+            throw new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Archive rejected')
+          }
+          if (method === 'thread/read' && moved) return { thread: { id: threadId, cwd: root + '-other' } }
+          // Before the first turn Codex can only resolve the loaded Thread, never thread/list.
+          if (method === 'thread/read' && releases().length > 0) {
+            throw new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Thread not loaded')
+          }
+          return original(method, params)
+        })
+        try {
+          await peer.call({ method: 'thread/start', params: { cwd: root } })
+          await peer.openStream({ streamId: 'first', threadId })
+          await peer.closeStream({ streamId: 'first' })
+          await observer.call({ method: 'thread/unsubscribe', params: { threadId } })
+          await observer.closeAll()
+          // A retained draft still has to pass the current workspace check.
+          moved = true
+          await expect(peer.call({ method: 'thread/goal/get', params: { threadId } }))
+            .rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+          moved = false
+          await peer.call({ method: 'thread/goal/get', params: { threadId } })
+          await peer.openStream({ streamId: 'reopened', threadId })
+          await peer.call({ method: 'dsh/sessionHistory', params: { threadId } })
+          await peer.closeStream({ streamId: 'reopened' })
+          expect(releases()).toHaveLength(0)
+          if (action === 'first-turn' || action === 'rejected-turn') {
+            app.rejectTurnStartBusy = action === 'rejected-turn'
+            const turn = peer.call({ method: 'turn/start', params: { threadId, input: [{ type: 'text', text: 'hello' }] } })
+            if (action === 'rejected-turn') {
+              await expect(turn).rejects.toThrow()
+              expect(releases()).toHaveLength(0)
+              await peer.closeAll()
+            } else {
+              await turn
+              expect(releases()).toHaveLength(0)
+              app.emit({ kind: 'notification', method: 'turn/completed', params: { threadId, turn: { id: 'turn-1' } } })
+              await flush()
+            }
+            expect(app.calls.filter(call => call.method === 'turn/start')).toHaveLength(1)
+          } else if (action === 'rejected-archive') {
+            await expect(peer.call({ method: 'thread/archive', params: { threadId } }))
+              .rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+            expect(releases()).toHaveLength(0)
+            await peer.closeAll()
+          } else if (action === 'disconnect') await peer.closeAll()
+          else await peer.call({ method: action === 'archive' ? 'thread/archive' : 'thread/unsubscribe', params: { threadId } })
+          expect(releases()).toHaveLength(1)
+          expect(app.calls.filter(call => call.method === 'thread/start')).toHaveLength(1)
+        } finally { await domain.close(); vi.restoreAllMocks() }
+      },
+    })), cleanupScenario1)
+  })
+
   it('releases only the last idle subscription across streams, peers, and explicit unsubscribe', async () => {
     await runScenarios(['stream', 'disconnect', 'unsubscribe'].map(action => ({
       name: action,
@@ -1281,6 +1529,61 @@ describe('CodexRemoteDomain', () => {
         } finally { await domain.close() }
       },
     })), cleanupScenario1)
+  })
+
+  it('authorizes goal RPCs and delivers full goal state only to the matching thread stream', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const publish = vi.fn(async (_event: string, _data: unknown) => undefined)
+    const peer = domain.createPeer({ connectionId: 'first', peerDeviceId: 'one' }, publish)!
+    const threadId = 'allowed-thread'
+    const goal = {
+      threadId, objective: 'Finish the checks', status: 'active',
+      tokensUsed: 0, timeUsedSeconds: 0, tokenBudget: null, createdAt: 1, updatedAt: 1,
+    }
+    const original = app.call.bind(app)
+    app.call = async (method, params) => {
+      if (method === 'thread/goal/set') {
+        expect(params).toEqual({ threadId, objective: goal.objective, origin: 'user' })
+        app.goal = goal
+        return { goal }
+      }
+      if (method === 'thread/goal/clear') {
+        expect(params).toEqual({ threadId, origin: 'user' })
+        app.goal = null
+        return { cleared: true }
+      }
+      return original(method, params)
+    }
+    try {
+      await expect(peer.call({
+        method: 'thread/goal/get', params: { threadId: 'unprojected-thread' },
+      })).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      await expect(peer.call({
+        method: 'thread/goal/set', params: { threadId, status: 'paused', origin: 'automatic' },
+      })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(peer.call({ method: 'thread/goal/get', params: { threadId } })).resolves.toEqual({ goal: null })
+      await expect(peer.call({
+        method: 'thread/goal/set', params: { threadId, objective: goal.objective, origin: 'user' },
+      })).resolves.toEqual({ goal })
+      await peer.openStream({ streamId: 'one', threadId })
+      const completed = { ...goal, status: 'complete', tokensUsed: 30, updatedAt: 2 }
+      app.emit({ kind: 'notification', method: 'thread/goal/updated', params: { threadId, goal: completed } })
+      app.emit({ kind: 'notification', method: 'thread/goal/updated', params: { threadId: 'other-thread', goal: { ...completed, threadId: 'other-thread' } } })
+      await flush()
+      expect(publish.mock.calls.map(([, data]) => data)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ frame: { method: 'dsh/goalStatus', params: { threadId, goalActive: false } } }),
+        expect.objectContaining({ frame: { method: 'thread/goal/updated', params: { threadId, goal: completed } } }),
+      ]))
+      expect(JSON.stringify(publish.mock.calls)).not.toContain('other-thread')
+      await expect(peer.call({
+        method: 'thread/goal/clear', params: { threadId, origin: 'user' },
+      })).resolves.toEqual({ cleared: true })
+    } finally {
+      await domain.close()
+    }
   })
 
   it('keeps a goal created after disconnect through its automatic continuation', async () => {
@@ -1732,11 +2035,10 @@ describe('CodexRemoteDomain', () => {
     })
 
     first.crash('CODEX_APP_SERVER_EXITED')
-    await flush()
-    await flush()
-
-    expect(create).toHaveBeenCalledTimes(2)
-    expect(domain.status()).toMatchObject({ available: true, state: 'ready', restartAttempt: 0 })
+    await vi.waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(2)
+      expect(domain.status()).toMatchObject({ available: true, state: 'ready', restartAttempt: 0 })
+    })
     expect(frames).toContainEqual({
       event: 'codex.app.stream.closed',
       data: { streamId: 'stream-1', reason: 'failed' },
@@ -3212,13 +3514,23 @@ describe('CodexRemoteDomain', () => {
           })
 
           if (scenario === 'closeStream' || scenario === 'removeThreadSubscriptions') {
+            let removed: Promise<void> | undefined
+            if (scenario === 'removeThreadSubscriptions') {
+              let markRemoved!: () => void
+              removed = new Promise<void>(resolve => { markRemoved = resolve })
+              const originalRemove = peer.removeThreadSubscriptions.bind(peer)
+              peer.removeThreadSubscriptions = (threadId: string) => {
+                originalRemove(threadId)
+                markRemoved()
+              }
+            }
             const unsubscribe = scenario === 'removeThreadSubscriptions'
               ? peer.call({ method: 'thread/unsubscribe', params: { threadId: 'allowed-thread' } })
               : undefined
             if (scenario === 'closeStream') {
               await peer.closeStream({ streamId: 'stream-race' })
             } else {
-              await flush()
+              await removed
             }
             releaseRead?.()
             await expect(firstOpen).rejects.toMatchObject({ code: 'CODEX_CONNECTION_CLOSED' })
@@ -3341,8 +3653,7 @@ describe('CodexRemoteDomain', () => {
         try {
           if (scenario === 'cold-start-failure-during-reconfigure') {
             const firstStart = domain.start()
-            await flush()
-            expect(created).toHaveLength(1)
+            await vi.waitFor(() => expect(created).toHaveLength(1))
             holdStart = false
             const reconfig = domain.reconfigure({ enabled: true, binary: 'codex-v2' })
             // Wait for old appServer to close (or reject with transient error) as reconfigure takes over
@@ -3357,10 +3668,8 @@ describe('CodexRemoteDomain', () => {
             await domain.start()
             expect(created).toHaveLength(1)
             created[0]!.emitUnavailable?.('CODEX_EXITED')
-            await flush()
-            await new Promise(resolve => setTimeout(resolve, 35))
-            // Second attempt (restartAfterFailure) is now paused in app2.start()
-            expect(created).toHaveLength(2)
+            // Wait until the second attempt (restartAfterFailure) is paused in app2.start()
+            await vi.waitFor(() => expect(created).toHaveLength(2))
             await domain.reconfigure({ enabled: true, binary: 'codex-v2' })
             expect(created).toHaveLength(3)
             expect(domain.isAvailable()).toBe(true)
@@ -3402,6 +3711,126 @@ describe('CodexRemoteDomain', () => {
           releaseStreamClose?.()
           for (const entry of created) entry.failNextStart?.(new CodexAppServerError('CODEX_CLOSED', 'cleanup'))
           await domain.close()
+        }
+      },
+    })), cleanupScenario1)
+  })
+
+  it('routes V2 activity to the child and silently renames running, approval and unread items', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const digest = vi.fn()
+    const tracker = new HostAttentionTracker({ onDigest: digest, normalTurnMinMs: 0 })
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app, [], undefined, undefined, 60, tracker)
+    const threadId = 'child'
+    const activity = { type: 'subAgentActivity', agentThreadId: threadId, agentPath: '/root/review/api' }
+    const notify = (method: string, params: unknown) => app.emit({ kind: 'notification', method, params })
+    const items = () => tracker.list().items
+    await domain.start()
+    try {
+      notify('item/started', { threadId: 'parent', item: activity })
+      await flush()
+      expect(items()).toEqual([])
+      notify('turn/started', { threadId, turn: { id: 'turn' } })
+      app.emit({ kind: 'request', id: 91, method: 'item/fileChange/requestApproval', params: { threadId } })
+      await flush()
+      expect(items().map(item => item.status).sort()).toEqual(['running', 'waiting_approval'])
+      expect(items().every(item => item.sessionId === 'codex:child' && item.sessionTitle === 'api')).toBe(true)
+      expect(app.calls.some(call => call.method === 'thread/read')).toBe(false)
+      expect(digest).toHaveBeenCalledTimes(1)
+
+      notify('thread/name/updated', { threadId, threadName: 'Renamed' })
+      await flush()
+      const revision = tracker.list().revision
+      notify('item/completed', { threadId: 'parent', item: activity })
+      await flush()
+      expect(tracker.list().revision).toBe(revision)
+      expect(items().map(item => item.sessionTitle)).toEqual(['Renamed', 'Renamed'])
+      expect(digest).toHaveBeenCalledTimes(1)
+
+      notify('serverRequest/resolved', { threadId, requestId: 91 })
+      notify('turn/completed', { threadId, turn: { id: 'turn', status: 'completed' } })
+      await flush()
+      const before = digest.mock.calls.length
+      notify('thread/name/updated', { threadId, threadName: 'Final' })
+      await flush()
+      expect(items()).toMatchObject([{ status: 'completed_unread', sessionTitle: 'Final' }])
+      expect(digest).toHaveBeenCalledTimes(before)
+    } finally {
+      await domain.close()
+      await tracker.close()
+    }
+  })
+
+  it('recovers missing V2 activity without blocking approvals or trusting stale or out-of-scope reads', async () => {
+    const cases = [
+      ['missing', 'review_api'],
+      ['partial', 'review_api'],
+      ['late-activity', 'late'],
+      ['rename', 'Renamed'],
+      ['closed', undefined],
+      ['disabled', undefined],
+      ['outside', undefined],
+      ['v1', undefined],
+      ['invalid-path', undefined],
+    ] as const
+    await runScenarios(cases.map(([name, title]) => ({
+      name,
+      run: async () => {
+        const { root, outside } = await directories()
+        const app = new FakeAppServer(root)
+        const call = app.call.bind(app)
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const read = vi.fn(async () => {
+          await gate
+          const path = name === 'v1' ? null : name === 'invalid-path' ? '/root/../private' : '/root/review_api'
+          return { thread: {
+            id: 'child', cwd: name === 'outside' ? outside : root, preview: 'preview', agentNickname: 'Nickname',
+            name: name === 'rename' ? 'Stale' : null,
+            source: { subAgent: { thread_spawn: { agent_path: path } } },
+          } }
+        })
+        const tracker = new HostAttentionTracker()
+        const updated = vi.spyOn(tracker, 'onSessionTitleChanged')
+        const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app, [], undefined, undefined, 60, tracker)
+        const threadId = 'child'
+        const notify = (method: string, params: unknown) => app.emit({ kind: 'notification', method, params })
+        await domain.start()
+        const getGoal = () => domain.call('peer', { method: 'thread/goal/get', params: { threadId } })
+        const lookup = vi.spyOn(CodexWorkspaceAuthorityService.prototype, 'readKnownThread')
+        try {
+          if (name === 'partial') await getGoal() // only cwd is known
+          vi.spyOn(app, 'call').mockImplementation((method, params) =>
+            method === 'thread/read' ? read() : call(method, params))
+          notify('turn/started', { threadId, turn: { id: 'turn' } })
+          app.emit({ kind: 'request', id: 92, method: 'item/fileChange/requestApproval', params: { threadId } })
+          await vi.waitFor(() => expect(read).toHaveBeenCalledOnce())
+          expect(app.call).toHaveBeenCalledWith('thread/read', { threadId, includeTurns: false }, undefined)
+          expect(tracker.list().items.map(item => item.status).sort()).toEqual(['running', 'waiting_approval'])
+          if (name === 'late-activity') notify('item/completed', {
+            threadId: 'parent', item: { type: 'subAgentActivity', agentThreadId: threadId, agentPath: '/root/late' },
+          })
+          const pending = lookup.mock.results.at(-1)!.value as Promise<unknown>
+          const sharedRead = name === 'rename' ? getGoal() : undefined
+          if (name === 'rename') notify('thread/name/updated', { threadId, threadName: 'Renamed' })
+          if (name === 'closed') notify('thread/closed', { threadId })
+          if (name === 'disabled') await domain.reconfigure({ enabled: false, binary: 'codex' })
+          await flush()
+          release()
+          await Promise.allSettled([pending])
+          await sharedRead
+          expect(read).toHaveBeenCalledOnce()
+          expect(updated).toHaveBeenCalledTimes(title === undefined ? 0 : 1)
+          const expected = title ?? 'codex:child'
+          expect(tracker.list().items.map(item => item.sessionTitle)).toEqual(
+            name === 'closed' || name === 'disabled' ? [] : [expected, expected],
+          )
+        } finally {
+          release()
+          lookup.mockRestore()
+          await domain.close()
+          await tracker.close()
         }
       },
     })), cleanupScenario1)
@@ -3706,13 +4135,366 @@ describe('codexBinaryCandidates', () => {
     try {
       // Newest build first, then the configured `codex` fallback.
       expect(codexBinaryCandidates('codex', 'win32', join(localAppData, 'home'))).toEqual([newer, older, 'codex'])
+      await expect(codexBinaryCandidatesAsync('codex', 'win32', join(localAppData, 'home'))).resolves.toEqual([newer, older, 'codex'])
       // An explicitly configured binary is never replaced.
       expect(codexBinaryCandidates('C:\\tools\\codex.exe', 'win32', '/unused')).toEqual(['C:\\tools\\codex.exe'])
+      await expect(codexBinaryCandidatesAsync('C:\\tools\\codex.exe', 'win32', '/unused')).resolves.toEqual(['C:\\tools\\codex.exe'])
       // Non-Windows platforms keep the plain configured value when no desktop app matches.
       expect(codexBinaryCandidates('codex', 'linux', '/unused')).toEqual(['codex'])
+      await expect(codexBinaryCandidatesAsync('codex', 'linux', '/unused')).resolves.toEqual(['codex'])
     } finally {
       if (previous === undefined) delete process.env.LOCALAPPDATA
       else process.env.LOCALAPPDATA = previous
     }
+  })
+
+  // Simulate the fixed PowerShell executable with a POSIX fixture. Store
+  // registration itself must be verified on an MSIX-installed Windows host.
+  it.runIf(process.platform !== 'win32')('resolves the registered Store install root before PATH', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-store-probe-'))
+    cleanup.push(root)
+    const shellDir = join(root, 'System32', 'WindowsPowerShell', 'v1.0')
+    const packageRoot = join(root, 'Store Apps', 'OpenAI.Codex')
+    const bin = join(packageRoot, 'app', 'resources', 'codex.exe')
+    await mkdir(shellDir, { recursive: true })
+    await mkdir(join(packageRoot, 'app', 'resources'), { recursive: true })
+    await writeFile(bin, '')
+    await writeFile(join(shellDir, 'powershell.exe'), '#!/bin/sh\nprintf "%s\\n" "$LOCALAPPDATA/Store Apps/OpenAI.Codex"\n', { mode: 0o700 })
+    vi.stubEnv('SystemRoot', root)
+    vi.stubEnv('LOCALAPPDATA', root)
+    try {
+      expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual([bin, 'codex'])
+      await rm(bin)
+      expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual(['codex'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('caches CODEX_BINARY_UNAVAILABLE across instances, skips non-binary failures, and handles async spawn close races', async () => {
+    await runScenarios([
+      {
+        name: 'CODEX_BINARY_UNAVAILABLE caches across restarts and clears on reconfigure, PATH change, TTL expiry, and bypass',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-codex-probe-cache-'))
+          cleanup.push(dir)
+          const cacheFile = join(dir, 'backend-probe-cache.json')
+          let nowMs = 1_000_000
+          const { root } = await directories()
+
+          const missing = new FakeAppServer(root)
+          missing.start = vi.fn(async () => {
+            throw new CodexAppServerError('CODEX_BINARY_UNAVAILABLE', 'missing binary')
+          })
+          const create1 = vi.fn(() => missing)
+          const domain1 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create1,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain1.start()
+          expect(create1).toHaveBeenCalledTimes(1)
+          expect(domain1.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          await domain1.close()
+
+          const healthy = new FakeAppServer(root)
+          const create2 = vi.fn(() => healthy)
+          const domain2 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create2,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain2.start()
+          expect(create2).not.toHaveBeenCalled()
+          expect(domain2.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+
+          // Explicit bypass recovers and clears the cached negative entry.
+          domain2.tryRecoverOnDemand({ bypassNegativeCache: true })
+          await vi.waitFor(() => expect(domain2.isAvailable()).toBe(true))
+          expect(create2).toHaveBeenCalledTimes(1)
+          await domain2.close()
+
+          // Seed cache again, then verify PATH change invalidates fingerprint.
+          const create3 = vi.fn(() => missing)
+          const domain3 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create3,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain3.start()
+          expect(create3).toHaveBeenCalledTimes(1)
+          await domain3.close()
+
+          const prevPath = process.env.PATH
+          process.env.PATH = `${prevPath ?? ''}:/extra/codex-bin`
+          try {
+            const recoveredAfterPath = new FakeAppServer(root)
+            const create4 = vi.fn(() => recoveredAfterPath)
+            const domain4 = new CodexRemoteDomain(
+              { enabled: true, binary: '/missing/codex' },
+              logger(),
+              create4,
+              [10],
+              undefined,
+              30_000,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+            )
+            await domain4.start()
+            expect(create4).toHaveBeenCalledTimes(1)
+            expect(domain4.isAvailable()).toBe(true)
+            await domain4.close()
+          } finally {
+            process.env.PATH = prevPath
+          }
+
+          // Re-seed cache and test reconfigure() + TTL expiry.
+          const create5 = vi.fn(() => missing)
+          const domain5 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create5,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain5.start()
+          const healthyReconfig = new FakeAppServer(root)
+          let useHealthy = false
+          const domain5Create = vi.fn(() => (useHealthy ? healthyReconfig : missing))
+          ;(domain5 as unknown as { createAppServer: typeof domain5Create }).createAppServer = domain5Create
+          useHealthy = true
+          await domain5.reconfigure({ enabled: true, binary: '/reconfigured/codex' })
+          expect(domain5.isAvailable()).toBe(true)
+          await domain5.close()
+
+          // TTL expiry re-probes automatically.
+          const domain6Fail = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            () => missing,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain6Fail.start()
+          await domain6Fail.close()
+
+          nowMs += 60_001
+          const create7 = vi.fn(() => new FakeAppServer(root))
+          const domain7 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create7,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain7.start()
+          expect(create7).toHaveBeenCalledTimes(1)
+          expect(domain7.isAvailable()).toBe(true)
+          await domain7.close()
+        },
+      },
+      {
+        name: 'CODEX_AUTH_REQUIRED and CODEX_START_FAILED are never persisted in negative probe cache',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-codex-nonbinary-cache-'))
+          cleanup.push(dir)
+          const cacheFile = join(dir, 'backend-probe-cache.json')
+          const { root } = await directories()
+
+          for (const errCode of ['CODEX_AUTH_REQUIRED', 'CODEX_START_FAILED'] as const) {
+            const cache = new BackendProbeCache(cacheFile)
+            const failing = new FakeAppServer(root)
+            if (errCode === 'CODEX_START_FAILED') {
+              failing.start = vi.fn(async () => {
+                throw new CodexAppServerError('CODEX_START_FAILED', 'transient')
+              })
+            } else {
+              failing.call = vi.fn(async method => {
+                if (method === 'account/read') return { requiresOpenaiAuth: true, account: null }
+                return {}
+              })
+            }
+            const domainA = new CodexRemoteDomain(
+              { enabled: true, binary: '/test/codex' },
+              logger(),
+              () => failing,
+              [],
+              undefined,
+              30_000,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              cache,
+            )
+            await domainA.start()
+            expect(domainA.status().error).toBe(errCode)
+            await domainA.close()
+
+            const healthy = new FakeAppServer(root)
+            const createB = vi.fn(() => healthy)
+            const domainB = new CodexRemoteDomain(
+              { enabled: true, binary: '/test/codex' },
+              logger(),
+              createB,
+              [],
+              undefined,
+              30_000,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await domainB.start()
+            expect(createB).toHaveBeenCalledTimes(1)
+            expect(domainB.isAvailable()).toBe(true)
+            await domainB.close()
+          }
+        },
+      },
+      {
+        name: 'cached CODEX_BINARY_UNAVAILABLE revalidates once the binary becomes resolvable',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-codex-probe-revalidate-'))
+          cleanup.push(dir)
+          const cacheFile = join(dir, 'backend-probe-cache.json')
+          const { root } = await directories()
+          const binaryName = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+          const binaryPath = join(dir, 'installed', binaryName)
+          const makeDomain = (createAppServer: ConstructorParameters<typeof CodexRemoteDomain>[2]) => new CodexRemoteDomain(
+            { enabled: true, binary: binaryPath },
+            logger(),
+            createAppServer,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile),
+          )
+          const missing = new FakeAppServer(root)
+          missing.start = vi.fn(async () => {
+            throw new CodexAppServerError('CODEX_BINARY_UNAVAILABLE', 'missing binary')
+          })
+          const create1 = vi.fn(() => missing)
+          const domain1 = makeDomain(create1)
+          await domain1.start()
+          expect(create1).toHaveBeenCalledTimes(1)
+          expect(domain1.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          await domain1.close()
+
+          // Still missing: the cached entry is honored and spawn is not attempted.
+          const create2 = vi.fn(() => new FakeAppServer(root))
+          const domain2 = makeDomain(create2)
+          await domain2.start()
+          expect(create2).not.toHaveBeenCalled()
+          expect(domain2.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          await domain2.close()
+
+          // Install the binary at the already-configured location. The probe
+          // fingerprint (command/args/PATH) is unchanged, so only the
+          // resolvability revalidation can bust the cached failure.
+          await mkdir(join(dir, 'installed'), { recursive: true })
+          await writeFile(binaryPath, process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+
+          const create3 = vi.fn(() => new FakeAppServer(root))
+          const domain3 = makeDomain(create3)
+          await domain3.start()
+          expect(create3).toHaveBeenCalledTimes(1)
+          expect(domain3.isAvailable()).toBe(true)
+          await domain3.close()
+        },
+      },
+      {
+        name: 'CodexAppServerClient aborts startup signal, awaits startPromise on close, and terminates late-spawned child',
+        run: async () => {
+          const { EventEmitter } = await import('node:events')
+          const { PassThrough } = await import('node:stream')
+          let releaseSpawn!: (child: never) => void
+          let observedSignal: AbortSignal | undefined
+          const spawnPromise = new Promise<never>(resolve => { releaseSpawn = resolve })
+          const client = new CodexAppServerClient('/test/codex', logger(), (_binary, signal) => {
+            observedSignal = signal
+            return spawnPromise
+          })
+          const startPromise = client.start()
+          expect(observedSignal).toBeDefined()
+          expect(observedSignal?.aborted).toBe(false)
+
+          let closeSettled = false
+          const closePromise = client.close().then(() => { closeSettled = true })
+          expect(observedSignal?.aborted).toBe(true)
+          await Promise.resolve()
+          expect(closeSettled).toBe(false)
+
+          const fakeChild = Object.assign(new EventEmitter(), {
+            pid: 999999,
+            stdin: new PassThrough(),
+            stdout: new PassThrough(),
+            stderr: new PassThrough(),
+            exitCode: null as number | null,
+            signalCode: null as NodeJS.Signals | null,
+            kill: vi.fn(() => {
+              fakeChild.exitCode = 0
+              fakeChild.emit('exit', 0, 'SIGTERM')
+              return true
+            }),
+          })
+          releaseSpawn(fakeChild as never)
+          await closePromise
+          expect(closeSettled).toBe(true)
+          await expect(startPromise).rejects.toMatchObject({ code: 'CODEX_CLOSED' })
+          expect(fakeChild.kill).toHaveBeenCalledWith('SIGTERM')
+        },
+      },
+    ])
   })
 })

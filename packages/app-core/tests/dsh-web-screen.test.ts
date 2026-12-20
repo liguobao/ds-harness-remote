@@ -208,7 +208,7 @@ describe('DshWebScreen helpers and lifecycle', () => {
     ])
   })
 
-  it('skips dsh.web.close when open rejects, and offers retry after a rejected open', async () => {
+  it('cleans up DSH Web leases according to how the open settled', async () => {
     await runScenarios([
       {
         name: 'authorization errors offer retry and skip close on unmount',
@@ -264,6 +264,22 @@ describe('DshWebScreen helpers and lifecycle', () => {
 
           reactHarness.unmount()
           expect(rpc.mock.calls.map(([method]) => method)).toEqual(['dsh.web.open', 'dsh.web.open', 'dsh.web.close'])
+        },
+      },
+      {
+        name: 'a lost open response closes the possible lease before retry',
+        run: async () => {
+          const rpc = vi.fn(async (method: string) => {
+            if (method === 'dsh.web.open') throw Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' })
+            return {}
+          })
+          renderScreen(rpc)
+          await flushMicrotasks()
+          const banner = findElement(renderScreen(rpc), el => el.type === 'ErrorBanner')
+          ;(banner!.props!.onRetry as () => void)()
+          renderScreen(rpc)
+          await flushMicrotasks()
+          expect(rpc.mock.calls.map(([method]) => method)).toEqual(['dsh.web.open', 'dsh.web.close', 'dsh.web.open'])
         },
       },
       {

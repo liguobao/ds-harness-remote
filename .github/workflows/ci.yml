@@ -19,6 +19,14 @@ on:
       - "**.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      linux_runner:
+        description: Linux runner for quality, npm packaging, and Android
+        type: choice
+        default: github-hosted
+        options:
+          - github-hosted
+          - self-hosted
 
 permissions:
   contents: read
@@ -56,8 +64,9 @@ jobs:
           if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
-            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,webrtc} \
-            fixtures/{crypto,pairing,protocol} patches package.json pnpm-lock.yaml \
+            .github/scripts/haru_*.py .github/workflows/haru-e2e.yml scripts/install-android-release.sh \
+            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,p2p,webrtc} \
+            patches package.json pnpm-lock.yaml \
             pnpm-workspace.yaml tsconfig.base.json index.js cordis.patch.yml dsh-plugin.json \
             ':(exclude,glob)**/*.md'; then
             echo "required=false" >> "$GITHUB_OUTPUT"
@@ -119,7 +128,11 @@ jobs:
           ios=false
           while IFS= read -r file_path; do
             case "$file_path" in
-              .github/workflows/ci.yml|packages/app-core/*|packages/client-core/*|packages/crypto/*|packages/protocol/*|packages/webrtc/*|patches/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
+              # Shared test vectors do not ship in native clients.
+              packages/protocol/fixtures/*)
+                continue
+                ;;
+              .github/workflows/ci.yml|packages/app-core/*|packages/client-core/*|packages/crypto/*|packages/protocol/*|packages/p2p/*|packages/webrtc/*|patches/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
                 android=true
                 ios=true
                 break
@@ -137,9 +150,19 @@ jobs:
           echo "ios=$ios" >> "$GITHUB_OUTPUT"
 
 
+  check-runner-hours:
+    uses: ./.github/workflows/harmony-runner-window.yml
+
   quality:
     name: Check, test, and build
-    runs-on: ubuntu-latest
+    needs: check-runner-hours
+    # Only upstream main may opt into self-hosted execution.
+    runs-on: >-
+      ${{ fromJSON(needs.check-runner-hours.outputs.available == 'true' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
+           github.event_name == 'push' && vars.CI_LINUX_RUNNER) == 'self-hosted' &&
+          '["self-hosted","linux","x64"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     steps:
       - name: Check out repository
@@ -184,9 +207,20 @@ jobs:
             shellcheck -S warning "${sh_files[@]}"
           fi
 
+      - name: Verify installer profile rollback
+        run: sudo bash scripts/verify-install-migration.sh
+
       - name: Verify GitHub plugin bundle
         run: |
           node scripts/verify-dsh-plugin.mjs
+
+      - name: Check repository contracts and static architecture
+        run: |
+          node scripts/check-repository-contracts.mjs
+          node --test scripts/check-repository-contracts.test.mjs
+
+      - name: Test Haru Android device selection
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_haru*.py'
 
       - name: Run tests
         run: pnpm -r test
@@ -210,6 +244,10 @@ jobs:
         run: |
           git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js
           node scripts/verify-dsh-plugin.mjs
+          DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts
+
+      - name: Verify standalone RTC package
+        run: node scripts/verify-packed-p2p.mjs
 
       - name: Verify packed Host WebRTC fallback and installation closure
         run: node scripts/verify-packed-webrtc.mjs
@@ -246,10 +284,19 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}/refresh-xfs
 
+  check-packaging-runner-hours:
+    needs: quality
+    uses: ./.github/workflows/harmony-runner-window.yml
+
   plugin-package:
     name: Package npm plugin
-    needs: quality
-    runs-on: ubuntu-latest
+    needs: [quality, check-packaging-runner-hours]
+    runs-on: &packaging_runner >-
+      ${{ fromJSON(needs.check-packaging-runner-hours.outputs.available == 'true' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
+           github.event_name == 'push' && vars.CI_LINUX_RUNNER) == 'self-hosted' &&
+          '["self-hosted","linux","x64"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
       - name: Check out repository
@@ -313,8 +360,9 @@ jobs:
     needs:
       - changes
       - quality
+      - check-packaging-runner-hours
     if: needs.changes.outputs.android == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *packaging_runner
     timeout-minutes: 45
     steps:
       - name: Check out repository
@@ -453,7 +501,7 @@ jobs:
         env:
           DSH_INTELLIGENT_UI_RENDERER_BUNDLE: ${{ github.workspace }}/.deps/deepseek-harness-intelligent-ui/renderer/renderer.js
           DSH_REQUIRE_INTELLIGENT_UI: 'true'
-        run: pnpm --filter @dsh-remote/app-core run build:renderers
+        run: pnpm --filter @ds-harness-remote/app-core run build:renderers
 
       - name: Verify bundled renderers
         env:

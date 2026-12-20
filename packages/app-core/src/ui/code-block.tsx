@@ -10,9 +10,16 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from './copy-text'
+import { SelectableText } from './selectable-text'
 import { useTheme } from './theme-context'
-import { COLOR_PALETTES, hexToRgba, resolveChatMetrics } from './theme'
+import {
+  HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS,
+  SEARCH_HIGHLIGHT_TOKENS,
+  buildThemeFromPalette,
+  resolveChatMetrics,
+  type SearchHighlightTokens,
+} from './theme'
 import { monoFontFamily } from './platform-style'
 import { formatCodeLanguageLabel, highlightCode, partitionHighlightedCodeTokens, syntaxPaletteForTheme, type SyntaxPalette, type SyntaxToken, type SyntaxTokenKind } from './syntax-highlight'
 import { IconCopyOutline, IconCheckOutline } from './dsh-icons'
@@ -110,7 +117,7 @@ function renderHighlightedLineTokens(
   baseIndex: number,
   activeLocalIndex: number | null,
   palette: SyntaxPalette,
-  scheme: 'light' | 'dark',
+  searchTokens: SearchHighlightTokens,
 ): React.ReactNode[] {
   const tokenStyles = getPaletteTokenStyles(palette)
   if (ranges.length === 0) {
@@ -118,10 +125,10 @@ function renderHighlightedLineTokens(
       token.kind === 'plain' ? token.text : <Text key={i} style={tokenStyles[token.kind]}>{token.text}</Text>,
     )
   }
-  const amber = COLOR_PALETTES.amber.scale
-  const activeBg = amber[400]
-  const activeFg = COLOR_PALETTES.paper.scale[900]
-  const inactiveBg = scheme === 'dark' ? hexToRgba(amber[400], 0.34) : hexToRgba(amber[200], 0.62)
+  const activeBg = searchTokens.activeBg
+  const activeFg = searchTokens.activeFg
+  const inactiveBg = searchTokens.bg
+  const inactiveFg = searchTokens.fg
   const out: React.ReactNode[] = []
   let pos = 0
   let rangeIdx = 0
@@ -160,7 +167,7 @@ function renderHighlightedLineTokens(
                 tokenStyles[token.kind],
                 {
                   backgroundColor: isActive ? activeBg : inactiveBg,
-                  color: isActive ? activeFg : (token.kind === 'plain' ? palette.plain : palette[token.kind]),
+                  color: isActive ? activeFg : inactiveFg,
                   fontWeight: isActive ? '700' : undefined,
                 },
               ]}
@@ -181,8 +188,8 @@ function renderHighlightedLineTokens(
 function splitHighlightedLines(
   tokens: readonly SyntaxToken[],
   palette: SyntaxPalette,
+  searchTokens: SearchHighlightTokens,
   searchHighlight?: CodeBlockSearchHighlight,
-  scheme: 'light' | 'dark' = 'light',
 ): React.ReactNode[][] {
   const tokenStyles = getPaletteTokenStyles(palette)
   const tokenChunks = partitionHighlightedCodeTokens(tokens)
@@ -198,7 +205,7 @@ function splitHighlightedLines(
         lineBase,
         searchHighlight.activeLocalIndex,
         palette,
-        scheme,
+        searchTokens,
       )
       lineBase += ranges.length
       return nodes
@@ -225,11 +232,23 @@ const ANDROID_SPLIT_LINE_TOKEN_THRESHOLD = 24
 export { formatCodeLanguageLabel }
 
 export const CodeBlockView = memo(function CodeBlockView({ code, language, style, searchHighlight }: CodeBlockProps) {
-  const { colors, scheme, paletteId, appearance } = useTheme()
+  const { colors, scheme, paletteId, appearance, highContrast } = useTheme()
   const metrics = resolveChatMetrics(appearance)
   const useDarkCode = appearance.codeTheme === 'dark' || (appearance.codeTheme === 'auto' && scheme === 'dark')
   const codeScheme: 'light' | 'dark' = useDarkCode ? 'dark' : 'light'
-  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId)
+  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId, highContrast)
+  const codeColors = codeScheme === scheme || paletteId === undefined
+    ? colors
+    : buildThemeFromPalette(paletteId, codeScheme, highContrast)
+  const searchTokens = React.useMemo<SearchHighlightTokens>(() => {
+    const fallback = (highContrast ? HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS : SEARCH_HIGHLIGHT_TOKENS)[codeScheme]
+    return {
+      bg: codeColors.searchMatchBg ?? fallback.bg,
+      fg: codeColors.searchMatchFg ?? fallback.fg,
+      activeBg: codeColors.searchMatchActiveBg ?? fallback.activeBg,
+      activeFg: codeColors.searchMatchActiveFg ?? fallback.activeFg,
+    }
+  }, [codeColors, codeScheme, highContrast])
   const [copied, setCopied] = useState<boolean>(false)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -247,12 +266,12 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
       searchHighlight.baseIndex,
       searchHighlight.activeLocalIndex,
       palette,
-      codeScheme,
+      searchTokens,
     )
-  }, [splitByLine, tokens, palette, searchHighlight, cleanCode, codeScheme])
+  }, [splitByLine, tokens, palette, searchHighlight, cleanCode, searchTokens])
   const highlightedLines = React.useMemo(
-    () => (splitByLine ? splitHighlightedLines(tokens, palette, searchHighlight, codeScheme) : null),
-    [splitByLine, tokens, palette, searchHighlight, codeScheme],
+    () => (splitByLine ? splitHighlightedLines(tokens, palette, searchTokens, searchHighlight) : null),
+    [splitByLine, tokens, palette, searchHighlight, searchTokens],
   )
 
   useEffect(() => {
@@ -263,7 +282,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
 
   const handleCopy = useCallback(async () => {
     try {
-      await Clipboard.setStringAsync(cleanCode)
+      await copyText(cleanCode)
       setCopied(true)
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
       timeoutRef.current = setTimeout(() => setCopied(false), COPY_RESET_MS)
@@ -286,15 +305,15 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
   const renderedTokens = highlightedLines !== null ? (
     <View style={styles.codeLinesScroll}>
       {highlightedLines.map((lineNodes, lineIdx) => (
-        <Text key={lineIdx} selectable style={codeTextStyle}>
+        <Text key={lineIdx} selectable selectionColor={palette.selectionBg} style={codeTextStyle}>
           {lineNodes}
         </Text>
       ))}
     </View>
   ) : (
-    <Text selectable style={codeTextStyle}>
+    <SelectableText selectionText={cleanCode} selectionColor={palette.selectionBg} style={codeTextStyle}>
       {tokenChildren}
-    </Text>
+    </SelectableText>
   )
 
   return (
@@ -321,11 +340,11 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
           hitSlop={8}
           style={({ pressed }) => [
             styles.actionButton,
-            { opacity: pressed ? 0.6 : 1 },
+            { opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.6) : 1 },
           ]}
         >
           {copied ? (
-            <IconCheckOutline size={16} color={colors.success} />
+            <IconCheckOutline size={16} color={codeColors.success} />
           ) : (
             <IconCopyOutline size={16} color={palette.headerText} />
           )}

@@ -1,4 +1,4 @@
-import type { RemoteGatewayStream } from '@dsh-remote/client-core'
+import type { RemoteGatewayStream } from '@ds-harness-remote/client-core'
 import { createNativeRpcId } from './rpc-id'
 import type { SessionTools, TerminalFrame, TerminalInfo } from './session-tools'
 

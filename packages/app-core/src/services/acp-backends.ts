@@ -1,4 +1,4 @@
-import type { AgentAcpClient } from '@dsh-remote/client-core'
+import type { AgentAcpClient } from '@ds-harness-remote/client-core'
 import {
   createAcpSession,
   createAcpWorkspace,
@@ -19,6 +19,7 @@ const BACKEND_LABELS: Readonly<Record<string, string>> = {
   claude: 'Claude',
   hermes: 'Hermes',
   kimi: 'Kimi',
+  copilot: 'Copilot',
 }
 
 function acpBackendLabel(backend: string): string {

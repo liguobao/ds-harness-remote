@@ -6,9 +6,9 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import {
   ArrowDown,
   ArrowUp,
@@ -175,6 +175,7 @@ export function CreateWorkspaceModal({
   claudeAvailable,
   hermesAvailable,
   kimiAvailable,
+  copilotAvailable,
   customAcpBackends = EMPTY_STRINGS,
   initialBackend,
   busy,
@@ -191,6 +192,7 @@ export function CreateWorkspaceModal({
   claudeAvailable: boolean
   hermesAvailable: boolean
   kimiAvailable: boolean
+  copilotAvailable: boolean
   customAcpBackends?: readonly string[]
   initialBackend: AgentBackend
   busy: boolean
@@ -225,9 +227,10 @@ export function CreateWorkspaceModal({
     else if (initialBackend === 'claude' && claudeAvailable) setBackend('claude')
     else if (initialBackend === 'hermes' && hermesAvailable) setBackend('hermes')
     else if (initialBackend === 'kimi' && kimiAvailable) setBackend('kimi')
+    else if (initialBackend === 'copilot' && copilotAvailable) setBackend('copilot')
     else if (customAcpBackends.includes(initialBackend)) setBackend(initialBackend)
     else setBackend('harness')
-  }, [codexAvailable, cursorAvailable, antigravityAvailable, piAvailable, opencodeAvailable, claudeAvailable, hermesAvailable, kimiAvailable, customAcpBackends, initialBackend, visible])
+  }, [codexAvailable, cursorAvailable, antigravityAvailable, piAvailable, opencodeAvailable, claudeAvailable, hermesAvailable, kimiAvailable, copilotAvailable, customAcpBackends, initialBackend, visible])
 
   const dismissModal = () => {
     requestEpochRef.current += 1
@@ -264,6 +267,7 @@ export function CreateWorkspaceModal({
     ...(claudeAvailable ? [{ value: 'claude' as const, label: strings.workspaces.claude, detail: 'Anthropic Claude', icon: Sparkles }] : []),
     ...(hermesAvailable ? [{ value: 'hermes' as const, label: strings.workspaces.hermes, detail: 'Nous Research Hermes', icon: Sparkles }] : []),
     ...(kimiAvailable ? [{ value: 'kimi' as const, label: strings.workspaces.kimi, detail: 'Moonshot Kimi Code', icon: Sparkles }] : []),
+    ...(copilotAvailable ? [{ value: 'copilot' as const, label: strings.workspaces.copilot, detail: 'GitHub Copilot CLI', icon: Sparkles }] : []),
     ...(cursorAvailable ? [{ value: 'cursor' as const, label: strings.workspaces.cursor, detail: 'Cursor ACP', icon: Sparkles }] : []),
     ...(antigravityAvailable ? [{ value: 'antigravity' as const, label: strings.workspaces.antigravity, detail: 'Antigravity ACP', icon: Sparkles }] : []),
     ...(opencodeAvailable ? [{ value: 'opencode' as const, label: strings.workspaces.opencode, detail: 'OpenCode ACP', icon: Sparkles }] : []),
@@ -287,7 +291,9 @@ export function CreateWorkspaceModal({
                 ? strings.workspaces.hermesDirectoryHint
                 : backend === 'kimi'
                   ? strings.workspaces.kimiDirectoryHint
-                  : strings.workspaces.directoryHint
+                  : backend === 'copilot'
+                    ? strings.workspaces.copilotDirectoryHint
+                    : strings.workspaces.directoryHint
 
   const HostIcon = selectedDevice ? platformIcon(selectedDevice.platform) : FolderOpen
   const hostOnline = connectionPhase === 'connected'
@@ -335,10 +341,10 @@ export function CreateWorkspaceModal({
               <GroupCard>
                 <View style={styles.createPathRow}>
                   <View style={styles.createPathIcon}>
-                    <FolderOpen size={21} color={colors.primary} strokeWidth={1.8} />
+                    <FolderOpen size={21} color={colors.muted} strokeWidth={1.8} />
                   </View>
                   <View style={styles.createPathBody}>
-                    <TextInput
+                    <ThemedTextInput
                       accessibilityLabel={strings.workspaces.deviceDirectory}
                       style={styles.createPathInput}
                       value={path}
@@ -467,7 +473,7 @@ export function RenameWorkspaceModal({
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
         >
-          <TextInput
+          <ThemedTextInput
             style={styles.titleInput}
             value={title}
             onChangeText={setTitle}
@@ -574,8 +580,8 @@ export function DirectoryBrowserModal({
         </View>
         <GroupCard style={styles.browserPathCard}>
           <View style={styles.browserPath}>
-            <FolderOpen size={18} color={colors.primary} strokeWidth={1.8} />
-            <TextInput
+            <FolderOpen size={18} color={colors.muted} strokeWidth={1.8} />
+            <ThemedTextInput
               accessibilityLabel={strings.workspaces.deviceDirectory}
               style={styles.browserPathText}
               value={pathInput}
@@ -593,7 +599,7 @@ export function DirectoryBrowserModal({
         </GroupCard>
         {allowCreate && listing?.canCreateDirectory === true && pathInput === listing.path && (
           <View style={styles.browserPath}>
-            <TextInput
+            <ThemedTextInput
               accessibilityLabel={strings.workspaces.folderName}
               placeholder={strings.workspaces.folderName}
               placeholderTextColor={colors.muted}
@@ -686,14 +692,14 @@ function createStyles(colors: ThemeColors) {
     workspaceActionHeading: { flex: 1, minWidth: 0 },
     workspaceActionName: { ...type.smallStrong, color: colors.muted, marginTop: 2 },
     workspaceActionPath: { ...type.caption, color: colors.muted, fontFamily: monoFontFamily, paddingHorizontal: spacing.xxs },
-    workspaceRowPressed: { opacity: 0.7 },
-    disabled: { opacity: 0.55 },
+    workspaceRowPressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.7 },
+    disabled: { opacity: colors.outlineWidth > 0 ? 0.85 : 0.55 },
     titleInput: {
       ...type.body,
       color: colors.ink,
       backgroundColor: colors.surface,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       borderRadius: radius.lg,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
@@ -702,7 +708,7 @@ function createStyles(colors: ThemeColors) {
     browserPath: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
     browserPathText: { flex: 1, ...type.small, color: colors.ink, fontFamily: monoFontFamily },
     crumbRow: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: spacing.xs, paddingHorizontal: spacing.xxs },
-    crumbText: { ...type.small, color: colors.primary },
+    crumbText: { ...type.small, color: colors.ink },
     browserList: { flex: 1, marginTop: spacing.xs },
     loadingText: { ...type.small, color: colors.muted, textAlign: 'center', marginTop: spacing.lg },
     emptyText: { ...type.small, color: colors.muted, textAlign: 'center', marginTop: spacing.lg },

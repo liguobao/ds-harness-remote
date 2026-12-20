@@ -1,4 +1,4 @@
-import { encryptFrame, decryptFrame, fromBase64Url } from '@dsh-remote/crypto'
+import { encryptFrame, decryptFrame, fromBase64Url } from '@ds-harness-remote/crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { RemoteSession, WorkspaceView } from '../src/types'

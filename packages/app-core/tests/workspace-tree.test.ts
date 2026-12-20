@@ -162,6 +162,88 @@ describe('workspace-tree utilities', () => {
     })
   })
 
+  describe('buildWorkspaceTreeParents', () => {
+    it('supports POSIX root "/" owning child POSIX paths while ignoring empty paths', () => {
+      const workspaces: WorkspaceItemLike[] = [
+        { workspaceId: 'empty', title: 'Empty', path: '', sessionIds: [] },
+        { workspaceId: 'posixRoot', title: 'Root', path: '/', sessionIds: [] },
+        { workspaceId: 'home', title: 'Home', path: '/home/user', sessionIds: [] },
+        { workspaceId: 'repo', title: 'Repo', path: '/home/user/repo', sessionIds: [] },
+      ]
+      const parents = buildWorkspaceTreeParents(workspaces)
+      expect(parents.get('empty')).toBeUndefined()
+      expect(parents.get('posixRoot')).toBeUndefined()
+      expect(parents.get('home')).toBe('posixRoot')
+      expect(parents.get('repo')).toBe('home')
+    })
+
+    it('handles trailing slashes consistently across parent and child paths', () => {
+      const workspaces: WorkspaceItemLike[] = [
+        { workspaceId: 'root', title: 'Root', path: '/workspace///', sessionIds: [] },
+        { workspaceId: 'child', title: 'Child', path: '/workspace/packages/a/', sessionIds: [] },
+        { workspaceId: 'grandchild', title: 'Grandchild', path: '/workspace/packages/a/sub///', sessionIds: [] },
+      ]
+      const parents = buildWorkspaceTreeParents(workspaces)
+      expect(parents.get('root')).toBeUndefined()
+      expect(parents.get('child')).toBe('root')
+      expect(parents.get('grandchild')).toBe('child')
+    })
+
+    it('handles Windows drive paths, drive roots, and mixed separators', () => {
+      const workspaces: WorkspaceItemLike[] = [
+        { workspaceId: 'drive', title: 'C Drive', path: 'C:\\', sessionIds: [] },
+        { workspaceId: 'app', title: 'App', path: 'C:\\Projects\\MyApp\\', sessionIds: [] },
+        { workspaceId: 'mod', title: 'Module', path: 'C:/Projects/MyApp/modules/core', sessionIds: [] },
+        { workspaceId: 'sibling', title: 'Sibling', path: 'C:\\Projects\\MyApp2', sessionIds: [] },
+      ]
+      const parents = buildWorkspaceTreeParents(workspaces)
+      expect(parents.get('drive')).toBeUndefined()
+      expect(parents.get('app')).toBe('drive')
+      expect(parents.get('mod')).toBe('app')
+      expect(parents.get('sibling')).toBe('drive')
+    })
+
+    it('handles Windows UNC paths', () => {
+      const workspaces: WorkspaceItemLike[] = [
+        { workspaceId: 'share', title: 'Share', path: '\\\\server\\share', sessionIds: [] },
+        { workspaceId: 'team', title: 'Team', path: '\\\\server\\share\\team\\', sessionIds: [] },
+        { workspaceId: 'pkg', title: 'Pkg', path: '\\\\server\\share\\team\\pkg', sessionIds: [] },
+        { workspaceId: 'otherShare', title: 'Other', path: '\\\\server\\other', sessionIds: [] },
+      ]
+      const parents = buildWorkspaceTreeParents(workspaces)
+      expect(parents.get('share')).toBeUndefined()
+      expect(parents.get('team')).toBe('share')
+      expect(parents.get('pkg')).toBe('team')
+      expect(parents.get('otherShare')).toBeUndefined()
+    })
+
+    it('uses last-wins semantics when duplicate raw paths exist', () => {
+      const workspaces: WorkspaceItemLike[] = [
+        { workspaceId: 'first', title: 'First', path: '/workspace', sessionIds: [] },
+        { workspaceId: 'dupSlash', title: 'Dup Slash', path: '/workspace/', sessionIds: [] },
+        { workspaceId: 'dupExact', title: 'Dup Exact', path: '/workspace', sessionIds: [] },
+        { workspaceId: 'child', title: 'Child', path: '/workspace/pkg', sessionIds: [] },
+      ]
+      const parents = buildWorkspaceTreeParents(workspaces)
+      expect(parents.get('first')).toBeUndefined()
+      expect(parents.get('dupSlash')).toBeUndefined()
+      expect(parents.get('dupExact')).toBeUndefined()
+      expect(parents.get('child')).toBe('dupExact')
+    })
+
+    it('prefers the first raw spelling when different raw paths normalize to the same path', () => {
+      const workspaces: WorkspaceItemLike[] = [
+        { workspaceId: 'first', title: 'First', path: '/workspace', sessionIds: [] },
+        { workspaceId: 'dupSlash', title: 'Dup Slash', path: '/workspace/', sessionIds: [] },
+        { workspaceId: 'child', title: 'Child', path: '/workspace/pkg', sessionIds: [] },
+      ]
+      const parents = buildWorkspaceTreeParents(workspaces)
+      expect(parents.get('first')).toBeUndefined()
+      expect(parents.get('dupSlash')).toBeUndefined()
+      expect(parents.get('child')).toBe('first')
+    })
+  })
+
   describe('buildTreeSections', () => {
     const makeSession = (id: string, updatedAt: number): RemoteSession => ({
       sessionId: id,
@@ -172,207 +254,196 @@ describe('workspace-tree utilities', () => {
       blank: false,
     })
 
-    const rootWs: WorkspaceItemLike = {
-      workspaceId: 'root',
-      title: 'Root Project',
-      path: '/home/project',
-      sessionIds: ['r1', 'r2'],
-    }
-    const childWs: WorkspaceItemLike = {
-      workspaceId: 'child',
-      title: 'Child Module',
-      path: '/home/project/module',
-      sessionIds: ['c1'],
-    }
-    const grandchildWs: WorkspaceItemLike = {
-      workspaceId: 'grandchild',
-      title: 'Grandchild App',
-      path: '/home/project/module/app',
-      sessionIds: ['gc1'],
-    }
+    const identityPartition = (items: RemoteSession[]) => items
 
-    const sessions = [
-      makeSession('gc1', 400),
-      makeSession('c1', 300),
-      makeSession('r2', 200),
-      makeSession('r1', 100),
-    ]
+    it('renders nested hierarchies with child workspaces before parent sessions', () => {
+      const wsList: WorkspaceItemLike[] = [
+        { workspaceId: 'root', title: 'Root', path: '/repo', sessionIds: ['s_root_1', 's_root_2'] },
+        { workspaceId: 'childA', title: 'Child A', path: '/repo/a', sessionIds: ['s_a_1'] },
+        { workspaceId: 'grandchild', title: 'Grandchild', path: '/repo/a/sub', sessionIds: ['s_sub_1'] },
+        { workspaceId: 'childB', title: 'Child B', path: '/repo/b', sessionIds: ['s_b_1'] },
+      ]
+      const filteredSessions = [
+        makeSession('s_root_1', 100),
+        makeSession('s_root_2', 200),
+        makeSession('s_a_1', 300),
+        makeSession('s_sub_1', 400),
+        makeSession('s_b_1', 500),
+      ]
 
-    it('displays sub-workspaces before parent workspace own sessions', () => {
       const sections = buildTreeSections({
         backend: 'harness',
-        wsList: [rootWs, childWs],
-        filteredSessions: sessions,
-        backendWorkspaces: [rootWs, childWs],
+        wsList,
+        filteredSessions,
+        backendWorkspaces: wsList,
         expandedWorkspaces: {},
         visibleCounts: {},
         manualOrders: {},
         orderBy: 'updated',
         searchQuery: '',
-        partitionPinned: items => [...items],
+        partitionPinned: identityPartition,
+        pageSize: 10,
+        defaultExpanded: true,
       })
 
-      // Section 0: Root header (data empty, child comes first, no show-more footer)
-      expect(sections[0]).toMatchObject({
-        id: 'workspace:harness:root',
-        title: 'Root Project',
-        depth: 0,
-        expanded: true,
-        data: [],
-        hasMoreFooter: false,
-      })
-      // Section 1: Child module header + sessions (child comes before parent's own sessions)
-      expect(sections[1]).toMatchObject({
-        id: 'workspace:harness:child',
-        title: 'Child Module',
-        depth: 1,
-        expanded: true,
-        hasMoreFooter: true,
-      })
-      expect(sections[1]!.data.map(s => s.sessionId)).toEqual(['c1'])
-
-      // Section 2: Parent root workspace own sessions bucket
-      expect(sections[2]).toMatchObject({
-        id: 'workspace-sessions:harness:root',
-        title: '',
-        depth: 0,
-        hasMoreFooter: true,
-      })
-      expect(sections[2]!.data.map(s => s.sessionId)).toEqual(['r2', 'r1'])
-    })
-
-    it('handles 3-level hierarchy (root -> child -> grandchild) with correct depths', () => {
-      const sections = buildTreeSections({
-        backend: 'harness',
-        wsList: [rootWs, childWs, grandchildWs],
-        filteredSessions: sessions,
-        backendWorkspaces: [rootWs, childWs, grandchildWs],
-        expandedWorkspaces: {},
-        visibleCounts: {},
-        manualOrders: {},
-        orderBy: 'updated',
-        searchQuery: '',
-        partitionPinned: items => [...items],
-      })
-
-      expect(sections.map(s => ({ id: s.id, depth: s.depth }))).toEqual([
-        { id: 'workspace:harness:root', depth: 0 },
-        { id: 'workspace:harness:child', depth: 1 },
-        { id: 'workspace:harness:grandchild', depth: 2 },
-        { id: 'workspace-sessions:harness:child', depth: 1 },
-        { id: 'workspace-sessions:harness:root', depth: 0 },
+      expect(sections.map(s => ({
+        id: s.id,
+        depth: s.depth,
+        total: s.total,
+        expanded: s.expanded,
+        hasMoreFooter: s.hasMoreFooter,
+        sessionIds: s.data.map(d => d.sessionId),
+      }))).toEqual([
+        { id: 'workspace:harness:root', depth: 0, total: 2, expanded: true, hasMoreFooter: false, sessionIds: [] },
+        { id: 'workspace:harness:childA', depth: 1, total: 1, expanded: true, hasMoreFooter: false, sessionIds: [] },
+        { id: 'workspace:harness:grandchild', depth: 2, total: 1, expanded: true, hasMoreFooter: true, sessionIds: ['s_sub_1'] },
+        { id: 'workspace-sessions:harness:childA', depth: 1, total: 1, expanded: true, hasMoreFooter: true, sessionIds: ['s_a_1'] },
+        { id: 'workspace:harness:childB', depth: 1, total: 1, expanded: true, hasMoreFooter: true, sessionIds: ['s_b_1'] },
+        { id: 'workspace-sessions:harness:root', depth: 0, total: 2, expanded: true, hasMoreFooter: true, sessionIds: ['s_root_1', 's_root_2'] },
       ])
     })
 
-    it('collapses all descendants when parent workspace is folded', () => {
+    it('computes default unassigned sessions from backendWorkspaces independently of wsList', () => {
+      const wsList: WorkspaceItemLike[] = [
+        { workspaceId: 'default', title: 'Default', path: '', sessionIds: [] },
+        { workspaceId: 'wsA', title: 'Workspace A', path: '/a', sessionIds: ['s2'] },
+      ]
+      // backendWorkspaces differs from wsList: only s1 is assigned in backendWorkspaces
+      const backendWorkspaces = [{ sessionIds: ['s1'] }]
+      const filteredSessions = [
+        makeSession('s1', 100),
+        makeSession('s2', 200),
+        makeSession('s3', 300),
+      ]
+
       const sections = buildTreeSections({
         backend: 'harness',
-        wsList: [rootWs, childWs, grandchildWs],
-        filteredSessions: sessions,
-        backendWorkspaces: [rootWs, childWs, grandchildWs],
-        expandedWorkspaces: { 'workspace:harness:root': false },
+        wsList,
+        filteredSessions,
+        backendWorkspaces,
+        expandedWorkspaces: {},
         visibleCounts: {},
         manualOrders: {},
         orderBy: 'updated',
         searchQuery: '',
-        partitionPinned: items => [...items],
+        partitionPinned: identityPartition,
+        pageSize: 10,
+        defaultExpanded: true,
       })
 
-      expect(sections).toHaveLength(1)
-      expect(sections[0]).toMatchObject({
-        id: 'workspace:harness:root',
-        expanded: false,
-        data: [],
-      })
+      const defaultSection = sections.find(s => s.workspaceId === 'default')
+      const wsASection = sections.find(s => s.workspaceId === 'wsA')
+      expect(defaultSection?.data.map(s => s.sessionId)).toEqual(['s2', 's3'])
+      expect(defaultSection?.total).toBe(2)
+      expect(wsASection?.data.map(s => s.sessionId)).toEqual(['s2'])
+      expect(wsASection?.total).toBe(1)
     })
 
-    it('collapses child workspace while keeping parent workspace own sessions visible', () => {
+    it('auto-expands matching workspaces and their ancestors during search while keeping non-hits collapsed', () => {
+      const wsList: WorkspaceItemLike[] = [
+        { workspaceId: 'root', title: 'Root', path: '/repo', sessionIds: ['s_root'] },
+        { workspaceId: 'pkgA', title: 'Pkg A', path: '/repo/a', sessionIds: ['s_a'] },
+        { workspaceId: 'pkgB', title: 'Pkg B', path: '/repo/b', sessionIds: ['s_b'] },
+        { workspaceId: 'other', title: 'Other', path: '/other', sessionIds: ['s_other'] },
+      ]
+      // Only s_a matched the search filter
+      const filteredSessions = [makeSession('s_a', 200)]
+
       const sections = buildTreeSections({
         backend: 'harness',
-        wsList: [rootWs, childWs],
-        filteredSessions: sessions,
-        backendWorkspaces: [rootWs, childWs],
-        expandedWorkspaces: { 'workspace:harness:child': false },
-        visibleCounts: {},
-        manualOrders: {},
-        orderBy: 'updated',
-        searchQuery: '',
-        partitionPinned: items => [...items],
-      })
-
-      expect(sections).toHaveLength(3)
-      expect(sections[0]).toMatchObject({ id: 'workspace:harness:root', expanded: true })
-      expect(sections[1]).toMatchObject({ id: 'workspace:harness:child', expanded: false, data: [] })
-      expect(sections[2]).toMatchObject({
-        id: 'workspace-sessions:harness:root',
-        data: [expect.objectContaining({ sessionId: 'r2' }), expect.objectContaining({ sessionId: 'r1' })],
-      })
-    })
-
-    it('force expands all ancestors when a search query matches a nested workspace session', () => {
-      // Both root and child are explicitly set to collapsed (false)
-      const sections = buildTreeSections({
-        backend: 'harness',
-        wsList: [rootWs, childWs],
-        filteredSessions: [makeSession('c1', 300)], // only c1 matches
-        backendWorkspaces: [rootWs, childWs],
+        wsList,
+        filteredSessions,
+        backendWorkspaces: wsList,
         expandedWorkspaces: {
           'workspace:harness:root': false,
-          'workspace:harness:child': false,
+          'workspace:harness:pkgA': false,
         },
         visibleCounts: {},
         manualOrders: {},
         orderBy: 'updated',
-        searchQuery: 'Session c1',
-        partitionPinned: items => [...items],
+        searchQuery: 'query',
+        partitionPinned: identityPartition,
+        pageSize: 10,
+        defaultExpanded: false,
       })
 
-      // Both root and child must be force-expanded because c1 matched
-      expect(sections[0]).toMatchObject({ id: 'workspace:harness:root', expanded: true })
-      expect(sections[1]).toMatchObject({ id: 'workspace:harness:child', expanded: true })
-      expect(sections[1]!.data.map(s => s.sessionId)).toEqual(['c1'])
+      expect(sections.find(s => s.id === 'workspace:harness:root')?.expanded).toBe(true)
+      expect(sections.find(s => s.id === 'workspace:harness:pkgA')?.expanded).toBe(true)
+      expect(sections.find(s => s.id === 'workspace:harness:pkgA')?.data.map(s => s.sessionId)).toEqual(['s_a'])
+      expect(sections.find(s => s.id === 'workspace:harness:pkgB')?.expanded).toBe(false)
+      expect(sections.find(s => s.id === 'workspace:harness:other')?.expanded).toBe(false)
     })
 
-    it('applies manual reordering within the workspace section when orderBy is manual', () => {
+    it('applies manual ordering, pinned partitioning, and visibleCounts slicing', () => {
+      const wsList: WorkspaceItemLike[] = [
+        { workspaceId: 'ws1', title: 'WS 1', path: '/ws1', sessionIds: ['s1', 's2', 's3', 's4'] },
+      ]
+      const filteredSessions = [
+        makeSession('s1', 100),
+        makeSession('s2', 200),
+        makeSession('s3', 300),
+        makeSession('s4', 400),
+      ]
+      const pinned = new Set(['s4'])
+      const partitionPinned = (items: RemoteSession[]) => [
+        ...items.filter(s => pinned.has(s.sessionId)),
+        ...items.filter(s => !pinned.has(s.sessionId)),
+      ]
+
       const sections = buildTreeSections({
         backend: 'harness',
-        wsList: [rootWs],
-        filteredSessions: [makeSession('r2', 200), makeSession('r1', 100)],
-        backendWorkspaces: [rootWs],
+        wsList,
+        filteredSessions,
+        backendWorkspaces: wsList,
         expandedWorkspaces: {},
-        visibleCounts: {},
-        manualOrders: { 'workspace:harness:root': ['r1', 'r2'] }, // r1 placed before r2
+        visibleCounts: { 'workspace:harness:ws1': 3 },
+        manualOrders: { 'workspace:harness:ws1': ['s3', 's1'] },
         orderBy: 'manual',
         searchQuery: '',
-        partitionPinned: items => [...items],
+        partitionPinned,
+        pageSize: 2,
+        defaultExpanded: true,
       })
 
-      expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['r1', 'r2'])
+      // Manual order -> [s3, s1, s2, s4]; partitionPinned -> [s4, s3, s1, s2]; visibleCounts=3 -> [s4, s3, s1]
+      expect(sections).toHaveLength(1)
+      expect(sections[0]?.total).toBe(4)
+      expect(sections[0]?.data.map(s => s.sessionId)).toEqual(['s4', 's3', 's1'])
     })
 
-    it('integrates with real partitionPinned so pinned sessions lead in tree sections', () => {
-      const pinnedSessionIds = ['r1']
-      const partitionPinned = (items: RemoteSession[]) => {
-        const pinned = items.filter(s => pinnedSessionIds.includes(s.sessionId))
-        const ordinary = items.filter(s => !pinnedSessionIds.includes(s.sessionId))
-        return [...pinned, ...ordinary]
-      }
+    it('deduplicates repeated session IDs per workspace and supports shared sessions across workspaces', () => {
+      const wsList: WorkspaceItemLike[] = [
+        { workspaceId: 'wsA', title: 'WS A', path: '/a', sessionIds: ['s1', 's1', 's2', 's1'] },
+        { workspaceId: 'wsB', title: 'WS B', path: '/b', sessionIds: ['s2', 's3', 's2'] },
+      ]
+      const filteredSessions = [
+        makeSession('s1', 100),
+        makeSession('s2', 200),
+        makeSession('s3', 300),
+      ]
 
       const sections = buildTreeSections({
         backend: 'harness',
-        wsList: [rootWs],
-        filteredSessions: [makeSession('r2', 200), makeSession('r1', 100)],
-        backendWorkspaces: [rootWs],
+        wsList,
+        filteredSessions,
+        backendWorkspaces: wsList,
         expandedWorkspaces: {},
         visibleCounts: {},
         manualOrders: {},
         orderBy: 'updated',
         searchQuery: '',
-        partitionPinned,
+        partitionPinned: identityPartition,
+        pageSize: 10,
+        defaultExpanded: true,
       })
 
-      // r1 is pinned, so even though r2 has higher updatedAt (200 vs 100), r1 leads
-      expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['r1', 'r2'])
+      const wsA = sections.find(s => s.workspaceId === 'wsA')
+      const wsB = sections.find(s => s.workspaceId === 'wsB')
+      expect(wsA?.total).toBe(2)
+      expect(wsA?.data.map(s => s.sessionId)).toEqual(['s1', 's2'])
+      expect(wsB?.total).toBe(2)
+      expect(wsB?.data.map(s => s.sessionId)).toEqual(['s2', 's3'])
     })
   })
+
 })

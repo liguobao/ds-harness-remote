@@ -1,15 +1,62 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import type { CodexRemoteClient } from '@dsh-remote/client-core'
+import { createCodexTimelineState, reduceCodexTimelineFrame, type CodexRemoteClient } from '@ds-harness-remote/client-core'
 import type { ChatItem } from '../src/types'
 import {
+  codexItemsToChat,
+  codexSession,
   codexPermissionPresetFromResponse,
   loadCodexCatalog,
   mergeCodexLive,
+  normalizeCachedCodexItems,
   readCodexHistoryPage,
 } from '../src/services/codex'
+import { codexChildSessions } from '../src/services/codex-subagents'
+import { foldHistory } from '../src/state/event-reducer'
+import { mergeHistoryAndLive } from '../src/state/message-helpers'
 
 describe('Android CodeX Remote projection', () => {
+  it('merges V2 child lifecycle events across live tool completion, replay and paginated history', async () => {
+    const parent = codexSession(createCodexTimelineState({ id: 'parent' })!.session)
+    const activity = { type: 'subAgentActivity', agentThreadId: 'child', agentPath: '/root/review' }
+    const start = { ...activity, id: 'spawn', kind: 'started' }
+    const live = (item: Record<string, unknown>) => codexItemsToChat(reduceCodexTimelineFrame(
+      createCodexTimelineState({ id: 'parent' })!,
+      { method: 'item/completed', params: { threadId: 'parent', turnId: 't', item } },
+    ).items)
+    const history = foldHistory([
+      { event: { type: 'tool/call', seq: 1, time: 100, data: {
+        callId: 'spawn', name: 'codex.subagent', arguments: JSON.stringify(start),
+      } } },
+      { event: { type: 'tool/result', seq: 2, time: 200, data: { callId: 'spawn' } } },
+    ], parent.sessionId)
+    const expected = { backend: 'codex', sessionId: 'codex:child', parentSessionId: parent.sessionId, title: 'review' }
+    expect(codexChildSessions(parent, history)).toMatchObject([{ ...expected, running: true }])
+    expect(codexChildSessions(parent, live(start))).toMatchObject([{ ...expected, running: true }])
+    const end = live({ ...activity, id: 'end', kind: 'completed' })
+    expect(codexChildSessions(parent, mergeCodexLive(end, live(start)))).toMatchObject([{ ...expected, running: false }])
+    let rows = mergeCodexLive(history, end)
+    rows = mergeCodexLive(rows, live(start))
+    expect(codexChildSessions(parent, rows)).toMatchObject([{ ...expected, running: false }])
+    rows = mergeCodexLive(rows, live({ ...activity, id: 'followup', kind: { type: 'interacted' } }))
+    expect(codexChildSessions(parent, rows)).toMatchObject([{ ...expected, running: true }])
+    rows = mergeCodexLive(rows, live({ ...activity, id: 'stop', kind: 'interrupted' }))
+    expect(codexChildSessions(parent, mergeHistoryAndLive(history, rows))).toMatchObject([
+      { ...expected, running: false, codexSubagent: { kind: 'interrupted' } },
+    ])
+
+    await runScenarios([
+      { name: 'legacy', item: { ...start, type: 'collabAgentToolCall' } },
+      { name: 'wrong level', item: { ...start, agentPath: '/root/sibling/review' } },
+      { name: 'self', item: { ...start, agentThreadId: 'parent' } },
+      { name: 'invalid', item: { ...start, agentPath: '/root/../private' } },
+      { name: 'unknown state', item: { ...start, kind: 'other' } },
+    ].map(({ name, item }) => ({ name, run: () => {
+      expect(codexChildSessions(parent, live(item))).toEqual([])
+    } })))
+    expect(codexChildSessions({ ...parent, sessionId: 'codex:other' }, history)).toEqual([])
+  })
+
   it('replaces optimistic local user rows with live echoes without duplicates', async () => {
     const optimistic = (id: string, text: string): ChatItem => ({
       kind: 'message', id, sessionId: 's1', role: 'user', text, createdAt: 1,
@@ -36,6 +83,56 @@ describe('Android CodeX Remote projection', () => {
         },
       },
     ])
+  })
+
+  it('merges an image prompt and reply across history refresh and live replay by Codex item ID', () => {
+    const threadId = 'thread-1'
+    const turnId = 'turn-1'
+    const sessionId = `codex:${threadId}`
+    const imageUrl = 'data:image/png;base64,iVBORw0KGgo='
+    const input = { id: 'user-1', type: 'userMessage', content: [{ type: 'text', text: 'hello' }, { type: 'image', url: imageUrl }] }
+    const reply = { id: 'agent-1', type: 'agentMessage', text: 'hi' }
+    const command = { id: 'tool-1', type: 'commandExecution', command: 'pwd', status: 'completed' }
+    const timeline = [input, command, reply].reduce((state, item) =>
+      reduceCodexTimelineFrame(state, { method: 'item/completed', params: { turnId, item } }),
+    createCodexTimelineState({ id: threadId })!)
+    const live = codexItemsToChat(timeline.items)
+
+    const history = foldHistory([
+      { event: { type: 'user/message', seq: 1, time: 1000, data: {
+        id: input.id, source: { kind: 'user' },
+        content: [input.content[0], { type: 'image', url: imageUrl, attachmentId: 'image-1' }],
+      } } },
+      { event: { type: 'tool/call', seq: 2, time: 1001, data: { turn: 1, step: 1, callId: command.id, name: command.command } } },
+      { event: { type: 'tool/result', seq: 3, time: 1002, data: { turn: 1, step: 1, callId: command.id } } },
+      { event: { type: 'assistant/message', seq: 4, time: 1003, data: { turn: 1, step: 1, codexTurnId: turnId, message: {
+        id: reply.id, content: [{ type: 'text', text: reply.text }],
+      } } } },
+    ], sessionId)
+
+    const legacy = live.map(item => ({ ...item, id: `${sessionId}:${turnId}:${item.id}` }))
+    for (const merged of [
+      mergeHistoryAndLive(history, live),
+      mergeCodexLive(history, live),
+      normalizeCachedCodexItems([...history, ...legacy]),
+    ]) {
+      expect(merged.map(item => item.id)).toEqual([input.id, command.id, reply.id])
+      expect(merged[0]).toMatchObject({ nativeSeq: 1, images: [{ uri: imageUrl, attachmentId: 'image-1' }] })
+      expect(merged[2]).toMatchObject({ nativeSeq: 4, codexTurnId: turnId, text: reply.text })
+    }
+
+    const replyTail = reduceCodexTimelineFrame(createCodexTimelineState({ id: threadId })!, {
+      method: 'item/agentMessage/delta', params: { turnId, itemId: reply.id, delta: ' partial tail' },
+    })
+    expect(mergeCodexLive(history, codexItemsToChat(replyTail.items))[2]).toBe(history[2])
+
+    const pending: ChatItem = {
+      kind: 'message', id: 'local:later-send', sessionId, createdAt: 1100, role: 'user', text: 'hello',
+    }
+    const replayed = mergeCodexLive([...history, pending], live)
+    expect(replayed.at(-1)).toBe(pending)
+    const later = { ...live[0]!, id: 'user-2' }
+    expect(mergeCodexLive(replayed, [later]).map(item => item.id)).toEqual([input.id, command.id, reply.id, 'user-2'])
   })
 
   it('prefers project/list workspaces and keeps unprojected Threads hidden', async () => {
@@ -133,6 +230,22 @@ describe('Android CodeX Remote projection', () => {
     ])
     expect(catalog.workspaces.some(w => w.path === '/workspace/stale')).toBe(false)
     expect(await loadCodexCatalog(client)).toEqual(catalog)
+  })
+
+  it('lists all providers across filtered pages without publishing a cyclic catalog', async () => {
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'project/list') return { data: [{ id: 'p', name: 'P', roots: [{ path: '/project' }] }] }
+      expect(method).toBe('thread/list')
+      expect(params).toMatchObject({ modelProviders: [], archived: false })
+      const page = Number(params.cursor ?? 0)
+      return page < 32 ? { data: [], nextCursor: String(page + 1) }
+        : { data: [{ id: 'other-provider', name: 'Earlier chat', cwd: '/project' }] }
+    })
+    const client = { request } as unknown as CodexRemoteClient
+    expect((await loadCodexCatalog(client)).workspaces[0]?.sessionIds).toEqual(['codex:other-provider'])
+    request.mockImplementation(async method => method === 'project/list'
+      ? { data: [] } : { data: [], nextCursor: 'stuck' })
+    await expect(loadCodexCatalog(client)).rejects.toThrow()
   })
 
   it('accepts only the bounded native History page shape', async () => {

@@ -2,7 +2,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { generateKeyPair } from '@dsh-remote/crypto'
+import { generateKeyPair } from '@ds-harness-remote/crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IdentityStore, type HostIdentity } from '../src/identity-store.js'
 import { ClientServerApi, HostServerApi } from '../src/server-api.js'
@@ -21,24 +21,27 @@ describe('HostServerApi', () => {
     directories.push(directory)
     const identity = hostIdentity()
     const store = new ServerCredentialStore(directory)
-    const primary = 'https://test-dsh.r2049.cn'
-    const pro = 'https://test-pro.r2049.cn'
+    const primary = 'https://account.example:8443'
+    const pro = 'https://dedicated.example.net:9443'
+    const moved = 'https://replacement.example.net'
     await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
     const route = (base: string) => ({ lane: 'pro', apiBaseUrl: base, deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(json(route(pro)))
       .mockResolvedValueOnce(json({ iceServers: [] }))
+      .mockResolvedValueOnce(json(route(moved)))
       .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
       .mockResolvedValueOnce(errorJson('DEVICE_NOT_FOUND', 'device missing', 404))
       .mockResolvedValueOnce(errorJson('CONNECTION_FAILED', 'temporarily unavailable', 503))
-      .mockResolvedValueOnce(json(route('https://other.example')))
+      .mockResolvedValueOnce(json({ ...route('https://other.example'), deviceWsUrl: 'wss://other.example:9443/ws/v1/connect' }))
+    await store.saveGateway(primary, identity.deviceId, 'pro') // Legacy lane-only cache must be rediscovered.
     const api = new HostServerApi(primary, store, fetcher)
     expect(await api.discoverHostGateway(identity)).toBe(pro)
     const restarted = new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
     expect(await restarted.discoverHostGateway(identity)).toBe(pro)
     await api.turnCredentials('connection', pro)
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_000)
-    try { expect(await restarted.discoverHostGateway(identity)).toBe(pro) }
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000)
+    try { expect(await restarted.discoverHostGateway(identity)).toBe(moved) }
     finally { clock.mockRestore() }
     await api.forgetHostGateway()
     expect(await api.discoverHostGateway(identity)).toBeUndefined()
@@ -46,18 +49,21 @@ describe('HostServerApi', () => {
     await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 404, code: 'DEVICE_NOT_FOUND' })
     await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 503 })
     await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    for (const [url, init] of fetcher.mock.calls) {
+      expect(new Headers(init?.headers).get('X-DSH-Shared-Gateway')).toBe(String(url).endsWith('/routing/host') ? '1' : null)
+    }
     const requests = fetcher.mock.calls.map(([url]) => String(url))
     expect(requests[1]).toBe(pro + '/api/v1/turn/credentials?connection_id=connection')
-    expect(requests.filter((_, i) => i !== 1)).toEqual(Array(5).fill(primary + '/api/v1/routing/host'))
+    expect(requests.filter((_, i) => i !== 1)).toEqual(Array(6).fill(primary + '/api/v1/routing/host'))
     expect(fetcher.mock.calls.every(([, init]) => init?.redirect === 'error')).toBe(true)
   })
 
-  it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn'])(
-    'discovers the selected Host on the issuing server %s for each Client connection', async issuer => {
+  it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn', 'https://issuer.example:7443'])(
+    'caches each Host on the issuing server %s and rediscovers after invalidation', async issuer => {
       const directory = await mkdtemp(join(tmpdir(), 'dsh-client-discovery-'))
       directories.push(directory)
-      const primary = 'https://test-dsh.r2049.cn'
-      const pro = 'https://test-pro.r2049.cn'
+      const primary = 'https://entry.example:7443'
+      const pro = 'https://premium.example.org:8443'
       const route = (lane: 'standard' | 'pro', base: string) => ({ lane, apiBaseUrl: base,
         deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
       const identity = hostIdentity()
@@ -69,14 +75,20 @@ describe('HostServerApi', () => {
         .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
         .mockResolvedValueOnce(errorJson('HOST_OFFLINE', 'offline', 409))
         .mockResolvedValueOnce(errorJson('MEMBERSHIP_REQUIRED', 'no access', 403))
-        .mockResolvedValueOnce(json(route('pro', 'https://untrusted.example')))
+        .mockResolvedValueOnce(json({ ...route('pro', 'https://untrusted.example'), deviceWsUrl: 'ws://untrusted.example/ws/v1/connect' }))
         .mockResolvedValueOnce(json({ ...route('pro', pro), deviceWsUrl: 'wss://untrusted.example/ws/v1/connect' }))
       const api = new ClientServerApi(issuer, store, fetcher)
       api.bindIdentity(identity)
       try {
         const discover = () => api.discoverPeerGateway('target/host')
         await expect(discover()).resolves.toBe(pro)
+        await expect(discover()).resolves.toBe(pro)
+        expect(fetcher).toHaveBeenCalledTimes(1)
+        api.forgetPeerGateway('target/host', pro)
         await expect(discover()).resolves.toBe(primary)
+        api.forgetPeerGateway('target/host', pro)
+        await expect(discover()).resolves.toBe(primary)
+        api.forgetPeerGateway('target/host', primary)
         await expect(discover()).resolves.toBe(issuer)
         await expect(discover()).rejects.toMatchObject({ code: 'HOST_OFFLINE' })
         await expect(discover()).rejects.toMatchObject({ code: 'MEMBERSHIP_REQUIRED' })
@@ -91,35 +103,93 @@ describe('HostServerApi', () => {
       } finally { api.close() }
     })
 
-  it('reuses the assigned lane across restarts until invalidated', async () => {
+  it('rediscovers a self-hosted standard assignment and uses its own gateway origin for Host, Client and TURN', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-host-gateway-cache-'))
     directories.push(directory)
-    const primary = 'https://test-dsh.r2049.cn'
-    const pro = 'https://test-pro.r2049.cn'
+    const primary = 'https://self.example'
     const identity = hostIdentity()
     const store = new ServerCredentialStore(directory)
-    const start = Date.now()
-    const day = 86_400_000
-    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account',
-      ...tokens({ accessTokenExpiresAt: start + 31 * day, refreshTokenExpiresAt: start + 32 * day }) })
+    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+    await store.saveGateway(primary, identity.deviceId, 'standard')
+    const gateway = 'https://west.example.net:9443'
+    const route = { lane: 'standard', gatewayId: 'node-29', apiBaseUrl: gateway, deviceWsUrl: 'wss://west.example.net:9443/ws/v1/connect' }
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(json({ lane: 'standard', ttlSeconds: 15 }))
-      .mockResolvedValueOnce(json({ lane: 'pro', apiBaseUrl: pro, deviceWsUrl: 'wss://test-pro.r2049.cn/ws/v1/connect' }))
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
-    const startHost = () => new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
+      .mockResolvedValueOnce(json({ lane: 'standard' }))
+      .mockResolvedValueOnce(json(route))
+      .mockResolvedValueOnce(json(route))
+      .mockResolvedValueOnce(json({ iceServers: [] }))
+      .mockResolvedValueOnce(json({ lane: 'standard' }))
+    const host = new HostServerApi(primary, store, fetcher)
+    const client = new ClientServerApi(primary, store, fetcher)
+    client.bindIdentity(identity)
     try {
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
-      clock.mockReturnValue(start + day - 1)
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
+      expect(await host.discoverHostGateway(identity)).toBeUndefined()
+      expect(await host.discoverHostGateway(identity)).toBeUndefined()
       expect(fetcher).toHaveBeenCalledTimes(1)
+      await host.forgetHostGateway()
+      expect(await host.discoverHostGateway(identity)).toBe(gateway)
+      const restarted = new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
+      try { expect(await restarted.discoverHostGateway(identity)).toBe(gateway) } finally { restarted.close() }
+      const origin = await client.discoverPeerGateway('target')
+      expect(origin).toBe(gateway)
+      await client.turnCredentials('conn', origin)
+      expect(fetcher.mock.calls[3]?.[0]).toBe(gateway + '/api/v1/turn/credentials?connection_id=conn')
+      expect(await client.discoverPeerGateway('target')).toBe(gateway)
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000)
+      try {
+        expect(await host.discoverHostGateway(identity)).toBeUndefined()
+        fetcher.mockResolvedValueOnce(json({ lane: 'standard' }))
+        expect(await client.discoverPeerGateway('target')).toBe(primary)
+      } finally { clock.mockRestore() }
+      expect(fetcher).toHaveBeenCalledTimes(6)
       expect(await store.cachedGateway(primary, 'another-host')).toBeUndefined()
-      clock.mockReturnValue(start + 30 * day)
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
-      expect(fetcher).toHaveBeenCalledTimes(1)
-      await store.forgetGateway()
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBe(pro)
-      expect(fetcher).toHaveBeenCalledTimes(2)
-    } finally { clock.mockRestore() }
+    } finally { host.close(); client.close() }
+  })
+
+  it.each(['', 'test-'])('routes Host, Client and TURN to a validated %sshared gateway and rediscovers on reconnect', async prefix => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-shared-discovery-'))
+    directories.push(directory)
+    const primary = `https://${prefix}dsh.r2049.cn`
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+    await store.saveGateway(primary, identity.deviceId, 'standard')
+    const shared = (id: string) => ({ lane: 'standard', gatewayId: id, apiBaseUrl: `https://${prefix}${id}.r2049.cn`,
+      deviceWsUrl: `wss://${prefix}${id}.r2049.cn/ws/v1/connect` })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json(shared('gw03')))
+      .mockResolvedValueOnce(json(shared('gw03')))
+      .mockResolvedValueOnce(json({ iceServers: [] }))
+      .mockResolvedValueOnce(json(shared('gw06')))
+      .mockResolvedValueOnce(json({ lane: 'standard', apiBaseUrl: primary }))
+    const host = new HostServerApi(primary, store, fetcher)
+    const client = new ClientServerApi(primary, store, fetcher)
+    client.bindIdentity(identity)
+    try {
+      expect(await host.discoverHostGateway(identity)).toBe(shared('gw03').apiBaseUrl)
+      const origin = await client.discoverPeerGateway('target')
+      expect(origin).toBe(shared('gw03').apiBaseUrl)
+      await client.turnCredentials('connection', origin)
+      expect(fetcher.mock.calls[2]?.[0]).toBe(origin + '/api/v1/turn/credentials?connection_id=connection')
+      expect(await host.discoverHostGateway(identity)).toBe(origin)
+      await host.forgetHostGateway()
+      expect(await host.discoverHostGateway(identity)).toBe(shared('gw06').apiBaseUrl)
+      await host.forgetHostGateway()
+      expect(await host.discoverHostGateway(identity)).toBeUndefined()
+      client.forgetPeerGateway('target', origin)
+      for (const invalid of [
+        { ...shared('gw01'), gatewayId: '' }, { ...shared('gw01'), lane: 'pro' },
+        { ...shared('gw01'), apiBaseUrl: 'https://evil.example' },
+        { ...shared('gw01'), deviceWsUrl: shared('gw02').deviceWsUrl },
+        { ...shared('gw01'), deviceWsUrl: shared('gw01').deviceWsUrl + '?other' },
+        { ...shared('gw01'), apiBaseUrl: shared('gw01').apiBaseUrl + ':8443' },
+        { ...shared('gw01'), apiBaseUrl: 'http://other.example', deviceWsUrl: 'ws://other.example/ws/v1/connect' },
+        { ...shared('gw01'), apiBaseUrl: 'https://a@b.example', deviceWsUrl: 'wss://a@b.example/ws/v1/connect' },
+      ]) {
+        fetcher.mockResolvedValueOnce(json(invalid))
+        await expect(client.discoverPeerGateway('target')).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+    } finally { host.close(); client.close() }
   })
 
   it('waits to register until account verification succeeds on the issuing Server', async () => {
@@ -1215,6 +1285,43 @@ it('keeps a new grant when the old control connection reports revocation', async
   expect(await api.authenticate(identity)).toEqual(newer)
   await api.clearAuthorization(newer)
   expect(await store.load(url, identity.deviceId)).toBeUndefined()
+})
+
+it('only enrolls an empty installer credential slot and fences concurrent authorization', async () => {
+  await runScenarios(['before enrollment', 'during enrollment', 'empty slot'].map(change => ({
+    name: change,
+    run: async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'dsh-installer-grant-'))
+      directories.push(directory)
+      const store = new ServerCredentialStore(directory)
+      const otherStore = new ServerCredentialStore(directory)
+      const url = 'https://server.example'
+      const identity = hostIdentity()
+      // The installer's preliminary check has already observed an empty slot.
+      await store.withRefreshLock(() => store.requireNoCredentials())
+      const replacement = {
+        serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account' as const,
+        account: 'new-account@example.com',
+        ...tokens({ accessToken: 'replacement-access-token', refreshToken: 'replacement-refresh-token' }),
+      }
+      const saveReplacement = () => otherStore.withRefreshLock(() => otherStore.save(replacement))
+      const fetcher = vi.fn(async () => {
+        if (change === 'during enrollment') await saveReplacement()
+        return json(tokens())
+      })
+      const api = new HostServerApi(url, store, fetcher)
+      if (change === 'before enrollment') await saveReplacement()
+      const pending = api.authorizeHostWithCode(identity, 'TEST-CODE', { requireMissingCredentials: true })
+      if (change === 'empty slot') {
+        await expect(pending).resolves.toEqual({ method: 'host_registration_code' })
+        expect(await store.load(url, identity.deviceId)).toMatchObject({ authorizationMethod: 'host_registration_code' })
+      } else {
+        await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+        expect(await store.load(url, identity.deviceId)).toMatchObject(replacement)
+      }
+      expect(fetcher).toHaveBeenCalledTimes(change === 'before enrollment' ? 0 : 1)
+    },
+  })))
 })
 
 it.each(['logout', 'logout from another instance', 'identity switch'])('discards a registration code response after %s', async change => {

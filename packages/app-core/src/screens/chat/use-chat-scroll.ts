@@ -3,6 +3,7 @@ import { FlatList, Keyboard, Platform, type LayoutChangeEvent, type NativeScroll
 import { updateBrowseEntry, useBrowseMemory } from '../../services/browse-memory'
 import { computeStreamingSignature, LATEST_EDGE_PX } from '../../state/message-helpers'
 import type { ChatItem, RemoteSession } from '../../types'
+import { reachedHistoryEdge } from './history-gesture'
 import { resolveInitialTailLimit, resolveReadingAnchorIndex, type DisplayChatSection } from './transcript-chunks'
 
 type Options = {
@@ -15,6 +16,7 @@ type Options = {
   panelOpen: boolean
   searchActive?: boolean
   historyLoadingOlder: boolean
+  loadOlder?: () => Promise<void>
   busy: string | undefined
   setTrajectory: (value: boolean) => void
   drawerOpenRef?: RefObject<boolean>
@@ -29,7 +31,15 @@ const TOP_EDGE_EXPAND_PX = 480
 const SHORT_TAIL_FILL_MARGIN_PX = 160
 const SHORT_TAIL_FILL_DELAY_MS = 180
 const PROGRAMMATIC_SCROLL_GUARD_MS = 180
+const MOMENTUM_START_GRACE_MS = 120
 const MAX_BOTTOM_SETTLE_RETRIES = 3
+/**
+ * Distance from the end that still counts as the real bottom for follow mode.
+ * `LATEST_EDGE_PX` is only the "leave the latest turn" threshold (button /
+ * browse memory); snapping or re-pinning within that whole band would make a
+ * small upward drag jump back to the end before the button ever appears.
+ */
+const BOTTOM_PIN_PX = 4
 
 /**
  * Slice a bottom-aligned transcript to its latest turns on the initial frame of
@@ -70,6 +80,7 @@ export function useChatScroll({
   panelOpen,
   searchActive = false,
   historyLoadingOlder,
+  loadOlder,
   busy,
   setTrajectory,
   drawerOpenRef,
@@ -84,9 +95,11 @@ export function useChatScroll({
   const listRef = useRef<FlatList<DisplayChatSection>>(null)
   const lastAutoScrollAt = useRef(0)
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dragEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scrollFrameRef = useRef<number | null>(null)
   const tailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const tailFrameRef = useRef<number | null>(null)
+  const pendingExpansion = useRef<(() => void) | undefined>(undefined)
   const searchRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingSearchTargetRef = useRef<{ key: string; generation: number; retries: number; dispatched: boolean } | undefined>(undefined)
@@ -97,7 +110,17 @@ export function useChatScroll({
   const programmaticScrollPendingRef = useRef(false)
   const programmaticScrollUntilRef = useRef(0)
   const bottomSettleRetriesRef = useRef(0)
+  const historyGesture = useRef<number | null>(null)
   const userScrollingRef = useRef(false)
+  const dragStartOffsetRef = useRef<number | null>(null)
+  const dragMovedUpRef = useRef(false)
+  const momentumStartOffsetRef = useRef<number | null>(null)
+  /**
+   * Set when the user deliberately left the latest turn; only reaching the real
+   * bottom (or an explicit jump/send) may re-arm follow mode. Without it, a
+   * layout/IME scroll event within `LATEST_EDGE_PX` re-pins silently.
+   */
+  const leftLatestRef = useRef(false)
   const hasTrailingScrollRef = useRef(false)
   const pendingScrollStreakRef = useRef(0)
   const scrollIntentGenerationRef = useRef(0)
@@ -125,10 +148,25 @@ export function useChatScroll({
   const isFreshSessionRender = windowState.key !== memoryKey
   const isColdArrival = !isFreshSessionRender && windowState.coldPending && visibleSections.length > 0
   const deriveFreshWindow = isFreshSessionRender || isColdArrival
+  // A history page may insert dozens of rows at once. On Android expose only
+  // the nearest batch above the old head, then use the normal tail window for
+  // the rest. Compare committed rows so appends and session changes stay put.
+  const committedHead = useRef<string | undefined>(undefined)
+  const previousHead = committedHead.current
+  const inserted = Platform.OS === 'android' && !deriveFreshWindow && !searchActive
+    && previousHead !== undefined && visibleSections[0]?.key !== previousHead
+    && visibleSections.some(section => section.key === previousHead)
+    ? visibleSections.findIndex(section => section.key === (windowState.firstKey ?? previousHead))
+    : 0
+  // A cached page can arrive without a loading render. Hold the previous
+  // head for one commit so native anchoring exists before any row moves.
+  const stagePage = inserted > 0 && !windowState.anchorEnabled
+  const pageLimit = stagePage ? visibleSections.length - inserted
+    : inserted > TAIL_EXPAND_STEP ? visibleSections.length - inserted + TAIL_EXPAND_STEP : undefined
   const rawTailLimit = deriveFreshWindow
     ? (savedAtBottomFor(memoryKey) ? initialLimitForCurrent : undefined)
-    : windowState.tailLimit
-  const effectiveFirstKey = deriveFreshWindow
+    : pageLimit ?? windowState.tailLimit
+  const effectiveFirstKey = deriveFreshWindow || pageLimit !== undefined
     ? (rawTailLimit !== undefined && visibleSections.length > rawTailLimit
         ? visibleSections[visibleSections.length - rawTailLimit]?.key
         : undefined)
@@ -144,12 +182,18 @@ export function useChatScroll({
   }
   const effectiveAnchorEnabled = deriveFreshWindow
     ? false
-    : (windowState.anchorEnabled || historyLoadingOlder)
+    : (windowState.anchorEnabled || historyLoadingOlder || inserted > 0)
   const displaySections = useMemo(
     () => resolveDisplaySections(visibleSections, effectiveTailLimit),
     [visibleSections, effectiveTailLimit],
   )
   const maintainVisibleContentPosition = effectiveAnchorEnabled ? MAINTAIN_VISIBLE_POSITION : undefined
+  // Keep both the incoming and previous batch mounted during anchoring.
+  // Otherwise FlatList can substitute estimated spacers for tall Markdown
+  // blocks or temporarily drop the old tail and clamp the scroll offset.
+  const initialNumToRender = Platform.OS === 'android' && effectiveAnchorEnabled
+    ? 2 * TAIL_EXPAND_STEP
+    : TAIL_WINDOW_SIZE
   const tailLimitRef = useRef(effectiveTailLimit)
   tailLimitRef.current = effectiveTailLimit
   const visibleSectionsRef = useRef(visibleSections)
@@ -177,6 +221,9 @@ export function useChatScroll({
   const [awayFromLatest, setAwayFromLatest] = useState(false)
   /** Only re-pin on drawer close if content or session actually changed while the drawer covered the list. */
   const dirtyWhileDrawerOpenRef = useRef(false)
+  const historyLoadingOlderRef = useRef(historyLoadingOlder)
+  historyLoadingOlderRef.current = historyLoadingOlder
+  const wasHistoryLoadingOlderRef = useRef(historyLoadingOlder)
   const baseAutoScrollAllowedRef = useRef(false)
   baseAutoScrollAllowedRef.current = !panelOpen && !searchActive && !historyLoadingOlder && sessionId !== undefined && visibleMessages.length > 0
   const autoScrollAllowedRef = useRef(false)
@@ -198,6 +245,13 @@ export function useChatScroll({
   }, [])
 
   const cancelPendingScroll = useCallback(() => {
+    if (dragEndTimerRef.current !== null) {
+      clearTimeout(dragEndTimerRef.current)
+      userScrollingRef.current = false
+      dragStartOffsetRef.current = null
+      dragMovedUpRef.current = false
+    }
+    dragEndTimerRef.current = null
     hasTrailingScrollRef.current = false
     pendingScrollStreakRef.current = 0
     if (scrollTimerRef.current !== null) clearTimeout(scrollTimerRef.current)
@@ -216,11 +270,40 @@ export function useChatScroll({
 
   const cancelTailExpansion = useCallback(() => {
     clearTailTimer()
+    pendingExpansion.current = undefined
     if (tailFrameRef.current !== null) {
       cancelAnimationFrame(tailFrameRef.current)
       tailFrameRef.current = null
     }
   }, [clearTailTimer])
+
+  /**
+   * Stop `maintainVisibleContentPosition` once follow mode owns the viewport.
+   * Keeping the anchor armed at the end makes every re-measured cell above the
+   * viewport fight the bottom-follow scroll (up/down flicker). Anchoring is
+   * re-armed by `expandTailWindow` whenever older rows are actually prepended.
+   */
+  const releaseTailAnchor = useCallback(() => {
+    if (historyLoadingOlderRef.current || pendingExpansion.current !== undefined) return
+    setWindowState(prev => (prev.anchorEnabled ? { ...prev, anchorEnabled: false } : prev))
+  }, [])
+
+  // Keep native anchoring through the prepend commit and its layout frame.
+  // Afterwards, remeasurement in a long transcript must not move the reader.
+  useEffect(() => {
+    if (!windowState.anchorEnabled || tailFrameRef.current !== null) return
+    const advance = pendingExpansion.current
+    if (advance !== undefined) {
+      pendingExpansion.current = undefined
+      tailFrameRef.current = requestAnimationFrame(advance)
+      return
+    }
+    if (historyLoadingOlder) return
+    const frame = requestAnimationFrame(() => {
+      if (tailFrameRef.current === null) releaseTailAnchor()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [windowState, historyLoadingOlder, releaseTailAnchor])
 
   const markProgrammaticScroll = useCallback(() => {
     programmaticScrollPendingRef.current = true
@@ -318,7 +401,7 @@ export function useChatScroll({
   scheduleScrollToBottomRef.current = scheduleScrollToBottom
 
   const expandTailWindow = useCallback((immediate = false, step = TAIL_EXPAND_STEP, keepBottom = false) => {
-    if (tailLimitRef.current === undefined) return
+    if (tailLimitRef.current === undefined || (pendingExpansion.current && !immediate)) return
     if (tailTimerRef.current !== null) {
       clearTimeout(tailTimerRef.current)
       tailTimerRef.current = null
@@ -350,20 +433,32 @@ export function useChatScroll({
         ? prev
         : { ...prev, tailLimit: nextLimit, firstKey: nextFirstKey }
     }
-    // Arm `maintainVisibleContentPosition` one frame before prepending earlier
-    // turns so Android's MaintainVisibleScrollPositionHelper is mounted first.
-    setWindowState(prev => {
-      if (prev.key !== activeKey || prev.tailLimit === undefined || prev.anchorEnabled) return prev
-      return { ...prev, anchorEnabled: true }
-    })
-    tailFrameRef.current = requestAnimationFrame(() => {
+    // Start the frame from the committed anchor effect. Scheduling it at
+    // gesture time can batch anchor installation and insertion in one mount.
+    pendingExpansion.current = () => {
       tailFrameRef.current = null
+      // The user may have returned to the end between scheduling this chunk
+      // and the frame. Prepending then would shift the viewport away from the
+      // bottom it is following; short-tail fill passes `keepBottom` instead.
+      if (!keepBottom && (pinToBottomRef.current || initialPinRef.current)) {
+        releaseTailAnchor()
+        return
+      }
       setWindowState(advanceLimit)
       if (keepBottom && (pinToBottomRef.current || initialPinRef.current)) {
         scheduleScrollToBottomRef.current()
       }
-    })
-  }, [])
+    }
+    setWindowState(prev => prev.key !== activeKey ? prev : { ...prev, anchorEnabled: true })
+  }, [releaseTailAnchor])
+
+  useLayoutEffect(() => {
+    committedHead.current = visibleSections[0]?.key
+    if (pageLimit === undefined) return
+    const firstKey = visibleSections[visibleSections.length - pageLimit]?.key
+    setWindowState(prev => ({ ...prev, tailLimit: pageLimit, firstKey, anchorEnabled: true }))
+    if (stagePage) expandTailWindow(false, TAIL_EXPAND_STEP, true)
+  }, [visibleSections, pageLimit, stagePage, expandTailWindow])
 
   // Following the latest turn is suspended once the user scrolls away, so the
   // floating button is the only way back without a manual fling. It follows
@@ -381,10 +476,15 @@ export function useChatScroll({
   // re-asserts the end once the rows below finish re-measuring, which a single
   // scroll command cannot guarantee on a virtualized list.
   const jumpToLatest = useCallback(() => {
+    historyGesture.current = null
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined
     cancelPendingScroll()
     userScrollingRef.current = false
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
+    momentumStartOffsetRef.current = null
+    leftLatestRef.current = false
     bottomSettleRetriesRef.current = 0
     pinToBottomRef.current = true
     initialPinRef.current = true
@@ -392,6 +492,7 @@ export function useChatScroll({
     setAwayFromLatest(false)
     setNewContent(false)
     restoringPosition.current = false
+    releaseTailAnchor()
     if (session !== undefined) {
       updateBrowseEntry(memoryScope, session.sessionId, {
         position: { offset: 0, atBottom: true }, seenAt: session.updatedAt,
@@ -399,7 +500,7 @@ export function useChatScroll({
     }
     scrollListToBottom()
     scheduleScrollToBottom()
-  }, [cancelPendingScroll, scheduleScrollToBottom, scrollListToBottom, memoryScope, session?.sessionId, session?.updatedAt])
+  }, [cancelPendingScroll, releaseTailAnchor, scheduleScrollToBottom, scrollListToBottom, memoryScope, session?.sessionId, session?.updatedAt])
 
   // Restore reading position before the reused list can emit scroll events.
   // Keep `listViewportRef` intact because the FlatList no longer remounts on
@@ -408,6 +509,7 @@ export function useChatScroll({
   // session window synchronously during render, so defer committing `windowState`
   // to `useEffect` to avoid a redundant synchronous pre-paint double-commit.
   useLayoutEffect(() => {
+    historyGesture.current = null
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined
     cancelPendingScroll()
@@ -422,6 +524,12 @@ export function useChatScroll({
     setNewContent(prev => (prev ? false : prev))
     laidOutSessionRef.current = undefined
     userScrollingRef.current = false
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
+    momentumStartOffsetRef.current = null
+    // A restored non-bottom position is an intentional leave, same as a
+    // gesture, so a layout scroll must not silently re-pin follow mode.
+    leftLatestRef.current = !bottom
     // Keep `listContentRef` intact across session switches for the same reason
     // as `listViewportRef`: `shortConversation` sets `flexGrow: 1`, so switching
     // between two <=1-screen slices keeps `contentSize.height === viewportHeight`
@@ -508,11 +616,12 @@ export function useChatScroll({
   }, [drawerOpenRef, historyLoadingOlder, panelOpen, searchActive, scheduleScrollToBottom, sessionId, visibleMessages.length])
 
   // Loading older history prepends above the viewport — do not yank to the end,
-  // and keep position anchoring enabled until the next session switch.
+  // and keep position anchoring enabled through the prepend.
   useEffect(() => {
     if (!historyLoadingOlder) return
     pinToBottomRef.current = false
     initialPinRef.current = false
+    leftLatestRef.current = true
     const activeKey = memoryKeyRef.current
     setWindowState(prev =>
       prev.key === activeKey && prev.anchorEnabled
@@ -525,8 +634,22 @@ export function useChatScroll({
             coldPending: prev.key === activeKey ? prev.coldPending : false,
           },
     )
-    if (tailLimitRef.current !== undefined) expandTailWindow(true)
+    if (Platform.OS !== 'android' && tailLimitRef.current !== undefined) expandTailWindow(true)
   }, [historyLoadingOlder, expandTailWindow])
+
+  // `releaseTailAnchor` is a no-op while older history is loading. Once that
+  // load settles and follow mode owns the viewport again, release the anchor so
+  // re-measured cells above cannot keep fighting the bottom settle.
+  useEffect(() => {
+    const wasLoading = wasHistoryLoadingOlderRef.current
+    wasHistoryLoadingOlderRef.current = historyLoadingOlder
+    if (!wasLoading || historyLoadingOlder) return
+    if (!pinToBottomRef.current && !initialPinRef.current) {
+      const distanceFromEnd = listContentRef.current.height - listViewportRef.current.height - listOffsetRef.current
+      if (distanceFromEnd > BOTTOM_PIN_PX) return
+    }
+    releaseTailAnchor()
+  }, [historyLoadingOlder, releaseTailAnchor])
 
   // Streaming deltas keep the same item id, but update text length / reasoning.
   // Compute a cheap signature of the last item so streaming increments trigger auto-scroll.
@@ -560,7 +683,7 @@ export function useChatScroll({
       clearTailTimer()
       return
     }
-    if (tailTimerRef.current !== null || tailFrameRef.current !== null) return
+    if (tailTimerRef.current !== null || tailFrameRef.current !== null || pendingExpansion.current) return
     const expectedKey = memoryKeyRef.current
     tailTimerRef.current = setTimeout(() => {
       tailTimerRef.current = null
@@ -592,6 +715,10 @@ export function useChatScroll({
     syncLatestTurnIndicator(listContentRef.current.height - height - listOffsetRef.current)
     scheduleShortTailFill()
     if (!isAutoScrollAllowed() || (!pinToBottomRef.current && !initialPinRef.current)) return
+    // A different viewport means a fresh settle target, so the retry budget can
+    // restart; scroll events alone must not reset it, otherwise a scroll that
+    // never lands at the end keeps re-arming itself.
+    bottomSettleRetriesRef.current = 0
     scheduleScrollToBottom()
   }, [drawerOpenRef, isAutoScrollAllowed, scheduleScrollToBottom, scheduleShortTailFill, syncLatestTurnIndicator])
 
@@ -600,7 +727,8 @@ export function useChatScroll({
     const sameSession = contentMeasuredForKeyRef.current === memoryKeyRef.current
     if (sameSession && previous.width === width && previous.height === height) return
     contentMeasuredForKeyRef.current = memoryKeyRef.current
-    if (!sameSession || height > previous.height) {
+    const pinned = pinToBottomRef.current || initialPinRef.current
+    if (!sameSession || (height !== previous.height && pinned)) {
       bottomSettleRetriesRef.current = 0
     }
     listContentRef.current = { width, height }
@@ -699,42 +827,78 @@ export function useChatScroll({
       return
     }
     const atBottom = distanceFromEnd <= LATEST_EDGE_PX
-    if (atBottom) {
+    const atEnd = distanceFromEnd <= BOTTOM_PIN_PX
+    if (atEnd) {
       programmaticScrollPendingRef.current = false
+      // The real end is the only place that refills the settle budget. Refilling
+      // it anywhere in the 80 px band let a scroll that never lands keep retrying.
       bottomSettleRetriesRef.current = 0
     }
     const programmaticScrollActive = programmaticScrollPendingRef.current
       && Date.now() <= programmaticScrollUntilRef.current
+    const movingUp = contentOffset.y < prevOffset - 1
+    const movingDown = contentOffset.y > prevOffset + 1
     const isNonDragUpwardScroll = !userScrollingRef.current
       && !drawerOpenRef?.current
       && !programmaticScrollActive
-      && contentOffset.y < prevOffset - 1
+      && movingUp
       && !atBottom
-    if (userScrollingRef.current || isNonDragUpwardScroll) {
-      if (!atBottom) {
+    if (userScrollingRef.current) {
+      if (movingUp
+        || (dragStartOffsetRef.current !== null && contentOffset.y < dragStartOffsetRef.current - 1)) {
+        dragMovedUpRef.current = true
+      }
+      if (atEnd) {
+        // Landing on the real end re-arms follow, even inside one gesture that
+        // started higher up.
+        pinToBottomRef.current = true
+        initialPinRef.current = false
+        leftLatestRef.current = false
+        releaseTailAnchor()
+      } else if (dragMovedUpRef.current || !atBottom) {
+        // A drag that ever moved upward owns the viewport. Do not keep or
+        // restore follow mode merely because the release is still within
+        // `LATEST_EDGE_PX`; that was the "small drag snaps back" bug.
         pinToBottomRef.current = false
         initialPinRef.current = false
-      } else {
-        pinToBottomRef.current = true
+        leftLatestRef.current = true
       }
-    } else if (atBottom) {
+    } else if (isNonDragUpwardScroll) {
+      pinToBottomRef.current = false
+      initialPinRef.current = false
+      leftLatestRef.current = true
+    } else if (atEnd && (movingDown || !leftLatestRef.current)) {
       pinToBottomRef.current = true
       initialPinRef.current = false
+      leftLatestRef.current = false
+      releaseTailAnchor()
     } else if ((pinToBottomRef.current || initialPinRef.current) && isAutoScrollAllowed()
-      && bottomSettleRetriesRef.current < MAX_BOTTOM_SETTLE_RETRIES) {
+      && bottomSettleRetriesRef.current < MAX_BOTTOM_SETTLE_RETRIES
+      && !movingUp) {
       bottomSettleRetriesRef.current += 1
       scheduleScrollToBottom()
     }
     // Demand-driven top-edge expansion: prepend `TAIL_EXPAND_STEP` sections when
     // the user scrolls near the top of the mounted tail window via touch drag or
     // non-drag input (wheel/trackpad/keyboard/accessibility), never dumping all
-    // hidden history on touch start or on blind post-switch timers.
+    // hidden history on touch start or on blind post-switch timers. Never expand
+    // while already at the end or while the gesture is heading back down: that
+    // prepend would shift the viewport away from the bottom it is settling on.
     const topExpandThreshold = Math.max(TOP_EDGE_EXPAND_PX, layoutMeasurement.height * 0.9)
-    const allowTopEdgeExpand = userScrollingRef.current
-      || isNonDragUpwardScroll
-      || (!pinToBottomRef.current && !initialPinRef.current && !drawerOpenRef?.current)
+    const allowTopEdgeExpand = !atBottom
+      && !movingDown
+      && (isNonDragUpwardScroll
+        || (userScrollingRef.current && historyGesture.current !== null && (movingUp || dragMovedUpRef.current)))
     if (isTailSlicedRef.current && allowTopEdgeExpand && contentOffset.y <= topExpandThreshold) {
+      // Old scroll events can arrive after the prepend but before Android
+      // reports the adjusted offset. They belong to this same gesture.
+      historyGesture.current = null
       expandTailWindow(false)
+    } else if (!isTailSlicedRef.current && userScrollingRef.current && !atEnd
+      && reachedHistoryEdge(historyGesture, contentOffset.y)
+      && loadOlder && !historyLoadingOlderRef.current && !busy?.startsWith('session:')
+      && !panelOpen && !searchActive && !drawerOpenRef?.current) {
+      void loadOlder()
     }
     syncLatestTurnIndicator(distanceFromEnd)
     if (atBottom) setNewContent(false)
@@ -751,33 +915,106 @@ export function useChatScroll({
         ...(effectiveAtBottom ? { seenAt: session.updatedAt } : {}),
       })
     }
-  }, [drawerOpenRef, expandTailWindow, isAutoScrollAllowed, memoryScope, scheduleScrollToBottom, session?.sessionId, session?.updatedAt, syncLatestTurnIndicator])
+  }, [busy, loadOlder, panelOpen, searchActive, drawerOpenRef, expandTailWindow, isAutoScrollAllowed, memoryScope, releaseTailAnchor, scheduleScrollToBottom, session?.sessionId, session?.updatedAt, syncLatestTurnIndicator])
   useEffect(() => {
     if (contentBefore.current.key === memoryKey && contentBefore.current.version !== undefined
       && contentBefore.current.version !== lastContentVersion && !pinToBottomRef.current) setNewContent(true)
     contentBefore.current = { key: memoryKey, version: lastContentVersion }
   }, [lastContentVersion, memoryKey])
 
-  const finishListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+  const finishListScroll = useCallback((nativeEvent: NativeScrollEvent, momentum = false) => {
+    if (restoringPosition.current) {
+      // A search jump / reading-position restore may briefly start momentum;
+      // never reinterpret that programmatic move as follow intent.
+      userScrollingRef.current = false
+      dragStartOffsetRef.current = null
+      dragMovedUpRef.current = false
+      momentumStartOffsetRef.current = null
+      return
+    }
+    const releaseOffset = nativeEvent.contentOffset.y
+    const dragStart = dragStartOffsetRef.current
+    const momentumStart = momentumStartOffsetRef.current
+    // `movedUp` means the gesture ended at or above (smaller offset than)
+    // where it began. A drag that went up and then came back down past its
+    // start is heading toward the end and should settle.
+    const movedUp = momentum
+      ? momentumStart !== null && releaseOffset < momentumStart - 1
+      : dragMovedUpRef.current && (dragStart === null || releaseOffset <= dragStart + 1)
+    const movedDown = momentum
+      ? momentumStart !== null && releaseOffset > momentumStart + 1
+      : dragStart !== null && releaseOffset > dragStart + 1
     userScrollingRef.current = false
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
-    const distanceFromEnd = contentSize.height - layoutMeasurement.height - contentOffset.y
-    if (distanceFromEnd <= LATEST_EDGE_PX) {
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
+    momentumStartOffsetRef.current = null
+    const { contentSize, layoutMeasurement } = nativeEvent
+    const distanceFromEnd = contentSize.height - layoutMeasurement.height - releaseOffset
+    // The real bottom always wins over gesture direction. Returning to the end
+    // (including the iOS rubber-band bounce settling back) must re-arm follow;
+    // otherwise the list sits at the end but silently stops following and the
+    // jump button stays hidden because the distance never exceeds 80 px.
+    if (distanceFromEnd <= BOTTOM_PIN_PX) {
       pinToBottomRef.current = true
       initialPinRef.current = false
+      leftLatestRef.current = false
+      bottomSettleRetriesRef.current = 0
+      releaseTailAnchor()
+      // A negative distance means the list is already bouncing past the end;
+      // let the native spring settle instead of fighting it with a jump.
+      if (distanceFromEnd > 0) scheduleScrollToBottom()
+    } else if (movedUp) {
+      // Never yank the viewport back down after an intentional upward gesture,
+      // even when the drag only moved a few pixels inside `LATEST_EDGE_PX`.
+      pinToBottomRef.current = false
+      initialPinRef.current = false
+      leftLatestRef.current = true
+    } else if (movedDown && distanceFromEnd <= LATEST_EDGE_PX) {
+      // A downward release inside the edge can report speed without starting
+      // momentum; settle it exactly at the end and resume following.
+      pinToBottomRef.current = true
+      initialPinRef.current = false
+      leftLatestRef.current = false
+      bottomSettleRetriesRef.current = 0
+      releaseTailAnchor()
       scheduleScrollToBottom()
+    } else if (distanceFromEnd > LATEST_EDGE_PX) {
+      pinToBottomRef.current = false
+      initialPinRef.current = false
+      leftLatestRef.current = true
     }
-  }, [scheduleScrollToBottom])
+    syncLatestTurnIndicator(distanceFromEnd)
+  }, [releaseTailAnchor, scheduleScrollToBottom, syncLatestTurnIndicator])
 
   const onListDragEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onListScroll(event)
-    // A release at the edge can report speed without starting momentum.
-    finishListScroll(event)
+    const nativeEvent = event.nativeEvent
+    const velocity = nativeEvent.velocity?.y ?? 0
+    if (Platform.OS === 'android' || velocity !== 0) {
+      // End-drag precedes momentum-begin. Keep the gesture in control during
+      // that gap so streaming/layout updates cannot cancel the native fling
+      // with scrollToEnd. Android also emits this lifecycle at zero velocity.
+      // At an edge RN can report velocity without starting momentum, so retain
+      // a bounded fallback for that case.
+      if (dragEndTimerRef.current !== null) clearTimeout(dragEndTimerRef.current)
+      const generation = scrollIntentGenerationRef.current
+      dragEndTimerRef.current = setTimeout(() => {
+        if (scrollIntentGenerationRef.current !== generation) return
+        dragEndTimerRef.current = null
+        finishListScroll(nativeEvent)
+      }, MOMENTUM_START_GRACE_MS)
+      return
+    }
+    finishListScroll(nativeEvent)
   }, [onListScroll, finishListScroll])
 
   const onListMomentumEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    // Android may report the previous fling ending after a new drag began.
+    // Its stale offset must not finish or disarm the new history gesture.
+    if (dragStartOffsetRef.current !== null) return
     onListScroll(event)
-    finishListScroll(event)
+    finishListScroll(event.nativeEvent, true)
+    historyGesture.current = null
   }, [onListScroll, finishListScroll])
 
   const executeSearchScroll = useCallback((index: number, generation: number) => {
@@ -815,11 +1052,16 @@ export function useChatScroll({
   }, [displaySections, executeSearchScroll, sessionId])
 
   const scrollToSectionKey = useCallback((sectionKey: string) => {
+    historyGesture.current = null
     const generation = ++scrollIntentGenerationRef.current
     cancelPendingScroll()
     cancelTailExpansion()
     pinToBottomRef.current = false
     initialPinRef.current = false
+    leftLatestRef.current = true
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
+    momentumStartOffsetRef.current = null
     restoringPosition.current = true
     const mountedIndex = displaySectionsRef.current.findIndex(section => section.key === sectionKey)
     if (mountedIndex >= 0) {
@@ -869,11 +1111,19 @@ export function useChatScroll({
   }, [executeSearchScroll])
 
   const beginSendScroll = () => {
+    historyGesture.current = null
     const generation = ++scrollIntentGenerationRef.current
     pendingSearchTargetRef.current = undefined
+    cancelPendingScroll()
+    userScrollingRef.current = false
     const previousPin = pinToBottomRef.current
     const previousInitialPin = initialPinRef.current
     const previousAway = awayFromLatestRef.current
+    const previousLeftLatest = leftLatestRef.current
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
+    momentumStartOffsetRef.current = null
+    leftLatestRef.current = false
     pinToBottomRef.current = true
     initialPinRef.current = true
     bottomSettleRetriesRef.current = 0
@@ -881,6 +1131,7 @@ export function useChatScroll({
     awayFromLatestRef.current = false
     setAwayFromLatest(false)
     setNewContent(false)
+    releaseTailAnchor()
     scheduleScrollToBottom()
     return () => {
       if (scrollIntentGenerationRef.current !== generation) return
@@ -888,23 +1139,34 @@ export function useChatScroll({
       pinToBottomRef.current = previousPin
       initialPinRef.current = previousInitialPin
       awayFromLatestRef.current = previousAway
+      leftLatestRef.current = previousLeftLatest
       setAwayFromLatest(previousAway)
       if (previousPin || previousInitialPin) scheduleScrollToBottom()
     }
   }
 
-  const onScrollBeginDrag = useCallback(() => {
+  const onScrollBeginDrag = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    historyGesture.current = event.nativeEvent.contentOffset.y
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined
     programmaticScrollPendingRef.current = false
+    initialPinRef.current = false
     bottomSettleRetriesRef.current = 0
     cancelPendingScroll()
     restoringPosition.current = false
     userScrollingRef.current = true
+    dragStartOffsetRef.current = event.nativeEvent.contentOffset.y
+    dragMovedUpRef.current = false
+    // Expanding at touch-down only helps when the user is reading older rows.
+    // At the end there is nothing above to pull in, and arming the anchor there
+    // lets re-measured cells fight the bottom-follow settle.
+    const distanceFromEnd = listContentRef.current.height - listViewportRef.current.height - listOffsetRef.current
     if (
       isTailSlicedRef.current
+      && distanceFromEnd > LATEST_EDGE_PX
       && listOffsetRef.current <= Math.max(TOP_EDGE_EXPAND_PX, listViewportRef.current.height * 0.9)
     ) {
+      historyGesture.current = null
       expandTailWindow(false)
     }
     if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
@@ -912,9 +1174,12 @@ export function useChatScroll({
   const onMomentumScrollBegin = useCallback(() => {
     cancelPendingScroll()
     userScrollingRef.current = true
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
+    momentumStartOffsetRef.current = listOffsetRef.current
   }, [cancelPendingScroll])
   return {
-    listRef, displaySections, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
+    listRef, displaySections, initialNumToRender, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
     jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll, onListLayout, onListContentSizeChange, onListScroll,
     onListDragEnd, onListMomentumEnd, onScrollBeginDrag, onMomentumScrollBegin,
   }
