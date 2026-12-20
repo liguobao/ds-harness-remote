@@ -23,7 +23,8 @@ import type {
 } from '@ds-harness-remote/webrtc'
 import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@ds-harness-remote/webrtc'
 import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
-import { isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
+import type { SafeLogger } from './logging.js'
+import { externalNativeRtcFailureReason, isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
 
 interface WeriftModule {
   RTCPeerConnection: new (config?: WeriftConfig) => WeriftPeerConnection
@@ -146,7 +147,8 @@ interface NativeDataChannel {
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
   const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase()
   const inProcess = backend === 'native-inprocess' && !isElectronRuntime()
-  const nativeFactory = backend === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
+  const useWerift = backend === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
+  const nativeFactory = useWerift
     ? undefined
     : inProcess
       ? await loadNativeRtcFactory().catch(() => undefined)
@@ -162,7 +164,20 @@ export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Pr
   const factory = nativeFactory === undefined
     ? await loadWeriftFactory(options)
     : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options)
+  if (!useWerift && !inProcess && nativeFactory === undefined && factory !== undefined) warnNativeFallback(options.logger)
   return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
+}
+
+const warnedFallback = new WeakSet<SafeLogger>()
+
+function warnNativeFallback(logger?: SafeLogger): void {
+  if (logger === undefined || warnedFallback.has(logger)) return
+  warnedFallback.add(logger)
+  logger.warn('native WebRTC helper unavailable; falling back to werift', {
+    reason: externalNativeRtcFailureReason(),
+    platform: process.platform,
+    arch: process.arch,
+  })
 }
 
 export function shouldUseWeriftForLinuxLibc(platform: NodeJS.Platform, glibcVersion: string | undefined): boolean {
@@ -283,6 +298,7 @@ export function wrapNativeRuntimeFallbackFactory(
   const warmFallback = (): Promise<RtcPeerConnectionFactory | undefined> => {
     pending ??= loadFallbackFactory().then(factory => {
       resolved = factory
+      if (factory !== undefined) warnNativeFallback(options.logger)
       return factory
     })
     return pending
@@ -501,6 +517,7 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
 }
 
 export interface WeriftFactoryOptions {
+  logger?: SafeLogger
   interfaces?: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>
   preferredHostIpv4Candidates?: readonly string[]
   routeTargets?: readonly string[]

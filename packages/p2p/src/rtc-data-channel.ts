@@ -171,6 +171,7 @@ export class RtcDataChannelTransport {
 
   private channel?: RtcDataChannel
   private readonly remoteCandidates: RtcIceCandidateInit[] = []
+  private readonly overlayHosts = { local: false, remote: false }
   private remoteDescriptionSet = false
   private opening = false
   private opened = false
@@ -223,6 +224,7 @@ export class RtcDataChannelTransport {
     this.pc.onicecandidate = event => {
       if (event.candidate !== null && !this.closed) {
         const candidate = summarizeIceCandidate(event.candidate)
+        if (isOverlayHost(candidate)) this.overlayHosts.local = true
         recordCandidate(this.localCandidateTelemetry, candidate)
         this.emitDiagnostic({ type: 'local-candidate', candidate, diagnostics: this.diagnostics() })
         this.onSignal({ type: 'ice', candidate: event.candidate })
@@ -458,6 +460,7 @@ export class RtcDataChannelTransport {
     }
     try {
       await this.pc.addIceCandidate(candidate)
+      if (isOverlayHost(summary)) this.overlayHosts.remote = true
       recordCandidate(this.remoteCandidateTelemetry, summary)
       this.emitDiagnostic({ type: 'remote-candidate', candidate: summary, action: 'added', diagnostics: this.diagnostics() })
     } catch {
@@ -470,7 +473,10 @@ export class RtcDataChannelTransport {
   private async flushRemoteCandidates(): Promise<void> {
     const buffered = this.remoteCandidates.splice(0, this.remoteCandidates.length)
     for (const candidate of buffered) {
-      try { await this.pc.addIceCandidate(candidate) } catch { /* ignored */ }
+      try {
+        await this.pc.addIceCandidate(candidate)
+        if (isOverlayHost(summarizeIceCandidate(candidate))) this.overlayHosts.remote = true
+      } catch { /* ignored */ }
     }
   }
 
@@ -655,7 +661,7 @@ export class RtcDataChannelTransport {
     if (this.closed) return {}
     this.candidatePairTelemetry = inspectCandidatePairs(stats)
     this.candidatePairsCollected = true
-    return inspectSelectedPath(stats, onGlobalIpv6Pair)
+    return inspectPathWithCandidates(stats, onGlobalIpv6Pair, { ...this.overlayHosts })
   }
 
   private handlePeerDiagnostic(event: RtcPeerConnectionDiagnosticEvent): void {
@@ -712,6 +718,18 @@ export function inspectSelectedPath(
   stats: RtcStats,
   onGlobalIpv6Pair?: (local: string, port: number, remote: string | undefined) => void,
 ): RtcPathDetails {
+  return inspectPathWithCandidates(stats, onGlobalIpv6Pair, { local: false, remote: false })
+}
+
+function isOverlayHost(candidate: RtcCandidateSummary): boolean {
+  return candidate.candidateType === 'host' && candidate.addressScope === 'cgnat'
+}
+
+function inspectPathWithCandidates(
+  stats: RtcStats,
+  onGlobalIpv6Pair: ((local: string, port: number, remote: string | undefined) => void) | undefined,
+  overlayHosts: { local: boolean, remote: boolean },
+): RtcPathDetails {
   // candidate-pair `localCandidateId`/`remoteCandidateId` reference the `id`
   // member of the local/remote-candidate stats (not the report map key).
   const candidates = new Map<string, RtcStatsEntry>()
@@ -723,6 +741,10 @@ export function inspectSelectedPath(
     if (entry.type === 'local-candidate' || entry.type === 'remote-candidate') {
       if (typeof entry.candidateType === 'string' && entry.id !== undefined) {
         candidates.set(String(entry.id), entry)
+        if (entry.candidateType === 'host' && summarizeAddress(candidateAddressValue(entry)).addressScope === 'cgnat') {
+          if (entry.type === 'local-candidate') overlayHosts.local = true
+          else overlayHosts.remote = true
+        }
       }
     } else if (entry.type === 'candidate-pair') {
       const pair = { ...entry, id: entry.id ?? reportId }
@@ -764,7 +786,7 @@ export function inspectSelectedPath(
     if (localType === 'relay' || remoteType === 'relay') selected = { transport: 'turn', mode: 'TURN' }
     const relayUrl = localType === 'relay' ? stringStat(local, 'url') : undefined
     if (local === undefined && remote === undefined) continue
-    const lan = isLanCandidatePair(localType, remoteType, localAddressScope, remoteAddressScope)
+    const lan = isLanCandidatePair(localType, remoteType, localAddressScope, remoteAddressScope, overlayHosts)
     selected ??= { transport: lan ? 'lan' : 'p2p', mode: lan ? 'LAN' : 'P2P' }
     const currentRoundTripTime = numberStat(pair, 'currentRoundTripTime')
     return {
@@ -924,6 +946,7 @@ function isLanCandidatePair(
   remoteType: unknown,
   localScope: RtcAddressScope,
   remoteScope: RtcAddressScope,
+  overlayHosts: { local: boolean, remote: boolean },
 ): boolean {
   if (localType === 'host' && remoteType === 'host') {
     // Keep address-hidden/mDNS host pairs compatible, but do not label an
@@ -934,13 +957,13 @@ function isLanCandidatePair(
   if (!directTypes.has(String(localType)) || !directTypes.has(String(remoteType))) return false
   if (isLocalNetworkScope(localScope) && isLocalNetworkScope(remoteScope)) return true
   // libwebrtc commonly represents an mDNS-obscured LAN endpoint as prflx and
-  // withholds its address from getStats(). Keep an explicitly public/cgnat
-  // peer-reflexive endpoint as P2P, but accept the private host + unknown prflx
-  // shape emitted by Android and @roamhq/wrtc for a selected LAN path.
+  // withholds its address from getStats(). A subnet router can look identical.
+  // Avoid inferring LAN from a private host when the hidden side also offered
+  // an overlay path. A known local pair above still wins on dual-homed peers.
   return (localType === 'host' && isLocalNetworkScope(localScope)
-      && remoteType === 'prflx' && remoteScope === 'unknown')
+      && remoteType === 'prflx' && remoteScope === 'unknown' && !(localScope === 'private' && overlayHosts.remote))
     || (remoteType === 'host' && isLocalNetworkScope(remoteScope)
-      && localType === 'prflx' && localScope === 'unknown')
+      && localType === 'prflx' && localScope === 'unknown' && !(remoteScope === 'private' && overlayHosts.local))
 }
 
 function isLocalNetworkScope(scope: RtcAddressScope): boolean {

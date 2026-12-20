@@ -134,6 +134,8 @@ Control frame 不得包含 Harness 业务明文。Server 需要读取路由信�
 
 LAN 不是另一套业务协议，而是 WebRTC 最终选中的 candidate pair 被识别为物理本地路径。RFC 1918、链路本地、回环地址和 mDNS/prflx 组合会参与判断。Tailscale 等 overlay/CGNAT 地址即使表现为 host candidate，也按 P2P 记录，避免把虚拟广域网络误标为物理 LAN。
 
+当选中的是私网 `host` 和隐藏地址的 `prflx` 时，Tailscale 子网路由与普通局域网可能呈现相同的统计信息。若隐藏地址的一端还提供了 CGNAT 或 Tailscale IPv6 的 `host` 候选，按 P2P 记录。若双方选中的地址都明确是本地地址，仍按 LAN 记录。
+
 对于选中的全局 IPv6 直连，Linux Host 可以用无下一跳网关的内核路由及对应网卡的 IPv6 邻居记录确认同链路，并通过加密连接向客户端报告。原生 WebRTC 隐藏已选候选对的对端地址时，支持探测的客户端会报告当前 IPv6 端点，供 Host 核对候选对端口、路由和邻居记录。验证通过后连接详情显示 LAN。经网关的全局 IPv6 仍显示 P2P。
 
 ### P2P
@@ -171,6 +173,10 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 ### Node WebRTC 运行时回退
 
 默认配置下，Host 在独立 Node 子进程中运行原生 WebRTC。子进程异常崩溃后，当前连接失败，同一插件实例的后续连接使用 werift，包括已缓存的连接工厂。正常关闭不会触发切换。若仅原生 DataChannel 发送抛错，Host 关闭受影响的连接，不重发数据，也不禁用原生后端。
+
+macOS 上，即使 Node 版本相同，应用签名和动态库加载权限也可能不同。插件优先探测 `DSH_REMOTE_NODE`，随后尝试当前运行时、DSH 自带 Node、PATH 和常见安装位置，包括 nvm、Homebrew 的 `node@…` 和 fnm。只有实际能加载 `@roamhq/wrtc` 的独立 Node 才会用于原生 WebRTC。
+
+自动回退时，日志会出现 `native WebRTC helper unavailable; falling back to werift`。若原因为 `addon-load-failed`，可将 `DSH_REMOTE_NODE` 设为能加载该模块的独立 Node 可执行文件绝对路径，确保启动 Desktop 的进程继承该变量，然后完全退出并重新启动。若为 `missing-package`，请检查插件安装是否包含可选依赖 `@roamhq/wrtc`。回退到 werift 后仍会尝试直连。
 
 非 glibc Linux 默认使用 werift。可设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 强制使用它。显式选择 `native-inprocess` 时，进程内原生后端不具备子进程崩溃隔离能力。
 

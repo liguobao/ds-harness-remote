@@ -857,7 +857,7 @@ export class HostPluginRuntime {
       undefined,
       this.config.forceRelay
         ? undefined
-        : () => loadNodeRtcFactory({ routeTargets: this.config.serverUrl === undefined ? [] : [this.config.serverUrl] }),
+        : () => loadNodeRtcFactory({ logger: this.logger, routeTargets: this.config.serverUrl === undefined ? [] : [this.config.serverUrl] }),
       () => this.hostCapabilities(),
       this.harnessVersion,
       () => this.attention.publishCurrentDigestIfActive(),

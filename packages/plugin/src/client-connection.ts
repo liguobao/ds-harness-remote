@@ -131,7 +131,7 @@ export class ClientConnection {
       signal?.throwIfAborted()
       const rtcFactory = this.context.config.forceRelay
         ? undefined
-        : await this.context.rtcFactoryProvider({ routeTargets: [gatewayBaseUrl] }).catch(() => undefined)
+        : await this.context.rtcFactoryProvider({ logger: this.context.logger, routeTargets: [gatewayBaseUrl] }).catch(() => undefined)
       if (!this.context.config.forceRelay && rtcFactory === undefined) {
         this.context.logger.warn('remote Harness WebRTC backend unavailable; using relay', {
           targetDeviceId: shortId(target.deviceId),

@@ -11,6 +11,7 @@ import {
   type RtcSessionDescriptionInit,
 } from '@ds-harness-remote/webrtc'
 import { describe, expect, it, vi } from 'vitest'
+import { SafeLogger } from '../src/logging.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   buildExternalNativeRtcFactory,
@@ -181,17 +182,30 @@ describe('werift RTC backend', () => {
 
         CapturingWeriftPeerConnection.instances.length = 0
         vi.resetModules()
-        vi.doMock('../src/native-rtc-helper.js', () => ({ loadExternalNativeRtcFactory: helperLoad, isExternalNativeRtcDisabled: () => false }))
+        vi.doMock('../src/native-rtc-helper.js', () => ({
+          loadExternalNativeRtcFactory: helperLoad,
+          isExternalNativeRtcDisabled: () => false,
+          externalNativeRtcFailureReason: () => 'addon-load-failed',
+        }))
         vi.doMock('@roamhq/wrtc', nativeLoad)
         vi.doMock('werift', weriftLoad)
         try {
           const { loadNodeRtcFactory: loadFreshFactory } = await import('../src/werift-rtc.js')
-          const factory = await loadFreshFactory({ preferredHostIpv4Candidates: [], interfaces: {} })
+          const warn = vi.fn()
+          const logger = new SafeLogger({ warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() })
+          const factory = await loadFreshFactory({ preferredHostIpv4Candidates: [], interfaces: {}, logger })
           expect(factory).toBeDefined()
           const peer = factory!.create({ iceServers: [] })
           expect(helperLoad).toHaveBeenCalledTimes(scenario.expected.helperCalls)
           expect(nativeLoad).toHaveBeenCalledTimes(scenario.expected.nativeCalls)
           expect(weriftLoad).toHaveBeenCalledTimes(scenario.expected.weriftCalls)
+          if (scenario.helperAvailable === false) {
+            await loadFreshFactory({ logger })
+            expect(warn).toHaveBeenCalledOnce()
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('"reason":"addon-load-failed"'))
+          } else {
+            expect(warn).not.toHaveBeenCalled()
+          }
           if (scenario.expected.backend === 'helper') {
             expect(helperCreate).toHaveBeenCalledOnce()
             expect(CapturingWeriftPeerConnection.instances[0]).toBeInstanceOf(CapturingHelperPeerConnection)
