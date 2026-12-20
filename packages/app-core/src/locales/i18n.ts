@@ -8,8 +8,9 @@ import deDE from './de-DE'
 import frFR from './fr-FR'
 import ruRU from './ru-RU'
 import ukUA from './uk-UA'
+import ptBR from './pt-BR'
 
-export type AppLanguage = 'en-US' | 'zh-CN' | 'zh-TW' | 'ja-JP' | 'es-ES' | 'de-DE' | 'fr-FR' | 'ru-RU' | 'uk-UA'
+export type AppLanguage = 'en-US' | 'zh-CN' | 'zh-TW' | 'ja-JP' | 'es-ES' | 'de-DE' | 'fr-FR' | 'ru-RU' | 'uk-UA' | 'pt-BR'
 export type LanguagePreference = 'system' | AppLanguage
 
 export interface RemoteHostVisibilityStrings {
@@ -32,6 +33,7 @@ export const messageCatalogs: Record<AppLanguage, Messages> = {
   'fr-FR': frFR,
   'ru-RU': ruRU,
   'uk-UA': ukUA,
+  'pt-BR': ptBR,
 }
 
 export const remoteHostVisibilityCatalogs: Record<AppLanguage, RemoteHostVisibilityStrings> = {
@@ -116,6 +118,15 @@ export const remoteHostVisibilityCatalogs: Record<AppLanguage, RemoteHostVisibil
     allHiddenManageBody: 'Відкрийте «Керувати віддаленими Хостами» нижче, щоб показати їх знову.',
     allHiddenSectionBody: 'Показати приховані Хости можна в розділі нижче.',
   },
+  'pt-BR': {
+    hideOffline: 'Ocultar neste telefone',
+    unhideOffline: 'Mostrar novamente',
+    hiddenSection: (count: number) => `Hosts offline ocultos (${count})`,
+    hiddenHint: 'Ocultar afeta apenas este telefone e é limpo automaticamente quando o host fica online. Para remover um dispositivo da sua conta, use o console da Web.',
+    allHiddenTitle: 'Hosts offline estão ocultos',
+    allHiddenManageBody: 'Abra "Gerenciar hosts remotos" abaixo para mostrá-los novamente.',
+    allHiddenSectionBody: 'Mostre os hosts ocultos novamente na seção abaixo.',
+  },
 }
 
 let systemLocaleTags = [defaultSystemLocale()]
@@ -174,6 +185,7 @@ function resolveLanguage(nextPreference: LanguagePreference, localeTags: readonl
     if (language === 'fr') return 'fr-FR'
     if (language === 'ru') return 'ru-RU'
     if (language === 'uk') return 'uk-UA'
+    if (language === 'pt') return 'pt-BR'
   }
   return 'en-US'
 }

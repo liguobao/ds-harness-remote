@@ -25,6 +25,7 @@
 		<string>fr-FR</string>
 		<string>ru-RU</string>
 		<string>uk-UA</string>
+		<string>pt-BR</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>

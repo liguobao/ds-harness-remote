@@ -897,6 +897,7 @@ function languageOptions(): Array<{ value: LanguagePreference; name: string }> {
     { value: 'fr-FR', name: 'Français' },
     { value: 'ru-RU', name: 'Русский' },
     { value: 'uk-UA', name: 'Українська' },
+    { value: 'pt-BR', name: 'Português (Brasil)' },
   ]
 }
 
