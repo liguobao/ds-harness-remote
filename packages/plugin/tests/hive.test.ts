@@ -506,13 +506,14 @@ describe('DSH Go Hive', () => {
     expect(await next()).toEqual([['open', 1, 'far/hive', {}]])
     expect((await send(open)).ok).toBe(false)
     expect(codex.call).not.toHaveBeenCalled()
-    await frames(['data', 1, [[1, { here: { id: 'guest', agents: [{ id: 'dsh' }] } }]], { epoch: 'index' }])
+    await frames(['data', 1, [[1, { here: { id: 'guest', name: 'Phone', agents: [{ id: 'dsh' }] } }]], { epoch: 'index' }])
     expect(await next()).toEqual([['ack', 1, 'index', 1]])
     codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
     expect((await send({ ...open, modes: { 'dsh@guest': 'plan' } })).ok).toBe(false)
     const { room } = (await send(open)).result as { room: string }
     expect((await send({ op: 'room-seat-mode', room, seat: 'dsh', mode: 'default' })).ok).toBe(false)
-    expect(hive.settingsRooms()[0]!.members.find(m => m.seat === 'dsh')?.options).toEqual([])
+    const guest = () => hive.settingsRooms()[0]!.members.find(m => m.seat === 'dsh')!
+    expect(guest()).toMatchObject({ external: true, hostId: 'guest', hostName: 'Phone', options: [] })
     expect(hive.applySettingsChange({ kind: 'mode', room, node: self, revision: 0, seat: 'dsh',
       previous: null, mode: 'bypassPermissions' })).toBeUndefined()
     await frames(['data', 1, [[2, { room: 'unknown', nodes: [self] }], [3, { room, nodes: [self] }]]])
@@ -536,6 +537,7 @@ describe('DSH Go Hive', () => {
     expect((await next())[1]![2]).toMatchObject([[8, { task, change: { state: 'done', result: 'ok' } }, {}]])
     await frames(['node', 'phone', 2, [self], 'boot'], ['node', 'phone', 1, [self, 'far'], 'boot'])
     expect(await next()).toEqual([['close', 1], ['close', 2]])
+    expect(guest()).toMatchObject({ hostId: 'guest', hostName: undefined, options: [] })
     expect((await send({ op: 'room-say', room, to: 'dsh', text: 'offline' })).ok).toBe(false)
     expect(codex.call).toHaveBeenCalledTimes(1)
     expect(codex.respond).not.toHaveBeenCalled()

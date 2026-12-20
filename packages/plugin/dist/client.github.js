@@ -4635,7 +4635,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createHiveRoomList(React) {
     let h = React.createElement;
-    return function({ control, disabled, t }) {
+    return function({ control, disabled, t, hostName, chevron }) {
       let [rooms, setRooms] = React.useState([]), [pending, setPending] = React.useState(!0), [failed, setFailed] = React.useState(!1), load = async (target) => {
         setPending(!0), setFailed(!1);
         try {
@@ -4650,37 +4650,49 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       React.useEffect(() => {
         load();
       }, []);
-      let modePicker = (room, agent) => {
+      let hostLabel = (agent) => {
+        let externalName = agent.hostName === "Remote" ? void 0 : agent.hostName, name = agent.external ? externalName || agent.hostId : hostName, source = t(agent.external ? "hiveExternal" : "local"), title = agent.external && externalName ? `${externalName} \xB7 ${agent.hostId}` : name;
+        return h(
+          "span",
+          { className: "dshRemoteAcpImplementation", title },
+          source,
+          name && " \xB7 ",
+          name && h("bdi", null, name)
+        );
+      }, modePicker = (room, agent) => {
         let label = (id) => id === "full-access" ? t("hiveFullAccess") : id === "bypassPermissions" ? t("hiveBypass") : id === "auto" ? t("hiveAuto") : id === "default" ? t("hiveDefault") : agent.options.find((option) => option.id === id)?.label ?? id, current = agent.mode ?? "", display = current ? label(current) : "\u2014";
-        return agent.external || !agent.options.some((option) => option.id !== current) ? h("span", null, t("hiveMode"), " ", display) : h(
+        if (agent.external || !agent.options.some((option) => option.id !== current))
+          return h("span", null, t("hiveMode"), " ", display);
+        let select = h(
+          "select",
+          {
+            value: current,
+            disabled: disabled || pending,
+            "aria-label": `${memberName(agent)} \xB7 ${t("hiveMode")}`,
+            onChange: (event) => {
+              let mode = event.target.value;
+              mode === current || !agent.options.some((option) => option.id === mode) || (mode === "full-access" || mode === "bypassPermissions") && !page.confirm(t(
+                mode === "full-access" ? "hiveFullConfirm" : "hiveBypassConfirm",
+                { title: room.title, name: memberName(agent) }
+              )) || load({
+                kind: "mode",
+                node: room.node,
+                room: room.room,
+                revision: room.revision,
+                seat: agent.seat,
+                previous: agent.mode ?? null,
+                mode
+              });
+            }
+          },
+          agent.options.some((option) => option.id === current) ? null : h("option", { value: current, disabled: !0 }, display),
+          agent.options.map((option) => h("option", { key: option.id, value: option.id }, label(option.id)))
+        );
+        return h(
           "label",
           { className: "dshRemoteHiveMode" },
           t("hiveMode"),
-          h(
-            "select",
-            {
-              value: current,
-              disabled: disabled || pending,
-              "aria-label": `${memberName(agent)} \xB7 ${t("hiveMode")}`,
-              onChange: (event) => {
-                let mode = event.target.value;
-                mode === current || !agent.options.some((option) => option.id === mode) || (mode === "full-access" || mode === "bypassPermissions") && !page.confirm(t(
-                  mode === "full-access" ? "hiveFullConfirm" : "hiveBypassConfirm",
-                  { title: room.title, name: memberName(agent) }
-                )) || load({
-                  kind: "mode",
-                  node: room.node,
-                  room: room.room,
-                  revision: room.revision,
-                  seat: agent.seat,
-                  previous: agent.mode ?? null,
-                  mode
-                });
-              }
-            },
-            agent.options.some((option) => option.id === current) ? null : h("option", { value: current, disabled: !0 }, display),
-            agent.options.map((option) => h("option", { key: option.id, value: option.id }, label(option.id)))
-          )
+          h("span", { className: "dshRemoteModelSharePicker" }, select, chevron)
         );
       }, removeButton = (room, agent) => {
         let { node, room: id, revision, title } = room, name = agent ? memberName(agent) : title, label = t(agent ? "removeAcp" : "hiveDelete");
@@ -4729,7 +4741,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               "div",
               { className: "dshRemoteRpcMethods dshRemoteHiveAgent" },
               h("strong", null, memberName(agent)),
-              h("span", null, t(agent.external ? "hiveExternal" : "local")),
+              hostLabel(agent),
               modePicker(room, agent)
             ),
             removeButton(room, agent)
@@ -6342,7 +6354,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           key: savedServerUrl,
           control: props.control,
           disabled: busy || hiveBusy || !writable,
-          t
+          t,
+          hostName: hostName || settingsView?.deviceName,
+          chevron: settingsChevron
         }) : React.createElement("p", { className: "dshRemoteSettingsState" }, t("hiveOff")) : null
       ), acpEnabledCount = settingsView?.config.acp?.enabled === !0 ? acpBackends.filter((item) => item.enabled && acpAvailability[item.id] === !0).length : 0, acpSummaryCount = acpBackends.length > 0 ? `${acpEnabledCount}/${acpBackends.length}` : void 0, acpDocEndPunctuation = t("acpHint").includes("\uFF0C") ? "\u3002" : ".", acpSetting = React.createElement(
         "details",
@@ -7345,7 +7359,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
     .dshRemoteHiveAgent {
-      grid-template-columns: minmax(100px, 1fr) 1fr minmax(160px, 2fr);
+      grid-template-columns: 100px minmax(0, 1fr) minmax(200px, 1fr);
       align-items: center;
       column-gap: 12px;
     }
@@ -7354,7 +7368,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteHiveAgent > :last-child { grid-column: 1 / -1; }
     }
     .dshRemoteHiveMode { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    .dshRemoteHiveMode select { max-width: 65%; cursor: pointer; }
+    .dshRemoteHiveMode .dshRemoteModelSharePicker { width: 144px; max-width: 65%; }
+    .dshRemoteHiveMode select:disabled { opacity: .45; cursor: default; }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -7501,7 +7516,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       max-width: 420px;
     }
     .dshRemoteModelSharePicker>* { grid-area: 1/1; }
-    .dshRemoteModelShareSetting .dshRemoteModelSharePicker select {
+    :is(.dshRemoteModelShareSetting, .dshRemoteHiveMode) .dshRemoteModelSharePicker select {
       appearance: none;
       width: 100%;
       padding-inline-end: 32px;

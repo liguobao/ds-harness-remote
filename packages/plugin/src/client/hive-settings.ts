@@ -10,10 +10,12 @@ function memberName(agent: HiveMember) {
 
 export function createHiveRoomList(React: ClientReact) {
   const h = React.createElement
-  return function HiveRoomList({ control, disabled, t }: {
+  return function HiveRoomList({ control, disabled, t, hostName, chevron }: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
     disabled: boolean
     t: Translate
+    hostName?: string
+    chevron: unknown
   }) {
     const [rooms, setRooms] = React.useState<HiveRoomView[]>([])
     const [pending, setPending] = React.useState(true)
@@ -34,6 +36,15 @@ export function createHiveRoomList(React: ClientReact) {
     }
     React.useEffect(() => { void load() }, [])
 
+    const hostLabel = (agent: HiveMember) => {
+      const externalName = agent.hostName === 'Remote' ? undefined : agent.hostName
+      const name = agent.external ? externalName || agent.hostId : hostName
+      const source = t(agent.external ? 'hiveExternal' : 'local')
+      const title = agent.external && externalName ? `${externalName} · ${agent.hostId}` : name
+      return h('span', { className: 'dshRemoteAcpImplementation', title },
+        source, name && ' · ', name && h('bdi', null, name))
+    }
+
     const modePicker = (room: HiveRoomView, agent: HiveMember) => {
       const label = (id: string) => {
         if (id === 'full-access') return t('hiveFullAccess')
@@ -47,22 +58,23 @@ export function createHiveRoomList(React: ClientReact) {
       if (agent.external || !agent.options.some(option => option.id !== current)) {
         return h('span', null, t('hiveMode'), ' ', display)
       }
-      return h('label', { className: 'dshRemoteHiveMode' }, t('hiveMode'),
-        h('select', {
-          value: current, disabled: disabled || pending,
-          'aria-label': `${memberName(agent)} · ${t('hiveMode')}`,
-          onChange: (event: Event) => {
-            const mode = (event.target as HTMLSelectElement).value
-            if (mode === current || !agent.options.some(option => option.id === mode)) return
-            if ((mode === 'full-access' || mode === 'bypassPermissions')
-              && !window.confirm(t(mode === 'full-access' ? 'hiveFullConfirm' : 'hiveBypassConfirm',
-                { title: room.title, name: memberName(agent) }))) return
-            void load({ kind: 'mode', node: room.node, room: room.room, revision: room.revision,
-              seat: agent.seat, previous: agent.mode ?? null, mode })
-          },
+      const select = h('select', {
+        value: current, disabled: disabled || pending,
+        'aria-label': `${memberName(agent)} · ${t('hiveMode')}`,
+        onChange: (event: Event) => {
+          const mode = (event.target as HTMLSelectElement).value
+          if (mode === current || !agent.options.some(option => option.id === mode)) return
+          if ((mode === 'full-access' || mode === 'bypassPermissions')
+            && !window.confirm(t(mode === 'full-access' ? 'hiveFullConfirm' : 'hiveBypassConfirm',
+              { title: room.title, name: memberName(agent) }))) return
+          void load({ kind: 'mode', node: room.node, room: room.room, revision: room.revision,
+            seat: agent.seat, previous: agent.mode ?? null, mode })
         },
+      },
         agent.options.some(option => option.id === current) ? null : h('option', { value: current, disabled: true }, display),
-        agent.options.map(option => h('option', { key: option.id, value: option.id }, label(option.id)))))
+        agent.options.map(option => h('option', { key: option.id, value: option.id }, label(option.id))))
+      return h('label', { className: 'dshRemoteHiveMode' }, t('hiveMode'),
+        h('span', { className: 'dshRemoteModelSharePicker' }, select, chevron))
     }
 
     const removeButton = (room: HiveRoomView, agent?: HiveMember) => {
@@ -98,7 +110,7 @@ export function createHiveRoomList(React: ClientReact) {
           room.members.map(agent => h('div', { className: 'dshRemoteRpcRow', key: agent.seat },
             h('div', { className: 'dshRemoteRpcMethods dshRemoteHiveAgent' },
               h('strong', null, memberName(agent)),
-              h('span', null, t(agent.external ? 'hiveExternal' : 'local')),
+              hostLabel(agent),
               modePicker(room, agent)),
             removeButton(room, agent))))))
   }

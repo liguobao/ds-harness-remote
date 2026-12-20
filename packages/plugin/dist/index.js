@@ -137358,6 +137358,9 @@ var hiveData = external_exports.union([
 ]);
 var advertisement = external_exports.object({
   id: routingId,
+  // An advertised name is for display only. Ignore malformed names without
+  // dropping an otherwise valid host or changing how its identity is resolved.
+  name: external_exports.string().trim().min(1).max(128).regex(/^[^\p{Cc}\p{Cf}]+$/u).optional().catch(void 0),
   agents: external_exports.array(external_exports.object({ id: external_exports.string().max(64), label: external_exports.string().max(128).optional() })).max(128)
 });
 var HiveNeighbours = class {
@@ -137404,7 +137407,9 @@ var HiveNeighbours = class {
     for (const node2 of current) this.follow(node2);
   }
   lookup(id7, agent) {
-    return this.unique(id7)?.agents.find((a) => a.id === agent);
+    const host = this.unique(id7);
+    const match = host?.agents.find((a) => a.id === agent);
+    return match && { ...match, ...host?.name && { hostName: host.name } };
   }
   unique(id7) {
     const matches = Array.from(this.hosts.values()).filter((host) => host.id === id7);
@@ -137487,10 +137492,14 @@ var HiveFeeds = class {
   // identities, and cannot promote themselves by omitting the restriction.
   directNode;
   sequence = 0;
-  remoteAgent(host, agent) {
+  findRemoteAgent(host, agent) {
     const matches = Array.from(this.links.values()).flatMap((link3) => link3.peers.lookup(host, agent) ?? []);
-    if (matches.length !== 1) throw new Error("unreachable-agent");
-    return matches[0];
+    return matches.length === 1 ? matches[0] : void 0;
+  }
+  remoteAgent(host, agent) {
+    const match = this.findRemoteAgent(host, agent);
+    if (!match) throw new Error("unreachable-agent");
+    return match;
   }
   append(name2, body, key, publicBody) {
     const feed = this.feeds.get(name2) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] };
@@ -137965,6 +137974,8 @@ var Room = class {
         backend: member.agent.id,
         label: member.agent.label,
         external: "host" in member,
+        hostId: "host" in member ? member.host : void 0,
+        hostName: "host" in member ? this.feeds.findRemoteAgent(member.host, member.agent.id)?.hostName : void 0,
         options: "host" in member || this.lost.has(member) ? [] : member.settingsModes,
         mode: "host" in member || member.modeChange !== "idle" ? void 0 : member.mode
       };

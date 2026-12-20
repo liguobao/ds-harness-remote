@@ -61,10 +61,15 @@ export class HiveFeeds {
     private readonly result: (room: string, host: string, body: unknown) => void = () => {},
   ) {}
 
-  remoteAgent(host: string, agent: string) {
+  findRemoteAgent(host: string, agent: string) {
     const matches = Array.from(this.links.values()).flatMap(link => link.peers.lookup(host, agent) ?? [])
-    if (matches.length !== 1) throw new Error('unreachable-agent')
-    return matches[0]!
+    return matches.length === 1 ? matches[0] : undefined
+  }
+
+  remoteAgent(host: string, agent: string) {
+    const match = this.findRemoteAgent(host, agent)
+    if (!match) throw new Error('unreachable-agent')
+    return match
   }
 
   append(name: string, body: unknown, key?: string, publicBody?: unknown): void {

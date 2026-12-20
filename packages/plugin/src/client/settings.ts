@@ -1279,6 +1279,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       !hiveOpen ? null : !hiveEnabled ? React.createElement('p', { className: 'dshRemoteSettingsState' }, t('hiveOff'))
         : React.createElement(HiveRoomList, {
           key: savedServerUrl, control: props.control, disabled: busy || hiveBusy || !writable, t,
+          hostName: hostName || settingsView?.deviceName, chevron: settingsChevron,
         }))
 
     const acpEnabledCount = settingsView?.config.acp?.enabled === true

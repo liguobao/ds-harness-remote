@@ -12,6 +12,9 @@ export const hiveData = z.union([
 
 const advertisement = z.object({
   id: routingId,
+  // An advertised name is for display only. Ignore malformed names without
+  // dropping an otherwise valid host or changing how its identity is resolved.
+  name: z.string().trim().min(1).max(128).regex(/^[^\p{Cc}\p{Cf}]+$/u).optional().catch(undefined),
   agents: z.array(z.object({ id: z.string().max(64), label: z.string().max(128).optional() })).max(128),
 })
 interface Source {
@@ -74,7 +77,9 @@ export class HiveNeighbours {
   }
 
   lookup(id: string, agent: string) {
-    return this.unique(id)?.agents.find(a => a.id === agent)
+    const host = this.unique(id)
+    const match = host?.agents.find(a => a.id === agent)
+    return match && { ...match, ...(host?.name && { hostName: host.name }) }
   }
 
   private unique(id: string) {

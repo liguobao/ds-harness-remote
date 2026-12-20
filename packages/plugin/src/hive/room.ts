@@ -128,6 +128,8 @@ export class Room {
       return {
         seat, backend: member.agent.id, label: member.agent.label,
         external: 'host' in member,
+        hostId: 'host' in member ? member.host : undefined,
+        hostName: 'host' in member ? this.feeds.findRemoteAgent(member.host, member.agent.id)?.hostName : undefined,
         options: 'host' in member || this.lost.has(member) ? [] : member.settingsModes,
         mode: 'host' in member || member.modeChange !== 'idle' ? undefined : member.mode,
       }
