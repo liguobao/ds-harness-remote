@@ -20,6 +20,7 @@ export interface RemoteStatus {
   controlUnavailable?: boolean
   remoteToolsEnabled?: boolean
   taskNotificationsEnabled?: boolean
+  sidebarEntry?: SidebarEntryStyle
   startupError?: {
     code: string
     message: string
