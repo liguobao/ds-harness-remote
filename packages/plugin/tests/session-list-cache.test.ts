@@ -49,6 +49,81 @@ describe('filterSessionListProjections', () => {
     expect(kept.subagentCatalog).toEqual(values.subagentCatalog)
     expect(kept).not.toHaveProperty('unknownThing')
   })
+
+  it('preserves projections.kind when stripping archived sessions and their subagent descendants', () => {
+    const result = filterSessionListProjections(
+      'session/list',
+      {
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'arch-cached',
+              agentAvailable: false,
+              updatedAt: 10,
+              projections: { kind: 'cached', asOfSeq: 12, values: { title: 'Archived Cached', summary: 'Heavy' } },
+            },
+            {
+              sessionId: 'arch-sequenced',
+              agentAvailable: true,
+              updatedAt: 11,
+              projections: { kind: 'sequenced', asOfSeq: 15, values: { summary: 'Heavy Without Title' } },
+            },
+            {
+              sessionId: 'arch-sub',
+              parentSessionId: 'arch-cached',
+              origin: 'subagent',
+              agentAvailable: false,
+              updatedAt: 12,
+              projections: { kind: 'cached', asOfSeq: 4, values: { sessionTitle: 'Child Cached', turnOutline: [{ turn: 1 }] } },
+            },
+            {
+              sessionId: 'arch-no-values',
+              title: 'Header Only',
+              updatedAt: 13,
+              projections: { kind: 'migration-required' },
+            },
+          ],
+        },
+      },
+      { archivedSessionIds: ['arch-cached', 'arch-sequenced', 'arch-no-values'], archivedFilter: 'all' },
+    )
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        items: [
+          {
+            sessionId: 'arch-cached',
+            agentAvailable: false,
+            title: 'Archived Cached',
+            updatedAt: 10,
+            projections: { kind: 'cached', asOfSeq: 12, values: { title: 'Archived Cached' } },
+          },
+          {
+            sessionId: 'arch-sequenced',
+            agentAvailable: true,
+            updatedAt: 11,
+            projections: { kind: 'sequenced', asOfSeq: 15, values: {} },
+          },
+          {
+            sessionId: 'arch-sub',
+            parentSessionId: 'arch-cached',
+            origin: 'subagent',
+            agentAvailable: false,
+            title: 'Child Cached',
+            updatedAt: 12,
+            projections: { kind: 'cached', asOfSeq: 4, values: { title: 'Child Cached' } },
+          },
+          {
+            sessionId: 'arch-no-values',
+            title: 'Header Only',
+            updatedAt: 13,
+            projections: { kind: 'migration-required' },
+          },
+        ],
+      },
+    })
+  })
 })
 
 describe('HostSessionListCache', () => {
@@ -528,6 +603,7 @@ describe('HostSessionListCache', () => {
                   updatedAt: 90,
                   cwd: '/ws/arch',
                   projections: {
+                    kind: 'cached',
                     asOfSeq: 8,
                     values: {
                       title: 'Archived Title',
@@ -546,6 +622,7 @@ describe('HostSessionListCache', () => {
                   updatedAt: 95,
                   cwd: '/ws/arch',
                   projections: {
+                    kind: 'sequenced',
                     asOfSeq: 3,
                     values: {
                       sessionTitle: 'Subagent Title',
@@ -612,7 +689,7 @@ describe('HostSessionListCache', () => {
                     title: 'Archived Title',
                     updatedAt: 90,
                     cwd: '/ws/arch',
-                    projections: { asOfSeq: 8, values: { title: 'Archived Title' } },
+                    projections: { kind: 'cached', asOfSeq: 8, values: { title: 'Archived Title' } },
                   },
                 ],
               },
@@ -634,7 +711,7 @@ describe('HostSessionListCache', () => {
               title: 'Archived Title',
               updatedAt: 90,
               cwd: '/ws/arch',
-              projections: { asOfSeq: 8, values: { title: 'Archived Title' } },
+              projections: { kind: 'cached', asOfSeq: 8, values: { title: 'Archived Title' } },
             })
             expect(allItems.find(item => item.sessionId === 'arch-1-sub')).toEqual({
               sessionId: 'arch-1-sub',
@@ -643,7 +720,7 @@ describe('HostSessionListCache', () => {
               title: 'Subagent Title',
               updatedAt: 95,
               cwd: '/ws/arch',
-              projections: { asOfSeq: 3, values: { title: 'Subagent Title' } },
+              projections: { kind: 'sequenced', asOfSeq: 3, values: { title: 'Subagent Title' } },
             })
             expect(dispatch).toHaveBeenCalledTimes(1)
 
@@ -662,6 +739,7 @@ describe('HostSessionListCache', () => {
             expect(restoredArch).toMatchObject({
               sessionId: 'arch-1',
               projections: {
+                kind: 'cached',
                 asOfSeq: 8,
                 values: {
                   title: 'Archived Title',
