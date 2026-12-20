@@ -408,9 +408,9 @@ export class HarnessRemoteBridge {
   compactHistoryEnabled = false
   private readonly lifetime = new AbortController()
   readonly workspaceDownloads = new WorkspaceDownloadPeer(
-    (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true),
+    (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true, { additional: false }),
     () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
-    (office, args) => this.call({ endpoint: office + '/render', payload: { args: { ...args, priority: 'foreground' } } }, true),
+    (office, args) => this.call({ endpoint: office + '/render', payload: { args: { ...args, priority: 'foreground' } } }, true, { additional: false }),
   )
   private readonly streams = new Map<string, ActiveRemoteStream>()
   private readonly transfers = new PeerTransferStore({
@@ -460,7 +460,7 @@ export class HarnessRemoteBridge {
     previous?.disable()
   }
 
-  async call(input: unknown, binaryWorkspaceRead = false): Promise<TypertRpcResult> {
+  async call(input: unknown, binaryWorkspaceRead = false, options?: { additional?: boolean }): Promise<TypertRpcResult> {
     let params = callSchema.parse(input) as HarnessRemoteCallParams
     if (params.archivedFilter !== undefined && params.endpoint !== 'session/list') {
       throw new RpcError('INVALID_MESSAGE', 'archivedFilter is only supported for session/list.')
@@ -473,7 +473,7 @@ export class HarnessRemoteBridge {
       this.lifetime.signal.throwIfAborted()
       return { ok: true, value: await this.hive.call(params.payload, this.logger) }
     }
-    this.assertAllowed(params.endpoint, { additional: true })
+    this.assertAllowed(params.endpoint, { additional: options?.additional !== false })
     if (core03Streams.includes(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this endpoint.')
     if (params.endpoint === 'actionCards/act') await this.checkCardAction(params.payload)
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this terminal endpoint.')
@@ -851,8 +851,7 @@ export class HarnessRemoteBridge {
   async commitTransfer(input: unknown): Promise<HarnessApiTransferCommitResult> {
     const params = transferIdSchema.parse(input)
     const request = this.transfers.takeIncomingRequest(params.transferId, raw => callSchema.parse(raw))
-    this.assertAllowed(request.endpoint)
-    const response = await this.call(request)
+    const response = await this.call(request, false, { additional: false })
     return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request, response))
   }
 
@@ -884,7 +883,7 @@ export class HarnessRemoteBridge {
     if (!this.supportsBinaryWorkspaceRead()) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Binary workspace reads are unavailable.')
     const { payload } = z.object({ payload: z.object({ args: z.record(z.string(), z.unknown()) }).strict() }).strict().parse(input)
     if (!isCompleteWorkspaceRead(payload.args)) throw new RpcError('INVALID_MESSAGE', 'A complete workspace file read is required.')
-    const response = await this.call({ endpoint: 'workspaceFiles/readBytes', payload }, true)
+    const response = await this.call({ endpoint: 'workspaceFiles/readBytes', payload }, true, { additional: false })
     if (!response.ok) return { kind: 'inline' as const, response }
     if (!isJsonRecord(response.value)) throw new RpcError('INVALID_MESSAGE', 'Invalid workspace binary result.')
     const { data, ...metadata } = response.value

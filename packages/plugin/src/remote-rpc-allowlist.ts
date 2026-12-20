@@ -59,6 +59,7 @@ export const RESERVED_REMOTE_RPC_NAMESPACES: ReadonlySet<string> = new Set([
   'settings',
   'skills',
   'speech',
+  'subagent',
   'subagents',
   'terminal',
   'toolresults',

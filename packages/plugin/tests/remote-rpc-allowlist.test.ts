@@ -63,9 +63,14 @@ describe('remoteRpcAllowlist', () => {
       '$events/result',
       'agentBackends/call',
       'actionCards/act',
+      'subagent/history',
+      'subagent/unknown',
+      'Subagent/history',
+      'SUBAGENT/unknown',
     ]) {
       expect(() => normalizeRemoteRpcAllowlist([endpoint]), endpoint).toThrow(TypeError)
     }
+    expect(isValidAdditionalRemoteRpcEndpoint('usageMonitor/getSettings')).toBe(true)
   })
 
   it('re-validates at use time and rejects non-allowlisted endpoints', () => {
