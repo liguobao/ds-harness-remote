@@ -56,6 +56,7 @@ import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import { chatImageConnectionGeneration, requireConnectionRpc, requireSessionTools, sessionChatImageLoader, useAppStore } from '../state/store'
 import { type UiArtifact } from '../state/ui-artifacts'
 import type {
+  ApprovalActivity,
   ChatFile,
   ChatItem,
   ModelCatalogModel,
@@ -115,6 +116,7 @@ import { applyQuickPromptDraft, composerEditable, submitIntent } from './chat/co
 import { ExpandedComposer } from './chat/expanded-composer'
 import { ChatHeaderMenuPopover, type HeaderPopoverView } from './chat/header-menu-popover'
 import {
+  ApprovalCard,
   ChatImages,
   ChatItemView,
   ChatProcessGroup,
@@ -1237,7 +1239,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const [newSessionPending, setNewSessionPending] = useState(false)
   const creatingSessionRef = useRef(false)
   const lastNewSessionTimeRef = useRef(0)
-  const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages, hostId })
+  // Keep pending decisions outside both iOS scroll views. Leave the store
+  // untouched so settled approvals reappear in their original transcript order.
+  const { transcript, approval, approvalCount } = useMemo(() => {
+    const isPending = (item: ChatItem): item is ApprovalActivity =>
+      item.kind === 'approval' && item.outcome === undefined && item.sessionId === session?.sessionId
+    const approval = Platform.OS === 'ios' ? messages.find(isPending) : undefined
+    if (!approval) return { transcript: messages, approval, approvalCount: 0 }
+    const transcript = messages.filter(item => !isPending(item))
+    return { transcript, approval, approvalCount: messages.length - transcript.length }
+  }, [messages, session?.sessionId])
+  const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
@@ -1574,7 +1586,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
 
   const modelRetry = useAppStore(state => session === undefined || (session.backend ?? 'harness') !== 'harness'
     ? undefined : state.sessionLifecycles[session.sessionId]?.modelRetry)
-  const hasActiveChatItem = visibleMessages.some(isActiveChatItem)
+  const hasActiveChatItem = approval !== undefined || visibleMessages.some(isActiveChatItem)
   const replyActive = connected && (busy === 'send-message' || busy === 'stop-session' || (session?.running ?? false) || hasActiveChatItem)
 
   const turnsFetchControllerRef = useRef<AbortController | undefined>(undefined)
@@ -2232,7 +2244,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }, Platform.OS === 'ios' ? 280 : 80)
   }
 
-  const sessionBlank = visibleMessages.length === 0 && session.blank !== false
+  const sessionBlank = approval === undefined && visibleMessages.length === 0 && session.blank !== false
 
   const startNewSession = async () => {
     if (!connected) {
@@ -2645,7 +2657,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <View style={styles.splitMain} {...swipeRightTouchProps}>
         <TextSelectionAskAgentContext.Provider value={acpReadOnly ? undefined : handleAskAgentSelection}>
         {header}
-        <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
+        <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={transcript} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
         <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
         <>
         {showSyncBanner && (
@@ -2681,7 +2693,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onScrollEndDrag={onListDragEnd}
           onMomentumScrollBegin={onMomentumScrollBegin}
           onMomentumScrollEnd={onListMomentumEnd}
-          ListEmptyComponent={busy === `session:${session.sessionId}`
+          ListEmptyComponent={approval !== undefined ? null : busy === `session:${session.sessionId}`
             ? <View style={{ padding: spacing.xl }}><ActivityIndicator size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
           ListFooterComponent={replyActive ? (
@@ -2732,8 +2744,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
           </View>
         )}
       </>}</Animated.View></ChatErrorBoundary>
+        {approval !== undefined && (
+          <View style={[readableColumn, styles.approvalDock]}>
+            <ApprovalCard
+              key={`${memoryKey}:${approval.id}`}
+              item={approval}
+              onRespond={respondApproval}
+              dock={{ count: approvalCount, disabled: !connected || acpReadOnly, maxHeight: Math.min(200, height * 0.2) }}
+            />
+          </View>
+        )}
         </TextSelectionAskAgentContext.Provider>
-
 
       {mentionType !== null && (
         <Pressable
