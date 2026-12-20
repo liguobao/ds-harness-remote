@@ -48,7 +48,14 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
-const hiveSubscription = z.object({ args: z.object({ request: z.object({ node: nodeName }).strict() }).strict() }).strict()
+const hiveSubscription = z.object({
+  args: z.object({
+    request: z.object({
+      node: nodeName,
+      hiveOnly: z.boolean().optional(),
+    }).strict(),
+  }).strict(),
+}).strict()
 type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -343,8 +350,8 @@ export class HiveHost {
   }
 
   watch(payload: unknown, signal: AbortSignal) {
-    const { node } = hiveSubscription.parse(payload).args.request
-    const stream = this.feeds.watch(node, signal)
+    const { node, hiveOnly } = hiveSubscription.parse(payload).args.request
+    const stream = this.feeds.watch(node, signal, { hiveOnly: hiveOnly === true })
     this.publish()
     return stream
   }

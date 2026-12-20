@@ -798,4 +798,38 @@ describe('DSH Go Hive', () => {
     expect(acp.respond).toHaveBeenCalledTimes(1)
     expect(codex.respond).not.toHaveBeenCalled()
   })
+
+  it('accepts hiveOnly: true on agentBackends/watch and denies private session feeds', async () => {
+    const { hive, acp } = fixture()
+    acp.callHive.mockResolvedValueOnce({ sessionId: 'secret-chat' }).mockResolvedValueOnce({ availableModes: [] })
+    const opened = await hive.call(envelope({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } }))
+    expect(opened.ok).toBe(true)
+    const privateFeed = (opened.result as { feed: string }).feed
+
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'peer-host', hiveOnly: true }), controller.signal)[Symbol.asyncIterator]()
+    const hello = (await stream.next()).value as { v: number; node: string }
+    expect(hello.v).toBe(1)
+    await stream.next() // initial node announcement
+
+    expect(await hive.call(envelope({
+      op: 'frames',
+      node: 'peer-host',
+      frames: [
+        ['open', 1, privateFeed, {}],
+        ['open', 2, `${hello.node}/hive`, {}],
+      ],
+    }))).toMatchObject({ ok: true })
+
+    const denied = (await stream.next()).value as { frames: unknown[][] }
+    expect(denied.frames).toContainEqual(['data', 1, null])
+    const hiveData = denied.frames.find(f => f[0] === 'data' && f[1] === 2)
+      ?? ((await stream.next()).value as { frames: unknown[][] }).frames.find(f => f[0] === 'data' && f[1] === 2)
+    expect(hiveData).toBeDefined()
+    expect(Array.isArray(hiveData![2])).toBe(true)
+
+    controller.abort()
+    await stream.return?.()
+    hive.close()
+  })
 })

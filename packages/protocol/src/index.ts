@@ -653,6 +653,9 @@ export const controlCapabilities = [
 export const WORKSPACE_DOWNLOAD_CAPABILITY = 'workspace.download.binary.v1' as const
 export const WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = 'workspace.download.office.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = 'workspace.download.chunk.1m.v1' as const
+export const AGENT_BACKENDS_CAPABILITY = 'agent.backends.v1' as const
+export const DSH_GO_AGENTS_CAPABILITY = 'dsh.go.agents.v1' as const
+export const DSH_GO_AGENTS_ONLY_CAPABILITY = 'dshgo.agents-only.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024
 
 export const workspaceDownloadFileSchema = z.object({
@@ -702,6 +705,9 @@ export const harnessCapabilityValues = [
   'codex.appserver.transfer.v1',
   'codex.project.manage.v1',
   'plugin.route.v1',
+  AGENT_BACKENDS_CAPABILITY,
+  DSH_GO_AGENTS_CAPABILITY,
+  DSH_GO_AGENTS_ONLY_CAPABILITY,
 ] as const
 
 export type TransportCapability = typeof transportCapabilities[number]
@@ -1020,6 +1026,9 @@ export interface RemoteHistoryConfigureParams {
 
 export interface HarnessTransportDescription {
   capabilities: string[]
+  harnessVersion?: string | null
+  hasDsh?: boolean
+  gatewayId?: string | null
   workspaceTypes?: RemoteWorkspaceTypeDescription[]
   sameLinkIpv6Endpoints?: string[]
   sameLinkIpv6PairProbe?: true
