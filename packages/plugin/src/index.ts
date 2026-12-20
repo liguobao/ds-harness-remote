@@ -14,6 +14,7 @@ import {
   type EntryConfig,
   type ResolvedConfig,
 } from './config.js'
+import { storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from './control-runtime.js'
 import type { HostWebServerLike } from './control-route.js'
 import {
@@ -528,6 +529,7 @@ async function activate(
             return undefined
           }
         },
+        entryId,
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined
@@ -714,10 +716,12 @@ async function activate(
       try {
         current = resolveConfig(settingsBinding?.get() ?? readConfig())
       } catch {
+        runtime?.setRemoteRpcAllowlist?.([])
         return
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false
       liveModelShareEnabled = current.modelShare.enabled
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist)
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare()
         return
@@ -964,7 +968,10 @@ function extractProfileFromBaseUrl(candidate: unknown): string | undefined {
  */
 function readEntryConfig(entry: EntryConfig | ConfigShape | undefined): ConfigInput {
   if (entry === undefined) return {}
-  return isEntryConfig(entry) ? entry.get() : entry
+  const input = isEntryConfig(entry) ? entry.get() : entry
+  // Some Host generations supply the raw snapshot without running the entry schema.
+  return input.remoteRpcAllowlist === undefined ? input
+    : { ...input, remoteRpcAllowlist: storedRemoteRpcAllowlist(input.remoteRpcAllowlist) }
 }
 
 /** Whether a config value is the Loader's live volatile reference. */

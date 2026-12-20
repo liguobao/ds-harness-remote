@@ -48,9 +48,10 @@ Harness 仅使用官方 Typert invoke、stream、`$events` / `$events/result`；
 Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，不读取 Harness 内部 SessionStore 或重建业务模型。
 
 - Unary、respond、stream open/close 进入对应固定 allowlist；问答限 `userQuestions/answer|attachWait`（断线释放 claim）；`session/list` 超 2,048 行时 Host 只留最新根会话并提升 `projections.values.title`，Client 先过滤再截断。
+- 第三方插件兼容仅通过 Host 本机 `remoteRpcAllowlist` 显式 opt-in：精确 `<namespace>/<method>`、默认空、最多 64 条，仅作用于 unary `call`；内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝，`openStream` 不接受附加端点，远程客户端不能修改该配置；本机修改后对存量连接即时生效。Host 读取含非法条目的旧配置时停用整份附加白名单，保留其他设置并允许本机修正。保存不合法的修改会被拒绝，已生效的配置保持不变。
 - 图片 Prompt 和大 History / attachment 走已协商的有界 transfer，保持原生业务 envelope。
 - 官方命令仅使用 Host 注册的目录与 handler；不允许反射任意 service。
-- 官方 settings 写入限实时注册的命名空间，`settings/update|replace|mutate` 禁远程改 `ds-harness-remote`/`dsh-remote`；启动仅自动禁用自有 `@dsh-remote/plugin`，严禁误禁他人 `dsh-remote`；credential 只写入有界引用，不返回秘密值。
+- 官方 settings 写入限实时注册的命名空间，`settings/update|replace|mutate` 禁远程改 Remote 实际配置项及 `ds-harness-remote`、`dsh-remote`、`ds-remote`；启动仅自动禁用自有 `@dsh-remote/plugin`，严禁误禁他人 `dsh-remote`；credential 只写入有界引用，不返回秘密值。
 - `packages/plugin/src/plugin-route-bridge.ts`（与 `HarnessRemoteBridge` `dsBot/call` 共享白名单与脱敏边界）仅放行 `api/session/uploadFileBinary`、受限 `plugin/git-worktree/worktree` 与 `packages/plugin/tests/fixtures/ds-bot-v0.4.6-endpoints.json` 178 端点及旧版兼容（`btw`/`btw-cancel`/`room-continue`/`bot-new-part`/`bot-open-part`/`provider-models-save`）。保持固定 30s 预算与不重放 mutation（`localDsBotCall` 仅在终端不可用错误码时进入 30s 冷却回落 HTTP），拒绝 `dsh-update-install`、`phone-*` 与电脑控制专有端点；请求校验 `approval-answer.choice` 仅限 `'allow'|'reject'`、拒绝 `image.parent` 并剥离 `set-prefs` 桌面外观键，响应剥离 `folders.data` 与 `state` 敏感/桌面私有字段。
 - 禁止通用文件系统写入、native open/picker、动态 Cordis runtime/source、任意目标路径附件访问与远程桌面 RPC。仅以下七类受限写入例外：
   1. `workspace.upload(.lan).v1` 写会话验证根（排他 tmp + `fsync` + 原子不覆盖；直连 1 GiB / 中继普通用户 20 MiB、有效会员 100 MiB，动态复检 `channel.mode`；LAN 限 `>=1 MiB`，发 `open` 后禁换通道重放，Host 仅在本机非回环 RFC1918 IPv4 临时监听，Client 锁死 RTC 选中 IPv4 禁 DNS/公网/loopback，凭 10s 一次性票据绑定 connection/device key/session/upload 并随父连接回收）。

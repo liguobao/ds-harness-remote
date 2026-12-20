@@ -155,6 +155,83 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
   })
 
+  it('repairs stale policies locally, fails closed on invalid saves and never activates an uncommitted edit', async () => {
+    const settings = settingsBinding({ remoteRpcAllowlist: ['dynamicCordisRunner/getClientCode'], terminal: { enabled: false } })
+    const setRemoteRpcAllowlist = vi.fn()
+    const host = { hostStatus: () => ({}), setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig({}), await temporaryDirectory(), settings, undefined, host))
+    const save = (remoteRpcAllowlist: string[]) => handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist }, signal())
+    expect(await save(['account/login'])).toMatchObject({ ok: false, error: { details: { remoteCode: 'INVALID_MESSAGE' } } })
+    vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
+    expect(await save(['usageMonitor/getSettings'])).toMatchObject({ ok: false })
+    expect(setRemoteRpcAllowlist).not.toHaveBeenCalled()
+    expect(await save(['usageMonitor/getSettings'])).toMatchObject({ ok: true })
+    expect(settings.get()).toMatchObject({ terminal: { enabled: false }, remoteRpcAllowlist: ['usageMonitor/getSettings'] })
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'])
+    expect(await save([])).toMatchObject({ ok: true })
+    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith([])
+  })
+
+  it('persists the Host-local additional RPC allowlist and forwards it to the Host runtime', async () => {
+    const settings = settingsBinding({})
+    const setRemoteRpcAllowlist = vi.fn()
+    const host = { hostStatus: () => ({}), setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteRpcAllowlist: [] } },
+    })
+    expect(await handler('settings.remoteRpcAllowlist.set', {
+      remoteRpcAllowlist: [' usageMonitor/getSettings ', 'usageMonitor/getSettings'],
+    }, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteRpcAllowlist: ['usageMonitor/getSettings'] } },
+    })
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'])
+    expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
+    expect(await handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: ['settings/update'] }, signal())).toMatchObject({
+      ok: false,
+      error: { details: { remoteCode: 'INVALID_MESSAGE' } },
+    })
+    expect(await handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: 'usageMonitor/getSettings' }, signal())).toMatchObject({
+      ok: false,
+      error: { details: { remoteCode: 'INVALID_MESSAGE' } },
+    })
+    expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
+  })
+
+  it('returns the committed allowlist even if an older settings read is still probing a backend', async () => {
+    const directory = await temporaryDirectory()
+    const command = join(directory, 'slow-policy-probe')
+    const settings = settingsBinding({ acp: { enabled: true, backends: [{ id: 'slow', command, enabled: true }] } })
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined, undefined))
+    const check = vi.mocked(defaultCheckExecutableAsync)
+    const original = check.getMockImplementation()
+    let release!: (value: boolean) => void
+    const blocked = new Promise<boolean>(resolve => { release = resolve })
+    let started = false
+    check.mockImplementation(async candidate => {
+      if (candidate !== command || started) return false
+      started = true
+      return blocked
+    })
+    try {
+      const stale = handler('settings.get', {}, signal())
+      await vi.waitFor(() => expect(started).toBe(true))
+      const remoteRpcAllowlist = ['usageMonitor/getSettings']
+      const write = handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist }, signal())
+      await vi.waitFor(() => expect(settings.get().remoteRpcAllowlist).toEqual(remoteRpcAllowlist))
+      release(false)
+      expect(await stale).toMatchObject({ ok: true, value: { config: { remoteRpcAllowlist: [] } } })
+      expect(await write).toMatchObject({ ok: true, value: { config: { remoteRpcAllowlist } } })
+      expect(await handler('settings.get', {}, signal())).toMatchObject({ ok: true, value: { config: { remoteRpcAllowlist } } })
+    } finally {
+      release(false)
+      if (original) check.mockImplementation(original)
+      else check.mockReset()
+    }
+  })
+
   it('includes sidebarEntry in status and reflects settings.appearance.set', async () => {
     const settings = settingsBinding({})
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))

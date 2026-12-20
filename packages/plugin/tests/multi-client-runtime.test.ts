@@ -1657,6 +1657,7 @@ function config(): ResolvedConfig {
     modelShare: { enabled: true },
     terminal: { enabled: false },
     httpServerAllowlist: [],
+    remoteRpcAllowlist: [],
     sidebar: { entry: 'standard' },
     loopback: { ports: [] },
     enabled: true,

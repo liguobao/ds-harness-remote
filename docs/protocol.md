@@ -1243,8 +1243,8 @@ Session Reference、只读 `directoryPicker/list`、单次调用 `directoryPicke
 endpoints、只读 `remoteAccess/follow`，以及 Gateway 内部的 `$events` 和
 `$events/result`。明确禁止 `directoryPicker/pick`、
 `session/openWorkspacePath`、Settings/native open、动态 Cordis package/source/runtime 操作、
-Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。endpoint 必须命中代码内固定集合，不能
-根据 Typert registry 动态扩张。Harness 的目录列表可返回 `canCreateDirectory: true`。此时 Client 可单次调用 `directoryPicker/createDirectory`，传入 `{ args: { path, name } }`，在现有绝对父目录下创建一个未占用名称的子目录并返回绝对路径字符串。该操作不注册工作区，不自动重放。
+Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。内置 endpoint 必须命中代码内固定集合，不能
+根据 Typert registry 动态扩张。Host 本机可按 §25 第 7 项为第三方插件追加精确的一元调用，不能放行本机专属、账号、插件管理、桌面控制或通用文件系统接口。Harness 的目录列表可返回 `canCreateDirectory: true`。此时 Client 可单次调用 `directoryPicker/createDirectory`，传入 `{ args: { path, name } }`，在现有绝对父目录下创建一个未占用名称的子目录并返回绝对路径字符串。该操作不注册工作区，不自动重放。
 
 Harness 0.2.3-alpha.4 的 `models/catalog`、`models/initializeDefaultModel`、
 `desktopFiles/canOpen` 和 `desktopFiles/applications` 对应既有会话端点，仅接受 unary。
@@ -2227,7 +2227,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 4. TLS/WSS 不能替代 Noise secure channel。
 5. Client 不能请求通用 shell/filesystem RPC 绕过 Harness；原生 terminal、loopback 与经 capability 协商的 `workspace.upload.v1` 各自遵循固定边界。上传只写入 Host 为当前会话验证的根目录，不接受 Client 目标路径。
 6. Permission 只能映射 Harness 当前 request，默认 fail closed。
-7. `harness.remote.call.endpoint`、`codex.app.call.method` 与 `agent.acp.call.method` 必须命中各自编译期固定 allowlist；禁止通过对象反射、Typert/Cordis registry、service 名或任意 endpoint 扩权。
+7. `harness.remote.call.endpoint`、`codex.app.call.method` 与 `agent.acp.call.method` 必须命中各自编译期固定 allowlist；禁止通过对象反射、Typert/Cordis registry、service 名或任意 endpoint 扩权。唯一有界例外：Host 所有者可在本机配置 `remoteRpcAllowlist` 显式追加精确 `<namespace>/<method>` 的第三方 Harness 一元端点（默认空，最多 64 条）；内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝，附加白名单仅适用于 unary `harness.remote.call`，不适用于 `openStream`，且远程客户端不得修改。
 8. 当前 Harness v1 只允许 Remote `allow_once`/`deny`，不得伪造 session grant。
 9. Device revoke 使 token、membership 和现有 connection 失效。
 10. 重放/乱序/身份不匹配的 secure frame 必须拒绝。

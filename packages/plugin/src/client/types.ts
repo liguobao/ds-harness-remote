@@ -226,6 +226,7 @@ interface PluginSettings {
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   remoteTools?: { enabled?: boolean }
+  remoteRpcAllowlist?: string[]
   notifications?: { enabled?: boolean }
   forceRelay?: boolean
   logLevel?: 'debug' | 'info' | 'warn' | 'error'

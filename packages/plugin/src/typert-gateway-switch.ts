@@ -1,6 +1,7 @@
 import { WORKSPACE_BINARY_ENDPOINTS } from './remote-typert-gateway.js'
 import { openRemoteTerminal } from './terminal-carrier-compat.js'
 import { remoteUnaryEndpoint } from './typert-unary-compat.js'
+import { LOCAL_ONLY_NAMESPACES } from './typert-gateway-contract.js'
 import type {
   LegacyWireStreamOpen,
   LocalTypertGateway,
@@ -36,7 +37,6 @@ interface RuntimeGateway extends TypertGatewayLike {
 }
 
 const REMOTE_COMMAND_METHODS = ['execute', 'list'] as const
-const LOCAL_ONLY_NAMESPACES = new Set(['dynamicCordisRunner'])
 
 export interface RemoteCommandSupport {
   execute: boolean

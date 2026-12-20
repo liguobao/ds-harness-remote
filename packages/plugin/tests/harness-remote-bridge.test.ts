@@ -3384,6 +3384,7 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
       { name: 'missing ns', payload: { args: { patch: {} } }, code: 'INVALID_MESSAGE' },
       { name: 'empty ns', payload: { args: { ns: '', patch: {} } }, code: 'INVALID_MESSAGE' },
       { name: 'direct ds-harness-remote ns', payload: { args: { ns: 'ds-harness-remote', patch: {} } }, code: 'PERMISSION_DENIED' },
+      { name: 'direct ds-remote ns', payload: { args: { ns: 'ds-remote', ops: [] } }, code: 'PERMISSION_DENIED' },
       { name: 'direct dsh-remote ns', payload: { args: { ns: 'dsh-remote', ops: [] } }, code: 'PERMISSION_DENIED' },
     ]
     await runScenarios(endpoints.flatMap(endpoint => cases.map(({ name, payload, code }) => ({
@@ -3720,6 +3721,59 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('allows Host-configured additional third-party unary endpoints without widening streams or reserved namespaces', async () => {
+    const dispatch = vi.fn(async (method: string) => ({ ok: true as const, value: { method } }))
+    let additional: ReadonlySet<string> = new Set(['usageMonitor/getSettings'])
+    const bridge = new HarnessRemoteBridge(
+      gateway({ dispatch }),
+      vi.fn(async () => undefined),
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined,
+      () => additional,
+      'custom-remote-profile',
+    )
+    await expect(bridge.call({ endpoint: 'usageMonitor/getSettings', payload: { args: { id: 1 } } }))
+      .resolves.toEqual({ ok: true, value: { method: 'usageMonitor/getSettings' } })
+    expect(dispatch).toHaveBeenCalledWith('usageMonitor/getSettings', { args: { id: 1 } }, expect.any(AbortSignal))
+    await expect(bridge.call({ endpoint: 'usageMonitor/other', payload: { args: {} } }))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await expect(bridge.openStream({ streamId: 'additional', endpoint: 'usageMonitor/getSettings', payload: { args: {} } }))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    const transferId = '00000000-0000-4000-8000-0000000000e1'
+    const transferBytes = new TextEncoder().encode(JSON.stringify({
+      endpoint: 'usageMonitor/getSettings',
+      payload: { args: {} },
+    }))
+    bridge.openTransfer({ transferId, totalBytes: transferBytes.byteLength, totalChunks: 1 })
+    bridge.appendTransfer({ transferId, index: 0, data: Buffer.from(transferBytes).toString('base64') })
+    await expect(bridge.commitTransfer({ transferId })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    await expect(bridge.call({ endpoint: 'usageMonitor/getSettings', payload: { args: {}, peer: {} } }))
+      .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    // A hand-edited reserved endpoint stays rejected even if it reaches the getter.
+    additional = new Set(['settings/unknown', 'session/unknown', 'dynamicCordisRunner/getClientCode', 'account/login', 'pluginMarket/install'])
+    for (const endpoint of ['usageMonitor/getSettings', 'dynamicCordisRunner/getClientCode', 'account/login', 'pluginMarket/install']) {
+      await expect(bridge.call({ endpoint, payload: { args: {} } })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    }
+    for (const endpoint of ['settings/update', 'settings/replace', 'settings/mutate']) {
+      await expect(bridge.call({ endpoint, payload: { args: { ns: 'custom-remote-profile', patch: { remoteRpcAllowlist: ['other/run'] } } } }))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+    }
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    await expect(bridge.call({ endpoint: 'settings/unknown', payload: { args: { ns: 'other' } } }))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await expect(bridge.call({ endpoint: 'session/unknown', payload: { args: {} } }))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    // Existing connections observe new Host-local entries without reconnecting.
+    additional = new Set(['usageMonitor/getSettings', 'usageMonitor/getUsage'])
+    await expect(bridge.call({ endpoint: 'usageMonitor/getUsage', payload: { args: {} } }))
+      .resolves.toEqual({ ok: true, value: { method: 'usageMonitor/getUsage' } })
+    // Without a Host-local allowlist the same third-party endpoint stays closed.
+    const closed = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn())
+    await expect(closed.call({ endpoint: 'usageMonitor/getSettings', payload: { args: {} } }))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
   })
 })
 

@@ -915,6 +915,7 @@ describe('Cordis plugin lifecycle', () => {
     vi.stubEnv('DSH_HOME', dshHome2)
     const volatileStorePath = join(dshHome2, 'ds-harness-remote', 'model-share.json')
     let volatileHostControl = true
+    let volatileAllowlist: string[] = ['dynamicCordisRunner/getClientCode']
     const llmChunk = { type: 'text', delta: 'hello' }
     let releaseStream!: () => void
     const streamGate = new Promise<void>(resolve => { releaseStream = resolve })
@@ -923,6 +924,7 @@ describe('Cordis plugin lifecycle', () => {
         ...disabledAgentDomains,
         hostControl: { enabled: volatileHostControl },
         modelShare: { enabled: true },
+        remoteRpcAllowlist: volatileAllowlist,
       }),
     }
     const ctx = new Context()
@@ -950,12 +952,14 @@ describe('Cordis plugin lifecycle', () => {
         borrower: { sources: {} },
       }), 'utf8')
       const hostRuntime = ctx.get('dsHarnessRemote') as unknown as {
+        remoteRpcAllowlist?: ReadonlySet<string>
         modelShareFactory?: (deviceId: string) => {
           listShared: (deviceId: string) => Promise<{ models: Array<{ id: string }> }>
           open: (deviceId: string, req: unknown) => Promise<unknown>
           drain: (deviceId: string, req: unknown) => Promise<{ done: boolean; finished?: { reason: string } }>
         } | undefined
       }
+      expect(hostRuntime.remoteRpcAllowlist?.size).toBe(0)
       const host = hostRuntime.modelShareFactory?.('peer-volatile')
       expect(host).toBeDefined()
       await vi.waitFor(async () => {
@@ -970,15 +974,21 @@ describe('Cordis plugin lifecycle', () => {
       expect(firstVol.done).toBe(false)
       const parked = host!.drain('peer-volatile', { streamId: 'vol-stream', waitMs: 5_000 })
       volatileHostControl = false
+      volatileAllowlist = ['usageMonitor/getSettings']
       const selfFilter = Object.create(fiber.ctx) as Record<symbol, unknown>
       selfFilter[Context.filter] = (owner: { fiber: unknown }) => owner.fiber === fiber
       ;(fiber.ctx as unknown as { emit: (thisArg: unknown, event: string, paths: unknown) => void })
-        .emit(selfFilter, 'loader/volatile-update', [['hostControl', 'enabled']])
+        .emit(selfFilter, 'loader/volatile-update', [['hostControl', 'enabled'], ['remoteRpcAllowlist']])
       const drained = await Promise.race([
         parked,
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('parked drain did not wake on volatile hostControl disable')), 1_500)),
       ])
       expect(drained.done).toBe(true)
+      expect(hostRuntime.remoteRpcAllowlist?.has('usageMonitor/getSettings')).toBe(true)
+      volatileAllowlist = ['usageMonitor/getSettings', 'account/logout']
+      ;(fiber.ctx as unknown as { emit: (thisArg: unknown, event: string, paths: unknown) => void })
+        .emit(selfFilter, 'loader/volatile-update', [['remoteRpcAllowlist']])
+      expect(hostRuntime.remoteRpcAllowlist?.size).toBe(0)
     } finally {
       releaseStream?.()
       await fiber.dispose()
