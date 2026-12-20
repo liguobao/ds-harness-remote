@@ -763,7 +763,98 @@ describe('ordered history recovery', () => {
 
 })
 
+async function withRecoveryClock(run: () => Promise<void>) {
+  vi.useFakeTimers()
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+  const recovery = new ForegroundConnectionRecovery(useAppStore.getState, options => useAppStore.getState().reconnect(options))
+  const unsubscribe = useAppStore.subscribe(() => recovery.update())
+  try {
+    recovery.setActive(true)
+    await run()
+  } finally {
+    unsubscribe()
+    recovery.setActive(false)
+    random.mockRestore()
+    vi.useRealTimers()
+  }
+}
+
 describe('session restore state machine', () => {
+  it('keeps the carrier and restores history when the last-device preference cannot be saved', () =>
+    withRecoveryClock(async () => {
+      useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
+      storage.saveLastConnectedDeviceId.mockRejectedValue(new Error('storage unavailable'))
+      expect(await useAppStore.getState().reconnect()).toBe(true)
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(useAppStore.getState().connection.phase).toBe('connected')
+      expect(transport.connect).toHaveBeenCalledOnce()
+      expect(transport.close).not.toHaveBeenCalled()
+      expect(proxy.sessionHistory).toHaveBeenCalledOnce()
+    }))
+
+  it('bounds read-only recovery on the same carrier and rejects stale or terminal retries', async () => {
+    await runScenarios(['recovers', 'exhausted', 'refused', 'reauth', 'disconnect', 'changed-host', 'changed-session',
+      'new-load', 'new-connection', 'sending'].map(outcome => ({ name: outcome, run: () => withRecoveryClock(async () => {
+      useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
+      const timeout = Object.assign(new Error('timed out'), { code: 'RPC_TIMEOUT' })
+      proxy.sessionHistory.mockRejectedValueOnce(outcome === 'refused'
+        ? Object.assign(new Error('timed out'), { code: 'MEMBERSHIP_REQUIRED', retryable: false }) : timeout)
+      expect(await useAppStore.getState().reconnect()).toBe(false)
+      expect(useAppStore.getState().connection.phase).toBe('connected')
+      await vi.advanceTimersByTimeAsync(5_499)
+      expect(proxy.sessionHistory).toHaveBeenCalledOnce()
+      if (outcome === 'reauth') useAppStore.setState({ reauthRequired: true })
+      if (outcome === 'disconnect') await useAppStore.getState().disconnect()
+      if (outcome === 'changed-host') useAppStore.setState({ selectedDevice: { deviceId: 'other' } as never })
+      if (outcome === 'changed-session') useAppStore.setState({ selectedSession: { ...session, sessionId: 's2' } })
+      if (outcome === 'new-load') await useAppStore.getState().openSession(session)
+      if (outcome === 'new-connection') await useAppStore.getState().reconnect({ restoreSession: false })
+      if (outcome === 'sending') useAppStore.setState({ busyAction: 'send-message' })
+      const retries = outcome === 'recovers' || outcome === 'exhausted'
+      if (retries) {
+        proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error('stream unavailable'), { code: 'STREAM_TIMEOUT' }))
+        if (outcome === 'exhausted') proxy.sessionHistory.mockRejectedValue(timeout)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(proxy.sessionHistory).toHaveBeenCalledTimes(2)
+        await vi.advanceTimersByTimeAsync(22_499)
+        expect(proxy.sessionHistory).toHaveBeenCalledTimes(2)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(proxy.sessionHistory).toHaveBeenCalledTimes(3)
+        if (outcome === 'recovers') expect(useAppStore.getState().error).toBeUndefined()
+        else expect(useAppStore.getState().error).toBeDefined()
+      }
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(proxy.sessionHistory).toHaveBeenCalledTimes(retries ? 3 : outcome === 'new-load' ? 2 : 1)
+      expect(transport.connect).toHaveBeenCalledTimes(outcome === 'new-connection' ? 2 : 1)
+      expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+      expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
+      expect(acp.prompt).not.toHaveBeenCalled()
+    }) })), prepareScenario1)
+  })
+
+  it('recovers a timed-out CodeX subscription without reconnecting or starting a turn', () =>
+    withRecoveryClock(async () => {
+      const selected = { ...session, backend: 'codex' as const, sessionId: 'codex:thread-1', nativeId: 'thread-1' }
+      useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never,
+        selectedSession: selected, sessions: [selected] })
+      transport.hasCodex.mockReturnValue(true)
+      codex.request.mockImplementation(async (method: string) => {
+        if (method === 'thread/read') return { thread: { id: 'thread-1', cwd: '/project', status: { type: 'idle' } } }
+        if (method === 'dsh/sessionHistory') return { header: { id: 'codex:thread-1' }, records: [], hasMore: false }
+        if (method === 'model/list') return { data: [] }
+        throw new Error('unexpected request')
+      })
+      codex.subscribe.mockRejectedValueOnce(Object.assign(new Error('stream timeout'), { code: 'STREAM_TIMEOUT' }))
+        .mockResolvedValue({ streamId: 'restored', close: async () => undefined })
+      expect(await useAppStore.getState().reconnect()).toBe(false)
+      await vi.advanceTimersByTimeAsync(5_500)
+      expect(useAppStore.getState().codexReadySessionId).toBe('codex:thread-1')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(codex.subscribe).toHaveBeenCalledTimes(2)
+      expect(transport.connect).toHaveBeenCalledOnce()
+      expect(codex.request.mock.calls.every(([method]) => ['thread/read', 'dsh/sessionHistory', 'model/list'].includes(method))).toBe(true)
+    }))
+
   it('recovers only current turn lifecycle from snapshots', async () => {
     await runScenarios(
       [
@@ -967,6 +1058,7 @@ describe('session restore state machine', () => {
   })
 
   it('automatically rediscovers Pro when a cold connection uses a cached standard route', async () => {
+    vi.useFakeTimers()
     const standard = 'https://test-dsh.r2049.cn'
     const pro = 'https://test-pro.r2049.cn'
     let saved: string | null = standard
@@ -985,13 +1077,17 @@ describe('session restore state machine', () => {
         throw new Error('rediscover gateway')
       })
       await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)
-      await vi.waitFor(() => expect(useAppStore.getState().connection.phase).toBe('connected'))
+      await vi.advanceTimersByTimeAsync(999)
+      expect(transport.connect).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(8_001)
+      expect(useAppStore.getState().connection.phase).toBe('connected')
       expect(transport.connect.mock.calls.map(call => call[0])).toEqual([standard, pro])
       expect(api.discoverHostGateway.mock.calls).toEqual([['host']])
       expect(saved).toBe(pro)
     } finally {
       unsubscribe()
       recovery.setActive(false)
+      vi.useRealTimers()
     }
   })
 
@@ -1091,7 +1187,7 @@ describe('session restore state machine', () => {
       const options = transport.connect.mock.calls[0]![5] as { onClose: (options: { retryable: boolean }) => void }
       options.onClose({ retryable: true })
       expect(useAppStore.getState().connection.phase).toBe('offline')
-      await vi.advanceTimersByTimeAsync(1_000)
+      await vi.advanceTimersByTimeAsync(9_000)
       expect(transport.connect).toHaveBeenCalledTimes(2)
       expect(codex.subscribe).toHaveBeenCalledTimes(2)
       expect(codex.request.mock.calls.filter(([method]) => method === 'dsh/sessionHistory')).toHaveLength(2)
@@ -1358,7 +1454,7 @@ describe('session restore state machine', () => {
       },
       {
         name: 'recovers when the carrier closes while the resume probe is in flight',
-        run: async () => {
+        run: () => withRecoveryClock(async () => {
           const device = { deviceId: 'host' } as never
           useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
           await useAppStore.getState().connectDevice(device)
@@ -1370,13 +1466,16 @@ describe('session restore state machine', () => {
           expect(useAppStore.getState().connection.phase).toBe('offline')
           finish(false)
           await checking
+          await vi.advanceTimersByTimeAsync(4_999)
+          expect(transport.connect).toHaveBeenCalledOnce()
+          await vi.advanceTimersByTimeAsync(1)
           expect(transport.connect).toHaveBeenCalledTimes(2)
           expect(useAppStore.getState().connection.phase).toBe('connected')
-        },
+        }),
       },
       ...['healthy', 'failed', 'rejected', 'disconnect', 'refused', 'replacement'].map(outcome => ({
         name: `handles ${outcome} while the second resume probe is in flight`,
-        run: async () => {
+        run: () => withRecoveryClock(async () => {
           const device = { deviceId: 'host' } as never
           useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
           await useAppStore.getState().connectDevice(device)
@@ -1401,12 +1500,14 @@ describe('session restore state machine', () => {
           else finish(outcome === 'healthy')
           await checking
           const recovers = !['disconnect', 'refused', 'replacement'].includes(outcome)
+          if (recovers) expect(transport.connect).toHaveBeenCalledOnce()
+          await vi.advanceTimersByTimeAsync(5_000)
           expect(transport.connect).toHaveBeenCalledTimes(recovers || outcome === 'replacement' ? 2 : 1)
           if (recovers) expect(useAppStore.getState().connection.phase).toBe('connected')
           if (outcome === 'disconnect') expect(useAppStore.getState().selectedDevice).toBeUndefined()
           if (outcome === 'replacement') expect(useAppStore.getState().selectedDevice?.deviceId).toBe('other-host')
           if (outcome === 'refused') expect(useAppStore.getState().connection.phase).toBe('offline')
-        },
+        }),
       })),
       {
         name: 'ignores an old failed health check after explicit disconnect',

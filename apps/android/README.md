@@ -177,10 +177,14 @@ An established carrier closing in the background gets up to three jittered recov
 at 5–20, 75–105 and 185–215 seconds from the start of background recovery. A known network
 outage pauses attempts. A network return can advance an earlier attempt to within 1–10 seconds,
 while the last attempt remains reserved for a late Host. No new background attempt starts
-after 240 seconds. Foreground recovery uses its own retry schedule.
+after 240 seconds. A connection must stay up for 30 seconds to renew the background
+budget. A timer delivered at least 10 seconds late waits another random 1–10 seconds
+within the original deadline. Foreground gateway retries also use jitter.
 Auto transport retries a lost WebRTC path over a fresh
 Relay connection; explicit TURN/Relay preferences are preserved. Recovery reloads the selected
-session and history without resending prompts, answers or terminal input. Replaced connections,
+session and history without resending prompts, answers or terminal input. Transient read or
+subscription failures can retry twice on the same carrier after 3–8 and 15–30 seconds.
+Replaced connections,
 protocol refusals and reauthentication stop automatic retries. Offline chat hides the thinking
 indicator until the channel is restored. Recovery reuses the existing foreground service,
 Headless JS task and wake lock across failed attempts, rather than attempting to start a new

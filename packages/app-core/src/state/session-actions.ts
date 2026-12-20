@@ -48,6 +48,14 @@ import type { AppState, HandoffSessionResult } from './store-state'
 export const ACP_PAGE_SIZE = 60
 const BUILT_IN_ACP_HISTORY_BACKENDS = new Set<string>(ACP_BUILT_IN_BACKENDS.filter(backend => backend !== 'cursor'))
 const AUTO_HISTORY_PAGES = 3
+const RESTORE_READ_WINDOWS_MS = [[3_000, 8_000], [15_000, 30_000]] as const
+
+function transientRestoreFailure(error: unknown): boolean {
+  if (!(error instanceof Error) || ('retryable' in error && error.retryable === false)) return false
+  if (!('code' in error) || error.code === undefined) return isRpcTimeoutError(error)
+  return isRecoverableTransportError(error) || isStreamTimeoutError(error)
+    || error.code === 'RPC_TIMEOUT' || error.code === 'CONNECTION_FAILED'
+}
 const CODEX_CONTEXT_PROMPTS = 8
 export const cachedSnapshotItems = new WeakSet<ChatItem>()
 
@@ -1281,6 +1289,26 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         return opened
       } catch (error) {
         if (!current()) return false
+        // A new carrier is already authenticated. Retry only the read and
+        // subscription path, outside reconnectFlight, never another dial.
+        const attempt = options?.recoveryAttempt
+        if (attempt !== undefined) {
+          set({ busyAction: undefined, error: friendlyError(error) })
+          const window = RESTORE_READ_WINDOWS_MS[attempt]
+          if (!window || !transientRestoreFailure(error)
+            || (isStreamTimeoutError(error) && isSubagentSession(session))) return false
+          const [start, end] = window
+          const timer = setTimeout(() => {
+            const state = get()
+            const selected = state.selectedSession
+            if (!current() || state.reauthRequired || state.connection.phase !== 'connected'
+              || state.selectedDevice?.deviceId !== hostId || selected?.sessionId !== session.sessionId
+              || selected.backend !== session.backend || state.busyAction || runtime.reconnectFlight) return
+            void state.openSession(selected, { fillCompletedTurn: false, recoveryAttempt: attempt + 1 })
+          }, Math.round(start + Math.random() * (end - start)))
+          readAbort.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+          return false
+        }
         // A subagent address that never answers must not burn a full reconnect
         // cycle on every open; top-level session stalls still fall back to
         // forceRelay once (the pre-bounding recovery path).

@@ -188,7 +188,7 @@ const mocks = vi.hoisted(() => {
   let sharePickState: { phase: 'idle' | 'pick-device' | 'pick-session'; revision: number } = { phase: 'idle', revision: 0 }
 
   const recoveryInstances: Array<{ setActive: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>
-    setNetworkAvailable: ReturnType<typeof vi.fn> }> = []
+    setNetworkAvailable: ReturnType<typeof vi.fn>; reconnect: () => Promise<boolean> }> = []
   const getConnectionGeneration = vi.fn(() => 1)
   const stopConnectionRecovery = vi.fn(async () => undefined)
   const hideSplashAsync = vi.fn(async () => undefined)
@@ -321,7 +321,7 @@ vi.mock('../src/services/connection-recovery', () => ({
     setNetworkAvailable = vi.fn()
     setActive = vi.fn()
     update = vi.fn()
-    constructor() {
+    constructor(_read: unknown, readonly reconnect: () => Promise<boolean>) {
       mocks.recoveryInstances.push(this)
     }
   },
@@ -445,7 +445,7 @@ describe('useAppLifecycle', () => {
   beforeEach(resetMocks)
   afterEach(() => hookHarness.reset())
 
-  it('pauses iOS reconnects in background and probes on return', () => {
+  it('pauses iOS reconnects in background and leaves offline return to the retry owner', () => {
     mocks.platform.OS = 'ios'
     mocks.appState.selectedDevice = makeDevice()
     mocks.appState.connection = { phase: 'offline', retryable: true }
@@ -459,7 +459,8 @@ describe('useAppLifecycle', () => {
     expect(mocks.appState.reconnect).not.toHaveBeenCalled()
     for (const listener of mocks.appStateListeners) listener('active')
     expect(mocks.recoveryInstances[0]!.setActive).toHaveBeenLastCalledWith(true)
-    expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
+    expect(mocks.appState.resumeConnection).not.toHaveBeenCalled()
+    expect(mocks.appState.reconnect).not.toHaveBeenCalled()
   })
 
   it('refreshes a stale offline snapshot after iOS suspension without redialing on duplicate events', () => {
@@ -476,8 +477,27 @@ describe('useAppLifecycle', () => {
     expect(mocks.appState.reconnect).not.toHaveBeenCalled()
     for (const listener of mocks.appStateListeners) listener('active')
     mocks.getNetInfoListener()!({ type: 'wifi', isConnected: true })
-    expect(mocks.recoveryInstances[0]!.setNetworkAvailable).toHaveBeenLastCalledWith(true)
-    expect(mocks.appState.reconnect).toHaveBeenCalledOnce()
+    expect(mocks.recoveryInstances[0]!.setNetworkAvailable).toHaveBeenLastCalledWith(true, false)
+    expect(mocks.appState.reconnect).not.toHaveBeenCalled()
+    expect(mocks.appState.resumeConnection).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the live bot view once when a delayed foreground reconnect completes', async () => {
+    mocks.appState.selectedDevice = makeDevice()
+    mocks.appState.connection = { phase: 'offline', retryable: true }
+    mocks.botTeamState.state = { bots: [], rooms: [] }
+    hookHarness.flush(() => useAppLifecycle({
+      routeName: 'chat', reset: vi.fn(), hostSwitcherOpen: false, setHostSwitcherOpen: vi.fn(),
+      homeMenuOpen: false, setHomeMenuOpen: vi.fn(),
+    }))
+    for (const listener of mocks.appStateListeners) listener('background')
+    for (const listener of mocks.appStateListeners) listener('active')
+    expect(mocks.botTeamState.refreshLive).not.toHaveBeenCalled()
+    const pending = mocks.recoveryInstances[0]!.reconnect()
+    mocks.appState.connection = { phase: 'connected', retryable: true }
+    await pending
+    expect(mocks.botTeamState.refreshLive).toHaveBeenCalledOnce()
+    expect(mocks.botTeamState.refreshLive).toHaveBeenCalledWith({ forceFull: true })
   })
 
   it('does not stay paused when the post-suspension network query fails', async () => {
@@ -495,7 +515,7 @@ describe('useAppLifecycle', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(mocks.recoveryInstances[0]!.setNetworkAvailable).toHaveBeenLastCalledWith(true)
-    expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
+    expect(mocks.appState.resumeConnection).not.toHaveBeenCalled()
   })
 
   it('absorbs a brief network gap and bounds repeated offline notifications', () => {
@@ -564,11 +584,12 @@ describe('useAppLifecycle', () => {
 
     mocks.appState.connection = { phase: 'offline', retryable: true }
     netListener({ type: 'wifi', isConnected: true })
-    expect(mocks.appState.reconnect).toHaveBeenCalledTimes(1)
+    expect(mocks.recoveryInstances[0]!.setNetworkAvailable).toHaveBeenLastCalledWith(true, false)
+    expect(mocks.appState.reconnect).not.toHaveBeenCalled()
 
     mocks.appState.connection = { phase: 'connected', retryable: true }
     netListener({ type: 'unknown', isConnected: true })
-    expect(mocks.appState.reconnect).toHaveBeenCalledTimes(1)
+    expect(mocks.appState.reconnect).not.toHaveBeenCalled()
     vi.useFakeTimers()
     try {
       netListener({ type: 'cellular', isConnected: true })
@@ -579,7 +600,7 @@ describe('useAppLifecycle', () => {
       vi.advanceTimersByTime(250)
       expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
       expect(mocks.appState.resumeConnection).toHaveBeenCalledWith('route-change')
-      expect(mocks.appState.reconnect).toHaveBeenCalledTimes(1)
+      expect(mocks.appState.reconnect).not.toHaveBeenCalled()
       netListener({ type: 'cellular', isConnected: true })
       mocks.getConnectionGeneration.mockReturnValueOnce(2)
       vi.advanceTimersByTime(750)
