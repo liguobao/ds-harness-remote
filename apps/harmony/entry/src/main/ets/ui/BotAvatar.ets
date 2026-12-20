@@ -9,7 +9,7 @@ import { lightPalette, Palette } from '../services/Theme';
  * 路径数据一个字都不用改——与 Android 同源，所以两边长得一样。
  * 眼睛用底色填充，等价于 Android 的蒙版挖空（ArkUI 没有 SVG 蒙版）。
  *
- * 角色路径与配色来自 DeepSeek-Bot v0.2.0（Apache-2.0，见 rawfile/bot/LICENSE）。
+ * 角色路径与配色来自 DeepSeek-Bot v0.2.0–v0.4.1（Apache-2.0，见 rawfile/bot/LICENSE）。
  */
 @Component
 export struct BotAvatar {
@@ -66,7 +66,7 @@ export struct BotAvatar {
           .height(this.avatarSize)
           .commands(scalePath(eyePath(eye), this.unitScale()))
           .fill(this.look().eyeColor)
-      }, (eye: number[], index: number) => index.toString())
+      }, (eye: number[], index: number) => index.toString() + ':' + eye.join(',') + ':' + this.avatarSize)
     }
     .width(this.avatarSize)
     .height(this.avatarSize)

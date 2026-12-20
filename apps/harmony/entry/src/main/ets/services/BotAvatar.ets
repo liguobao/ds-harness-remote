@@ -3,14 +3,13 @@
  *
  * 与 Android `screens/bot/avatar.tsx` 同一套算法与数据：形状/配色都由 id 哈希决定，
  * 所以同一个 bot 在安卓、DSH desktop 和鸿蒙上长得一样。
- * 角色路径与配色来自 DeepSeek-Bot v0.2.0（Apache-2.0，见 rawfile/bot/LICENSE）。
+ * 角色路径与配色来自 DeepSeek-Bot v0.2.0–v0.4.1（Apache-2.0，见 rawfile/bot/LICENSE）。
  *
  * ArkUI 没有 SVG 蒙版，Android 是把眼睛从 body 上「挖空」露出底色；
  * 这里改成先画 body、再用背景色画眼睛，视觉等价。
  */
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
-import { resourceManager } from '@kit.LocalizationKit';
 import { logWarn } from '../util/Log';
 
 class Character {
@@ -22,7 +21,17 @@ class Character {
 }
 
 /** 与 Android 完全一致的形状候选顺序（只影响哈希落点，顺序不能改）。 */
-const SHAPES: string[] = ['star', 'moon', 'gumdrop', 'peanut', 'bunny', 'kitty', 'acorn'];
+const SHAPES: string[] = ['star', 'moon', 'cloud', 'octopus', 'spark', 'bear', 'puppy', 'sprout',
+  'bloom', 'squircle', 'gumdrop', 'peanut', 'bunny', 'kitty', 'acorn'];
+const SHAPE_ALIASES: Map<string, string> = new Map<string, string>([
+  ['zed', 'bear'], ['wave', 'octopus'], ['hex', 'bloom'], ['cushion', 'squircle'],
+  ['dolphin', 'whale'], ['turtle', 'acorn'], ['crab', 'octopus'], ['puffer', 'cloud'],
+  ['jelly', 'octopus'], ['starfish', 'star'], ['seahorse', 'whale']
+]);
+const INK_ALIASES: Map<string, string> = new Map<string, string>([
+  ['kimi', 'charcoal'], ['zai', 'graphite'], ['minimax', 'rose'], ['stepfun', 'sky'],
+  ['mimo', 'tangerine'], ['qwen', 'cobalt']
+]);
 const INKS: string[] = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta'];
 
 let characters: Map<string, Character> | undefined = undefined;
@@ -40,8 +49,8 @@ export function initBotAvatars(context: common.Context): void {
       const value = rawCharacters[key] as Record<string, Object>;
       const character = new Character();
       character.body = value['body'] as string;
-      character.shade = value['shade'] as string;
-      character.light = value['light'] as string;
+      character.shade = (value['shade'] as string) ?? '';
+      character.light = (value['light'] as string) ?? '';
       const eyes = value['eyes'] as Object[];
       for (const eye of eyes) {
         const tuple = eye as number[];
@@ -91,7 +100,8 @@ export function botAvatarStyle(id: string, avatarShape: string, color: string,
   let shapeHash: number = Math.imul(seed ^ (seed >>> 16), 73244475);
   shapeHash = Math.imul(shapeHash ^ (shapeHash >>> 13), 3266489909);
   const style = new BotAvatarStyle();
-  const wanted: string = avatarShape.length > 0 ? avatarShape
+  const selected = SHAPE_ALIASES.get(avatarShape) ?? avatarShape;
+  const wanted: string = characters?.has(selected) ? selected : id.length === 0 ? 'gumdrop'
     : SHAPES[((shapeHash ^ (shapeHash >>> 16)) >>> 0) % SHAPES.length];
   const character = characters?.get(wanted) ?? characters?.get('gumdrop');
   style.shape = wanted;
@@ -102,7 +112,8 @@ export function botAvatarStyle(id: string, avatarShape: string, color: string,
   let t: number = (seed + 1831565813) | 0;
   let n: number = Math.imul(t ^ (t >>> 15), 1 | t);
   n = (n + Math.imul(n ^ (n >>> 7), 61 | n)) ^ n;
-  const inkName: string = color.length > 0 ? color
+  const ink = INK_ALIASES.get(color) ?? color;
+  const inkName: string = inks?.has(ink) || /^#[0-9a-f]{6}$/i.test(ink) ? ink : id.length === 0 ? 'black'
     : INKS[Math.floor((((n ^ (n >>> 14)) >>> 0) / 4294967296) * INKS.length)];
   if (/^#[0-9a-f]{6}$/i.test(inkName)) {
     style.fill = inkName;

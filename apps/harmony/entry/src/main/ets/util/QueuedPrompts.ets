@@ -59,10 +59,8 @@ export function parseQueuedPrompts(values: Record<string, Object> | undefined): 
 /**
  * 本地乐观行该不该算「排队中」。
  *
- * 主机 `inbox` 投影是权威：它在队列里就必须显示在排队条上。但**不能**用一个
- * 缺席的投影把标记清掉——消息刚发出、主机还没写进 inbox 时，抢着清会让它
- * 先跳进内容区再被拉回队列栏。真正出队的时刻由 `user/message` 回投带来，
- * 那一路会把 queued 置 false。
+ * 未被采纳的乐观行不能因一次空快照就消失；AppRuntime 另以主机下发的队列项 ID
+ * 追踪已采纳的行，并在主机删除或 user/message 结算时移除。
  *
  * `queuedRpcIds === undefined` 表示没拿到投影，返回 `current` 原样不动。
  */

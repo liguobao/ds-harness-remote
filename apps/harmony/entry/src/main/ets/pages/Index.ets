@@ -1,3 +1,4 @@
+import { HostImageTarget, isRemoteImage, parseHostImage } from '../util/MarkdownImage';
 import { ImageLoad } from '../util/ImageLoad';
 import { LocalFileLink, parseLocalFileLink } from '../util/LocalFileLink';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
@@ -484,11 +485,6 @@ struct Index {
       this.botDetail = undefined;
       return true;
     }
-    // bot 会话里返回先回 Bot 列表，别一路退到 Agent 会话页。
-    if (this.botTarget !== undefined) {
-      this.closeBotConversation();
-      return true;
-    }
     if (this.terminalOpen) {
       this.closeTerminalPage();
       return true;
@@ -616,6 +612,10 @@ struct Index {
     }
     if (this.showSessions) {
       this.closeDrawer();
+      return true;
+    }
+    if (this.botTarget !== undefined) {
+      this.closeBotConversation();
       return true;
     }
     if (this.phase === PHASE_CHAT && !this.isLandscape) {
@@ -746,6 +746,8 @@ struct Index {
       const sessionId: string = decodeSessionLink(span.linkHref);
       if (sessionId.length > 0) {
         this.botTarget = undefined;
+        this.botTabOpen = false;
+        this.closeDrawer();
         this.runtime.openSession(sessionId);
       } else {
         promptAction.showToast({ message: this.tr('无法打开这个会话链接') });
@@ -836,6 +838,10 @@ struct Index {
     this.queuedRows = this.runtime.queuedPrompts();
     if (this.phase !== PHASE_CHAT || this.currentSessionId !== this.runtime.currentSessionId) {
       this.images.cancelPending();
+    }
+    if (this.runtime.currentSessionId !== this.currentSessionId && this.botTarget !== undefined
+      && this.runtime.currentSessionId !== this.botTarget.sessionId) {
+      this.botTarget = undefined;
     }
     this.currentSessionId = this.runtime.currentSessionId;
     this.currentSessionTitle = this.runtime.currentSessionTitle;
@@ -1232,9 +1238,10 @@ struct Index {
     // 用 runtime 的当前会话判断，别用页面上的副本：bot 会话刚打开时页面状态
     // 可能还慢一拍，那会让 bot 消息被当成普通 prompt 发出去。
     const activeSessionId: string = this.runtime.currentSessionId;
-    const botActive: boolean = bot !== undefined
-      && (bot.sessionId === activeSessionId || bot.sessionId === this.currentSessionId);
-    if (botActive && bot !== undefined) {
+    if (bot !== undefined) {
+      if (bot.sessionId !== activeSessionId || this.reconnecting) {
+        return;
+      }
       if (picked.length > 0) {
         promptAction.showToast({ message: this.tr('Bot 会话暂不支持图片') });
         return;
@@ -1243,10 +1250,11 @@ struct Index {
         promptAction.showToast({ message: this.tr('此主机上的 DS-Bot 为只读') });
         return;
       }
+      this.cancelDraftSaveTimer();
       this.promptInput = '';
       this.pendingQuotes = [];
       this.expandedQuoteIndices = [];
-      this.runtime.saveDraft(this.currentSessionId, '', []);
+      this.runtime.saveDraft(activeSessionId, '', []);
       this.runtime.sendBotMessage(bot, outgoing);
       return;
     }
@@ -1393,6 +1401,10 @@ struct Index {
     if (this.uploadingFile) {
       return Promise.resolve();
     }
+    const sessionId: string = this.runtime.currentSessionId;
+    const deviceId: string = this.runtime.connectedDeviceId;
+    const isCurrent = (): boolean => this.runtime.currentSessionId === sessionId
+      && this.runtime.connectedDeviceId === deviceId && !this.runtime.reconnecting;
     const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
     options.maxSelectNumber = 4;
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker();
@@ -1400,7 +1412,7 @@ struct Index {
       if (uris.length === 0) {
         return;
       }
-      const sessionId: string = this.runtime.currentSessionId;
+      if (!isCurrent()) return;
       if (sessionId.length === 0 || !this.runtime.supportsWorkspaceUpload()) {
         promptAction.showToast({ message: this.tr('当前主机不支持文件上传') });
         return;
@@ -1409,6 +1421,7 @@ struct Index {
       const paths: string[] = [];
       try {
         for (const uri of uris) {
+          if (!isCurrent()) return;
           const path: string = await this.uploadPickedFile(sessionId, uri);
           paths.push(path);
         }
@@ -1418,7 +1431,7 @@ struct Index {
       } finally {
         this.uploadingFile = false;
       }
-      if (paths.length === 0) {
+      if (!isCurrent() || paths.length === 0) {
         return;
       }
       const refs: string[] = [];
@@ -1608,13 +1621,17 @@ struct Index {
     const head: string[] = lines.slice(0, 18);
     // 折叠线可能落在代码块中间。留个未闭合的围栏会让解析器把「…」和后面
     // 所有内容都当成代码，整条消息变成一个巨大的代码块；这里把围栏补齐。
-    let fences: number = 0;
+    let fence: string = '';
     for (const line of head) {
-      if (/^ {0,3}(```|~~~)/.test(line)) {
-        fences++;
+      const match = line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+      if (match === null) continue;
+      if (fence.length === 0) {
+        fence = match[1];
+      } else if (match[1].startsWith(fence) && match[2].trim().length === 0) {
+        fence = '';
       }
     }
-    const tail: string = fences % 2 === 1 ? '\n```\n\n…' : '\n\n…';
+    const tail: string = fence.length > 0 ? '\n' + fence + '\n\n…' : '\n\n…';
     return head.join('\n') + tail;
   }
 
@@ -5201,7 +5218,7 @@ struct Index {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-          if (item.requestRpcId.length > 0) {
+          if (item.queueItemId.length > 0) {
             Text(this.tr('插队'))
               .fontSize(this.fs(11))
               .fontColor(this.pal().primary)
@@ -5219,7 +5236,7 @@ struct Index {
           }
         }
         .width('100%')
-      }, (item: ChatItem) => item.id + ':' + item.text.length)
+      }, (item: ChatItem) => item.sessionId + ':' + item.id + ':' + item.queueItemId + ':' + item.text)
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -5621,9 +5638,9 @@ struct Index {
       this.botDetail = row;
       return;
     }
-    // 留在 bot 模式里渲染这条会话，别退回 Agent 列表：botTabOpen 保持为 true，
-    // 工作区体会因为 botTarget 非空而渲染 ChatScreen。
     this.botTarget = row;
+    this.botDetail = undefined;
+    this.closeDrawer();
     this.runtime.openSession(row.sessionId);
   }
 
@@ -5631,6 +5648,8 @@ struct Index {
   private closeBotConversation(): void {
     this.botTarget = undefined;
     this.botDetail = undefined;
+    this.botTabOpen = true;
+    if (!this.isLandscape) this.openDrawer();
     this.loadBotCatalog();
   }
 
@@ -5817,14 +5836,7 @@ struct Index {
         }
       })
       if (this.botTabOpen) {
-        // Bot 模式是一个自包含界面（对齐 Android BotModeScreen）：选中 Bot 后
-        // 就地渲染它的会话，而不是退回 Agent 的会话列表——那正是之前「点 Bot
-        // 却进了普通 Agent 会话」的原因。
-        if (this.botTarget !== undefined) {
-          this.ChatScreen()
-        } else {
-          this.BotCatalogPage()
-        }
+        this.BotCatalogPage()
       } else {
       if (connected && this.workspaceSearchOpen) {
         Row({ space: 8 }) {
@@ -10310,49 +10322,6 @@ function decodeSessionLink(href: string): string {
   }
 }
 
-function isRemoteImage(src: string): boolean {
-  return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:');
-}
-
-/** Host 本机图片地址（如 rinko 的 http://127.0.0.1:<port>/...），须经 loopback 通道拉取。 */
-class HostImageTarget {
-  port: number = 0;
-  path: string = '';
-}
-
-function parseHostImage(src: string): HostImageTarget | undefined {
-  const prefix: string = 'http://';
-  if (!src.startsWith(prefix)) {
-    return undefined;
-  }
-  const rest: string = src.substring(prefix.length);
-  const slash: number = rest.indexOf('/');
-  if (slash < 0) {
-    return undefined;
-  }
-  const hostPort: string = rest.substring(0, slash);
-  const colon: number = hostPort.lastIndexOf(':');
-  if (colon < 0) {
-    return undefined;
-  }
-  const host: string = hostPort.substring(0, colon);
-  if (host !== '127.0.0.1' && host !== 'localhost') {
-    return undefined;
-  }
-  const portText: string = hostPort.substring(colon + 1);
-  if (!/^\d+$/.test(portText)) {
-    return undefined;
-  }
-  const port: number = Number(portText);
-  if (port < 1024 || port > 65535) {
-    return undefined;
-  }
-  const target: HostImageTarget = new HostImageTarget();
-  target.port = port;
-  target.path = '/' + rest.substring(slash + 1);
-  return target;
-}
-
 /** base64 → PixelMap；主机 readBytes 给的是标准 base64。 */
 function decodeBase64Image(base64: string): Promise<PixelMap> {
   const bytes: Uint8Array = new util.Base64Helper().decodeSync(base64);
@@ -10435,12 +10404,13 @@ function sameWorkspacePath(left: string, right: string): boolean {
     while (out.length > 1 && (out.endsWith('/') || out.endsWith('\\'))) {
       out = out.substring(0, out.length - 1);
     }
-    return out.replace(/[/\\]{2,}/gu, '/');
+    const unc: boolean = /^[/\\]{2}/u.test(out);
+    return (unc ? '/' : '') + out.replace(/[/\\]+/gu, '/');
   };
   const a: string = normalize(left);
   const b: string = normalize(right);
   // Windows 主机不区分大小写；Linux/macOS 区分，统一小写会把两个不同目录并成一个。
-  const windowsStyle: boolean = /^[a-zA-Z]:[\\/]/u.test(a) || a.startsWith('\\\\');
+  const windowsStyle: boolean = /^[a-zA-Z]:[\\/]/u.test(a) || a.startsWith('//');
   return windowsStyle ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 

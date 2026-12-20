@@ -23,7 +23,7 @@ export function lastNameOfUri(uri: string): string {
 export function sanitizeUploadName(raw: string): string {
   let name: string = raw.replace(/[\x00-\x1f\x7f]/gu, '').replace(/[<>:"|?*\\/]/gu, '_').trim();
   name = name.replace(/[. ]+$/u, '');
-  if (name.startsWith('.dsh-upload-')) {
+  if (name.toLowerCase() === '.git' || name.startsWith('.dsh-upload-')) {
     name = '_' + name.substring(1);
   }
   if (name.length === 0 || name === '.' || name === '..') {
@@ -39,9 +39,14 @@ export function sanitizeUploadName(raw: string): string {
   // 按字节收而不是按字符收：中文名一个字符就 3 字节，按字符截会超限。
   const dot: number = name.lastIndexOf('.');
   const ext: string = dot > 0 ? name.substring(dot) : '';
-  let stem: string = dot > 0 ? name.substring(0, dot) : name;
-  while (stem.length > 0 && encoder.encodeInto(stem + ext).byteLength > MAX_UPLOAD_NAME_BYTES) {
-    stem = stem.substring(0, stem.length - 1);
+  const stem: string = dot > 0 ? name.substring(0, dot) : name;
+  let remaining: number = MAX_UPLOAD_NAME_BYTES - encoder.encodeInto(ext).byteLength;
+  let prefix: string = '';
+  for (const char of stem) {
+    remaining -= encoder.encodeInto(char).byteLength;
+    if (remaining < 0) break;
+    prefix += char;
   }
-  return stem.length > 0 ? stem + ext : 'file';
+  const result: string = (prefix + ext).replace(/[. ]+$/u, '');
+  return prefix.length > 0 && result.length > 0 && result.toLowerCase() !== '.git' ? result : 'file';
 }

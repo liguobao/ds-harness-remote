@@ -119,6 +119,7 @@ export class HarnessRemoteSession {
   running: boolean = false;
   /** 正在排队、等本轮结束后才发出去的消息。 */
   queued: QueuedPrompt[] = [];
+  hasQueueSnapshot: boolean = false;
   blank: boolean = false;
   /** `'subagent'` 表示子代理会话；列表默认不展示（对齐 Desktop/Android）。 */
   origin: string = '';
@@ -634,7 +635,7 @@ export class HarnessAlphaClient {
     } catch (error) {
       // 打开过就必须收尾，否则这次上传会一直占着主机的两个名额之一直到超时。
       if (opened) {
-        await this.core.rpc('workspace.upload.abort', scope).catch(() => undefined);
+        this.core.rpc('workspace.upload.abort', scope, 5000).catch(() => undefined);
       }
       // ArkTS 不允许 throw 任意类型（arkts-limited-throw）。
       throw error instanceof Error ? error : new Error(String(error));
@@ -1081,12 +1082,13 @@ export class HarnessAlphaClient {
    * HOST 端方法名见 harness-remote-bridge 的放行清单 `session/updateQueue`。
    */
   async updateQueue(sessionId: string, itemId: string, kind: string): Promise<void> {
-    const args: Record<string, Object> = {
-      'sessionId': sessionId,
-      'itemId': itemId,
-      'update': { 'kind': kind } as Record<string, Object>
-    };
-    await this.callValue('session/updateQueue', args);
+    const action: Record<string, Object> = { 'kind': kind };
+    const request: Record<string, Object> = { 'sessionId': sessionId, 'itemId': itemId, 'action': action };
+    const args: Record<string, Object> = { 'request': request };
+    const result = asRecord(await this.callValue('session/updateQueue', args));
+    if (result?.['accepted'] !== true) {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host did not accept the queue update.');
+    }
   }
   /** 检索当前主机上的会话正文。 */
   async sessionSearch(query: string): Promise<HarnessRemoteSession[]> {
@@ -1846,6 +1848,7 @@ function normalizeSession(value: Object): HarnessRemoteSession | undefined {
     }
   }
   session.queued = parseQueuedPrompts(values);
+  session.hasQueueSnapshot = asArray(asRecord(values?.['inbox'])?.['next-turn']) !== undefined;
   if (values !== undefined) {
     const stats: Record<string, Object> | undefined = asRecord(values['sessionStats']);
     const turnsRaw: Object | undefined = stats !== undefined ? stats['turns'] : undefined;

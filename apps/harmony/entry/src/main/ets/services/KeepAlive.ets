@@ -28,7 +28,7 @@ export class KeepAlive {
   private static context: common.UIAbilityContext | undefined = undefined;
   private static pending: boolean = false;
   private static suspendWatched: boolean = false;
-  /** 是否被系统挂起过（与原因码分开，避免用 -1 当哨兵）。 */
+  /** 当前是否被系统挂起（与原因码分开，避免用 -1 当哨兵）。 */
   private static sawSuspend: boolean = false;
   /** 最近一次挂起原因码；只在 sawSuspend 为 true 时有意义，先给 0 占位。 */
   private static lastSuspendReason: number = 0;
@@ -42,7 +42,7 @@ export class KeepAlive {
     return KeepAlive.running;
   }
 
-  /** 诊断面板用：是否被挂起过。 */
+  /** 诊断面板用：当前是否被挂起。 */
   static wasSuspended(): boolean {
     return KeepAlive.sawSuspend;
   }
@@ -65,10 +65,8 @@ export class KeepAlive {
     try {
       backgroundTaskManager.on('continuousTaskSuspend',
         (info: backgroundTaskManager.ContinuousTaskSuspendInfo) => {
-          if (info.suspendState) {
-            KeepAlive.sawSuspend = true;
-            KeepAlive.lastSuspendReason = info.suspendReason;
-          }
+          KeepAlive.sawSuspend = info.suspendState;
+          KeepAlive.lastSuspendReason = info.suspendState ? info.suspendReason : 0;
           LinkLog.write('life', '长时任务被系统' + (info.suspendState ? '挂起' : '恢复')
             + '（reason=' + info.suspendReason + '）');
           logWarn('keepalive suspend state=' + info.suspendState + ' reason=' + info.suspendReason);
@@ -103,6 +101,8 @@ export class KeepAlive {
       const agent: WantAgent = await wantAgent.getWantAgent(info);
       await backgroundTaskManager.startBackgroundRunning(context,
         backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
+      KeepAlive.sawSuspend = false;
+      KeepAlive.lastSuspendReason = 0;
       KeepAlive.running = true;
       KeepAlive.watchSuspend();
       logInfo('keepalive: 长时任务已启动（multiDeviceConnection）');
@@ -122,6 +122,7 @@ export class KeepAlive {
     }
     const context: common.UIAbilityContext | undefined = KeepAlive.context;
     KeepAlive.running = false;
+    KeepAlive.sawSuspend = false;
     LinkLog.write('life', '保活结束');
     if (context === undefined) {
       return;

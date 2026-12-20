@@ -1,3 +1,4 @@
+import { isRemoteImage, parseHostImage } from '../util/MarkdownImage';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
@@ -45,7 +46,7 @@ export struct MarkdownView {
     Column({ space: 6 }) {
       ForEach(parseMarkdownCached(this.text, this.streaming), (block: MdBlock, index: number) => {
         this.Block(block, index.toString() + ':' + this.imageVersion)
-      }, (block: MdBlock, index: number) => index.toString() + ':' + blockSig(block))
+      }, (block: MdBlock, index: number) => index.toString() + ':' + this.imageVersion + ':' + blockSig(block))
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -235,17 +236,15 @@ export struct MarkdownView {
       .border({ width: { bottom: 1 }, color: this.palette.border })
       Scroll() {
         Column() {
-          ForEach(block.codeText.split('\n'), (line: string, index: number) => {
-            Text(line.length > 0 ? line : ' ')
-              .fontSize(this.fs(12.5))
-              .fontFamily('monospace')
-              .fontColor(this.palette.text)
-              .textAlign(TextAlign.Start)
-              .wordBreak(WordBreak.BREAK_ALL)
-              .copyOption(CopyOptions.LocalDevice)
-              .editMenuOptions(this.menuOptions(line.length > 0 ? line : ' ', false))
-              .onTextSelectionChange((start: number, end: number) => { this.onSelectionChange(start, end); })
-          }, (line: string, index: number) => index.toString())
+          Text(block.codeText)
+            .fontSize(this.fs(12.5))
+            .fontFamily('monospace')
+            .fontColor(this.palette.text)
+            .textAlign(TextAlign.Start)
+            .wordBreak(WordBreak.BREAK_ALL)
+            .copyOption(CopyOptions.LocalDevice)
+            .editMenuOptions(this.menuOptions(block.codeText, false))
+            .onTextSelectionChange((start: number, end: number) => { this.onSelectionChange(start, end); })
         }
         // 没有 nowrap，横向滚动的文本必须给一个确定宽度，否则会按视口宽度折行。
         // codeVp 是按基准字号算的，实际渲染字号随 fontScale 放大，宽度也得跟着放大，
@@ -338,7 +337,7 @@ export struct MarkdownView {
   @Builder
   ImageCard(span: MdSpan, path: string) {
     Column({ space: 4 }) {
-      if (isRemoteImage(span.imageSrc)) {
+      if (isRemoteImage(span.imageSrc) && parseHostImage(span.imageSrc) === undefined) {
         // 远端链接不直接抓：消息正文不可信，抓图会暴露设备 IP。
         Text('[' + (span.imageAlt.length > 0 ? span.imageAlt : t('图片')) + ']')
           .fontSize(this.fs(13))
@@ -459,10 +458,6 @@ export struct MarkdownView {
   }
 }
 
-function isRemoteImage(src: string): boolean {
-  return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:');
-}
-
 function cellAlign(align: number): TextAlign {
   return align === 1 ? TextAlign.Center : (align === 2 ? TextAlign.End : TextAlign.Start);
 }
@@ -541,15 +536,27 @@ function fileKindLabel(name: string): string {
  * 把旧内容冻住，所以把内容摘要也拼进去。
  */
 function blockSig(block: MdBlock): string {
-  return block.kind + ':' + block.level.toString() + ':' + hash(spansSig(block.spans)
-    + block.codeText + ':' + block.lang + ':' + block.quoteTitle + ':' + block.items.length.toString()
-    + ':' + block.rows.length.toString());
+  let sig: string = block.kind + ':' + block.level + ':' + spansSig(block.spans)
+    + ':' + block.codeText + ':' + block.lang + ':' + block.quoteKind + ':' + block.quoteTitle;
+  for (const child of block.children) {
+    sig += ':' + blockSig(child);
+  }
+  for (const item of block.items) {
+    sig += ':' + item.marker + ':' + item.task;
+    for (const child of item.blocks) {
+      sig += ':' + blockSig(child);
+    }
+  }
+  for (const row of block.rows) {
+    sig += ':' + rowSig(row);
+  }
+  return hash(sig);
 }
 
 function rowSig(row: MdRow): string {
   let sig: string = row.header ? '1' : '0';
   for (const cell of row.cells) {
-    sig += spansSig(cell.spans);
+    sig += ':' + cell.align + ':' + spansSig(cell.spans);
   }
   return hash(sig);
 }
@@ -564,7 +571,7 @@ function spansSig(spans: MdSpan[]): string {
 
 function spanKind(span: MdSpan): string {
   return (span.bold ? 'b' : '') + (span.italic ? 'i' : '') + (span.strike ? 's' : '')
-    + (span.code ? 'c' : '') + (span.mention ? 'm' : '') + span.linkKind + span.imageSrc;
+    + (span.code ? 'c' : '') + (span.mention ? 'm' : '') + span.linkKind + ':' + span.linkHref + ':' + span.imageSrc + ':' + span.imageAlt;
 }
 
 /** FNV-1a 32 位，够做 key 去重。 */

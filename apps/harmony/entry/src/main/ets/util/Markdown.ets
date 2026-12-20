@@ -1,3 +1,5 @@
+import { parseLocalFileLink } from './LocalFileLink';
+
 /**
  * 聊天消息的 Markdown 解析（纯函数，不依赖 ArkUI，可在 Node 里用 esbuild 跑测试）。
  *
@@ -73,7 +75,12 @@ export class MdBlock {
 const MAX_SOURCE = 100000;
 const MAX_BLOCKS = 500;
 const MAX_SPANS = 512;
-const MAX_QUOTE_DEPTH = 6;
+const MAX_BLOCK_DEPTH = 6;
+
+// 整条消息共享同一份节点预算，列表、引用与表格都不能重置计数。
+class BlockBudget {
+  remaining: number = MAX_BLOCKS;
+}
 const MAX_EMPHASIS_DEPTH = 4;
 /** 裸邮箱探测窗口：比任何真实邮箱都长，够了。 */
 const MAX_EMAIL_LOOKAHEAD = 320;
@@ -84,7 +91,7 @@ const CALLOUT_TITLES: Map<string, string> = new Map<string, string>([
 ]);
 
 /** 允许点击打开的 scheme；其余一律 blocked（不渲染成可点）。 */
-const BLOCKED_SCHEMES: string[] = ['javascript:', 'data:', 'vbscript:', 'file:', 'blob:', 'intent:',
+const BLOCKED_SCHEMES: string[] = ['javascript:', 'data:', 'vbscript:', 'blob:', 'intent:',
   'content:', 'about:', 'filesystem:', 'jar:', 'chrome:', 'chrome-extension:'];
 
 export function parseMarkdown(source: string, streaming: boolean): MdBlock[] {
@@ -94,7 +101,7 @@ export function parseMarkdown(source: string, streaming: boolean): MdBlock[] {
   while (lines.length > 0 && lines[lines.length - 1].length === 0) {
     lines.pop();
   }
-  const blocks: MdBlock[] = parseBlocks(lines, 0, 0);
+  const blocks: MdBlock[] = parseBlocks(lines, 0, new BlockBudget());
   if (streaming) {
     appendCursor(blocks);
   }
@@ -125,15 +132,16 @@ function appendCursor(blocks: MdBlock[]): void {
   blocks.push(block);
 }
 
-function parseBlocks(lines: string[], depth: number, blockBudget: number): MdBlock[] {
+function parseBlocks(lines: string[], depth: number, budget: BlockBudget): MdBlock[] {
   const out: MdBlock[] = [];
   let index: number = 0;
-  while (index < lines.length && out.length + blockBudget < MAX_BLOCKS) {
+  while (index < lines.length && budget.remaining > 0) {
     const line: string = lines[index];
     if (line.trim().length === 0) {
       index++;
       continue;
     }
+    budget.remaining--;
     // 1. 围栏代码：允许流式时未闭合（剩余全部当代码）。
     const fence: RegExpMatchArray | null = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
     if (fence !== null) {
@@ -185,7 +193,6 @@ function parseBlocks(lines: string[], depth: number, blockBudget: number): MdBlo
     // 4. 引用 / callout。
     if (/^ {0,3}>/.test(line)) {
       const inner: string[] = [];
-      const start: number = out.length;
       while (index < lines.length) {
         const current: string = lines[index];
         if (/^ {0,3}>/.test(current)) {
@@ -197,14 +204,14 @@ function parseBlocks(lines: string[], depth: number, blockBudget: number): MdBlo
       }
       const block: MdBlock = new MdBlock();
       block.kind = 'quote';
-      const children: MdBlock[] = depth >= MAX_QUOTE_DEPTH
-        ? rawParagraph(inner) : parseBlocks(inner, depth + 1, start + out.length);
-      applyCallout(block, children);
+      // 在分词前只剥离声明行，保留正文的代码、强调、链接及列表节点。
+      applyCallout(block, inner);
+      block.children = nestedBlocks(inner, depth, budget);
       out.push(block);
       continue;
     }
     // 5. 表格：当前行有未转义竖线，且下一行是等列数的分隔行。
-    const table: MdTableResult | null = tryTable(lines, index);
+    const table: MdTableResult | null = tryTable(lines, index, budget);
     if (table !== null) {
       out.push(table.block);
       index = table.next;
@@ -215,7 +222,7 @@ function parseBlocks(lines: string[], depth: number, blockBudget: number): MdBlo
     if (listItem !== null) {
       const block: MdBlock = new MdBlock();
       block.kind = 'list';
-      index = collectList(lines, index, block, listItem);
+      index = collectList(lines, index, block, listItem, depth, budget);
       out.push(block);
       continue;
     }
@@ -253,7 +260,10 @@ function parseBlocks(lines: string[], depth: number, blockBudget: number): MdBlo
   return out;
 }
 
-function rawParagraph(lines: string[]): MdBlock[] {
+function nestedBlocks(lines: string[], depth: number, budget: BlockBudget): MdBlock[] {
+  if (budget.remaining <= 0) return [];
+  if (depth < MAX_BLOCK_DEPTH) return parseBlocks(lines, depth + 1, budget);
+  budget.remaining--;
   const block: MdBlock = new MdBlock();
   block.kind = 'paragraph';
   pushSpan(block.spans, lines.join('\n'), false, false);
@@ -281,13 +291,13 @@ function startsBlock(line: string, atStart: boolean): boolean {
 }
 
 function collectList(lines: string[], start: number, block: MdBlock,
-  first: RegExpMatchArray): number {
+  first: RegExpMatchArray, depth: number, budget: BlockBudget): number {
   const baseIndent: number = first[1].length;
   const ordered: boolean = /\d/.test(first[2]);
   const startNumber: number = ordered ? parseInt(first[2], 10) : 0;
   let index: number = start;
   let ordinal: number = 0;
-  while (index < lines.length) {
+  while (index < lines.length && budget.remaining > 0) {
     const match: RegExpMatchArray | null = lines[index].match(/^(\s*)([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/);
     if (match === null || match[1].length !== baseIndent) {
       break;
@@ -323,7 +333,8 @@ function collectList(lines: string[], start: number, block: MdBlock,
     item.marker = ordered ? (startNumber + ordinal) + '.' : '•';
     ordinal++;
     readTask(item, body);
-    item.blocks = parseBlocks(trimBlankTail(body), 0, block.items.length);
+    budget.remaining--;
+    item.blocks = nestedBlocks(trimBlankTail(body), depth, budget);
     block.items.push(item);
   }
   return index;
@@ -352,7 +363,7 @@ class MdTableResult {
   next: number = 0;
 }
 
-function tryTable(lines: string[], start: number): MdTableResult | null {
+function tryTable(lines: string[], start: number, budget: BlockBudget): MdTableResult | null {
   if (start + 1 >= lines.length) {
     return null;
   }
@@ -361,7 +372,7 @@ function tryTable(lines: string[], start: number): MdTableResult | null {
   }
   const header: string[] = splitTableRow(lines[start]);
   const divider: string[] = splitTableRow(lines[start + 1]);
-  if (header.length !== divider.length || header.length === 0) {
+  if (header.length !== divider.length || header.length === 0 || header.length + 1 > budget.remaining) {
     return null;
   }
   for (const cell of divider) {
@@ -379,11 +390,17 @@ function tryTable(lines: string[], start: number): MdTableResult | null {
   }
   const headerRow: MdRow = new MdRow();
   headerRow.header = true;
+  budget.remaining -= 1 + header.length;
   fillRow(headerRow, header, aligns);
   block.rows.push(headerRow);
   let index: number = start + 2;
   while (index < lines.length && /(?<!\\)\|/.test(lines[index])
     && lines[index].trim().length > 0 && !/^ {0,3}(`{3,}|~{3,})/.test(lines[index])) {
+    if (budget.remaining < 1 + header.length) {
+      budget.remaining = 0;
+      break;
+    }
+    budget.remaining -= 1 + header.length;
     const row: MdRow = new MdRow();
     fillRow(row, splitTableRow(lines[index]), aligns);
     block.rows.push(row);
@@ -492,40 +509,15 @@ function codeWidthVp(code: string): number {
   return Math.ceil(widest * 12.5 * 0.62) + 32;
 }
 
-function applyCallout(block: MdBlock, children: MdBlock[]): void {
-  block.kind = 'quote';
-  block.children = children;
-  if (children.length === 0 || children[0].kind !== 'paragraph' || children[0].spans.length === 0) {
-    return;
-  }
-  const first: MdSpan = children[0].spans[0];
-  if (first.bold || first.code || first.linkKind.length > 0 || first.imageSrc.length > 0) {
-    return;
-  }
-  // 声明后面可能还跟着正文，同一个段落里用换行连着；点号默认不跨行，
-  // 所以正文要显式用 `[\s\S]` 取，否则有正文的 callout 会整体漏判。
-  const match: RegExpMatchArray | null =
-    first.text.match(/^\[!(NOTE|TIP|WARNING|INFO|IMPORTANT|CAUTION)\][^\S\r\n]*([\s\S]*)$/i);
-  if (match === null) {
-    return;
-  }
+function applyCallout(block: MdBlock, lines: string[]): void {
+  if (lines.length === 0) return;
+  const match = lines[0].match(/^\[!(NOTE|TIP|WARNING|INFO|IMPORTANT|CAUTION)\][ \t]*(.*)$/i);
+  if (match === null) return;
   block.kind = 'callout';
   block.quoteKind = match[1].toUpperCase();
-  // 标题只取声明所在那一行；换行之后的都算正文，留给段落自己渲染。
-  const remainder: string = match[2];
-  const newline: number = remainder.indexOf('\n');
-  const sameLine: string = (newline >= 0 ? remainder.substring(0, newline) : remainder).trim();
-  const body: string = newline >= 0 ? remainder.substring(newline + 1) : '';
-  block.quoteTitle = sameLine.length > 0 ? sameLine
-    : (CALLOUT_TITLES.get(block.quoteKind) ?? block.quoteKind);
-  // 把声明（连同同行标题）从第一段里摘掉，只留正文。
-  if (body.trim().length === 0) {
-    children.shift();
-  } else {
-    const trimmed: MdSpan = new MdSpan();
-    trimmed.text = body;
-    children[0].spans = [trimmed];
-  }
+  const title = match[2].trim();
+  block.quoteTitle = title.length > 0 ? title : (CALLOUT_TITLES.get(block.quoteKind) ?? block.quoteKind);
+  lines.shift();
 }
 
 // ---------------------------------------------------------------- 行内解析
@@ -545,8 +537,6 @@ function pushSpan(out: MdSpan[], text: string, bold: boolean, italic: boolean,
     }
   }
   if (out.length >= MAX_SPANS) {
-    const last: MdSpan = out[out.length - 1];
-    last.text += text;
     return;
   }
   const span: MdSpan = new MdSpan();
@@ -568,7 +558,7 @@ export function parseInline(source: string, out: MdSpan[], emphasisDepth: number
       plain = '';
     }
   };
-  while (i < source.length) {
+  while (i < source.length && out.length < MAX_SPANS) {
     const ch: string = source.charAt(i);
 
     // 转义：`\*` 之类按字面量处理。
@@ -598,6 +588,15 @@ export function parseInline(source: string, out: MdSpan[], emphasisDepth: number
       plain += source.substring(i, i + run);
       i += run;
       continue;
+    }
+
+    // 只在正文中探测裸路径，已解析的 URL、行内代码与 Markdown 链接不再扫描。
+    if (ch === '<' || ch === '(' || ch === '（' || source.charAt(i + 1) === ':') {
+      const end = tryBarePath(source, i, out, flush);
+      if (end > i) {
+        i = end;
+        continue;
+      }
     }
 
     // 图片 ![alt](src)
@@ -635,6 +634,12 @@ export function parseInline(source: string, out: MdSpan[], emphasisDepth: number
 
     // 强调：*** / ** / * / ___ / __ / _ / ~~
     if (ch === '*' || ch === '_' || ch === '~') {
+      const run = countRun(source, i, ch);
+      if (run > 3) {
+        plain += source.substring(i, i + run);
+        i += run;
+        continue;
+      }
       if (emphasisDepth < MAX_EMPHASIS_DEPTH) {
         const consumed: number = tryEmphasis(source, i, out, flush, emphasisDepth);
         if (consumed > 0) {
@@ -705,6 +710,7 @@ function tryEmphasis(source: string, start: number, out: MdSpan[], flush: () => 
   const nested: MdSpan[] = [];
   parseInline(inner, nested, emphasisDepth + 1);
   for (const span of nested) {
+    if (out.length >= MAX_SPANS) break;
     span.bold = span.bold || bold;
     span.italic = span.italic || italic;
     span.strike = span.strike || strike;
@@ -720,24 +726,43 @@ function findClosingEmphasis(source: string, from: number, ch: string, size: num
       i += 2;
       continue;
     }
+    if (source.charAt(i) === '\x60') {
+      const ticks = countRun(source, i, '\x60');
+      const close = findClosingRun(source, i + ticks, '\x60', ticks);
+      i = close < 0 ? i + ticks : close + ticks;
+      continue;
+    }
     if (source.charAt(i) !== ch) {
       i++;
       continue;
     }
     const run: number = countRun(source, i, ch);
-    if (run >= size) {
-      const before: string = i > 0 ? source.charAt(i - 1) : '';
-      const afterIndex: number = i + size;
-      const after: string = afterIndex < source.length ? source.charAt(afterIndex) : '';
-      // 收尾要求前面不是空白（`** x**` 或 `**x **` 都不闭合）。
-      if (before.length > 0 && before.trim().length > 0) {
-        return i;
-      }
-      return -1;
+    if (run === size && i > 0 && source.charAt(i - 1).trim().length > 0) {
+      return i;
     }
     i += run;
   }
   return -1;
+}
+
+const BARE_PATH: RegExp = /<((?:[A-Za-z]:[\\/]|\/)[^<>\n]+)>|([A-Za-z]:[\\/][^\s，。；、（）()<>"'“”‘’]+)/y;
+function tryBarePath(source: string, start: number, out: MdSpan[], flush: () => void): number {
+  const ch = source.charAt(start);
+  const closing = ch === '(' ? ')' : (ch === '（' ? '）' : '');
+  const offset = start + (closing.length > 0 ? 1 : 0);
+  if (offset > 0 && /[a-zA-Z0-9]/.test(source.charAt(offset - 1)) && source.charAt(offset) !== '<') return 0;
+  BARE_PATH.lastIndex = offset;
+  const match = BARE_PATH.exec(source);
+  if (match === null) return 0;
+  const href = match[1] ?? match[2];
+  const end = offset + match[0].length;
+  if (closing.length > 0 && source.charAt(end) !== closing) return 0;
+  const target = parseLocalFileLink(href);
+  if (target === undefined || !/\.[A-Za-z0-9]{1,10}$/.test(target.path) || classifyLink(href) !== 'file') return 0;
+  const slash = Math.max(target.path.lastIndexOf('/'), target.path.lastIndexOf('\\'));
+  flush();
+  pushLink(out, target.path.substring(slash + 1), href, 'file', false, false);
+  return end + closing.length;
 }
 
 function tryImage(source: string, start: number, out: MdSpan[], flush: () => void): number {
@@ -749,7 +774,7 @@ function tryImage(source: string, start: number, out: MdSpan[], flush: () => voi
   const span: MdSpan = new MdSpan();
   span.imageSrc = sanitizeHref(parsed.target);
   span.imageAlt = parsed.label;
-  out.push(span);
+  if (out.length < MAX_SPANS) out.push(span);
   return parsed.end;
 }
 
@@ -769,10 +794,15 @@ function tryLink(source: string, start: number, out: MdSpan[], flush: () => void
   }
   flush();
   const children: MdSpan[] = [];
-  parseInline(parsed.label, children, emphasisDepth + 1);
+  if (emphasisDepth < MAX_EMPHASIS_DEPTH) {
+    parseInline(parsed.label, children, emphasisDepth + 1);
+  } else {
+    pushSpan(children, parsed.label, false, false);
+  }
   for (const child of children) {
+    if (out.length >= MAX_SPANS) break;
     child.linkKind = kind;
-    child.linkHref = href;
+    child.linkHref = kind === 'external' ? normalizeExternal(href) : href;
     out.push(child);
   }
   return parsed.end;
@@ -798,6 +828,7 @@ function readLinkParts(source: string, openBracket: number): MdLinkParts | null 
       continue;
     }
     if (ch === '[') {
+      if (depth >= 12) return null;
       depth++;
       continue;
     }
@@ -892,10 +923,10 @@ function pushLink(out: MdSpan[], text: string, href: string, kind: string,
   const span: MdSpan = new MdSpan();
   span.text = text;
   span.linkKind = kind;
-  span.linkHref = href;
+  span.linkHref = kind === 'external' ? normalizeExternal(href) : href;
   span.bold = bold;
   span.italic = italic;
-  out.push(span);
+  if (out.length < MAX_SPANS) out.push(span);
 }
 
 /** 裸链接显示用的短形式：去 scheme、去 www、超长取头尾。 */
@@ -925,9 +956,8 @@ export function formatDisplayUrl(href: string, limit: number = 42): string {
  */
 export function classifyLink(raw: string): string {
   const href: string = raw.trim();
-  if (href.length === 0) {
-    return '';
-  }
+  if (href.length === 0) return '';
+  if (href !== sanitizeHref(href)) return 'blocked';
   const lower: string = href.toLowerCase();
   for (const scheme of BLOCKED_SCHEMES) {
     if (lower.startsWith(scheme)) {
@@ -940,30 +970,24 @@ export function classifyLink(raw: string): string {
   if (lower.startsWith('dsh-session:')) {
     return 'session';
   }
-  if (lower.startsWith('workspace:')) {
-    return 'file';
+  if (href.startsWith('#')) return 'anchor';
+  const normalized = normalizeExternal(href);
+  if (/^https?:\/\//i.test(normalized)) {
+    return validHttpUrl(normalized) ? 'external' : 'blocked';
   }
-  if (href.startsWith('#')) {
-    return 'anchor';
-  }
-  if (lower.startsWith('http://') || lower.startsWith('https://')) {
-    return validHttpUrl(href) ? 'external' : 'blocked';
-  }
-  if (lower.startsWith('//')) {
-    return validHttpUrl('https:' + href) ? 'external' : 'blocked';
-  }
-  if (href.startsWith('/') || href.startsWith('\\')) {
-    // 绝对路径在远端工作区里没有意义，也不该被拼成远端请求。
+  const target = parseLocalFileLink(href);
+  if (target === undefined) return 'blocked';
+  // 绝对路径仅允许显式指向文件的 Host 预览链接，不打开设备本地文件。
+  if (/^(?:\/|[a-z]:[\\/])/i.test(target.path) && !/\.[a-z0-9]{1,10}$/i.test(target.path)) {
     return 'blocked';
   }
-  if (href.includes('..') || href.includes('?') || hasControlChar(href)) {
-    return 'blocked';
-  }
-  // 剩下的按工作区相对路径处理（`src/a.ts`、`./a.ts`、`C:/a.ts#L12`）。
-  if (/^[A-Za-z]:[\\/]/.test(href) || /\.\w+($|#L\d+$)/.test(href) || href.startsWith('./')) {
-    return 'file';
-  }
-  return '';
+  return 'file';
+}
+
+function normalizeExternal(href: string): string {
+  if (href.startsWith('//')) return 'https:' + href;
+  if (/^www\./i.test(href)) return 'https://' + href;
+  return href;
 }
 
 function validHttpUrl(href: string): boolean {
@@ -994,16 +1018,6 @@ function sanitizeHref(raw: string): string {
     out += ch;
   }
   return out.trim();
-}
-
-function hasControlChar(text: string): boolean {
-  for (const ch of text) {
-    const code: number = ch.codePointAt(0) ?? 0;
-    if (code <= 0x1F || (code >= 0x7F && code <= 0x9F)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function countRun(source: string, start: number, ch: string): number {

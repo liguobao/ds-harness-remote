@@ -313,3 +313,46 @@ describe('resilience', () => {
     expect(other).not.toBe(first)
   })
 })
+
+describe('Markdown budgets and host file links', () => {
+  it('shares the budget across nested quotes, list items, rows and cells', () => {
+    const blocks = md.parseMarkdown('x\n\n'.repeat(260) + '> body', false)
+    expect(blocks.at(-1)?.children[0].spans[0].text).toBe('body')
+    expect(md.parseMarkdown('- item\n'.repeat(12000), false)[0].items.length).toBeLessThanOrEqual(500)
+    expect(md.parseMarkdown('|a|b|\n|-|-|\n' + '|a|b|\n'.repeat(12000), false)[0].rows.length).toBeLessThanOrEqual(500)
+    expect(md.parseMarkdown('**a** '.repeat(6000), false)[0].spans.length).toBeLessThanOrEqual(512)
+    expect(md.parseMarkdown('['.repeat(7000) + 'x' + '](a.md)'.repeat(7000), false)).toHaveLength(1)
+  })
+
+  it('preserves inline formatting inside a callout and skips nested code delimiters', () => {
+    const block = md.parseMarkdown('> [!INFO]\n> **bold** `code` [doc](a.md)', false)[0]
+    const spans = block.children[0].spans
+    expect(spans[0]).toMatchObject({ text: 'bold', bold: true })
+    expect(spans.some(span => span.code && span.text === 'code')).toBe(true)
+    expect(spans.at(-1)).toMatchObject({ linkHref: 'a.md' })
+    const nested = md.parseMarkdown('*outer **bold** `a*b` end*', false)[0].spans
+    expect(nested.some(span => span.bold && span.italic && span.text === 'bold')).toBe(true)
+    expect(nested.some(span => span.code && span.italic && span.text === 'a*b')).toBe(true)
+  })
+
+  it('accepts file targets with line numbers and rejects workspace escape paths after decoding', () => {
+    for (const file of ['file:///home/alice/a.ts', '/Users/a/b.md', 'src/a.ts:12:2', 'notes.rst#L12']) {
+      expect(md.classifyLink(file)).toBe('file')
+    }
+    for (const unsafe of ['workspace:/private/a.ts', 'workspace:C:/x.md', 'workspace:%2fetc/a.ts',
+      'workspace:%2e%2e/x.ts', 'workspace:foo/../a.ts', 'file://host/a.ts', 'other://host/a.md']) {
+      expect(md.classifyLink(unsafe)).toBe('blocked')
+    }
+    const links = md.parseMarkdown('[web](//example.org) [site](www.example.org)', false)[0].spans
+    expect(links.filter(span => span.linkKind === 'external').map(span => span.linkHref))
+      .toEqual(['https://example.org', 'https://www.example.org'])
+  })
+
+  it('keeps Host paths clickable without matching the drive letter inside a URL or inline code', () => {
+    const spans = md.parseMarkdown('（<D:/a b/report.md>） D:\\docs\\x.ts https://example.org/file.pdf `D:/example.md`', false)[0].spans
+    expect(spans.filter(span => span.linkKind === 'file').map(span => span.linkHref))
+      .toEqual(['D:/a b/report.md', 'D:\\docs\\x.ts'])
+    expect(spans.find(span => span.linkKind === 'external')?.linkHref).toBe('https://example.org/file.pdf')
+    expect(spans.at(-1)).toMatchObject({ text: 'D:/example.md', code: true })
+  })
+})

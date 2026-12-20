@@ -104,6 +104,7 @@ export class ChatItem {
    * 消息长得一模一样，用户分不清哪条真的送出去了。
    */
   queued: boolean = false;
+  queueItemId: string = '';
   /** 用户消息里带的图片（标准 base64）；本地刚发的直接用，历史的按 attachmentId 拉。 */
   images: string[] = [];
   /** 历史图片的附件 id：拿到字节前先占位，下拉时逐张补。 */
@@ -230,6 +231,8 @@ export class AppRuntime {
   private archivedSessionsLoading: boolean = false;
   private archivedSessionsLoadedSignature: string = '';
   private sessionCatalogRevision: number = 0;
+  private queueRevision: number = 0;
+  private queueMutationPending: boolean = false;
   /** 上一次成功拉到的会话列表（按主机记）：抖动时侧栏不要一下清空。 */
   private sessionsSnapshot: HarnessRemoteSession[] = [];
   private sessionsSnapshotHost: string = '';
@@ -2208,25 +2211,17 @@ export class AppRuntime {
   /**
    * 给 Bot 发一条文字。报文里的 sessionId 是 **bot/room 名册 id**，不是 Harness 会话 id
    * （见 app-core `botMessageRequest`）；回执只表示主机收下了，回复走会话流。
-   * 和普通 prompt 一样先插气泡，失败再撤掉。
+   * Bot send 不带 requestId，只有会话流能确定用户消息，避免重复插入气泡。
    */
   async sendBotMessage(row: BotCatalogRow, text: string): Promise<void> {
     const trimmed: string = text.trim();
     if (row.id.length === 0 || trimmed.length === 0) {
       return;
     }
-    const requestId: string = randomId();
-    const bubble: ChatItem = new ChatItem();
-    bubble.id = `local:${requestId}`;
-    bubble.kind = 'user';
-    bubble.role = 'user';
-    bubble.text = trimmed;
-    bubble.requestRpcId = requestId;
-    bubble.sessionId = this.currentSessionId;
-    bubble.timestamp = Date.now();
-    const next: ChatItem[] = this.messages.slice();
-    next.push(bubble);
-    this.messages = next;
+    const harness = this.harness;
+    if (harness === undefined || row.sessionId.length === 0 || row.sessionId !== this.currentSessionId) {
+      return;
+    }
     this.errorMsg = '';
     this.notify();
     try {
@@ -2238,13 +2233,9 @@ export class AppRuntime {
         throw new Error(jsonStr(error, 'code', '') === 'bot/stale' ? 'BOT_STALE' : 'BOT_UNAVAILABLE');
       }
     } catch (error) {
-      const kept: ChatItem[] = [];
-      for (const item of this.messages) {
-        if (item.id !== `local:${requestId}`) {
-          kept.push(item);
-        }
+      if (this.harness !== harness || this.currentSessionId !== row.sessionId) {
+        return;
       }
-      this.messages = kept;
       this.errorMsg = error instanceof Error && error.message === 'BOT_STALE'
         ? t('Bot 名册已变化，请重新打开') : t('Bot 发送失败');
       this.notify();
@@ -2258,6 +2249,12 @@ export class AppRuntime {
   queuedPrompts(): ChatItem[] {
     const out: ChatItem[] = [];
     const seen: Set<string> = new Set<string>();
+    const settled: Set<string> = new Set<string>();
+    for (const row of this.messages) {
+      if (row.kind === 'user' && !row.id.startsWith('local:') && row.requestRpcId.length > 0) {
+        settled.add(row.requestRpcId);
+      }
+    }
     let session: HarnessRemoteSession | undefined = undefined;
     for (const candidate of this.sessions) {
       if (candidate.sessionId === this.currentSessionId) {
@@ -2267,10 +2264,14 @@ export class AppRuntime {
     }
     if (session !== undefined) {
       for (const prompt of session.queued) {
+        if (settled.has(prompt.rpcId)) {
+          continue;
+        }
         if (prompt.rpcId.length > 0) {
           seen.add(prompt.rpcId);
         }
         const item: ChatItem = new ChatItem();
+        item.queueItemId = prompt.id;
         item.id = prompt.id.length > 0 ? prompt.id : 'queued:' + prompt.rpcId;
         item.kind = 'user';
         item.role = 'user';
@@ -2302,36 +2303,60 @@ export class AppRuntime {
   private async updateQueued(item: ChatItem, kind: string): Promise<void> {
     const harness: HarnessAlphaClient | undefined = this.harness;
     const sessionId: string = this.currentSessionId;
-    // 主机的队列条目 id 才是权威 id；本地乐观行只有 rpcId，这种还没被采纳，
-    // 直接本地撤掉即可。
-    const itemId: string = item.id.startsWith('queued:') || item.id.startsWith('local:')
-      ? '' : item.id;
-    if (harness !== undefined && sessionId.length > 0 && itemId.length > 0) {
-      try {
-        await harness.updateQueue(sessionId, itemId, kind);
-      } catch (error) {
+    const itemId: string = item.queueItemId;
+    if (harness === undefined || sessionId.length === 0 || sessionId !== item.sessionId
+      || itemId.length === 0 || this.reconnecting || this.queueMutationPending) {
+      return;
+    }
+    const session = this.sessions.find((entry: HarnessRemoteSession) => entry.sessionId === sessionId);
+    if (session === undefined || !session.queued.some(prompt => prompt.id === itemId)) {
+      return;
+    }
+    this.queueMutationPending = true;
+    try {
+      await harness.updateQueue(sessionId, itemId, kind);
+    } catch (error) {
+      if (this.harness === harness && this.currentSessionId === sessionId) {
         this.errorMsg = kind === 'steer' ? t('插队失败') : t('移出队列失败');
+        this.refreshSessionsSoon();
         this.notify();
-        return;
       }
+      return;
+    } finally {
+      this.queueMutationPending = false;
+    }
+    if (this.harness !== harness) {
+      return;
+    }
+    this.queueRevision++;
+    for (const current of this.sessions) {
+      if (current.sessionId === sessionId) {
+        current.queued = current.queued.filter(prompt => prompt.id !== itemId);
+      }
+    }
+    this.refreshSessionsSoon();
+    if (this.currentSessionId !== sessionId) {
+      return;
     }
     const next: ChatItem[] = [];
     for (const current of this.messages) {
-      const sameRow: boolean = current.id === item.id
-        || (item.requestRpcId.length > 0 && current.requestRpcId === item.requestRpcId);
+      const sameRow: boolean = current.queued && current.id.startsWith('local:')
+        && item.requestRpcId.length > 0 && current.requestRpcId === item.requestRpcId;
       if (!sameRow) {
         next.push(current);
         continue;
       }
       // 插队后这条会作为正常消息发出去，撤掉排队标记；移出则整条丢弃。
       if (kind === 'steer') {
-        current.queued = false;
-        next.push(current);
+        const updated = cloneItem(current);
+        updated.queued = false;
+        updated.queueItemId = '';
+        updated.rev++;
+        next.push(updated);
       }
     }
     this.messages = next;
     this.notify();
-    this.refreshSessionsSoon();
   }
 
   openTerminalSession(sessionId: string): TerminalSession | undefined {
@@ -3673,15 +3698,18 @@ export class AppRuntime {
     if (this.messages.length === 0) {
       return;
     }
+    const occurrences: Map<string, string> = new Map<string, string>();
     let queuedIds: Set<string> | undefined = undefined;
     for (const session of this.sessions) {
       if (session.sessionId !== this.currentSessionId) {
         continue;
       }
+      if (!session.hasQueueSnapshot) return;
       queuedIds = new Set<string>();
       for (const prompt of session.queued) {
         if (prompt.rpcId.length > 0) {
           queuedIds.add(prompt.rpcId);
+          occurrences.set(prompt.rpcId, prompt.id);
         }
       }
       break;
@@ -3694,20 +3722,24 @@ export class AppRuntime {
     let changed: boolean = false;
     const next: ChatItem[] = [];
     for (const item of this.messages) {
-      if (item.kind !== 'user' || item.requestRpcId.length === 0) {
+      if (item.kind !== 'user' || !item.id.startsWith('local:') || item.requestRpcId.length === 0) {
         next.push(item);
         continue;
       }
-      // 只做「补标记」：主机把它排在队列里，就该出现在排队条上并可插队。
-      // 反向清标记不做——刚发出的消息可能还没写进 inbox，抢着清会让它先跳进
-      // 内容区再被拉回队列栏。真正出队的时刻由 `user/message` 回投带来。
+      // 已经采纳过的队列项消失即丢弃乐观行。若主机已执行，user/message 会补回正式消息。
+      const occurrence: string = occurrences.get(item.requestRpcId) ?? '';
+      if (item.queueItemId.length > 0 && !queuedIds.has(item.requestRpcId)) {
+        changed = true;
+        continue;
+      }
       const target: boolean = keepQueuedUnlessHostSaysIn(queuedIds, item.requestRpcId, item.queued);
-      if (target === item.queued) {
+      if (target === item.queued && item.queueItemId === occurrence) {
         next.push(item);
         continue;
       }
       const updated: ChatItem = cloneItem(item);
       updated.queued = target;
+      updated.queueItemId = occurrence;
       updated.rev += 1;
       next.push(updated);
       changed = true;
@@ -3891,8 +3923,9 @@ export class AppRuntime {
       return;
     }
     try {
+      const revision: number = ++this.queueRevision;
       const sessions: HarnessRemoteSession[] = await harness.sessionList(12000);
-      if (this.harness === harness && this.phase === PHASE_CHAT) {
+      if (this.harness === harness && this.phase === PHASE_CHAT && revision === this.queueRevision) {
         this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
         this.rememberSessions(this.sessions);
         // 每次拿到会话列表就顺手对一次排队账：主机的 inbox 才是权威。
@@ -5749,6 +5782,7 @@ export class AppRuntime {
       updated.updatedAt = incoming.updatedAt > 0 ? incoming.updatedAt : session.updatedAt;
       updated.running = incoming.running || session.running;
       updated.queued = session.queued;
+      updated.hasQueueSnapshot = session.hasQueueSnapshot;
       updated.blank = incoming.blank && session.blank;
       updated.origin = incoming.origin.length > 0 ? incoming.origin : session.origin;
       updated.title = incoming.title.length > 0 ? incoming.title : session.title;
@@ -5789,6 +5823,7 @@ export class AppRuntime {
       updated.updatedAt = session.updatedAt;
       updated.running = session.running;
       updated.queued = session.queued;
+      updated.hasQueueSnapshot = session.hasQueueSnapshot;
       updated.blank = session.blank;
       updated.origin = session.origin;
       updated.title = session.title;
@@ -5836,9 +5871,18 @@ export class AppRuntime {
     }
     this.messages = applySessionEvent(this.messages, event);
     if (event.type === 'user/message') {
+      const rpcId = messageRequestRpcId(event.data);
+      if (rpcId.length > 0) {
+        for (const session of this.sessions) {
+          if (session.sessionId === this.currentSessionId) {
+            session.queued = session.queued.filter(prompt => prompt.rpcId !== rpcId);
+          }
+        }
+      }
       this.seedLocalImagePreviews();
     }
     if (event.type === 'user/message' || event.type === 'turn/end') {
+      this.refreshSessionsSoon();
       this.scheduleImageHydration();
     }
     if (event.type === 'permission/preset') {
@@ -6111,6 +6155,8 @@ function cloneItem(item: ChatItem): ChatItem {
   copy.reasoning = item.reasoning;
   copy.streaming = item.streaming;
   copy.requestRpcId = item.requestRpcId;
+  copy.queued = item.queued;
+  copy.queueItemId = item.queueItemId;
   copy.sessionId = item.sessionId;
   copy.timestamp = item.timestamp;
   copy.totalTokens = item.totalTokens;
@@ -6380,6 +6426,7 @@ function addUserMessage(items: ChatItem[], data: Record<string, Object>, time: n
         settled.requestRpcId = rpcId;
         // 主机把它记成正式的用户消息，说明已经从队列里拿出来执行了。
         settled.queued = false;
+        settled.queueItemId = '';
         if (attachmentIds.length > 0) {
           settled.imageAttachmentIds = attachmentIds;
           settled.imageRefs = attachmentRefs;

@@ -95,6 +95,12 @@ afterAll(() => {
 const HOST_NAME_RULE = /^[^/\\\x00-\x1f\x7f<>:"|?*]+$/u
 
 describe('sanitizeUploadName', () => {
+  it('avoids reserved names and never splits a code point or leaves a trailing space', () => {
+    expect(names.sanitizeUploadName('.GiT')).not.toMatch(/^\.git$/i)
+    expect(names.sanitizeUploadName('x'.repeat(219) + '😀')).toBe('x'.repeat(219))
+    expect(names.sanitizeUploadName('x'.repeat(219) + ' 后')).toBe('x'.repeat(219))
+  })
+
   it('keeps an ordinary Chinese name intact', () => {
     expect(names.sanitizeUploadName('三年级2班_2026-11-02_2026-11-30.xlsx'))
       .toBe('三年级2班_2026-11-02_2026-11-30.xlsx')

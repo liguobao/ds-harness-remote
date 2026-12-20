@@ -703,3 +703,70 @@ describe('Harmony chat resources', () => {
     expect(notifications.cancel.mock.calls).toEqual([[first.id]])
   })
 })
+
+describe('Harmony queue reconciliation', () => {
+  function conversation() {
+    const app = new Runtime()
+    app.harness = { updateQueue: vi.fn().mockResolvedValue(undefined) }
+    app.notify = vi.fn()
+    app.refreshSessionsSoon = vi.fn()
+    app.currentSessionId = 's'
+    app.sessions = [{ sessionId: 's', hasQueueSnapshot: true, queued: [] }]
+    app.messages = []
+    return app
+  }
+
+  it('requires the Host occurrence ID and settles a successful mutation before the next snapshot', async () => {
+    const app = conversation()
+    app.messages = [{ kind: 'user', sessionId: 's', id: 'local:r', queued: true, queueItemId: '', requestRpcId: 'r' }]
+    await app.removeQueued(app.queuedPrompts()[0])
+    expect(app.harness.updateQueue).not.toHaveBeenCalled()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    app.sessions[0].queued = [{ id: 'occurrence', rpcId: '', preview: 'scheduled' }]
+    await app.removeQueued(app.queuedPrompts()[0])
+    expect(app.harness.updateQueue).toHaveBeenCalledWith('s', 'occurrence', 'remove')
+    expect(app.sessions[0].queued).toEqual([])
+    expect(app.messages).toHaveLength(1)
+  })
+
+  it('preserves unacknowledged rows but removes a dropped occurrence after Host adoption', () => {
+    const app = conversation()
+    app.messages = [{ kind: 'user', id: 'local:r', queued: true, requestRpcId: 'r', queueItemId: '',
+      questions: [], files: [], images: [], imageRefs: [], imageAttachmentIds: [], rev: 0 }]
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    app.sessions[0].queued = [{ id: 'q', rpcId: 'r', preview: 'x' }]
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    expect(app.queuedPrompts()[0].queueItemId).toBe('q')
+    app.sessions[0].queued = []
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(0)
+    expect(app.messages).toHaveLength(0)
+  })
+
+  it('keeps executed messages out of the queue even when a stale snapshot arrives', () => {
+    const app = conversation()
+    const snapshot = [{ id: 'q', rpcId: 'r', preview: 'x' }]
+    app.sessions[0].queued = snapshot
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user', rpcId: 'r' }, content: [{ type: 'text', text: 'x' }],
+    } })
+    expect(app.sessions[0].queued).toHaveLength(0)
+    app.sessions[0].queued = snapshot
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(0)
+    expect(app.messages).toMatchObject([{ id: 'message', text: 'x', queued: false }])
+  })
+
+  it('lets only the Host event insert the Bot user message', async () => {
+    const app = conversation()
+    app.botRoute = vi.fn().mockResolvedValue({ status: 200, json: { ok: true } })
+    await app.sendBotMessage({ id: 'bot', sessionId: 's' }, 'hello')
+    expect(app.messages).toHaveLength(0)
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }],
+    } })
+    expect(app.messages).toMatchObject([{ id: 'message', text: 'hello' }])
+  })
+})

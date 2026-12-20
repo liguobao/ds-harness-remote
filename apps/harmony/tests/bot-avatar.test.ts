@@ -88,7 +88,9 @@ describe('character assets', () => {
       inks: Record<string, string[]>
     }
     // Android 的哈希候选集：少一个都会让两边落到不同角色。
-    for (const shape of ['star', 'moon', 'gumdrop', 'peanut', 'bunny', 'kitty', 'acorn']) {
+    const mobileAssets = JSON.parse(readFileSync(join(here, '../../../packages/app-core/src/screens/bot/assets/characters.json'), 'utf8'))
+    expect(assets).toEqual(mobileAssets)
+    for (const shape of Object.keys(assets.characters)) {
       const character = assets.characters[shape]
       expect(character, shape).toBeDefined()
       expect(character.body.length).toBeGreaterThan(0)

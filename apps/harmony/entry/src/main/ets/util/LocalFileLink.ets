@@ -1,31 +1,3 @@
-/** 相对路径但带常见文件扩展名（Agent 常给 `bili-xxx.md` 这种相对当前工作区的路径）。 */
-function isRelativeFilePath(url: string): boolean {
-  if (url.includes('://') || url.startsWith('data:') || url.startsWith('#') || url.startsWith('mailto:')) {
-    return false;
-  }
-  if (url.startsWith('/') || /^[A-Za-z]:[\\/]/.test(url)) {
-    return false;
-  }
-  return /\.(md|markdown|txt|json|json5|log|csv|ts|tsx|js|jsx|py|go|rs|java|c|cc|cpp|h|hpp|cs|css|html|htm|yml|yaml|toml|ini|conf|sh|bash|ps1|bat|xml|sql|env|gitignore)$/i.test(url);
-}
-
-/** 聊天里的本地文件链接（盘符路径 / / 开头绝对路径 / file:// / 相对工作区路径），交给 App 内置预览而不是系统 openLink。 */
-function isLocalPathLink(url: string): boolean {
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
-    return false;
-  }
-  if (url.startsWith('workspace:')) {
-    return true;
-  }
-  if (url.startsWith('file://')) {
-    return true;
-  }
-  if (/^[A-Za-z]:[\\/]/.test(url)) {
-    return true;
-  }
-  return url.startsWith('/') || isRelativeFilePath(url);
-}
-
 /** 解析后的本地文件目标：路径 + 可选行号（Agent 常给 `path:line` / `path#Lline`）。 */
 export class LocalFileLink {
   path: string = '';
@@ -34,19 +6,11 @@ export class LocalFileLink {
 
 /** 把链接还原成可读路径：处理 file:// 前缀、URL 编码与 `:line[:col]` / `#Lline` 行号后缀。 */
 export function parseLocalFileLink(url: string): LocalFileLink | undefined {
-  if (!isLocalPathLink(url)) {
-    return undefined;
-  }
-  let raw: string = url;
-  if (raw.startsWith('file://')) {
-    raw = raw.substring('file://'.length);
-    if (/^\/[A-Za-z]:[\\/]/.test(raw)) {
-      raw = raw.substring(1);
-    }
-  }
-  if (raw.startsWith('workspace:')) {
-    raw = raw.substring('workspace:'.length);
-  }
+  const workspace = url.startsWith('workspace:');
+  const file = url.startsWith('file://');
+  let raw: string = workspace ? url.substring(10) : (file ? url.substring(7) : url);
+  if (file && !raw.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(raw)) return undefined;
+  if (file && /^\/[A-Za-z]:[\\/]/.test(raw)) raw = raw.substring(1);
   let line: number = 0;
   const hashIndex: number = raw.lastIndexOf('#L');
   if (hashIndex > 0 && /^#L\d+$/.test(raw.substring(hashIndex))) {
@@ -66,8 +30,15 @@ export function parseLocalFileLink(url: string): LocalFileLink | undefined {
   try {
     raw = decodeURIComponent(raw);
   } catch (error) {
-    // 非法百分号编码就按原样用
+    return undefined;
   }
+  if (!Number.isSafeInteger(line) || raw.length === 0 || /[\x00-\x1f\x7f?]/.test(raw)
+    || /(^|[\\/])\.\.([\\/]|$)/.test(raw) || /^[/\\]{2}/.test(raw)) return undefined;
+  const absolute = /^(?:\/|[A-Za-z]:[\\/])/.test(raw);
+  if (workspace && (absolute || raw.startsWith('\\'))) return undefined;
+  if (!absolute && (raw.includes(':') || raw.startsWith('\\') ||
+    (!workspace && !/\.[a-zA-Z0-9]{1,10}$/.test(raw)))) return undefined;
+  if (absolute && !file && !/^(?:\/|[A-Za-z]:[\\/])/.test(url)) return undefined;
   const out: LocalFileLink = new LocalFileLink();
   out.path = raw;
   out.line = line;

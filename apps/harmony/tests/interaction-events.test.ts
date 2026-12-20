@@ -26,6 +26,7 @@ interface ClientFrame {
 
 interface Client {
   start(): Promise<void>
+  updateQueue(sessionId: string, itemId: string, kind: string): Promise<void>
   routeEventFrame?(value: unknown): void
   respondApproval(frameRpcId: string, sessionId: string, approvalId: string, outcome: string): Promise<void>
 }
@@ -84,6 +85,26 @@ function clientWithEvents(frames: ClientFrame[], rpc: (method: string, params: u
   )
   return client
 }
+
+describe('Host queue actions', () => {
+  it('sends the official request envelope and requires an explicit acknowledgement', async () => {
+    const calls: unknown[] = []
+    let accepted = true
+    const client = clientWithEvents([], async (method, params) => {
+      expect(method).toBe('harness.remote.call')
+      calls.push(params)
+      return { ok: true, value: { ok: true, value: { accepted } } }
+    })
+    await client.updateQueue('session', 'item', 'steer')
+    expect(calls[0]).toMatchObject({
+      endpoint: 'session/updateQueue',
+      payload: { args: { request: { sessionId: 'session', itemId: 'item', action: { kind: 'steer' } } } }
+    })
+    accepted = false
+    await expect(client.updateQueue('session', 'item', 'remove')).rejects.toThrow()
+    expect(calls).toHaveLength(2)
+  })
+})
 
 /**
  * Feed one raw `$events` frame the way the Host emits it.
