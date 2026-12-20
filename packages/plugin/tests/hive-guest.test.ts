@@ -1,17 +1,13 @@
-import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { readGuestPolicy } from '../src/hive/guest-policy.js'
+import { guestWorkspace } from '../src/hive/guest.js'
 import { HiveHost } from '../src/hive/host.js'
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
 type Frame = unknown[]
 type Row = Record<string, unknown>
 
-async function host(key: string, workspace: string) {
+async function host(workspace: string) {
   const turns: string[] = []
   let threads = 0
   const backend = {
@@ -29,7 +25,7 @@ async function host(key: string, workspace: string) {
       throw new Error('unexpected call')
     }),
   }
-  const hive = new HiveHost(backend, () => true, undefined, undefined, undefined, { key, workspace })
+  const hive = new HiveHost(backend, () => true, undefined, undefined, undefined, async () => [workspace])
   const abort = new AbortController()
   const stream = hive.watch({ args: { request: { node: 'phone', hiveOnly: true } } }, abort.signal)[Symbol.asyncIterator]()
   const { node } = (await stream.next()).value as { node: string }
@@ -50,10 +46,9 @@ type Host = Awaited<ReturnType<typeof host>>
 
 // Relay the same open/data/ack frames the phone carries, without granting
 // either side direct access to the other's backend or private session feed.
-async function pair(options: { mismatch?: boolean; edit?: (row: Row) => void } = {}) {
-  const key = randomBytes(32).toString('hex')
-  const a = await host(key, '/owner')
-  const b = await host(options.mismatch ? randomBytes(32).toString('hex') : key, '/guest')
+async function pair(options: { edit?: (row: Row) => void } = {}) {
+  const a = await host('/owner')
+  const b = await host('/guest')
   const rows: Row[] = []
   const pump = async (from: Host, to: Host) => {
     for (;;) {
@@ -105,7 +100,7 @@ it('runs a broadcast on both Hosts and routes mentions and final answers to the 
     expect(b.backend.openStream).toHaveBeenCalledTimes(1)
     expect((await b.call({ op: 'mode', key: 'codex/t1', mode: 'full-access' })).ok).toBe(false)
     expect((await b.call({ op: 'submit', key: 'codex/t1', input: { text: 'bypass', clientMessageId: 'x' } })).ok).toBe(false)
-    // Re-open the feeds, including the original signed messages, after a link reset.
+    // Re-open the feeds, including the original messages, after a link reset.
     await b.push([['node', 'phone', 2, [], 'boot'], ['node', 'phone', 3, [a.node], 'boot']])
     await tick()
     expect(b.turns).toHaveLength(2)
@@ -124,19 +119,24 @@ it('rebinds to a fresh guest session and reports completion against the exact as
     expect(b.turns).toEqual(['one', 'task'])
     b.finish('done')
     await tick()
-    const assigned = rows.find(row => row.assignment === 'codex-2')!
+    const assigned = rows.find(row => (row.change as Row)?.who === 'codex-2')!
+    expect(assigned).toBeDefined()
     expect(rows.find(row => row.on === assigned.id)).toMatchObject({
       by: 'codex-2', task: assigned.task, change: { state: 'done', result: 'done' },
     })
   } finally { await close() }
 })
 
-it('rejects untrusted invitations and edits made by the relay', async () => {
+it('requires a matching room, owner, local seat and user message', async () => {
   await runScenarios([
-    { name: 'different key', mismatch: true },
-    { name: 'unsigned invitation', edit: (row: Row) => { delete row.invite } },
-    { name: 'edited message', edit: (row: Row) => { if (row.say) row.say = 'tampered' } },
-    { name: 'edited recipients', edit: (row: Row) => { if (row.say) row.to = ['codex-2'] } },
+    { name: 'absent membership', edit: (row: Row) => { if (row.room) row.nodes = [] } },
+    { name: 'missing open', edit: (row: Row) => { delete row.open } },
+    { name: 'missing seat', edit: (row: Row) => { delete row.seat } },
+    { name: 'different owner', edit: (row: Row) => { if (row.say) row.at = [4, 'other'] } },
+    { name: 'wrong record origin', edit: (row: Row) => { if (row.say) row.id = '4.other.x' } },
+    { name: 'other recipient', edit: (row: Row) => { if (row.say) row.to = ['codex'] } },
+    { name: 'opening marker', edit: (row: Row) => { if (row.say) row.start = true } },
+    { name: 'task reply', edit: (row: Row) => { if (row.say) row.about = 'task' } },
     { name: 'relayed answer', edit: (row: Row) => { if (row.say) row.by = 'codex' } },
   ].map(options => ({ name: options.name, run: async () => {
     const { b, close } = await pair(options)
@@ -160,20 +160,24 @@ it('releases live guests and ignores late answers on stop, removal and deletion'
   } })))
 })
 
-it('only reads an explicit private guest policy in the Host directory', () => {
-  if (!process.getuid) return
-  const root = mkdtempSync(join(tmpdir(), 'hive-'))
-  const path = join(root, 'hive-guest.json')
+it('matches folder hints only against the local backend catalog', () => {
+  const roots = ['/first', '/one/project', '/two/project']
+  expect(guestWorkspace(roots, '/two/project')).toBe('/two/project')
+  expect(guestWorkspace(roots, 'C:\\work\\PROJECT')).toBe('/one/project')
+  expect(guestWorkspace(roots, '/foreign')).toBe('/first')
+  expect(() => guestWorkspace([], '/foreign')).toThrow('no-workspaces')
+})
+
+it('accepts Go broadcast records without private extensions or permission overrides', async () => {
+  const { b, close } = await pair({ edit: row => {
+    if (row.seat) Object.assign(row.seat, { mode: 'full-access', session: 'old', cwd: '/foreign' })
+    if (row.say) {
+      row.to = []
+      delete row.start
+    }
+  } })
   try {
-    expect(readGuestPolicy(root)).toBeUndefined()
-    const value = { key: randomBytes(32).toString('hex'), workspace: root }
-    writeFileSync(path, JSON.stringify(value), { mode: 0o600 })
-    expect(readGuestPolicy(root)).toEqual(value)
-    chmodSync(path, 0o644)
-    expect(readGuestPolicy(root)).toBeUndefined()
-    rmSync(path)
-    writeFileSync(path + '.other', JSON.stringify(value), { mode: 0o600 })
-    symlinkSync(path + '.other', path)
-    expect(readGuestPolicy(root)).toBeUndefined()
-  } finally { rmSync(root, { recursive: true, force: true }) }
+    expect(b.turns).toEqual(['one'])
+    expect(b.backend.call.mock.calls[0]![0]).toEqual({ method: 'thread/start', params: { cwd: '/guest' } })
+  } finally { await close() }
 })

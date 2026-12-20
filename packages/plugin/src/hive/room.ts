@@ -1,7 +1,6 @@
 import type { HiveChange } from './settings.js'
 import { z } from 'zod'
 import { bypass, directMode, type DirectMode, type ModeOption } from './modes.js'
-import { guestProof } from './guest-policy.js'
 import { HiveFeeds, hiveId } from './feed.js'
 
 export const agentId = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/)
@@ -75,11 +74,9 @@ export class Room {
   readonly id = hiveId()
   private clock = 0
   private rosterRevision = 0
-  private invitationClock = 0
   private paused = false
   private readonly seats = new Map<string, Member>()
   private readonly guests = new Map<string, Guest>()
-  private readonly bindings = new Map<string, string>()
   private readonly remoteTasks = new Map<string, string>()
   private readonly seen = new Set<string>()
   private readonly tasks = new Map<string, Task>()
@@ -119,21 +116,9 @@ export class Room {
   private deleted = false
   private readonly lost = new WeakSet<Member>()
 
-  private invitation() {
-    if (!this.feeds.guestKey) return
-    const seats = Array.from(this.guests, ([id, guest]) => {
-      const binding = this.bindings.get(id) ?? hiveId()
-      this.bindings.set(id, binding)
-      return [id, guest.host, guest.agent.id, binding]
-    })
-    const revision = this.invitationClock = this.clock
-    const proof = guestProof(this.feeds.guestKey, this.feeds.id, this.id, ['seats', revision, seats])
-    return { revision, seats, proof }
-  }
-
   private index() {
     const nodes = [...new Set([this.feeds.id, ...Array.from(this.guests.values(), guest => guest.host)])]
-    this.feeds.append(this.feeds.id + '/hive', { room: this.id, title: this.title, cwd: this.cwd, nodes, invite: this.invitation() }, 'r/' + this.id)
+    this.feeds.append(this.feeds.id + '/hive', { room: this.id, title: this.title, cwd: this.cwd, nodes }, 'r/' + this.id)
     this.feeds.pruneNeighbours()
   }
 
@@ -171,7 +156,6 @@ export class Room {
     }
     if ('host' in previous) {
       this.guests.delete(id)
-      this.bindings.delete(id)
       for (const [key, owner] of this.remoteTasks) if (owner === id) {
         this.remoteTasks.delete(key)
         release(this.tasks.get(key)!)
@@ -204,7 +188,7 @@ export class Room {
     this.seats.clear()
     this.put('you', { deleted: true })
     this.feeds.compactDeletedRoom(this.id)
-    this.feeds.append(this.feeds.id + '/hive', { room: this.id, deleted: true, invite: this.invitation() }, 'r/' + this.id)
+    this.feeds.append(this.feeds.id + '/hive', { room: this.id, deleted: true }, 'r/' + this.id)
     this.feeds.pruneNeighbours()
   }
 
@@ -244,24 +228,17 @@ export class Room {
   }
 
   private put(by: string, body: Record<string, unknown>) {
-    const id = hiveId()
     const time = ++this.clock
-    const assignment = body.assignment
-    const action = assignment ? ['assign', body.task, assignment, body.title]
-      : body.paused === true ? ['stop'] : body.start === false && body.say ? ['say', body.to, body.say] : undefined
-    const proof = by === 'you' && this.guests.size && this.feeds.guestKey && action
-      ? guestProof(this.feeds.guestKey, this.feeds.id, this.id, [this.invitationClock, time, id, ...action]) : undefined
+    const id = time + '.' + this.feeds.id + '.' + hiveId()
     this.feeds.append(this.feeds.id + '/t/' + this.id, {
-      id, by, at: [time, this.feeds.id], time: Date.now(), ...body, ...(proof && { proof }),
+      id, by, at: [time, this.feeds.id], time: Date.now(), ...body,
     })
     return id
   }
 
   private change(task: Task, state: Task['state'], who: string, result?: string) {
-    const external = this.feeds.guestKey && state === 'doing' && this.guests.has(who)
     task.rev = this.put(result ? who : 'you', {
       task: task.id, on: task.rev, change: { state, who, result },
-      ...(external && { assignment: who, title: task.title }),
     })
     task.state = state
   }

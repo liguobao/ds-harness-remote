@@ -11,11 +11,10 @@ import { codexThreadPages } from '../codex/thread-pages.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
 import { goAcpHistory, goCodexHistory } from './history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
-import { createDsh, DshSession, type DshCarrier } from './dsh.js'
+import { createDsh, dshWorkspaces, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
 import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.js'
-import { GuestRooms, type VisitingSeat } from './guest.js'
-import type { GuestPolicy } from './guest-policy.js'
+import { GuestRooms, guestWorkspace, type VisitingSeat } from './guest.js'
 import type { HiveChange } from './settings.js'
 
 const maxDirectSessions = 8
@@ -292,7 +291,7 @@ class Session {
 // All seats use this authenticated connection's own Gateway or backend peers.
 export class HiveHost {
   private readonly feeds: HiveFeeds
-  private readonly guests?: GuestRooms
+  private readonly guests: GuestRooms
   private readonly deletedRooms = new Set<string>()
   private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
@@ -307,30 +306,40 @@ export class HiveHost {
     private readonly acp?: AcpPeer,
     private readonly backends: () => string[] = () => [],
     private readonly dsh?: DshCarrier,
-    policy?: GuestPolicy,
+    private readonly codexRoots: () => Promise<string[]> = async () => [],
   ) {
     this.feeds = new HiveFeeds(
-      (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests?.follows(room, host) ?? false,
+      (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
       (room, host, body) => {
         const local = this.rooms.get(room)
         if (local) local.receive(host, body)
-        else this.guests?.receive(room, host, body)
+        else this.guests.receive(room, host, body)
       },
-      policy?.key,
-      (room, host, invite) => {
-        if (!this.rooms.has(room)) this.guests?.index(room, host, invite)
+      (room, host, joined, deleted) => {
+        if (!this.rooms.has(room)) this.guests.index(room, host, joined, deleted)
       },
-      host => this.guests?.disconnected(host),
+      host => this.guests.disconnected(host),
     )
-    if (policy) this.guests = new GuestRooms(this.feeds, policy, (seat, cwd, text) => this.visit(seat, cwd, text))
+    this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text))
   }
 
-  private async visit(seat: VisitingSeat, cwd: string, text: string) {
+  private async guestRoots(agent: Agent) {
+    if (agent.id === 'codex') return this.codexRoots()
+    const rows = agent.acp
+      ? array(await this.acp!.call({ method: 'dsh/workspaceList', params: { backend: agent.acp } })).map(record)
+      : await dshWorkspaces(this.dsh!, this.lifetime.signal)
+    return rows.flatMap(row => string(row.path) ?? [])
+  }
+
+  private async visit(seat: VisitingSeat, text: string) {
     let session = Array.from(this.sessions.values()).find(s => s.visitor === seat)
     if (!session) {
       if (this.occupied() >= maxRoomMembers) throw new RoomLimit()
       const pending = seat.pending
-      const created = await this.open(this.agent(seat.agent), { kind: 'create', cwd }, undefined, true)
+      const agent = this.agent(seat.agent)
+      const cwd = guestWorkspace(await this.guestRoots(agent), seat.cwd)
+      if (pending !== seat.pending || this.closed) return
+      const created = await this.open(agent, { kind: 'create', cwd }, undefined, true)
       if (pending !== seat.pending || this.closed || !this.streams.has(created.streamId) || created.cwd !== cwd ||
         created.mode === 'full-access' || created.syntheticBypass || this.occupied() >= maxRoomMembers) {
         await this.releaseMember(created)
@@ -342,6 +351,7 @@ export class HiveHost {
       this.sessions.set(created.key, created)
       session = created
     }
+    if (session.mode === 'full-access' || session.syntheticBypass) throw new ModeUnavailable()
     const result = await this.dispatch({ op: 'submit', key: session.key, input: { text, clientMessageId: randomUUID() } }, seat)
     if (!record(result).accepted) throw new Error('not-accepted')
   }
@@ -1054,7 +1064,7 @@ export class HiveHost {
 
   close() {
     this.closed = true
-    this.guests?.close()
+    this.guests.close()
     this.lifetime.abort()
     for (const session of this.sessions.values()) session.syntheticBypass = false
     this.deletedRooms.clear()

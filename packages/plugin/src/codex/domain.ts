@@ -229,6 +229,12 @@ export class CodexRemoteDomain {
     return this.isAvailable() && this.peers.has(connectionId)
   }
 
+  async hiveWorkspaceRoots(connectionId: string): Promise<string[]> {
+    if (!this.hasWorkspacePeer(connectionId)) return []
+    const { roots } = await this.workspaceAuthority.readWorkspaceAuthority()
+    return this.hasWorkspacePeer(connectionId) ? roots : []
+  }
+
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId: string): Promise<string | undefined> {
     if (this.closed) return undefined

@@ -22,7 +22,7 @@ interface Source {
   room?: string
   host?: string
   epoch?: string
-  pending: Map<string, unknown>
+  pending: Map<string, { nodes: string[]; deleted: boolean }>
   position: number
 }
 
@@ -39,7 +39,7 @@ export class HiveNeighbours {
     private readonly self: string,
     private readonly invited: (room: string, host: string) => boolean,
     private readonly receive: (room: string, host: string, body: unknown) => void,
-    private readonly index?: (room: string, host: string, invite: unknown) => void,
+    private readonly index?: (room: string, host: string, joined: boolean, deleted: boolean) => void,
     private readonly disconnected?: (host: string) => void,
   ) {}
 
@@ -136,14 +136,18 @@ export class HiveNeighbours {
         source.host = parsed.data.id
         this.hosts.set(node, parsed.data)
       }
-      if (typeof row.room === 'string' && routingId.safeParse(row.room).success && source.pending.size < 64 &&
-        (row.invite || (Array.isArray(row.nodes) && row.nodes.includes(this.self)))) source.pending.set(row.room, row.invite)
+      if (typeof row.room !== 'string' || !routingId.safeParse(row.room).success || source.pending.size >= 64) continue
+      const nodes = z.array(routingId).max(17).safeParse(row.nodes)
+      if (nodes.success || row.deleted === true) {
+        source.pending.set(row.room, { nodes: nodes.data ?? [], deleted: row.deleted === true })
+      }
     }
     const host = this.hosts.get(node)
-    if (!room && host) {
-      for (const [id, invite] of source.pending) {
-        if (invite && this.unique(host.id)) this.index?.(id, host.id, invite)
-        if (this.invited(id, host.id)) this.follow(node, id)
+    if (!room && host && this.unique(host.id)) {
+      for (const [id, { nodes, deleted }] of source.pending) {
+        const included = nodes.includes(this.self)
+        this.index?.(id, host.id, included && nodes.includes(host.id), deleted)
+        if (included && this.invited(id, host.id)) this.follow(node, id)
       }
       source.pending.clear()
     }

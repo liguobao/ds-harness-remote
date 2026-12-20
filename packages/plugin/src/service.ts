@@ -63,7 +63,6 @@ import { AcpWorkspaceStore } from './acp/workspace-store.js'
 import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
-import { readGuestPolicy } from './hive/guest-policy.js'
 import { HiveHost } from './hive/host.js'
 import type { HiveChange } from './hive/settings.js'
 
@@ -315,7 +314,7 @@ export class HostPluginRuntime {
         const toggle = (enabled: boolean) => {
           if (enabled === Boolean(hive)) return
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh,
-            readGuestPolicy(this.identities.directory)) : undefined
+            () => this.codex.hiveWorkspaceRoots(context.connectionId)) : undefined
           harnessRemote.setHive(hive)
         }
         this.hivePeers.set(toggle, () => hive)

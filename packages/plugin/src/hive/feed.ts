@@ -59,8 +59,7 @@ export class HiveFeeds {
   constructor(
     private readonly invited: (room: string, host: string) => boolean = () => false,
     private readonly result: (room: string, host: string, body: unknown) => void = () => {},
-    readonly guestKey?: string,
-    private readonly index?: (room: string, host: string, invite: unknown) => void,
+    private readonly index?: (room: string, host: string, joined: boolean, deleted: boolean) => void,
     private readonly disconnected?: (host: string) => void,
   ) {}
 

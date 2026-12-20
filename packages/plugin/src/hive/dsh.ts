@@ -18,29 +18,30 @@ async function call(carrier: DshCarrier, endpoint: 'session/create' | 'session/p
   return record(result.value)
 }
 
-export async function createDsh(carrier: DshCarrier, requested: string | undefined, lifetime: AbortSignal) {
+export async function dshWorkspaces(carrier: DshCarrier, lifetime: AbortSignal) {
   const stop = new AbortController()
   const signal = AbortSignal.any([stop.signal, lifetime, AbortSignal.timeout(15000)])
   const source = await carrier.gateway.open('workspace/follow', { args: {} }, signal)
   const iterator = source[Symbol.asyncIterator]()
-  let cwd: string | undefined
-  let workspaceId: string | undefined
   try {
     const first = await iterator.next()
     const frame = record(first.value)
     if (first.done || frame.type !== 'baseline') throw new Error('no-workspaces')
-    const matches = array(record(frame.value).items).map(record)
-      .filter(row => !requested || requested === '~' || row.path === requested)
-    if (matches.length !== 1) throw new Error('choose-workspace')
-    cwd = string(matches[0]!.path)
-    workspaceId = string(matches[0]!.workspaceId)
-    if (!cwd || !workspaceId) throw new Error('invalid-workspace')
-    await assertAllowedWorkspacePath(cwd)
-    signal.throwIfAborted()
+    return array(record(frame.value).items).map(record)
   } finally {
     stop.abort()
     await iterator.return?.()
   }
+}
+
+export async function createDsh(carrier: DshCarrier, requested: string | undefined, lifetime: AbortSignal) {
+  const matches = (await dshWorkspaces(carrier, lifetime))
+    .filter(row => !requested || requested === '~' || row.path === requested)
+  if (matches.length !== 1) throw new Error('choose-workspace')
+  const cwd = string(matches[0]!.path)
+  const workspaceId = string(matches[0]!.workspaceId)
+  if (!cwd || !workspaceId) throw new Error('invalid-workspace')
+  await assertAllowedWorkspacePath(cwd)
   lifetime.throwIfAborted()
   const { sessionId } = await call(carrier, 'session/create', { workspaceId })
   if (typeof sessionId !== 'string' || !sessionId || sessionId.includes('/')) throw new Error('invalid-session')

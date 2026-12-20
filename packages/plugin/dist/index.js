@@ -7337,15 +7337,15 @@ function createCipher2(cipher) {
   }
   return null;
 }
-function createAEADCipher(id7, name2, block, kx, constants10, hash22 = "sha256") {
+function createAEADCipher(id7, name2, block, kx, constants9, hash22 = "sha256") {
   const cipher = new AEADCipher();
   cipher.id = id7;
   cipher.name = name2;
   cipher.blockAlgorithm = block;
   cipher.kx = kx;
   cipher.hashAlgorithm = hash22;
-  cipher.keyLength = constants10.K_LEN;
-  cipher.nonceLength = constants10.N_MAX;
+  cipher.keyLength = constants9.K_LEN;
+  cipher.nonceLength = constants9.N_MAX;
   cipher.nonceImplicitLength = 4;
   cipher.nonceExplicitLength = 8;
   cipher.ivLength = cipher.nonceImplicitLength;
@@ -26613,7 +26613,7 @@ var init_lib = __esm({
                 case "rtpmap":
                   {
                     const [formatId, formatDesc] = divide(value, " ");
-                    const [type, clock2, channel] = formatDesc.split("/");
+                    const [type, clock, channel] = formatDesc.split("/");
                     let channels;
                     if (currentMedia.kind === "audio") {
                       channels = channel ? Number.parseInt(channel) : 1;
@@ -26621,7 +26621,7 @@ var init_lib = __esm({
                     const codec2 = new RTCRtpCodecParameters({
                       mimeType: currentMedia.kind + "/" + type,
                       channels,
-                      clockRate: Number.parseInt(clock2),
+                      clockRate: Number.parseInt(clock),
                       payloadType: Number.parseInt(formatId)
                     });
                     currentMedia.rtp.codecs.push(codec2);
@@ -42469,7 +42469,7 @@ var require_crc = __commonJS({
 var require_parser = __commonJS({
   "node_modules/pngjs/lib/parser.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var CrcCalculator = require_crc();
     var Parser = module.exports = function(options, dependencies) {
       this._options = options;
@@ -42480,12 +42480,12 @@ var require_parser = __commonJS({
       this._palette = [];
       this._colorType = 0;
       this._chunks = {};
-      this._chunks[constants10.TYPE_IHDR] = this._handleIHDR.bind(this);
-      this._chunks[constants10.TYPE_IEND] = this._handleIEND.bind(this);
-      this._chunks[constants10.TYPE_IDAT] = this._handleIDAT.bind(this);
-      this._chunks[constants10.TYPE_PLTE] = this._handlePLTE.bind(this);
-      this._chunks[constants10.TYPE_tRNS] = this._handleTRNS.bind(this);
-      this._chunks[constants10.TYPE_gAMA] = this._handleGAMA.bind(this);
+      this._chunks[constants9.TYPE_IHDR] = this._handleIHDR.bind(this);
+      this._chunks[constants9.TYPE_IEND] = this._handleIEND.bind(this);
+      this._chunks[constants9.TYPE_IDAT] = this._handleIDAT.bind(this);
+      this._chunks[constants9.TYPE_PLTE] = this._handlePLTE.bind(this);
+      this._chunks[constants9.TYPE_tRNS] = this._handleTRNS.bind(this);
+      this._chunks[constants9.TYPE_gAMA] = this._handleGAMA.bind(this);
       this.read = dependencies.read;
       this.error = dependencies.error;
       this.metadata = dependencies.metadata;
@@ -42500,10 +42500,10 @@ var require_parser = __commonJS({
       };
     };
     Parser.prototype.start = function() {
-      this.read(constants10.PNG_SIGNATURE.length, this._parseSignature.bind(this));
+      this.read(constants9.PNG_SIGNATURE.length, this._parseSignature.bind(this));
     };
     Parser.prototype._parseSignature = function(data2) {
-      let signature = constants10.PNG_SIGNATURE;
+      let signature = constants9.PNG_SIGNATURE;
       for (let i = 0; i < signature.length; i++) {
         if (data2[i] !== signature[i]) {
           this.error(new Error("Invalid file signature"));
@@ -42520,7 +42520,7 @@ var require_parser = __commonJS({
         name2 += String.fromCharCode(data2[i]);
       }
       let ancillary = Boolean(data2[4] & 32);
-      if (!this._hasIHDR && type !== constants10.TYPE_IHDR) {
+      if (!this._hasIHDR && type !== constants9.TYPE_IHDR) {
         this.error(new Error("Expected IHDR on beggining"));
         return;
       }
@@ -42568,7 +42568,7 @@ var require_parser = __commonJS({
         this.error(new Error("Unsupported bit depth " + depth));
         return;
       }
-      if (!(colorType in constants10.COLORTYPE_TO_BPP_MAP)) {
+      if (!(colorType in constants9.COLORTYPE_TO_BPP_MAP)) {
         this.error(new Error("Unsupported color type"));
         return;
       }
@@ -42585,16 +42585,16 @@ var require_parser = __commonJS({
         return;
       }
       this._colorType = colorType;
-      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._colorType];
+      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._colorType];
       this._hasIHDR = true;
       this.metadata({
         width,
         height,
         depth,
         interlace: Boolean(interlace),
-        palette: Boolean(colorType & constants10.COLORTYPE_PALETTE),
-        color: Boolean(colorType & constants10.COLORTYPE_COLOR),
-        alpha: Boolean(colorType & constants10.COLORTYPE_ALPHA),
+        palette: Boolean(colorType & constants9.COLORTYPE_PALETTE),
+        color: Boolean(colorType & constants9.COLORTYPE_COLOR),
+        alpha: Boolean(colorType & constants9.COLORTYPE_ALPHA),
         bpp,
         colorType
       });
@@ -42618,7 +42618,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseTRNS = function(data2) {
       this._crc.write(data2);
-      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR) {
+      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR) {
         if (this._palette.length === 0) {
           this.error(new Error("Transparency chunk must be after palette"));
           return;
@@ -42632,10 +42632,10 @@ var require_parser = __commonJS({
         }
         this.palette(this._palette);
       }
-      if (this._colorType === constants10.COLORTYPE_GRAYSCALE) {
+      if (this._colorType === constants9.COLORTYPE_GRAYSCALE) {
         this.transColor([data2.readUInt16BE(0)]);
       }
-      if (this._colorType === constants10.COLORTYPE_COLOR) {
+      if (this._colorType === constants9.COLORTYPE_COLOR) {
         this.transColor([
           data2.readUInt16BE(0),
           data2.readUInt16BE(2),
@@ -42649,7 +42649,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseGAMA = function(data2) {
       this._crc.write(data2);
-      this.gamma(data2.readUInt32BE(0) / constants10.GAMMA_DIVISION);
+      this.gamma(data2.readUInt32BE(0) / constants9.GAMMA_DIVISION);
       this._handleChunkEnd();
     };
     Parser.prototype._handleIDAT = function(length) {
@@ -42661,7 +42661,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseIDAT = function(length, data2) {
       this._crc.write(data2);
-      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
+      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
         throw new Error("Expected palette not found");
       }
       this.inflateData(data2);
@@ -43145,9 +43145,9 @@ var require_parser_async = __commonJS({
 var require_bitpacker = __commonJS({
   "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     module.exports = function(dataIn, width, height, options) {
-      let outHasAlpha = [constants10.COLORTYPE_COLOR_ALPHA, constants10.COLORTYPE_ALPHA].indexOf(
+      let outHasAlpha = [constants9.COLORTYPE_COLOR_ALPHA, constants9.COLORTYPE_ALPHA].indexOf(
         options.colorType
       ) !== -1;
       if (options.colorType === options.inputColorType) {
@@ -43167,11 +43167,11 @@ var require_bitpacker = __commonJS({
       }
       let data2 = options.bitDepth !== 16 ? dataIn : new Uint16Array(dataIn.buffer);
       let maxValue = 255;
-      let inBpp = constants10.COLORTYPE_TO_BPP_MAP[options.inputColorType];
+      let inBpp = constants9.COLORTYPE_TO_BPP_MAP[options.inputColorType];
       if (inBpp === 4 && !options.inputHasAlpha) {
         inBpp = 3;
       }
-      let outBpp = constants10.COLORTYPE_TO_BPP_MAP[options.colorType];
+      let outBpp = constants9.COLORTYPE_TO_BPP_MAP[options.colorType];
       if (options.bitDepth === 16) {
         maxValue = 65535;
         outBpp *= 2;
@@ -43195,24 +43195,24 @@ var require_bitpacker = __commonJS({
         let blue;
         let alpha = maxValue;
         switch (options.inputColorType) {
-          case constants10.COLORTYPE_COLOR_ALPHA:
+          case constants9.COLORTYPE_COLOR_ALPHA:
             alpha = data2[inIndex + 3];
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants10.COLORTYPE_COLOR:
+          case constants9.COLORTYPE_COLOR:
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants10.COLORTYPE_ALPHA:
+          case constants9.COLORTYPE_ALPHA:
             alpha = data2[inIndex + 1];
             red = data2[inIndex];
             green = red;
             blue = red;
             break;
-          case constants10.COLORTYPE_GRAYSCALE:
+          case constants9.COLORTYPE_GRAYSCALE:
             red = data2[inIndex];
             green = red;
             blue = red;
@@ -43245,8 +43245,8 @@ var require_bitpacker = __commonJS({
         for (let x = 0; x < width; x++) {
           let rgba = getRGBA(data2, inIndex);
           switch (options.colorType) {
-            case constants10.COLORTYPE_COLOR_ALPHA:
-            case constants10.COLORTYPE_COLOR:
+            case constants9.COLORTYPE_COLOR_ALPHA:
+            case constants9.COLORTYPE_COLOR:
               if (options.bitDepth === 8) {
                 outData[outIndex] = rgba.red;
                 outData[outIndex + 1] = rgba.green;
@@ -43263,8 +43263,8 @@ var require_bitpacker = __commonJS({
                 }
               }
               break;
-            case constants10.COLORTYPE_ALPHA:
-            case constants10.COLORTYPE_GRAYSCALE: {
+            case constants9.COLORTYPE_ALPHA:
+            case constants9.COLORTYPE_GRAYSCALE: {
               let grayscale = (rgba.red + rgba.green + rgba.blue) / 3;
               if (options.bitDepth === 8) {
                 outData[outIndex] = grayscale;
@@ -43437,7 +43437,7 @@ var require_filter_pack = __commonJS({
 var require_packer = __commonJS({
   "node_modules/pngjs/lib/packer.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var CrcStream = require_crc();
     var bitPacker = require_bitpacker();
     var filter = require_filter_pack();
@@ -43450,23 +43450,23 @@ var require_packer = __commonJS({
       options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
       options.deflateFactory = options.deflateFactory || zlib.createDeflate;
       options.bitDepth = options.bitDepth || 8;
-      options.colorType = typeof options.colorType === "number" ? options.colorType : constants10.COLORTYPE_COLOR_ALPHA;
-      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants10.COLORTYPE_COLOR_ALPHA;
+      options.colorType = typeof options.colorType === "number" ? options.colorType : constants9.COLORTYPE_COLOR_ALPHA;
+      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants9.COLORTYPE_COLOR_ALPHA;
       if ([
-        constants10.COLORTYPE_GRAYSCALE,
-        constants10.COLORTYPE_COLOR,
-        constants10.COLORTYPE_COLOR_ALPHA,
-        constants10.COLORTYPE_ALPHA
+        constants9.COLORTYPE_GRAYSCALE,
+        constants9.COLORTYPE_COLOR,
+        constants9.COLORTYPE_COLOR_ALPHA,
+        constants9.COLORTYPE_ALPHA
       ].indexOf(options.colorType) === -1) {
         throw new Error(
           "option color type:" + options.colorType + " is not supported at present"
         );
       }
       if ([
-        constants10.COLORTYPE_GRAYSCALE,
-        constants10.COLORTYPE_COLOR,
-        constants10.COLORTYPE_COLOR_ALPHA,
-        constants10.COLORTYPE_ALPHA
+        constants9.COLORTYPE_GRAYSCALE,
+        constants9.COLORTYPE_COLOR,
+        constants9.COLORTYPE_COLOR_ALPHA,
+        constants9.COLORTYPE_ALPHA
       ].indexOf(options.inputColorType) === -1) {
         throw new Error(
           "option input color type:" + options.inputColorType + " is not supported at present"
@@ -43490,7 +43490,7 @@ var require_packer = __commonJS({
     };
     Packer.prototype.filterData = function(data2, width, height) {
       let packedData = bitPacker(data2, width, height, this._options);
-      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._options.colorType];
+      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._options.colorType];
       let filteredData = filter(packedData, width, height, this._options, bpp);
       return filteredData;
     };
@@ -43510,8 +43510,8 @@ var require_packer = __commonJS({
     };
     Packer.prototype.packGAMA = function(gamma) {
       let buf = Buffer.alloc(4);
-      buf.writeUInt32BE(Math.floor(gamma * constants10.GAMMA_DIVISION), 0);
-      return this._packChunk(constants10.TYPE_gAMA, buf);
+      buf.writeUInt32BE(Math.floor(gamma * constants9.GAMMA_DIVISION), 0);
+      return this._packChunk(constants9.TYPE_gAMA, buf);
     };
     Packer.prototype.packIHDR = function(width, height) {
       let buf = Buffer.alloc(13);
@@ -43522,13 +43522,13 @@ var require_packer = __commonJS({
       buf[10] = 0;
       buf[11] = 0;
       buf[12] = 0;
-      return this._packChunk(constants10.TYPE_IHDR, buf);
+      return this._packChunk(constants9.TYPE_IHDR, buf);
     };
     Packer.prototype.packIDAT = function(data2) {
-      return this._packChunk(constants10.TYPE_IDAT, data2);
+      return this._packChunk(constants9.TYPE_IDAT, data2);
     };
     Packer.prototype.packIEND = function() {
-      return this._packChunk(constants10.TYPE_IEND, null);
+      return this._packChunk(constants9.TYPE_IEND, null);
     };
   }
 });
@@ -43539,7 +43539,7 @@ var require_packer_async = __commonJS({
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var Packer = require_packer();
     var PackerAsync = module.exports = function(opt) {
       Stream.call(this);
@@ -43550,7 +43550,7 @@ var require_packer_async = __commonJS({
     };
     util.inherits(PackerAsync, Stream);
     PackerAsync.prototype.pack = function(data2, width, height, gamma) {
-      this.emit("data", Buffer.from(constants10.PNG_SIGNATURE));
+      this.emit("data", Buffer.from(constants9.PNG_SIGNATURE));
       this.emit("data", this._packer.packIHDR(width, height));
       if (gamma) {
         this.emit("data", this._packer.packGAMA(gamma));
@@ -43874,7 +43874,7 @@ var require_packer_sync = __commonJS({
     if (!zlib.deflateSync) {
       hasSyncZlib = false;
     }
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var Packer = require_packer();
     module.exports = function(metaData, opt) {
       if (!hasSyncZlib) {
@@ -43885,7 +43885,7 @@ var require_packer_sync = __commonJS({
       let options = opt || {};
       let packer = new Packer(options);
       let chunks = [];
-      chunks.push(Buffer.from(constants10.PNG_SIGNATURE));
+      chunks.push(Buffer.from(constants9.PNG_SIGNATURE));
       chunks.push(packer.packIHDR(metaData.width, metaData.height));
       if (metaData.gamma) {
         chunks.push(packer.packGAMA(metaData.gamma));
@@ -74632,9 +74632,9 @@ var ServerCredentialStore = class {
     return withQueueLock(`${this.path}.refresh-lock`, operation);
   }
   async pairingHostOnly() {
-    const policy2 = await readPrivateJson(join(dirname(this.path), "pairing-host-only.json"));
-    if (policy2 === void 0) return false;
-    external_exports.object({ hostOnly: external_exports.literal(true) }).strict().parse(policy2);
+    const policy = await readPrivateJson(join(dirname(this.path), "pairing-host-only.json"));
+    if (policy === void 0) return false;
+    external_exports.object({ hostOnly: external_exports.literal(true) }).strict().parse(policy);
     return true;
   }
   async restrictPairingHostOnly() {
@@ -77624,11 +77624,11 @@ var DshWebPeer = class {
   }
   async start(openingSignal, port) {
     await this.closeActive();
-    const policy2 = port === void 0 ? void 0 : this.servicePolicy?.(port);
-    if (port !== void 0 && (!policy2 || policy2.aborted)) {
+    const policy = port === void 0 ? void 0 : this.servicePolicy?.(port);
+    if (port !== void 0 && (!policy || policy.aborted)) {
       throw new RpcError("LOOPBACK_PORT_DENIED", "The Web service port is not registered on this Host.");
     }
-    const signal = AbortSignal.any([this.lifetime.signal, openingSignal, AbortSignal.timeout(21e3), ...policy2 ? [policy2] : []]);
+    const signal = AbortSignal.any([this.lifetime.signal, openingSignal, AbortSignal.timeout(21e3), ...policy ? [policy] : []]);
     const startedAt = Date.now();
     const input4 = { ...this.peer, requestId: randomUUID(), leaseExpiresAt: startedAt + 9 * 6e4 };
     const maxLeaseExpiresAt = startedAt + 120 * 6e4;
@@ -77636,7 +77636,7 @@ var DshWebPeer = class {
       signal.throwIfAborted();
       const upstream = port !== void 0 ? {
         target: new URL(`http://127.0.0.1:${port}/`),
-        authorize: (request2, url2) => policy2?.aborted === false ? authorizeUpstream(request2, url2) : void 0,
+        authorize: (request2, url2) => policy?.aborted === false ? authorizeUpstream(request2, url2) : void 0,
         stripResponseHeaders
       } : await openDshWebUpstream(this.resolveRuntime, signal);
       const allocation = allocationSchema.parse(await this.api.dshWebRequest("allocate", { ...input4, useServerLease: true }, signal));
@@ -77669,12 +77669,12 @@ var DshWebPeer = class {
       if (result.url !== publicUrl.href || result.expiresAt <= Date.now() || result.expiresAt > lease.request.leaseExpiresAt)
         throw new RpcError("TUNNEL_UNAVAILABLE", "The Server returned an invalid browser grant.");
       listenSignal.throwIfAborted();
-      if (policy2) {
+      if (policy) {
         const revoke = () => {
           if (this.active === lease) void this.closeActive();
         };
-        policy2.addEventListener("abort", revoke, { once: true });
-        lease.unwatchPolicy = () => policy2.removeEventListener("abort", revoke);
+        policy.addEventListener("abort", revoke, { once: true });
+        lease.unwatchPolicy = () => policy.removeEventListener("abort", revoke);
       }
       void this.monitor(lease, connect4);
       return result;
@@ -102839,11 +102839,11 @@ function thrownProviderFailure(error62) {
   const merged = failure4 === void 0 ? error62 : { ...record15, ...failure4, message: error62 instanceof Error ? error62.message : record15.message };
   return providerFailure(merged);
 }
-function grantAllows(policy2, provider, model) {
-  return policy2.enabled && policy2.models.includes(`${provider}::${model}`);
+function grantAllows(policy, provider, model) {
+  return policy.enabled && policy.models.includes(`${provider}::${model}`);
 }
-function allowedRoutes(policy2) {
-  return new Set(policy2.enabled ? policy2.models : []);
+function allowedRoutes(policy) {
+  return new Set(policy.enabled ? policy.models : []);
 }
 function inspectAndProjectImages(messages) {
   const retainedAttachmentIds = [];
@@ -103397,17 +103397,17 @@ var ModelShareHost = class {
     }
     return streamIds.length;
   }
-  applyPolicy(policy2) {
-    if (!policy2.enabled || policy2.models.length === 0) return this.revokeAll();
+  applyPolicy(policy) {
+    if (!policy.enabled || policy.models.length === 0) return this.revokeAll();
     let revoked = 0;
     for (const [streamId, active2] of [...this.streams]) {
-      if (grantAllows(policy2, active2.route.provider, active2.route.model)) continue;
+      if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
       active2.abort.abort();
       this.release(streamId, "cancelled");
       revoked += 1;
     }
     for (const pending of this.pending.values()) {
-      if (!grantAllows(policy2, pending.route.provider, pending.route.model)) {
+      if (!grantAllows(policy, pending.route.provider, pending.route.model)) {
         pending.abort.abort();
       }
     }
@@ -104380,10 +104380,10 @@ var BorrowerCoordinator = class {
    */
   async sync(force = false) {
     if (this.closed || this.options.isClosed()) return;
-    const { borrower: policy2 } = await this.options.store.read();
+    const { borrower: policy } = await this.options.store.read();
     if (this.closed || this.options.isClosed()) return;
     for (const hostId of this.transports.keys()) {
-      if (policy2.sources[hostId]?.enabled !== true) {
+      if (policy.sources[hostId]?.enabled !== true) {
         this.borrower.unregister(hostId);
         try {
           this.transports.get(hostId)?.release?.();
@@ -104397,7 +104397,7 @@ var BorrowerCoordinator = class {
     const statuses = new Map(this.borrower.describeBorrower().map((entry2) => [entry2.hostId, entry2]));
     const tasks = [];
     const renamed = /* @__PURE__ */ new Map();
-    for (const [hostId, source] of Object.entries(policy2.sources)) {
+    for (const [hostId, source] of Object.entries(policy.sources)) {
       if (!source.enabled) continue;
       const lastOk = statuses.get(hostId)?.outcome !== "failed";
       if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), lastOk, now)) continue;
@@ -117148,6 +117148,11 @@ var CodexRemoteDomain = class {
   hasWorkspacePeer(connectionId) {
     return this.isAvailable() && this.peers.has(connectionId);
   }
+  async hiveWorkspaceRoots(connectionId) {
+    if (!this.hasWorkspacePeer(connectionId)) return [];
+    const { roots } = await this.workspaceAuthority.readWorkspaceAuthority();
+    return this.hasWorkspacePeer(connectionId) ? roots : [];
+  }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId) {
     if (this.closed) return void 0;
@@ -129218,12 +129223,12 @@ var PluginControlRuntime = class {
     this.invalidateSettingsView();
   }
   modelShareBinding() {
-    const binding = this.modelShare?.();
-    if (binding === void 0) {
+    const binding2 = this.modelShare?.();
+    if (binding2 === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "Model sharing is unavailable on this Host.");
     }
     if (!this.storageAvailable && this.startupFailure instanceof Error) throw this.startupFailure;
-    return binding;
+    return binding2;
   }
   /** Collect the device roster without letting an authorization failure break the page. */
   /**
@@ -129302,19 +129307,19 @@ var PluginControlRuntime = class {
     if (value.hostId !== void 0 && (typeof value.hostId !== "string" || value.hostId.length > 256)) {
       throw new ClientModeError("INVALID_MESSAGE", "Invalid Host device id.");
     }
-    const binding = this.modelShareBinding();
+    const binding2 = this.modelShareBinding();
     const client = this.client;
-    const policy2 = await binding.store.read();
-    const entries = await Promise.all(Object.entries(policy2.borrower.sources).filter(([, source]) => source.enabled).map(async ([hostId]) => [hostId, await client?.modelShareConnection(hostId, value.hostId === hostId) ?? { connected: false, transport: "Disconnected" }]));
-    if (this.client !== client || this.modelShareBinding().store !== binding.store) return {};
+    const policy = await binding2.store.read();
+    const entries = await Promise.all(Object.entries(policy.borrower.sources).filter(([, source]) => source.enabled).map(async ([hostId]) => [hostId, await client?.modelShareConnection(hostId, value.hostId === hostId) ?? { connected: false, transport: "Disconnected" }]));
+    if (this.client !== client || this.modelShareBinding().store !== binding2.store) return {};
     return Object.fromEntries(entries);
   }
   async modelShareGet() {
     const { store, llm, describe: describe3 } = this.modelShareBinding();
-    const policy2 = await store.read();
+    const policy = await store.read();
     return {
-      store: policy2,
-      peers: await this.modelSharePeers(policy2),
+      store: policy,
+      peers: await this.modelSharePeers(policy),
       localProviders: await this.modelShareCatalog(llm),
       borrowerDiagnostics: this.modelShareDiagnostics(describe3),
       writable: this.settings !== void 0
@@ -129328,28 +129333,28 @@ var PluginControlRuntime = class {
    * switch off and on, which is what users did before.
    */
   async modelShareResync() {
-    const binding = this.modelShareBinding();
-    await binding.resync?.();
+    const binding2 = this.modelShareBinding();
+    await binding2.resync?.();
     return await this.modelShareGet();
   }
   async modelShareSet(payload) {
-    const binding = this.modelShareBinding();
+    const binding2 = this.modelShareBinding();
     const raw = record12(payload);
     if (raw.store === void 0 || raw.expected === void 0) {
       throw new ClientModeError("INVALID_MESSAGE", "The model sharing update requires the previous settings.");
     }
-    const next = await binding.store.replaceIfUnchanged(normalizeStore(raw.store), normalizeStore(raw.expected));
+    const next = await binding2.store.replaceIfUnchanged(normalizeStore(raw.store), normalizeStore(raw.expected));
     if (next === void 0) throw new ClientModeError("SETTINGS_CONFLICT", "Model sharing settings changed; reload them and try again.");
     try {
-      binding.applyPolicy?.(next.host);
+      binding2.applyPolicy?.(next.host);
     } catch {
     }
-    await binding.resync?.();
+    await binding2.resync?.();
     return {
       store: next,
       peers: await this.modelSharePeers(next),
-      localProviders: await this.modelShareCatalog(binding.llm),
-      borrowerDiagnostics: this.modelShareDiagnostics(binding.describe),
+      localProviders: await this.modelShareCatalog(binding2.llm),
+      borrowerDiagnostics: this.modelShareDiagnostics(binding2.describe),
       writable: this.settings !== void 0
     };
   }
@@ -130931,9 +130936,9 @@ var HostPairing = class {
     const path = `${root}/${s.session.sessionId}/${action}`;
     return this.request(path, raw, pairingProof(this.identity.privateKey, s.session.serverPublicKey, s.session.sessionId, path, raw));
   }
-  async request(path, body, proof2, method = "POST") {
+  async request(path, body, proof, method = "POST") {
     try {
-      const response = await this.fetcher(this.serverUrl + path, { method, redirect: "error", headers: { "Content-Type": "application/json", ...proof2 ? { "X-DSH-Pairing-Proof": proof2 } : {} }, body, signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(1e4)]) });
+      const response = await this.fetcher(this.serverUrl + path, { method, redirect: "error", headers: { "Content-Type": "application/json", ...proof ? { "X-DSH-Pairing-Proof": proof } : {} }, body, signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(1e4)]) });
       if (response.status === 404 && method === "GET" && path === "/api/v1/auth/oauth/providers") return {};
       if (response.status === 404 && path === root)
         throw new ServerApiError("PAIRING_UNSUPPORTED", "This Server does not support pairing.", false);
@@ -135606,8 +135611,8 @@ var HarnessRemoteBridge = class {
     if (params.endpoint === "workspace/create") {
       const request2 = parseStrictRequestEnvelope(params.payload, "Invalid workspace creation request.");
       params = { ...params, payload: { args: { request: request2 } } };
-      const folder = typeof request2.path === "string" ? request2.path : "";
-      await ensureHostWorkspaceDirectory(folder);
+      const folder2 = typeof request2.path === "string" ? request2.path : "";
+      await ensureHostWorkspaceDirectory(folder2);
     }
     if (params.endpoint === "session/create") {
       const request2 = parseStrictRequestEnvelope(params.payload, "Invalid session creation request.");
@@ -137381,33 +137386,6 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
   }
 };
 
-// packages/plugin/src/hive/guest-policy.ts
-import { createHmac as createHmac7 } from "node:crypto";
-import { constants as constants9, lstatSync, readFileSync as readFileSync2 } from "node:fs";
-import { isAbsolute as isAbsolute17, join as join24 } from "node:path";
-var policy = external_exports.object({
-  key: external_exports.string().regex(/^[a-f0-9]{64}$/),
-  workspace: external_exports.string().max(4096).refine(isAbsolute17)
-}).strict();
-function readGuestPolicy(directory) {
-  try {
-    if (!process.getuid || !constants9.O_NOFOLLOW) return;
-    const path = join24(directory, "hive-guest.json");
-    const info = lstatSync(path);
-    if (!info.isFile() || info.uid !== process.getuid() || info.mode & 63 || info.size > 8192) return;
-    const flag = constants9.O_RDONLY | constants9.O_NOFOLLOW | constants9.O_NONBLOCK;
-    const contents = readFileSync2(path, { flag, encoding: "utf8" });
-    const current = lstatSync(path);
-    if (info.dev !== current.dev || info.ino !== current.ino || info.ctimeMs !== current.ctimeMs) return;
-    return policy.parse(JSON.parse(contents));
-  } catch {
-    return void 0;
-  }
-}
-function guestProof(key, owner, room, fields) {
-  return createHmac7("sha256", Buffer.from(key, "hex")).update(JSON.stringify(["remote-hive-v1", owner, room, ...fields])).digest("hex");
-}
-
 // packages/plugin/src/hive/host.ts
 import { randomUUID as randomUUID28 } from "node:crypto";
 
@@ -137593,13 +137571,18 @@ var HiveNeighbours = class {
         source.host = parsed.data.id;
         this.hosts.set(node2, parsed.data);
       }
-      if (typeof row.room === "string" && routingId.safeParse(row.room).success && source.pending.size < 64 && (row.invite || Array.isArray(row.nodes) && row.nodes.includes(this.self))) source.pending.set(row.room, row.invite);
+      if (typeof row.room !== "string" || !routingId.safeParse(row.room).success || source.pending.size >= 64) continue;
+      const nodes = external_exports.array(routingId).max(17).safeParse(row.nodes);
+      if (nodes.success || row.deleted === true) {
+        source.pending.set(row.room, { nodes: nodes.data ?? [], deleted: row.deleted === true });
+      }
     }
     const host = this.hosts.get(node2);
-    if (!room && host) {
-      for (const [id7, invite] of source.pending) {
-        if (invite && this.unique(host.id)) this.index?.(id7, host.id, invite);
-        if (this.invited(id7, host.id)) this.follow(node2, id7);
+    if (!room && host && this.unique(host.id)) {
+      for (const [id7, { nodes, deleted }] of source.pending) {
+        const included = nodes.includes(this.self);
+        this.index?.(id7, host.id, included && nodes.includes(host.id), deleted);
+        if (included && this.invited(id7, host.id)) this.follow(node2, id7);
       }
       source.pending.clear();
     }
@@ -137626,10 +137609,9 @@ function allowedHiveOnlyFeed(id7, name2) {
 }
 var HiveFeeds = class {
   constructor(invited = () => false, result = () => {
-  }, guestKey, index, disconnected) {
+  }, index, disconnected) {
     this.invited = invited;
     this.result = result;
-    this.guestKey = guestKey;
     this.index = index;
     this.disconnected = disconnected;
   }
@@ -137785,28 +137767,28 @@ async function call(carrier, endpoint, request2) {
   if (!result.ok) throw new Error("dsh-refused");
   return record5(result.value);
 }
-async function createDsh(carrier, requested, lifetime2) {
+async function dshWorkspaces(carrier, lifetime2) {
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, lifetime2, AbortSignal.timeout(15e3)]);
   const source = await carrier.gateway.open("workspace/follow", { args: {} }, signal);
   const iterator = source[Symbol.asyncIterator]();
-  let cwd2;
-  let workspaceId;
   try {
     const first2 = await iterator.next();
     const frame = record5(first2.value);
     if (first2.done || frame.type !== "baseline") throw new Error("no-workspaces");
-    const matches = array2(record5(frame.value).items).map(record5).filter((row) => !requested || requested === "~" || row.path === requested);
-    if (matches.length !== 1) throw new Error("choose-workspace");
-    cwd2 = string4(matches[0].path);
-    workspaceId = string4(matches[0].workspaceId);
-    if (!cwd2 || !workspaceId) throw new Error("invalid-workspace");
-    await assertAllowedWorkspacePath(cwd2);
-    signal.throwIfAborted();
+    return array2(record5(frame.value).items).map(record5);
   } finally {
     stop.abort();
     await iterator.return?.();
   }
+}
+async function createDsh(carrier, requested, lifetime2) {
+  const matches = (await dshWorkspaces(carrier, lifetime2)).filter((row) => !requested || requested === "~" || row.path === requested);
+  if (matches.length !== 1) throw new Error("choose-workspace");
+  const cwd2 = string4(matches[0].path);
+  const workspaceId = string4(matches[0].workspaceId);
+  if (!cwd2 || !workspaceId) throw new Error("invalid-workspace");
+  await assertAllowedWorkspacePath(cwd2);
   lifetime2.throwIfAborted();
   const { sessionId } = await call(carrier, "session/create", { workspaceId });
   if (typeof sessionId !== "string" || !sessionId || sessionId.includes("/")) throw new Error("invalid-session");
@@ -138102,11 +138084,9 @@ var Room = class {
   id = hiveId();
   clock = 0;
   rosterRevision = 0;
-  invitationClock = 0;
   paused = false;
   seats = /* @__PURE__ */ new Map();
   guests = /* @__PURE__ */ new Map();
-  bindings = /* @__PURE__ */ new Map();
   remoteTasks = /* @__PURE__ */ new Map();
   seen = /* @__PURE__ */ new Set();
   tasks = /* @__PURE__ */ new Map();
@@ -138115,20 +138095,9 @@ var Room = class {
   cwd;
   deleted = false;
   lost = /* @__PURE__ */ new WeakSet();
-  invitation() {
-    if (!this.feeds.guestKey) return;
-    const seats = Array.from(this.guests, ([id7, guest]) => {
-      const binding = this.bindings.get(id7) ?? hiveId();
-      this.bindings.set(id7, binding);
-      return [id7, guest.host, guest.agent.id, binding];
-    });
-    const revision = this.invitationClock = this.clock;
-    const proof2 = guestProof(this.feeds.guestKey, this.feeds.id, this.id, ["seats", revision, seats]);
-    return { revision, seats, proof: proof2 };
-  }
   index() {
     const nodes = [.../* @__PURE__ */ new Set([this.feeds.id, ...Array.from(this.guests.values(), (guest) => guest.host)])];
-    this.feeds.append(this.feeds.id + "/hive", { room: this.id, title: this.title, cwd: this.cwd, nodes, invite: this.invitation() }, "r/" + this.id);
+    this.feeds.append(this.feeds.id + "/hive", { room: this.id, title: this.title, cwd: this.cwd, nodes }, "r/" + this.id);
     this.feeds.pruneNeighbours();
   }
   settingsView() {
@@ -138164,7 +138133,6 @@ var Room = class {
     };
     if ("host" in previous) {
       this.guests.delete(id7);
-      this.bindings.delete(id7);
       for (const [key, owner] of this.remoteTasks) if (owner === id7) {
         this.remoteTasks.delete(key);
         release(this.tasks.get(key));
@@ -138202,7 +138170,7 @@ var Room = class {
     this.seats.clear();
     this.put("you", { deleted: true });
     this.feeds.compactDeletedRoom(this.id);
-    this.feeds.append(this.feeds.id + "/hive", { room: this.id, deleted: true, invite: this.invitation() }, "r/" + this.id);
+    this.feeds.append(this.feeds.id + "/hive", { room: this.id, deleted: true }, "r/" + this.id);
     this.feeds.pruneNeighbours();
   }
   invited(host) {
@@ -138237,28 +138205,22 @@ var Room = class {
     this.feeds.remoteAgent(guest.host, guest.agent.id);
   }
   put(by, body) {
-    const id7 = hiveId();
     const time3 = ++this.clock;
-    const assignment = body.assignment;
-    const action = assignment ? ["assign", body.task, assignment, body.title] : body.paused === true ? ["stop"] : body.start === false && body.say ? ["say", body.to, body.say] : void 0;
-    const proof2 = by === "you" && this.guests.size && this.feeds.guestKey && action ? guestProof(this.feeds.guestKey, this.feeds.id, this.id, [this.invitationClock, time3, id7, ...action]) : void 0;
+    const id7 = time3 + "." + this.feeds.id + "." + hiveId();
     this.feeds.append(this.feeds.id + "/t/" + this.id, {
       id: id7,
       by,
       at: [time3, this.feeds.id],
       time: Date.now(),
-      ...body,
-      ...proof2 && { proof: proof2 }
+      ...body
     });
     return id7;
   }
   change(task, state2, who, result) {
-    const external = this.feeds.guestKey && state2 === "doing" && this.guests.has(who);
     task.rev = this.put(result ? who : "you", {
       task: task.id,
       on: task.rev,
-      change: { state: state2, who, result },
-      ...external && { assignment: who, title: task.title }
+      change: { state: state2, who, result }
     });
     task.state = state2;
   }
@@ -138374,72 +138336,108 @@ var Room = class {
 };
 
 // packages/plugin/src/hive/guest.ts
-import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-var proof = external_exports.string().regex(/^[a-f0-9]{64}$/);
-var clock = external_exports.number().int().positive().max(1e12);
-var invitation = external_exports.object({
-  revision: clock,
-  seats: external_exports.array(external_exports.tuple([nodeName, nodeName, agentId, nodeName])).max(maxRoomMembers),
-  proof
-});
+var folder = external_exports.string().min(1).max(4096).optional();
+var binding = external_exports.object({ agent: agentId, node: nodeName, cwd: folder });
+var recordId = external_exports.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/);
 var command = external_exports.object({
-  id: nodeName,
-  at: external_exports.tuple([clock, nodeName]),
-  by: external_exports.literal("you"),
-  proof
+  id: recordId,
+  at: external_exports.tuple([external_exports.number().int().positive().max(1e12), nodeName]),
+  by: external_exports.literal("you")
 }).and(external_exports.union([
+  external_exports.object({ open: external_exports.object({ cwd: folder }) }),
+  external_exports.object({ seat: binding.extend({ id: nodeName }) }),
+  external_exports.object({ seatRebind: binding.extend({ seat: nodeName }) }),
+  external_exports.object({ seatRemove: external_exports.object({ seat: nodeName }) }),
+  external_exports.object({ paused: external_exports.boolean() }),
+  external_exports.object({ deleted: external_exports.literal(true) }),
   external_exports.object({
-    say: external_exports.string().min(1).max(16384),
-    to: external_exports.array(nodeName).min(1).max(maxRoomMembers),
-    start: external_exports.literal(false),
+    say: external_exports.string().trim().min(1).max(16384),
+    to: external_exports.array(nodeName).max(maxRoomMembers),
+    start: external_exports.literal(false).optional(),
     about: external_exports.never().optional()
   }),
-  external_exports.object({ task: nodeName, assignment: nodeName, title: external_exports.string().min(1).max(512) }),
-  external_exports.object({ paused: external_exports.literal(true) })
+  external_exports.object({ add: external_exports.object({ id: nodeName, title: external_exports.string().min(1).max(512), details: external_exports.string().max(16384).optional() }) }),
+  external_exports.object({ task: nodeName, on: recordId, change: external_exports.object({ state: external_exports.enum(["doing", "open", "done"]), who: nodeName.nullish() }) })
 ]));
+function guestWorkspace(roots, hint) {
+  const local = roots.filter((root2) => root2 && root2 !== "~");
+  if (!local.length) throw new Error("no-workspaces");
+  if (hint && local.includes(hint)) return hint;
+  const name2 = (path) => path.split(/[\\/]/).filter(Boolean).at(-1)?.toLowerCase();
+  const wanted = hint && name2(hint);
+  return wanted && local.find((root2) => name2(root2) === wanted) || local[0];
+}
 var GuestRooms = class {
-  constructor(feeds, policy2, send) {
+  constructor(feeds, send) {
     this.feeds = feeds;
-    this.policy = policy2;
     this.send = send;
   }
-  // Retain the high-water marks after departure until the connection closes.
   visits = /* @__PURE__ */ new Map();
   opening = Promise.resolve();
-  valid(owner, room, tag, fields) {
-    return timingSafeEqual2(Buffer.from(tag), Buffer.from(guestProof(this.policy.key, owner, room, fields)));
-  }
   follows(room, owner) {
     const visit2 = this.visits.get(room);
-    return visit2?.owner === owner && visit2.seats.size > 0;
+    return visit2?.owner === owner && visit2.joined;
   }
-  index(room, owner, raw) {
-    const parsed = invitation.safeParse(raw);
-    if (!parsed.success) return;
-    const { revision, seats, proof: proof2 } = parsed.data;
-    if (!this.valid(owner, room, proof2, ["seats", revision, seats])) return;
-    const mine = seats.filter(([, node2]) => node2 === this.feeds.id);
-    let visit2 = this.visits.get(room);
+  index(room, owner, joined, deleted) {
+    const visit2 = this.visits.get(room);
     if (!visit2) {
-      if (!mine.length || this.visits.size >= 64) return;
-      visit2 = { owner, revision: 0, seen: 0, clock: 0, seats: /* @__PURE__ */ new Map() };
-      this.visits.set(room, visit2);
+      if (!joined || deleted || this.visits.size >= 64) return;
+      this.visits.set(room, {
+        owner,
+        joined,
+        deleted,
+        opened: false,
+        paused: false,
+        seen: 0,
+        clock: 0,
+        seats: /* @__PURE__ */ new Map(),
+        tasks: /* @__PURE__ */ new Map()
+      });
+      return;
     }
-    if (owner !== visit2.owner || revision <= visit2.revision) return;
-    visit2.revision = revision;
-    visit2.seen = Math.max(visit2.seen, revision);
-    for (const [id7, seat] of visit2.seats) {
-      if (mine.some(([name2, , agent, binding]) => name2 === id7 && agent === seat.agent && binding === seat.binding)) continue;
-      this.drop(seat);
-      visit2.seats.delete(id7);
+    if (visit2.owner !== owner || visit2.deleted) return;
+    visit2.joined = joined && !deleted;
+    visit2.deleted = deleted;
+    if (visit2.joined) return;
+    for (const seat of visit2.seats.values()) this.drop(seat);
+    visit2.seats.clear();
+    visit2.tasks.clear();
+    this.feeds.remove(this.feeds.id + "/t/" + room);
+    this.feeds.append(this.feeds.id + "/hive", { room, nodes: [] }, "r/" + room);
+    this.feeds.pruneNeighbours();
+  }
+  receive(room, owner, body) {
+    const visit2 = this.visits.get(room);
+    if (!visit2?.joined || visit2.owner !== owner) return;
+    const parsed = command.safeParse(body);
+    if (!parsed.success) return;
+    const row = parsed.data;
+    const [time3, author] = row.at;
+    if (author !== owner || time3 <= visit2.seen || !row.id.startsWith(time3 + "." + owner + ".")) return;
+    visit2.seen = time3;
+    visit2.clock = Math.max(visit2.clock, time3);
+    if ("deleted" in row) return this.index(room, owner, false, true);
+    if ("open" in row && !visit2.opened) {
+      visit2.opened = true;
+      visit2.cwd = row.open.cwd;
     }
-    for (const [id7, , agent, binding] of mine) {
-      if (visit2.seats.has(id7)) continue;
+    if (!visit2.opened) return;
+    if ("seat" in row || "seatRebind" in row || "seatRemove" in row) {
+      const id7 = "seat" in row ? row.seat.id : "seatRebind" in row ? row.seatRebind.seat : row.seatRemove.seat;
+      const previous = visit2.seats.get(id7);
+      if (previous) {
+        if ("seat" in row) return;
+        this.drop(previous);
+        visit2.seats.delete(id7);
+      }
+      if ("seatRemove" in row || id7 === "you" || visit2.seats.size >= maxRoomMembers) return;
+      const spec = "seat" in row ? row.seat : row.seatRebind;
+      if (spec.node !== this.feeds.id) return;
       const seat = {
         room,
         id: id7,
-        agent,
-        binding,
+        agent: spec.agent,
+        cwd: spec.cwd ?? visit2.cwd,
         ended: (success3) => {
           if (!seat.pending) return;
           const { assignment } = seat.pending;
@@ -138449,63 +138447,54 @@ var GuestRooms = class {
         }
       };
       visit2.seats.set(id7, seat);
+    } else if ("paused" in row) {
+      visit2.paused = row.paused;
+      if (row.paused) for (const seat of visit2.seats.values()) this.drop(seat);
+    } else if ("say" in row && !visit2.paused) {
+      for (const seat of visit2.seats.values()) {
+        if (!row.to.length || row.to.includes(seat.id)) this.dispatch(visit2, seat, row.say);
+      }
+    } else if ("add" in row && visit2.tasks.size < 64 && !visit2.tasks.has(row.add.id)) {
+      visit2.tasks.set(row.add.id, { rev: row.id, text: row.add.details || row.add.title });
+    } else if ("task" in row) {
+      const task = visit2.tasks.get(row.task);
+      if (!task || task.rev !== row.on) return;
+      task.rev = row.id;
+      const seat = row.change.who && visit2.seats.get(row.change.who);
+      if (seat && !visit2.paused && row.change.state === "doing") {
+        this.dispatch(visit2, seat, task.text, { task: row.task, on: row.id });
+      }
     }
-    if (!mine.length) {
-      this.feeds.remove(this.feeds.id + "/t/" + room);
-      this.feeds.append(this.feeds.id + "/hive", { room, nodes: [] }, "r/" + room);
-    }
-    this.feeds.pruneNeighbours();
   }
-  receive(room, owner, body) {
-    const visit2 = this.visits.get(room);
-    if (!visit2 || visit2.owner !== owner) return;
-    const parsed = command.safeParse(body);
-    if (!parsed.success) return;
-    const row = parsed.data;
-    const [time3, author] = row.at;
-    if (author !== owner || time3 <= visit2.seen) return;
-    const action = "say" in row ? ["say", row.to, row.say] : "task" in row ? ["assign", row.task, row.assignment, row.title] : ["stop"];
-    if (!this.valid(owner, room, row.proof, [visit2.revision, time3, row.id, ...action])) return;
-    visit2.seen = time3;
-    visit2.clock = Math.max(visit2.clock, time3);
-    for (const seat of visit2.seats.values()) {
-      if ("paused" in row) {
-        this.drop(seat);
-        continue;
+  dispatch(visit2, seat, text, assignment) {
+    if (seat.pending) return this.reply(visit2, seat, void 0, assignment);
+    const turn = { assignment };
+    seat.pending = turn;
+    this.opening = this.opening.then(async () => {
+      if (seat.pending !== turn) return;
+      try {
+        await this.send(seat, text);
+      } catch {
+        if (seat.pending === turn) seat.ended(false);
       }
-      if ("say" in row ? !row.to.includes(seat.id) : row.assignment !== seat.id) continue;
-      const assignment = "task" in row ? { task: row.task, on: row.id } : void 0;
-      const text = "say" in row ? row.say : row.title;
-      if (seat.pending) {
-        this.reply(visit2, seat, void 0, assignment);
-        continue;
-      }
-      const turn = { assignment };
-      seat.pending = turn;
-      this.opening = this.opening.then(async () => {
-        if (seat.pending !== turn) return;
-        try {
-          await this.send(seat, this.policy.workspace, text);
-        } catch {
-          if (seat.pending === turn) seat.ended(false);
-        }
-      });
-    }
+    });
   }
   reply(visit2, seat, answer, assignment) {
     const host = this.feeds.id;
     const put = (body) => {
       const time3 = ++visit2.clock;
-      this.feeds.append(host + "/t/" + seat.room, {
-        id: time3 + "." + host + "." + hiveId(),
-        at: [time3, host],
-        by: seat.id,
-        time: Date.now(),
-        ...body
-      });
+      const id7 = time3 + "." + host + "." + hiveId();
+      this.feeds.append(host + "/t/" + seat.room, { id: id7, at: [time3, host], by: seat.id, time: Date.now(), ...body });
+      return id7;
     };
     put(answer ? { say: answer, to: ["you"], about: assignment?.task } : { trouble: "No confirmed reply." });
-    if (assignment) put({ ...assignment, change: { state: answer ? "done" : "open", result: answer, who: answer ? seat.id : null } });
+    if (assignment) {
+      const task = visit2.tasks.get(assignment.task);
+      if (task?.rev === assignment.on) task.rev = put({
+        ...assignment,
+        change: { state: answer ? "done" : "open", result: answer, who: answer ? seat.id : null }
+      });
+    }
     this.feeds.append(host + "/hive", { room: seat.room, nodes: [visit2.owner, host] }, "r/" + seat.room);
   }
   drop(seat) {
@@ -138803,26 +138792,26 @@ var Session2 = class {
   }
 };
 var HiveHost = class {
-  constructor(peer, available, acp, backends = () => [], dsh, policy2) {
+  constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => []) {
     this.peer = peer;
     this.available = available;
     this.acp = acp;
     this.backends = backends;
     this.dsh = dsh;
+    this.codexRoots = codexRoots;
     this.feeds = new HiveFeeds(
-      (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests?.follows(room, host) ?? false,
+      (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
       (room, host, body) => {
         const local = this.rooms.get(room);
         if (local) local.receive(host, body);
-        else this.guests?.receive(room, host, body);
+        else this.guests.receive(room, host, body);
       },
-      policy2?.key,
-      (room, host, invite) => {
-        if (!this.rooms.has(room)) this.guests?.index(room, host, invite);
+      (room, host, joined, deleted) => {
+        if (!this.rooms.has(room)) this.guests.index(room, host, joined, deleted);
       },
-      (host) => this.guests?.disconnected(host)
+      (host) => this.guests.disconnected(host)
     );
-    if (policy2) this.guests = new GuestRooms(this.feeds, policy2, (seat, cwd2, text) => this.visit(seat, cwd2, text));
+    this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text));
   }
   feeds;
   guests;
@@ -138834,12 +138823,20 @@ var HiveHost = class {
   lifetime = new AbortController();
   opening = false;
   closed = false;
-  async visit(seat, cwd2, text) {
+  async guestRoots(agent) {
+    if (agent.id === "codex") return this.codexRoots();
+    const rows = agent.acp ? array2(await this.acp.call({ method: "dsh/workspaceList", params: { backend: agent.acp } })).map(record5) : await dshWorkspaces(this.dsh, this.lifetime.signal);
+    return rows.flatMap((row) => string4(row.path) ?? []);
+  }
+  async visit(seat, text) {
     let session2 = Array.from(this.sessions.values()).find((s) => s.visitor === seat);
     if (!session2) {
       if (this.occupied() >= maxRoomMembers) throw new RoomLimit();
       const pending = seat.pending;
-      const created = await this.open(this.agent(seat.agent), { kind: "create", cwd: cwd2 }, void 0, true);
+      const agent = this.agent(seat.agent);
+      const cwd2 = guestWorkspace(await this.guestRoots(agent), seat.cwd);
+      if (pending !== seat.pending || this.closed) return;
+      const created = await this.open(agent, { kind: "create", cwd: cwd2 }, void 0, true);
       if (pending !== seat.pending || this.closed || !this.streams.has(created.streamId) || created.cwd !== cwd2 || created.mode === "full-access" || created.syntheticBypass || this.occupied() >= maxRoomMembers) {
         await this.releaseMember(created);
         throw new Error("seat-unavailable");
@@ -138852,6 +138849,7 @@ var HiveHost = class {
       this.sessions.set(created.key, created);
       session2 = created;
     }
+    if (session2.mode === "full-access" || session2.syntheticBypass) throw new ModeUnavailable();
     const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID28() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
@@ -139098,10 +139096,10 @@ var HiveHost = class {
     return page.items.flatMap((value) => {
       const item = record5(value);
       const id7 = string4(item.conversationId);
-      const folder = string4(item.cwd);
-      if (!id7 || !folder || path && folder !== path) return [];
+      const folder2 = string4(item.cwd);
+      if (!id7 || !folder2 || path && folder2 !== path) return [];
       const updatedAt = [item.updatedAt, item.createdAt].find((date6) => typeof date6 === "number" && Number.isSafeInteger(date6) && date6 > 0);
-      return [{ id: id7, cwd: folder, title: string4(item.title), updatedAt }];
+      return [{ id: id7, cwd: folder2, title: string4(item.title), updatedAt }];
     });
   }
   async acpHistory(backend, sessionId, cwd2, limit = 100) {
@@ -139547,7 +139545,7 @@ var HiveHost = class {
   }
   close() {
     this.closed = true;
-    this.guests?.close();
+    this.guests.close();
     this.lifetime.abort();
     for (const session2 of this.sessions.values()) session2.syntheticBypass = false;
     this.deletedRooms.clear();
@@ -139727,7 +139725,7 @@ var HostPluginRuntime = class {
             cursor3,
             () => this.acp.availableBackends(),
             dsh,
-            readGuestPolicy(this.identities.directory)
+            () => this.codex.hiveWorkspaceRoots(context.connectionId)
           ) : void 0;
           harnessRemote.setHive(hive);
         };
@@ -139875,10 +139873,10 @@ var HostPluginRuntime = class {
   }
   setLoopbackPorts(ports) {
     this.loopbackPorts = [...ports];
-    for (const [port, policy2] of this.webServicePolicies) {
+    for (const [port, policy] of this.webServicePolicies) {
       if (!this.loopbackPorts.includes(port)) {
         this.webServicePolicies.delete(port);
-        policy2.abort();
+        policy.abort();
       }
     }
     for (const port of this.loopbackPorts) {
@@ -141201,7 +141199,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat16 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join25 } from "node:path";
+import { join as join24 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -141464,9 +141462,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join25(directory, "device.json")),
-    exists3(join25(directory, "device.key")),
-    exists3(join25(directory, "server-credentials.json"))
+    exists3(join24(directory, "device.json")),
+    exists3(join24(directory, "device.key")),
+    exists3(join24(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);
@@ -142045,12 +142043,12 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
     }
     return revoked;
   };
-  const applyLendingPolicy = (policy2) => {
+  const applyLendingPolicy = (policy) => {
     if (!isHostControlAllowed()) return revokeAllModelShare();
     let revoked = 0;
     for (const host of modelShareHosts) {
       try {
-        revoked += host.applyPolicy(policy2);
+        revoked += host.applyPolicy(policy);
       } catch {
       }
     }

@@ -80,11 +80,11 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **Direct connections on macOS** · If the bundled Node runtime cannot load native WebRTC, the plugin also checks standalone Node installations from Homebrew, nvm and fnm. Logs explain any fallback to werift. Some Tailscale subnet routes previously labeled as LAN now appear as P2P.
 - **Connections and model sharing** · Shared models handle bursts of streamed output more reliably. Empty or TURN-only ICE configurations no longer fall back to the built-in Google STUN service.
 
-## 已知限制 / Known limitation
+## 跨主机蜂巢 / Hive across Hosts
 
-**蜂巢跨主机协作** · 两台 Remote Host 开启蜂巢并分别配置访客密钥和本机工作区后，两边的成员都能响应群发、点名和手动派单。仅开启手机上的设备互通可以发现成员，无法授权访客执行任务。
+**蜂巢跨主机协作** · 两台 Remote Host 开启蜂巢后，在已配对手机上打开「和其他设备互通」即可跨主机群发、点名或派单。访客自动匹配本机工作区，无需额外配置。仅在设备互信时开启互通。
 
-**Hive across Hosts** · Enable Hive on both Remote Hosts and configure a shared guest key and a local workspace on each. Agents on both Hosts can then respond to broadcasts, mentions and task assignments. Device discovery alone does not grant permission to run guest tasks.
+**Hive across Hosts** · Enable Hive on both Remote Hosts and turn on cross-device sharing on the paired phone. Guests automatically select a local workspace to respond to broadcasts, mentions and task assignments. Only enable sharing between trusted devices.
 
 ## 升级说明 / Upgrade notes
 
