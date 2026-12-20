@@ -20,8 +20,15 @@ on:
       - "docs/**"
   workflow_dispatch:
     inputs:
+      android_runner:
+        description: Android APK runner (Haru on upstream main, 09:00–23:00 Beijing time)
+        type: choice
+        default: github-hosted
+        options:
+          - github-hosted
+          - haru-harmony
       linux_runner:
-        description: Linux runner for quality, npm packaging, and Android (self-hosted APK uses Haru only)
+        description: Linux runner for quality and npm packaging
         type: choice
         default: github-hosted
         options:
@@ -285,16 +292,8 @@ jobs:
           TMPDIR: ${{ runner.temp }}/refresh-xfs
 
   check-packaging-runner-hours:
-    needs: [quality, changes]
+    needs: quality
     uses: ./.github/workflows/harmony-runner-window.yml
-    with:
-      check_haru: >-
-        ${{ needs.changes.outputs.android == 'true' &&
-            github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
-            (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
-             github.event_name == 'push' && (vars.CI_LINUX_RUNNER || 'self-hosted')) == 'self-hosted' }}
-    secrets:
-      runner_read_token: ${{ secrets.HARU_RUNNER_READ_TOKEN }}
 
   plugin-package:
     name: Package npm plugin
@@ -371,7 +370,9 @@ jobs:
       - check-packaging-runner-hours
     if: needs.changes.outputs.android == 'true'
     runs-on: >-
-      ${{ fromJSON(needs.check-packaging-runner-hours.outputs.haru_idle == 'true' &&
+      ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.android_runner == 'haru-harmony' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          needs.check-packaging-runner-hours.outputs.available == 'true' &&
           '["self-hosted","linux","x64","haru-harmony"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 45
     steps:
