@@ -14,6 +14,7 @@ import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
 import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.js'
+import type { HiveRemoval } from './settings.js'
 
 const maxDirectSessions = 8
 const hiveKey = z.string().min(1).max(256)
@@ -283,6 +284,17 @@ export class HiveHost {
     private readonly backends: () => string[] = () => [],
     private readonly dsh?: DshCarrier,
   ) {}
+
+  settingsRooms() {
+    return Array.from(this.rooms.values(), room => room.settingsView())
+  }
+
+  removeFromSettings(target: HiveRemoval): Promise<unknown> | undefined {
+    if (!this.rooms.get(target.room)?.matches(target)) return
+    return this.dispatch(target.kind === 'room'
+      ? { op: 'room-delete', room: target.room }
+      : { op: 'room-seat-remove', room: target.room, seat: target.seat })
+  }
 
   private agents(): Agent[] {
     const agents: Agent[] = this.available() ? [{ id: 'codex', label: 'Codex' }] : []

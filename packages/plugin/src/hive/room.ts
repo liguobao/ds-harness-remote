@@ -1,3 +1,4 @@
+import type { HiveRemoval } from './settings.js'
 import { z } from 'zod'
 import { bypass, directMode, type DirectMode } from './modes.js'
 import { HiveFeeds, hiveId } from './feed.js'
@@ -71,6 +72,7 @@ interface Task {
 export class Room {
   readonly id = hiveId()
   private clock = 0
+  private rosterRevision = 0
   private paused = false
   private readonly seats = new Map<string, Member>()
   private readonly guests = new Map<string, Guest>()
@@ -119,6 +121,22 @@ export class Room {
     this.feeds.pruneNeighbours()
   }
 
+  settingsView() {
+    const members = [...this.seats.keys(), ...this.guests.keys()].map(seat => {
+      const member = this.member(seat)
+      return {
+        seat, backend: member.agent.id, label: member.agent.label,
+        external: 'host' in member,
+        mode: 'host' in member || member.modeChange !== 'idle' ? undefined : member.mode,
+      }
+    })
+    return { node: this.feeds.id, room: this.id, revision: this.rosterRevision, title: this.title, members }
+  }
+
+  matches(selection: HiveRemoval) {
+    return selection.node === this.feeds.id && selection.room === this.id && selection.revision === this.rosterRevision
+  }
+
   member(id: string) {
     const member = this.seats.get(id) ?? this.guests.get(id)
     if (!member) throw new Error('unknown-seat')
@@ -127,6 +145,7 @@ export class Room {
 
   replace(id: string, next?: Member | Guest) {
     const previous = this.member(id)
+    this.rosterRevision++
     const release = (task: Task) => {
       task.state = 'open'
       task.rev = this.put('you', { task: task.id, on: task.rev, change: { state: task.state, who: null } })

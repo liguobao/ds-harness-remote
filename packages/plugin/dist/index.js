@@ -106590,6 +106590,14 @@ function remoteAcpCapabilities(features) {
 // packages/plugin/src/control-runtime.ts
 import { hostname as hostname4 } from "node:os";
 
+// packages/plugin/src/hive/settings.ts
+var hiveSelectionId = external_exports.string().regex(/^[a-zA-Z0-9_-]{8}$/);
+var hiveSelection = { node: hiveSelectionId, room: hiveSelectionId, revision: external_exports.number().int().nonnegative() };
+var hiveRemoval = external_exports.discriminatedUnion("kind", [
+  external_exports.strictObject({ ...hiveSelection, kind: external_exports.literal("room") }),
+  external_exports.strictObject({ ...hiveSelection, kind: external_exports.literal("member"), seat: external_exports.string().min(1).max(64) })
+]);
+
 // packages/plugin/src/control-stream.ts
 var STATUS_STREAM_SAMPLE_INTERVAL_MS = 1500;
 var STATUS_STREAM_HEARTBEAT_INTERVAL_MS = 15e3;
@@ -128401,6 +128409,19 @@ var PluginControlRuntime = class {
         if (action !== "status") this.invalidateSettingsView();
         return ok3(view);
       }
+      if (endpoint === "settings.hive.list" || endpoint === "settings.hive.remove") {
+        const host = this.host;
+        if (!host?.listHiveRooms) throw new ClientModeError("METHOD_NOT_ALLOWED", "Hive is unavailable.");
+        if (endpoint === "settings.hive.remove") {
+          const target3 = hiveRemoval.safeParse(payload);
+          if (!target3.success) throw new ClientModeError("INVALID_MESSAGE", "Invalid Hive selection.");
+          if (!this.settings || !host.removeHiveItem || !resolveConfig(this.settings.get()).hive?.enabled) {
+            throw new ClientModeError("METHOD_NOT_ALLOWED", "Hive management is disabled.");
+          }
+          if (!await host.removeHiveItem(target3.data)) throw new ClientModeError("INVALID_MESSAGE", "Hive selection expired.");
+        }
+        return ok3(host.listHiveRooms());
+      }
       if (endpoint === "settings.development.set") return ok3(await this.setDevelopment(payload));
       if (endpoint === "settings.appearance.set") return ok3(await this.setAppearance(payload));
       if (endpoint === "settings.notifications.set") return ok3(await this.setNotifications(payload));
@@ -137909,6 +137930,7 @@ var Room = class {
   }
   id = hiveId();
   clock = 0;
+  rosterRevision = 0;
   paused = false;
   seats = /* @__PURE__ */ new Map();
   guests = /* @__PURE__ */ new Map();
@@ -137925,6 +137947,22 @@ var Room = class {
     this.feeds.append(this.feeds.id + "/hive", { room: this.id, title: this.title, cwd: this.cwd, nodes }, "r/" + this.id);
     this.feeds.pruneNeighbours();
   }
+  settingsView() {
+    const members2 = [...this.seats.keys(), ...this.guests.keys()].map((seat) => {
+      const member = this.member(seat);
+      return {
+        seat,
+        backend: member.agent.id,
+        label: member.agent.label,
+        external: "host" in member,
+        mode: "host" in member || member.modeChange !== "idle" ? void 0 : member.mode
+      };
+    });
+    return { node: this.feeds.id, room: this.id, revision: this.rosterRevision, title: this.title, members: members2 };
+  }
+  matches(selection) {
+    return selection.node === this.feeds.id && selection.room === this.id && selection.revision === this.rosterRevision;
+  }
   member(id7) {
     const member = this.seats.get(id7) ?? this.guests.get(id7);
     if (!member) throw new Error("unknown-seat");
@@ -137932,6 +137970,7 @@ var Room = class {
   }
   replace(id7, next) {
     const previous = this.member(id7);
+    this.rosterRevision++;
     const release = (task) => {
       task.state = "open";
       task.rev = this.put("you", { task: task.id, on: task.rev, change: { state: task.state, who: null } });
@@ -138401,6 +138440,13 @@ var HiveHost = class {
   lifetime = new AbortController();
   opening = false;
   closed = false;
+  settingsRooms() {
+    return Array.from(this.rooms.values(), (room) => room.settingsView());
+  }
+  removeFromSettings(target3) {
+    if (!this.rooms.get(target3.room)?.matches(target3)) return;
+    return this.dispatch(target3.kind === "room" ? { op: "room-delete", room: target3.room } : { op: "room-seat-remove", room: target3.room, seat: target3.seat });
+  }
   agents() {
     const agents = this.available() ? [{ id: "codex", label: "Codex" }] : [];
     if (this.dsh) agents.unshift({ id: "dsh", label: "DSH" });
@@ -139239,7 +139285,7 @@ var HostPluginRuntime = class {
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor3, () => this.acp.availableBackends(), dsh) : void 0;
           harnessRemote.setHive(hive);
         };
-        this.hivePeers.add(toggle);
+        this.hivePeers.set(toggle, () => hive);
         harnessRemote.onDispose(() => this.hivePeers.delete(toggle));
         toggle(this.config.hive?.enabled === true);
       }
@@ -139321,7 +139367,7 @@ var HostPluginRuntime = class {
   terminalOwners = /* @__PURE__ */ new Map();
   uploadBudget = new WorkspaceUploadBudget();
   loopbackHosts = /* @__PURE__ */ new Set();
-  hivePeers = /* @__PURE__ */ new Set();
+  hivePeers = /* @__PURE__ */ new Map();
   terminalEnabled;
   loopbackPorts;
   remoteRpcAllowlist;
@@ -139353,9 +139399,22 @@ var HostPluginRuntime = class {
   localAcpPeer;
   localAcpPublish = async () => void 0;
   warnedMissingHostApi = false;
+  listHiveRooms() {
+    return Array.from(this.hivePeers.values()).flatMap((current) => current()?.settingsRooms() ?? []);
+  }
+  async removeHiveItem(target3) {
+    for (const current of this.hivePeers.values()) {
+      const removal = current()?.removeFromSettings(target3);
+      if (removal) {
+        await removal;
+        return true;
+      }
+    }
+    return false;
+  }
   setHiveEnabled(enabled) {
     this.config.hive = { enabled };
-    for (const toggle of this.hivePeers) toggle(enabled);
+    for (const toggle of this.hivePeers.keys()) toggle(enabled);
   }
   setTerminalEnabled(enabled) {
     this.terminalEnabled = enabled;

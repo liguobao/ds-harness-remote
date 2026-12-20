@@ -1,3 +1,4 @@
+import { createHiveRoomList } from './hive-settings.js'
 import { useAccountVerification } from './account-verification.js'
 import { ControlRouteUnavailableError, isNonRetryableControlError } from './control-result.js'
 import { createHostPairingPanel } from './pairing.js'
@@ -70,6 +71,7 @@ const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: str
 const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
 
 export function createRemotePluginOptions(React: ClientReact, portal?: PortalRenderer) {
+  const HiveRoomList = createHiveRoomList(React)
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
   // section component, built once per options factory.
@@ -128,6 +130,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [resetBusy, setResetBusy] = React.useState(false)
     const [retryStartupBusy, setRetryStartupBusy] = React.useState(false)
     const [terminalBusy, setTerminalBusy] = React.useState(false)
+    const [hiveOpen, setHiveOpen] = React.useState(false)
     const [hiveBusy, setHiveBusy] = React.useState(false)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
     const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
@@ -865,14 +868,14 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round',
         }, React.createElement('path', { d: 'M4 6l4 4 4-4' })))
 
-    const settingsSummary = (title: string, hint: unknown, count?: string) =>
+    const settingsSummary = (title: string, hint: unknown, count?: string, action?: unknown) =>
       React.createElement('summary', null,
         React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
           React.createElement('strong', null, title),
           React.createElement('p', null, hint)),
         React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
           count === undefined ? null : React.createElement('span', { className: 'dshRemoteAcpCountText' }, count),
-          settingsChevron))
+          action, settingsChevron))
 
     const grants = settingsView?.config.remoteRpcPluginGrants ?? []
     const plugins = [...(settingsView?.remoteRpcPlugins ?? [])]
@@ -1260,15 +1263,23 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       finally { setHiveBusy(false) }
     }
 
-    const hiveSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-      React.createElement('div', null,
-        React.createElement('strong', null, t('hiveTitle')),
-        React.createElement('p', null, t('hiveHint'))),
-      React.createElement('input', {
-        type: 'checkbox', role: 'switch', checked: settingsView?.config.hive?.enabled === true,
-        disabled: busy || hiveBusy || !writable, 'aria-label': t('hiveTitle'),
-        onChange: (event: Event) => void saveHive((event.target as HTMLInputElement).checked),
-      }))
+    const hiveEnabled = settingsView?.config.hive?.enabled === true
+    const hiveSetting = React.createElement('details', {
+      className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting',
+      onToggle: (event: Event) => {
+        if (event.target === event.currentTarget) setHiveOpen((event.currentTarget as HTMLDetailsElement).open)
+      },
+    },
+      settingsSummary(t('hiveTitle'), t('hiveHint'), undefined,
+        React.createElement('input', {
+          type: 'checkbox', role: 'switch', className: 'dshRemoteSwitch', checked: hiveEnabled,
+          disabled: busy || hiveBusy || !writable, 'aria-label': t('hiveTitle'),
+          onChange: (event: Event) => void saveHive((event.target as HTMLInputElement).checked),
+        })),
+      !hiveOpen ? null : !hiveEnabled ? React.createElement('p', { className: 'dshRemoteSettingsState' }, t('hiveOff'))
+        : React.createElement(HiveRoomList, {
+          key: savedServerUrl, control: props.control, disabled: busy || hiveBusy || !writable, t,
+        }))
 
     const acpEnabledCount = settingsView?.config.acp?.enabled === true
       ? acpBackends.filter(item => item.enabled && acpAvailability[item.id] === true).length

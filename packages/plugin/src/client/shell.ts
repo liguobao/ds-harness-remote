@@ -357,6 +357,14 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteRpcAdvanced > summary::-webkit-details-marker { display: none; }
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
+    .dshRemoteHiveAgent {
+      grid-template-columns: 100px 15% 1fr 1fr;
+      align-items: center;
+      column-gap: 12px;
+    }
+    @container (max-width: 600px) {
+      .dshRemoteHiveAgent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);

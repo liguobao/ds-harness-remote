@@ -2175,8 +2175,19 @@ If a code was sent, recover the original submission without changing it.`,
     checkingAcp: "Checking ACP\u2026",
     acpAvailable: "ACP available",
     acpUnavailable: "ACP unavailable",
-    hiveTitle: "DSH Go Hive",
-    hiveHint: "Let DSH Go use local DSH, Codex and ACP agents without Go Desktop. Reopen Hive after enabling. Turning this off closes rooms. Submitted tasks may continue.",
+    hiveTitle: "Hive mode support",
+    hiveHint: "Connect DSH Go Hive agents to local DSH, Codex and ACP. Reopen Hive after enabling. Turning this off disbands local rooms. Submitted tasks may continue.",
+    hiveList: "Current Hive rooms",
+    hiveOff: "Enable Hive mode to see rooms on this Host.",
+    hiveEmpty: "No rooms on current connections.",
+    hiveLoading: "Loading rooms\u2026",
+    hiveFailure: "Could not confirm the current rooms or changes. Refresh to check.",
+    hiveBackend: "Backend",
+    hiveMode: "Permission mode",
+    hiveExternal: "Other device",
+    hiveDelete: "Delete room",
+    hiveRemoveConfirm: "Remove {name} from \u201C{title}\u201D? Session history is kept. Submitted tasks may continue.",
+    hiveDeleteConfirm: "Delete \u201C{title}\u201D and remove all members? Session history is kept. Submitted tasks may continue.",
     agentBackends: "More Coding Agents",
     acpDocumentation: "Read the documentation",
     acpHint: "Connect to agents installed on the Host. ",
@@ -2671,8 +2682,19 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     checkingAcp: "\u6B63\u5728\u68C0\u6D4B ACP\u2026",
     acpAvailable: "ACP \u53EF\u7528",
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
-    hiveTitle: "DSH Go \u8702\u5DE2",
-    hiveHint: "\u65E0\u9700\u5B89\u88C5 Go \u684C\u9762\u7248\uFF0C\u5373\u53EF\u5728\u624B\u673A\u4E0A\u4F7F\u7528\u672C\u673A DSH\u3001Codex \u548C ACP \u6210\u5458\u3002\u5F00\u542F\u540E\u91CD\u65B0\u8FDB\u5165\u8702\u5DE2\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
+    hiveTitle: "\u300C\u8702\u7A9D\u6A21\u5F0F\u300D\u9002\u914D",
+    hiveHint: "\u9002\u914D DSH Go \u8702\u7A9D Agent\u3002\u5F00\u542F\u540E\u8BF7\u5728\u624B\u673A\u4E0A\u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
+    hiveList: "\u5F53\u524D\u8702\u7A9D\u5217\u8868",
+    hiveOff: "\u5F00\u542F\u8702\u7A9D\u6A21\u5F0F\u540E\u53EF\u67E5\u770B\u672C\u673A\u7684\u8702\u7A9D\u5217\u8868\u3002",
+    hiveEmpty: "\u5F53\u524D\u8FDE\u63A5\u4E2D\u6682\u65E0\u8702\u7A9D\u7FA4\u3002",
+    hiveLoading: "\u6B63\u5728\u52A0\u8F7D\u8702\u7A9D\u5217\u8868\u2026",
+    hiveFailure: "\u65E0\u6CD5\u786E\u8BA4\u5F53\u524D\u5217\u8868\u6216\u64CD\u4F5C\u7ED3\u679C\uFF0C\u8BF7\u5237\u65B0\u67E5\u770B\u3002",
+    hiveBackend: "\u540E\u7AEF",
+    hiveMode: "\u6743\u9650\u6A21\u5F0F",
+    hiveExternal: "\u5176\u4ED6\u8BBE\u5907",
+    hiveDelete: "\u5220\u9664\u7FA4",
+    hiveRemoveConfirm: "\u4ECE\u300C{title}\u300D\u79FB\u9664 {name}\uFF1F\u539F\u59CB\u4F1A\u8BDD\u4F1A\u4FDD\u7559\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
+    hiveDeleteConfirm: "\u5220\u9664\u300C{title}\u300D\u5E76\u79FB\u9664\u5168\u90E8\u6210\u5458\uFF1F\u539F\u59CB\u4F1A\u8BDD\u4F1A\u4FDD\u7559\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
     agentBackends: "\u66F4\u591A Coding Agent",
     acpDocumentation: "\u8BE6\u7EC6\u8BF7\u67E5\u9605",
     acpHint: "\u8FDE\u63A5\u4E3B\u673A\u4E0A\u7684\u66F4\u591AAgent\uFF0C\u8FDC\u7A0B\u53EF\u7528\u3002",
@@ -3167,8 +3189,19 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     checkingAcp: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 ACP\u2026",
     acpAvailable: "ACP \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
-    hiveTitle: "DSH Go Hive",
-    hiveHint: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C DSH Go \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0430\u0433\u0435\u043D\u0442\u044B DSH, Codex \u0438 ACP \u0431\u0435\u0437 Go Desktop. \u041F\u043E\u0441\u043B\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u043D\u043E\u0432\u043E \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 Hive. \u041F\u0440\u0438 \u043E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0438 \u043A\u043E\u043C\u043D\u0430\u0442\u044B \u0437\u0430\u043A\u0440\u043E\u044E\u0442\u0441\u044F, \u043D\u043E \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
+    hiveTitle: "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0430 Hive",
+    hiveHint: "\u0410\u0433\u0435\u043D\u0442\u044B DSH Go Hive \u043C\u043E\u0433\u0443\u0442 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 DSH, Codex \u0438 ACP. \u041F\u043E\u0441\u043B\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u043D\u043E\u0432\u043E \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 Hive. \u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0440\u0430\u0441\u043F\u0443\u0441\u0442\u0438\u0442 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0433\u0440\u0443\u043F\u043F\u044B. \u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
+    hiveList: "\u0422\u0435\u043A\u0443\u0449\u0438\u0435 \u0433\u0440\u0443\u043F\u043F\u044B Hive",
+    hiveOff: "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0440\u0435\u0436\u0438\u043C Hive, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0433\u0440\u0443\u043F\u043F\u044B \u043D\u0430 \u044D\u0442\u043E\u043C \u0445\u043E\u0441\u0442\u0435.",
+    hiveEmpty: "\u0412 \u0442\u0435\u043A\u0443\u0449\u0438\u0445 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F\u0445 \u043D\u0435\u0442 \u0433\u0440\u0443\u043F\u043F.",
+    hiveLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0433\u0440\u0443\u043F\u043F\u2026",
+    hiveFailure: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A.",
+    hiveBackend: "\u0411\u044D\u043A\u0435\u043D\u0434",
+    hiveMode: "\u0420\u0435\u0436\u0438\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u0430",
+    hiveExternal: "\u0414\u0440\u0443\u0433\u043E\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+    hiveDelete: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0433\u0440\u0443\u043F\u043F\u0443",
+    hiveRemoveConfirm: "\u0423\u0431\u0440\u0430\u0442\u044C {name} \u0438\u0437 \u0433\u0440\u0443\u043F\u043F\u044B \xAB{title}\xBB? \u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0441\u044F. \u0417\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
+    hiveDeleteConfirm: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0433\u0440\u0443\u043F\u043F\u0443 \xAB{title}\xBB \u0441\u043E \u0432\u0441\u0435\u043C\u0438 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0430\u043C\u0438? \u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0441\u0435\u0430\u043D\u0441\u043E\u0432 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0441\u044F. \u0417\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
     agentBackends: "\u0414\u0440\u0443\u0433\u0438\u0435 \u0430\u0433\u0435\u043D\u0442\u044B \u0434\u043B\u044F \u043A\u043E\u0434\u0430",
     acpDocumentation: "\u041F\u043E\u0434\u0440\u043E\u0431\u043D\u0435\u0435 \u0432 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430\u0446\u0438\u0438",
     acpHint: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A \u0430\u0433\u0435\u043D\u0442\u0430\u043C \u043D\u0430 \u0445\u043E\u0441\u0442\u0435. ",
@@ -3663,8 +3696,19 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     checkingAcp: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 ACP\u2026",
     acpAvailable: "ACP \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
-    hiveTitle: "DSH Go Hive",
-    hiveHint: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 DSH Go \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0445 \u0430\u0433\u0435\u043D\u0442\u0456\u0432 DSH, Codex \u0456 ACP \u0431\u0435\u0437 Go Desktop. \u041F\u0456\u0441\u043B\u044F \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 Hive. \u0412\u0438\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u0430\u043A\u0440\u0438\u0454 \u043A\u0456\u043C\u043D\u0430\u0442\u0438, \u0430\u043B\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
+    hiveTitle: "\u041F\u0456\u0434\u0442\u0440\u0438\u043C\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0443 Hive",
+    hiveHint: "\u0410\u0433\u0435\u043D\u0442\u0438 DSH Go Hive \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 DSH, Codex \u0456 ACP. \u041F\u0456\u0441\u043B\u044F \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 Hive. \u0412\u0438\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0440\u043E\u0437\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 \u0433\u0440\u0443\u043F\u0438. \u041D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
+    hiveList: "\u041F\u043E\u0442\u043E\u0447\u043D\u0456 \u0433\u0440\u0443\u043F\u0438 Hive",
+    hiveOff: "\u0423\u0432\u0456\u043C\u043A\u043D\u0456\u0442\u044C \u0440\u0435\u0436\u0438\u043C Hive, \u0449\u043E\u0431 \u043F\u043E\u0431\u0430\u0447\u0438\u0442\u0438 \u0433\u0440\u0443\u043F\u0438 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u0445\u043E\u0441\u0442\u0456.",
+    hiveEmpty: "\u0423 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0445 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F\u0445 \u043D\u0435\u043C\u0430\u0454 \u0433\u0440\u0443\u043F.",
+    hiveLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0433\u0440\u0443\u043F\u2026",
+    hiveFailure: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438 \u0441\u043F\u0438\u0441\u043E\u043A \u0430\u0431\u043E \u0437\u043C\u0456\u043D\u0438. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A.",
+    hiveBackend: "\u0411\u0435\u043A\u0435\u043D\u0434",
+    hiveMode: "\u0420\u0435\u0436\u0438\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u0443",
+    hiveExternal: "\u0406\u043D\u0448\u0438\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
+    hiveDelete: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0433\u0440\u0443\u043F\u0443",
+    hiveRemoveConfirm: "\u0412\u0438\u043B\u0443\u0447\u0438\u0442\u0438 {name} \u0437 \u0433\u0440\u0443\u043F\u0438 \xAB{title}\xBB? \u0406\u0441\u0442\u043E\u0440\u0456\u044F \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u0442\u044C\u0441\u044F. \u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
+    hiveDeleteConfirm: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0433\u0440\u0443\u043F\u0443 \xAB{title}\xBB \u0437 \u0443\u0441\u0456\u043C\u0430 \u0443\u0447\u0430\u0441\u043D\u0438\u043A\u0430\u043C\u0438? \u0406\u0441\u0442\u043E\u0440\u0456\u044F \u0441\u0435\u0430\u043D\u0441\u0456\u0432 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u0442\u044C\u0441\u044F. \u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
     agentBackends: "\u0406\u043D\u0448\u0456 \u0430\u0433\u0435\u043D\u0442\u0438 \u0434\u043B\u044F \u043A\u043E\u0434\u0443\u0432\u0430\u043D\u043D\u044F",
     acpDocumentation: "\u041E\u0437\u043D\u0430\u0439\u043E\u043C\u0442\u0435\u0441\u044F \u0437 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430\u0446\u0456\u0454\u044E",
     acpHint: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u0434\u043E \u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u043D\u0430 \u0445\u043E\u0441\u0442\u0456. ",
@@ -4564,6 +4608,85 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/settings.ts
   init_page_globals();
 
+  // packages/plugin/src/client/hive-settings.ts
+  init_page_globals();
+  function memberName(agent) {
+    return agent.label.toLowerCase() === agent.seat.toLowerCase() ? agent.label : `${agent.label} (${agent.seat})`;
+  }
+  function createHiveRoomList(React) {
+    let h = React.createElement;
+    return function({ control, disabled, t }) {
+      let [rooms, setRooms] = React.useState([]), [pending, setPending] = React.useState(!0), [failed, setFailed] = React.useState(!1), load = async (target) => {
+        setPending(!0), setFailed(!1);
+        try {
+          setRooms(await control(target ? "settings.hive.remove" : "settings.hive.list", target));
+        } catch {
+          setRooms([]), setFailed(!0);
+        } finally {
+          setPending(!1);
+        }
+      };
+      React.useEffect(() => {
+        load();
+      }, []);
+      let removeButton = (room, agent) => {
+        let { node, room: id, revision, title } = room, name = agent ? memberName(agent) : title, label = t(agent ? "removeAcp" : "hiveDelete");
+        return h("button", {
+          type: "button",
+          className: "dshRemoteAcpRemoveBtn",
+          disabled: disabled || pending,
+          "aria-label": `${label} \xB7 ${name}`,
+          onClick: () => {
+            page.confirm(t(agent ? "hiveRemoveConfirm" : "hiveDeleteConfirm", { title, name })) && load(agent ? { node, room: id, revision, kind: "member", seat: agent.seat } : { node, room: id, revision, kind: "room" });
+          }
+        }, label);
+      };
+      return h(
+        "div",
+        { className: "dshRemoteRpcAccess", "aria-busy": pending },
+        h(
+          "div",
+          { className: "dshRemoteRpcFooter" },
+          h("p", null, t("hiveList"), pending || failed ? null : ` \xB7 ${rooms.length}`),
+          h("button", {
+            type: "button",
+            className: "dshRemoteAcpActionBtn",
+            disabled: pending,
+            onClick: () => void load()
+          }, t("refreshRemoteShort"))
+        ),
+        failed ? h("p", { role: "alert", className: "dshRemoteError" }, t("hiveFailure")) : rooms.length ? rooms.map((room) => h(
+          "div",
+          { className: "dshRemoteAgentList", key: room.node + "/" + room.room },
+          h(
+            "div",
+            { className: "dshRemoteRpcRow" },
+            h(
+              "div",
+              { className: "dshRemoteAcpRowInfo" },
+              h("strong", { className: "dshRemoteAcpName", title: room.title }, room.title),
+              h("span", { className: "dshRemoteAcpCountText" }, room.members.length)
+            ),
+            removeButton(room)
+          ),
+          room.members.map((agent) => h(
+            "div",
+            { className: "dshRemoteRpcRow", key: agent.seat },
+            h(
+              "div",
+              { className: "dshRemoteRpcMethods dshRemoteHiveAgent" },
+              h("strong", { title: agent.backend }, memberName(agent)),
+              h("span", null, t(agent.external ? "hiveExternal" : "local")),
+              h("span", null, t("hiveBackend"), " ", agent.backend),
+              h("span", null, t("hiveMode"), " ", agent.mode ?? "\u2014")
+            ),
+            removeButton(room, agent)
+          ))
+        )) : h("p", { role: "status" }, t(pending ? "hiveLoading" : "hiveEmpty"))
+      );
+    };
+  }
+
   // packages/plugin/src/client/pairing.ts
   init_page_globals();
   var import_qrcode = __toESM(require_browser(), 1);
@@ -5244,7 +5367,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     copilot: { name: "Copilot", implementation: "GitHub Copilot CLI (copilot --acp)" }
   }, BUILTIN_ACP_SCAN_ONLY = /* @__PURE__ */ new Set(["cursor", "antigravity", "hermes"]);
   function createRemotePluginOptions(React, portal) {
-    let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React, portal);
+    let HiveRoomList = createHiveRoomList(React), ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React, portal);
     function RemotePluginOptions(props) {
       let { t } = props, subscribeStatus = typeof props.statusFeed?.subscribe == "function" ? props.statusFeed.subscribe : () => () => {
       }, getStatusSnapshot = typeof props.statusFeed?.getSnapshot == "function" ? props.statusFeed.getSnapshot : () => {
@@ -5252,7 +5375,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         subscribeStatus,
         getStatusSnapshot,
         getStatusSnapshot
-      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState([]), [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState(""), [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(!1), [rpcError, setRpcError] = React.useState(void 0), remoteRpcAllowlistDraftEdited = React.useRef(!1), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [hiveBusy, setHiveBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
+      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState([]), [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState(""), [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(!1), [rpcError, setRpcError] = React.useState(void 0), remoteRpcAllowlistDraftEdited = React.useRef(!1), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [hiveOpen, setHiveOpen] = React.useState(!1), [hiveBusy, setHiveBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
       }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
@@ -5673,7 +5796,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           strokeLinecap: "round",
           strokeLinejoin: "round"
         }, React.createElement("path", { d: "M4 6l4 4 4-4" }))
-      ), settingsSummary = (title, hint, count) => React.createElement(
+      ), settingsSummary = (title, hint, count, action) => React.createElement(
         "summary",
         null,
         React.createElement(
@@ -5686,6 +5809,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "span",
           { className: "dshRemoteAcpSummaryMeta" },
           count === void 0 ? null : React.createElement("span", { className: "dshRemoteAcpCountText" }, count),
+          action,
           settingsChevron
         )
       ), grants = settingsView?.config.remoteRpcPluginGrants ?? [], plugins = [...settingsView?.remoteRpcPlugins ?? []];
@@ -6140,23 +6264,34 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             setHiveBusy(!1);
           }
         }
-      }, hiveSetting = React.createElement(
-        "div",
-        { className: "dshRemoteAuthorizationSetting" },
-        React.createElement(
-          "div",
-          null,
-          React.createElement("strong", null, t("hiveTitle")),
-          React.createElement("p", null, t("hiveHint"))
+      }, hiveEnabled = settingsView?.config.hive?.enabled === !0, hiveSetting = React.createElement(
+        "details",
+        {
+          className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting",
+          onToggle: (event) => {
+            event.target === event.currentTarget && setHiveOpen(event.currentTarget.open);
+          }
+        },
+        settingsSummary(
+          t("hiveTitle"),
+          t("hiveHint"),
+          void 0,
+          React.createElement("input", {
+            type: "checkbox",
+            role: "switch",
+            className: "dshRemoteSwitch",
+            checked: hiveEnabled,
+            disabled: busy || hiveBusy || !writable,
+            "aria-label": t("hiveTitle"),
+            onChange: (event) => void saveHive(event.target.checked)
+          })
         ),
-        React.createElement("input", {
-          type: "checkbox",
-          role: "switch",
-          checked: settingsView?.config.hive?.enabled === !0,
+        hiveOpen ? hiveEnabled ? React.createElement(HiveRoomList, {
+          key: savedServerUrl,
+          control: props.control,
           disabled: busy || hiveBusy || !writable,
-          "aria-label": t("hiveTitle"),
-          onChange: (event) => void saveHive(event.target.checked)
-        })
+          t
+        }) : React.createElement("p", { className: "dshRemoteSettingsState" }, t("hiveOff")) : null
       ), acpEnabledCount = settingsView?.config.acp?.enabled === !0 ? acpBackends.filter((item) => item.enabled && acpAvailability[item.id] === !0).length : 0, acpSummaryCount = acpBackends.length > 0 ? `${acpEnabledCount}/${acpBackends.length}` : void 0, acpDocEndPunctuation = t("acpHint").includes("\uFF0C") ? "\u3002" : ".", acpSetting = React.createElement(
         "details",
         { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
@@ -7157,6 +7292,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteRpcAdvanced > summary::-webkit-details-marker { display: none; }
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
+    .dshRemoteHiveAgent {
+      grid-template-columns: 100px 15% 1fr 1fr;
+      align-items: center;
+      column-gap: 12px;
+    }
+    @container (max-width: 600px) {
+      .dshRemoteHiveAgent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);

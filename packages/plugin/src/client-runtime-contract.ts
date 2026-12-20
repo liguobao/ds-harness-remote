@@ -157,6 +157,8 @@ export interface HostAuthorizationControl {
   ackLocalAttentionUnread?(itemIds: readonly string[]): { ok: true }
   setAgentBackends?(config: ResolvedConfig): Promise<void>
   setHiveEnabled?(enabled: boolean): void
+  listHiveRooms?(): import('./hive/settings.js').HiveRoomView[]
+  removeHiveItem?(target: import('./hive/settings.js').HiveRemoval): Promise<boolean>
   setTerminalEnabled?(enabled: boolean): void
   setLoopbackPorts?(ports: readonly number[]): void
   remoteRpcPlugins?(): import('./remote-rpc-plugins.js').RemoteRpcPlugin[]

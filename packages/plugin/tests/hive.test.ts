@@ -600,6 +600,31 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('limits local Hive management to the selected live roster and preserves other seats', async () => {
+    const { hive, acp } = fixture()
+    let n = 0
+    acp.callHive.mockImplementation(async ({ method }) => method === 'session/new' ? { sessionId: 's' + ++n } : { accepted: true })
+    const send = (req: unknown) => hive.call(envelope(req))
+    await send({ op: 'room-open', agents: ['claude', 'claude'], title: 'Team', text: 'start', cwd: '/project' })
+    const { node, room, revision, members } = hive.settingsRooms()[0]!
+    expect(members.map(m => m.seat)).toEqual(['claude', 'claude-2'])
+    expect(members[0]).toEqual({ seat: 'claude', label: expect.any(String), backend: 'claude', external: false, mode: 'default' })
+    const target = { node, room, revision, kind: 'member' as const, seat: 'claude-2' }
+    expect(hive.removeFromSettings({ ...target, node: 'another' })).toBeUndefined()
+    expect((await send({ op: 'room-seat-rebind', room, seat: target.seat })).ok).toBe(true)
+    expect(hive.removeFromSettings(target)).toBeUndefined()
+    expect(hive.removeFromSettings({ node, room, revision, kind: 'room' })).toBeUndefined()
+    const rebound = hive.settingsRooms()[0]!
+    await hive.removeFromSettings({ ...target, revision: rebound.revision })
+    expect(hive.settingsRooms()[0]!.members.map(m => m.seat)).toEqual(['claude'])
+    expect(acp.closeStream).toHaveBeenCalledTimes(2)
+    await hive.removeFromSettings({ node, room, revision: hive.settingsRooms()[0]!.revision, kind: 'room' })
+    expect(hive.settingsRooms()).toEqual([])
+    expect(acp.closeStream).toHaveBeenCalledTimes(3)
+    expect(acp.call).toHaveBeenCalledWith({ method: 'session/cancel', params: { sessionId: 's1' } })
+    hive.close()
+  })
+
   it('reuses room and member capacity after repeated deletion and removal, but not pause', async () => {
     const { hive, acp } = fixture()
     let id = 0

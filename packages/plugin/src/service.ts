@@ -64,6 +64,7 @@ import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
 import { HiveHost } from './hive/host.js'
+import type { HiveRemoval } from './hive/settings.js'
 
 export interface HostConnectedClient {
   deviceId: string
@@ -94,7 +95,7 @@ export class HostPluginRuntime {
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
   private readonly loopbackHosts = new Set<LoopbackHost>()
-  private readonly hivePeers = new Set<(enabled: boolean) => void>()
+  private readonly hivePeers = new Map<(enabled: boolean) => void, () => HiveHost | undefined>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
   private remoteRpcAllowlist: RemoteRpcPolicy
@@ -315,7 +316,7 @@ export class HostPluginRuntime {
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh) : undefined
           harnessRemote.setHive(hive)
         }
-        this.hivePeers.add(toggle)
+        this.hivePeers.set(toggle, () => hive)
         harnessRemote.onDispose(() => this.hivePeers.delete(toggle))
         toggle(this.config.hive?.enabled === true)
       }
@@ -400,9 +401,24 @@ export class HostPluginRuntime {
     }
   }
 
+  listHiveRooms() {
+    return Array.from(this.hivePeers.values()).flatMap(current => current()?.settingsRooms() ?? [])
+  }
+
+  async removeHiveItem(target: HiveRemoval): Promise<boolean> {
+    for (const current of this.hivePeers.values()) {
+      const removal = current()?.removeFromSettings(target)
+      if (removal) {
+        await removal
+        return true
+      }
+    }
+    return false
+  }
+
   setHiveEnabled(enabled: boolean): void {
     this.config.hive = { enabled }
-    for (const toggle of this.hivePeers) toggle(enabled)
+    for (const toggle of this.hivePeers.keys()) toggle(enabled)
   }
 
   setTerminalEnabled(enabled: boolean): void {

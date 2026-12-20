@@ -1,5 +1,6 @@
 import { hostname } from 'node:os'
 import { existsSync } from 'node:fs'
+import { hiveRemoval } from './hive/settings.js'
 import type { ControlResult } from './control-result.js'
 import { resolveConfig, type Config, type ConfigInput, type ResolvedConfig } from './config.js'
 import { DEFAULT_SIDEBAR_ENTRY } from './sidebar-entry.js'
@@ -248,6 +249,19 @@ export class PluginControlRuntime {
         }
         if (action !== 'status') this.invalidateSettingsView()
         return ok(view)
+      }
+      if (endpoint === 'settings.hive.list' || endpoint === 'settings.hive.remove') {
+        const host = this.host
+        if (!host?.listHiveRooms) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Hive is unavailable.')
+        if (endpoint === 'settings.hive.remove') {
+          const target = hiveRemoval.safeParse(payload)
+          if (!target.success) throw new ClientModeError('INVALID_MESSAGE', 'Invalid Hive selection.')
+          if (!this.settings || !host.removeHiveItem || !resolveConfig(this.settings.get()).hive?.enabled) {
+            throw new ClientModeError('METHOD_NOT_ALLOWED', 'Hive management is disabled.')
+          }
+          if (!await host.removeHiveItem(target.data)) throw new ClientModeError('INVALID_MESSAGE', 'Hive selection expired.')
+        }
+        return ok(host.listHiveRooms())
       }
       if (endpoint === 'settings.development.set') return ok(await this.setDevelopment(payload))
       if (endpoint === 'settings.appearance.set') return ok(await this.setAppearance(payload))
