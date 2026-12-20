@@ -52,7 +52,7 @@ export function createHiveRoomList(React: ClientReact) {
         return agent.options.find(option => option.id === id)?.label ?? id
       }
       const current = agent.mode ?? ''
-      const display = current ? label(current) : '—'
+      const display = current ? label(current) : agent.external ? t('hiveRemote') : '—'
       if (agent.external || !agent.options.some(option => option.id !== current)) {
         return h('span', { className: 'dshRemoteHiveModeText', title: display }, display)
       }
@@ -71,7 +71,7 @@ export function createHiveRoomList(React: ClientReact) {
       },
         agent.options.some(option => option.id === current) ? null : h('option', { value: current, disabled: true }, display),
         agent.options.map(option => h('option', { key: option.id, value: option.id }, label(option.id))))
-      return h('span', { className: 'dshRemoteModelSharePicker', title: display },
+      return h('span', { className: 'dshRemoteModelSharePicker', title: `${t('hiveMode')} · ${display}` },
         select, h('span', { className: 'dshRemoteHiveModeText', 'aria-hidden': true }, display), chevron)
     }
 
@@ -91,23 +91,26 @@ export function createHiveRoomList(React: ClientReact) {
       }, label)
     }
 
-    return h('div', { className: 'dshRemoteRpcAccess', 'aria-busy': pending },
-      h('div', { className: 'dshRemoteRpcFooter' },
+    return h('div', { className: 'dshRemoteRpcAccess dshRemoteHiveList', 'aria-busy': pending },
+      h('div', { className: 'dshRemoteHiveToolbar' },
         h('p', null, t('hiveList'), pending || failed ? null : ` · ${rooms.length}`),
         h('button', {
           type: 'button', className: 'dshRemoteAcpActionBtn', disabled: pending, onClick: () => void load(),
         }, t('refreshRemoteShort'))),
       failed ? h('p', { role: 'alert', className: 'dshRemoteError' }, t('hiveFailure'))
         : !rooms.length ? h('p', { role: 'status' }, t(pending ? 'hiveLoading' : 'hiveEmpty'))
-        : rooms.map(room => h('div', { className: 'dshRemoteAgentList', key: room.node + '/' + room.room },
-          h('div', { className: 'dshRemoteRpcRow' },
-            h('div', { className: 'dshRemoteAcpRowInfo' },
+        : rooms.map(room => h('div', {
+          className: 'dshRemoteAgentList', key: room.node + '/' + room.room,
+          role: 'group', 'aria-label': room.title,
+        },
+          h('div', { className: 'dshRemoteHiveHeader' },
+            h('div', { className: 'dshRemoteHiveTitle' },
               h('strong', { className: 'dshRemoteAcpName', title: room.title }, room.title),
-              h('span', { className: 'dshRemoteAcpCountText' }, room.members.length)),
+              h('span', { className: 'dshRemoteAcpCountText' }, t('hiveMembers', { count: room.members.length }))),
             removeButton(room)),
-          room.members.map(agent => h('div', { className: 'dshRemoteRpcRow', key: agent.seat },
+          room.members.map(agent => h('div', { className: 'dshRemoteHiveRow', key: agent.seat },
             h('div', { className: 'dshRemoteRpcMethods dshRemoteHiveAgent' },
-              h('div', { className: 'dshRemoteAcpRowInfo' },
+              h('div', { className: 'dshRemoteHiveIdentity' },
                 h('strong', { className: 'dshRemoteAcpName', title: memberName(agent) }, memberName(agent)),
                 hostLabel(agent)),
               modePicker(room, agent)),

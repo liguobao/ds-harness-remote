@@ -2178,6 +2178,8 @@ If a code was sent, recover the original submission without changing it.`,
     hiveTitle: "Hive mode support",
     hiveHint: "Connect DSH Go Hive agents to local DSH, Codex and ACP. Reopen Hive after enabling. Turning this off disbands local rooms. Submitted tasks may continue.",
     hiveList: "Current Hive rooms",
+    hiveMembers: "Members ({count})",
+    hiveRemote: "Remote member",
     hiveOff: "Enable Hive mode to see rooms on this Host.",
     hiveEmpty: "No rooms on current connections.",
     hiveLoading: "Loading rooms\u2026",
@@ -2686,9 +2688,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     checkingAcp: "\u6B63\u5728\u68C0\u6D4B ACP\u2026",
     acpAvailable: "ACP \u53EF\u7528",
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
-    hiveTitle: "\u300C\u8702\u7A9D\u6A21\u5F0F\u300D\u9002\u914D",
+    hiveTitle: "\u8702\u7A9D\u6A21\u5F0F\u9002\u914D",
     hiveHint: "\u9002\u914D DSH Go \u8702\u7A9D Agent\u3002\u5F00\u542F\u540E\u8BF7\u5728\u624B\u673A\u4E0A\u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
     hiveList: "\u5F53\u524D\u8702\u7A9D\u5217\u8868",
+    hiveMembers: "{count} \u4F4D\u6210\u5458",
+    hiveRemote: "\u8FDC\u7AEF\u6210\u5458",
     hiveOff: "\u5F00\u542F\u8702\u7A9D\u6A21\u5F0F\u540E\u53EF\u67E5\u770B\u672C\u673A\u7684\u8702\u7A9D\u5217\u8868\u3002",
     hiveEmpty: "\u5F53\u524D\u8FDE\u63A5\u4E2D\u6682\u65E0\u8702\u7A9D\u7FA4\u3002",
     hiveLoading: "\u6B63\u5728\u52A0\u8F7D\u8702\u7A9D\u5217\u8868\u2026",
@@ -3200,6 +3204,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     hiveTitle: "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0430 Hive",
     hiveHint: "\u0410\u0433\u0435\u043D\u0442\u044B DSH Go Hive \u043C\u043E\u0433\u0443\u0442 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 DSH, Codex \u0438 ACP. \u041F\u043E\u0441\u043B\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u043D\u043E\u0432\u043E \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 Hive. \u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0440\u0430\u0441\u043F\u0443\u0441\u0442\u0438\u0442 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0433\u0440\u0443\u043F\u043F\u044B. \u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
     hiveList: "\u0422\u0435\u043A\u0443\u0449\u0438\u0435 \u0433\u0440\u0443\u043F\u043F\u044B Hive",
+    hiveMembers: "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0438 ({count})",
+    hiveRemote: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A",
     hiveOff: "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0440\u0435\u0436\u0438\u043C Hive, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0433\u0440\u0443\u043F\u043F\u044B \u043D\u0430 \u044D\u0442\u043E\u043C \u0445\u043E\u0441\u0442\u0435.",
     hiveEmpty: "\u0412 \u0442\u0435\u043A\u0443\u0449\u0438\u0445 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F\u0445 \u043D\u0435\u0442 \u0433\u0440\u0443\u043F\u043F.",
     hiveLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0433\u0440\u0443\u043F\u043F\u2026",
@@ -3711,6 +3717,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     hiveTitle: "\u041F\u0456\u0434\u0442\u0440\u0438\u043C\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0443 Hive",
     hiveHint: "\u0410\u0433\u0435\u043D\u0442\u0438 DSH Go Hive \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 DSH, Codex \u0456 ACP. \u041F\u0456\u0441\u043B\u044F \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 Hive. \u0412\u0438\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0440\u043E\u0437\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 \u0433\u0440\u0443\u043F\u0438. \u041D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
     hiveList: "\u041F\u043E\u0442\u043E\u0447\u043D\u0456 \u0433\u0440\u0443\u043F\u0438 Hive",
+    hiveMembers: "\u0423\u0447\u0430\u0441\u043D\u0438\u043A\u0438 ({count})",
+    hiveRemote: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0439 \u0443\u0447\u0430\u0441\u043D\u0438\u043A",
     hiveOff: "\u0423\u0432\u0456\u043C\u043A\u043D\u0456\u0442\u044C \u0440\u0435\u0436\u0438\u043C Hive, \u0449\u043E\u0431 \u043F\u043E\u0431\u0430\u0447\u0438\u0442\u0438 \u0433\u0440\u0443\u043F\u0438 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u0445\u043E\u0441\u0442\u0456.",
     hiveEmpty: "\u0423 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0445 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F\u0445 \u043D\u0435\u043C\u0430\u0454 \u0433\u0440\u0443\u043F.",
     hiveLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0433\u0440\u0443\u043F\u2026",
@@ -4650,7 +4658,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         let externalName = agent.hostName === "Remote" ? void 0 : agent.hostName, name = agent.external ? externalName || agent.hostId : hostName, title = agent.external && externalName ? `${externalName} \xB7 ${agent.hostId}` : name;
         return h("bdi", { className: "dshRemoteAcpImplementation", title }, name || "\u2014");
       }, modePicker = (room, agent) => {
-        let label = (id) => id === "full-access" ? t("hiveFullAccess") : id === "bypassPermissions" ? t("hiveBypass") : id === "auto" ? t("hiveAuto") : id === "default" ? t("hiveDefault") : agent.options.find((option) => option.id === id)?.label ?? id, current = agent.mode ?? "", display = current ? label(current) : "\u2014";
+        let label = (id) => id === "full-access" ? t("hiveFullAccess") : id === "bypassPermissions" ? t("hiveBypass") : id === "auto" ? t("hiveAuto") : id === "default" ? t("hiveDefault") : agent.options.find((option) => option.id === id)?.label ?? id, current = agent.mode ?? "", display = current ? label(current) : agent.external ? t("hiveRemote") : "\u2014";
         if (agent.external || !agent.options.some((option) => option.id !== current))
           return h("span", { className: "dshRemoteHiveModeText", title: display }, display);
         let select = h(
@@ -4680,7 +4688,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         );
         return h(
           "span",
-          { className: "dshRemoteModelSharePicker", title: display },
+          { className: "dshRemoteModelSharePicker", title: `${t("hiveMode")} \xB7 ${display}` },
           select,
           h("span", { className: "dshRemoteHiveModeText", "aria-hidden": !0 }, display),
           chevron
@@ -4699,10 +4707,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       };
       return h(
         "div",
-        { className: "dshRemoteRpcAccess", "aria-busy": pending },
+        { className: "dshRemoteRpcAccess dshRemoteHiveList", "aria-busy": pending },
         h(
           "div",
-          { className: "dshRemoteRpcFooter" },
+          { className: "dshRemoteHiveToolbar" },
           h("p", null, t("hiveList"), pending || failed ? null : ` \xB7 ${rooms.length}`),
           h("button", {
             type: "button",
@@ -4713,27 +4721,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         ),
         failed ? h("p", { role: "alert", className: "dshRemoteError" }, t("hiveFailure")) : rooms.length ? rooms.map((room) => h(
           "div",
-          { className: "dshRemoteAgentList", key: room.node + "/" + room.room },
+          {
+            className: "dshRemoteAgentList",
+            key: room.node + "/" + room.room,
+            role: "group",
+            "aria-label": room.title
+          },
           h(
             "div",
-            { className: "dshRemoteRpcRow" },
+            { className: "dshRemoteHiveHeader" },
             h(
               "div",
-              { className: "dshRemoteAcpRowInfo" },
+              { className: "dshRemoteHiveTitle" },
               h("strong", { className: "dshRemoteAcpName", title: room.title }, room.title),
-              h("span", { className: "dshRemoteAcpCountText" }, room.members.length)
+              h("span", { className: "dshRemoteAcpCountText" }, t("hiveMembers", { count: room.members.length }))
             ),
             removeButton(room)
           ),
           room.members.map((agent) => h(
             "div",
-            { className: "dshRemoteRpcRow", key: agent.seat },
+            { className: "dshRemoteHiveRow", key: agent.seat },
             h(
               "div",
               { className: "dshRemoteRpcMethods dshRemoteHiveAgent" },
               h(
                 "div",
-                { className: "dshRemoteAcpRowInfo" },
+                { className: "dshRemoteHiveIdentity" },
                 h("strong", { className: "dshRemoteAcpName", title: memberName(agent) }, memberName(agent)),
                 hostLabel(agent)
               ),
@@ -7353,10 +7366,42 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteRpcAdvanced > summary::-webkit-details-marker { display: none; }
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
-    .dshRemoteHiveAgent {
-      grid-template-columns: minmax(0, 1fr) min(128px, 48%);
+    .dshRemoteHiveList { gap: 8px; }
+    .dshRemoteHiveList > .dshRemoteAgentList + .dshRemoteAgentList { margin-top: 8px; }
+    .dshRemoteHiveToolbar, .dshRemoteHiveHeader, .dshRemoteHiveRow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+    }
+    .dshRemoteHiveToolbar p { margin: 0; }
+    .dshRemoteHiveHeader {
+      padding: 6px 12px;
+      border-top-left-radius: inherit;
+      border-top-right-radius: inherit;
+      background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+    }
+    .dshRemoteHiveTitle { display: flex; align-items: center; gap: 12px; }
+    .dshRemoteHiveTitle strong { font-weight: 600; }
+    .dshRemoteHiveTitle .dshRemoteAcpCountText {
+      padding-inline-start: 12px;
+      border-inline-start: 1px solid var(--dsw-alias-border-l2);
+      white-space: nowrap;
+    }
+    .dshRemoteHiveRow { padding: 8px 12px; }
+    .dshRemoteHiveRow + .dshRemoteHiveRow { border-top: 1px solid var(--dsw-alias-border-l3); }
+    .dshRemoteHiveAgent, .dshRemoteHiveIdentity {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) min(148px, 34%);
       align-items: center;
       column-gap: 12px;
+    }
+    .dshRemoteHiveIdentity { grid-template-columns: min(180px, 42%) minmax(0, 1fr); }
+    @container (max-width: 440px) {
+      .dshRemoteHiveRow, .dshRemoteHiveHeader { padding-inline: 8px; }
+      .dshRemoteHiveRow, .dshRemoteHiveHeader, .dshRemoteHiveTitle,
+      .dshRemoteHiveAgent, .dshRemoteHiveIdentity { column-gap: 6px; }
+      .dshRemoteHiveTitle .dshRemoteAcpCountText { padding-inline-start: 6px; }
     }
     .dshRemoteHiveModeText {
       padding-inline-start: 11px;

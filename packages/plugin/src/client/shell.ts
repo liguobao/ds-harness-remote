@@ -357,10 +357,42 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteRpcAdvanced > summary::-webkit-details-marker { display: none; }
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
-    .dshRemoteHiveAgent {
-      grid-template-columns: minmax(0, 1fr) min(128px, 48%);
+    .dshRemoteHiveList { gap: 8px; }
+    .dshRemoteHiveList > .dshRemoteAgentList + .dshRemoteAgentList { margin-top: 8px; }
+    .dshRemoteHiveToolbar, .dshRemoteHiveHeader, .dshRemoteHiveRow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+    }
+    .dshRemoteHiveToolbar p { margin: 0; }
+    .dshRemoteHiveHeader {
+      padding: 6px 12px;
+      border-top-left-radius: inherit;
+      border-top-right-radius: inherit;
+      background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+    }
+    .dshRemoteHiveTitle { display: flex; align-items: center; gap: 12px; }
+    .dshRemoteHiveTitle strong { font-weight: 600; }
+    .dshRemoteHiveTitle .dshRemoteAcpCountText {
+      padding-inline-start: 12px;
+      border-inline-start: 1px solid var(--dsw-alias-border-l2);
+      white-space: nowrap;
+    }
+    .dshRemoteHiveRow { padding: 8px 12px; }
+    .dshRemoteHiveRow + .dshRemoteHiveRow { border-top: 1px solid var(--dsw-alias-border-l3); }
+    .dshRemoteHiveAgent, .dshRemoteHiveIdentity {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) min(148px, 34%);
       align-items: center;
       column-gap: 12px;
+    }
+    .dshRemoteHiveIdentity { grid-template-columns: min(180px, 42%) minmax(0, 1fr); }
+    @container (max-width: 440px) {
+      .dshRemoteHiveRow, .dshRemoteHiveHeader { padding-inline: 8px; }
+      .dshRemoteHiveRow, .dshRemoteHiveHeader, .dshRemoteHiveTitle,
+      .dshRemoteHiveAgent, .dshRemoteHiveIdentity { column-gap: 6px; }
+      .dshRemoteHiveTitle .dshRemoteAcpCountText { padding-inline-start: 6px; }
     }
     .dshRemoteHiveModeText {
       padding-inline-start: 11px;
