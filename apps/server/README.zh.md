@@ -52,7 +52,7 @@ DSH_REMOTE_SERVER=https://remote.example.com \
   ds-harness-remote reauthorize --email owner@example.com
 ```
 
-命令只读取已有 Host 身份，不会创建新身份；成功后正在运行的 Host 会自动恢复上线，否则启动或重启 Harness 实例即可。详见
+命令只为已有 Host 身份更新凭据，保留设备名称和版本信息。已启用自动重连、正在等待凭据的 Host 会在成功后恢复上线，其他情况请启动或重启 Harness 实例。详见
 [Host 插件接入指南](../../docs/plugin-integration.md#55-已有设备的重新授权不新建登记)。
 
 ## Docker 部署

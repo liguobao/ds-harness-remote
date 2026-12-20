@@ -282,10 +282,13 @@ describe('account and device authorization', () => {
   })
   it('reauthorizes an existing device without enrolling missing, mismatched or revoked identities', async () => {
     const host = await device('host')
+    const wire = await socket(host, { harnessVersion: '1.0.0-rc.5' })
+    await wire.next('hello.ack')
+    expect((await request(`/account/devices/${host.deviceId}`, 'PATCH', { name: 'renamed-headless-host' }, accountToken)).status).toBe(200)
     const descriptor = {
       deviceId: host.deviceId,
       identityKey: host.identityKey,
-      name: 'renamed-headless-host',
+      name: host.name,
       role: 'host' as const,
       platform: host.platform,
       clientVersion: host.clientVersion,
@@ -297,8 +300,12 @@ describe('account and device authorization', () => {
     expect(deviceToken.status).toBe(401)
     expect(deviceToken.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
 
+    const disconnected = once(wire.ws, 'close')
     const renewed = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor }, accountToken)
     expect(renewed.status).toBe(200)
+    const [closeCode, reason] = await disconnected
+    expect(closeCode).toBe(4001)
+    expect(String(reason)).toBe('AUTH_INVALID')
     expect(renewed.data).toMatchObject({
       accessToken: expect.any(String),
       accessTokenExpiresAt: expect.any(Number),
@@ -310,6 +317,7 @@ describe('account and device authorization', () => {
       identityKey: host.identityKey,
       role: 'host',
       name: 'renamed-headless-host',
+      harnessVersion: '1.0.0-rc.5',
     })
     const stale = await request('/me', 'GET', undefined, host.accessToken)
     expect(stale.status).toBe(401)
@@ -344,6 +352,7 @@ describe('account and device authorization', () => {
       deviceId: host.deviceId,
       identityKey: host.identityKey,
       name: 'renamed-headless-host',
+      harnessVersion: '1.0.0-rc.5',
     })
 
     expect((await request(`/account/devices/${host.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)

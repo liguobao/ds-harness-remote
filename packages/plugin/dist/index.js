@@ -74576,6 +74576,9 @@ var credentialSchema = external_exports.object({
   refreshTokenExpiresAt: external_exports.number().int().positive()
 }).strict();
 var revisions = /* @__PURE__ */ new WeakMap();
+function credentialGeneration(snapshot2) {
+  return revisions.get(snapshot2);
+}
 function sameCredentialSnapshot(a, b) {
   return a !== void 0 && revisions.has(a) && revisions.has(b) && a.deviceId === b.deviceId && a.serverUrl === b.serverUrl && a.refreshToken === b.refreshToken && a.accessToken === b.accessToken && revisions.get(a) === revisions.get(b);
 }
@@ -76344,10 +76347,10 @@ var HostServerApi = class {
    * a new device or rotating local keys. Unsupported Servers fail closed with
    * REAUTHORIZE_UNSUPPORTED instead of falling back to registration.
    */
-  async reauthorizeWithAccount(identity3, email3, password, verification) {
+  async reauthorizeWithAccount(identity3, email3, password, verification, snapshot2) {
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
-    const generation = await this.store.authorizationGeneration();
+    const generation = snapshot2 === void 0 ? await this.store.authorizationGeneration() : snapshot2.generation;
     const login2 = await this.accountLogin(email3, password, verification);
     await this.reauthorizeAndSave(identity3, epoch, generation, login2.token, {
       authorizationMethod: "account",
@@ -76385,6 +76388,11 @@ var HostServerApi = class {
       this.assertCredentialsEpoch(epoch);
       await this.store.requireIdentity(identity3.deviceId);
       await this.store.requireGeneration(generation);
+      const stored = await this.store.load(this.baseUrl, identity3.deviceId);
+      if (stored?.pairingRestricted || stored?.inboundOnly || await this.store.pairingHostOnly()) {
+        throw new ServerApiError("DEVICE_SCOPE_REQUIRED", "A restricted device must use its pairing flow.", false);
+      }
+      this.assertCredentialsEpoch(epoch);
       const tokens = await this.reauthorizeRequest(identity3, accountToken);
       await this.saveEnrollmentWhileLocked(epoch, {
         serverUrl: this.baseUrl,
@@ -76398,6 +76406,7 @@ var HostServerApi = class {
     try {
       return await this.publicRequest("/api/v1/devices/reauthorize", {
         method: "POST",
+        redirect: "error",
         body: JSON.stringify({
           v: 1,
           device: this.deviceDescriptor(identity3)
@@ -76498,10 +76507,10 @@ var HostServerApi = class {
     };
   }
   /** QR account sign-in that only renews the exact existing identity (no enrollment or key rotation). */
-  async reauthorizeWithOAuthQr(identity3, qrId) {
+  async reauthorizeWithOAuthQr(identity3, qrId, snapshot2) {
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
-    const generation = await this.store.authorizationGeneration();
+    const generation = snapshot2 === void 0 ? await this.store.authorizationGeneration() : snapshot2.generation;
     const result = await this.oauthQrAccount(qrId);
     if (result.status !== "complete") return { status: result.status };
     await this.reauthorizeAndSave(identity3, epoch, generation, result.accountToken, {
@@ -131893,7 +131902,7 @@ var HostServerConnection = class {
     this.resumeQueued = true;
     void this.running.finally(() => {
       this.resumeQueued = false;
-      if (!this.stopped) this.start();
+      if (!this.stopped && this.terminalError !== "CONNECTION_REPLACED") this.start();
     });
   }
   async stop() {
@@ -131986,6 +131995,10 @@ var HostServerConnection = class {
         }
         if (TERMINAL_AUTH_ERRORS.has(code) || code === "UNSUPPORTED_VERSION" || code === "SERVER_CREDENTIALS_LOCK_DIRECTORY" || code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED") {
           await this.dropTunnels();
+          if (code === "CONNECTION_REPLACED") {
+            this.reconnectRequested = false;
+            return;
+          }
           if (this.config.reconnect.enabled && (code === "ACCOUNT_AUTH_REQUIRED" || code === "AUTH_INVALID" || code === "TOKEN_EXPIRED") && await this.waitForCredentialRenewal(this.failedCredentialRevision)) continue;
           if (!this.stopped && this.reconnectRequested) {
             this.reconnectRequested = false;
@@ -132015,7 +132028,7 @@ var HostServerConnection = class {
     if (this.gatewayBaseUrl !== void 0 && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels();
     this.gatewayBaseUrl = gatewayBaseUrl;
     const credentials = await this.api.authenticate(this.identity);
-    this.failedCredentialRevision = await this.readStoredAuthorizationRevision();
+    this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) };
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
@@ -133281,11 +133294,6 @@ var HostServerConnection = class {
       tunnel.noise.destroy();
     }
   }
-  /**
-   * Wait until external reauthorization (for example `ds-harness-remote
-   * reauthorize`) writes usable credentials for this Host identity, then let
-   * the normal connect loop resume without restarting Harness.
-   */
   async readStoredAuthorizationRevision() {
     if (typeof this.api.storedAuthorizationRevision !== "function") return { captured: false };
     try {
@@ -133294,6 +133302,7 @@ var HostServerConnection = class {
       return { captured: false };
     }
   }
+  /** Wait for a new authorization without replaying a rejected credential. */
   async waitForCredentialRenewal(captured) {
     if (typeof this.api.hasUsableStoredAuthorization !== "function") return false;
     const revisionProbe = typeof this.api.storedAuthorizationRevision === "function" ? this.api.storedAuthorizationRevision.bind(this.api) : void 0;
@@ -140276,37 +140285,22 @@ async function register(args, runtime) {
   write2(runtime.stdout, "Remote Host registration complete. Restart the Harness instance to bring the Remote Host online.\n");
   return 0;
 }
-var REAUTHORIZE_USAGE = "Usage: ds-harness-remote reauthorize [--email <account>] [--qr [provider]]";
+var REAUTHORIZE_USAGE = "Usage: ds-harness-remote reauthorize [--email <account> | --qr [provider]]";
 async function reauthorize(args, runtime) {
-  let emailArg;
-  let qrMode = false;
-  let qrProvider;
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === "--email") {
-      if (emailArg !== void 0 || args[index + 1] === void 0) throw new CliUsageError(REAUTHORIZE_USAGE);
-      emailArg = args[index + 1];
-      index += 1;
-    } else if (arg.startsWith("--email=")) {
-      if (emailArg !== void 0) throw new CliUsageError(REAUTHORIZE_USAGE);
-      emailArg = arg.slice("--email=".length);
-    } else if (arg === "--qr") {
-      if (qrMode) throw new CliUsageError(REAUTHORIZE_USAGE);
-      qrMode = true;
-      const next = args[index + 1];
-      if (next !== void 0 && !next.startsWith("--")) {
-        qrProvider = next;
-        index += 1;
-      }
-    } else if (arg.startsWith("--qr=")) {
-      if (qrMode) throw new CliUsageError(REAUTHORIZE_USAGE);
-      qrMode = true;
-      qrProvider = arg.slice("--qr=".length);
+  const [flag, next] = args;
+  const qrMode = flag === "--qr" || flag?.startsWith("--qr=") === true;
+  let value;
+  if (flag !== void 0) {
+    if (flag === "--email" || flag === "--qr") {
+      if (args.length > 2 || flag === "--email" && next === void 0) throw new CliUsageError(REAUTHORIZE_USAGE);
+      value = next?.trim();
+    } else if (args.length === 1 && (flag.startsWith("--email=") || flag.startsWith("--qr="))) {
+      value = flag.slice(flag.indexOf("=") + 1).trim();
     } else {
       throw new CliUsageError(REAUTHORIZE_USAGE);
     }
+    if (value === "" || value?.startsWith("-")) throw new CliUsageError(REAUTHORIZE_USAGE);
   }
-  if (qrMode && emailArg !== void 0) throw new CliUsageError(REAUTHORIZE_USAGE);
   const serverUrl = selectedServer(runtime.env);
   const root2 = await prepareDefaultIdentityDirectory({ env: runtime.env });
   const directory = serverStorageDirectory(root2, serverUrl, "host");
@@ -140315,17 +140309,19 @@ async function reauthorize(args, runtime) {
   if (identity3 === void 0) {
     throw new Error('No existing Host identity was found for this Server. Reauthorize never creates a new identity; run "ds-harness-remote login" or "ds-harness-remote register" to enroll a new Host.');
   }
-  const api = runtime.createHostApi(serverUrl, new ServerCredentialStore(directory));
+  const store = new ServerCredentialStore(directory);
+  const api = runtime.createHostApi(serverUrl, store);
   api.bindIdentity(identity3);
-  if (qrMode) return await reauthorizeWithQr(identity3, qrProvider, runtime, api);
-  const email3 = (emailArg ?? await runtime.prompt("Account email: ")).trim();
+  const snapshot2 = { generation: await store.authorizationGeneration() };
+  if (qrMode) return await reauthorizeWithQr(identity3, value, runtime, api, snapshot2);
+  const email3 = (value ?? await runtime.prompt("Account email: ")).trim();
   if (email3 === "") throw new CliUsageError("An account email is required.");
   const password = await runtime.prompt("Account password: ", { secret: true });
   if (password === "") throw new CliUsageError("An account password is required.");
   let authorization;
   try {
     try {
-      authorization = await api.reauthorizeWithAccount(identity3, email3, password);
+      authorization = await api.reauthorizeWithAccount(identity3, email3, password, void 0, snapshot2);
     } catch (error62) {
       if (!(error62 instanceof AccountTwoFactorRequired)) throw error62;
       const code = (await runtime.prompt("Two-factor code: ", { secret: true })).trim();
@@ -140334,7 +140330,7 @@ async function reauthorize(args, runtime) {
         challenge: error62.challenge,
         code,
         serverUrl: error62.serverUrl
-      });
+      }, snapshot2);
     }
   } catch (error62) {
     if (error62 instanceof ServerApiError && error62.code === "REAUTHORIZE_UNSUPPORTED") {
@@ -140342,7 +140338,7 @@ async function reauthorize(args, runtime) {
     }
     throw error62;
   }
-  write2(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.
+  write2(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. Hosts waiting for credentials with automatic reconnect enabled will resume. Otherwise restart Harness.
 `);
   return 0;
 }
@@ -140354,8 +140350,15 @@ function unsupportedReauthorizeError() {
     404
   );
 }
-async function reauthorizeWithQr(identity3, requestedProvider, runtime, api) {
+async function reauthorizeWithQr(identity3, requestedProvider, runtime, api, snapshot2) {
   const providers = (await api.oauthProviders()).filter((item) => item.qrStartUrl != null);
+  if (providers.length === 0) {
+    throw new ServerApiError(
+      "OAUTH_PROVIDER_UNAVAILABLE",
+      "This Server does not support QR reauthorization. Use reauthorize --email <account> instead.",
+      false
+    );
+  }
   const selected = requestedProvider === void 0 ? providers.find((item) => item.id === "zhihu") ?? providers[0] : providers.find((item) => item.id === requestedProvider);
   if (selected === void 0) {
     throw new CliUsageError('OAuth provider unavailable. Run "ds-harness-remote login list" to see available providers.');
@@ -140375,15 +140378,13 @@ Waiting for authorization...
   while (runtime.now() < deadline) {
     let result;
     try {
-      result = await api.reauthorizeWithOAuthQr(identity3, session2.qrId);
+      result = await api.reauthorizeWithOAuthQr(identity3, session2.qrId, snapshot2);
     } catch (error62) {
       if (error62 instanceof ServerApiError && error62.code === "REAUTHORIZE_UNSUPPORTED") throw unsupportedReauthorizeError();
-      if (!(error62 instanceof ServerApiError) || !error62.retryable) throw error62;
-      await runtime.wait(Math.min(QR_POLL_INTERVAL_MS, Math.max(1, deadline - runtime.now())));
-      continue;
+      throw error62;
     }
     if (result.status === "complete") {
-      write2(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.
+      write2(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. Hosts waiting for credentials with automatic reconnect enabled will resume. Otherwise restart Harness.
 `);
       return 0;
     }
@@ -140677,7 +140678,8 @@ async function readSecretFromTty(question, input4, output2) {
     throw error62;
   }
   return await new Promise((resolve13, reject) => {
-    let value = "";
+    const characters = [];
+    let escape;
     let settled = false;
     const restore = () => {
       try {
@@ -140705,7 +140707,7 @@ async function readSecretFromTty(question, input4, output2) {
       cleanup();
       restore();
       output2.write("\n");
-      if (error62 === void 0) resolve13(value);
+      if (error62 === void 0) resolve13(characters.join(""));
       else reject(error62);
     };
     const onData = (chunk) => {
@@ -140718,15 +140720,26 @@ async function readSecretFromTty(question, input4, output2) {
           finish();
           return;
         }
+        if (char === "\x1B") {
+          escape = "start";
+          continue;
+        }
+        if (escape === "start") {
+          escape = char === "[" || char === "O" ? "sequence" : void 0;
+          continue;
+        }
+        if (escape === "sequence") {
+          if (char >= "@" && char <= "~") escape = void 0;
+          continue;
+        }
         if (char === "\x7F" || char === "\b") {
-          if (value.length > 0) {
-            value = value.slice(0, -1);
+          if (characters.pop() !== void 0) {
             output2.write("\b \b");
           }
           continue;
         }
         if (char < " ") continue;
-        value += char;
+        characters.push(char);
         output2.write("*");
       }
     };

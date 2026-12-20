@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { EventEmitter } from 'node:events'
 import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -518,6 +519,29 @@ describe('Remote CLI', () => {
     await expect(stat(join(directory, 'pairing-host-only.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('rejects invalid reauthorization arguments before prompting or accessing storage', async () => {
+    await runScenarios([
+      ['--email'], ['--email', '--qr'], ['--email='], ['--qr='], ['--qr', '  '],
+      ['--qr', '--email=host@example.com'], ['--email=host@example.com', '--qr'], ['--qr', 'github', 'extra'],
+    ].map(args => ({
+      name: JSON.stringify(args),
+      run: async () => {
+        const prompt = vi.fn()
+        const createIdentityStore = vi.fn()
+        const createHostApi = vi.fn()
+        const env = { DSH_HOME: join(tmpdir(), `dsh-cli-args-${crypto.randomUUID()}`) }
+        directories.push(env.DSH_HOME)
+        expect(await runCli(['reauthorize', ...args], {
+          env, stdout: writer(), stderr: writer(), prompt, createIdentityStore, createHostApi,
+        })).toBe(2)
+        expect(prompt).not.toHaveBeenCalled()
+        expect(createIdentityStore).not.toHaveBeenCalled()
+        expect(createHostApi).not.toHaveBeenCalled()
+        await expect(stat(env.DSH_HOME)).rejects.toMatchObject({ code: 'ENOENT' })
+      },
+    })))
+  })
+
   it('refuses to reauthorize a Host without an existing identity', async () => {
     const dshHome = join(tmpdir(), `ds-harness-remote-cli-reauthorize-missing-${crypto.randomUUID()}`)
     directories.push(dshHome)
@@ -684,6 +708,71 @@ describe('Remote CLI', () => {
     })
   })
 
+  it('does not overwrite a newer authorization saved while the user enters a second factor', async () => {
+    const env = { DSH_HOME: join(tmpdir(), `dsh-cli-2fa-race-${crypto.randomUUID()}`) }
+    directories.push(env.DSH_HOME)
+    const serverUrl = 'https://dsh.r2049.cn'
+    const directory = serverStorageDirectory(new IdentityStore({ env }).directory, serverUrl, 'host')
+    const { deviceId } = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Host')
+    const store = new ServerCredentialStore(directory)
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ twoFactorRequired: true, challenge: 'A'.repeat(43) }))
+      .mockResolvedValueOnce(json({ token: 'web-account-token-value', expiresAt: 123456, account: 'host@example.com', isAdmin: false }))
+    const errors = writer()
+    let prompts = 0
+    expect(await runCli(['reauthorize', '--email=host@example.com'], {
+      env, stdout: writer(), stderr: errors,
+      prompt: async () => {
+        if (prompts++ === 0) return 'password'
+        await store.save({ ...tokens(), deviceId, serverUrl, authorizationMethod: 'account', account: 'new@example.com' })
+        return '123456'
+      },
+      createHostApi: (url, storage) => new HostServerApi(url, storage, fetchMock),
+    })).toBe(1)
+    expect(errors.text).toContain('CONNECTION_CLOSED')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await expect(store.load(serverUrl, deviceId)).resolves.toMatchObject({ account: 'new@example.com' })
+  })
+
+  it('distinguishes missing QR support from unknown providers and never retries an unconfirmed renewal', async () => {
+    await runScenarios(['no-qr', 'unknown-provider', 'lost-response'].map(name => ({
+      name,
+      run: async () => {
+        const env = { DSH_HOME: join(tmpdir(), `dsh-cli-qr-${crypto.randomUUID()}`) }
+        directories.push(env.DSH_HOME)
+        const serverUrl = 'https://dsh.r2049.cn'
+        const directory = serverStorageDirectory(new IdentityStore({ env }).directory, serverUrl, 'host')
+        const { deviceId } = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Host')
+        const errors = writer()
+        const wait = vi.fn(async () => { throw new Error('Unexpected retry') })
+        const qrId = 'github-qr-session-1234567890'
+        const fetchMock = vi.fn<typeof fetch>(async input => {
+          const url = String(input)
+          if (url.endsWith('/auth/oauth/providers')) return json({ items: name === 'no-qr' ? [] : [providerInfo('github')] })
+          if (url.endsWith('/auth/oauth/qr/start?provider=github')) return json({
+            qrId, scanUrl: serverUrl + '/api/v1/auth/q/' + qrId, expiresIn: 600, provider: 'github',
+          })
+          if (url.endsWith('/auth/oauth/qr/' + qrId)) return json({ status: 'complete', token: 'web-account-token-value' })
+          if (url.endsWith('/auth/me')) return json({ account: 'host@example.com', isAdmin: false })
+          if (url.endsWith('/devices/reauthorize')) throw new Error('response lost')
+          throw new Error('Unexpected request')
+        })
+        const args = name === 'unknown-provider' ? ['--qr=missing'] : ['--qr']
+        const result = await runCli(['reauthorize', ...args], {
+          env, stdout: writer(), stderr: errors, wait, renderQr: async () => '<terminal-qr>',
+          createHostApi: (url, store) => new HostServerApi(url, store, fetchMock),
+        })
+        expect(result).toBe(name === 'unknown-provider' ? 2 : 1)
+        if (name === 'no-qr') expect(errors.text).toContain('OAUTH_PROVIDER_UNAVAILABLE')
+        if (name === 'lost-response') expect(errors.text).toContain('CONNECTION_FAILED')
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/devices/reauthorize')))
+          .toHaveLength(name === 'lost-response' ? 1 : 0)
+        expect(wait).not.toHaveBeenCalled()
+        await expect(new ServerCredentialStore(directory).load(serverUrl, deviceId)).resolves.toBeUndefined()
+      },
+    })))
+  })
+
   it('reauthorizes the existing Host identity through an OAuth QR provider', async () => {
     const dshHome = join(tmpdir(), `ds-harness-remote-cli-reauthorize-qr-${crypto.randomUUID()}`)
     directories.push(dshHome)
@@ -755,6 +844,20 @@ describe('Remote CLI', () => {
     expect(output.text).not.toContain('123456')
     expect(input.rawModes).toEqual([true, false, true, false])
     expect(input.listenerCount('data')).toBe(0)
+  })
+
+  it('ignores split navigation sequences and removes a complete Unicode character in hidden input', async () => {
+    const input = ttyInput()
+    const output = writer()
+    const pending = defaultPrompt('Password: ', { secret: true }, {
+      input: input as unknown as NodeJS.ReadStream,
+      output: output as unknown as NodeJS.WriteStream,
+    })
+    input.emit('data', 'päss\u001b[')
+    input.emit('data', 'D\u001bOH🔑\u007f\u001b[3~🔒\r')
+    await expect(pending).resolves.toBe('päss🔒')
+    expect(output.text).not.toContain('🔒')
+    expect(input.rawModes).toEqual([true, false])
   })
 
   it('restores terminal state when hidden input aborts, errors, or cannot disable echo', async () => {

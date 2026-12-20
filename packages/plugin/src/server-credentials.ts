@@ -25,6 +25,10 @@ export interface ServerCredentials extends z.infer<typeof credentialSchema> {}
 // Keep the on-disk v1 credential record readable by older plugins. The receipt
 // belongs to the local save, including when two responses are byte-identical.
 const revisions = new WeakMap<ServerCredentials, string | undefined>()
+export function credentialGeneration(snapshot: ServerCredentials): string | undefined {
+  return revisions.get(snapshot)
+}
+
 export function sameCredentialSnapshot(a: ServerCredentials | undefined, b: ServerCredentials): boolean {
   return a !== undefined && revisions.has(a) && revisions.has(b) && a.deviceId === b.deviceId && a.serverUrl === b.serverUrl
     && a.refreshToken === b.refreshToken && a.accessToken === b.accessToken

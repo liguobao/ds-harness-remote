@@ -732,6 +732,41 @@ describe('HostServerConnection', () => {
     await server.stop()
   })
 
+  it('compares rejected cached credentials with their own generation when a CLI renewal already finished', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-cached-reauthorize-'))
+    const store = new ServerCredentialStore(directory)
+    const record = {
+      serverUrl: 'https://remote.test', deviceId: 'host-renewed', authorizationMethod: 'account' as const,
+      accessTokenExpiresAt: Date.now() + 120_000, refreshTokenExpiresAt: Date.now() + 240_000,
+    }
+    const identity = { schemaVersion: 1 as const, deviceId: record.deviceId, name: 'Host', fingerprint: 'HOST', ...generateKeyPair() }
+    const api = new HostServerApi(record.serverUrl, store)
+    vi.spyOn(api, 'discoverHostGateway').mockResolvedValue(undefined)
+    vi.spyOn(api, 'refreshCredentials').mockRejectedValue(new ServerApiError('AUTH_INVALID', 'stale token', false))
+    const sockets: FakeWebSocket[] = []
+    const server = new HostServerConnection(
+      { ...config(), reconnect: { ...config().reconnect, enabled: true } }, identity, {} as IdentityStore, api,
+      { close: async () => {} } as unknown as ConnectionController, logger(),
+      () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket },
+    )
+    try {
+      await store.save({ ...record, accessToken: 'stale-access-token', refreshToken: 'stale-refresh-token' })
+      await api.authenticate(identity)
+      await store.save({ ...record, accessToken: 'renewed-access-token', refreshToken: 'renewed-refresh-token' })
+      server.start()
+      await vi.waitFor(() => expect(sockets).toHaveLength(1))
+      sockets[0]!.open()
+      expect(JSON.parse(sockets[0]!.sent[0]!).payload.accessToken).toBe('stale-access-token')
+      sockets[0]!.close(4001, 'AUTH_INVALID')
+      await vi.waitFor(() => expect(sockets).toHaveLength(2))
+      sockets[1]!.open()
+      expect(JSON.parse(sockets[1]!.sent[0]!).payload.accessToken).toBe('renewed-access-token')
+    } finally {
+      await server.stop()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('resumes after TOKEN_EXPIRED once credentials are renewed', async () => {
     const keys = generateKeyPair(new Uint8Array(32).fill(13))
     let revision = 'rev-1'
@@ -937,6 +972,7 @@ describe('HostServerConnection', () => {
               if (scenario === 'replaced') {
                 sockets[0]!.receive(createControlFrame('hello.ack', helloAck('control-first')))
                 await flush()
+                server.resume()
               }
               if (scenario === 'stopped') await server.stop()
               else if (scenario === 'revoked-frame' || scenario === 'revoked-superseded') {

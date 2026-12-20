@@ -58,6 +58,7 @@ import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.
 import type { SafeLogger } from './logging.js'
 import type { AuthorizedPeerDevice, HostServerApi } from './server-api.js'
 import { ServerApiError } from './server-api.js'
+import { credentialGeneration } from './server-credentials.js'
 import { createNodeWebSocket } from './node-websocket.js'
 import { TransportUpgradeHost, wrapUpgradedTransportFrame } from './transport-upgrade.js'
 import type { AuthenticatedPeerChannel } from './types.js'
@@ -175,7 +176,7 @@ export class HostServerConnection {
     this.resumeQueued = true
     void this.running.finally(() => {
       this.resumeQueued = false
-      if (!this.stopped) this.start()
+      if (!this.stopped && this.terminalError !== 'CONNECTION_REPLACED') this.start()
     })
   }
 
@@ -274,6 +275,11 @@ export class HostServerConnection {
         if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
           || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
+          if (code === 'CONNECTION_REPLACED') {
+            // A wake queued before the replacement must not reclaim the control socket.
+            this.reconnectRequested = false
+            return
+          }
           if (this.config.reconnect.enabled
             && (code === 'ACCOUNT_AUTH_REQUIRED' || code === 'AUTH_INVALID' || code === 'TOKEN_EXPIRED')
             && await this.waitForCredentialRenewal(this.failedCredentialRevision)) continue
@@ -310,7 +316,9 @@ export class HostServerConnection {
     if (this.gatewayBaseUrl !== undefined && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels()
     this.gatewayBaseUrl = gatewayBaseUrl
     const credentials = await this.api.authenticate(this.identity)
-    this.failedCredentialRevision = await this.readStoredAuthorizationRevision()
+    // Use the receipt of the exact bearer sent in hello. A newer generation can
+    // already be on disk when authentication returns a cached credential.
+    this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) }
     if (this.stopped) return
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
@@ -1742,11 +1750,6 @@ export class HostServerConnection {
     }
   }
 
-  /**
-   * Wait until external reauthorization (for example `ds-harness-remote
-   * reauthorize`) writes usable credentials for this Host identity, then let
-   * the normal connect loop resume without restarting Harness.
-   */
   private async readStoredAuthorizationRevision(): Promise<StoredAuthorizationRevision> {
     if (typeof this.api.storedAuthorizationRevision !== 'function') return { captured: false }
     try {
@@ -1756,6 +1759,7 @@ export class HostServerConnection {
     }
   }
 
+  /** Wait for a new authorization without replaying a rejected credential. */
   private async waitForCredentialRenewal(captured: StoredAuthorizationRevision | undefined): Promise<boolean> {
     if (typeof this.api.hasUsableStoredAuthorization !== 'function') return false
     const revisionProbe = typeof this.api.storedAuthorizationRevision === 'function'

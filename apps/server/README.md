@@ -48,7 +48,7 @@ DSH_REMOTE_SERVER=https://remote.example.com \
   ds-harness-remote reauthorize --email owner@example.com
 ```
 
-The command reads only the existing Host identity and never creates a new one; a running Host resumes automatically after it succeeds, otherwise start or restart Harness. See [the Host plugin integration guide](../../docs/plugin-integration.md#55-已有设备的重新授权不新建登记) for details.
+The command renews credentials for the existing Host identity and preserves its device name and version information. Hosts waiting for credentials with automatic reconnect enabled resume after renewal. Otherwise start or restart Harness. See [the Host plugin integration guide](../../docs/plugin-integration.md#55-已有设备的重新授权不新建登记) for details.
 
 ## Docker deployment
 

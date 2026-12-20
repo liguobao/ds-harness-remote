@@ -47,6 +47,10 @@ export type OAuthQrPollResult =
   | { status: 'pending' | 'expired' }
   | { status: 'complete'; authorization: DeviceAuthorization }
 
+export interface ReauthorizationSnapshot {
+  generation: string | undefined
+}
+
 export interface DeviceAuthorization {
   method: 'account' | 'host_registration_code' | 'owned_device' | 'device_pairing'
   account?: string
@@ -298,10 +302,11 @@ export class HostServerApi {
     email: string,
     password: string,
     verification?: AccountVerification,
+    snapshot?: ReauthorizationSnapshot,
   ): Promise<DeviceAuthorization> {
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
-    const generation = await this.store.authorizationGeneration()
+    const generation = snapshot === undefined ? await this.store.authorizationGeneration() : snapshot.generation
     const login = await this.accountLogin(email, password, verification)
     await this.reauthorizeAndSave(identity, epoch, generation, login.token, {
       authorizationMethod: 'account',
@@ -353,6 +358,11 @@ export class HostServerApi {
       this.assertCredentialsEpoch(epoch)
       await this.store.requireIdentity(identity.deviceId)
       await this.store.requireGeneration(generation)
+      const stored = await this.store.load(this.baseUrl, identity.deviceId)
+      if (stored?.pairingRestricted || stored?.inboundOnly || await this.store.pairingHostOnly()) {
+        throw new ServerApiError('DEVICE_SCOPE_REQUIRED', 'A restricted device must use its pairing flow.', false)
+      }
+      this.assertCredentialsEpoch(epoch)
       const tokens = await this.reauthorizeRequest(identity, accountToken)
       await this.saveEnrollmentWhileLocked(epoch, {
         serverUrl: this.baseUrl,
@@ -367,6 +377,7 @@ export class HostServerApi {
     try {
       return await this.publicRequest<TokenPair>('/api/v1/devices/reauthorize', {
         method: 'POST',
+        redirect: 'error',
         body: JSON.stringify({
           v: 1,
           device: this.deviceDescriptor(identity),
@@ -484,10 +495,10 @@ export class HostServerApi {
   }
 
   /** QR account sign-in that only renews the exact existing identity (no enrollment or key rotation). */
-  async reauthorizeWithOAuthQr(identity: HostIdentity, qrId: string): Promise<OAuthQrPollResult> {
+  async reauthorizeWithOAuthQr(identity: HostIdentity, qrId: string, snapshot?: ReauthorizationSnapshot): Promise<OAuthQrPollResult> {
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
-    const generation = await this.store.authorizationGeneration()
+    const generation = snapshot === undefined ? await this.store.authorizationGeneration() : snapshot.generation
     const result = await this.oauthQrAccount(qrId)
     if (result.status !== 'complete') return { status: result.status }
     await this.reauthorizeAndSave(identity, epoch, generation, result.accountToken, {

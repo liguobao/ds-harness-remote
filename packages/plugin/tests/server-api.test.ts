@@ -335,6 +335,23 @@ describe('HostServerApi', () => {
     })
   })
 
+  it('does not upgrade a pairing-only Host to an account device through reauthorization', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-server-reauthorize-restricted-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const serverUrl = 'https://dsh.r2049.cn'
+    const store = new ServerCredentialStore(directory)
+    await store.restrictPairingHostOnly()
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ token: 'web-account-token-value', expiresAt: 123456, account: 'host@example.com', isAdmin: false }))
+    const api = new HostServerApi(serverUrl, store, fetchMock)
+    await expect(api.reauthorizeWithAccount(identity, 'host@example.com', 'password'))
+      .rejects.toMatchObject({ code: 'DEVICE_SCOPE_REQUIRED' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(await store.pairingHostOnly()).toBe(true)
+    expect(await store.load(serverUrl, identity.deviceId)).toBeUndefined()
+  })
+
   it('fails before submitting reauthorization when credentials change during account login', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-server-reauthorize-race-'))
     directories.push(directory)

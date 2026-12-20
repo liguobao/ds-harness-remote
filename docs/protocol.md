@@ -293,7 +293,8 @@ Authorization: Bearer <webAccountToken>
 
 请求 body 与响应 schema 同 §8.1。Server 必须要求账号会话鉴权，并且仅当该 `deviceId`
 已存在、未撤销且 `role` 与 `identityKey` 完全匹配时签发新的 token pair；成功时保留原设备身份
-（客户端固定的公钥继续有效），清除该设备旧 token 并关闭其现有控制连接。
+（客户端固定的公钥继续有效），清除该设备旧 token 并关闭其现有控制连接。续期只更新凭据，
+不以请求中的设备描述覆盖 Server 已保存的名称、平台、版本和授权范围。
 
 - 记录不存在：`404 DEVICE_NOT_FOUND`，不得创建新设备；
 - 记录已撤销：`403 DEVICE_REVOKED`，不得清除撤销墓碑或更换密钥；

@@ -463,9 +463,7 @@ export function createRemoteServer(config: Config) {
     if (method === 'POST' && path === '/api/v1/devices/reauthorize') {
       accountAuth(req)
       const { device } = deviceRegistrationRequestSchema.parse(await body(req))
-      const authorizeReauthorize = () => accountAuth(req)
-      authorizeReauthorize()
-      json(res, 200, await store.register(device, { allowExisting: true, requireExisting: true, authorize: authorizeReauthorize })); return
+      json(res, 200, await store.reauthorize(device, () => accountAuth(req))); return
     }
     if (method === 'POST' && path === '/api/v1/auth/refresh') {
       const data = deviceRefreshRequestSchema.parse(await body(req))
