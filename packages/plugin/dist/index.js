@@ -74823,13 +74823,14 @@ async function participants(lock) {
     const record15 = await readLockRecord(path);
     if (record15 === void 0) continue;
     const match = new RegExp(`^${id7} (choosing|[1-9]\\d*)\\n$`).exec(record15);
-    if (match === null) throw new ServerCredentialsBusyError();
+    const reserved = process.platform === "android" && record15 === "";
+    if (match === null && !reserved) throw new ServerCredentialsBusyError();
     const pid = Number(id7.slice(0, id7.indexOf("-")));
     if (await ownerExited(pid)) {
       await rm(path, { force: true });
       continue;
     }
-    const ticket = match[1] === "choosing" ? void 0 : Number(match[1]);
+    const ticket = match === null || match[1] === "choosing" ? void 0 : Number(match[1]);
     if (ticket !== void 0 && !Number.isSafeInteger(ticket)) throw new ServerCredentialsBusyError();
     result.push({ id: id7, ...ticket === void 0 ? {} : { ticket } });
   }
@@ -74855,7 +74856,18 @@ async function publishExclusive(path, record15) {
             throw reason;
           });
           if (metadata?.isDirectory()) throw new ServerCredentialsLockDirectoryError();
-          if (metadata === void 0) throw new ServerCredentialsLockUnsupportedError();
+          if (metadata === void 0) {
+            if (process.platform !== "android") throw new ServerCredentialsLockUnsupportedError();
+            const reservation = await openPrivateFile(path, "wx", 384);
+            try {
+              await reservation.close();
+              await rename(temporary, path);
+            } catch (failure4) {
+              await rm(path, { force: true });
+              throw failure4;
+            }
+            return;
+          }
         }
       }
       throw error62;
