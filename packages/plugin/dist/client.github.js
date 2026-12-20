@@ -4678,7 +4678,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           agent.options.some((option) => option.id === current) ? null : h("option", { value: current, disabled: !0 }, display),
           agent.options.map((option) => h("option", { key: option.id, value: option.id }, label(option.id)))
         );
-        return h("span", { className: "dshRemoteModelSharePicker" }, select, chevron);
+        return h(
+          "span",
+          { className: "dshRemoteModelSharePicker", title: display },
+          select,
+          h("span", { className: "dshRemoteHiveModeText", "aria-hidden": !0 }, display),
+          chevron
+        );
       }, removeButton = (room, agent) => {
         let { node, room: id, revision, title } = room, name = agent ? memberName(agent) : title, label = t(agent ? "removeAcp" : "hiveDelete");
         return h("button", {
@@ -7348,7 +7354,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
     .dshRemoteHiveAgent {
-      grid-template-columns: minmax(0, 1fr) min(144px, 48%);
+      grid-template-columns: minmax(0, 1fr) min(128px, 48%);
       align-items: center;
       column-gap: 12px;
     }
@@ -7358,7 +7364,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .dshRemoteHiveAgent select:disabled { opacity: .45; cursor: default; }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -7473,7 +7478,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       font-size: 12px;
       font-weight: 400;
     }
-    .dshRemoteHiveAgent select,
     .dshRemoteModelShareSetting :is(input[type=number], input[type=text], select) {
       box-sizing: border-box;
       height: 32px;
@@ -7511,6 +7515,58 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       padding-inline-end: 32px;
       text-overflow: ellipsis;
       cursor: pointer;
+    }
+    .dshRemoteHiveAgent select {
+      box-sizing: border-box;
+      min-width: 0;
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--dsw-alias-border-l2);
+      border-radius: 6px;
+      background: var(--dsw-alias-bg-layer-3);
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+    }
+    .dshRemoteHiveAgent .dshRemoteModelSharePicker:has(select:disabled) { opacity: .45; }
+    .dshRemoteHiveAgent .dshRemoteModelSharePicker select:disabled { cursor: default; }
+    .dshRemoteModelSharePicker .dshRemoteHiveModeText { display: none; }
+    @supports (appearance: base-select) {
+      .dshRemoteHiveAgent .dshRemoteModelSharePicker select,
+      .dshRemoteHiveAgent select::picker(select) {
+        appearance: base-select;
+      }
+      .dshRemoteHiveAgent select::picker-icon { display: none; }
+      .dshRemoteHiveAgent select { color: transparent; }
+      .dshRemoteModelSharePicker .dshRemoteHiveModeText {
+        display: block;
+        padding-inline-end: 32px;
+        color: var(--dsw-alias-label-primary);
+        pointer-events: none;
+      }
+      .dshRemoteHiveAgent select::picker(select) {
+        box-sizing: border-box;
+        position-try-order: normal;
+        width: anchor-size(width);
+        max-height: min(280px, 40vh);
+        margin-block: 4px;
+        padding: 4px;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-2);
+        color: var(--dsw-alias-label-primary);
+        box-shadow: 0 4px 16px rgba(0,0,0,.2);
+      }
+      .dshRemoteHiveAgent option {
+        box-sizing: border-box;
+        min-height: 28px;
+        padding: 4px 6px;
+        border-radius: 4px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+      }
+      .dshRemoteHiveAgent option::checkmark { order: 1; margin-inline-start: auto; }
+      .dshRemoteHiveAgent option:is(:hover, :focus-visible) { background: var(--dsw-alias-interactive-bg-hover); }
     }
     .dshRemoteModelSharePicker .dshRemoteAcpChevron {
       justify-self: end;

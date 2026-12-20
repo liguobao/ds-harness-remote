@@ -71,7 +71,8 @@ export function createHiveRoomList(React: ClientReact) {
       },
         agent.options.some(option => option.id === current) ? null : h('option', { value: current, disabled: true }, display),
         agent.options.map(option => h('option', { key: option.id, value: option.id }, label(option.id))))
-      return h('span', { className: 'dshRemoteModelSharePicker' }, select, chevron)
+      return h('span', { className: 'dshRemoteModelSharePicker', title: display },
+        select, h('span', { className: 'dshRemoteHiveModeText', 'aria-hidden': true }, display), chevron)
     }
 
     const removeButton = (room: HiveRoomView, agent?: HiveMember) => {
