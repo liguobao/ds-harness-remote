@@ -4652,7 +4652,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, modePicker = (room, agent) => {
         let label = (id) => id === "full-access" ? t("hiveFullAccess") : id === "bypassPermissions" ? t("hiveBypass") : id === "auto" ? t("hiveAuto") : id === "default" ? t("hiveDefault") : agent.options.find((option) => option.id === id)?.label ?? id, current = agent.mode ?? "", display = current ? label(current) : "\u2014";
         if (agent.external || !agent.options.some((option) => option.id !== current))
-          return h("span", null, t("hiveMode"), " ", display);
+          return h("span", { className: "dshRemoteHiveModeText", title: display }, display);
         let select = h(
           "select",
           {
@@ -4678,12 +4678,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           agent.options.some((option) => option.id === current) ? null : h("option", { value: current, disabled: !0 }, display),
           agent.options.map((option) => h("option", { key: option.id, value: option.id }, label(option.id)))
         );
-        return h(
-          "label",
-          { className: "dshRemoteHiveMode" },
-          t("hiveMode"),
-          h("span", { className: "dshRemoteModelSharePicker" }, select, chevron)
-        );
+        return h("span", { className: "dshRemoteModelSharePicker" }, select, chevron);
       }, removeButton = (room, agent) => {
         let { node, room: id, revision, title } = room, name = agent ? memberName(agent) : title, label = t(agent ? "removeAcp" : "hiveDelete");
         return h("button", {
@@ -4730,8 +4725,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             h(
               "div",
               { className: "dshRemoteRpcMethods dshRemoteHiveAgent" },
-              h("strong", null, memberName(agent)),
-              hostLabel(agent),
+              h(
+                "div",
+                { className: "dshRemoteAcpRowInfo" },
+                h("strong", { className: "dshRemoteAcpName", title: memberName(agent) }, memberName(agent)),
+                hostLabel(agent)
+              ),
               modePicker(room, agent)
             ),
             removeButton(room, agent)
@@ -7349,17 +7348,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
     .dshRemoteHiveAgent {
-      grid-template-columns: 100px minmax(0, 1fr) minmax(200px, 1fr);
+      grid-template-columns: minmax(0, 1fr) min(144px, 48%);
       align-items: center;
       column-gap: 12px;
     }
-    @container (max-width: 600px) {
-      .dshRemoteHiveAgent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .dshRemoteHiveAgent > :last-child { grid-column: 1 / -1; }
+    .dshRemoteHiveModeText {
+      padding-inline-start: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .dshRemoteHiveMode { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    .dshRemoteHiveMode .dshRemoteModelSharePicker { width: 144px; max-width: 65%; }
-    .dshRemoteHiveMode select:disabled { opacity: .45; cursor: default; }
+    .dshRemoteHiveAgent select:disabled { opacity: .45; cursor: default; }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -7474,7 +7473,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       font-size: 12px;
       font-weight: 400;
     }
-    .dshRemoteHiveMode select,
+    .dshRemoteHiveAgent select,
     .dshRemoteModelShareSetting :is(input[type=number], input[type=text], select) {
       box-sizing: border-box;
       height: 32px;
@@ -7506,7 +7505,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       max-width: 420px;
     }
     .dshRemoteModelSharePicker>* { grid-area: 1/1; }
-    :is(.dshRemoteModelShareSetting, .dshRemoteHiveMode) .dshRemoteModelSharePicker select {
+    :is(.dshRemoteModelShareSetting, .dshRemoteHiveAgent) .dshRemoteModelSharePicker select {
       appearance: none;
       width: 100%;
       padding-inline-end: 32px;

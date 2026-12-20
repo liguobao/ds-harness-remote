@@ -358,17 +358,17 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
     .dshRemoteHiveAgent {
-      grid-template-columns: 100px minmax(0, 1fr) minmax(200px, 1fr);
+      grid-template-columns: minmax(0, 1fr) min(144px, 48%);
       align-items: center;
       column-gap: 12px;
     }
-    @container (max-width: 600px) {
-      .dshRemoteHiveAgent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .dshRemoteHiveAgent > :last-child { grid-column: 1 / -1; }
+    .dshRemoteHiveModeText {
+      padding-inline-start: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .dshRemoteHiveMode { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    .dshRemoteHiveMode .dshRemoteModelSharePicker { width: 144px; max-width: 65%; }
-    .dshRemoteHiveMode select:disabled { opacity: .45; cursor: default; }
+    .dshRemoteHiveAgent select:disabled { opacity: .45; cursor: default; }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -483,7 +483,7 @@ export function installStyle(clientModuleId: string): () => void {
       font-size: 12px;
       font-weight: 400;
     }
-    .dshRemoteHiveMode select,
+    .dshRemoteHiveAgent select,
     .dshRemoteModelShareSetting :is(input[type=number], input[type=text], select) {
       box-sizing: border-box;
       height: 32px;
@@ -515,7 +515,7 @@ export function installStyle(clientModuleId: string): () => void {
       max-width: 420px;
     }
     .dshRemoteModelSharePicker>* { grid-area: 1/1; }
-    :is(.dshRemoteModelShareSetting, .dshRemoteHiveMode) .dshRemoteModelSharePicker select {
+    :is(.dshRemoteModelShareSetting, .dshRemoteHiveAgent) .dshRemoteModelSharePicker select {
       appearance: none;
       width: 100%;
       padding-inline-end: 32px;

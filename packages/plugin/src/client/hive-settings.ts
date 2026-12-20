@@ -54,7 +54,7 @@ export function createHiveRoomList(React: ClientReact) {
       const current = agent.mode ?? ''
       const display = current ? label(current) : '—'
       if (agent.external || !agent.options.some(option => option.id !== current)) {
-        return h('span', null, t('hiveMode'), ' ', display)
+        return h('span', { className: 'dshRemoteHiveModeText', title: display }, display)
       }
       const select = h('select', {
         value: current, disabled: disabled || pending,
@@ -71,8 +71,7 @@ export function createHiveRoomList(React: ClientReact) {
       },
         agent.options.some(option => option.id === current) ? null : h('option', { value: current, disabled: true }, display),
         agent.options.map(option => h('option', { key: option.id, value: option.id }, label(option.id))))
-      return h('label', { className: 'dshRemoteHiveMode' }, t('hiveMode'),
-        h('span', { className: 'dshRemoteModelSharePicker' }, select, chevron))
+      return h('span', { className: 'dshRemoteModelSharePicker' }, select, chevron)
     }
 
     const removeButton = (room: HiveRoomView, agent?: HiveMember) => {
@@ -107,8 +106,9 @@ export function createHiveRoomList(React: ClientReact) {
             removeButton(room)),
           room.members.map(agent => h('div', { className: 'dshRemoteRpcRow', key: agent.seat },
             h('div', { className: 'dshRemoteRpcMethods dshRemoteHiveAgent' },
-              h('strong', null, memberName(agent)),
-              hostLabel(agent),
+              h('div', { className: 'dshRemoteAcpRowInfo' },
+                h('strong', { className: 'dshRemoteAcpName', title: memberName(agent) }, memberName(agent)),
+                hostLabel(agent)),
               modePicker(room, agent)),
             removeButton(room, agent))))))
   }
