@@ -268,10 +268,14 @@ internal class InlineSelection private constructor(
       .mapNotNull { it.getTag(com.facebook.react.R.id.view_tag_native_id) as? String }
       .firstOrNull { it.startsWith("dsh-prose-") }
 
+    fun canSelect(origin: TextView): Boolean =
+      origin.hasSelection() && origin.isAttachedToWindow && origin !is EditText &&
+        marker(origin) != null &&
+        origin.context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true
+
     fun create(origin: TextView): InlineSelection? {
-      if (!origin.hasSelection() || !origin.isAttachedToWindow || origin is EditText) return null
+      if (!canSelect(origin)) return null
       val group = marker(origin) ?: return null
-      if (origin.context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true) return null
       val blocks = mutableListOf<TextView>()
       fun visit(view: View) {
         if (view.visibility != VISIBLE) return
@@ -315,9 +319,18 @@ internal class ProseGesture(context: android.content.Context) {
       MotionEvent.ACTION_MOVE -> if (candidate) {
         val dx = event.x - downX
         val dy = event.y - downY
-        if (abs(dx) <= slop && abs(dy) <= slop) return false
-        candidate = false
+        val withinSlop = abs(dx) <= slop && abs(dy) <= slop
+        if (!withinSlop) candidate = false
         if (event.eventTime - downTime < ViewConfiguration.getLongPressTimeout()) return false
+        // Even a one-pixel MOVE starts TextView's magnifier. Its drag controller
+        // dismisses on UP, but our later handoff sends CANCEL. Keep jitter away
+        // from the native selection without starting a drag or swallowing UP.
+        if (withinSlop) {
+          if (active != null) return true
+          val tv = findOrigin() ?: return false
+          return tv.getGlobalVisibleRect(bounds) && bounds.contains(downX.toInt(), downY.toInt()) &&
+            InlineSelection.canSelect(tv)
+        }
         val selection = active ?: run {
           val tv = findOrigin() ?: return false
           if (!tv.getGlobalVisibleRect(bounds) || !bounds.contains(downX.toInt(), downY.toInt())) return false
