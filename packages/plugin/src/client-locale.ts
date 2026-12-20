@@ -39,6 +39,7 @@ export const en = {
   pairingRateLimited: "The Server received too many pairing requests. Wait a moment, then retry instead of generating codes in a loop.",
   pairingRequestRejected: "The Server rejected this pairing ({code}). Generate a new QR code; if it keeps failing, use account sign-in or check the Server address.",
 
+  featureSwitches: 'Feature switches',
   remoteTools: 'Inject Remote Tools',
   remoteToolsHint: 'Load remote tools as needed. Restart the Host after changes.',
   remoteToolsSaved: 'Remote Tools setting saved.',
@@ -523,6 +524,7 @@ export const zh: Record<keyof typeof en, string> = {
   pairingRateLimited: "服务器收到的配对请求过多，请稍候再试，不要连续新建二维码。",
   pairingRequestRejected: "服务器拒绝了本次配对（{code}）。请重新生成二维码；若反复失败，请改用账号登录或检查服务器地址。",
 
+  featureSwitches: '功能开关',
   remoteTools: '注入 Remote Tools',
   remoteToolsHint: '按需加载远程工具，更改后需重启主机。',
   remoteToolsSaved: 'Remote Tools 设置已保存。',
@@ -1007,6 +1009,7 @@ export const ru: Record<keyof typeof en, string> = {
   pairingRateLimited: 'Сервер получает слишком много запросов на сопряжение. Подождите и повторите, не создавая новые коды подряд.',
   pairingRequestRejected: 'Сервер отклонил сопряжение ({code}). Создайте новый QR-код; если это повторяется, войдите через аккаунт или проверьте адрес сервера.',
 
+  featureSwitches: 'Переключатели функций',
   remoteTools: 'Подключать Remote Tools',
   remoteToolsHint: 'Загружать инструменты по мере необходимости. После изменения перезапустите хост.',
   remoteToolsSaved: 'Настройка Remote Tools сохранена.',
@@ -1491,6 +1494,7 @@ export const uk: Record<keyof typeof en, string> = {
   pairingRateLimited: 'Сервер отримує забагато запитів на спарювання. Зачекайте й повторіть, не створюючи нові коди підряд.',
   pairingRequestRejected: 'Сервер відхилив спарювання ({code}). Створіть новий QR-код; якщо це повторюється, увійдіть через обліковий запис або перевірте адресу сервера.',
 
+  featureSwitches: 'Перемикачі функцій',
   remoteTools: 'Впроваджувати Remote Tools',
   remoteToolsHint: 'Завантажувати інструменти за потреби. Після зміни перезапустіть хост.',
   remoteToolsSaved: 'Налаштування Remote Tools збережено.',

@@ -1002,7 +1002,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                           ? 'dshRemoteLogLine isDebug'
                           : 'dshRemoteLogLine',
                   }, entry.line))))),
-      React.createElement('div', { className: 'dshRemoteSwitchCard' },
+      React.createElement('h3', { className: 'dshRemoteSwitchHeading' }, t('featureSwitches')),
+      React.createElement('div', { className: 'dshRemoteSwitchCard', role: 'group', 'aria-label': t('featureSwitches') },
         association === undefined ? null : React.createElement(React.Fragment, null,
           React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
             React.createElement('div', null,
