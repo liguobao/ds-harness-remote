@@ -803,6 +803,8 @@ export class HiveHost {
         await this.deleteRoom(room)
         throw error
       }
+      // Settings can delete the published room while the opening sends settle.
+      if (this.rooms.get(room.id) !== room) throw new Error('unknown-room')
       return { room: room.id }
     }
     if ('room' in req) {

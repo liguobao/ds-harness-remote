@@ -128354,6 +128354,7 @@ var PluginControlRuntime = class {
   }
   logoutFlight;
   serverSwitchFlight;
+  profileChanges = Promise.resolve();
   savingRpcPolicy = false;
   settingsViewFlight;
   availabilityCache = /* @__PURE__ */ new Map();
@@ -128399,9 +128400,30 @@ var PluginControlRuntime = class {
     if (!result.ok) throw new ClientModeError("STATUS_UNAVAILABLE", result.error.message);
     return result.value;
   }
+  // replace() commits a whole profile. Queue the read, edit, commit and live
+  // application together. Enqueue only at the outer boundary (e.g. Codex
+  // delegates to setAcp); never wait on a second writer from inside a writer.
+  changeProfile(operation) {
+    const result = this.profileChanges.then(operation);
+    this.profileChanges = result.then(() => void 0, () => void 0);
+    return result;
+  }
   async handle(endpoint, payload, signal) {
+    if (this.serverSwitchFlight && endpoint !== "settings.server.set" && endpoint !== "settings.identity.reset" && endpoint !== "settings.startup.retry" && endpoint !== "settings.legacyStorage.skip") {
+      try {
+        await this.serverSwitchFlight;
+      } catch (error62) {
+        return fail4(error62);
+      }
+    }
+    const dispatch = () => this.dispatch(endpoint, payload, signal);
+    if (endpoint.startsWith("host.pairing.") || endpoint === "host.authorization.set" || endpoint === "host.reconnect" || endpoint === "host.account.login" || endpoint === "host.registration-code.submit") {
+      return this.changeProfile(dispatch);
+    }
+    return dispatch();
+  }
+  async dispatch(endpoint, payload, signal) {
     try {
-      if (endpoint !== "settings.server.set" && endpoint !== "settings.identity.reset" && endpoint !== "settings.startup.retry" && endpoint !== "settings.legacyStorage.skip") await this.serverSwitchFlight;
       if (endpoint.startsWith("host.pairing.")) {
         if (this.host?.pairingControl === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "Host device pairing is unavailable.");
         const action = endpoint.slice("host.pairing.".length);
@@ -128432,21 +128454,21 @@ var PluginControlRuntime = class {
         }
         return ok3(host.listHiveRooms());
       }
-      if (endpoint === "settings.development.set") return ok3(await this.setDevelopment(payload));
-      if (endpoint === "settings.appearance.set") return ok3(await this.setAppearance(payload));
-      if (endpoint === "settings.notifications.set") return ok3(await this.setNotifications(payload));
+      if (endpoint === "settings.development.set") return ok3(await this.changeProfile(() => this.setDevelopment(payload)));
+      if (endpoint === "settings.appearance.set") return ok3(await this.changeProfile(() => this.setAppearance(payload)));
+      if (endpoint === "settings.notifications.set") return ok3(await this.changeProfile(() => this.setNotifications(payload)));
       if (endpoint === "settings.get") return ok3(await this.settingsView());
-      if (endpoint === "settings.configure") return ok3(await this.configure(payload));
+      if (endpoint === "settings.configure") return ok3(await this.changeProfile(() => this.configure(payload)));
       if (endpoint === "settings.server.set") return ok3(await this.setServer(payload));
       if (endpoint === "settings.startup.retry") return ok3(await this.retryStartup());
       if (endpoint === "settings.legacyStorage.skip") return ok3(await this.skipLegacyStorage());
-      if (endpoint === "settings.role.set") return ok3(await this.setRole(payload));
-      if (endpoint === "settings.codex.set") return ok3(await this.setCodex(payload));
-      if (endpoint === "settings.cursor.set") return ok3(await this.setCursor(payload));
-      if (endpoint === "settings.acp.set") return ok3(await this.setAcp(payload));
+      if (endpoint === "settings.role.set") return ok3(await this.changeProfile(() => this.setRole(payload)));
+      if (endpoint === "settings.codex.set") return ok3(await this.changeProfile(() => this.setCodex(payload)));
+      if (endpoint === "settings.cursor.set") return ok3(await this.changeProfile(() => this.setCursor(payload)));
+      if (endpoint === "settings.acp.set") return ok3(await this.changeProfile(() => this.setAcp(payload)));
       if (endpoint === "settings.acp.check") return ok3(await this.checkAcp(payload));
-      if (endpoint === "settings.acp.add") return ok3(await this.addAcp(payload));
-      if (endpoint === "settings.acp.remove") return ok3(await this.removeAcp(payload));
+      if (endpoint === "settings.acp.add") return ok3(await this.changeProfile(() => this.addAcp(payload)));
+      if (endpoint === "settings.acp.remove") return ok3(await this.changeProfile(() => this.removeAcp(payload)));
       if (endpoint === "settings.acp.installOrConfigure") return ok3(await this.installOrConfigureAcp(payload));
       if (endpoint === "settings.logout") return ok3(await this.logout());
       if (endpoint === "settings.identity.reset") return ok3(await this.resetIdentity(payload));
@@ -128456,7 +128478,7 @@ var PluginControlRuntime = class {
         if (this.savingRpcPolicy) throw new ClientModeError("SETTINGS_BUSY", "An RPC policy update is in progress.");
         this.savingRpcPolicy = true;
         try {
-          return ok3(await this.setRemoteRpcAllowlist(payload, endpoint === "settings.remoteRpcPlugin.set"));
+          return ok3(await this.changeProfile(() => this.setRemoteRpcAllowlist(payload, endpoint === "settings.remoteRpcPlugin.set")));
         } finally {
           this.savingRpcPolicy = false;
         }
@@ -128628,7 +128650,7 @@ var PluginControlRuntime = class {
     if (this.serverSwitchFlight !== void 0) {
       throw new ClientModeError("SERVER_SWITCH_BUSY", "A Server switch is already in progress.");
     }
-    const flight = this.applyServer(payload);
+    const flight = this.changeProfile(() => this.applyServer(payload));
     this.serverSwitchFlight = flight;
     try {
       return await flight;
@@ -128645,7 +128667,7 @@ var PluginControlRuntime = class {
     if (switchServer === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "Remote startup retry is unavailable in this profile.");
     }
-    const flight = (async () => {
+    const flight = this.changeProfile(async () => {
       await this.logoutFlight;
       try {
         const targetConfig = this.settings === void 0 ? this.config : resolveConfig(this.settings.get());
@@ -128659,7 +128681,7 @@ var PluginControlRuntime = class {
         throw error62;
       }
       return this.refreshSettingsView();
-    })();
+    });
     this.serverSwitchFlight = flight;
     try {
       return await flight;
@@ -128672,7 +128694,7 @@ var PluginControlRuntime = class {
       throw new ClientModeError("SERVER_SWITCH_BUSY", "A Server switch is already in progress.");
     }
     if (this.startupFailure === void 0) return this.settingsView();
-    const flight = (async () => {
+    const flight = this.changeProfile(async () => {
       await this.logoutFlight;
       try {
         const targetConfig = this.settings === void 0 ? this.config : resolveConfig(this.settings.get());
@@ -128695,7 +128717,7 @@ var PluginControlRuntime = class {
         throw error62;
       }
       return this.refreshSettingsView();
-    })();
+    });
     this.serverSwitchFlight = flight;
     try {
       return await flight;
@@ -128736,7 +128758,7 @@ var PluginControlRuntime = class {
     if (this.serverSwitchFlight !== void 0) {
       throw new ClientModeError("SERVER_SWITCH_BUSY", "A Server switch is already in progress.");
     }
-    const flight = this.applyResetIdentity(payload);
+    const flight = this.changeProfile(() => this.applyResetIdentity(payload));
     this.serverSwitchFlight = flight;
     try {
       return await flight;
@@ -128862,7 +128884,8 @@ var PluginControlRuntime = class {
     }
     const value = record12(payload);
     const current = this.settings.get();
-    let grants = storedRemoteRpcPlugins(current.remoteRpcPluginGrants);
+    const effective = resolveConfig({ ...current, remoteRpcAllowlist: storedRemoteRpcAllowlist(current.remoteRpcAllowlist) });
+    let grants = effective.remoteRpcPluginGrants ?? [];
     let allowlist;
     if (toggle) {
       const { packageName: packageName2, enabled, endpoints } = value;
@@ -128873,7 +128896,7 @@ var PluginControlRuntime = class {
       }
       grants = grants.filter((grant) => grant.packageName !== packageName2);
       if (enabled && live) grants.push(live);
-      allowlist = storedRemoteRpcAllowlist(current.remoteRpcAllowlist).filter((endpoint) => !listed.includes(endpoint));
+      allowlist = effective.remoteRpcAllowlist.filter((endpoint) => !listed.includes(endpoint));
     } else {
       if (!Array.isArray(value.remoteRpcAllowlist)) {
         throw new ClientModeError("INVALID_MESSAGE", "remoteRpcAllowlist must be a list of endpoint names.");
@@ -129029,17 +129052,20 @@ var PluginControlRuntime = class {
       claude: []
     };
     const defaultArgs = defaultArgsMap[backend] ?? ["acp"];
-    const current = resolveConfig(this.settings.get());
-    const existing = current.acp?.backends.some((item) => item.id === backend);
-    const backends = existing ? (current.acp?.backends ?? []).map((item) => item.id === backend ? { ...item, command: detected, enabled: true } : item) : [...current.acp?.backends ?? [], { id: backend, command: detected, enabled: true, args: defaultArgs }];
-    await this.settings.replace({
-      ...editableConfig(current),
-      ...backend === "cursor" ? { cursor: { ...current.cursor, binary: detected, enabled: true } } : {},
-      ...backend === "codex" ? { codex: { ...current.codex, binary: detected, enabled: true } } : {},
-      acp: { enabled: true, backends }
+    const settings = this.settings;
+    await this.changeProfile(async () => {
+      const current = resolveConfig(settings.get());
+      const existing = current.acp?.backends.some((item) => item.id === backend);
+      const backends = existing ? (current.acp?.backends ?? []).map((item) => item.id === backend ? { ...item, command: detected, enabled: true } : item) : [...current.acp?.backends ?? [], { id: backend, command: detected, enabled: true, args: defaultArgs }];
+      await settings.replace({
+        ...editableConfig(current),
+        ...backend === "cursor" ? { cursor: { ...current.cursor, binary: detected, enabled: true } } : {},
+        ...backend === "codex" ? { codex: { ...current.codex, binary: detected, enabled: true } } : {},
+        acp: { enabled: true, backends }
+      });
+      this.invalidateSettingsView();
+      await this.host?.setAgentBackends?.(resolveConfig(settings.get()));
     });
-    this.invalidateSettingsView();
-    await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()));
     const view = await this.refreshSettingsView();
     return {
       ...view,
@@ -138973,6 +138999,7 @@ var HiveHost = class {
         await this.deleteRoom(room);
         throw error62;
       }
+      if (this.rooms.get(room.id) !== room) throw new Error("unknown-room");
       return { room: room.id };
     }
     if ("room" in req) {

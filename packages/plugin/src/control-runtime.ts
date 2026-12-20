@@ -39,7 +39,6 @@ import {
 } from './model-share/settings-store.js'
 import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
-import { storedRemoteRpcPlugins } from './remote-rpc-plugins.js'
 import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 
 /** Everything the settings page needs for one view. */
@@ -130,6 +129,7 @@ const BACKEND_AVAILABILITY_TTL_MS = 30_000
 export class PluginControlRuntime {
   private logoutFlight?: Promise<PluginSettingsView>
   private serverSwitchFlight?: Promise<PluginSettingsView>
+  private profileChanges: Promise<void> = Promise.resolve()
   private savingRpcPolicy = false
   private settingsViewFlight?: Promise<PluginSettingsView>
   private readonly availabilityCache = new Map<string, { available: boolean; expiresAt: number }>()
@@ -228,11 +228,33 @@ export class PluginControlRuntime {
     return result.value
   }
 
+  // replace() commits a whole profile. Queue the read, edit, commit and live
+  // application together. Enqueue only at the outer boundary (e.g. Codex
+  // delegates to setAcp); never wait on a second writer from inside a writer.
+  private changeProfile<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.profileChanges.then(operation)
+    this.profileChanges = result.then(() => undefined, () => undefined)
+    return result
+  }
+
   private async handle(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
+    // A request arriving during replacement must use the new Server runtime.
+    if (this.serverSwitchFlight && endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
+      && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') {
+      try { await this.serverSwitchFlight } catch (error) { return fail(error) }
+    }
+    // These operations can update hostControl after an async authorization.
+    // Keep the authorization and the saved policy on the same Server runtime.
+    const dispatch = () => this.dispatch(endpoint, payload, signal)
+    if (endpoint.startsWith('host.pairing.') || endpoint === 'host.authorization.set' || endpoint === 'host.reconnect'
+      || endpoint === 'host.account.login' || endpoint === 'host.registration-code.submit') {
+      return this.changeProfile(dispatch)
+    }
+    return dispatch()
+  }
+
+  private async dispatch(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     try {
-      // A request arriving during replacement must use the new Server runtime.
-      if (endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
-        && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') await this.serverSwitchFlight
       if (endpoint.startsWith('host.pairing.')) {
         if (this.host?.pairingControl === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host device pairing is unavailable.')
         const action = endpoint.slice('host.pairing.'.length)
@@ -265,21 +287,21 @@ export class PluginControlRuntime {
         }
         return ok(host.listHiveRooms())
       }
-      if (endpoint === 'settings.development.set') return ok(await this.setDevelopment(payload))
-      if (endpoint === 'settings.appearance.set') return ok(await this.setAppearance(payload))
-      if (endpoint === 'settings.notifications.set') return ok(await this.setNotifications(payload))
+      if (endpoint === 'settings.development.set') return ok(await this.changeProfile(() => this.setDevelopment(payload)))
+      if (endpoint === 'settings.appearance.set') return ok(await this.changeProfile(() => this.setAppearance(payload)))
+      if (endpoint === 'settings.notifications.set') return ok(await this.changeProfile(() => this.setNotifications(payload)))
       if (endpoint === 'settings.get') return ok(await this.settingsView())
-      if (endpoint === 'settings.configure') return ok(await this.configure(payload))
+      if (endpoint === 'settings.configure') return ok(await this.changeProfile(() => this.configure(payload)))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))
       if (endpoint === 'settings.startup.retry') return ok(await this.retryStartup())
       if (endpoint === 'settings.legacyStorage.skip') return ok(await this.skipLegacyStorage())
-      if (endpoint === 'settings.role.set') return ok(await this.setRole(payload))
-      if (endpoint === 'settings.codex.set') return ok(await this.setCodex(payload))
-      if (endpoint === 'settings.cursor.set') return ok(await this.setCursor(payload))
-      if (endpoint === 'settings.acp.set') return ok(await this.setAcp(payload))
+      if (endpoint === 'settings.role.set') return ok(await this.changeProfile(() => this.setRole(payload)))
+      if (endpoint === 'settings.codex.set') return ok(await this.changeProfile(() => this.setCodex(payload)))
+      if (endpoint === 'settings.cursor.set') return ok(await this.changeProfile(() => this.setCursor(payload)))
+      if (endpoint === 'settings.acp.set') return ok(await this.changeProfile(() => this.setAcp(payload)))
       if (endpoint === 'settings.acp.check') return ok(await this.checkAcp(payload))
-      if (endpoint === 'settings.acp.add') return ok(await this.addAcp(payload))
-      if (endpoint === 'settings.acp.remove') return ok(await this.removeAcp(payload))
+      if (endpoint === 'settings.acp.add') return ok(await this.changeProfile(() => this.addAcp(payload)))
+      if (endpoint === 'settings.acp.remove') return ok(await this.changeProfile(() => this.removeAcp(payload)))
       if (endpoint === 'settings.acp.installOrConfigure') return ok(await this.installOrConfigureAcp(payload))
       if (endpoint === 'settings.logout') return ok(await this.logout())
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
@@ -289,7 +311,7 @@ export class PluginControlRuntime {
         if (this.savingRpcPolicy) throw new ClientModeError('SETTINGS_BUSY', 'An RPC policy update is in progress.')
         this.savingRpcPolicy = true
         try {
-          return ok(await this.setRemoteRpcAllowlist(payload, endpoint === 'settings.remoteRpcPlugin.set'))
+          return ok(await this.changeProfile(() => this.setRemoteRpcAllowlist(payload, endpoint === 'settings.remoteRpcPlugin.set')))
         } finally {
           this.savingRpcPolicy = false
         }
@@ -471,7 +493,7 @@ export class PluginControlRuntime {
     if (this.serverSwitchFlight !== undefined) {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
-    const flight = this.applyServer(payload)
+    const flight = this.changeProfile(() => this.applyServer(payload))
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -489,7 +511,7 @@ export class PluginControlRuntime {
     if (switchServer === undefined) {
       throw new ClientModeError('SETTINGS_UNAVAILABLE', 'Remote startup retry is unavailable in this profile.')
     }
-    const flight = (async () => {
+    const flight = this.changeProfile(async () => {
       await this.logoutFlight
       try {
         const targetConfig = this.settings === undefined ? this.config : resolveConfig(this.settings.get())
@@ -503,7 +525,7 @@ export class PluginControlRuntime {
         throw error
       }
       return this.refreshSettingsView()
-    })()
+    })
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -517,7 +539,7 @@ export class PluginControlRuntime {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
     if (this.startupFailure === undefined) return this.settingsView()
-    const flight = (async () => {
+    const flight = this.changeProfile(async () => {
       await this.logoutFlight
       try {
         const targetConfig = this.settings === undefined ? this.config : resolveConfig(this.settings.get())
@@ -542,7 +564,7 @@ export class PluginControlRuntime {
         throw error
       }
       return this.refreshSettingsView()
-    })()
+    })
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -585,7 +607,7 @@ export class PluginControlRuntime {
     if (this.serverSwitchFlight !== undefined) {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
-    const flight = this.applyResetIdentity(payload)
+    const flight = this.changeProfile(() => this.applyResetIdentity(payload))
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -719,7 +741,10 @@ export class PluginControlRuntime {
     }
     const value = record(payload)
     const current = this.settings.get()
-    let grants = storedRemoteRpcPlugins(current.remoteRpcPluginGrants)
+    // Start from the same policy as the Host and settings view. Editing the
+    // manual list must not revive grants suppressed by a conflict or the cap.
+    const effective = resolveConfig({ ...current, remoteRpcAllowlist: storedRemoteRpcAllowlist(current.remoteRpcAllowlist) })
+    let grants = effective.remoteRpcPluginGrants ?? []
     let allowlist: string[]
     if (toggle) {
       const { packageName, enabled, endpoints } = value
@@ -734,7 +759,7 @@ export class PluginControlRuntime {
       if (enabled && live) grants.push(live)
       // The switch takes over matching manual entries. Switching off must not
       // leave a second, less restrictive grant for the same endpoint.
-      allowlist = storedRemoteRpcAllowlist(current.remoteRpcAllowlist).filter(endpoint => !listed.includes(endpoint))
+      allowlist = effective.remoteRpcAllowlist.filter(endpoint => !listed.includes(endpoint))
     } else {
       if (!Array.isArray(value.remoteRpcAllowlist)) {
         throw new ClientModeError('INVALID_MESSAGE', 'remoteRpcAllowlist must be a list of endpoint names.')
@@ -900,20 +925,25 @@ export class PluginControlRuntime {
     }
     const defaultArgs = defaultArgsMap[backend] ?? ['acp']
 
-    const current = resolveConfig(this.settings.get())
-    const existing = current.acp?.backends.some(item => item.id === backend)
-    const backends = existing
-      ? (current.acp?.backends ?? []).map(item => item.id === backend ? { ...item, command: detected, enabled: true } : item)
-      : [...(current.acp?.backends ?? []), { id: backend, command: detected, enabled: true, args: defaultArgs }]
+    // Downloading the CLI can take minutes. Only its profile edit and live
+    // reconfiguration need to exclude other writers.
+    const settings = this.settings
+    await this.changeProfile(async () => {
+      const current = resolveConfig(settings.get())
+      const existing = current.acp?.backends.some(item => item.id === backend)
+      const backends = existing
+        ? (current.acp?.backends ?? []).map(item => item.id === backend ? { ...item, command: detected, enabled: true } : item)
+        : [...(current.acp?.backends ?? []), { id: backend, command: detected, enabled: true, args: defaultArgs }]
 
-    await this.settings.replace({
-      ...editableConfig(current),
-      ...(backend === 'cursor' ? { cursor: { ...current.cursor, binary: detected, enabled: true } } : {}),
-      ...(backend === 'codex' ? { codex: { ...current.codex, binary: detected, enabled: true } } : {}),
-      acp: { enabled: true, backends },
+      await settings.replace({
+        ...editableConfig(current),
+        ...(backend === 'cursor' ? { cursor: { ...current.cursor, binary: detected, enabled: true } } : {}),
+        ...(backend === 'codex' ? { codex: { ...current.codex, binary: detected, enabled: true } } : {}),
+        acp: { enabled: true, backends },
+      })
+      this.invalidateSettingsView()
+      await this.host?.setAgentBackends?.(resolveConfig(settings.get()))
     })
-    this.invalidateSettingsView()
-    await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
     const view = await this.refreshSettingsView()
     return {
       ...view,

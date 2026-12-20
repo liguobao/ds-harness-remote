@@ -578,6 +578,30 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('does not return a room deleted from settings during the opening prompt', async () => {
+    const { hive, acp } = fixture()
+    let accept!: () => void
+    const prompt = new Promise<void>(resolve => { accept = resolve })
+    let started!: () => void
+    const sending = new Promise<void>(resolve => { started = resolve })
+    acp.callHive.mockImplementation(async ({ method }) => {
+      if (method === 'session/new') return { sessionId: 's' }
+      if (method !== 'session/prompt') return {}
+      started()
+      await prompt
+      return { accepted: true }
+    })
+    const opening = hive.call(envelope({ op: 'room-open', agents: ['claude'], text: 'hello', cwd: '/project' }))
+    await sending
+    const { node, room, revision } = hive.settingsRooms()[0]!
+    await hive.applySettingsChange({ kind: 'room', node, room, revision })
+    accept()
+    expect((await opening).ok).toBe(false)
+    expect(hive.settingsRooms()).toEqual([])
+    expect(acp.closeStream).toHaveBeenCalledOnce()
+    hive.close()
+  })
+
   it('starts only the first identical seat by default and swaps idle seats without taking over another session', async () => {
     const { hive, acp } = fixture()
     const send = (req: unknown) => hive.call(envelope(req))

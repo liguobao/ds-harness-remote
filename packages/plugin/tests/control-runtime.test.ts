@@ -260,6 +260,34 @@ describe('PluginControlRuntime settings setup', () => {
     expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['legacy/other'], remoteRpcPluginGrants: [other] })
   })
 
+  it('never reactivates suppressed plugin grants when repairing manual entries or toggling another package', async () => {
+    const hidden = { packageName: 'rpc-demo', endpoints: ['demo/ping', 'demo/hello'] }
+    const other = { packageName: 'notes', endpoints: ['notes/list'] }
+    const overlap = ['demo/ping']
+    const legacy = Array.from({ length: 62 }, (_, i) => 'legacy/m' + i)
+    const overLimit = [...legacy, 'notes/list']
+    await runScenarios([
+      { name: 'clear overlapping manual endpoint', manual: overlap, expected: [] },
+      { name: 'clear manual list over the combined limit', manual: overLimit, expected: [] },
+      { name: 'authorize unrelated plugin', manual: overlap, enabled: true, expected: overlap },
+      { name: 'revoke unrelated manual endpoint', manual: overLimit, enabled: false, expected: legacy },
+    ].map(({ name, manual, enabled, expected }) => ({ name, run: async () => {
+      const settings = settingsBinding({ remoteRpcAllowlist: manual, remoteRpcPluginGrants: [hidden] })
+      const setRemoteRpcAllowlist = vi.fn()
+      const host = { remoteRpcPlugins: () => [hidden, other], setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+      const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+      expect(await handler('settings.get', {}, signal())).toMatchObject({ value: { config: { remoteRpcPluginGrants: [] } } })
+      const result = enabled === undefined
+        ? await handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: [] }, signal())
+        : await handler('settings.remoteRpcPlugin.set', { ...other, enabled }, signal())
+      const approved = enabled ? [other] : []
+      const config = { remoteRpcAllowlist: expected, remoteRpcPluginGrants: approved }
+      expect(result).toMatchObject({ ok: true, value: { config } })
+      expect(settings.get()).toMatchObject(config)
+      expect(setRemoteRpcAllowlist.mock.calls).toEqual([enabled ? [expected, approved] : [expected]])
+    } })))
+  })
+
   it('returns the committed allowlist even if an older settings read is still probing a backend', async () => {
     const directory = await temporaryDirectory()
     const command = join(directory, 'slow-policy-probe')
@@ -319,6 +347,95 @@ describe('PluginControlRuntime settings setup', () => {
       ok: true,
       value: { config: { remoteTools: { enabled: false } } },
     })
+  })
+
+  it('serializes profile reads, replacements and live changes across unrelated settings', async () => {
+    const plugin = { packageName: 'notes', endpoints: ['notes/list'] }
+    const settings = settingsBinding({ hive: { enabled: true }, terminal: { enabled: false }, remoteRpcPluginGrants: [plugin] })
+    const replace = settings.replace
+    let release!: () => void
+    let tail = new Promise<void>(resolve => { release = resolve })
+    // A profile can serialize replace() calls and still lose concurrent edits
+    // if callers computed both replacements from the same snapshot.
+    const write = vi.spyOn(settings, 'replace').mockImplementation(next => {
+      tail = tail.then(() => replace(next))
+      return tail
+    })
+    const setHiveEnabled = vi.fn()
+    const setTerminalEnabled = vi.fn()
+    const setRemoteRpcAllowlist = vi.fn()
+    const host = { setHiveEnabled, setTerminalEnabled, setRemoteRpcAllowlist, remoteRpcPlugins: () => [plugin] } as unknown as HostAuthorizationControl
+    const switchServer = vi.fn(async (_config: ReturnType<typeof resolveConfig>) => ({ host, client: undefined }))
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host, switchServer))
+    const disable = handler('settings.development.set', { hiveEnabled: false }, signal())
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+    const terminal = handler('settings.development.set', { terminalEnabled: true }, signal())
+    const revoke = handler('settings.remoteRpcPlugin.set', { ...plugin, enabled: false }, signal())
+    const sidebar = handler('settings.appearance.set', { sidebarEntry: 'standard' }, signal())
+    await new Promise<void>(resolve => setImmediate(resolve))
+    const server = handler('settings.server.set', { serverUrl: 'https://new.example.com' }, signal())
+    release()
+    for (const result of await Promise.all([disable, terminal, revoke, sidebar, server])) expect(result).toMatchObject({ ok: true })
+    const expected = {
+      hive: { enabled: false }, terminal: { enabled: true }, remoteRpcPluginGrants: [],
+      sidebar: { entry: 'standard' }, serverUrl: 'https://new.example.com',
+    }
+    expect(setHiveEnabled.mock.calls).toEqual([[false]])
+    expect(setTerminalEnabled.mock.calls).toEqual([[true]])
+    expect(setRemoteRpcAllowlist.mock.calls).toEqual([[[]]])
+    expect(resolveConfig(settings.get())).toMatchObject(expected)
+    expect(switchServer).toHaveBeenCalledWith(expect.objectContaining(expected))
+  })
+
+  it('waits for live apply, preserves the RPC busy guard and releases queued writes on failure', async () => {
+    const settings = settingsBinding({ remoteRpcAllowlist: ['notes/read'] })
+    let finishApply!: () => void
+    const applying = new Promise<void>(resolve => { finishApply = resolve })
+    const setAgentBackends = vi.fn(async () => { await applying; throw new Error('apply failed') })
+    const setRemoteRpcAllowlist = vi.fn()
+    const host = { setAgentBackends, setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    const write = vi.spyOn(settings, 'replace')
+    const acp = handler('settings.codex.set', { enabled: true }, signal())
+    await vi.waitFor(() => expect(setAgentBackends).toHaveBeenCalledOnce())
+    write.mockRejectedValueOnce(new Error('profile unavailable'))
+    const save = () => handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: [] }, signal())
+    const first = save()
+    const later = handler('settings.development.set', { terminalEnabled: false }, signal())
+    try {
+      expect(await save()).toMatchObject({ ok: false, error: { details: { remoteCode: 'SETTINGS_BUSY' } } })
+      expect(write).toHaveBeenCalledOnce()
+    } finally {
+      finishApply()
+    }
+    expect(await acp).toMatchObject({ ok: false })
+    expect(await first).toMatchObject({ ok: false })
+    expect(await later).toMatchObject({ ok: true })
+    expect(setRemoteRpcAllowlist).not.toHaveBeenCalled()
+    expect(await save()).toMatchObject({ ok: true })
+    expect(settings.get()).toMatchObject({ remoteRpcAllowlist: [], terminal: { enabled: false }, codex: { enabled: true } })
+  })
+
+  it('finishes pending Host authorization changes before switching the profile to a new Server', async () => {
+    const settings = settingsBinding({ serverUrl: 'https://old.example.com', hostControl: { enabled: true } })
+    let release!: () => void
+    const stopping = new Promise<void>(resolve => { release = resolve })
+    const client = { setHostAuthorization: vi.fn(() => stopping), setHostControlEnabled: vi.fn() }
+    const newClient = { setHostControlEnabled: vi.fn() }
+    const switchServer = vi.fn(async (_config: ReturnType<typeof resolveConfig>) => ({
+      host: {} as HostAuthorizationControl, client: newClient as unknown as ClientModeRuntime,
+    }))
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings,
+      client as unknown as ClientModeRuntime, undefined, switchServer))
+    const disable = handler('host.authorization.set', { enabled: false }, signal())
+    await vi.waitFor(() => expect(client.setHostAuthorization).toHaveBeenCalledOnce())
+    const server = handler('settings.server.set', { serverUrl: 'https://new.example.com' }, signal())
+    await new Promise<void>(resolve => setImmediate(resolve))
+    release()
+    expect(await disable).toMatchObject({ ok: true })
+    expect(await server).toMatchObject({ ok: true })
+    expect(switchServer.mock.calls[0]?.[0].hostControl).toEqual({ enabled: false })
+    expect(newClient.setHostControlEnabled).not.toHaveBeenCalled()
   })
 
   it('returns the new settings view after a pending write even when settings.get overlaps it', async () => {
