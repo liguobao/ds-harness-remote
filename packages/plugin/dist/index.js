@@ -138391,6 +138391,7 @@ var GuestRooms = class {
         seen: 0,
         clock: 0,
         seats: /* @__PURE__ */ new Map(),
+        nodes: /* @__PURE__ */ new Map(),
         tasks: /* @__PURE__ */ new Map()
       });
       return;
@@ -138401,7 +138402,10 @@ var GuestRooms = class {
     if (visit2.joined) return;
     for (const seat of visit2.seats.values()) this.drop(seat);
     visit2.seats.clear();
-    visit2.tasks.clear();
+    if (deleted) {
+      visit2.tasks.clear();
+      visit2.nodes.clear();
+    }
     this.feeds.remove(this.feeds.id + "/t/" + room);
     this.feeds.append(this.feeds.id + "/hive", { room, nodes: [] }, "r/" + room);
     this.feeds.pruneNeighbours();
@@ -138410,7 +138414,16 @@ var GuestRooms = class {
     const visit2 = this.visits.get(room);
     if (!visit2?.joined || visit2.owner !== owner) return;
     const parsed = command.safeParse(body);
-    if (!parsed.success) return;
+    if (!parsed.success) {
+      const result = remoteRecord.safeParse(body);
+      if (!result.success) return;
+      const { id: id7, by, at, task: key, on, change } = result.data;
+      const task = key && visit2.tasks.get(key);
+      if (!task || !change || task.rev !== on || task.assignee !== by || visit2.nodes.get(by) !== at[1] || !id7.startsWith(at[0] + "." + at[1] + ".") || !change.state && change.step === void 0 && !change.steps) return;
+      task.rev = id7;
+      if (change.state) task.assignee = void 0;
+      return;
+    }
     const row = parsed.data;
     const [time3, author] = row.at;
     if (author !== owner || time3 <= visit2.seen || !row.id.startsWith(time3 + "." + owner + ".")) return;
@@ -138430,8 +138443,10 @@ var GuestRooms = class {
         this.drop(previous);
         visit2.seats.delete(id7);
       }
-      if ("seatRemove" in row || id7 === "you" || visit2.seats.size >= maxRoomMembers) return;
+      visit2.nodes.delete(id7);
+      if ("seatRemove" in row || id7 === "you" || visit2.nodes.size >= maxRoomMembers) return;
       const spec = "seat" in row ? row.seat : row.seatRebind;
+      visit2.nodes.set(id7, spec.node);
       if (spec.node !== this.feeds.id) return;
       const seat = {
         room,
@@ -138460,6 +138475,7 @@ var GuestRooms = class {
       const task = visit2.tasks.get(row.task);
       if (!task || task.rev !== row.on) return;
       task.rev = row.id;
+      task.assignee = row.change.state === "doing" ? row.change.who ?? void 0 : void 0;
       const seat = row.change.who && visit2.seats.get(row.change.who);
       if (seat && !visit2.paused && row.change.state === "doing") {
         this.dispatch(visit2, seat, task.text, { task: row.task, on: row.id });

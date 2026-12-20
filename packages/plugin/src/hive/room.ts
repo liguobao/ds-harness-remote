@@ -34,7 +34,7 @@ export interface Guest {
   cwd?: string
 }
 
-const remoteRecord = z.object({
+export const remoteRecord = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/),
   by: roomToSchema,
   at: z.tuple([z.number().int().min(1).max(1e12), roomIdSchema]),
