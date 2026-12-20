@@ -1133,6 +1133,7 @@ const zhCN = {
   },
   validation: { serverRequired: '请输入服务地址。', serverInvalid: '服务地址格式不正确。例如：https://remote.example.com', httpsRequired: '请使用 HTTPS 地址。本地开发环境可以使用 HTTP。', serverPartsForbidden: '请只输入服务地址，不要包含账号信息、查询参数或页面锚点。' },
   runtime: {
+    compactionCancelUnconfirmed: '暂时无法确认压缩是否已停止，请检查当前会话。',
     googleUnsupported: "当前服务不支持 Google 授权，请改用其他登录方式。",
     qqUnsupported: "当前服务不支持 QQ 授权，请改用其他登录方式。",
     identityNotReady: '此手机尚未准备完成，请稍后重试。', zhihuUnsupported: '当前服务不支持知乎授权，请改用其他登录方式。', githubUnsupported: '当前服务不支持 GitHub 授权，请改用其他登录方式。', hostClosed: '与设备的连接已断开。', openSessionFirst: '请先打开对话，再回答这个请求。', networkUnavailable: '当前没有可用网络，恢复网络后会尝试重新连接。', connectHostFirst: '请先连接电脑端设备。', codexUnavailable: '这台设备没有启用 Codex Remote，或 Codex 当前不可用。', codexInvalidResponse: 'Codex Remote 返回了无法识别的数据。', codexTurnUnavailable: '当前 Codex 回合不属于此连接，无法从手机停止。', codexWorkspaceReadOnly: 'Codex 工作区可以新增，但重命名、排序和删除仍由电脑端 Codex 管理。', cursorUnavailable: '这台设备没有启用 Cursor Remote，或 Cursor ACP 当前不可用。', piUnavailable: '这台设备没有启用 Pi Remote，或 Pi ACP 当前不可用。', antigravityUnavailable: '这台设备没有启用 Antigravity Remote，或 Antigravity ACP 当前不可用。', opencodeUnavailable: '这台设备没有启用 OpenCode Remote，或 OpenCode ACP 当前不可用。', claudeUnavailable: '这台设备没有启用 Claude Remote，或 Claude ACP 当前不可用。',

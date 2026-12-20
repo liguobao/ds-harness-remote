@@ -167,7 +167,13 @@ export interface AppState {
   refreshing: boolean
   busyAction?: string
   error?: string
-  pendingHarnessCommand?: { sessionId: string; loadGeneration: number; connectionGeneration: number }
+  pendingHarnessCommand?: {
+    kind: 'compaction' | 'command'
+    sessionId: string
+    loadGeneration: number
+    connectionGeneration: number
+    operationId?: string
+  }
   commandResult?: { sessionId: string; text: string }
   /** Remembered host from the last successful connect (persisted). */
   lastConnectedDeviceId?: string
@@ -221,8 +227,6 @@ export interface AppState {
   quoteChatMessage(text: string, sessionId?: string): void
   rateMessage(message: ChatMessage, rating: 'positive' | 'negative'): Promise<boolean>
   stopSession(): Promise<void>
-  /** Cancel the tracked /compact operation for the selected Session, if any. */
-  cancelCompaction(): Promise<boolean>
   respondApproval(itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string): Promise<void>
   respondQuestion(itemId: string, selected: Record<string, string[]>, custom?: Record<string, string>): Promise<void>
   createSession(workspaceId?: string, backend?: AgentBackend): Promise<boolean>

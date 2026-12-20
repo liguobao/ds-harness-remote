@@ -143,18 +143,26 @@ async function dispatchHarnessCommand(
   { get, set, runtime }: SessionAccess,
   session: RemoteSession,
   images: PromptImage[],
-  execute: () => Promise<string | undefined>,
+  kind: 'compaction' | 'command',
+  execute: (bindOperation: (operationId: string) => void) => Promise<string | undefined>,
 ): Promise<SendMessageResult> {
   if (hasPendingHarnessCommand(get(), runtime)) {
     set({ error: zhCN.errors.AGENT_BUSY })
     return 'rejected'
   }
-  const command = {
+  let command: NonNullable<AppState['pendingHarnessCommand']> = {
+    kind,
     sessionId: session.sessionId,
     loadGeneration: runtime.sessionLoadGeneration,
     connectionGeneration: runtime.connectionGeneration,
   }
   set({ pendingHarnessCommand: command, busyAction: 'command', error: undefined })
+  const bindOperation = (operationId: string) => {
+    const state = get()
+    if (!operationId || command.operationId || state.pendingHarnessCommand !== command || !hasPendingHarnessCommand(state, runtime)) return
+    command = { ...command, operationId }
+    set({ pendingHarnessCommand: command })
+  }
   const settle = (result: Pick<AppState, 'commandResult' | 'error'>) => {
     const state = get()
     if (state.pendingHarnessCommand !== command) return
@@ -168,7 +176,7 @@ async function dispatchHarnessCommand(
   }
   try {
     if (images.length > 0) throw new Error(zhCN.messageActions.unavailable)
-    const text = await execute()
+    const text = await execute(bindOperation)
     settle({ commandResult: text?.trim() ? { sessionId: session.sessionId, text } : undefined })
     return 'sent'
   } catch (error) {
@@ -202,15 +210,19 @@ export function tryDispatchSlashCommand(
   if (/^\/compact(?:\s|$)/u.test(text) && access.runtime.connection.requireProxy().supportsAsyncCompaction) {
     // Observe the tracked operation exactly once. Never resubmit an
     // unconfirmed command, even when another draft is already being sent.
-    return dispatchHarnessCommand(access, session, images, async () => {
-      const outcome = await access.runtime.connection.requireProxy().compactSessionTracked(session.sessionId)
+    return dispatchHarnessCommand(access, session, images, 'compaction', async bindOperation => {
+      const outcome = await access.runtime.connection.requireProxy().compactSessionTracked(session.sessionId, {
+        onStatus: status => {
+          if (status.sessionId === session.sessionId) bindOperation(status.operationId)
+        },
+      })
       if (outcome.kind === 'unconfirmed') return outcome.message
       if (outcome.status.state !== 'succeeded') throw new Error(outcome.status.message ?? zhCN.messageActions.failed)
       return outcome.status.message
     })
   }
   if (/^\/(?:file|goal|plan|feedback|compact|export)(?:\s|$)/u.test(text)) {
-    return dispatchHarnessCommand(access, session, images, async () => {
+    return dispatchHarnessCommand(access, session, images, 'command', async () => {
       const result = await access.runtime.connection.requireProxy().sessionExecuteCommand(session.sessionId, text)
       if (result.kind === 'error') throw new Error(result.text ?? zhCN.messageActions.failed)
       return result.text

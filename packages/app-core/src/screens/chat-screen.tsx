@@ -859,7 +859,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const permissionSelecting = useAppStore(state => state.permissionSelecting)
   const sendMessage = useAppStore(state => state.sendMessage)
   const stopSession = useAppStore(state => state.stopSession)
-  const cancelCompaction = useAppStore(state => state.cancelCompaction)
   const reconnect = useAppStore(state => state.reconnect)
   const openSession = useAppStore(state => state.openSession)
   const respondApproval = useAppStore(state => state.respondApproval)
@@ -2193,12 +2192,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const removeQuote = (index: number) => {
     if (!uploadingRef.current) setQuotes(current => current.filter((_, i) => i !== index))
   }
-  const stopOrCancel = () => {
-    if (!commandRunning) { void stopSession(); return }
-    // A tracked /compact can run for minutes; the stop control asks the Host to
-    // cancel it and keeps observing the confirmed terminal state.
-    void cancelCompaction().then(cancelled => { if (!cancelled) void stopSession() })
-  }
   // Action entries (attachments, tools, prompts) still need the channel, but the
   // text field itself only blocks on composer-local states so an offline draft
   // can be typed, edited and kept for the manual send after reconnection.
@@ -2823,7 +2816,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               onOpenExpand={() => setComposerExpanded(true)}
               onOpenActions={openPlusMenu}
               onOpenPrompts={openPromptsPicker}
-              onSubmit={() => void submit()} onStop={stopOrCancel}
+              onSubmit={() => void submit()} onStop={() => void stopSession()}
             />
           </ComposerFocusGate>
           </View>
@@ -2844,7 +2837,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         sending={sendGraceActive}
         sendDisabled={sendDisabled}
         onSubmit={() => void submit()}
-        onStop={stopOrCancel}
+        onStop={() => void stopSession()}
       />
       </View>
 

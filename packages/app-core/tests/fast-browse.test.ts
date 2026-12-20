@@ -50,7 +50,7 @@ describe('Tracked /compact', () => {
     })
     try {
       await expect(state.sendMessage('/compact')).resolves.toBe('sent')
-      expect(proxy.compactSessionTracked).toHaveBeenCalledWith(target.sessionId)
+      expect(proxy.compactSessionTracked).toHaveBeenCalledWith(target.sessionId, { onStatus: expect.any(Function) })
       expect(state.error).toBeUndefined()
       expect(state.commandResult).toMatchObject({
         sessionId: target.sessionId,
