@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       linux_runner:
-        description: Linux runner for quality, npm packaging, and Android
+        description: Linux runner for quality, npm packaging, and Android (self-hosted APK uses Haru only)
         type: choice
         default: github-hosted
         options:
@@ -362,13 +362,13 @@ jobs:
       - quality
       - check-packaging-runner-hours
     if: needs.changes.outputs.android == 'true'
-    # APK builds default to the Linux pool on upstream main pushes only.
+    # APK builds default to Haru on upstream main pushes only.
     runs-on: >-
       ${{ fromJSON(needs.check-packaging-runner-hours.outputs.available == 'true' &&
           github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
            github.event_name == 'push' && (vars.CI_LINUX_RUNNER || 'self-hosted')) == 'self-hosted' &&
-          '["self-hosted","linux","x64"]' || '["ubuntu-latest"]') }}
+          '["self-hosted","linux","x64","haru-harmony"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 45
     steps:
       - name: Check out repository

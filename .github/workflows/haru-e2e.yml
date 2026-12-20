@@ -2,6 +2,15 @@ name: Haru Android E2E
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Android E2E runner (auto selects either machine)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - haru-harmony
+          - ds-harness-wsl
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -50,7 +59,11 @@ jobs:
     if: needs.check-runner-hours.outputs.available == 'true'
     env:
       HARU_TARGET_SHA: ${{ needs.select.outputs.sha }}
-    runs-on: [self-hosted, linux, x64]
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - ${{ inputs.runner == 'haru-harmony' && 'haru-harmony' || inputs.runner == 'ds-harness-wsl' && 'ds-harness-wsl' || 'dsh-e2e' }}
     timeout-minutes: 105
     steps:
       - name: Initialize failure report
