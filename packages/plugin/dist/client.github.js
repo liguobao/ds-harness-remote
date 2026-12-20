@@ -1821,6 +1821,7 @@ If a code was sent, recover the original submission without changing it.`,
     pairingRateLimited: "The Server received too many pairing requests. Wait a moment, then retry instead of generating codes in a loop.",
     pairingRequestRejected: "The Server rejected this pairing ({code}). Generate a new QR code; if it keeps failing, use account sign-in or check the Server address.",
     featureSwitches: "Feature switches",
+    featureSwitchesHint: "Manage remote features and desktop alerts on this device.",
     remoteTools: "Inject Remote Tools",
     remoteToolsHint: "Load remote tools as needed. Restart the Host after changes.",
     remoteToolsSaved: "Remote Tools setting saved.",
@@ -2315,6 +2316,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     pairingRateLimited: "\u670D\u52A1\u5668\u6536\u5230\u7684\u914D\u5BF9\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u5019\u518D\u8BD5\uFF0C\u4E0D\u8981\u8FDE\u7EED\u65B0\u5EFA\u4E8C\u7EF4\u7801\u3002",
     pairingRequestRejected: "\u670D\u52A1\u5668\u62D2\u7EDD\u4E86\u672C\u6B21\u914D\u5BF9\uFF08{code}\uFF09\u3002\u8BF7\u91CD\u65B0\u751F\u6210\u4E8C\u7EF4\u7801\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u8BF7\u6539\u7528\u8D26\u53F7\u767B\u5F55\u6216\u68C0\u67E5\u670D\u52A1\u5668\u5730\u5740\u3002",
     featureSwitches: "\u529F\u80FD\u5F00\u5173",
+    featureSwitchesHint: "\u7BA1\u7406\u672C\u673A\u7684\u8FDC\u7A0B\u529F\u80FD\u548C\u684C\u9762\u63D0\u9192\u3002",
     remoteTools: "\u6CE8\u5165 Remote Tools",
     remoteToolsHint: "\u6309\u9700\u52A0\u8F7D\u8FDC\u7A0B\u5DE5\u5177\uFF0C\u66F4\u6539\u540E\u9700\u91CD\u542F\u4E3B\u673A\u3002",
     remoteToolsSaved: "Remote Tools \u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
@@ -2809,6 +2811,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     pairingRateLimited: "\u0421\u0435\u0440\u0432\u0435\u0440 \u043F\u043E\u043B\u0443\u0447\u0430\u0435\u0442 \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043D\u0430 \u0441\u043E\u043F\u0440\u044F\u0436\u0435\u043D\u0438\u0435. \u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435, \u043D\u0435 \u0441\u043E\u0437\u0434\u0430\u0432\u0430\u044F \u043D\u043E\u0432\u044B\u0435 \u043A\u043E\u0434\u044B \u043F\u043E\u0434\u0440\u044F\u0434.",
     pairingRequestRejected: "\u0421\u0435\u0440\u0432\u0435\u0440 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u0441\u043E\u043F\u0440\u044F\u0436\u0435\u043D\u0438\u0435 ({code}). \u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u043D\u043E\u0432\u044B\u0439 QR-\u043A\u043E\u0434; \u0435\u0441\u043B\u0438 \u044D\u0442\u043E \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u0435\u0442\u0441\u044F, \u0432\u043E\u0439\u0434\u0438\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 \u0430\u043A\u043A\u0430\u0443\u043D\u0442 \u0438\u043B\u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430.",
     featureSwitches: "\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0430\u0442\u0435\u043B\u0438 \u0444\u0443\u043D\u043A\u0446\u0438\u0439",
+    featureSwitchesHint: "\u0423\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u043C\u0438 \u0444\u0443\u043D\u043A\u0446\u0438\u044F\u043C\u0438 \u0438 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F\u043C\u0438 \u043D\u0430 \u044D\u0442\u043E\u043C \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u0435.",
     remoteTools: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0430\u0442\u044C Remote Tools",
     remoteToolsHint: "\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0442\u044C \u0438\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u043F\u043E \u043C\u0435\u0440\u0435 \u043D\u0435\u043E\u0431\u0445\u043E\u0434\u0438\u043C\u043E\u0441\u0442\u0438. \u041F\u043E\u0441\u043B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u0445\u043E\u0441\u0442.",
     remoteToolsSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Tools \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430.",
@@ -3303,6 +3306,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     pairingRateLimited: "\u0421\u0435\u0440\u0432\u0435\u0440 \u043E\u0442\u0440\u0438\u043C\u0443\u0454 \u0437\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u0437\u0430\u043F\u0438\u0442\u0456\u0432 \u043D\u0430 \u0441\u043F\u0430\u0440\u044E\u0432\u0430\u043D\u043D\u044F. \u0417\u0430\u0447\u0435\u043A\u0430\u0439\u0442\u0435 \u0439 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C, \u043D\u0435 \u0441\u0442\u0432\u043E\u0440\u044E\u044E\u0447\u0438 \u043D\u043E\u0432\u0456 \u043A\u043E\u0434\u0438 \u043F\u0456\u0434\u0440\u044F\u0434.",
     pairingRequestRejected: "\u0421\u0435\u0440\u0432\u0435\u0440 \u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0432 \u0441\u043F\u0430\u0440\u044E\u0432\u0430\u043D\u043D\u044F ({code}). \u0421\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u043E\u0432\u0438\u0439 QR-\u043A\u043E\u0434; \u044F\u043A\u0449\u043E \u0446\u0435 \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u0454\u0442\u044C\u0441\u044F, \u0443\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0447\u0435\u0440\u0435\u0437 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0438\u0439 \u0437\u0430\u043F\u0438\u0441 \u0430\u0431\u043E \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0430\u0434\u0440\u0435\u0441\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430.",
     featureSwitches: "\u041F\u0435\u0440\u0435\u043C\u0438\u043A\u0430\u0447\u0456 \u0444\u0443\u043D\u043A\u0446\u0456\u0439",
+    featureSwitchesHint: "\u041A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u043C\u0438 \u0444\u0443\u043D\u043A\u0446\u0456\u044F\u043C\u0438 \u0439 \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F\u043C\u0438 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u043A\u043E\u043C\u043F\u2019\u044E\u0442\u0435\u0440\u0456.",
     remoteTools: "\u0412\u043F\u0440\u043E\u0432\u0430\u0434\u0436\u0443\u0432\u0430\u0442\u0438 Remote Tools",
     remoteToolsHint: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0432\u0430\u0442\u0438 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438 \u0437\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0438. \u041F\u0456\u0441\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C \u0445\u043E\u0441\u0442.",
     remoteToolsSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F Remote Tools \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
@@ -5813,7 +5817,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "aria-label": t("taskNotifications"),
           onChange: (event) => void setTaskNotificationAlerts(event.target.checked)
         })
-      ), developmentSetting = React.createElement(
+      ), visibleSwitches = association === void 0 ? [remoteToolsEnabled, taskNotifications] : [hostStatus?.authorized === !0, terminalEnabled, remoteToolsEnabled, taskNotifications], developmentSetting = React.createElement(
         "section",
         { className: "dshRemoteDevelopmentSettings" },
         React.createElement(
@@ -5944,72 +5948,80 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             )
           )
         ),
-        React.createElement("h3", { className: "dshRemoteSwitchHeading" }, t("featureSwitches")),
         React.createElement(
-          "div",
-          { className: "dshRemoteSwitchCard", role: "group", "aria-label": t("featureSwitches") },
-          association === void 0 ? null : React.createElement(
-            React.Fragment,
-            null,
-            React.createElement(
-              "div",
-              { className: "dshRemoteAuthorizationSetting" },
-              React.createElement(
-                "div",
-                null,
-                React.createElement("strong", null, t("allowControlCurrentDevice")),
-                React.createElement("p", null, t("thisMachineHost"))
-              ),
-              React.createElement("input", {
-                type: "checkbox",
-                role: "switch",
-                disabled: busy,
-                "aria-label": t("allowControlCurrentDevice"),
-                checked: hostStatus?.authorized === !0,
-                onChange: (event) => void setCurrentDeviceControl(event.target.checked)
-              })
-            ),
-            React.createElement(
-              "div",
-              { className: "dshRemoteAuthorizationSetting" },
-              React.createElement(
-                "div",
-                null,
-                React.createElement("strong", null, t("terminalRemote")),
-                React.createElement("p", null, t("terminalRemoteHint"))
-              ),
-              React.createElement("input", {
-                type: "checkbox",
-                role: "switch",
-                checked: terminalEnabled,
-                disabled: busy || terminalBusy || !writable,
-                "aria-label": t("terminalRemote"),
-                onChange: (event) => void setTerminalRemote(event.target.checked)
-              })
-            )
+          "details",
+          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting", open: !0 },
+          settingsSummary(
+            t("featureSwitches"),
+            t("featureSwitchesHint"),
+            `${visibleSwitches.filter(Boolean).length}/${visibleSwitches.length}`
           ),
           React.createElement(
             "div",
-            { className: "dshRemoteAuthorizationSetting" },
+            { className: "dshRemoteAgentList dshRemoteSwitchCard" },
+            association === void 0 ? null : React.createElement(
+              React.Fragment,
+              null,
+              React.createElement(
+                "div",
+                { className: "dshRemoteAuthorizationSetting" },
+                React.createElement(
+                  "div",
+                  null,
+                  React.createElement("strong", null, t("allowControlCurrentDevice")),
+                  React.createElement("p", null, t("thisMachineHost"))
+                ),
+                React.createElement("input", {
+                  type: "checkbox",
+                  role: "switch",
+                  disabled: busy,
+                  "aria-label": t("allowControlCurrentDevice"),
+                  checked: hostStatus?.authorized === !0,
+                  onChange: (event) => void setCurrentDeviceControl(event.target.checked)
+                })
+              ),
+              React.createElement(
+                "div",
+                { className: "dshRemoteAuthorizationSetting" },
+                React.createElement(
+                  "div",
+                  null,
+                  React.createElement("strong", null, t("terminalRemote")),
+                  React.createElement("p", null, t("terminalRemoteHint"))
+                ),
+                React.createElement("input", {
+                  type: "checkbox",
+                  role: "switch",
+                  checked: terminalEnabled,
+                  disabled: busy || terminalBusy || !writable,
+                  "aria-label": t("terminalRemote"),
+                  onChange: (event) => void setTerminalRemote(event.target.checked)
+                })
+              )
+            ),
             React.createElement(
               "div",
-              null,
-              React.createElement("strong", null, t("remoteTools")),
-              React.createElement("p", null, t("remoteToolsHint"))
+              { className: "dshRemoteAuthorizationSetting" },
+              React.createElement(
+                "div",
+                null,
+                React.createElement("strong", null, t("remoteTools")),
+                React.createElement("p", null, t("remoteToolsHint"))
+              ),
+              React.createElement("input", {
+                type: "checkbox",
+                role: "switch",
+                checked: remoteToolsEnabled,
+                disabled: remoteToolsBusy || !writable,
+                "aria-label": t("remoteTools"),
+                onChange: (event) => {
+                  let enabled = event.target.checked;
+                  setRemoteToolsEnabled(enabled), setRemoteTools(enabled);
+                }
+              })
             ),
-            React.createElement("input", {
-              type: "checkbox",
-              role: "switch",
-              checked: remoteToolsEnabled,
-              disabled: remoteToolsBusy || !writable,
-              "aria-label": t("remoteTools"),
-              onChange: (event) => {
-                let enabled = event.target.checked;
-                setRemoteToolsEnabled(enabled), setRemoteTools(enabled);
-              }
-            })
-          ),
-          taskNotificationSetting
+            taskNotificationSetting
+          )
         )
       ), resetIdentity = async () => {
         if (!page.confirm(t("resetIdentityConfirm"))) return;
@@ -7426,38 +7438,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteAuthorizationSetting:has(> .dshRemoteEntryStyleChoices) > div:first-child { flex-basis: 120px; }
     .dshRemoteDevelopmentSettings { container-type: inline-size; }
-    .dshRemoteSwitchHeading {
-      margin: 0;
-      padding: 14px 0 10px;
-      border-top: 1px solid var(--dsw-alias-border-l2);
-      color: var(--dsw-alias-label-primary);
-      font-size: 13px;
-      font-weight: 500;
-      line-height: 1.45;
-    }
     .dshRemoteSwitchCard {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 20px 24px;
-      padding: 14px 16px;
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: var(--dsw-radius-lg, 12px);
-      background: var(--dsw-alias-bg-layer-2);
+      margin-top: 10px;
     }
     @container (max-width: 520px) {
       .dshRemoteSwitchCard { grid-template-columns: minmax(0, 1fr); }
     }
     .dshRemoteSwitchCard > .dshRemoteAuthorizationSetting {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: start;
-      gap: 12px;
-      padding: 0;
+      padding: 12px;
+      gap: 16px;
       border-top: 0;
       overflow-wrap: anywhere;
     }
-    .dshRemoteSwitchCard > .dshRemoteAuthorizationSetting > input { margin-top: 2px; }
-    .dshRemoteDevelopmentSettings + .dshRemoteAuthorizationSetting { border-top: 0; }
+    .dshRemoteSwitchCard > .dshRemoteAuthorizationSetting > div:first-child { align-self: flex-start; }
     `,
       '.dshRemoteAuthorizationSetting{border-top:1px solid var(--dsw-alias-border-l2);display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 0}.dshRemoteAuthorizationSetting>div:first-child{min-width:0;flex:1}.dshRemoteAuthorizationSetting strong{font-size:13px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-primary)}.dshRemoteAuthorizationSetting p{margin:4px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.45}.dshRemoteAuthorizationSetting>input,.dshRemoteDebugLogControls>input,.dshRemoteSwitch{appearance:none;box-sizing:border-box;position:relative;width:38px;height:22px;flex:0 0 auto;margin:0;border:1px solid var(--dsw-alias-label-secondary);border-radius:999px;background:var(--dsw-alias-bg-layer-3);cursor:pointer;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2);transition:background .16s ease-out,border-color .16s ease-out,box-shadow .16s ease-out}.dshRemoteAuthorizationSetting>input::after,.dshRemoteDebugLogControls>input::after,.dshRemoteSwitch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-secondary);transition:transform .16s ease-out,background .16s ease-out}.dshRemoteAuthorizationSetting>input:checked,.dshRemoteDebugLogControls>input:checked,.dshRemoteSwitch:checked{border-color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-state-success-primary);box-shadow:none}.dshRemoteAuthorizationSetting>input:checked::after,.dshRemoteDebugLogControls>input:checked::after,.dshRemoteSwitch:checked::after{transform:translateX(16px);background:var(--dsw-alias-bg-layer-1)}.dshRemoteAuthorizationSetting>input:focus-visible,.dshRemoteDebugLogControls>input:focus-visible,.dshRemoteSwitch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteAuthorizationSetting>input:disabled,.dshRemoteDebugLogControls>input:disabled,.dshRemoteSwitch:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){.dshRemoteAuthorizationSetting>input,.dshRemoteAuthorizationSetting>input::after,.dshRemoteDebugLogControls>input,.dshRemoteDebugLogControls>input::after,.dshRemoteSwitch,.dshRemoteSwitch::after{transition:none}}',
       ".dshRemoteAssociation{min-width:0;flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:baseline;column-gap:20px;row-gap:4px}.dshRemoteAssociation>span{grid-column:1;grid-row:1;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.45}.dshRemoteAssociation strong{grid-column:1;grid-row:2;min-width:0;color:var(--dsw-alias-label-primary);font-size:14px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}.dshRemoteAssociation p{grid-column:2;grid-row:2;color:var(--dsw-alias-label-tertiary);margin:0;font-size:12px;line-height:1.45;overflow-wrap:anywhere}",

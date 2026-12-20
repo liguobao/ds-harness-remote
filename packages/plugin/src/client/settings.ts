@@ -976,6 +976,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         onChange: (event: Event) => void setTaskNotificationAlerts((event.target as HTMLInputElement).checked),
       }))
 
+    const visibleSwitches = association === undefined
+      ? [remoteToolsEnabled, taskNotifications]
+      : [hostStatus?.authorized === true, terminalEnabled, remoteToolsEnabled, taskNotifications]
     const developmentSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
       React.createElement('div', { className: 'dshRemoteDebugLogGroup' },
         React.createElement('div', { className: 'dshRemoteDebugLogHeader' },
@@ -1070,42 +1073,44 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                           ? 'dshRemoteLogLine isDebug'
                           : 'dshRemoteLogLine',
                   }, entry.line))))),
-      React.createElement('h3', { className: 'dshRemoteSwitchHeading' }, t('featureSwitches')),
-      React.createElement('div', { className: 'dshRemoteSwitchCard', role: 'group', 'aria-label': t('featureSwitches') },
-        association === undefined ? null : React.createElement(React.Fragment, null,
+      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting', open: true },
+        settingsSummary(t('featureSwitches'), t('featureSwitchesHint'),
+          `${visibleSwitches.filter(Boolean).length}/${visibleSwitches.length}`),
+        React.createElement('div', { className: 'dshRemoteAgentList dshRemoteSwitchCard' },
+          association === undefined ? null : React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+              React.createElement('div', null,
+                React.createElement('strong', null, t('allowControlCurrentDevice')),
+                React.createElement('p', null, t('thisMachineHost'))),
+              React.createElement('input', {
+                type: 'checkbox', role: 'switch', disabled: busy,
+                'aria-label': t('allowControlCurrentDevice'),
+                checked: hostStatus?.authorized === true,
+                onChange: (event: Event) => void setCurrentDeviceControl((event.target as HTMLInputElement).checked),
+              })),
+            React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+              React.createElement('div', null,
+                React.createElement('strong', null, t('terminalRemote')),
+                React.createElement('p', null, t('terminalRemoteHint'))),
+              React.createElement('input', {
+                type: 'checkbox', role: 'switch', checked: terminalEnabled,
+                disabled: busy || terminalBusy || !writable, 'aria-label': t('terminalRemote'),
+                onChange: (event: Event) => void setTerminalRemote((event.target as HTMLInputElement).checked),
+              }))),
           React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
             React.createElement('div', null,
-              React.createElement('strong', null, t('allowControlCurrentDevice')),
-              React.createElement('p', null, t('thisMachineHost'))),
+              React.createElement('strong', null, t('remoteTools')),
+              React.createElement('p', null, t('remoteToolsHint'))),
             React.createElement('input', {
-              type: 'checkbox', role: 'switch', disabled: busy,
-              'aria-label': t('allowControlCurrentDevice'),
-              checked: hostStatus?.authorized === true,
-              onChange: (event: Event) => void setCurrentDeviceControl((event.target as HTMLInputElement).checked),
+              type: 'checkbox', role: 'switch', checked: remoteToolsEnabled,
+              disabled: remoteToolsBusy || !writable, 'aria-label': t('remoteTools'),
+              onChange: (event: Event) => {
+                const enabled = (event.target as HTMLInputElement).checked
+                setRemoteToolsEnabled(enabled)
+                void setRemoteTools(enabled)
+              },
             })),
-          React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-            React.createElement('div', null,
-              React.createElement('strong', null, t('terminalRemote')),
-              React.createElement('p', null, t('terminalRemoteHint'))),
-            React.createElement('input', {
-              type: 'checkbox', role: 'switch', checked: terminalEnabled,
-              disabled: busy || terminalBusy || !writable, 'aria-label': t('terminalRemote'),
-              onChange: (event: Event) => void setTerminalRemote((event.target as HTMLInputElement).checked),
-            }))),
-        React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-          React.createElement('div', null,
-            React.createElement('strong', null, t('remoteTools')),
-            React.createElement('p', null, t('remoteToolsHint'))),
-          React.createElement('input', {
-            type: 'checkbox', role: 'switch', checked: remoteToolsEnabled,
-            disabled: remoteToolsBusy || !writable, 'aria-label': t('remoteTools'),
-            onChange: (event: Event) => {
-              const enabled = (event.target as HTMLInputElement).checked
-              setRemoteToolsEnabled(enabled)
-              void setRemoteTools(enabled)
-            },
-          })),
-        taskNotificationSetting),
+          taskNotificationSetting)),
     )
 
     const resetIdentity = async (): Promise<void> => {
