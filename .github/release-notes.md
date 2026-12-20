@@ -1,49 +1,31 @@
-# v0.6.11
+# v0.6.12
 
-Android versionCode **79** · iOS buildNumber floor **79** · HarmonyOS versionCode **1000230**
+Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionCode **1000231**
 
 ## 中文
 
-- **会话搜索与 Timeline** · Android 和 iOS 的侧栏可以同时搜索会话标题和 Host 上的消息正文。向上滚动可加载更早的消息。新增只读 Harness Timeline，按最近更新查看任务树和报告，并自动展开到当前选中的任务。
-- **文件与通知** · Android 和 iOS 在文件查看器中显示下载和保存进度，任务通知与实时活动显示会话标题。iOS 可将 Host 上的图片保存到「照片」、将文件导出到「文件」，并支持预览 HEIC 和 HEIF 静态图片。
-- **离线文件** · Android 和 iOS 在空间允许时加密缓存已保存的文件，离线也能重新打开。Android 会核对已导出的副本，避免重复下载。工作区原件和 Office 预览 PDF 支持按网络限额分块传输。
-- **网关与自部署** · Host、桌面端和移动端使用所配 Server 返回的普通或 Pro 网关地址，支持自定义域名和端口。独立 CLI 可通过 `DSH_REMOTE_SERVER` 指定账号站点。
-- **工具调用** · Android 和 iOS 的工具卡片会显示执行进度和结果，点开可查看详情。命令预览优先显示工具提供的用途说明，方便判断这一步在做什么。
-- **Codex 与 ACP** · 实时回复和历史记录都能显示图片。修复 Codex 工作区图片预览重叠或重复的问题。新建 Codex 会话后，即使还没发送第一条消息，也可以在同一连接内切换到其他会话再切回来。重新打开 ACP 会话时，首条提示和历史消息不再重复追加到末尾。
-- **对话与侧栏** · 修复 Android 长对话上翻跳动和 iOS 处理含图片的 Codex 消息时可能崩溃的问题。轨迹记录显示日期，桌面侧栏默认使用简洁入口。
-- **鸿蒙** · 新建会话时可选择工作区。对话中可直接查看 Host 本地图片，点击文件卡片可在应用内预览文件。新增后台通知，修复图片读取卡住和通知清除后再次出现的问题。
-- **会话恢复** · 修复 Codex 历史记录与实时消息重叠时重复显示、ACP 分页加载时事件乱序，以及切换账号后旧的登录或刷新请求覆盖新状态的问题。
-- **连接稳定性** · 修复多会话同时加载列表时中继连接断开的问题。客户端会分别记住各条线路的回退状态，减少直连不稳定时反复重连。在不使用 glibc 的 Linux 系统上，或原生 WebRTC 子进程崩溃后，插件会回退到 werift。
-- **Host 与终端** · 适配 DeepSeek Harness 0.3 的设备中心和用户子代理中断操作。修复撤销设备信任与重连同时发生时的权限检查，统一 Codex 和工作区文件读取的路径限制，并修复终端退出和 WebSocket 预览关闭后资源未释放的问题。
-- **独立 P2P SDK** · [ds-harness-remote-p2p](https://github.com/liguobao/ds-harness-remote/tree/v0.6.11/packages/p2p) 让浏览器和 Node.js 使用同一把 `pairKey` 配对，按序收发文本和二进制消息。可使用共享信令服务或自部署信令服务。独立 SDK 仅支持 STUN 直连，不提供 TURN 或服务器中继。
+- **自部署与多设备** · 扫码配对时至少一端须已登记在部署者账号下。可以同时连接多台 Host，撤销其中一台的配对后，再次连接它不会中断其他 Host。修复长设备名导致 Host 重启时无法加载信任记录的问题。
+- **Host 与桌面** · 无界面 Host 可以重新授权原设备，保留设备身份。修复并发登录可能使新凭据失效的问题。Host 可在本地配置第三方 RPC 白名单。桌面新增任务通知，跳转失败时仍保留未读状态。
+- **DSH Go 蜂巢（实验性）** · 支持单聊、群聊、分派任务和恢复 Codex、ACP 会话。修复跨模型提供商和旧版 Antigravity 历史遗漏。回复出错、被截断或成员中途移除时，任务可重新分派。
+- **Agent 与移动端** · 新增 GitHub Copilot CLI 接入，改进 Antigravity 会话恢复和 Codex 子代理展示。Android 和 iOS 支持外接键盘回车发送、Bot 消息排队和高对比度主题。改进 Android 跨段选区，修复压缩期间发送新草稿无响应和附件缓存校验问题。
+- **鸿蒙** · 新增 DS-Bot、队列操作和选中文字引用。切换会话时清除待发图片，返回列表或重连后继续遵守 Bot 发送限制。斜杠命令不再误入待发队列。
 
 ## English
 
-- **Session search and Timeline** · On Android and iOS, search session titles and message text on the Host from the sidebar. Scroll up to load older messages. The new read-only Harness Timeline shows recent task trees and reports first and expands the path to the selected task.
-- **Files and notifications** · The Android and iOS file viewer shows download and save progress. Android task notifications and iOS Live Activities show conversation titles. On iOS, save images from the Host to Photos, export files to Files, and preview HEIC and HEIF stills.
-- **Offline files** · Android and iOS keep encrypted copies of saved files for offline use when space permits. Android checks existing exports to avoid repeat downloads. Workspace originals and Office PDF previews transfer in chunks within the current network limit.
-- **Gateway discovery** · The Host, desktop client and mobile apps use the configured Server’s standard and Pro gateway addresses, including custom domains and ports. Set `DSH_REMOTE_SERVER` to select the account server for the standalone CLI.
-- **Tool calls** · On Android and iOS, tool cards show progress and results. Tap a card for details. Command previews show the tool’s description first when available, so you can see what the command is meant to do.
-- **Codex and ACP** · Images now appear in live replies and conversation history. Fixed overlapping and duplicate Codex workspace image previews. You can switch away from a new Codex conversation before sending the first message and return to it on the same connection. Reopening an ACP conversation no longer appends duplicate copies of the first prompt or earlier messages.
-- **Chat and sidebar** · Fixed scroll jumps in long Android conversations and a potential iOS crash on Codex messages with images. Trajectory entries show dates, and the desktop sidebar defaults to compact mode.
-- **HarmonyOS** · Choose a workspace when starting a conversation, view Host images inline, and tap file cards for in-app previews. Background notifications are now available. Fixed stalled image reads and notifications reappearing after dismissal.
-- **Session recovery** · Fixed duplicate Codex messages where history overlapped with live updates, out-of-order ACP events across pages, and stale login or refresh responses overwriting state after an account switch.
-- **Connection reliability** · Fixed relay disconnects when several sessions load their lists at once. Clients now track fallback separately for each route to avoid repeated reconnects on unstable direct connections. The plugin falls back to werift on Linux systems without glibc or if the native WebRTC helper crashes.
-- **Host and terminal** · Added support for the DeepSeek Harness 0.3 device hub and interrupting user subagents. Fixed trust checks during concurrent revocation and reconnection, applied consistent path restrictions to Codex and workspace reads, and fixed resource leaks after terminal exit and WebSocket preview shutdown.
-- **Standalone P2P SDK** · [ds-harness-remote-p2p](https://github.com/liguobao/ds-harness-remote/tree/v0.6.11/packages/p2p) pairs browser and Node.js peers with a shared `pairKey` for ordered text and binary messages. Use shared or self-hosted signaling. The standalone SDK supports direct connections via STUN only, with no TURN or server relay.
+- **Self-hosting and devices** · QR pairing requires at least one device already registered to the operator’s account. Retrying a revoked pairing leaves other Host connections intact. Fixed a startup failure when loading trusted devices with long names.
+- **Host and desktop** · Reauthorize a headless Host without replacing its identity. Concurrent logins no longer invalidate fresh credentials. Hosts can configure a local allowlist for third-party RPCs. Desktop task notifications stay unread if navigation fails.
+- **DSH Go Hive (experimental)** · Chat with individual agents or groups, assign tasks and resume Codex and ACP sessions. History now includes other Codex providers and older Antigravity sessions. Tasks remain available for reassignment after errors, truncated replies or member removal.
+- **Agents and mobile** · Added GitHub Copilot CLI support and improved Antigravity session recovery and Codex subagent views. Android and iOS support hardware Enter to send, queued Bot messages and high-contrast themes. Fixed Android text selection across paragraphs, sending new drafts during compaction and attachment cache validation.
+- **HarmonyOS** · Added DS-Bot, queue controls and quoting selected text. Switching conversations clears pending images. Bot send restrictions survive navigation and reconnects. Slash commands no longer appear in the prompt queue.
 
 ## 升级说明 / Upgrade notes
 
-建议同时升级客户端和 Host。升级 Host 前请停止所有 Harness 进程并备份配置与凭据。覆盖安装鸿蒙 HAP 须沿用原签名证书。
+升级 Host 前请停止所有 Harness 进程并备份配置和凭据。覆盖安装鸿蒙 HAP 须沿用原签名证书。鸿蒙旧版草稿缺少归属信息，升级后保留在本地但不会自动填入会话。请在升级前保存所需内容。
 
-Upgrade the client and Host together. Before upgrading the Host, stop all Harness processes and back up profiles and credentials. Sign the HarmonyOS HAP with the original certificate to update an existing installation.
+Stop all Harness processes and back up profiles and credentials before upgrading the Host. Use the original signing certificate for HarmonyOS updates. Save any drafts you need before upgrading. Older HarmonyOS drafts remain on the device but cannot be restored automatically because they lack ownership information.
 
 ## 鸣谢 / Acknowledgments
 
-感谢每一位提交代码、审阅 PR、报告问题和参与测试的贡献者。特别感谢 @xuezhi123go 报告 Linux 上 WebRTC 重连后线程未释放的问题（#872）。
+感谢参与本版开发、测试与反馈的贡献者。Thank you to everyone who contributed, tested and reported issues.
 
-Thank you to everyone who contributed code, reviewed pull requests, reported issues, or tested this release. Special thanks to @xuezhi123go for reporting that WebRTC threads remained active after reconnects on Linux (#872).
-
-- **Timeline、会话与连接恢复 / Timeline, sessions, and connection recovery** · @gcnyin (#940, #943, #944, #952, #953)、@onesmash (#939)、@vccddd (#682, #770)、@luojiyin1987 (#899)
-- **Host、终端与移动端 / Host, terminal, and mobile** · @louqingjie (#941)、@dreamfarer-space (#909–#915, #925–#931, #947)、@KouzakiUmi (#918)、@ccch1mneyyy (#920)、@chengxuyuanXie (#810, #948)
-- **安装器、P2P 与移动端 / Installer, P2P, and mobile** · @sailtrack410 (#772)、@liguobao (#921–#924, #932, #934–#936, #950)
+@gcnyin · @liguobao · @luojiyin1987 · @zzalancelot · @chengxuyuanXie · @dreamfarer-space · @karlmoriaty · @gongfpp · @ccch1mneyyy · @lzl19900514 · @ashishdhillon · @smmisha · @canghai666x · @YZz-S · @yuxuan-fan · @Chsw-CC · @exfps
