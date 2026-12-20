@@ -93,6 +93,7 @@ import {
   extractAndroidBlockSelection,
   markdownToSelectableText,
   projectDiffHunkSelectableText,
+  projectSelectionParts,
   resolveSelectionAnchorRange,
   stripAndroidLinkGlyphs,
 } from '../src/ui/selection-helpers'
@@ -130,6 +131,16 @@ function loadMainActivityActionModePatch(): (contents: string) => string {
 const applyMainActivityActionModePatch = loadMainActivityActionModePatch()
 
 describe('multiline text selection helpers', () => {
+  it('keeps an Android sub-selection in the originating response after Markdown projection', () => {
+    const parts = ['**同一句话**', '同一句话', '最后一段']
+    const { raw, plain, messageRange } = projectSelectionParts(parts, 1, text => markdownToSelectableText(text, parseMarkdownBlocks))
+    expect(raw).toBe(parts.join('\n\n'))
+    expect(plain).toBe('同一句话\n\n同一句话\n\n最后一段')
+    const range = resolveSelectionAnchorRange(plain, { blockText: '同一句话', selStart: 1, selEnd: 3, messageRange })
+    expect(range).toEqual({ start: 7, end: 9 })
+    expect(plain.slice(range.start)).toBe('一句话\n\n最后一段')
+  })
+
   it('projects Markdown AST into clean readable plain text', async () => {
     await runScenarios([
       {
