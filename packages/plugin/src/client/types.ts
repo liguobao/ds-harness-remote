@@ -182,6 +182,8 @@ export interface CursorWorkspaceView extends RemoteWorkspaceView {
 }
 
 export interface RemoteWorkspaceSelection {
+  /** Desktop-only receipt carried through workspace reload. Never sent to the Host. */
+  notification?: { id: string; updatedAt?: number }
   targetDeviceId: string
   workspaceId: string
   backend?: string

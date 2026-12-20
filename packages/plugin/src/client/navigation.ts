@@ -15,6 +15,7 @@ export function mergePendingWorkspaceSelection(
   return {
     ...host,
     sessionId: stored.sessionId,
+    ...(stored.notification ? { notification: stored.notification } : {}),
     ...(host.backend === undefined && stored.backend !== undefined ? { backend: stored.backend } : {}),
   }
 }
@@ -30,6 +31,9 @@ export function storedWorkspaceSelection(): RemoteWorkspaceSelection | undefined
       && value.backend !== 'codex'
       && (typeof value.backend !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(value.backend) || value.backend.toLowerCase() === 'acp')) throw new Error('invalid')
     if (value.sessionId !== undefined && typeof value.sessionId !== 'string') throw new Error('invalid')
+    const receipt = value.notification
+    if (receipt !== undefined && (!receipt || typeof receipt.id !== 'string' || !receipt.id || receipt.id.length > 256
+      || !value.sessionId || (receipt.updatedAt !== undefined && !Number.isSafeInteger(receipt.updatedAt)))) throw new Error('invalid')
     return value as RemoteWorkspaceSelection
   } catch {
     window.sessionStorage.removeItem(pendingWorkspaceSelectionKey)
