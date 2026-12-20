@@ -1,9 +1,10 @@
-import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { accountDeviceDescriptorSchema, type AccountDeviceDescriptor } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
+import type { PairingSession } from './pairing.js'
 
 const TOKEN_SERIALIZE_CHUNK_SIZE = 512
 const TOUCH_DEBOUNCE_MS = 250
@@ -56,7 +57,9 @@ const savedMembershipSchema = z.object({
   revoked: z.boolean(),
 })
 const stateSchema = z.object({
-  version: z.literal(1),
+  // V1 readers discard unknown fields on startup, including every access restriction.
+  version: z.union([z.literal(1), z.literal(2)]),
+  pairings: z.record(z.string().uuid(), z.string()).optional(),
   account: z.string(),
   salt: z.string(),
   verifier: z.string(),
@@ -68,6 +71,7 @@ export type SavedDevice = z.infer<typeof savedDeviceSchema>
 export type SavedMembership = z.infer<typeof savedMembershipSchema>
 type SavedToken = z.infer<typeof tokenSchema>
 type SaveSnapshot = {
+  pairings?: Record<string, string>
   devices?: Record<string, SavedDevice>
   memberships?: Record<string, SavedMembership>
   tokens?: Record<string, SavedToken>
@@ -95,7 +99,7 @@ export interface PairingSideCredentials {
 }
 
 export type CompletePairingResult =
-  | { ok: true; hostCredentials: PairingSideCredentials; mobileCredentials: PairingSideCredentials }
+  | { ok: true; membershipId: string; hostCredentials: PairingSideCredentials; mobileCredentials: PairingSideCredentials }
   | { ok: false; failureReason: string }
 
 function membershipKey(hostDeviceId: string, clientDeviceId: string): string {
@@ -110,9 +114,10 @@ function successor(token: string, nonce: string, deviceId: string) {
   return { accessToken: derive('access'), refreshToken: derive('refresh') }
 }
 
-/** Single-process store. Only token digests and public identities reach disk. */
+/** Single-process store. Pairing recovery records are sealed separately from token digests. */
 export class Store {
   private state: z.infer<typeof stateSchema>
+  private readonly pairingKey: Buffer
   private writeQueue: Promise<void> = Promise.resolve()
   private touchTimer: ReturnType<typeof setTimeout> | undefined
   private touchDirty = false
@@ -122,16 +127,23 @@ export class Store {
     const { errorName, errorCode } = redactPersistError(error)
     console.error('Store background save failed:', errorCode ? `${errorName} (${errorCode})` : errorName)
   }
-  constructor(private readonly file: string, readonly account: string, password: string) {
+  constructor(private readonly file: string, readonly account: string, password: string, pairingEnabled = true) {
     const previous = existsSync(file) ? stateSchema.parse(JSON.parse(readFileSync(file, 'utf8'))) : undefined
     const salt = previous?.salt ?? secret()
     const verifier = scryptSync(password, salt, 32).toString('hex')
-    this.state = previous ?? { version: 1, account, salt, verifier, devices: {}, tokens: {} }
+    // The stored login verifier must not be sufficient to open recovery records.
+    this.pairingKey = scryptSync(password, JSON.stringify(['dsh-pairing-storage/v1', account, salt]), 32)
+    this.state = previous ?? { version: 2, account, salt, verifier, devices: {}, tokens: {} }
     if (this.state.account !== account) {
       this.state.devices = {}
       delete this.state.memberships
     }
-    if (this.state.account !== account || !equal(this.state.verifier, verifier)) this.state.tokens = {}
+    if (this.state.account !== account || !equal(this.state.verifier, verifier)) {
+      this.state.tokens = {}
+      delete this.state.pairings
+    }
+    if (!pairingEnabled) delete this.state.pairings
+    this.state.version = 2
     Object.assign(this.state, { account, verifier })
     this.saveSync()
   }
@@ -175,7 +187,9 @@ export class Store {
       const devices = snapshot?.devices ?? this.state.devices
       const memberships = snapshot?.memberships ?? this.state.memberships
       const tokens = snapshot?.tokens ?? this.state.tokens
+      const pairings = snapshot?.pairings ?? this.state.pairings
       const header = JSON.stringify({
+        ...(pairings && Object.keys(pairings).length > 0 ? { pairings } : {}),
         version: this.state.version,
         account: this.state.account,
         salt: this.state.salt,
@@ -214,6 +228,47 @@ export class Store {
       throw error
     }
   }
+  private sealPairing(session: PairingSession): string {
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', this.pairingKey, iv)
+    cipher.setAAD(Buffer.from(session.sessionId))
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(session)), cipher.final()])
+    return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url')
+  }
+
+  loadPairings(): PairingSession[] {
+    return Object.entries(this.state.pairings ?? {}).map(([id, value]) => {
+      const data = Buffer.from(value, 'base64url')
+      const decipher = createDecipheriv('aes-256-gcm', this.pairingKey, data.subarray(0, 12))
+      decipher.setAAD(Buffer.from(id))
+      decipher.setAuthTag(data.subarray(12, 28))
+      const plaintext = Buffer.concat([decipher.update(data.subarray(28)), decipher.final()])
+      try {
+        const session = JSON.parse(plaintext.toString()) as PairingSession
+        if (session.sessionId !== id) throw new Error('Invalid pairing record')
+        return session
+      } finally {
+        plaintext.fill(0)
+      }
+    })
+  }
+
+  async savePairings(updates: PairingSession[], removed: string[] = []): Promise<void> {
+    await this.enqueue(async () => {
+      const pairings = { ...this.state.pairings }
+      for (const id of removed) delete pairings[id]
+      for (const session of updates) pairings[session.sessionId] = this.sealPairing(session)
+      await this.save({ pairings })
+      this.state.pairings = pairings
+    })
+  }
+
+  canRecoverPairing(credentials: PairingSideCredentials): boolean {
+    const token = this.state.tokens[hash(credentials.tokens.refreshToken)]
+    return token?.kind === 'refresh' && token.deviceId === credentials.device.deviceId
+      && !token.used && token.expires > Date.now()
+  }
+
   get(id: string): SavedDevice {
     const d = Object.hasOwn(this.state.devices, id) ? this.state.devices[id] : undefined
     if (!d) throw new ApiError('DEVICE_NOT_FOUND', 404)
@@ -254,7 +309,7 @@ export class Store {
       return { membershipId: edge.membershipId, authorizedAt: edge.authorizedAt }
     }
     if (!this.isPairingRestricted(source) && !this.isPairingRestricted(target) && this.accountKindOf(source) === 'standard') {
-      return { membershipId: `account:${hash(owner).slice(0, 16)}`, authorizedAt: 0 }
+      return { membershipId: `account:${hash(JSON.stringify([owner, hostId, clientId]))}`, authorizedAt: 0 }
     }
     return undefined
   }
@@ -293,7 +348,7 @@ export class Store {
         },
       })
     }
-    all.sort((a, b) => a.membershipId.localeCompare(b.membershipId) || a.peer.deviceId.localeCompare(b.peer.deviceId))
+    all.sort((a, b) => a.membershipId < b.membershipId ? -1 : a.membershipId > b.membershipId ? 1 : 0)
     const filtered = cursor ? all.filter(item => item.membershipId > cursor) : all
     const items = filtered.slice(0, limit)
     const nextCursor = filtered.length > limit ? items.at(-1)!.membershipId : null
@@ -326,8 +381,12 @@ export class Store {
       this.onRevokePair(hostId, clientId)
     })
   }
-  async completePairing(hostInput: PairingDeviceInput, mobileInput: PairingDeviceInput): Promise<CompletePairingResult> {
+  async completePairing(session: PairingSession): Promise<CompletePairingResult> {
     return this.enqueue(async () => {
+      if (session.state !== 'approved' || !session.mobile || Date.now() >= session.expiresAt) {
+        throw new ApiError('PAIRING_CLOSED', 409)
+      }
+      const { host: hostInput, mobile: mobileInput } = session
       if (hostInput.role !== 'host' || mobileInput.role !== 'client'
         || hostInput.deviceId === mobileInput.deviceId
         || hostInput.identityKey === mobileInput.identityKey) {
@@ -389,7 +448,7 @@ export class Store {
               role: 'host',
               platform: hostInput.platform,
               identityKey: hostInput.identityKey,
-              clientVersion: hostInput.clientVersion ?? '0.6.4',
+              clientVersion: hostInput.clientVersion ?? 'unknown',
               ...(hostInput.harnessVersion ? { harnessVersion: hostInput.harnessVersion } : {}),
             },
             revoked: false,
@@ -408,7 +467,7 @@ export class Store {
               role: 'client',
               platform: mobileInput.platform,
               identityKey: mobileInput.identityKey,
-              clientVersion: mobileInput.clientVersion ?? '0.6.4',
+              clientVersion: mobileInput.clientVersion ?? 'unknown',
             },
             revoked: false,
             lastSeenAt: 0,
@@ -440,14 +499,8 @@ export class Store {
       }
       const hostPrep = this.prepareIssue(hostInput.deviceId, undefined, undefined, undefined, this.state.tokens)
       const mobilePrep = this.prepareIssue(mobileInput.deviceId, undefined, undefined, undefined, hostPrep.tokens)
-      await this.save({ devices: candidateDevices, memberships: candidateMemberships, tokens: mobilePrep.tokens })
-      this.state.devices[hostInput.deviceId] = hostDevice
-      this.state.devices[mobileInput.deviceId] = mobileDevice
-      this.state.memberships = candidateMemberships
-      this.state.tokens = mobilePrep.tokens
-
-      return {
-        ok: true,
+      const credentials = {
+        membershipId: candidateMemberships[key]!.membershipId,
         hostCredentials: {
           account: ownerAccount,
           accountKind,
@@ -465,6 +518,19 @@ export class Store {
           tokens: mobilePrep.issued,
         },
       }
+      const pairings = {
+        ...this.state.pairings,
+        [session.sessionId]: this.sealPairing({ ...session, state: 'completed', ...credentials }),
+      }
+      // Publish both sides' recovery results in the same rename as the grant.
+      await this.save({ pairings, devices: candidateDevices, memberships: candidateMemberships, tokens: mobilePrep.tokens })
+      this.state.devices[hostInput.deviceId] = hostDevice
+      this.state.devices[mobileInput.deviceId] = mobileDevice
+      this.state.memberships = candidateMemberships
+      this.state.tokens = mobilePrep.tokens
+
+      this.state.pairings = pairings
+      return { ok: true, ...credentials }
     })
   }
   async register(descriptor: AccountDeviceDescriptor, options?: { allowExisting?: boolean; authorize?: () => void }): Promise<IssuedTokens> {
@@ -487,22 +553,7 @@ export class Store {
       const oldHarnessVersion = old?.descriptor.role === 'host' ? old.descriptor.harnessVersion : undefined
       const candidateDevice: SavedDevice = { descriptor: { ...descriptor }, revoked: false, lastSeenAt: oldLastSeenAt }
       const candidateDevices: Record<string, SavedDevice> = { ...this.state.devices, [descriptor.deviceId]: candidateDevice }
-      let candidateMemberships: Record<string, SavedMembership> | undefined
-      if (this.state.memberships) {
-        const next: Record<string, SavedMembership> = {}
-        let changed = false
-        for (const [k, edge] of Object.entries(this.state.memberships)) {
-          const involvesSelf = edge.hostDeviceId === descriptor.deviceId || edge.clientDeviceId === descriptor.deviceId
-          const otherId = edge.hostDeviceId === descriptor.deviceId ? edge.clientDeviceId : edge.hostDeviceId
-          const other = this.getRaw(otherId)
-          if (involvesSelf && edge.revoked && edge.ownerAccount === this.account && other && !this.isPairingRestricted(other)) {
-            changed = true
-            continue
-          }
-          next[k] = edge
-        }
-        if (changed) candidateMemberships = next
-      }
+      // A login refreshes credentials only. Keep revoked edges until explicit re-pairing.
       const { tokens: candidateTokens, issued } = this.prepareIssue(
         descriptor.deviceId,
         undefined,
@@ -511,7 +562,6 @@ export class Store {
       )
       await this.save({
         devices: candidateDevices,
-        ...(candidateMemberships !== undefined ? { memberships: candidateMemberships } : {}),
         tokens: candidateTokens,
       })
       const committedDescriptor: AccountDeviceDescriptor = { ...descriptor }
@@ -530,7 +580,6 @@ export class Store {
         revoked: false,
         lastSeenAt: committedLastSeenAt,
       }
-      if (candidateMemberships !== undefined) this.state.memberships = candidateMemberships
       this.state.tokens = candidateTokens
       if (old) this.onInvalidate(descriptor.deviceId)
       return issued

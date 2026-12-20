@@ -107,6 +107,11 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
   return {
     async refreshWorkspaces(backend = get().workspaceCatalog?.backend ?? 'harness') {
       if (get().connection.phase !== 'connected') return
+      if (backend === 'harness' && get().agentsOnly) {
+        const firstAgent = connection.hasCodex() ? 'codex' : connection.acpBackendIds()[0]
+        if (!firstAgent) return
+        backend = firstAgent
+      }
       const scope = captureConnection()
       const refresh = ++refreshGeneration
       const metadataVersion = catalogMutationVersion(connection, backend)

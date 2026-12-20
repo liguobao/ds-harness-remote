@@ -82,6 +82,7 @@ export class AndroidRemoteRuntime {
     return this.client.rpc<T>(method, params, signal)
   }
   configureHistory(compact: boolean) { return this.client.configureHistory(compact) }
+  get agentsOnly() { return this.connected && this.client.agentsOnly === true }
   requireProxy() { return this.client.requireProxy() }
   readSessionImageAttachment(sessionId: string, attachment: Record<string, unknown>, signal: AbortSignal) {
     return this.client.readSessionImageAttachment(sessionId, attachment, signal)

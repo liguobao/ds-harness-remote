@@ -705,7 +705,7 @@ export class Gateway {
       if (preferredTransports.length === 0) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
       const isModernHost = host.modern
       const shouldDrop = (existing: Link) =>
-        existing.clientPeer === peer || (!isModernHost && existing.host === host.id)
+        existing.host === host.id && (existing.clientPeer === peer || !isModernHost)
       let clientLinkCount = 0
       let provisionalPairCount = 0
       let survivingLinkCount = 0
