@@ -967,6 +967,19 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           : null,
         manualRpcSetting))
 
+    const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+      React.createElement('div', null,
+        React.createElement('strong', null, t('taskNotifications')),
+        React.createElement('p', null, t('taskNotificationsHint'))),
+      React.createElement('input', {
+        type: 'checkbox', role: 'switch', checked: taskNotifications,
+        disabled: taskNotificationsBusy || !writable, 'aria-label': t('taskNotifications'),
+        onChange: (event: Event) => void setTaskNotificationAlerts((event.target as HTMLInputElement).checked),
+      }))
+
+    const visibleSwitches = association === undefined
+      ? [remoteToolsEnabled, taskNotifications]
+      : [hostStatus?.authorized === true, terminalEnabled, remoteToolsEnabled, taskNotifications]
     const developmentSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
       React.createElement('div', { className: 'dshRemoteDebugLogGroup' },
         React.createElement('div', { className: 'dshRemoteDebugLogHeader' },
@@ -1061,42 +1074,46 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                           ? 'dshRemoteLogLine isDebug'
                           : 'dshRemoteLogLine',
                   }, entry.line))))),
-      association === undefined ? null : React.createElement('div', { className: 'dshRemoteHostControls' },
-        React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-          React.createElement('div', null,
-            React.createElement('strong', null, t('allowControlCurrentDevice')),
-            React.createElement('p', null, t('thisMachineHost'))),
-          React.createElement('input', {
-            type: 'checkbox', role: 'switch', disabled: busy,
-            'aria-label': t('allowControlCurrentDevice'),
-            checked: hostStatus?.authorized === true,
-            onChange: (event: Event) => void setCurrentDeviceControl((event.target as HTMLInputElement).checked),
-          })),
-        React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-          React.createElement('div', null,
-            React.createElement('strong', null, t('terminalRemote')),
-            React.createElement('p', null, t('terminalRemoteHint'))),
-          React.createElement('input', {
-            type: 'checkbox', role: 'switch', checked: terminalEnabled,
-            disabled: busy || terminalBusy || !writable, 'aria-label': t('terminalRemote'),
-            onChange: (event: Event) => void setTerminalRemote((event.target as HTMLInputElement).checked),
-          }))),
-      React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-        React.createElement('div', null,
-          React.createElement('strong', null, t('remoteTools')),
-          React.createElement('p', null, t('remoteToolsHint'))),
-        React.createElement('input', {
-          type: 'checkbox', role: 'switch', checked: remoteToolsEnabled,
-          disabled: remoteToolsBusy || !writable, 'aria-label': t('remoteTools'),
-          onChange: (event: Event) => {
-            const enabled = (event.target as HTMLInputElement).checked
-            setRemoteToolsEnabled(enabled)
-            void setRemoteTools(enabled)
-          },
-        })),
+      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting', open: true },
+        settingsSummary(t('featureSwitches'), t('featureSwitchesHint'),
+          `${visibleSwitches.filter(Boolean).length}/${visibleSwitches.length}`),
+        React.createElement('div', { className: 'dshRemoteAgentList dshRemoteSwitchCard' },
+          association === undefined ? null : React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+              React.createElement('div', null,
+                React.createElement('strong', null, t('allowControlCurrentDevice')),
+                React.createElement('p', null, t('thisMachineHost'))),
+              React.createElement('input', {
+                type: 'checkbox', role: 'switch', disabled: busy,
+                'aria-label': t('allowControlCurrentDevice'),
+                checked: hostStatus?.authorized === true,
+                onChange: (event: Event) => void setCurrentDeviceControl((event.target as HTMLInputElement).checked),
+              })),
+            React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+              React.createElement('div', null,
+                React.createElement('strong', null, t('terminalRemote')),
+                React.createElement('p', null, t('terminalRemoteHint'))),
+              React.createElement('input', {
+                type: 'checkbox', role: 'switch', checked: terminalEnabled,
+                disabled: busy || terminalBusy || !writable, 'aria-label': t('terminalRemote'),
+                onChange: (event: Event) => void setTerminalRemote((event.target as HTMLInputElement).checked),
+              }))),
+          React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+            React.createElement('div', null,
+              React.createElement('strong', null, t('remoteTools')),
+              React.createElement('p', null, t('remoteToolsHint'))),
+            React.createElement('input', {
+              type: 'checkbox', role: 'switch', checked: remoteToolsEnabled,
+              disabled: remoteToolsBusy || !writable, 'aria-label': t('remoteTools'),
+              onChange: (event: Event) => {
+                const enabled = (event.target as HTMLInputElement).checked
+                setRemoteToolsEnabled(enabled)
+                void setRemoteTools(enabled)
+              },
+            })),
+          taskNotificationSetting)),
     )
 
-    // The entry style is presentation only, so it lives beside the development
     const resetIdentity = async (): Promise<void> => {
       if (!window.confirm(t('resetIdentityConfirm'))) return
       const run = ++associationReadRun.current
@@ -1214,7 +1231,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           }, t('retryStartup')))
       : null
 
-    // switches instead of inside the Host-facing settings block.
     const sidebarEntrySetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
         React.createElement('strong', null, t('sidebarEntry')),
@@ -1232,16 +1248,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         disabled: sidebarEntryBusy || !writable,
         onClick: () => void setSidebarEntryStyle(choice.value),
       }, t(choice.label)))))
-
-    const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-      React.createElement('div', null,
-        React.createElement('strong', null, t('taskNotifications')),
-        React.createElement('p', null, t('taskNotificationsHint'))),
-      React.createElement('input', {
-        type: 'checkbox', role: 'switch', checked: taskNotifications,
-        disabled: taskNotificationsBusy || !writable, 'aria-label': t('taskNotifications'),
-        onChange: (event: Event) => void setTaskNotificationAlerts((event.target as HTMLInputElement).checked),
-      }))
 
     const saveHive = async (enabled: boolean): Promise<void> => {
       if (busy || hiveBusy || !writable) return
@@ -1604,7 +1610,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               startupErrorBanner,
               developmentSetting,
               sidebarEntrySetting,
-              taskNotificationSetting,
               hiveSetting,
               acpSetting,
               remoteRpcAllowlistSetting,
@@ -1668,7 +1673,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('code', null, hostDeviceId || '—'))),
               developmentSetting,
               sidebarEntrySetting,
-              taskNotificationSetting,
               hiveSetting,
               acpSetting,
               remoteRpcAllowlistSetting,
