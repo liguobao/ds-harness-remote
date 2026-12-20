@@ -4,7 +4,8 @@ import { HostPluginBundle, readPluginInventory } from './PluginInventory';
 import { RemoteClientCore } from './RemoteClientCore';
 import { logInfo, logWarn, logError } from '../util/Log';
 import { RemoteGateway, RemoteGatewayError, RemoteGatewayStream, StreamHandler, toGatewayError } from './RemoteGateway';
-import { jsonStr, asRecord, asArray, asBool } from '../protocol/Types';
+import { jsonStr, jsonNum, asRecord, asArray, asBool } from '../protocol/Types';
+import { parseQueuedPrompts, QueuedPrompt } from '../util/QueuedPrompts';
 import { NetTrace } from '../util/NetTrace';
 import { randomId } from '../crypto/Bytes';
 import { util } from '@kit.ArkTS';
@@ -15,6 +16,14 @@ export class DirectoryEntry {
   path: string = '';
   isDirectory: boolean = false;
   size: number = 0;
+}
+
+/** 本会话可见的一个技能（`skills/list`）：`/名字` 即可调用。 */
+export class HarnessSkill {
+  name: string = '';
+  description: string = '';
+  /** 是否同时提供给模型自动调用；否则只能由用户手打 `/名字`。 */
+  modelInvocable: boolean = false;
 }
 
 export const WORKSPACE_TEXT_PAGE_LINES: number = 200;
@@ -108,6 +117,9 @@ export class HarnessRemoteSession {
   sessionId: string = '';
   updatedAt: number = 0;
   running: boolean = false;
+  /** 正在排队、等本轮结束后才发出去的消息。 */
+  queued: QueuedPrompt[] = [];
+  hasQueueSnapshot: boolean = false;
   blank: boolean = false;
   /** `'subagent'` 表示子代理会话；列表默认不展示（对齐 Desktop/Android）。 */
   origin: string = '';
@@ -175,6 +187,7 @@ export class HarnessAlphaClient {
   private onFrame: (frame: HarnessClientFrame) => void;
   private hostSessionFormat: number;
   readonly supportsWorkspaceGit: boolean;
+  readonly supportsWorkspaceUpload: boolean;
   readonly supportsSessionListArchiveFilter: boolean;
   private sessionsCache: Map<string, HarnessRemoteSession> = new Map();
   private followCursors: Map<string, number> = new Map();
@@ -184,12 +197,17 @@ export class HarnessAlphaClient {
   private assistantState: AssistantStreamState | undefined = undefined;
   private followGeneration: number = 0;
   private eventClientId: string = '';
+  /** `$events` 重开闸门，防止 onClosed 与重开失败互相递归。 */
+  private eventsReopening: boolean = false;
+  /** 连接已关：重开逻辑据此停手。 */
+  private closed: boolean = false;
 
   constructor(core: RemoteClientCore, hostSessionFormat: number,
     onFrame: (frame: HarnessClientFrame) => void, capabilities: string[]) {
     this.core = core;
     this.gateway = new RemoteGateway(core, capabilities.includes('harness.remote.stream.transfer.v1'));
     this.supportsWorkspaceGit = capabilities.includes('workspace.git.read.v1');
+    this.supportsWorkspaceUpload = capabilities.includes('workspace.upload.v1');
     this.supportsSessionListArchiveFilter = capabilities.includes('remote.session.list.archive-filter.v1');
     this.onFrame = onFrame;
     this.hostSessionFormat = hostSessionFormat;
@@ -197,7 +215,7 @@ export class HarnessAlphaClient {
 
   /** Open the `$events` stream (approval/question waterfalls). */
   async start(): Promise<void> {
-    if (this.eventsStream !== undefined) {
+    if (this.eventsStream !== undefined || this.closed) {
       return;
     }
     const handler: StreamHandler = new StreamHandler();
@@ -206,13 +224,36 @@ export class HarnessAlphaClient {
     };
     handler.onClosed = (error: RemoteGatewayError | undefined) => {
       this.eventsStream = undefined;
+      // 这条流只承载审批/问答这类交互。它单独断掉时整条连接还是好的，所以
+      // 连接层不会重连——以前就永远收不到下一次审批，手机上「界面卡住没反应」。
+      // 这里自己重开一次；重开失败就退回让连接层处理。
       if (error !== undefined) {
         this.emitStreamFailure(error);
       }
+      this.reopenEvents();
     };
     const args: Record<string, Object> = {};
     const payload: Record<string, Object> = { 'args': args };
     this.eventsStream = await this.gateway.open('$events', payload, handler);
+  }
+
+  /** Reopen a dropped `$events` stream once; a failure goes to the connection layer. */
+  private reopenEvents(): void {
+    if (this.closed || this.eventsReopening) {
+      return;
+    }
+    this.eventsReopening = true;
+    setTimeout(() => {
+      this.eventsReopening = false;
+      if (this.closed || this.eventsStream !== undefined) {
+        return;
+      }
+      this.start().catch((error: Object) => {
+        this.emitStreamFailure(error instanceof Error
+          ? new RemoteGatewayError('EVENTS_UNAVAILABLE', error.message)
+          : new RemoteGatewayError('EVENTS_UNAVAILABLE', 'The Host event stream could not reopen.'));
+      });
+    }, 1_000);
   }
 
   async close(notifyRemote: boolean): Promise<void> {
@@ -230,6 +271,9 @@ export class HarnessAlphaClient {
     }
     this.pendingEvents.clear();
     this.eventClientId = '';
+    // 主动关闭连接：重开闸门必须同时关上，否则 onClosed 的定时器会在
+    // 断线后仍去开流（新的连接会新建 client，旧 client 的重开纯属浪费）。
+    this.closed = true;
   }
 
   async sessionList(timeoutMs?: number, archivedFilter?: string): Promise<HarnessRemoteSession[]> {
@@ -534,6 +578,70 @@ export class HarnessAlphaClient {
     return snapshot;
   }
 
+  /**
+   * 把本地文件上传到会话工作区，返回提交后的相对路径（`./名字`）。
+   *
+   * 主机不给通用写文件能力，唯一入口是 `workspace.upload.*` 这一组受限 RPC。
+   * `read` 由调用方给，这样同一套上传逻辑既能喂内存字节也能喂文件句柄。
+   */
+  async uploadWorkspaceFile(sessionId: string, name: string,
+    read: (offset: number, length: number) => Uint8Array, totalBytes: number,
+    onProgress?: (sent: number, total: number) => void): Promise<string> {
+    if (!this.supportsWorkspaceUpload) {
+      throw new RemoteGatewayError('FEATURE_NOT_SUPPORTED', 'The Host does not support workspace upload.');
+    }
+    if (!Number.isSafeInteger(totalBytes) || totalBytes < 0) {
+      throw new RemoteGatewayError('UPLOAD_INVALID', 'Invalid upload size.');
+    }
+    const uploadId: string = randomId();
+    const scope: Record<string, Object> = { 'sessionId': sessionId, 'uploadId': uploadId };
+    let opened: boolean = false;
+    try {
+      const openParams: Record<string, Object> = { 'sessionId': sessionId, 'uploadId': uploadId };
+      openParams['name'] = name;
+      openParams['totalBytes'] = totalBytes;
+      const open = asRecord(await this.core.rpc('workspace.upload.open', openParams));
+      opened = true;
+      const chunkBytes: number = open === undefined ? 0 : jsonNum(open, 'chunkBytes', 0);
+      if (chunkBytes <= 0 || chunkBytes > 256 * 1024) {
+        throw new RemoteGatewayError('UPLOAD_INVALID', 'The Host returned an invalid chunk size.');
+      }
+      const helper: util.Base64Helper = new util.Base64Helper();
+      let offset: number = 0;
+      while (offset < totalBytes) {
+        const length: number = Math.min(chunkBytes, totalBytes - offset);
+        const chunk: Uint8Array = read(offset, length);
+        if (chunk.byteLength !== length) {
+          throw new RemoteGatewayError('UPLOAD_INVALID', 'The file changed while it was being read.');
+        }
+        const chunkParams: Record<string, Object> = { 'sessionId': sessionId, 'uploadId': uploadId };
+        chunkParams['offset'] = offset;
+        chunkParams['data'] = helper.encodeToStringSync(chunk);
+        const ack = asRecord(await this.core.rpc('workspace.upload.chunk', chunkParams));
+        offset += length;
+        if (ack === undefined || jsonNum(ack, 'receivedBytes', -1) !== offset) {
+          throw new RemoteGatewayError('UPLOAD_INVALID', 'The Host did not acknowledge the chunk.');
+        }
+        if (onProgress !== undefined) {
+          onProgress(offset, totalBytes);
+        }
+      }
+      const result = asRecord(await this.core.rpc('workspace.upload.commit', scope));
+      const path: string = result === undefined ? '' : jsonStr(result, 'path', '');
+      if (path.length === 0) {
+        throw new RemoteGatewayError('UPLOAD_INVALID', 'The Host returned no committed path.');
+      }
+      return path;
+    } catch (error) {
+      // 打开过就必须收尾，否则这次上传会一直占着主机的两个名额之一直到超时。
+      if (opened) {
+        this.core.rpc('workspace.upload.abort', scope, 5000).catch(() => undefined);
+      }
+      // ArkTS 不允许 throw 任意类型（arkts-limited-throw）。
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
   private async workspaceGitCall(method: string, args: Record<string, Object>): Promise<Record<string, Object>> {
     if (!this.supportsWorkspaceGit) {
       throw new RemoteGatewayError('FEATURE_NOT_SUPPORTED', 'The Host does not support workspace Git review.');
@@ -605,6 +713,38 @@ export class HarnessAlphaClient {
         if (record !== undefined) {
           out.push(record);
         }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 本会话可见的技能目录（`skills/list`）。
+   * 形状按 Host descriptor：`{ args: { request: { sessionId } } }` → `{ skills: [...] }`。
+   * `path` 是可选的 SKILL.md 绝对路径，客户端用不到，只要名字/描述。
+   */
+  async skillsList(sessionId: string): Promise<HarnessSkill[]> {
+    const request: Record<string, Object> = { 'sessionId': sessionId };
+    const args: Record<string, Object> = { 'request': request };
+    const value: Object = await this.callValue('skills/list', args);
+    const root: Record<string, Object> | undefined = asRecord(value);
+    const rows: Object[] | undefined = root !== undefined ? asArray(root['skills']) : undefined;
+    const out: HarnessSkill[] = [];
+    if (rows !== undefined) {
+      for (const row of rows) {
+        const record: Record<string, Object> | undefined = asRecord(row);
+        if (record === undefined) {
+          continue;
+        }
+        const name: string = jsonStr(record, 'name', '');
+        if (name.length === 0) {
+          continue;
+        }
+        const skill: HarnessSkill = new HarnessSkill();
+        skill.name = name;
+        skill.description = jsonStr(record, 'description', '');
+        skill.modelInvocable = asBool(record['modelInvocable']) === true;
+        out.push(skill);
       }
     }
     return out;
@@ -937,6 +1077,19 @@ export class HarnessAlphaClient {
     return ids;
   }
 
+  /**
+   * 改排队消息的去向：`steer` 插队立刻发，`remove` 从队列里撤掉。
+   * HOST 端方法名见 harness-remote-bridge 的放行清单 `session/updateQueue`。
+   */
+  async updateQueue(sessionId: string, itemId: string, kind: string): Promise<void> {
+    const action: Record<string, Object> = { 'kind': kind };
+    const request: Record<string, Object> = { 'sessionId': sessionId, 'itemId': itemId, 'action': action };
+    const args: Record<string, Object> = { 'request': request };
+    const result = asRecord(await this.callValue('session/updateQueue', args));
+    if (result?.['accepted'] !== true) {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host did not accept the queue update.');
+    }
+  }
   /** 检索当前主机上的会话正文。 */
   async sessionSearch(query: string): Promise<HarnessRemoteSession[]> {
     const request: Record<string, Object> = { 'query': query };
@@ -1289,6 +1442,14 @@ export class HarnessAlphaClient {
       this.eventClientId = jsonStr(root, 'clientId', '');
       return;
     }
+    if (type === 'emit') {
+      const event: string = jsonStr(root, 'event', '');
+      const args: Object[] | undefined = asArray(root['args']);
+      if (event.length > 0 && args !== undefined) {
+        this.routeForwardedEvent(event, args);
+      }
+      return;
+    }
     if (type === 'waterfall') {
       const eventId: string = jsonStr(root, 'eventId', '');
       const agentId: string = jsonStr(root, 'agentId', '');
@@ -1304,6 +1465,67 @@ export class HarnessAlphaClient {
       if (eventId.length > 0) {
         this.cancelRemoteEvent(eventId);
       }
+    }
+  }
+
+  /**
+   * Forwarded session lifecycle (`{type:'emit', event, args}`)。
+   *
+   * 这些帧以前被整类丢掉，后果是：桌面上新建/改名的会话在手机上永远不出现，
+   * 开跑的会话也一直显示原样，用户以为界面卡死。只取能驱动会话列表的几类，
+   * 其余（policy/analytics 等）与聊天无关，不转发。
+   */
+  private routeForwardedEvent(event: string, args: Object[]): void {
+    if (event === 'api-session/added' || event === 'api-session/updated') {
+      // 这两类的 args[0] 是对象（带 sessionId/title/projections），不是裸 id。
+      const raw: Record<string, Object> | undefined = args.length > 0 ? asRecord(args[0]) : undefined;
+      if (raw === undefined) {
+        return;
+      }
+      const added: HarnessRemoteSession | undefined = sessionFromForwarded(raw);
+      if (added === undefined) {
+        return;
+      }
+      const payload: Record<string, Object> = { 'type': 'session/add', 'session': added };
+      if (event === 'api-session/added') {
+        payload['known'] = this.sessionsCache.has(added.sessionId);
+      }
+      this.sessionsCache.set(added.sessionId, added);
+      this.emitFrame('', payload);
+      return;
+    }
+    if (event === 'api-session/removed') {
+      const removed: string = args.length > 0 && typeof args[0] === 'string' ? args[0] as string : '';
+      if (removed.length === 0) {
+        return;
+      }
+      this.emitFrame('', { 'type': 'session/remove', 'sessionId': removed });
+      return;
+    }
+    const sessionId: string = args.length > 0 && typeof args[0] === 'string' ? args[0] as string : '';
+    if (sessionId.length === 0) {
+      return;
+    }
+    if (event === 'api-session/status') {
+      const running: boolean = args.length > 1 && args[1] === true;
+      this.emitFrame('', { 'type': 'session/status', 'sessionId': sessionId, 'running': running });
+      return;
+    }
+    if (event === 'api-session/activity') {
+      const updatedAt: Object | undefined = args.length > 1 ? args[1] : undefined;
+      if (typeof updatedAt !== 'number') {
+        return;
+      }
+      this.emitFrame('', { 'type': 'session/activity', 'sessionId': sessionId, 'updatedAt': updatedAt });
+      return;
+    }
+    if (event === 'api-session/error') {
+      const message: string = args.length > 1 && typeof args[1] === 'string' ? args[1] as string : '';
+      const payload: Record<string, Object> = { 'type': 'session/error', 'sessionId': sessionId };
+      if (message.length > 0) {
+        payload['message'] = message;
+      }
+      this.emitFrame('', payload);
     }
   }
 
@@ -1625,6 +1847,8 @@ function normalizeSession(value: Object): HarnessRemoteSession | undefined {
       }
     }
   }
+  session.queued = parseQueuedPrompts(values);
+  session.hasQueueSnapshot = asArray(asRecord(values?.['inbox'])?.['next-turn']) !== undefined;
   if (values !== undefined) {
     const stats: Record<string, Object> | undefined = asRecord(values['sessionStats']);
     const turnsRaw: Object | undefined = stats !== undefined ? stats['turns'] : undefined;
@@ -1637,6 +1861,46 @@ function normalizeSession(value: Object): HarnessRemoteSession | undefined {
     if (typeof projectedTokens === 'number' && typeof contextWindow === 'number' && contextWindow > 0) {
       const pct: number = Math.round(projectedTokens * 100 / contextWindow);
       session.contextPercent = Math.min(100, Math.max(1, pct));
+    }
+  }
+  return session;
+}
+
+/**
+ * 增量会话帧（`api-session/added|updated`）的宽松解析。
+ *
+ * 不能复用 `normalizeSession`：它要求 `updatedAt`/`running`/`blank` 都在，
+ * 而这些增量帧往往只带 `sessionId` + `title`。以前正是因为这一层被拒，
+ * 桌面新建的会话在手机列表里永远不出现、也没有名字。
+ * 这里只要有 id 就收下，缺的字段由列表侧按现状补齐。
+ */
+function sessionFromForwarded(raw: Record<string, Object>): HarnessRemoteSession | undefined {
+  const sessionId: string = jsonStr(raw, 'sessionId', jsonStr(raw, 'id', ''));
+  if (sessionId.length === 0) {
+    return undefined;
+  }
+  const session: HarnessRemoteSession = new HarnessRemoteSession();
+  session.sessionId = sessionId;
+  session.updatedAt = toMs(raw['updatedAt']);
+  session.running = raw['running'] === true;
+  // 增量帧通常不带 blank。缺字段时按「还没有内容」处理：没标题的会话本来就
+  // 是刚建的，显示「新会话」比显示一串 sessionId 更贴近事实。
+  session.blank = raw['blank'] !== false;
+  session.origin = jsonStr(raw, 'origin', '');
+  session.cwd = jsonStr(raw, 'cwd', '');
+  session.title = jsonStr(raw, 'title', jsonStr(raw, 'name', ''));
+  const projections: Record<string, Object> | undefined = asRecord(raw['projections']);
+  const values: Record<string, Object> | undefined = projections !== undefined
+    ? asRecord(projections['values']) : undefined;
+  if (session.title.length === 0 && values !== undefined) {
+    // 标题通常只在 projections.values 里，桌面也是从这里取。
+    const candidates: string[] = ['title', 'sessionTitle', 'conversationTitle'];
+    for (const key of candidates) {
+      const projected: string = jsonStr(values, key, '');
+      if (projected.length > 0) {
+        session.title = projected;
+        break;
+      }
     }
   }
   return session;
