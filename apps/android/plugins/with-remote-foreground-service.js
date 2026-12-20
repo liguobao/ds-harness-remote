@@ -18,6 +18,51 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   private var actionModeOriginViewRef: java.lang.ref.WeakReference<android.view.View>? = null
   private var activeActionModeRef: java.lang.ref.WeakReference<android.view.ActionMode>? = null
   private var inlineSelection: InlineSelection? = null
+  private val proseGesture by lazy { ProseGesture(this) }
+
+  override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+    if (proseGesture.dispatch(event, inlineSelection, { resolveActionModeTextView() }) { selection ->
+        val cancel = android.view.MotionEvent.obtain(event)
+        cancel.action = android.view.MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
+        if (inlineSelection == null) {
+          activeActionModeRef?.get()?.finish()
+          showInlineSelection(selection)
+        }
+      }) return true
+    return super.dispatchTouchEvent(event)
+  }
+
+  private fun showInlineSelection(selection: InlineSelection) {
+    inlineSelection = selection
+    // Predictive back may bypass ReactActivity's AndroidX callback chain.
+    val unregister = if (android.os.Build.VERSION.SDK_INT >= 33) {
+      registerSelectionBack(selection)
+    } else null
+    selection.show {
+      unregister?.invoke()
+      inlineSelection = null
+    }
+  }
+
+  @androidx.annotation.RequiresApi(33)
+  private fun registerSelectionBack(selection: InlineSelection): () -> Unit {
+    val callback = android.window.OnBackInvokedCallback { selection.close() }
+    onBackInvokedDispatcher.registerOnBackInvokedCallback(
+      android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback
+    )
+    return { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+  }
+
+  override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+    if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && inlineSelection != null) {
+      if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) inlineSelection?.close()
+      return true
+    }
+    return super.dispatchKeyEvent(event)
+  }
+
   private var sheetBackTrapCallback: androidx.activity.OnBackPressedCallback? = null
 
   // Registered right after super.onCreate, i.e. after RN registers its own
@@ -210,8 +255,7 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
       val origin = resolveActionModeTextView() ?: return@post
       val selection = InlineSelection.create(origin) ?: return@post
       currentMode.finish()
-      inlineSelection = selection
-      selection.show { inlineSelection = null }
+      showInlineSelection(selection)
     }
   }
 

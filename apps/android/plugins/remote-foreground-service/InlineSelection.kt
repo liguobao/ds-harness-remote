@@ -13,6 +13,7 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityManager
 import androidx.core.view.ViewCompat
@@ -50,6 +51,8 @@ internal class InlineSelection private constructor(
   private val scroll = generateSequence(origin.parent) { it.parent }.filterIsInstance<ScrollView>().firstOrNull()
 
   fun show(done: () -> Unit) {
+    // Cancelling a long press before ActionMode starts can leave a local highlight.
+    (origin.text as? android.text.Spannable)?.let { android.text.Selection.removeSelection(it) }
     onClose = done
     root.addView(this, ViewGroup.LayoutParams(-1, -1))
     updateViewport()
@@ -125,6 +128,11 @@ internal class InlineSelection private constructor(
     }
   }
 
+  fun beginDrag(backwards: Boolean) {
+    dragging = if (backwards) leftHandle else rightHandle
+    mode?.hide(-1L)
+  }
+
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
       val nearest = listOf(leftHandle, rightHandle).minBy { abs(it.x - event.x) + abs(it.y + 9 * density - event.y) }
@@ -132,8 +140,7 @@ internal class InlineSelection private constructor(
         close()
         return false
       }
-      dragging = nearest
-      mode?.hide(-1L)
+      beginDrag(nearest === leftHandle)
       return true
     }
     if (dragging == null) return false
@@ -276,5 +283,56 @@ internal class InlineSelection private constructor(
       if (blocks.size < 2 || origin !in blocks) return null
       return InlineSelection(origin, blocks, group)
     }
+  }
+}
+
+// Android can defer the floating ActionMode until finger-up. Intercept the first
+// drag only after a TextView has selected a word under the original long press.
+internal class ProseGesture(context: android.content.Context) {
+  private val slop = ViewConfiguration.get(context).scaledTouchSlop
+  private val bounds = Rect()
+  private var downX = 0f
+  private var downY = 0f
+  private var downTime = 0L
+  private var candidate = false
+  private var captured = false
+
+  fun dispatch(
+    event: MotionEvent,
+    active: InlineSelection?,
+    findOrigin: () -> TextView?,
+    takeOver: (InlineSelection) -> Unit,
+  ): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        downX = event.x
+        downY = event.y
+        downTime = event.eventTime
+        candidate = active == null
+        captured = false
+      }
+      MotionEvent.ACTION_POINTER_DOWN -> candidate = false
+      MotionEvent.ACTION_MOVE -> if (candidate) {
+        val dx = event.x - downX
+        val dy = event.y - downY
+        if (abs(dx) <= slop && abs(dy) <= slop) return false
+        candidate = false
+        if (event.eventTime - downTime < ViewConfiguration.getLongPressTimeout()) return false
+        val selection = active ?: run {
+          val tv = findOrigin() ?: return false
+          if (!tv.getGlobalVisibleRect(bounds) || !bounds.contains(downX.toInt(), downY.toInt())) return false
+          InlineSelection.create(tv) ?: return false
+        }
+        takeOver(selection)
+        captured = true
+        selection.beginDrag(if (abs(dy) > slop) dy < 0 else dx < 0)
+        selection.onTouchEvent(event)
+        return true
+      }
+    }
+    if (!captured) return false
+    active?.onTouchEvent(event)
+    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) captured = false
+    return true
   }
 }
