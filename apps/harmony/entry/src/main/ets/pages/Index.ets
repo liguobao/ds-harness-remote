@@ -1610,6 +1610,19 @@ struct Index {
     return groups;
   }
 
+  /**
+   * 分组列表的 ForEach 键。ArkUI 对相同键会复用旧列表项（闭包里仍是旧的 SessionFolder），
+   * 所以键必须跟着分组的内容走：工作区快照晚到后会话从「默认」划走、工作区改名或树形层级变化，
+   * 都要让对应的分组重建，否则「默认」会一直显示旧成员表，直到切换页面重建列表才恢复。
+   */
+  private sessionFolderRenderKey(folder: SessionFolder): string {
+    const ids: string[] = [];
+    for (const session of folder.sessions) {
+      ids.push(session.sessionId);
+    }
+    return folder.key + '\u0000' + folder.title + '\u0000' + folder.depth + '\u0000' + ids.join(',');
+  }
+
   private sessionFolderExpanded(folder: SessionFolder): boolean {
     return !this.collapsedSessionGroups.includes(folder.key) &&
       (this.expandedSessionGroups.includes(folder.key) || folder.key === 'recent');
@@ -5416,7 +5429,7 @@ struct Index {
               .borderRadius(22)
               .clip(true)
             }
-          }, (folder: SessionFolder) => folder.key)
+          }, (folder: SessionFolder) => this.sessionFolderRenderKey(folder))
         }
       }
       .layoutWeight(1)
