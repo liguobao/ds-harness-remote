@@ -16,6 +16,8 @@ import { AcpRemoteGateway } from '../src/acp/gateway.js'
 import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
 import { sliceAcpHistoryEvents } from '../src/acp/history-pagination.js'
 import { AcpWorkspaceStore } from '../src/acp/workspace-store.js'
+import { HiveHost } from '../src/hive/host.js'
+import * as transcripts from '../src/acp/adapters/antigravity/transcript-loader.js'
 import { AntigravityAcpError } from '../src/acp/adapters/antigravity-process.js'
 import { attachSessionUpstreamFailure } from '../src/session-upstream-failure.js'
 import { CursorAcpError, type CursorAcpInbound, type CursorAcpLike } from '../src/acp/adapters/cursor-process.js'
@@ -884,6 +886,42 @@ describe('AcpRemoteGateway', () => {
       },
     ])
   }, 20000)
+
+  it('lists, previews and resumes legacy AGY sessions in Hive only with a verified workspace', async () => {
+    const cwd = await realpath(process.cwd())
+    const sessionId = 'legacy-session'
+    const adapter = readyAcp()
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [
+      { id: 'antigravity', enabled: true, command: 'agy', args: ['--input-format', 'stream-json'] },
+    ] }, silentLogger(), () => adapter)
+    const discover = vi.spyOn(transcripts, 'discoverAntigravitySessions').mockImplementation(async path =>
+      !path || path === cwd ? [{ conversationId: sessionId, title: 'saved', createdAt: 1, updatedAt: 2 }] : [])
+    const history = vi.spyOn(transcripts, 'loadTranscriptPage').mockResolvedValue({
+      hasMore: false, events: [{ type: 'event', event: {
+        type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'question' }] },
+      } }],
+    })
+    try {
+      await gateway.start()
+      const peer = gateway.createPeer({ connectionId: 'phone', peerDeviceId: 'device' } as never, async () => undefined)!
+      const codex = { call: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
+      const hive = new HiveHost(codex, () => false, peer, () => gateway.availableBackends())
+      const send = (input: object) => hive.call({ args: { request: { backend: 'acp:antigravity', ...input } } })
+      expect(await send({ op: 'sessions' })).toEqual({ ok: true, result: { sessions: [] } })
+      expect(await send({ op: 'sessions', cwd })).toMatchObject({ result: { sessions: [{ id: sessionId, cwd }] } })
+      expect((await send({ op: 'preview', sessionId, cwd: join(cwd, '..') })).ok).toBe(false)
+      expect(history).not.toHaveBeenCalled()
+      expect(await send({ op: 'preview', sessionId, cwd })).toMatchObject({ result: { events: [{ text: 'question' }] } })
+      expect(await send({ op: 'open', feed: true, target: { kind: 'resume', sessionId, cwd } }))
+        .toMatchObject({ ok: true, result: { sessionId, cwd, status: 'idle' } })
+      expect(adapter.call).toHaveBeenCalledWith('session/load', expect.objectContaining({ sessionId, cwd }), ACP_HISTORY_LOAD_TIMEOUT_MS)
+      hive.close()
+    } finally {
+      discover.mockRestore()
+      history.mockRestore()
+      await gateway.close()
+    }
+  })
 
   it('prewarms only a validated selected AGY directory while listing history', async () => {
     const acp = readyAcp()

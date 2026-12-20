@@ -3,10 +3,11 @@ import { z } from 'zod'
 import type { AgentAcpFrameData, AgentAcpStreamClosedData, CodexAppFrameData, CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
 import type { AcpPeerBridge } from '../acp/peer-bridge.js'
 import { acpBackendLabel } from '../acp/virtual-catalog.js'
-import { extractText } from '../acp/virtual-contract.js'
+import { extractText, piPromptOutcome } from '../acp/virtual-contract.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
+import { codexThreadPages } from '../codex/thread-pages.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
 import { goAcpHistory, goCodexHistory } from './history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
@@ -196,7 +197,8 @@ class Session {
       this.delta(String(this.turn), delta)
     } else if (kind === 'prompt_completed' || kind === 'prompt_failed') {
       if (this.answer) this.message(String(this.turn), this.answer)
-      this.finish(kind === 'prompt_failed' ? 'failed' : update.stopReason === 'cancelled' ? 'cancelled' : 'completed')
+      const outcome = piPromptOutcome(kind, update)
+      this.finish(outcome.kind === 'completed' ? 'completed' : outcome.kind === 'aborted' ? 'cancelled' : 'failed')
     }
   }
 
@@ -528,7 +530,6 @@ export class HiveHost {
     mode?: DirectMode, forRoom = false) {
     if (mode && !acceptsMode(agent, mode)) throw new ModeUnavailable()
     if (this.closed || this.opening) throw new Error('busy')
-    if (!forRoom && Array.from(this.sessions.values()).filter(s => !s.room).length >= maxDirectSessions) throw new Error('busy')
     this.opening = true
     try {
       let result: unknown
@@ -542,6 +543,9 @@ export class HiveHost {
           if (mode && (s.mode !== mode || s.modeChange !== 'idle')) await this.setMode(s, mode)
           return s
         }
+      }
+      if (!forRoom && Array.from(this.sessions.values()).filter(s => !s.room).length >= maxDirectSessions) throw new Error('busy')
+      if (target.kind === 'resume') {
         const { sessionId } = target
         if (agent.acp) {
           const page = await this.acpHistory(agent.acp, sessionId, target.cwd)
@@ -694,13 +698,21 @@ export class HiveHost {
       const agent = this.agent(req.backend)
       if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) }
       if (agent.id !== 'codex') return { sessions: [] }
-      const result = record(await this.peer.call({ method: 'thread/list', params: {
-        limit: 100, archived: false, ...(req.cwd && req.cwd !== '~' ? { cwd: req.cwd } : {}),
-      } }))
-      return { sessions: array(result.data).map(value => {
-        const thread = record(value)
-        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt) }
-      }) }
+      const filter = req.cwd && req.cwd !== '~' ? { cwd: req.cwd } : {}
+      const threads = new Map<string, JsonRecord>()
+      for await (const page of codexThreadPages(params =>
+        this.peer.call({ method: 'thread/list', params: { ...params, ...filter } }))) {
+        if (this.closed) throw new Error('closed')
+        for (const thread of page) {
+          const id = string(thread.id)
+          if (id && !threads.has(id)) threads.set(id, thread)
+          if (threads.size === 100) break
+        }
+        if (threads.size === 100) break
+      }
+      return { sessions: Array.from(threads, ([id, thread]) => ({
+        id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt),
+      })) }
     }
     if (req.op === 'open') {
       return (await this.open(this.agent(req.backend), req.target, req.mode)).view()

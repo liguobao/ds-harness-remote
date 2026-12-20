@@ -874,9 +874,9 @@ export class AcpRemoteGateway {
         const paged = call.params.offset !== undefined
         const found = await discoverAntigravitySessions(path, offset + limit + (paged ? 1 : 0))
         const items = found.slice(offset, offset + limit)
-        if (path) {
-          const cwd = await this.requireExistingDirectory(path)
-          assertCurrent()
+        const cwd = path ? await this.requireExistingDirectory(path) : undefined
+        assertCurrent()
+        if (cwd) {
           for (const { conversationId } of items) {
             const bound = this.sessionBackends.get(conversationId)
             const known = this.sessionCwds.get(conversationId)
@@ -899,8 +899,11 @@ export class AcpRemoteGateway {
         this.logger.info('ACP session list fetched', { count: items.length })
         return {
           ...(paged ? { hasMore: found.length > offset + limit } : {}),
-          items: items.map(item => titles.has(item.conversationId)
-            ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item),
+          items: items.map(item => ({
+            ...item,
+            ...(cwd ? { cwd } : {}),
+            ...(titles.has(item.conversationId) ? { title: titles.get(item.conversationId), titleOverridden: true } : {}),
+          })),
         }
       }
       if (this.isNativeCatalogBackend(backend)) {
