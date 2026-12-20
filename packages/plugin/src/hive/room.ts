@@ -1,6 +1,6 @@
-import type { HiveRemoval } from './settings.js'
+import type { HiveChange } from './settings.js'
 import { z } from 'zod'
-import { bypass, directMode, type DirectMode } from './modes.js'
+import { bypass, directMode, type DirectMode, type ModeOption } from './modes.js'
 import { HiveFeeds, hiveId } from './feed.js'
 
 export const agentId = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/)
@@ -52,6 +52,7 @@ interface Member {
   agent: { id: string; label: string }
   cwd: string
   mode?: DirectMode
+  readonly settingsModes: ModeOption[]
   syntheticBypass: boolean
   modeChange: 'idle' | 'pending' | 'unconfirmed'
   busy: boolean
@@ -127,13 +128,14 @@ export class Room {
       return {
         seat, backend: member.agent.id, label: member.agent.label,
         external: 'host' in member,
+        options: 'host' in member || this.lost.has(member) ? [] : member.settingsModes,
         mode: 'host' in member || member.modeChange !== 'idle' ? undefined : member.mode,
       }
     })
     return { node: this.feeds.id, room: this.id, revision: this.rosterRevision, title: this.title, members }
   }
 
-  matches(selection: HiveRemoval) {
+  matches(selection: HiveChange) {
     return selection.node === this.feeds.id && selection.room === this.id && selection.revision === this.rosterRevision
   }
 

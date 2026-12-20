@@ -106593,9 +106593,17 @@ import { hostname as hostname4 } from "node:os";
 // packages/plugin/src/hive/settings.ts
 var hiveSelectionId = external_exports.string().regex(/^[a-zA-Z0-9_-]{8}$/);
 var hiveSelection = { node: hiveSelectionId, room: hiveSelectionId, revision: external_exports.number().int().nonnegative() };
-var hiveRemoval = external_exports.discriminatedUnion("kind", [
+var hiveSeat = external_exports.string().min(1).max(64);
+var hiveChange = external_exports.discriminatedUnion("kind", [
   external_exports.strictObject({ ...hiveSelection, kind: external_exports.literal("room") }),
-  external_exports.strictObject({ ...hiveSelection, kind: external_exports.literal("member"), seat: external_exports.string().min(1).max(64) })
+  external_exports.strictObject({ ...hiveSelection, kind: external_exports.literal("member"), seat: hiveSeat }),
+  external_exports.strictObject({
+    ...hiveSelection,
+    kind: external_exports.literal("mode"),
+    seat: hiveSeat,
+    previous: external_exports.string().max(64).nullable(),
+    mode: external_exports.string().min(1).max(64)
+  })
 ]);
 
 // packages/plugin/src/control-stream.ts
@@ -128409,16 +128417,18 @@ var PluginControlRuntime = class {
         if (action !== "status") this.invalidateSettingsView();
         return ok3(view);
       }
-      if (endpoint === "settings.hive.list" || endpoint === "settings.hive.remove") {
+      if (endpoint === "settings.hive.list" || endpoint === "settings.hive.remove" || endpoint === "settings.hive.mode") {
         const host = this.host;
         if (!host?.listHiveRooms) throw new ClientModeError("METHOD_NOT_ALLOWED", "Hive is unavailable.");
-        if (endpoint === "settings.hive.remove") {
-          const target3 = hiveRemoval.safeParse(payload);
-          if (!target3.success) throw new ClientModeError("INVALID_MESSAGE", "Invalid Hive selection.");
-          if (!this.settings || !host.removeHiveItem || !resolveConfig(this.settings.get()).hive?.enabled) {
+        if (endpoint !== "settings.hive.list") {
+          const target3 = hiveChange.safeParse(payload);
+          if (!target3.success || target3.data.kind === "mode" !== (endpoint === "settings.hive.mode")) {
+            throw new ClientModeError("INVALID_MESSAGE", "Invalid Hive selection.");
+          }
+          if (!this.settings || !host.applyHiveChange || !resolveConfig(this.settings.get()).hive?.enabled) {
             throw new ClientModeError("METHOD_NOT_ALLOWED", "Hive management is disabled.");
           }
-          if (!await host.removeHiveItem(target3.data)) throw new ClientModeError("INVALID_MESSAGE", "Hive selection expired.");
+          if (!await host.applyHiveChange(target3.data)) throw new ClientModeError("INVALID_MESSAGE", "Hive selection expired.");
         }
         return ok3(host.listHiveRooms());
       }
@@ -137955,6 +137965,7 @@ var Room = class {
         backend: member.agent.id,
         label: member.agent.label,
         external: "host" in member,
+        options: "host" in member || this.lost.has(member) ? [] : member.settingsModes,
         mode: "host" in member || member.modeChange !== "idle" ? void 0 : member.mode
       };
     });
@@ -138295,8 +138306,19 @@ var Session2 = class {
   busy = false;
   turnId;
   attempt;
+  get modeOptions() {
+    return this.agent.acp || this.agent.id === "dsh" ? goOptions(this.options) : this.options;
+  }
+  get settingsModes() {
+    if (this.modeChange === "pending") return [];
+    return this.modeOptions.filter(({ id: id7 }) => {
+      if (id7 === bypass) return this.modeChange === "idle";
+      if (this.syntheticBypass && id7 === (this.nativeMode ?? "default")) return true;
+      return !this.busy && !this.approvals.size;
+    });
+  }
   view() {
-    const options = this.agent.acp || this.agent.id === "dsh" ? goOptions(this.options) : this.options;
+    const options = this.modeOptions;
     return {
       key: this.key,
       sessionId: this.sessionId,
@@ -138443,8 +138465,15 @@ var HiveHost = class {
   settingsRooms() {
     return Array.from(this.rooms.values(), (room) => room.settingsView());
   }
-  removeFromSettings(target3) {
-    if (!this.rooms.get(target3.room)?.matches(target3)) return;
+  applySettingsChange(target3) {
+    const room = this.rooms.get(target3.room);
+    if (!room?.matches(target3)) return;
+    if (target3.kind === "mode") {
+      const member = room.settingsView().members.find((item) => item.seat === target3.seat);
+      const option = member?.options.find((item) => item.id === target3.mode);
+      if (!option || (member?.mode ?? null) !== target3.previous) return;
+      return this.dispatch({ op: "room-seat-mode", room: target3.room, seat: target3.seat, mode: option.id });
+    }
     return this.dispatch(target3.kind === "room" ? { op: "room-delete", room: target3.room } : { op: "room-seat-remove", room: target3.room, seat: target3.seat });
   }
   agents() {
@@ -139402,11 +139431,11 @@ var HostPluginRuntime = class {
   listHiveRooms() {
     return Array.from(this.hivePeers.values()).flatMap((current) => current()?.settingsRooms() ?? []);
   }
-  async removeHiveItem(target3) {
+  async applyHiveChange(target3) {
     for (const current of this.hivePeers.values()) {
-      const removal = current()?.removeFromSettings(target3);
-      if (removal) {
-        await removal;
+      const change = current()?.applySettingsChange(target3);
+      if (change) {
+        await change;
         return true;
       }
     }

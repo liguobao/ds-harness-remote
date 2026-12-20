@@ -512,6 +512,9 @@ describe('DSH Go Hive', () => {
     expect((await send({ ...open, modes: { 'dsh@guest': 'plan' } })).ok).toBe(false)
     const { room } = (await send(open)).result as { room: string }
     expect((await send({ op: 'room-seat-mode', room, seat: 'dsh', mode: 'default' })).ok).toBe(false)
+    expect(hive.settingsRooms()[0]!.members.find(m => m.seat === 'dsh')?.options).toEqual([])
+    expect(hive.applySettingsChange({ kind: 'mode', room, node: self, revision: 0, seat: 'dsh',
+      previous: null, mode: 'bypassPermissions' })).toBeUndefined()
     await frames(['data', 1, [[2, { room: 'unknown', nodes: [self] }], [3, { room, nodes: [self] }]]])
     expect(await next()).toEqual([['open', 2, 'far/t/' + room, {}], ['ack', 1, 'index', 3]])
     const { task } = (await send({ op: 'room-add', room, title: 'test', to: 'dsh' })).result as { task: string }
@@ -608,17 +611,24 @@ describe('DSH Go Hive', () => {
     await send({ op: 'room-open', agents: ['claude', 'claude'], title: 'Team', text: 'start', cwd: '/project' })
     const { node, room, revision, members } = hive.settingsRooms()[0]!
     expect(members.map(m => m.seat)).toEqual(['claude', 'claude-2'])
-    expect(members[0]).toEqual({ seat: 'claude', label: expect.any(String), backend: 'claude', external: false, mode: 'default' })
+    expect(members[0]).toEqual({ seat: 'claude', label: expect.any(String), backend: 'claude', external: false, mode: 'default', options: [{ id: 'bypassPermissions', label: expect.any(String) }] })
+    const mode = { node, room, revision, kind: 'mode' as const, seat: 'claude', previous: 'default', mode: 'bypassPermissions' }
+    expect(hive.applySettingsChange({ ...mode, mode: 'full-access' })).toBeUndefined()
+    await hive.applySettingsChange(mode)
+    expect(hive.settingsRooms()[0]!.members[0]!.mode).toBe('bypassPermissions')
+    expect(hive.applySettingsChange(mode)).toBeUndefined()
+    await hive.applySettingsChange({ ...mode, previous: 'bypassPermissions', mode: 'default' })
+    expect(hive.settingsRooms()[0]!.members[0]!.mode).toBe('default')
     const target = { node, room, revision, kind: 'member' as const, seat: 'claude-2' }
-    expect(hive.removeFromSettings({ ...target, node: 'another' })).toBeUndefined()
+    expect(hive.applySettingsChange({ ...target, node: 'another' })).toBeUndefined()
     expect((await send({ op: 'room-seat-rebind', room, seat: target.seat })).ok).toBe(true)
-    expect(hive.removeFromSettings(target)).toBeUndefined()
-    expect(hive.removeFromSettings({ node, room, revision, kind: 'room' })).toBeUndefined()
+    expect(hive.applySettingsChange(target)).toBeUndefined()
+    expect(hive.applySettingsChange({ node, room, revision, kind: 'room' })).toBeUndefined()
     const rebound = hive.settingsRooms()[0]!
-    await hive.removeFromSettings({ ...target, revision: rebound.revision })
+    await hive.applySettingsChange({ ...target, revision: rebound.revision })
     expect(hive.settingsRooms()[0]!.members.map(m => m.seat)).toEqual(['claude'])
     expect(acp.closeStream).toHaveBeenCalledTimes(2)
-    await hive.removeFromSettings({ node, room, revision: hive.settingsRooms()[0]!.revision, kind: 'room' })
+    await hive.applySettingsChange({ node, room, revision: hive.settingsRooms()[0]!.revision, kind: 'room' })
     expect(hive.settingsRooms()).toEqual([])
     expect(acp.closeStream).toHaveBeenCalledTimes(3)
     expect(acp.call).toHaveBeenCalledWith({ method: 'session/cancel', params: { sessionId: 's1' } })
@@ -693,6 +703,29 @@ describe('DSH Go Hive', () => {
     expect(await send({ ...request, agents: [agents[0]], first: [agents[0]] })).toMatchObject({ ok: false, error: { code: 'busy' } })
     expect(acp.openStream).toHaveBeenCalledTimes(16)
     host.close()
+  })
+
+  it('only offers live Codex choices and waits for confirmation before displaying local mode changes', async () => {
+    const { hive, codex } = fixture()
+    const thread = { id: 't', cwd: '/project' }
+    const normal = { thread, sandbox: 'workspace-write', approvalPolicy: 'on-request' }
+    codex.call.mockResolvedValueOnce(normal).mockResolvedValueOnce({ turn: { id: 'turn' } })
+    await hive.call(envelope({ op: 'room-open', agents: ['codex'], text: 'start', cwd: '/project' }))
+    const { node, room, revision } = hive.settingsRooms()[0]!
+    const change = { kind: 'mode' as const, seat: 'codex', node, room, revision, previous: 'auto', mode: 'full-access' }
+    expect(hive.applySettingsChange(change)).toBeUndefined()
+    hive.consume({ streamId: codex.openStream.mock.calls[0]![0].streamId,
+      frame: { method: 'turn/completed', params: { turn: { id: 'turn', status: 'completed' } } } })
+    expect(hive.settingsRooms()[0]!.members[0]!.options.map(item => item.id)).toEqual(['auto', 'full-access'])
+    expect(hive.applySettingsChange({ ...change, mode: 'bypassPermissions' })).toBeUndefined()
+    codex.call.mockResolvedValueOnce(normal)
+    await expect(hive.applySettingsChange(change)).rejects.toThrow('mode-unconfirmed')
+    expect(hive.settingsRooms()[0]!.members[0]!.mode).toBeUndefined()
+    expect(hive.applySettingsChange(change)).toBeUndefined()
+    codex.call.mockResolvedValueOnce({ thread, sandbox: { type: 'dangerFullAccess' }, approvalPolicy: 'never' })
+    await hive.applySettingsChange({ ...change, previous: null })
+    expect(hive.settingsRooms()[0]!.members[0]!.mode).toBe('full-access')
+    hive.close()
   })
 
   it('confirms each room mode before sending, publishes changes and rejects unconfirmed sends', async () => {
@@ -866,7 +899,7 @@ describe('DSH Go Hive', () => {
       const feeds = new HiveFeeds()
       const append = vi.spyOn(feeds, 'append')
       const local = (id: string) => ({ key: id + '/s', agent: { id, label: id }, cwd: '/project',
-        busy: false, syntheticBypass: false, modeChange: 'idle' as const })
+        busy: false, syntheticBypass: false, settingsModes: [], modeChange: 'idle' as const })
       const guest = { host: 'remote', agent: { id: 'dsh', label: 'DSH' } }
       vi.spyOn(feeds, 'remoteAgent').mockReturnValue(guest.agent)
       const submit = vi.fn()

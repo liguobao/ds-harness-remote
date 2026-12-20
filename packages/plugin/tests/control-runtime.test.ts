@@ -51,23 +51,30 @@ describe('PluginControlRuntime settings setup', () => {
     expect(setHiveEnabled.mock.calls).toEqual([[true], [false]])
   })
 
-  it('validates Hive deletions on the local control route and rejects stale or disabled selections', async () => {
+  it('validates Hive changes on the local control route and rejects stale or disabled selections', async () => {
     const settings = settingsBinding({ hive: { enabled: true } })
-    const removeHiveItem = vi.fn(async () => false)
-    const host = { listHiveRooms: () => [], removeHiveItem } as unknown as HostAuthorizationControl
+    const applyHiveChange = vi.fn(async () => false)
+    const host = { listHiveRooms: () => [], applyHiveChange } as unknown as HostAuthorizationControl
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
     const remove = (payload: unknown) => handler('settings.hive.remove', payload, signal())
     const room = { node: '12345678', room: 'abcdefgh', revision: 0, kind: 'room' }
     expect(await handler('settings.hive.list', {}, signal())).toEqual({ ok: true, value: [] })
     expect(await remove({ ...room, seat: 'dsh' })).toMatchObject({ ok: false })
     expect(await remove({ ...room, kind: 'member' })).toMatchObject({ ok: false })
-    expect(removeHiveItem).not.toHaveBeenCalled()
+    const mode = { ...room, kind: 'mode', seat: 'codex', previous: 'auto', mode: 'full-access' }
+    expect(await remove(mode)).toMatchObject({ ok: false })
+    expect(await handler('settings.hive.mode', room, signal())).toMatchObject({ ok: false })
+    expect(applyHiveChange).not.toHaveBeenCalled()
+    applyHiveChange.mockResolvedValueOnce(true)
+    expect(await handler('settings.hive.mode', mode, signal())).toEqual({ ok: true, value: [] })
+    expect(applyHiveChange).toHaveBeenCalledWith(mode)
     expect(await remove(room)).toMatchObject({ ok: false })
-    removeHiveItem.mockResolvedValueOnce(true)
+    applyHiveChange.mockResolvedValueOnce(true)
     expect(await remove({ ...room, kind: 'member', seat: 'dsh' })).toEqual({ ok: true, value: [] })
     await settings.replace({ hive: { enabled: false } })
     expect(await remove(room)).toMatchObject({ ok: false })
-    expect(removeHiveItem).toHaveBeenCalledTimes(2)
+    expect(await handler('settings.hive.mode', mode, signal())).toMatchObject({ ok: false })
+    expect(applyHiveChange).toHaveBeenCalledTimes(3)
   })
 
   it('persists debug logging and rejects invalid switches without changing other settings', async () => {

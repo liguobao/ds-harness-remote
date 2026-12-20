@@ -14,7 +14,7 @@ import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
 import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.js'
-import type { HiveRemoval } from './settings.js'
+import type { HiveChange } from './settings.js'
 
 const maxDirectSessions = 8
 const hiveKey = z.string().min(1).max(256)
@@ -146,8 +146,21 @@ class Session {
     this.feed = feeds.id + '/s/' + this.instanceId
   }
 
+  private get modeOptions() {
+    return this.agent.acp || this.agent.id === 'dsh' ? goOptions(this.options) : this.options
+  }
+
+  get settingsModes() {
+    if (this.modeChange === 'pending') return []
+    return this.modeOptions.filter(({ id }) => {
+      if (id === bypass) return this.modeChange === 'idle'
+      if (this.syntheticBypass && id === (this.nativeMode ?? 'default')) return true
+      return !this.busy && !this.approvals.size
+    })
+  }
+
   view() {
-    const options = this.agent.acp || this.agent.id === 'dsh' ? goOptions(this.options) : this.options
+    const options = this.modeOptions
     return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
       instanceId: this.instanceId, status: this.busy ? 'running' : 'idle',
       activeTurn: this.busy ? { turnToken: this.turn } : null,
@@ -289,8 +302,15 @@ export class HiveHost {
     return Array.from(this.rooms.values(), room => room.settingsView())
   }
 
-  removeFromSettings(target: HiveRemoval): Promise<unknown> | undefined {
-    if (!this.rooms.get(target.room)?.matches(target)) return
+  applySettingsChange(target: HiveChange): Promise<unknown> | undefined {
+    const room = this.rooms.get(target.room)
+    if (!room?.matches(target)) return
+    if (target.kind === 'mode') {
+      const member = room.settingsView().members.find(item => item.seat === target.seat)
+      const option = member?.options.find(item => item.id === target.mode)
+      if (!option || (member?.mode ?? null) !== target.previous) return
+      return this.dispatch({ op: 'room-seat-mode', room: target.room, seat: target.seat, mode: option.id })
+    }
     return this.dispatch(target.kind === 'room'
       ? { op: 'room-delete', room: target.room }
       : { op: 'room-seat-remove', room: target.room, seat: target.seat })

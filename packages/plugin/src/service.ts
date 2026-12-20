@@ -64,7 +64,7 @@ import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
 import { HiveHost } from './hive/host.js'
-import type { HiveRemoval } from './hive/settings.js'
+import type { HiveChange } from './hive/settings.js'
 
 export interface HostConnectedClient {
   deviceId: string
@@ -405,11 +405,11 @@ export class HostPluginRuntime {
     return Array.from(this.hivePeers.values()).flatMap(current => current()?.settingsRooms() ?? [])
   }
 
-  async removeHiveItem(target: HiveRemoval): Promise<boolean> {
+  async applyHiveChange(target: HiveChange): Promise<boolean> {
     for (const current of this.hivePeers.values()) {
-      const removal = current()?.removeFromSettings(target)
-      if (removal) {
-        await removal
+      const change = current()?.applySettingsChange(target)
+      if (change) {
+        await change
         return true
       }
     }

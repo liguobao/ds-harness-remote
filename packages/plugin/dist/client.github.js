@@ -2182,7 +2182,12 @@ If a code was sent, recover the original submission without changing it.`,
     hiveEmpty: "No rooms on current connections.",
     hiveLoading: "Loading rooms\u2026",
     hiveFailure: "Could not confirm the current rooms or changes. Refresh to check.",
-    hiveBackend: "Backend",
+    hiveDefault: "Default",
+    hiveAuto: "Auto",
+    hiveFullAccess: "Full access",
+    hiveBypass: "Bypass permissions",
+    hiveFullConfirm: "Give {name} full access in \u201C{title}\u201D? Codex can run commands and modify files outside the workspace without sandboxing or approval.",
+    hiveBypassConfirm: "Enable automatic approval for {name} in \u201C{title}\u201D? Eligible pending and future tool requests, including commands and file changes, can run without asking you.",
     hiveMode: "Permission mode",
     hiveExternal: "Other device",
     hiveDelete: "Delete room",
@@ -2689,7 +2694,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     hiveEmpty: "\u5F53\u524D\u8FDE\u63A5\u4E2D\u6682\u65E0\u8702\u7A9D\u7FA4\u3002",
     hiveLoading: "\u6B63\u5728\u52A0\u8F7D\u8702\u7A9D\u5217\u8868\u2026",
     hiveFailure: "\u65E0\u6CD5\u786E\u8BA4\u5F53\u524D\u5217\u8868\u6216\u64CD\u4F5C\u7ED3\u679C\uFF0C\u8BF7\u5237\u65B0\u67E5\u770B\u3002",
-    hiveBackend: "\u540E\u7AEF",
+    hiveDefault: "\u9ED8\u8BA4",
+    hiveAuto: "\u81EA\u52A8",
+    hiveFullAccess: "\u5B8C\u5168\u8BBF\u95EE",
+    hiveBypass: "\u5168\u90E8\u653E\u884C",
+    hiveFullConfirm: "\u5141\u8BB8\u300C{title}\u300D\u4E2D\u7684 {name} \u5B8C\u5168\u8BBF\u95EE\uFF1FCodex \u5C06\u4E0D\u53D7\u6C99\u7BB1\u548C\u5BA1\u6279\u9650\u5236\uFF0C\u53EF\u6267\u884C\u547D\u4EE4\u5E76\u4FEE\u6539\u5DE5\u4F5C\u533A\u5916\u7684\u6587\u4EF6\u3002",
+    hiveBypassConfirm: "\u4E3A\u300C{title}\u300D\u4E2D\u7684 {name} \u5F00\u542F\u5168\u90E8\u653E\u884C\uFF1F\u5F53\u524D\u5F85\u5BA1\u6279\u53CA\u540E\u7EED\u7B26\u5408\u6761\u4EF6\u7684\u5DE5\u5177\u8BF7\u6C42\u4F1A\u81EA\u52A8\u83B7\u51C6\uFF0C\u5305\u62EC\u6267\u884C\u547D\u4EE4\u548C\u4FEE\u6539\u6587\u4EF6\u3002",
     hiveMode: "\u6743\u9650\u6A21\u5F0F",
     hiveExternal: "\u5176\u4ED6\u8BBE\u5907",
     hiveDelete: "\u5220\u9664\u7FA4",
@@ -3196,7 +3206,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     hiveEmpty: "\u0412 \u0442\u0435\u043A\u0443\u0449\u0438\u0445 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F\u0445 \u043D\u0435\u0442 \u0433\u0440\u0443\u043F\u043F.",
     hiveLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0433\u0440\u0443\u043F\u043F\u2026",
     hiveFailure: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A.",
-    hiveBackend: "\u0411\u044D\u043A\u0435\u043D\u0434",
+    hiveDefault: "\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
+    hiveAuto: "\u0410\u0432\u0442\u043E",
+    hiveFullAccess: "\u041F\u043E\u043B\u043D\u044B\u0439 \u0434\u043E\u0441\u0442\u0443\u043F",
+    hiveBypass: "\u0411\u0435\u0437 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432",
+    hiveFullConfirm: "\u0414\u0430\u0442\u044C {name} \u043F\u043E\u043B\u043D\u044B\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0432 \u0433\u0440\u0443\u043F\u043F\u0435 \xAB{title}\xBB? Codex \u0441\u043C\u043E\u0436\u0435\u0442 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u043C\u0435\u043D\u044F\u0442\u044C \u0444\u0430\u0439\u043B\u044B \u0432\u043D\u0435 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 \u0431\u0435\u0437 \u043F\u0435\u0441\u043E\u0447\u043D\u0438\u0446\u044B \u0438 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F.",
+    hiveBypassConfirm: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0430\u0432\u0442\u043E\u043E\u0434\u043E\u0431\u0440\u0435\u043D\u0438\u0435 \u0434\u043B\u044F {name} \u0432 \u0433\u0440\u0443\u043F\u043F\u0435 \xAB{title}\xBB? \u0414\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0442\u0435\u043A\u0443\u0449\u0438\u0435 \u0438 \u0431\u0443\u0434\u0443\u0449\u0438\u0435 \u0437\u0430\u043F\u0440\u043E\u0441\u044B, \u0432\u043A\u043B\u044E\u0447\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0444\u0430\u0439\u043B\u043E\u0432, \u0431\u0443\u0434\u0443\u0442 \u043E\u0434\u043E\u0431\u0440\u0435\u043D\u044B \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438.",
     hiveMode: "\u0420\u0435\u0436\u0438\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u0430",
     hiveExternal: "\u0414\u0440\u0443\u0433\u043E\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
     hiveDelete: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0433\u0440\u0443\u043F\u043F\u0443",
@@ -3703,7 +3718,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     hiveEmpty: "\u0423 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0445 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F\u0445 \u043D\u0435\u043C\u0430\u0454 \u0433\u0440\u0443\u043F.",
     hiveLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0433\u0440\u0443\u043F\u2026",
     hiveFailure: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438 \u0441\u043F\u0438\u0441\u043E\u043A \u0430\u0431\u043E \u0437\u043C\u0456\u043D\u0438. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A.",
-    hiveBackend: "\u0411\u0435\u043A\u0435\u043D\u0434",
+    hiveDefault: "\u0422\u0438\u043F\u043E\u0432\u043E",
+    hiveAuto: "\u0410\u0432\u0442\u043E",
+    hiveFullAccess: "\u041F\u043E\u0432\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F",
+    hiveBypass: "\u0411\u0435\u0437 \u0437\u0430\u043F\u0438\u0442\u0456\u0432",
+    hiveFullConfirm: "\u041D\u0430\u0434\u0430\u0442\u0438 {name} \u043F\u043E\u0432\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0443 \u0433\u0440\u0443\u043F\u0456 \xAB{title}\xBB? Codex \u0437\u043C\u043E\u0436\u0435 \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u0438 \u0439 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 \u0444\u0430\u0439\u043B\u0438 \u0437\u0430 \u043C\u0435\u0436\u0430\u043C\u0438 \u0440\u043E\u0431\u043E\u0447\u043E\u0457 \u043E\u0431\u043B\u0430\u0441\u0442\u0456 \u0431\u0435\u0437 \u0456\u0437\u043E\u043B\u044F\u0446\u0456\u0457 \u0442\u0430 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F.",
+    hiveBypassConfirm: "\u0423\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u0435 \u0441\u0445\u0432\u0430\u043B\u0435\u043D\u043D\u044F \u0434\u043B\u044F {name} \u0443 \u0433\u0440\u0443\u043F\u0456 \xAB{title}\xBB? \u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0456 \u043F\u043E\u0442\u043E\u0447\u043D\u0456 \u0439 \u043C\u0430\u0439\u0431\u0443\u0442\u043D\u0456 \u0437\u0430\u043F\u0438\u0442\u0438, \u0437\u043E\u043A\u0440\u0435\u043C\u0430 \u043A\u043E\u043C\u0430\u043D\u0434\u0438 \u0442\u0430 \u0437\u043C\u0456\u043D\u0438 \u0444\u0430\u0439\u043B\u0456\u0432, \u0431\u0443\u0434\u0435 \u0441\u0445\u0432\u0430\u043B\u0435\u043D\u043E \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E.",
     hiveMode: "\u0420\u0435\u0436\u0438\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u0443",
     hiveExternal: "\u0406\u043D\u0448\u0438\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
     hiveDelete: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0433\u0440\u0443\u043F\u0443",
@@ -4619,7 +4639,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       let [rooms, setRooms] = React.useState([]), [pending, setPending] = React.useState(!0), [failed, setFailed] = React.useState(!1), load = async (target) => {
         setPending(!0), setFailed(!1);
         try {
-          setRooms(await control(target ? "settings.hive.remove" : "settings.hive.list", target));
+          let endpoint = target ? target.kind === "mode" ? "settings.hive.mode" : "settings.hive.remove" : "settings.hive.list";
+          setRooms(await control(endpoint, target));
         } catch {
           setRooms([]), setFailed(!0);
         } finally {
@@ -4629,7 +4650,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       React.useEffect(() => {
         load();
       }, []);
-      let removeButton = (room, agent) => {
+      let modePicker = (room, agent) => {
+        let label = (id) => id === "full-access" ? t("hiveFullAccess") : id === "bypassPermissions" ? t("hiveBypass") : id === "auto" ? t("hiveAuto") : id === "default" ? t("hiveDefault") : agent.options.find((option) => option.id === id)?.label ?? id, current = agent.mode ?? "", display = current ? label(current) : "\u2014";
+        return agent.external || !agent.options.some((option) => option.id !== current) ? h("span", null, t("hiveMode"), " ", display) : h(
+          "label",
+          { className: "dshRemoteHiveMode" },
+          t("hiveMode"),
+          h(
+            "select",
+            {
+              value: current,
+              disabled: disabled || pending,
+              "aria-label": `${memberName(agent)} \xB7 ${t("hiveMode")}`,
+              onChange: (event) => {
+                let mode = event.target.value;
+                mode === current || !agent.options.some((option) => option.id === mode) || (mode === "full-access" || mode === "bypassPermissions") && !page.confirm(t(
+                  mode === "full-access" ? "hiveFullConfirm" : "hiveBypassConfirm",
+                  { title: room.title, name: memberName(agent) }
+                )) || load({
+                  kind: "mode",
+                  node: room.node,
+                  room: room.room,
+                  revision: room.revision,
+                  seat: agent.seat,
+                  previous: agent.mode ?? null,
+                  mode
+                });
+              }
+            },
+            agent.options.some((option) => option.id === current) ? null : h("option", { value: current, disabled: !0 }, display),
+            agent.options.map((option) => h("option", { key: option.id, value: option.id }, label(option.id)))
+          )
+        );
+      }, removeButton = (room, agent) => {
         let { node, room: id, revision, title } = room, name = agent ? memberName(agent) : title, label = t(agent ? "removeAcp" : "hiveDelete");
         return h("button", {
           type: "button",
@@ -4675,10 +4728,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             h(
               "div",
               { className: "dshRemoteRpcMethods dshRemoteHiveAgent" },
-              h("strong", { title: agent.backend }, memberName(agent)),
+              h("strong", null, memberName(agent)),
               h("span", null, t(agent.external ? "hiveExternal" : "local")),
-              h("span", null, t("hiveBackend"), " ", agent.backend),
-              h("span", null, t("hiveMode"), " ", agent.mode ?? "\u2014")
+              modePicker(room, agent)
             ),
             removeButton(room, agent)
           ))
@@ -7293,13 +7345,16 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
     .dshRemoteHiveAgent {
-      grid-template-columns: 100px 15% 1fr 1fr;
+      grid-template-columns: minmax(100px, 1fr) 1fr minmax(160px, 2fr);
       align-items: center;
       column-gap: 12px;
     }
     @container (max-width: 600px) {
       .dshRemoteHiveAgent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .dshRemoteHiveAgent > :last-child { grid-column: 1 / -1; }
     }
+    .dshRemoteHiveMode { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dshRemoteHiveMode select { max-width: 65%; cursor: pointer; }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -7388,7 +7443,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
 
     .dshRemoteAcpSetting>summary:focus-visible,
-    .dshRemoteRpcAccess :is(textarea, button, summary):focus-visible,
+    .dshRemoteRpcAccess :is(textarea, button, summary, select):focus-visible,
     .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 2px;
@@ -7414,6 +7469,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       font-size: 12px;
       font-weight: 400;
     }
+    .dshRemoteHiveMode select,
     .dshRemoteModelShareSetting :is(input[type=number], input[type=text], select) {
       box-sizing: border-box;
       height: 32px;

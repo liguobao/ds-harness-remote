@@ -358,13 +358,16 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
     .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
     .dshRemoteHiveAgent {
-      grid-template-columns: 100px 15% 1fr 1fr;
+      grid-template-columns: minmax(100px, 1fr) 1fr minmax(160px, 2fr);
       align-items: center;
       column-gap: 12px;
     }
     @container (max-width: 600px) {
       .dshRemoteHiveAgent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .dshRemoteHiveAgent > :last-child { grid-column: 1 / -1; }
     }
+    .dshRemoteHiveMode { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dshRemoteHiveMode select { max-width: 65%; cursor: pointer; }
     .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -453,7 +456,7 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
 
     .dshRemoteAcpSetting>summary:focus-visible,
-    .dshRemoteRpcAccess :is(textarea, button, summary):focus-visible,
+    .dshRemoteRpcAccess :is(textarea, button, summary, select):focus-visible,
     .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 2px;
@@ -479,6 +482,7 @@ export function installStyle(clientModuleId: string): () => void {
       font-size: 12px;
       font-weight: 400;
     }
+    .dshRemoteHiveMode select,
     .dshRemoteModelShareSetting :is(input[type=number], input[type=text], select) {
       box-sizing: border-box;
       height: 32px;
