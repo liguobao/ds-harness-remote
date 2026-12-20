@@ -247,6 +247,13 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
     }
     return super.onWindowStartingActionMode(callback, type)
   }
+
+  override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+    if (RemoteHardwareEnterModule.handleDispatchKeyEvent(event, currentFocus)) {
+      return true
+    }
+    return super.dispatchKeyEvent(event)
+  }
 `
 
 function applyMainActivityActionModePatch(contents) {
@@ -257,6 +264,7 @@ function applyMainActivityActionModePatch(contents) {
     'private fun reorderActionModeMenu(',
     'override fun onActionModeStarted(',
     'override fun onWindowStartingActionMode(',
+    'override fun dispatchKeyEvent(',
   ]
   const lastBrace = contents.lastIndexOf('}')
   if (lastBrace <= 0) return contents
