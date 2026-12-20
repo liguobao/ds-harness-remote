@@ -1713,7 +1713,7 @@ it('distinguishes an expired stored Host authorization from a missing credential
   expect(await api.hasUsableStoredAuthorization()).toBe(false)
 })
 
-it('refuses to recover a revoked account identity after another runtime already replaced it', async () => {
+it('refuses to register a stale identity after another runtime already replaced it', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-old-account-recovery-'))
   directories.push(directory)
   const identities = new IdentityStore({ directory })
@@ -1730,7 +1730,7 @@ it('refuses to recover a revoked account identity after another runtime already 
     identities.reset('Host', { authorizationReset }))).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
   expect((await new IdentityStore({ directory }).loadExisting())?.deviceId).toBe(replacement.deviceId)
   expect(await store.load(url, replacement.deviceId)).toEqual(current)
-  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([url + '/api/v1/auth/login'])
 })
 
 it.each(['unchanged', 'replaced'] as const)('keeps the same Host grant boundary while refreshing the authorizing Client (%s)', async state => {

@@ -14,8 +14,8 @@ import {
 } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import {
-  MAX_DEVICE_NAME_LENGTH,
-  MAX_DEVICE_PLATFORM_LENGTH,
+  deviceNameSchema,
+  devicePlatformSchema,
   MAX_DEVICE_VERSION_LENGTH,
   parseWireJson,
 } from '@ds-harness-remote/protocol'
@@ -39,7 +39,6 @@ const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex
 const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex')
 const IDENTITY_KEY_RE = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/u
 const DEVICE_ID_RE = /^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/iu
-const PLATFORM_RE = /^[a-z0-9][a-z0-9._-]*$/u
 const EIGHT_DIGITS_RE = /^[0-9]{8}$/u
 
 const utf8Length = (value: string): number => Buffer.byteLength(value, 'utf8')
@@ -57,9 +56,9 @@ const optionalVersionSchema = boundedUtf8(1, MAX_DEVICE_VERSION_LENGTH).nullable
 
 const pairingHostDeviceSchema = z.object({
   deviceId: z.string().regex(DEVICE_ID_RE),
-  name: boundedUtf8(1, MAX_DEVICE_NAME_LENGTH).refine(v => v.trim().length > 0),
+  name: deviceNameSchema,
   role: z.literal('host'),
-  platform: z.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH).regex(PLATFORM_RE),
+  platform: devicePlatformSchema,
   identityKey: canonicalKey32Schema,
   clientVersion: optionalVersionSchema,
   harnessVersion: optionalVersionSchema,
@@ -67,9 +66,9 @@ const pairingHostDeviceSchema = z.object({
 
 const pairingMobileDeviceSchema = z.object({
   deviceId: z.string().regex(DEVICE_ID_RE),
-  name: boundedUtf8(1, MAX_DEVICE_NAME_LENGTH).refine(v => v.trim().length > 0),
+  name: deviceNameSchema,
   role: z.literal('client'),
-  platform: z.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH).regex(PLATFORM_RE),
+  platform: devicePlatformSchema,
   identityKey: canonicalKey32Schema,
   clientVersion: optionalVersionSchema,
   harnessVersion: optionalVersionSchema,

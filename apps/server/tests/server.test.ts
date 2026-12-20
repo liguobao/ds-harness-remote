@@ -13,7 +13,7 @@ import { NoiseIkSession, createNoisePrologue, generateKeyPair, toBase64Url, from
 import { AdaptiveTransport, RelayTransport, stunOnlyIceServers } from '../../../packages/webrtc/src/index.js'
 import { RemoteServerApi } from '../../../packages/app-core/src/services/api'
 import { ClientSecureTransport } from '../../../packages/plugin/src/client-secure-transport.js'
-import { ClientServerApi } from '../../../packages/plugin/src/server-api.js'
+import { ClientServerApi, HostServerApi } from '../../../packages/plugin/src/server-api.js'
 import { IdentityStore } from '../../../packages/plugin/src/identity-store.js'
 import { ServerCredentialStore } from '../../../packages/plugin/src/server-credentials.js'
 import {
@@ -280,6 +280,43 @@ describe('account and device authorization', () => {
     expect(twice.status).toBe(403)
     expect(twice.data.error.code).toBe('DEVICE_REVOKED')
   })
+  it('keeps another instance authorized when an older account login resumes', async () => {
+    const directory = join(dir, 'host')
+    const identity = await new IdentityStore({ directory, role: 'host' }).loadOrCreate('Host')
+    const store = new ServerCredentialStore(directory)
+    const current = new HostServerApi(base, store)
+    await current.authorizeWithAccount(identity, account, password)
+
+    const loggedIn = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const calls: string[] = []
+    const delayed = new HostServerApi(base, new ServerCredentialStore(directory), async (url, init) => {
+      const path = new URL(String(url)).pathname
+      calls.push(path)
+      const response = await fetch(url, init)
+      if (path === '/api/v1/auth/login') {
+        loggedIn.resolve()
+        await resume.promise
+      }
+      return response
+    })
+    const pending = delayed.authorizeWithAccount(identity, account, password)
+    await Promise.race([loggedIn.promise, pending])
+    let renewed: string | undefined
+    try {
+      await current.reauthorizeWithAccount(identity, account, password)
+      renewed = (await store.load(base, identity.deviceId))?.accessToken
+      expect((await request('/me', 'GET', undefined, renewed)).status).toBe(200)
+    } finally {
+      resume.resolve()
+    }
+    await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+    const saved = await store.load(base, identity.deviceId)
+    expect(saved?.accessToken === renewed).toBe(true)
+    expect((await request('/me', 'GET', undefined, saved?.accessToken)).status).toBe(200)
+    expect(calls).toEqual(['/api/v1/auth/login'])
+  })
+
   it('reauthorizes an existing device without enrolling missing, mismatched or revoked identities', async () => {
     const host = await device('host')
     const wire = await socket(host, { harnessVersion: '1.0.0-rc.5' })

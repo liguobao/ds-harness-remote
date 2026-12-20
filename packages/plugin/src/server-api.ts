@@ -852,17 +852,24 @@ export class HostServerApi {
     epoch: number,
     generation: string | undefined,
   ): Promise<void> {
-    this.assertCredentialsEpoch(epoch)
-    const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        v: 1,
-        device: this.deviceDescriptor(identity),
-      }),
-    }, authorization.accountToken)
-    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
-      authorizationMethod: authorization.authorizationMethod,
-      account: authorization.account,
+    // Registering an existing device invalidates its previous tokens on the Server.
+    // Fence the request itself so a slow login cannot revoke a newer grant.
+    await this.withRefreshLock(async () => {
+      await this.store.requireGeneration(generation)
+      await this.store.requireIdentity(identity.deviceId)
+      this.assertCredentialsEpoch(epoch)
+      const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register', {
+        method: 'POST',
+        body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity) }),
+      }, authorization.accountToken)
+      this.assertCredentialsEpoch(epoch)
+      await this.saveEnrollmentWhileLocked(epoch, {
+        serverUrl: this.baseUrl,
+        deviceId: identity.deviceId,
+        authorizationMethod: authorization.authorizationMethod,
+        account: authorization.account,
+        ...validateTokens(tokens),
+      })
     })
   }
 

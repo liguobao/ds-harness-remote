@@ -346,11 +346,12 @@ export class Gateway {
   private drop(link: Link, code: string): void {
     this.links.delete(link.id)
     this.recordDroppedLink(link)
+    const retryable = code !== 'MEMBERSHIP_REQUIRED'
     if (this.isPeerActive(link.hostPeer) && link.hostPeer.modern) {
-      this.send(link.hostPeer, createControlFrame('error', { code, message: code, connectionId: link.id, retryable: true }))
+      this.send(link.hostPeer, createControlFrame('error', { code, message: code, connectionId: link.id, retryable }))
     }
     if (this.isPeerActive(link.clientPeer)) {
-      this.send(link.clientPeer, createControlFrame('error', { code, message: code, connectionId: link.id, retryable: true }))
+      this.send(link.clientPeer, createControlFrame('error', { code, message: code, connectionId: link.id, retryable }))
     }
   }
   private closePeerSocket(peer: Peer, code: string): void {
@@ -678,8 +679,10 @@ export class Gateway {
       const request = frame.payload as ConnectRequestPayload
       if (peer.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED')
       const targetDevice = this.store.getRaw(request.hostDeviceId)
-      if (targetDevice && (targetDevice.revoked || !this.store.membershipFor(peer.id, request.hostDeviceId))) {
-        throw new ApiError('MEMBERSHIP_REQUIRED')
+      if (targetDevice && !this.store.membershipFor(peer.id, request.hostDeviceId)) {
+        // No connectionId yet. Throwing here would close the Client's other Host links.
+        this.send(peer, createControlFrame('error', { code: 'MEMBERSHIP_REQUIRED', message: 'MEMBERSHIP_REQUIRED', retryable: false }))
+        return
       }
       const candidateHost = this.peers.get(request.hostDeviceId)
       if (candidateHost && Date.now() - candidateHost.lastPong > this.heartbeatDisconnectMs) {
@@ -693,9 +696,8 @@ export class Gateway {
         this.disconnect(candidateHost.id, 'CONNECTION_FAILED')
       }
       const host = this.peers.get(request.hostDeviceId)
-      if (!host || host.role !== 'host') { this.send(peer, createControlFrame('error', { code: 'HOST_OFFLINE', message: 'Host is offline.', retryable: true })); return }
+      if (!targetDevice || !host || host.role !== 'host') { this.send(peer, createControlFrame('error', { code: 'HOST_OFFLINE', message: 'Host is offline.', retryable: true })); return }
       this.store.get(host.id)
-      if (!this.store.membershipFor(peer.id, host.id)) throw new ApiError('MEMBERSHIP_REQUIRED')
       if (!request.preferredTransports.includes('relay') || !peer.capabilities.includes('transport.relay') || !host.capabilities.includes('transport.relay')) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
       // The link coordinates only transports both peers actually advertised;
       // the Host receives the same intersection so it never sees a transport
