@@ -1024,6 +1024,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const [uploadingFiles, setUploadingFiles] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<UploadProgress>()
   const uploadingRef = useRef(false)
+  const submittingRef = useRef(false)
   const uploadControllerRef = useRef<AbortController | undefined>(undefined)
   const sessionGenerationRef = useRef(0)
   useLayoutEffect(() => {
@@ -1893,7 +1894,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }
 
   const submit = async () => {
-    if (session === undefined) return
+    if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
     // typed right before the tap, silently dropping the tail of the message.
     const submittedDraft = draftRef.current
@@ -1913,6 +1914,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
       hasContent: text.length > 0 || submittedQuotes.length > 0 || images.length > 0 || stagedFiles.length > 0 || submittedHandoff !== undefined,
     })
     if (intent !== 'submit') return
+    submittingRef.current = true
+    try {
     let promptWithQuotes = text
     if (submittedQuotes.length > 0) {
       const formattedQuotes = submittedQuotes.map(formatQuoteText).join('\n\n')
@@ -2066,6 +2069,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
     // 'kept': the row stays in the timeline with an inline failed/unconfirmed
     // state and a retry affordance — no Alert and no draft restore.
+    } finally {
+      submittingRef.current = false
+    }
   }
 
   const openPlusMenu = () => {
