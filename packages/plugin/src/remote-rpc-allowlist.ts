@@ -8,9 +8,9 @@
  */
 
 import { LOCAL_ONLY_NAMESPACES } from './typert-gateway-contract.js'
+import { MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH } from './remote-rpc-limits.js'
 
-export const MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS = 64
-export const MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH = 128
+export { MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH }
 
 const ENDPOINT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -166,7 +166,7 @@ export function storedRemoteRpcAllowlist(values: unknown): string[] {
 /** Re-validate at use time so a stale or hand-edited value cannot widen access. */
 export function isAdditionalRemoteRpcEndpointAllowed(
   endpoint: string,
-  allowlist: ReadonlySet<string> | undefined,
+  allowlist: Pick<ReadonlySet<string>, 'has'> | undefined,
 ): boolean {
   return allowlist !== undefined
     && allowlist.has(endpoint)

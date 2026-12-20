@@ -443,7 +443,7 @@ export class HarnessRemoteBridge {
     private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
     private hive?: HiveHost,
-    private readonly additionalAllowedEndpoints?: () => ReadonlySet<string>,
+    private readonly additionalAllowedEndpoints?: () => Pick<ReadonlySet<string>, 'has'>,
     private readonly remoteSettingsEntryId?: string,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined

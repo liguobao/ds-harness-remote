@@ -38,6 +38,7 @@ import {
 } from './model-share/settings-store.js'
 import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
+import { storedRemoteRpcPlugins } from './remote-rpc-plugins.js'
 import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 
 /** Everything the settings page needs for one view. */
@@ -72,6 +73,7 @@ export interface ModelShareView {
 }
 
 export interface PluginSettingsView {
+  remoteRpcPlugins?: import('./remote-rpc-plugins.js').RemoteRpcPlugin[]
   config: Config
   deviceName: string
   writable: boolean
@@ -127,6 +129,7 @@ const BACKEND_AVAILABILITY_TTL_MS = 30_000
 export class PluginControlRuntime {
   private logoutFlight?: Promise<PluginSettingsView>
   private serverSwitchFlight?: Promise<PluginSettingsView>
+  private savingRpcPolicy = false
   private settingsViewFlight?: Promise<PluginSettingsView>
   private readonly availabilityCache = new Map<string, { available: boolean; expiresAt: number }>()
   private readonly availabilityFlights = new Map<string, Promise<boolean>>()
@@ -266,7 +269,15 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
       if (endpoint === 'settings.logs.get') return ok(await this.getLogs(payload))
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
-      if (endpoint === 'settings.remoteRpcAllowlist.set') return ok(await this.setRemoteRpcAllowlist(payload))
+      if (endpoint === 'settings.remoteRpcAllowlist.set' || endpoint === 'settings.remoteRpcPlugin.set') {
+        if (this.savingRpcPolicy) throw new ClientModeError('SETTINGS_BUSY', 'An RPC policy update is in progress.')
+        this.savingRpcPolicy = true
+        try {
+          return ok(await this.setRemoteRpcAllowlist(payload, endpoint === 'settings.remoteRpcPlugin.set'))
+        } finally {
+          this.savingRpcPolicy = false
+        }
+      }
       if (endpoint === 'modelshare.connections') return ok(await this.modelShareConnections(payload))
       if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
       if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
@@ -686,25 +697,47 @@ export class PluginControlRuntime {
     return this.refreshSettingsView()
   }
 
-  private async setRemoteRpcAllowlist(payload: unknown): Promise<PluginSettingsView> {
+  private async setRemoteRpcAllowlist(payload: unknown, toggle: boolean): Promise<PluginSettingsView> {
     if (this.settings === undefined) {
       throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
     }
     const value = record(payload)
-    if (!Array.isArray(value.remoteRpcAllowlist)) {
-      throw new ClientModeError('INVALID_MESSAGE', 'remoteRpcAllowlist must be a list of endpoint names.')
-    }
+    const current = this.settings.get()
+    let grants = storedRemoteRpcPlugins(current.remoteRpcPluginGrants)
     let allowlist: string[]
-    try {
-      allowlist = normalizeRemoteRpcAllowlist(value.remoteRpcAllowlist)
-    } catch (error) {
-      throw new ClientModeError('INVALID_MESSAGE', error instanceof Error ? error.message : 'The additional RPC allowlist is invalid.')
+    if (toggle) {
+      const { packageName, enabled, endpoints } = value
+      const live = this.host?.remoteRpcPlugins?.().find(item => item.packageName === packageName)
+      const listed = live?.endpoints ?? []
+      if (typeof enabled !== 'boolean' || !Array.isArray(endpoints)
+        || (enabled ? !live : !live && !grants.some(item => item.packageName === packageName))
+        || listed.length !== endpoints.length || listed.some((endpoint, i) => endpoint !== endpoints[i])) {
+        throw new ClientModeError('RPC_PLUGIN_CHANGED', 'Plugin methods changed. Refresh the settings before granting access.')
+      }
+      grants = grants.filter(grant => grant.packageName !== packageName)
+      if (enabled && live) grants.push(live)
+      // The switch takes over matching manual entries. Switching off must not
+      // leave a second, less restrictive grant for the same endpoint.
+      allowlist = storedRemoteRpcAllowlist(current.remoteRpcAllowlist).filter(endpoint => !listed.includes(endpoint))
+    } else {
+      if (!Array.isArray(value.remoteRpcAllowlist)) {
+        throw new ClientModeError('INVALID_MESSAGE', 'remoteRpcAllowlist must be a list of endpoint names.')
+      }
+      try {
+        allowlist = normalizeRemoteRpcAllowlist(value.remoteRpcAllowlist)
+      } catch {
+        throw new ClientModeError('INVALID_MESSAGE', 'Invalid additional RPC endpoint.')
+      }
     }
-    // Replace the stale field before validating the rest of the profile. Only
-    // publish the committed policy, including when another save raced this one.
-    const next = resolveConfig({ ...this.settings.get(), remoteRpcAllowlist: allowlist })
+    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants })
+    if (next.remoteRpcPluginGrants?.length !== grants.length) {
+      throw new ClientModeError('RPC_PLUGIN_CONFLICT', 'Duplicate or excessive RPC permissions.')
+    }
     await this.settings.replace(editableConfig(next))
-    this.host?.setRemoteRpcAllowlist?.(storedRemoteRpcAllowlist(this.settings.get().remoteRpcAllowlist))
+    // Read back the committed snapshot. Never activate an uncommitted request.
+    const saved = resolveConfig(this.settings.get())
+    if (saved.remoteRpcPluginGrants?.length) this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants)
+    else this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist)
     return this.refreshSettingsView()
   }
 
@@ -1238,6 +1271,7 @@ export class PluginControlRuntime {
       writable: this.settings !== undefined,
       applies: 'restart',
       associations,
+      remoteRpcPlugins: this.host?.remoteRpcPlugins?.() ?? [],
       acpAvailability: Object.fromEntries(acpAvailabilityEntries),
       ...(acpDiagnostics === undefined || Object.keys(acpDiagnostics).length === 0 ? {} : { acpDiagnostics }),
       ...(association === undefined ? {} : { association }),
@@ -1373,6 +1407,7 @@ function editableConfig(config: ResolvedConfig): Config {
     ...(config.serverUrl === undefined ? {} : { serverUrl: config.serverUrl }),
     httpServerAllowlist: config.httpServerAllowlist,
     remoteRpcAllowlist: config.remoteRpcAllowlist,
+    remoteRpcPluginGrants: config.remoteRpcPluginGrants,
     terminal: config.terminal,
     hive: config.hive,
     remoteTools: config.remoteTools,

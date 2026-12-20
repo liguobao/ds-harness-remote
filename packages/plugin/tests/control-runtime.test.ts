@@ -200,6 +200,40 @@ describe('PluginControlRuntime settings setup', () => {
     expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
   })
 
+  it('grants only the displayed plugin snapshot and revokes matching manual entries without affecting other grants', async () => {
+    const plugin = { packageName: 'usage-monitor', endpoints: ['usage/getBalance', 'usage/getUsage'] }
+    const other = { packageName: 'notes', endpoints: ['notes/list'] }
+    const settings = settingsBinding({ remoteRpcAllowlist: ['legacy/read', 'usage/getUsage'], remoteRpcPluginGrants: [other] })
+    const setRemoteRpcAllowlist = vi.fn()
+    let live = [plugin]
+    const host = { remoteRpcPlugins: () => live, setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    const toggle = (enabled: boolean, endpoints = plugin.endpoints) =>
+      handler('settings.remoteRpcPlugin.set', { ...plugin, enabled, endpoints }, signal())
+    expect(await handler('settings.get', {}, signal())).toMatchObject({ value: { remoteRpcPlugins: [plugin] } })
+    expect(await toggle(true, ['usage/getUsage'])).toMatchObject({ ok: false })
+    expect(await toggle(true, ['other/write'])).toMatchObject({ ok: false })
+    vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
+    expect(await toggle(true)).toMatchObject({ ok: false })
+    expect(setRemoteRpcAllowlist).not.toHaveBeenCalled()
+    expect(await toggle(true)).toMatchObject({ ok: true })
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['legacy/read'], [other, plugin])
+    expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['legacy/read'], remoteRpcPluginGrants: [other, plugin] })
+    const saveManual = (remoteRpcAllowlist: string[]) => handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist }, signal())
+    expect(await saveManual(['usage/getUsage'])).toMatchObject({ ok: false })
+    expect(await saveManual(Array.from({ length: 62 }, (_, i) => 'legacy/m' + i))).toMatchObject({ ok: false })
+    expect(await saveManual(['legacy/other'])).toMatchObject({ ok: true })
+    expect(settings.get().remoteRpcPluginGrants).toEqual([other, plugin])
+    live = []
+    expect(await toggle(true, [])).toMatchObject({ ok: false })
+    expect(await toggle(false, [])).toMatchObject({ ok: true })
+    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith(['legacy/other'], [other])
+    live = [plugin]
+    expect(await saveManual(['usage/getBalance', 'legacy/other'])).toMatchObject({ ok: true })
+    expect(await toggle(false)).toMatchObject({ ok: true })
+    expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['legacy/other'], remoteRpcPluginGrants: [other] })
+  })
+
   it('returns the committed allowlist even if an older settings read is still probing a backend', async () => {
     const directory = await temporaryDirectory()
     const command = join(directory, 'slow-policy-probe')

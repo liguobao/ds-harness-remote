@@ -8,6 +8,8 @@ import { createModelSharingSection } from './model-sharing.js'
 import QRCode from 'qrcode'
 import type { LocalizedMessage, Translate } from '../client-locale.js'
 import type { OAuthProviderInfo } from '../server-api.js'
+import type { RemoteRpcPlugin } from '../remote-rpc-plugins.js'
+import { MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS } from '../remote-rpc-limits.js'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from '../sidebar-entry.js'
 import type { StatusFeed } from '../status-stream.js'
 import {
@@ -104,6 +106,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState<string[]>([])
     const [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState('')
     const [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(false)
+    const [rpcError, setRpcError] = React.useState<string | undefined>(undefined)
     const remoteRpcAllowlistDraftEdited = React.useRef(false)
     const [associations, setAssociations] = React.useState<Partial<Record<'host' | 'client', PluginAssociation>>>({})
     const [loaded, setLoaded] = React.useState(false)
@@ -831,71 +834,138 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       finally { setDebugBusy(false) }
     }
 
-    const saveRemoteRpcAllowlist = async (): Promise<void> => {
-      if (remoteRpcAllowlistBusy || !writable) return
+    const draftEndpoints = remoteRpcAllowlistDraft.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    const remoteRpcAllowlistDirty = draftEndpoints.join('\n') !== remoteRpcAllowlist.join('\n')
+    const rpcDisabled = busy || remoteRpcAllowlistBusy || !writable
+    const updateRemoteRpc = async (action: 'save' | 'refresh' | { plugin: RemoteRpcPlugin; enabled: boolean }): Promise<void> => {
+      if (busy || remoteRpcAllowlistBusy || (action !== 'refresh' && !writable)) return
       setRemoteRpcAllowlistBusy(true)
-      setError(undefined)
+      setRpcError(undefined)
       setNotice(undefined)
       try {
-        const endpoints = remoteRpcAllowlistDraft.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '')
-        const view = await props.control<PluginSettingsView>('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: endpoints })
-        remoteRpcAllowlistDraftEdited.current = false
+        const view = action === 'refresh' ? await props.control<PluginSettingsView>('settings.get')
+          : action === 'save' ? await props.control<PluginSettingsView>('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: draftEndpoints })
+          : await props.control<PluginSettingsView>('settings.remoteRpcPlugin.set', { ...action.plugin, enabled: action.enabled })
+        if (action !== 'refresh' || !remoteRpcAllowlistDirty) remoteRpcAllowlistDraftEdited.current = false
         applyView(view)
-        setRemoteRpcAllowlistDraft((view.config.remoteRpcAllowlist ?? []).join('\n'))
-        setNotice({ key: 'remoteRpcAllowlistSaved' })
+        if (action === 'save') setNotice({ key: 'remoteRpcAllowlistSaved' })
       } catch (reason) {
-        reportError(reason)
+        const code = reason instanceof Error && 'code' in reason ? reason.code : undefined
+        setRpcError(code === 'RPC_PLUGIN_CHANGED' ? t('remoteRpcChanged')
+          : code === 'RPC_PLUGIN_CONFLICT' ? t('remoteRpcConflict') : messageOf(reason, t))
       } finally {
         setRemoteRpcAllowlistBusy(false)
       }
     }
 
-    const remoteRpcAllowlistDirty = remoteRpcAllowlistDraft
-      .split(/\r?\n/).map(line => line.trim()).filter(line => line !== '').join('\n') !== remoteRpcAllowlist.join('\n')
+    const settingsChevron =
+      React.createElement('span', { className: 'dshRemoteAcpChevron', 'aria-hidden': true },
+        React.createElement('svg', {
+          viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none',
+          stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }, React.createElement('path', { d: 'M4 6l4 4 4-4' })))
 
-    const remoteRpcAllowlistSetting = React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
+    const settingsSummary = (title: string, hint: unknown, count?: string) =>
       React.createElement('summary', null,
         React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
-          React.createElement('strong', null, t('remoteRpcAllowlist')),
-          React.createElement('p', null, t('remoteRpcAllowlistHint'))),
+          React.createElement('strong', null, title),
+          React.createElement('p', null, hint)),
         React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
-          remoteRpcAllowlist.length === 0 ? null : React.createElement('span', { className: 'dshRemoteAcpCountText' }, String(remoteRpcAllowlist.length)),
-          React.createElement('span', { className: 'dshRemoteAcpChevron', 'aria-hidden': true },
-            React.createElement('svg', {
-              viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none',
-              stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round',
-            }, React.createElement('path', { d: 'M4 6l4 4 4-4' }))))),
-      React.createElement('div', { className: 'dshRemoteAcpAddForm' },
-        React.createElement('p', { className: 'dshRemoteSettingsState', role: 'note' }, t('remoteRpcAllowlistRisk')),
+          count === undefined ? null : React.createElement('span', { className: 'dshRemoteAcpCountText' }, count),
+          settingsChevron))
+
+    const grants = settingsView?.config.remoteRpcPluginGrants ?? []
+    const plugins = [...(settingsView?.remoteRpcPlugins ?? [])]
+    // Keep a revocation control when a plugin is unloaded or loses its metadata.
+    for (const grant of grants) {
+      if (!plugins.some(item => item.packageName === grant.packageName)) {
+        plugins.push({ packageName: grant.packageName, endpoints: [] })
+      }
+    }
+    const rpcCount = remoteRpcAllowlist.length + grants.reduce((count, grant) => count + grant.endpoints.length, 0)
+    let enabledPlugins = 0
+    const rpcPluginRows = plugins.map(plugin => {
+      const { packageName, endpoints } = plugin
+      const grant = grants.find(item => item.packageName === packageName)
+      const allowed = endpoints.filter(endpoint => grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint))
+      const pending = endpoints.filter(endpoint => !allowed.includes(endpoint))
+      const inactive = grant?.endpoints.filter(endpoint => !endpoints.includes(endpoint)) ?? []
+      const enabled = grant !== undefined || allowed.length > 0
+      if (enabled) enabledPlugins++
+      const disabled = rpcDisabled || remoteRpcAllowlistDirty
+      return React.createElement('div', { className: 'dshRemoteRpcRow', key: packageName },
+        React.createElement('div', { className: 'dshRemoteRpcMethods' },
+          React.createElement('strong', null, packageName),
+          React.createElement('code', null, (enabled ? allowed : endpoints).join(' · ')),
+          inactive.length > 0 ? React.createElement('p', null, t('remoteRpcInactive'), ' ',
+            React.createElement('code', null, inactive.join(' · '))) : null,
+          enabled && pending.length > 0 ? React.createElement('div', { className: 'dshRemoteRpcPending' },
+            React.createElement('span', null, t('remoteRpcPending')),
+            React.createElement('code', null, pending.join(' · ')),
+            React.createElement('button', {
+              type: 'button', className: 'dshRemoteAcpActionBtn isConfigure', disabled,
+              onClick: () => void updateRemoteRpc({ plugin, enabled: true }),
+            }, t('remoteRpcGrantAll'))) : null),
+        React.createElement('input', {
+          type: 'checkbox', role: 'switch', className: 'dshRemoteSwitch',
+          'aria-label': packageName, checked: enabled, disabled,
+          onChange: (event: Event) => void updateRemoteRpc({ plugin, enabled: (event.target as HTMLInputElement).checked }),
+        }))
+    })
+
+    const manualRpcSetting = React.createElement('details', { className: 'dshRemoteRpcAdvanced' },
+      React.createElement('summary', null, settingsChevron, t('remoteRpcAdvanced')),
+      React.createElement('div', { className: 'dshRemoteRpcAllowlist' },
+        React.createElement('div', null,
+          React.createElement('strong', null, t('remoteRpcManual')),
+          React.createElement('span', { className: 'dshRemoteAcpCountText' }, ` · ${rpcCount}/${MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS} RPC`),
+          React.createElement('p', null, t('remoteRpcManualHint'))),
         React.createElement('textarea', {
           rows: 4,
           placeholder: t('remoteRpcAllowlistPlaceholder'),
           'aria-label': t('remoteRpcAllowlist'),
-          disabled: busy || remoteRpcAllowlistBusy || !writable,
+          disabled: rpcDisabled,
           value: remoteRpcAllowlistDraft,
           onChange: (event: Event) => {
             remoteRpcAllowlistDraftEdited.current = true
             setRemoteRpcAllowlistDraft((event.target as HTMLTextAreaElement).value)
           },
-          style: {
-            width: '100%',
-            minHeight: '84px',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-            fontSize: '12px',
-            lineHeight: 1.5,
-            resize: 'vertical',
-          },
+          spellCheck: false,
+          autoCapitalize: 'off',
+          autoCorrect: 'off',
         }),
-        React.createElement('div', { className: 'dshRemoteAcpAddInputs' },
+        React.createElement('div', { className: 'dshRemoteRpcActions' },
+          remoteRpcAllowlistDirty ? React.createElement('button', {
+            type: 'button', className: 'dshRemoteDiscard', disabled: rpcDisabled,
+            onClick: () => {
+              remoteRpcAllowlistDraftEdited.current = false
+              setRemoteRpcAllowlistDraft(remoteRpcAllowlist.join('\n'))
+              setRpcError(undefined)
+            },
+          }, t('discard')) : null,
           React.createElement('button', {
-            type: 'button',
-            className: 'dshRemoteAcpActionBtn',
-            disabled: busy || remoteRpcAllowlistBusy || !writable || !remoteRpcAllowlistDirty,
-            onClick: () => void saveRemoteRpcAllowlist(),
-          }, remoteRpcAllowlistBusy ? t('saving') : t('remoteRpcAllowlistSave')),
-          remoteRpcAllowlistDirty
-            ? React.createElement('span', { className: 'dshRemoteSettingsState' }, t('remoteRpcAllowlistUnsaved'))
-            : null)))
+            type: 'button', className: 'dshRemoteSave', disabled: rpcDisabled || !remoteRpcAllowlistDirty,
+            onClick: () => void updateRemoteRpc('save'),
+          }, remoteRpcAllowlistBusy ? t('saving') : t('remoteRpcAllowlistSave')))))
+
+    const remoteRpcAllowlistSetting = React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
+      settingsSummary(t('remoteRpcPlugins'), t('remoteRpcPluginHint'),
+        plugins.length ? `${enabledPlugins}/${plugins.length}` : undefined),
+      React.createElement('div', { className: 'dshRemoteRpcAccess' },
+        React.createElement('div', { className: 'dshRemoteRpcFooter' },
+          React.createElement('p', { role: 'note' }, t('remoteRpcAllowlistRisk')),
+          React.createElement('button', {
+            type: 'button', className: 'dshRemoteAcpActionBtn', disabled: busy || remoteRpcAllowlistBusy,
+            onClick: () => void updateRemoteRpc('refresh'),
+          }, t('refreshRemoteShort'))),
+        rpcPluginRows.length > 0
+          ? React.createElement('div', { className: 'dshRemoteAgentList' }, rpcPluginRows)
+          : React.createElement('p', null, t('remoteRpcEmpty')),
+        rpcError ? React.createElement('div', { role: 'alert', className: 'dshRemoteError' }, rpcError) : null,
+        remoteRpcAllowlistDirty
+          ? React.createElement('span', { className: 'dshRemoteNotice', role: 'status' }, t('remoteRpcAllowlistUnsaved'))
+          : null,
+        manualRpcSetting))
 
     const developmentSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
       React.createElement('div', { className: 'dshRemoteDebugLogGroup' },
@@ -1201,25 +1271,15 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const acpDocEndPunctuation = t('acpHint').includes('，') ? '。' : '.'
 
     const acpSetting = React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
-      React.createElement('summary', null,
-        React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
-          React.createElement('strong', null, t('agentBackends')),
-          React.createElement('p', null,
-            t('acpHint'),
-            React.createElement('a', {
-              className: 'dshRemoteDocLink',
-              href: 'https://github.com/liguobao/ds-harness-remote/blob/main/docs/acp-remote.md',
-              target: '_blank', rel: 'noopener noreferrer',
-              onClick: (event: Event) => event.stopPropagation(),
-            }, t('acpDocumentation')),
-            acpDocEndPunctuation)),
-        React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
-          acpSummaryCount === undefined ? null : React.createElement('span', { className: 'dshRemoteAcpCountText' }, acpSummaryCount),
-          React.createElement('span', { className: 'dshRemoteAcpChevron', 'aria-hidden': true },
-            React.createElement('svg', {
-              viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none',
-              stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round',
-            }, React.createElement('path', { d: 'M4 6l4 4 4-4' }))))),
+      settingsSummary(t('agentBackends'), React.createElement(React.Fragment, null,
+        t('acpHint'),
+        React.createElement('a', {
+          className: 'dshRemoteDocLink',
+          href: 'https://github.com/liguobao/ds-harness-remote/blob/main/docs/acp-remote.md',
+          target: '_blank', rel: 'noopener noreferrer',
+          onClick: (event: Event) => event.stopPropagation(),
+        }, t('acpDocumentation')),
+        acpDocEndPunctuation), acpSummaryCount),
       acpBackends.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList dshRemoteAgentList' }, acpBackends.map(item => {
         const diag = acpDiagnostics?.[item.id]
         const builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : undefined

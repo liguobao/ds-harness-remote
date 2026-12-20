@@ -17,6 +17,7 @@ import { LoopbackHost } from './loopback-host.js'
 import { TerminalPolicy } from './terminal-policy.js'
 import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { ConnectionController } from './connection-controller.js'
+import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import {
@@ -96,7 +97,7 @@ export class HostPluginRuntime {
   private readonly hivePeers = new Set<(enabled: boolean) => void>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
-  private remoteRpcAllowlist: ReadonlySet<string>
+  private remoteRpcAllowlist: RemoteRpcPolicy
   private readonly webServicePolicies = new Map<number, AbortController>()
   private identity?: HostIdentity
   private readonly serverApi?: HostServerApi
@@ -147,10 +148,11 @@ export class HostPluginRuntime {
     private readonly modelShareFactory?: (deviceId: string, localHostId?: string) => ModelShareHost | undefined,
     readArchivedSessionIds?: ReadArchivedSessionIds,
     remoteSettingsEntryId?: string,
+    private readonly rpcCatalog?: RemoteRpcCatalog,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
-    this.remoteRpcAllowlist = new Set(config.remoteRpcAllowlist)
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog)
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController())
     this.readArchivedSessionIds = () => (
       readArchivedSessionIdsSafe(readArchivedSessionIds)
@@ -407,9 +409,14 @@ export class HostPluginRuntime {
     this.terminalEnabled = enabled
   }
 
-  setRemoteRpcAllowlist(endpoints: readonly string[]): void {
+  remoteRpcPlugins(): RemoteRpcPlugin[] {
+    return this.rpcCatalog?.list() ?? []
+  }
+
+  setRemoteRpcAllowlist(endpoints: readonly string[], grants: RemoteRpcPlugin[] = []): void {
     this.config.remoteRpcAllowlist = [...endpoints]
-    this.remoteRpcAllowlist = new Set(endpoints)
+    this.config.remoteRpcPluginGrants = grants
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog)
   }
 
   setLoopbackPorts(ports: readonly number[]): void {

@@ -2227,7 +2227,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 4. TLS/WSS 不能替代 Noise secure channel。
 5. Client 不能请求通用 shell/filesystem RPC 绕过 Harness；原生 terminal、loopback 与经 capability 协商的 `workspace.upload.v1` 各自遵循固定边界。上传只写入 Host 为当前会话验证的根目录，不接受 Client 目标路径。
 6. Permission 只能映射 Harness 当前 request，默认 fail closed。
-7. `harness.remote.call.endpoint`、`codex.app.call.method` 与 `agent.acp.call.method` 必须命中各自编译期固定 allowlist；禁止通过对象反射、Typert/Cordis registry、service 名或任意 endpoint 扩权。唯一有界例外：Host 所有者可在本机配置 `remoteRpcAllowlist` 显式追加精确 `<namespace>/<method>` 的第三方 Harness 一元端点（默认空，最多 64 条）；内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝，附加白名单仅适用于 unary `harness.remote.call`，不适用于 `openStream`，且远程客户端不得修改。
+7. `harness.remote.call.endpoint`、`codex.app.call.method` 与 `agent.acp.call.method` 必须命中各自编译期固定 allowlist；禁止通过对象反射、Typert/Cordis registry、service 名或任意 endpoint 扩权。唯一有界例外：Host 所有者可在本机显式批准精确 `<namespace>/<method>` 的第三方 Harness 一元端点（手动 `remoteRpcAllowlist` 与按包保存的 `remoteRpcPluginGrants` 默认为空，合计最多 64 条）。插件开关只批准用户确认的端点快照，调用时须复核包归属，注册表变化不得自动增加授权。内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝，附加白名单仅适用于 unary `harness.remote.call`，不适用于 `openStream`，且远程客户端不得修改。
 8. 当前 Harness v1 只允许 Remote `allow_once`/`deny`，不得伪造 session grant。
 9. Device revoke 使 token、membership 和现有 connection 失效。
 10. 重放/乱序/身份不匹配的 secure frame 必须拒绝。

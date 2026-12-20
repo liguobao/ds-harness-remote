@@ -75885,9 +75885,11 @@ var DEFAULT_SIDEBAR_ENTRY = "compact";
 // packages/plugin/src/typert-gateway-contract.ts
 var LOCAL_ONLY_NAMESPACES = /* @__PURE__ */ new Set(["dynamicCordisRunner"]);
 
-// packages/plugin/src/remote-rpc-allowlist.ts
+// packages/plugin/src/remote-rpc-limits.ts
 var MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS = 64;
 var MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH = 128;
+
+// packages/plugin/src/remote-rpc-allowlist.ts
 var ENDPOINT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
@@ -76027,6 +76029,86 @@ function isAdditionalRemoteRpcEndpointAllowed(endpoint, allowlist) {
   return allowlist !== void 0 && allowlist.has(endpoint) && isValidAdditionalRemoteRpcEndpoint(endpoint);
 }
 
+// packages/plugin/src/remote-rpc-plugins.ts
+var packageName = external_exports.string().max(214).regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).refine((name2) => !name2.startsWith("@deepseek-ai/") && name2 !== "ds-harness-remote" && name2 !== "@dsh-remote/plugin");
+var pluginGrants = external_exports.array(external_exports.object({
+  packageName,
+  endpoints: external_exports.array(external_exports.string().refine(isValidAdditionalRemoteRpcEndpoint)).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS)
+}).strict()).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine((grants) => {
+  const endpoints = grants.flatMap((grant) => grant.endpoints);
+  return endpoints.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS && new Set(endpoints).size === endpoints.length && new Set(grants.map((grant) => grant.packageName)).size === grants.length;
+});
+function storedRemoteRpcPlugins(input4) {
+  const result = pluginGrants.safeParse(input4);
+  return result.success ? result.data : [];
+}
+var RemoteRpcCatalog = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  gatewayContext() {
+    const gateway = this.ctx.reflect._getImpl("typertGateway");
+    if (!gateway) throw new Error("Gateway unavailable");
+    return gateway.ctx;
+  }
+  ownerOf(endpoint) {
+    if (!isValidAdditionalRemoteRpcEndpoint(endpoint)) return;
+    try {
+      const ctx = this.gatewayContext();
+      const registry2 = ctx.get("typert");
+      const d = registry2.local.get(endpoint);
+      if (!d || d.mode !== void 0 || d.uplink !== void 0 || d.invocation.kind !== "direct" || endpoint !== `${d.namespace}/${d.method}` || RESERVED_REMOTE_RPC_NAMESPACES.has(d.service.toLowerCase())) return;
+      const name2 = d.id.split("#", 1)[0];
+      if (d.id !== `${name2}#${endpoint}` || !packageName.safeParse(name2).success) return;
+      const model = registry2.getPackage?.(name2, "host")?.model;
+      if (!model?.services.some((service) => service.key === d.service && service.members.some((member) => member.kind === "method" && member.name === (d.implementation ?? d.method)))) return;
+      const provider = ctx.reflect._getImpl(d.service);
+      if (!provider?.ctx.fiber) return;
+      const loader = ctx.get("loader");
+      const entryId = loader.locate(provider.ctx.fiber);
+      if (!entryId) return;
+      const { options } = loader.resolve(entryId);
+      if (options.name === name2 && !options.disabled) return name2;
+    } catch {
+      return;
+    }
+  }
+  list() {
+    try {
+      const registry2 = this.gatewayContext().get("typert");
+      const groups = /* @__PURE__ */ new Map();
+      for (const d of registry2.local.list()) {
+        const endpoint = `${d.namespace}/${d.method}`;
+        const name2 = this.ownerOf(endpoint);
+        if (!name2) continue;
+        const endpoints = groups.get(name2) ?? [];
+        endpoints.push(endpoint);
+        groups.set(name2, endpoints);
+      }
+      return [...groups].map(([packageName2, endpoints]) => ({ packageName: packageName2, endpoints: endpoints.sort() })).sort((a, b) => a.packageName.localeCompare(b.packageName));
+    } catch {
+      return [];
+    }
+  }
+};
+var RemoteRpcPolicy = class {
+  constructor(manual, grants = [], catalog) {
+    this.catalog = catalog;
+    for (const endpoint of manual) this.owners.set(endpoint, null);
+    for (const grant of grants) {
+      for (const endpoint of grant.endpoints) this.owners.set(endpoint, grant.packageName);
+    }
+  }
+  owners = /* @__PURE__ */ new Map();
+  get size() {
+    return this.owners.size;
+  }
+  has(endpoint) {
+    const owner = this.owners.get(endpoint);
+    return owner === null || owner !== void 0 && this.catalog?.ownerOf(endpoint) === owner;
+  }
+};
+
 // packages/plugin/src/config.ts
 var DEFAULT_REMOTE_SERVER_URL = "https://dsh.r2049.cn";
 var DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300;
@@ -76040,6 +76122,7 @@ var entryConfigSchema = Schema.object({
   role: Schema.union(["host", "client", "both"]),
   serverUrl: Schema.string(),
   httpServerAllowlist: Schema.array(Schema.string()),
+  remoteRpcPluginGrants: Schema.transform(Schema.any(), storedRemoteRpcPlugins, true),
   remoteRpcAllowlist: Schema.transform(Schema.any(), storedRemoteRpcAllowlist, true),
   deviceName: Schema.string(),
   terminal: Schema.object({ enabled: Schema.boolean() }),
@@ -76092,6 +76175,7 @@ var configSchema = external_exports.object({
   role: external_exports.enum(["host", "client", "both"]).optional(),
   serverUrl: external_exports.string().url().optional(),
   httpServerAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
+  remoteRpcPluginGrants: external_exports.unknown().transform(storedRemoteRpcPlugins).optional(),
   remoteRpcAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: external_exports.string().trim().min(1).max(80).optional(),
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
@@ -76133,6 +76217,9 @@ function resolveConfig(input4 = {}, env = process.env) {
     parsed.httpServerAllowlist ?? parseHttpServerAllowlistEnv(env.DSH_REMOTE_HTTP_SERVER_ALLOWLIST)
   );
   const remoteRpcAllowlist = normalizeRemoteRpcAllowlist(parsed.remoteRpcAllowlist);
+  const grants = parsed.remoteRpcPluginGrants ?? [];
+  const granted = grants.flatMap((grant) => grant.endpoints);
+  const remoteRpcPluginGrants = granted.length + remoteRpcAllowlist.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS && granted.every((endpoint) => !remoteRpcAllowlist.includes(endpoint)) ? grants : [];
   const serverUrl = configuredServerUrl === void 0 ? void 0 : normalizeServerUrl(configuredServerUrl, httpServerAllowlist);
   const initialDelayMs = reconnect.initialDelayMs ?? 4e3;
   const maxDelayMs = reconnect.maxDelayMs ?? 3e4;
@@ -76145,6 +76232,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     ...serverUrl === void 0 ? {} : { serverUrl },
     httpServerAllowlist,
     remoteRpcAllowlist,
+    remoteRpcPluginGrants,
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname3(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_REMOTE_TERMINAL_ENABLED === "true") },
@@ -93197,10 +93285,10 @@ function hasModelsNamespace(version3) {
   const alpha = /^alpha\.(\d+)(?:\.|$)/u.exec(prerelease)?.[1];
   return alpha !== void 0 && Number(alpha) >= 4;
 }
-async function readHarnessManifestVersion(manifestPath, packageName) {
+async function readHarnessManifestVersion(manifestPath, packageName2) {
   try {
     const manifest = JSON.parse(await readFile3(manifestPath, "utf8"));
-    if (manifest.name !== packageName) return void 0;
+    if (manifest.name !== packageName2) return void 0;
     return normalizeHarnessVersion(manifest.version);
   } catch {
     return void 0;
@@ -128250,6 +128338,7 @@ var PluginControlRuntime = class {
   }
   logoutFlight;
   serverSwitchFlight;
+  savingRpcPolicy = false;
   settingsViewFlight;
   availabilityCache = /* @__PURE__ */ new Map();
   availabilityFlights = /* @__PURE__ */ new Map();
@@ -128332,7 +128421,15 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.identity.reset") return ok3(await this.resetIdentity(payload));
       if (endpoint === "settings.logs.get") return ok3(await this.getLogs(payload));
       if (endpoint === "settings.logs.clear") return ok3(await this.clearLogs());
-      if (endpoint === "settings.remoteRpcAllowlist.set") return ok3(await this.setRemoteRpcAllowlist(payload));
+      if (endpoint === "settings.remoteRpcAllowlist.set" || endpoint === "settings.remoteRpcPlugin.set") {
+        if (this.savingRpcPolicy) throw new ClientModeError("SETTINGS_BUSY", "An RPC policy update is in progress.");
+        this.savingRpcPolicy = true;
+        try {
+          return ok3(await this.setRemoteRpcAllowlist(payload, endpoint === "settings.remoteRpcPlugin.set"));
+        } finally {
+          this.savingRpcPolicy = false;
+        }
+      }
       if (endpoint === "modelshare.connections") return ok3(await this.modelShareConnections(payload));
       if (endpoint === "modelshare.get") return ok3(await this.modelShareGet());
       if (endpoint === "modelshare.set") return ok3(await this.modelShareSet(payload));
@@ -128728,23 +128825,42 @@ var PluginControlRuntime = class {
     if (value.ports !== void 0) this.host?.setLoopbackPorts?.(value.ports);
     return this.refreshSettingsView();
   }
-  async setRemoteRpcAllowlist(payload) {
+  async setRemoteRpcAllowlist(payload, toggle) {
     if (this.settings === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     }
     const value = record12(payload);
-    if (!Array.isArray(value.remoteRpcAllowlist)) {
-      throw new ClientModeError("INVALID_MESSAGE", "remoteRpcAllowlist must be a list of endpoint names.");
-    }
+    const current = this.settings.get();
+    let grants = storedRemoteRpcPlugins(current.remoteRpcPluginGrants);
     let allowlist;
-    try {
-      allowlist = normalizeRemoteRpcAllowlist(value.remoteRpcAllowlist);
-    } catch (error62) {
-      throw new ClientModeError("INVALID_MESSAGE", error62 instanceof Error ? error62.message : "The additional RPC allowlist is invalid.");
+    if (toggle) {
+      const { packageName: packageName2, enabled, endpoints } = value;
+      const live = this.host?.remoteRpcPlugins?.().find((item) => item.packageName === packageName2);
+      const listed = live?.endpoints ?? [];
+      if (typeof enabled !== "boolean" || !Array.isArray(endpoints) || (enabled ? !live : !live && !grants.some((item) => item.packageName === packageName2)) || listed.length !== endpoints.length || listed.some((endpoint, i) => endpoint !== endpoints[i])) {
+        throw new ClientModeError("RPC_PLUGIN_CHANGED", "Plugin methods changed. Refresh the settings before granting access.");
+      }
+      grants = grants.filter((grant) => grant.packageName !== packageName2);
+      if (enabled && live) grants.push(live);
+      allowlist = storedRemoteRpcAllowlist(current.remoteRpcAllowlist).filter((endpoint) => !listed.includes(endpoint));
+    } else {
+      if (!Array.isArray(value.remoteRpcAllowlist)) {
+        throw new ClientModeError("INVALID_MESSAGE", "remoteRpcAllowlist must be a list of endpoint names.");
+      }
+      try {
+        allowlist = normalizeRemoteRpcAllowlist(value.remoteRpcAllowlist);
+      } catch {
+        throw new ClientModeError("INVALID_MESSAGE", "Invalid additional RPC endpoint.");
+      }
     }
-    const next = resolveConfig({ ...this.settings.get(), remoteRpcAllowlist: allowlist });
+    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants });
+    if (next.remoteRpcPluginGrants?.length !== grants.length) {
+      throw new ClientModeError("RPC_PLUGIN_CONFLICT", "Duplicate or excessive RPC permissions.");
+    }
     await this.settings.replace(editableConfig(next));
-    this.host?.setRemoteRpcAllowlist?.(storedRemoteRpcAllowlist(this.settings.get().remoteRpcAllowlist));
+    const saved = resolveConfig(this.settings.get());
+    if (saved.remoteRpcPluginGrants?.length) this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants);
+    else this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist);
     return this.refreshSettingsView();
   }
   async setAppearance(payload) {
@@ -129209,6 +129325,7 @@ var PluginControlRuntime = class {
       writable: this.settings !== void 0,
       applies: "restart",
       associations,
+      remoteRpcPlugins: this.host?.remoteRpcPlugins?.() ?? [],
       acpAvailability: Object.fromEntries(acpAvailabilityEntries),
       ...acpDiagnostics === void 0 || Object.keys(acpDiagnostics).length === 0 ? {} : { acpDiagnostics },
       ...association === void 0 ? {} : { association },
@@ -129330,6 +129447,7 @@ function editableConfig(config2) {
     ...config2.serverUrl === void 0 ? {} : { serverUrl: config2.serverUrl },
     httpServerAllowlist: config2.httpServerAllowlist,
     remoteRpcAllowlist: config2.remoteRpcAllowlist,
+    remoteRpcPluginGrants: config2.remoteRpcPluginGrants,
     terminal: config2.terminal,
     hive: config2.hive,
     remoteTools: config2.remoteTools,
@@ -138957,7 +139075,7 @@ var HiveHost = class {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, modelShareFactory, readArchivedSessionIds, remoteSettingsEntryId) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, modelShareFactory, readArchivedSessionIds, remoteSettingsEntryId, rpcCatalog) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -138967,9 +139085,10 @@ var HostPluginRuntime = class {
     this.schedule = schedule;
     this.codexStartupGraceMs = codexStartupGraceMs;
     this.modelShareFactory = modelShareFactory;
+    this.rpcCatalog = rpcCatalog;
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
-    this.remoteRpcAllowlist = new Set(config2.remoteRpcAllowlist);
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(config2.remoteRpcAllowlist, config2.remoteRpcPluginGrants, rpcCatalog);
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController());
     this.readArchivedSessionIds = () => readArchivedSessionIdsSafe(readArchivedSessionIds) ?? readArchivedSessionIdsSafe(() => transferServices?.().workspaces?.archivedSessionIds);
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway, { readArchivedSessionIds: this.readArchivedSessionIds }) : void 0;
@@ -139241,9 +139360,13 @@ var HostPluginRuntime = class {
   setTerminalEnabled(enabled) {
     this.terminalEnabled = enabled;
   }
-  setRemoteRpcAllowlist(endpoints) {
+  remoteRpcPlugins() {
+    return this.rpcCatalog?.list() ?? [];
+  }
+  setRemoteRpcAllowlist(endpoints, grants = []) {
     this.config.remoteRpcAllowlist = [...endpoints];
-    this.remoteRpcAllowlist = new Set(endpoints);
+    this.config.remoteRpcPluginGrants = grants;
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog);
   }
   setLoopbackPorts(ports) {
     this.loopbackPorts = [...ports];
@@ -140414,9 +140537,9 @@ var LocalPluginUpgrade = class {
     }
   }
 };
-function bundleUpdatable(listed, packageName) {
+function bundleUpdatable(listed, packageName2) {
   if (!Array.isArray(listed)) return false;
-  return listed.some((row) => isRecord34(row) && row.name === packageName && (row.update === "registry" || row.update === void 0 && row.updatable === true));
+  return listed.some((row) => isRecord34(row) && row.name === packageName2 && (row.update === "registry" || row.update === void 0 && row.updatable === true));
 }
 function classifyUpdateResult(result) {
   if (!isRecord34(result) || !isRecord34(result.result)) return { status: "failed", message: "update-failed" };
@@ -141537,7 +141660,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
             return void 0;
           }
         },
-        entryId
+        entryId,
+        new RemoteRpcCatalog(ctx)
       );
       let nextClientRuntime;
       if (nextConfig.serverUrl !== void 0 && connection !== void 0) {
@@ -141704,7 +141828,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false;
       liveModelShareEnabled = current.modelShare.enabled;
-      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist);
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants);
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare();
         return;

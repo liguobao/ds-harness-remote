@@ -14,6 +14,7 @@ import {
   type EntryConfig,
   type ResolvedConfig,
 } from './config.js'
+import { RemoteRpcCatalog } from './remote-rpc-plugins.js'
 import { storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from './control-runtime.js'
 import type { HostWebServerLike } from './control-route.js'
@@ -530,6 +531,7 @@ async function activate(
           }
         },
         entryId,
+        new RemoteRpcCatalog(ctx),
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined
@@ -721,7 +723,7 @@ async function activate(
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false
       liveModelShareEnabled = current.modelShare.enabled
-      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist)
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants)
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare()
         return
