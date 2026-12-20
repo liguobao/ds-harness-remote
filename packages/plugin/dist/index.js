@@ -102404,7 +102404,8 @@ function restoreLegacyBorrowedSources(messages, localHostId) {
 
 // packages/plugin/src/model-share/host.ts
 var MAX_BUFFERED_BYTES = 512 * 1024;
-var MAX_BUFFERED_CHUNKS = 512;
+var MAX_BUFFERED_CHUNKS = 4096;
+var MAX_DRAIN_CHUNKS = 512;
 var MAX_RETAINED_STREAMS = 32;
 var MAX_HOST_STAGED_IMAGE_BYTES = 64 * 1024 * 1024;
 var STREAM_IDLE_MS = 6e4;
@@ -102731,6 +102732,7 @@ var ModelShareHost = class {
         deviceId,
         route: { provider: route.provider, model: route.model },
         chunks: [],
+        chunkBytes: [],
         bufferedBytes: 0,
         abort,
         notify: [],
@@ -102853,11 +102855,13 @@ var ModelShareHost = class {
           const failure4 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
           active2.abort.abort();
           active2.chunks.push({ type: "finish", reason: { kind: "error", failure: failure4 } });
+          active2.chunkBytes.push(0);
           active2.finished = { reason: "error", failure: failure4 };
           this.wake(active2);
           break;
         }
         active2.chunks.push(forwarded);
+        active2.chunkBytes.push(bytes);
         active2.bufferedBytes += bytes;
         this.wake(active2);
         if (forwarded.type === "finish") {
@@ -102906,10 +102910,13 @@ var ModelShareHost = class {
     if (active2.chunks.length === 0 && active2.finished === void 0 && (request2.waitMs ?? 0) > 0) {
       await this.waitForChunks(active2, request2.waitMs ?? 0);
     }
-    const chunks = active2.chunks.splice(0, active2.chunks.length);
-    active2.bufferedBytes = 0;
-    const finished = active2.finished;
-    if (finished !== void 0 && active2.chunks.length === 0) {
+    const chunks = active2.chunks.splice(0, MAX_DRAIN_CHUNKS);
+    const drainedBytes = active2.chunkBytes.splice(0, chunks.length);
+    let subtracted = 0;
+    for (const size2 of drainedBytes) subtracted += size2;
+    active2.bufferedBytes = active2.chunks.length === 0 ? 0 : Math.max(0, active2.bufferedBytes - subtracted);
+    const finished = active2.chunks.length === 0 ? active2.finished : void 0;
+    if (finished !== void 0) {
       this.release(active2.streamId, finished.reason);
     }
     return {

@@ -1381,6 +1381,35 @@ describe('lending stream buffering', () => {
     host.closeAll()
   })
 
+  it('delivers the buffer-limit error only after all previously accepted chunks', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
+    const host = new ModelShareHost({
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        for (let i = 0; i <= 4096; i++) yield { type: 'text-delta', index: 0, text: String(i) }
+      },
+    }, store, undefined, 'a')
+    const streamId = 'burst-limit'
+    await host.open('a', { modelId: 'p::m', streamId, messages: [{}] })
+    await vi.waitFor(() => expect(host.concurrencySnapshot().active).toBe(0))
+    for (let offset = 0; offset < 4096; offset += 512) {
+      const batch = await host.drain('a', { streamId })
+      expect(batch.finished).toBeUndefined()
+      expect(batch.done).toBe(false)
+      expect(batch.chunks).toEqual(Array.from({ length: 512 }, (_, i) => ({
+        type: 'text-delta', index: 0, text: String(offset + i),
+      })))
+    }
+    const last = await host.drain('a', { streamId })
+    expect(last.finished?.failure?.code).toBe('MODEL_SHARE_BUFFER_LIMIT')
+    expect(last.chunks).toMatchObject([{ type: 'finish', reason: { kind: 'error' } }])
+    expect(host.concurrencySnapshot().retained).toBe(0)
+    host.closeAll()
+  })
+
   it('buffers a burst of >512 small reasoning chunks within the byte ceiling and drains in bounded batches', async () => {
     const store = await temporaryStore()
     await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
@@ -1400,7 +1429,7 @@ describe('lending stream buffering', () => {
       hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => {
         const opened = await host.open('a', request)
-        await new Promise<void>(resolve => setTimeout(resolve, 20))
+        await vi.waitFor(() => expect(host.concurrencySnapshot().active).toBe(0))
         return opened
       },
       drain: async (streamId, waitMs) => {

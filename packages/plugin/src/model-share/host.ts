@@ -143,7 +143,7 @@ interface ActiveStream {
 
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 4096
-/** Cap per-drain batches to stay within chunkBatchSchema's 513-chunk wire bound. */
+/** Cap per-drain batches to stay within modelShareChunkResponseSchema's 513-chunk wire bound. */
 const MAX_DRAIN_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
 const MAX_HOST_STAGED_IMAGE_BYTES = 64 * 1024 * 1024
