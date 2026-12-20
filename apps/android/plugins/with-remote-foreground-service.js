@@ -17,6 +17,7 @@ const { stringLocales, writeStringResources } = require('./remote-notification-s
 const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   private var actionModeOriginViewRef: java.lang.ref.WeakReference<android.view.View>? = null
   private var activeActionModeRef: java.lang.ref.WeakReference<android.view.ActionMode>? = null
+  private var inlineSelection: InlineSelection? = null
   private var sheetBackTrapCallback: androidx.activity.OnBackPressedCallback? = null
 
   // Registered right after super.onCreate, i.e. after RN registers its own
@@ -31,7 +32,9 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
     if (sheetBackTrapCallback != null) return
     val callback = object : androidx.activity.OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (RemoteProcessTextModule.visibleSheetCount > 0) {
+        if (inlineSelection != null) {
+          inlineSelection?.close()
+        } else if (RemoteProcessTextModule.visibleSheetCount > 0) {
           RemoteProcessTextModule.emitSheetBackRequest()
         } else {
           isEnabled = false
@@ -197,10 +200,19 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   override fun onActionModeStarted(mode: android.view.ActionMode?) {
     super.onActionModeStarted(mode)
     val currentMode = mode ?: return
+    if (inlineSelection != null) return
     activeActionModeRef = java.lang.ref.WeakReference(currentMode)
     // Only floating ActionModes use the wrapped callback that handles the expand item.
     val allowExpand = currentMode.type == android.view.ActionMode.TYPE_FLOATING
     currentMode.menu?.let { reorderActionModeMenu(it, actionModeOriginViewRef?.get(), allowExpand) }
+    if (allowExpand) window.decorView.post {
+      if (activeActionModeRef?.get() !== currentMode || inlineSelection != null) return@post
+      val origin = resolveActionModeTextView() ?: return@post
+      val selection = InlineSelection.create(origin) ?: return@post
+      currentMode.finish()
+      inlineSelection = selection
+      selection.show { inlineSelection = null }
+    }
   }
 
   override fun onActionModeFinished(mode: android.view.ActionMode?) {
