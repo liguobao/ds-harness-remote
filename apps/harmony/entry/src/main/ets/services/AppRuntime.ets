@@ -122,6 +122,23 @@ export class ChatItem {
   files: string[] = [];
 }
 
+/** Only the summary goes into ArkUI state. The original request stays in memory. */
+export class FailedPromptRow {
+  key: string = '';
+  text: string = '';
+  imageCount: number = 0;
+  error: string = '';
+}
+
+interface PromptAttempt {
+  harness: HarnessAlphaClient;
+  scope: string;
+  item: ChatItem;
+  images: PromptImagePart[];
+  mode: string;
+  failure?: FailedPromptRow;
+}
+
 /**
  * Application state machine: login -> devices -> connect -> chat.
  * The UI subscribes via `onUiUpdate` and copies the public fields into @State.
@@ -305,6 +322,9 @@ export class AppRuntime {
   /** 错误条上「重试」按钮的文案与要重跑的动作：失败时登记，成功或手动关闭时清掉。 */
   private retryText: string = '';
   private retryAction: (() => void) | undefined = undefined;
+  /** Keep prompt state per RPC until confirmed or explicitly discarded. Never persist or replay it. */
+  private promptAttempts: Map<string, PromptAttempt> = new Map<string, PromptAttempt>();
+  private failureSequence: number = 0;
 
   phase: string = PHASE_BOOT;
   busy: boolean = false;
@@ -1815,6 +1835,7 @@ export class AppRuntime {
 
   /** 清空本地偏好（草稿、提示词、收藏、最近访问），不动登录态与凭据。 */
   clearLocalPreferences(): void {
+    this.promptAttempts.clear();
     this.draftStore.clear();
     this.drafts = {};
     this.draftQuotes = {};
@@ -1854,16 +1875,22 @@ export class AppRuntime {
 
   /** 错误条上要不要显示「重试」（有错误、且有可重跑的动作）。 */
   canRetry(): boolean {
-    return this.errorMsg.length > 0 && this.retryAction !== undefined;
+    return this.errorMsg.length > 0 ? this.retryAction !== undefined : this.failedPrompts().length > 0;
   }
 
   /** 重试按钮文案；没有可重试动作时返回空串。 */
   retryLabel(): string {
+    if (this.errorMsg.length === 0) return this.failedPrompts().length > 0 ? t('重试') : '';
     return this.retryAction === undefined ? '' : this.retryText;
   }
 
   /** 跑一次上次失败的动作；先清掉错误条，别让旧错误压着新结果。 */
   retryLastError(): void {
+    if (this.errorMsg.length === 0) {
+      const rows = this.failedPrompts();
+      if (rows.length > 0) this.retryFailedPrompt(rows[rows.length - 1].key);
+      return;
+    }
     const action: (() => void) | undefined = this.retryAction;
     if (action === undefined) {
       return;
@@ -3498,34 +3525,82 @@ export class AppRuntime {
     await this.submitPrompt(harness, item, images, this.steerMode ? 'steer' : 'queue');
   }
 
+  private confirmPrompt(sessionId: string, rpcId: string): void {
+    const attempt = this.promptAttempts.get(rpcId);
+    if (attempt && attempt.item.sessionId === sessionId && attempt.harness === this.harness
+      && attempt.scope === this.sessionKey(sessionId)) this.promptAttempts.delete(rpcId);
+  }
+
+  private promptConfirmed(item: ChatItem): boolean {
+    // Both a user/message and an authoritative queue entry acknowledge ownership.
+    return (this.currentSessionId === item.sessionId && this.messages.some((row: ChatItem) =>
+      row.kind === 'user' && row.requestRpcId === item.requestRpcId && row.id !== item.id))
+      || this.sessions.some(session => session.sessionId === item.sessionId
+        && session.queued.some(prompt => prompt.rpcId === item.requestRpcId));
+  }
+
+  private visibleFailures(): PromptAttempt[] {
+    const attempts: PromptAttempt[] = [];
+    if (this.promptAttempts.size === 0 || this.phase !== PHASE_CHAT || this.reconnecting
+      || this.currentBot() !== undefined) return attempts;
+    const scope = this.sessionKey(this.currentSessionId);
+    this.promptAttempts.forEach((attempt: PromptAttempt) => {
+      if (attempt.failure && attempt.harness === this.harness && attempt.scope === scope
+        && attempt.item.sessionId === this.currentSessionId) attempts.push(attempt);
+    });
+    return attempts;
+  }
+
+  failedPrompts(): FailedPromptRow[] {
+    return this.visibleFailures().map(attempt => attempt.failure!);
+  }
+
+  discardFailedPrompt(key: string): void {
+    if (this.takePromptFailure(key)) this.notify();
+  }
+
+  retryFailedPrompt(key: string): void {
+    const attempt = this.takePromptFailure(key);
+    if (attempt) this.submitPrompt(attempt.harness, attempt.item, attempt.images, attempt.mode);
+  }
+
+  private takePromptFailure(key: string): PromptAttempt | undefined {
+    const attempt = this.visibleFailures().find(a => a.failure?.key === key);
+    // Consume before sending. A stale tap cannot resubmit a newer failure of the same RPC.
+    if (attempt) this.promptAttempts.delete(attempt.item.requestRpcId);
+    return attempt;
+  }
+
   private async submitPrompt(harness: HarnessAlphaClient, item: ChatItem, images: PromptImagePart[],
     mode: string): Promise<void> {
-    const current = (): boolean => this.harness === harness && this.currentSessionId === item.sessionId;
-    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting || this.currentBot() !== undefined) return;
-    // 回执可能晚于会话事件到达。已在历史中确认的请求不再提供重试。
-    const confirmed = (): boolean => this.messages.some((row: ChatItem) =>
-      row.requestRpcId === item.requestRpcId && row.id !== item.id);
-    if (confirmed()) return;
+    const scope = this.sessionKey(item.sessionId);
+    const owner = (): boolean => this.harness === harness && this.sessionKey(item.sessionId) === scope;
+    const current = (): boolean => owner() && this.currentSessionId === item.sessionId && this.currentBot() === undefined;
+    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting || this.promptConfirmed(item)) return;
+    const attempt: PromptAttempt = { harness, scope, item, images, mode };
+    this.promptAttempts.set(item.requestRpcId, attempt);
     this.messages = this.messages.concat([item]);
     this.generating = true;
-    this.errorMsg = '';
-    this.clearRetry();
     this.notify();
     try {
       await harness.sessionPrompt(item.sessionId, item.text, item.requestRpcId, mode, images);
-      // 另一个请求可能已经失败并登记了重试，迟到的成功回执不能清除它。
-      if (!current()) return;
-      // 主机是否把这条排进队列，只有它的 inbox 投影说了算。拉一次列表把
-      // 乐观行的 queued 标记校正过来，否则本轮在别处跑着时它会直接进内容区。
-      this.refreshSessionsSoon();
+      if (this.promptAttempts.get(item.requestRpcId) === attempt) this.promptAttempts.delete(item.requestRpcId);
+      if (current()) this.refreshSessionsSoon();
     } catch (error) {
-      if (!current() || confirmed()) return;
-      this.errorMsg = error instanceof Error ? errorMessage(error) : '操作失败';
+      // A queue snapshot or user/message may have already confirmed this exact RPC.
+      if (this.promptAttempts.get(item.requestRpcId) !== attempt) return;
+      this.promptAttempts.delete(item.requestRpcId);
+      if (!owner() || this.promptConfirmed(item)) return;
+      const row = new FailedPromptRow();
+      row.key = item.requestRpcId + ':' + (++this.failureSequence);
+      row.text = item.text;
+      row.imageCount = images.length;
+      row.error = error instanceof Error ? errorMessage(error) : t('发送失败');
+      attempt.failure = row;
+      this.promptAttempts.set(item.requestRpcId, attempt);
+      if (!current()) return;
       this.generating = false;
-      this.messages = this.messages.filter((row: ChatItem) => row.id !== item.id);
-      this.setRetry('重新发送', () => {
-        this.submitPrompt(harness, item, images, mode);
-      });
+      this.messages = this.messages.filter((saved: ChatItem) => saved.id !== item.id);
       this.notify();
     }
   }
@@ -3761,6 +3836,11 @@ export class AppRuntime {
    * rpcId 对一次账。
    */
   private reconcileQueuedWithInbox(): void {
+    if (this.promptAttempts.size > 0) {
+      for (const session of this.sessions) {
+        for (const prompt of session.queued) this.confirmPrompt(session.sessionId, prompt.rpcId);
+      }
+    }
     if (this.messages.length === 0) {
       return;
     }
@@ -4725,6 +4805,11 @@ export class AppRuntime {
     if (sessionId.length === 0) {
       return;
     }
+    if (this.promptAttempts.size > 0) {
+      for (const item of items) {
+        if (item.kind === 'user' && !item.id.startsWith('local:')) this.confirmPrompt(sessionId, item.requestRpcId);
+      }
+    }
     this.historyCache.set(sessionId, items.slice());
     const at: number = this.historyOrder.indexOf(sessionId);
     if (at >= 0) {
@@ -4828,6 +4913,7 @@ export class AppRuntime {
     }
     const harness: HarnessAlphaClient | undefined = this.harness;
     this.harness = undefined;
+    this.promptAttempts.clear();
     this.hostFeatures = undefined;
     this.modelCatalogLoaded = false;
     this.modelOptions = [];
@@ -5957,6 +6043,7 @@ export class AppRuntime {
     if (event.type === 'user/message') {
       const rpcId = messageRequestRpcId(event.data);
       if (rpcId.length > 0) {
+        this.confirmPrompt(this.currentSessionId, rpcId);
         for (const session of this.sessions) {
           if (session.sessionId === this.currentSessionId) {
             session.queued = session.queued.filter(prompt => prompt.rpcId !== rpcId);

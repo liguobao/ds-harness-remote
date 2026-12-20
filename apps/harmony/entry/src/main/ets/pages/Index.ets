@@ -16,7 +16,7 @@ import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { fileIo, picker, ReadOptions } from '@kit.CoreFileKit';
-import { AppRuntime, ChatItem, ChatQuestion, DEFAULT_SERVER_URL, PHASE_BOOT, PHASE_CHAT,
+import { AppRuntime, FailedPromptRow, ChatItem, ChatQuestion, DEFAULT_SERVER_URL, PHASE_BOOT, PHASE_CHAT,
   PHASE_CONNECTING, PHASE_DEVICES, PHASE_SETUP, ModelOption, SlashCommand,
   getAppRuntime, errorMessage, maskSecrets } from '../services/AppRuntime';
 import { RemoteHostDevice } from '../model/Types';
@@ -177,6 +177,7 @@ struct Index {
   @State pendingImages: PickedImage[] = [];
   /** 排队中的消息。存成 @State 而不是在 @Builder 里现算，避免每次重绘都新建数组。 */
   @State queuedRows: ChatItem[] = [];
+  @State failedRows: FailedPromptRow[] = [];
   /** 正在取图/压缩。 */
   @State pickingImages: boolean = false;
   /** 正在上传文件到会话工作区。 */
@@ -835,6 +836,7 @@ struct Index {
     }
     this.generating = this.runtime.generating;
     this.queuedRows = this.runtime.queuedPrompts();
+    this.failedRows = this.runtime.failedPrompts();
     if ((this.phase !== PHASE_CHAT && this.phase !== previousPhase)
       || this.connectedDeviceId !== this.runtime.connectedDeviceId
       || this.currentSessionId !== this.runtime.currentSessionId) {
@@ -4213,7 +4215,7 @@ struct Index {
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-          if (this.runtime.canRetry()) {
+          if (this.runtime.errorMsg.length > 0 && this.runtime.canRetry()) {
             Text(this.runtime.retryLabel())
               .fontSize(this.fs(12))
               .fontColor('#FFFFFF')
@@ -4221,7 +4223,7 @@ struct Index {
               .borderRadius(10)
               .backgroundColor(this.pal().danger)
               .onClick(() => {
-                this.runtime.retryLastError();
+                if (this.runtime.errorMsg.length > 0) this.runtime.retryLastError();
               })
           }
           Image($r('app.media.ic_close'))
@@ -4613,7 +4615,7 @@ struct Index {
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-          if (this.runtime.canRetry()) {
+          if (this.runtime.errorMsg.length > 0 && this.runtime.canRetry()) {
             Text(this.runtime.retryLabel())
               .fontSize(this.fs(12))
               .fontColor('#FFFFFF')
@@ -4621,7 +4623,7 @@ struct Index {
               .borderRadius(10)
               .backgroundColor(this.pal().danger)
               .onClick(() => {
-                this.runtime.retryLastError();
+                if (this.runtime.errorMsg.length > 0) this.runtime.retryLastError();
               })
           }
           Image($r('app.media.ic_close'))
@@ -5228,8 +5230,45 @@ struct Index {
   }
 
   @Builder
+  FailedPromptDock() {
+    Scroll() {
+      Column({ space: 6 }) {
+        ForEach(this.failedRows, (row: FailedPromptRow) => {
+          Row({ space: 8 }) {
+            Column({ space: 2 }) {
+              Text((row.imageCount > 0 ? this.tr('图片') + ' × ' + row.imageCount + '  ' : '')
+                + (this.secretMask ? maskSecrets(row.text) : row.text))
+                .fontSize(this.fs(12)).fontColor(this.pal().text)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(this.secretMask ? maskSecrets(row.error) : row.error)
+                .fontSize(this.fs(11)).fontColor(this.pal().danger)
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start).layoutWeight(1)
+            Text(this.tr('重试'))
+              .fontSize(this.fs(12)).fontColor(this.pal().primary).padding(8)
+              .onClick(() => { this.runtime.retryFailedPrompt(row.key); })
+            Text(this.tr('丢弃'))
+              .fontSize(this.fs(12)).fontColor(this.pal().text3).padding(8)
+              .onClick(() => { this.runtime.discardFailedPrompt(row.key); })
+          }
+          .width('100%')
+        }, (row: FailedPromptRow) => row.key)
+      }
+      .width('100%')
+    }
+    .constraintSize({ maxHeight: 128 })
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .backgroundColor(this.pal().card)
+    .borderRadius(14)
+  }
+
+  @Builder
   ComposerDock() {
     Column() {
+      if (this.failedRows.length > 0) {
+        this.FailedPromptDock()
+      }
       // 排队中的消息列在输入框正上方，与 Android 的 QueueDock 同位置。
       if (this.queuedRows.length > 0) {
         this.QueueDock()

@@ -869,6 +869,123 @@ describe('Harmony queue reconciliation', () => {
     })))
   })
 
+  it('recovers each rejected message with its own RPC, mode and attachments in either response order', async () => {
+    await runScenarios([false, true].map(reversed => ({
+      name: reversed ? 'second rejects first' : 'first rejects first',
+      run: async () => {
+        const app = ownedConversation()
+        const send = app.harness.sessionPrompt
+        let first!: () => void
+        let second!: () => void
+        send.mockReturnValueOnce(new Promise<void>((_, reject) => { first = () => reject(new Error('rejected')) }))
+          .mockReturnValueOnce(new Promise<void>((_, reject) => { second = () => reject(new Error('timeout')) }))
+          .mockResolvedValue(undefined)
+        const a = app.sendPrompt('first')
+        app.steerMode = !app.steerMode
+        const b = app.sendPrompt('second', [{ base64: 'preview', name: 'a.png', mediaType: 'image/png' }])
+        if (reversed) { second(); await b; first(); await a } else { first(); await a; second(); await b }
+        app.clearError()
+        expect(app.messages).toHaveLength(0)
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(app.failedPrompts()).toHaveLength(2)
+        const image = app.failedPrompts().find((row: any) => row.imageCount === 1)
+        expect(image.text).toBe('second')
+        app.retryFailedPrompt(image.key)
+        app.retryFailedPrompt(image.key)
+        await Promise.resolve()
+        expect(send).toHaveBeenCalledTimes(3)
+        expect(send.mock.calls[2]).toEqual(send.mock.calls[1])
+        expect(app.failedPrompts()).toMatchObject([{ text: 'first' }])
+        app.retryLastError()
+        expect(send.mock.calls[3]).toEqual(send.mock.calls[0])
+        expect(app.failedPrompts()).toHaveLength(0)
+      },
+    })))
+  })
+
+  it('retires only the matching failed request on confirmation, Host adoption or explicit discard', async () => {
+    await runScenarios(['message', 'queue', 'history', 'discard'].map(source => ({
+      name: source,
+      run: async () => {
+        const app = ownedConversation()
+        const send = app.harness.sessionPrompt.mockRejectedValue(new Error('timeout'))
+        await app.sendPrompt('one')
+        await app.sendPrompt('two')
+        const [one, two] = app.failedPrompts()
+        const rpcId = send.mock.calls[0][2]
+        if (source === 'message') receiveImages(app, ['a'], rpcId)
+        if (source === 'queue') {
+          app.sessions[0].queued = [{ id: 'q', rpcId, preview: 'one' }]
+          app.reconcileQueuedWithInbox()
+          app.sessions[0].queued = []
+        }
+        if (source === 'history') app.rememberHistory('s', [{ kind: 'user', id: 'remote', requestRpcId: rpcId }])
+        if (source === 'discard') app.discardFailedPrompt(one.key)
+        app.retryFailedPrompt(one.key)
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(app.failedPrompts()).toEqual([two])
+        app.retryFailedPrompt(two.key)
+        await Promise.resolve()
+        app.discardFailedPrompt(two.key)
+        app.retryFailedPrompt(two.key)
+        expect(send).toHaveBeenCalledTimes(3)
+        expect(app.failedPrompts()).toMatchObject([{ text: 'two' }])
+      },
+    })))
+  })
+
+  it('keeps failed prompts private to the originating account, Host, connection and chat', async () => {
+    await runScenarios(['baseUrl', 'email', 'connectedDeviceId', 'connectedHostIdentity', 'currentSessionId', 'harness'].map(field => ({
+      name: field,
+      run: async () => {
+        const app = ownedConversation()
+        const send = app.harness.sessionPrompt.mockRejectedValue(new Error('rejected'))
+        await app.sendPrompt('private')
+        const row = app.failedPrompts()[0]
+        const target = field === 'baseUrl' || field === 'email' ? app.config : app
+        const before = target[field]
+        target[field] = field === 'harness' ? { sessionPrompt: send } : 'different'
+        expect(app.failedPrompts()).toHaveLength(0)
+        app.retryFailedPrompt(row.key)
+        app.discardFailedPrompt(row.key)
+        expect(send).toHaveBeenCalledOnce()
+        target[field] = before
+        expect(app.failedPrompts()).toEqual([row])
+      },
+    })))
+  })
+
+  it('does not resurrect a confirmed or disconnected send after a late failure', async () => {
+    await runScenarios(['message', 'queue', 'disconnect', 'switch'].map(source => ({
+      name: source,
+      run: async () => {
+        const app = ownedConversation()
+        let fail!: () => void
+        const send = app.harness.sessionPrompt.mockReturnValueOnce(new Promise<void>((_, reject) => {
+          fail = () => reject(new Error('timeout'))
+        }))
+        const pending = app.sendPrompt('first')
+        const rpcId = send.mock.calls[0][2]
+        if (source === 'message') receiveImages(app, ['a'], rpcId)
+        if (source === 'queue') {
+          app.sessions[0].queued = [{ id: 'q', rpcId, preview: 'first' }]
+          app.reconcileQueuedWithInbox()
+          app.sessions[0].queued = []
+          app.reconcileQueuedWithInbox()
+        }
+        if (source === 'disconnect') app.teardownConnection()
+        app.currentSessionId = 'other'
+        app.messages = []
+        fail()
+        await pending
+        expect(app.failedPrompts()).toHaveLength(0)
+        app.currentSessionId = 's'
+        expect(app.failedPrompts()).toHaveLength(source === 'switch' ? 1 : 0)
+        expect(send).toHaveBeenCalledOnce()
+      },
+    })))
+  })
+
   it('keeps the newer failed prompt retry when an older prompt succeeds late', async () => {
     const app = ownedConversation()
     let finish!: () => void

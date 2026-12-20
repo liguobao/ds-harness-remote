@@ -224,6 +224,8 @@ function buildEnglish(): Map<string, string> {
   map.set('连接', 'Connect');
   map.set('改名', 'Rename');
   map.set('重试', 'Retry');
+  map.set('丢弃', 'Discard');
+  map.set('发送失败', 'Failed to send');
   // —— 设备页 ——
   map.set('DSH主机列表', 'DSH hosts');
   map.set('选一台主机，继续上次的工作', 'Pick a host and pick up where you left off');
