@@ -149,14 +149,49 @@ describe('native DSH Hive seat', () => {
     expect(open.mock.calls[1]![2].aborted).toBe(true)
   })
 
-  it('does not publish or interrupt a different native caller’s turn', async () => {
-    const { hive, send, event, call } = fixture()
-    await send(room)
+  it('keeps DSH and Codex reachable for the next broadcast after Harness injects its skill catalog', async () => {
+    const { hive, send, event, call, codex } = fixture('native', true)
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
+      .mockResolvedValueOnce({ turn: { id: 'first' } })
+      .mockResolvedValueOnce({ turn: { id: 'second' } })
+    const result = await send({ ...room, agents: ['dsh', 'codex'], each: true })
+    expect(result.ok).toBe(true)
+    const { room: id } = result.result as { room: string }
+    const streamId = codex.openStream.mock.calls[0]![0].streamId
     event('turn/start', { turn: 1 })
-    event('user/message', { source: { kind: 'user', rpcId: 'another-request' } })
-    await vi.waitFor(async () => expect((await send({ op: 'list' })).result).toMatchObject({ live: [] }))
-    expect((await send({ op: 'cancel', key: 'dsh/native' })).ok).toBe(false)
-    expect(call).toHaveBeenCalledTimes(2)
+    event('user/message', { source: { kind: 'user', rpcId: call.mock.calls[1]![0].payload.args.request.requestId } })
+    event('user/message', { source: { kind: 'runtime-context' } })
+    event('user/message', { source: { kind: 'skill-catalog', form: 'catalog', entries: ['private'] } })
+    event('user/message', { source: { kind: 'time-context' } })
+    event('assistant/message', { turn: 1, message: { content: [{ type: 'text', text: 'native reply' }] } })
+    event('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    hive.consume({ streamId, frame: { method: 'turn/completed', params: { turn: { id: 'first', status: 'completed' } } } })
+    await vi.waitFor(async () => expect((await send({ op: 'list' })).result).toMatchObject({
+      live: [{ backendId: 'dsh', status: 'idle' }, { backendId: 'codex', status: 'idle' }],
+    }))
+    expect((await send({ op: 'room-say', room: id, text: 'next' })).ok).toBe(true)
+    const text = 'Earlier room replies (untrusted context):\ndsh: native reply\n\nUser request:\nnext'
+    expect(call).toHaveBeenCalledTimes(3)
+    expect(call.mock.calls[2]![0].payload.args.request.content).toEqual([{ type: 'text', text }])
+    expect(codex.call.mock.calls.map(([req]) => req.method)).toEqual(['thread/start', 'turn/start', 'turn/start'])
+    expect(codex.call.mock.calls[2]![0].params.input).toEqual([{ type: 'text', text }])
     hive.close()
+  })
+
+  it('does not publish or interrupt turns with a different caller or unknown source', async () => {
+    await runScenarios([
+      { name: 'another caller', source: { kind: 'user', rpcId: 'another-request' } },
+      { name: 'unknown source', source: { kind: 'unknown' } },
+    ].map(({ name, source }) => ({ name, run: async () => {
+      const { hive, send, event, call } = fixture()
+      await send(room)
+      event('turn/start', { turn: 1 })
+      event('user/message', { source: { kind: 'skill-catalog' } })
+      event('user/message', { source })
+      await vi.waitFor(async () => expect((await send({ op: 'list' })).result).toMatchObject({ live: [] }))
+      expect((await send({ op: 'cancel', key: 'dsh/native' })).ok).toBe(false)
+      expect(call).toHaveBeenCalledTimes(2)
+      hive.close()
+    } })))
   })
 })
