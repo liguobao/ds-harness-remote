@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { guestWorkspace } from '../src/hive/guest.js'
+import { GuestRooms, guestWorkspace } from '../src/hive/guest.js'
+import { HiveFeeds } from '../src/hive/feed.js'
 import { HiveHost } from '../src/hive/host.js'
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
@@ -125,6 +126,46 @@ it('rebinds to a fresh guest session and reports completion against the exact as
       by: 'codex-2', task: assigned.task, change: { state: 'done', result: 'done' },
     })
   } finally { await close() }
+})
+
+it('keeps open tasks across a temporary rebind without replaying the previous turn', async () => {
+  const { b, guest, rows, send, close } = await pair()
+  try {
+    b.finish('first')
+    await send({ op: 'room-add', title: 'pending' })
+    const task = (rows.find(row => row.add)?.add as Row).id
+    await send({ op: 'room-seat-rebind', seat: 'codex-2', agent: 'codex', cwd: '/owner' })
+    await send({ op: 'room-seat-rebind', seat: 'codex-2', agent: guest })
+    expect(b.turns).toEqual(['one'])
+    await send({ op: 'room-assign', task, to: 'codex-2' })
+    expect(b.turns).toEqual(['one', 'pending'])
+    b.finish('done')
+    await tick()
+    expect(rows.filter(row => row.task === task && (row.change as Row)?.state === 'done')).toHaveLength(1)
+  } finally { await close() }
+})
+
+it('follows another guest’s returned task revision but runs only an explicit owner assignment', async () => {
+  const feeds = new HiveFeeds()
+  const submit = vi.fn(async () => {})
+  const guests = new GuestRooms(feeds, submit)
+  guests.index('room', 'owner', true, false)
+  const receive = (n: number, row: Row, host = 'owner', by = 'you') => guests.receive('room', 'owner',
+    { id: n + '.' + host + '.r', at: [n, host], time: n, by, ...row })
+  receive(1, { open: {} })
+  receive(2, { seat: { id: 'first', node: 'other', agent: 'dsh' } })
+  receive(3, { seat: { id: 'second', node: feeds.id, agent: 'codex' } })
+  receive(4, { add: { id: 't', title: 'work' } })
+  receive(5, { task: 't', on: '4.owner.r', change: { state: 'doing', who: 'first' } })
+  receive(6, { task: 't', on: '5.owner.r', change: { state: 'doing', who: 'second' } }, 'other', 'first')
+  receive(7, { task: 't', on: '5.owner.r', change: { state: 'open', who: null } }, 'other', 'first')
+  await tick()
+  expect(submit).not.toHaveBeenCalled()
+  receive(8, { task: 't', on: '7.other.r', change: { state: 'doing', who: 'second' } })
+  await tick()
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ id: 'second' }), 'work')
+  guests.close()
 })
 
 it('requires a matching room, owner, local seat and user message', async () => {

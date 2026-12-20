@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { hiveId, nodeName, type HiveFeeds } from './feed.js'
-import { agentId, maxRoomMembers } from './room.js'
+import { agentId, maxRoomMembers, remoteRecord } from './room.js'
 
 const folder = z.string().min(1).max(4096).optional()
 const binding = z.object({ agent: agentId, node: nodeName, cwd: folder })
@@ -54,7 +54,8 @@ interface Visit {
   seen: number
   clock: number
   seats: Map<string, VisitingSeat>
-  tasks: Map<string, { rev: string; text: string }>
+  nodes: Map<string, string>
+  tasks: Map<string, { rev: string; text: string; assignee?: string }>
 }
 
 // The authenticated Hive client bridges the room. Its directory is discovery
@@ -78,7 +79,7 @@ export class GuestRooms {
     if (!visit) {
       if (!joined || deleted || this.visits.size >= 64) return
       this.visits.set(room, { owner, joined, deleted, opened: false, paused: false,
-        seen: 0, clock: 0, seats: new Map(), tasks: new Map() })
+        seen: 0, clock: 0, seats: new Map(), nodes: new Map(), tasks: new Map() })
       return
     }
     if (visit.owner !== owner || visit.deleted) return
@@ -88,7 +89,12 @@ export class GuestRooms {
     // Keep the owner's high-water mark even if a later rebind brings us back.
     for (const seat of visit.seats.values()) this.drop(seat)
     visit.seats.clear()
-    visit.tasks.clear()
+    // Rejoining resumes after seen, so the owner's earlier add records
+    // won't be played again. Retain their bounded revisions until deletion.
+    if (deleted) {
+      visit.tasks.clear()
+      visit.nodes.clear()
+    }
     this.feeds.remove(this.feeds.id + '/t/' + room)
     this.feeds.append(this.feeds.id + '/hive', { room, nodes: [] }, 'r/' + room)
     this.feeds.pruneNeighbours()
@@ -98,7 +104,20 @@ export class GuestRooms {
     const visit = this.visits.get(room)
     if (!visit?.joined || visit.owner !== owner) return
     const parsed = command.safeParse(body)
-    if (!parsed.success) return
+    if (!parsed.success) {
+      // The owner's log also mirrors accepted guest progress and returns.
+      // Follow that revision chain without treating a reply as a command.
+      const result = remoteRecord.safeParse(body)
+      if (!result.success) return
+      const { id, by, at, task: key, on, change } = result.data
+      const task = key && visit.tasks.get(key)
+      if (!task || !change || task.rev !== on || task.assignee !== by || visit.nodes.get(by) !== at[1]
+        || !id.startsWith(at[0] + '.' + at[1] + '.')
+        || (!change.state && change.step === undefined && !change.steps)) return
+      task.rev = id
+      if (change.state) task.assignee = undefined
+      return
+    }
     const row = parsed.data
     const [time, author] = row.at
     if (author !== owner || time <= visit.seen || !row.id.startsWith(time + '.' + owner + '.')) return
@@ -118,8 +137,10 @@ export class GuestRooms {
         this.drop(previous)
         visit.seats.delete(id)
       }
-      if ('seatRemove' in row || id === 'you' || visit.seats.size >= maxRoomMembers) return
+      visit.nodes.delete(id)
+      if ('seatRemove' in row || id === 'you' || visit.nodes.size >= maxRoomMembers) return
       const spec = 'seat' in row ? row.seat : row.seatRebind
+      visit.nodes.set(id, spec.node)
       if (spec.node !== this.feeds.id) return
       const seat: VisitingSeat = {
         room, id, agent: spec.agent, cwd: spec.cwd ?? visit.cwd,
@@ -145,6 +166,7 @@ export class GuestRooms {
       const task = visit.tasks.get(row.task)
       if (!task || task.rev !== row.on) return
       task.rev = row.id
+      task.assignee = row.change.state === 'doing' ? row.change.who ?? undefined : undefined
       const seat = row.change.who && visit.seats.get(row.change.who)
       if (seat && !visit.paused && row.change.state === 'doing') {
         this.dispatch(visit, seat, task.text, { task: row.task, on: row.id })
