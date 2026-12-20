@@ -2186,6 +2186,7 @@ If a code was sent, recover the original submission without changing it.`,
     currentConnectedDevices: "Currently connected devices",
     noConnectedClients: "No devices are currently connected to this Host.",
     unknownDevice: "Unknown device",
+    webBrowserDevice: "Browser",
     exitRemoteAccount: "Sign out",
     membershipPlans: "Membership plans",
     membershipPlansIntro: "Want more speed and power? Explore ",
@@ -2661,6 +2662,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     currentConnectedDevices: "\u5F53\u524D\u8FDE\u63A5\u7684\u8BBE\u5907",
     noConnectedClients: "\u76EE\u524D\u6CA1\u6709\u8BBE\u5907\u8FDE\u63A5\u5230\u8FD9\u53F0\u4E3B\u673A\u3002",
     unknownDevice: "\u672A\u77E5\u8BBE\u5907",
+    webBrowserDevice: "\u6D4F\u89C8\u5668",
     exitRemoteAccount: "\u9000\u51FA\u8D26\u53F7",
     membershipPlans: "\u4F1A\u5458\u65B9\u6848",
     membershipPlansIntro: "\u66F4\u5FEB\u66F4\u5F3A\uFF1F\u8BF7\u67E5\u9605\u300C",
@@ -3136,6 +3138,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     currentConnectedDevices: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D\u043D\u044B\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
     noConnectedClients: "\u0421\u0435\u0439\u0447\u0430\u0441 \u043A \u044D\u0442\u043E\u043C\u0443 \u0445\u043E\u0441\u0442\u0443 \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043D\u0438 \u043E\u0434\u043D\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430.",
     unknownDevice: "\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+    webBrowserDevice: "\u0411\u0440\u0430\u0443\u0437\u0435\u0440",
     exitRemoteAccount: "\u0412\u044B\u0439\u0442\u0438",
     membershipPlans: "\u0422\u0430\u0440\u0438\u0444\u044B \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0438",
     membershipPlansIntro: "\u0425\u043E\u0442\u0438\u0442\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u0438 \u0438 \u0432\u043E\u0437\u043C\u043E\u0436\u043D\u043E\u0441\u0442\u0435\u0439? \u041F\u043E\u0441\u043C\u043E\u0442\u0440\u0438\u0442\u0435 \xAB",
@@ -3611,6 +3614,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     currentConnectedDevices: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0456 \u0437\u0430\u0440\u0430\u0437 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457",
     noConnectedClients: "\u0417\u0430\u0440\u0430\u0437 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u0445\u043E\u0441\u0442\u0430 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E.",
     unknownDevice: "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
+    webBrowserDevice: "\u0411\u0440\u0430\u0443\u0437\u0435\u0440",
     exitRemoteAccount: "\u0412\u0438\u0439\u0442\u0438",
     membershipPlans: "\u041F\u043B\u0430\u043D\u0438 \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0438",
     membershipPlansIntro: "\u0425\u043E\u0447\u0435\u0442\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 \u0448\u0432\u0438\u0434\u043A\u043E\u0441\u0442\u0456 \u0439 \u043C\u043E\u0436\u043B\u0438\u0432\u043E\u0441\u0442\u0435\u0439? \u041F\u0435\u0440\u0435\u0433\u043B\u044F\u043D\u044C\u0442\u0435 \xAB",
@@ -3759,6 +3763,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function shortDeviceId(value) {
     return value.length <= 14 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
+  }
+  var remoteWebDefaultBrowserNames = new Set(
+    ["\u5F53\u524D\u6D4F\u89C8\u5668", "Current browser", "Navegador actual", "\u73FE\u5728\u306E\u30D6\u30E9\u30A6\u30B6\u30FC", "\u73FE\u5728\u306E\u30D6\u30E9\u30A6\u30B6", "\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u0431\u0440\u0430\u0443\u0437\u0435\u0440"].map(normalizedDeviceName)
+  );
+  function normalizedDeviceName(value) {
+    return value.normalize("NFC").trim().toLowerCase();
+  }
+  function isRemoteWebDefaultBrowserName(name) {
+    return remoteWebDefaultBrowserNames.has(normalizedDeviceName(name));
   }
   function transportLabel(value, t) {
     return t(value === "lan" ? "remoteNetworkLan" : value === "p2p" ? "remoteNetworkP2p" : value === "turn" ? "remoteNetworkTurn" : "remoteNetworkRelay");
@@ -6477,6 +6490,82 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return RemotePluginOptions;
   }
 
+  // packages/plugin/src/client/header-clearance.ts
+  init_page_globals();
+  function intersectsBand(box, band) {
+    return box.height >= 4 && box.width >= 4 && box.bottom > band.top && box.top < band.bottom;
+  }
+  function measureHeaderOverlayClearance(input) {
+    let minRight = input.narrow ? 104 : 148, chromeLeft = input.viewportWidth, chromeRight = 0, rightHalf = input.viewportWidth * 0.5, compactLimit = input.viewportWidth * 0.45;
+    for (let box of input.chrome)
+      !intersectsBand(box, input.overlay) || box.width > compactLimit || ((box.left >= rightHalf || box.right > input.viewportWidth - minRight) && (chromeLeft = Math.min(chromeLeft, box.left)), (box.right <= rightHalf || box.left < 120) && (chromeRight = Math.max(chromeRight, box.right)));
+    let left = chromeRight > 0 ? Math.max(120, Math.ceil(chromeRight + 12)) : 120, measuredRight = chromeLeft < input.viewportWidth ? Math.max(minRight, Math.ceil(input.viewportWidth - chromeLeft + 12)) : minRight;
+    return { left, right: measuredRight };
+  }
+  function boxOf(element) {
+    let rect = element.getBoundingClientRect();
+    return {
+      left: rect.left,
+      right: rect.right,
+      top: rect.top,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height
+    };
+  }
+  function collectChrome(root) {
+    let nodes = [], corner = root.querySelector("[data-conversation-header-corner]");
+    if (corner !== null) {
+      nodes.push(corner);
+      let utilities = corner.previousElementSibling;
+      utilities !== null && nodes.push(utilities);
+    }
+    for (let element of Array.from(root.querySelectorAll("[data-sidebar-toggle], [data-window-controls], [data-caption-controls]")))
+      nodes.push(element);
+    return nodes;
+  }
+  function applyClearance(root, clearance) {
+    if (root.style !== void 0) {
+      if (clearance === void 0) {
+        root.style.removeProperty("--dsh-remote-header-right"), root.style.removeProperty("--dsh-remote-header-left");
+        return;
+      }
+      root.style.setProperty("--dsh-remote-header-right", `${clearance.right}px`), root.style.setProperty("--dsh-remote-header-left", `${clearance.left}px`);
+    }
+  }
+  function installHeaderOverlayClearance() {
+    if (typeof pageDocument > "u" || typeof page > "u" || typeof MutationObserver != "function" || typeof pageDocument.querySelector != "function" || pageDocument.documentElement === void 0 || pageDocument.body === void 0)
+      return () => {
+      };
+    let root = pageDocument.documentElement, frame = 0, observed = /* @__PURE__ */ new Set(), resize = typeof ResizeObserver == "function" ? new ResizeObserver(() => schedule()) : void 0, syncObserved = (elements) => {
+      if (resize === void 0) return;
+      let current = new Set(elements);
+      for (let element of observed)
+        current.has(element) || (resize.unobserve(element), observed.delete(element));
+      for (let element of current)
+        observed.has(element) || (resize.observe(element), observed.add(element));
+    }, update = () => {
+      frame = 0;
+      let header = pageDocument.querySelector(".dshRemoteSessionHeader:not(.dshRemoteHeaderSeat)"), hidden = header !== null && typeof getComputedStyle == "function" && getComputedStyle(header).display === "none";
+      if (header === null || hidden) {
+        syncObserved([]), applyClearance(root, void 0);
+        return;
+      }
+      let overlay = header.getBoundingClientRect(), chrome = collectChrome(pageDocument);
+      syncObserved([header, ...chrome]), applyClearance(root, measureHeaderOverlayClearance({
+        viewportWidth: page.innerWidth,
+        narrow: page.innerWidth <= 760,
+        overlay: { top: overlay.top - 6, bottom: overlay.bottom + 6 },
+        chrome: chrome.map(boxOf)
+      }));
+    }, schedule = () => {
+      frame === 0 && (typeof page.requestAnimationFrame == "function" ? frame = page.requestAnimationFrame(update) : update());
+    }, mutations = new MutationObserver(schedule);
+    return mutations.observe(pageDocument.body, { childList: !0, subtree: !0, attributes: !0, attributeFilter: ["class", "style", "hidden", "data-sidebar-right-open"] }), page.addEventListener("resize", schedule), schedule(), () => {
+      frame !== 0 && typeof page.cancelAnimationFrame == "function" && page.cancelAnimationFrame(frame), mutations.disconnect(), resize?.disconnect(), observed.clear(), page.removeEventListener("resize", schedule), applyClearance(root, void 0);
+    };
+  }
+
   // packages/plugin/src/client/shell.ts
   init_page_globals();
   function installStyle(clientModuleId2) {
@@ -6535,7 +6624,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       // session, the caption menus) opt out of that region the same way.
       '.dshRemoteSessionHeader{position:fixed;z-index:25;-webkit-app-region:no-drag;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 360px);height:28px;display:inline-flex;align-items:center;gap:7px;color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}.dshRemoteSessionHeader>svg{width:15px;height:15px;flex:0 0 auto}.dshRemoteSessionTarget{min-width:0;max-width:260px;overflow:hidden;text-overflow:ellipsis}.dshRemoteNetwork{flex:0 0 auto;border:0;background:transparent;color:inherit;font:inherit;padding:3px 2px;display:inline-flex;align-items:center;gap:5px;cursor:pointer}.dshRemoteNetwork:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteNetwork:disabled{cursor:default}.dshRemoteNetwork>i{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}.dshRemoteNetwork.isOnline>i{background:var(--dsw-alias-state-success-primary)}.dshRemoteNetwork.isOffline{color:var(--dsw-alias-state-error-primary)}.dshRemoteNetwork.isOffline>i{background:currentColor}.dshRemoteEncrypted{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}.dshRemoteHeaderExitLink{flex:0 0 auto;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:3px 2px;font:inherit;text-decoration:none;cursor:pointer}.dshRemoteHeaderExitLink:hover{text-decoration:underline;color:var(--dsw-alias-label-primary)}.dshRemoteHeaderExitLink:disabled{opacity:.45;cursor:default;text-decoration:none}.dshRemoteNetwork:focus-visible,.dshRemoteHeaderExitLink:focus-visible,.dshRemoteRoutePanel>header button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteRouteBackdrop{position:fixed;inset:0;z-index:26;-webkit-app-region:no-drag}.dshRemoteRoutePanel{box-sizing:border-box;position:absolute;top:48px;right:28px;width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 72px);overflow:auto;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:16px;white-space:normal}.dshRemoteRoutePanel>header{position:sticky;top:-16px;z-index:1;display:flex;align-items:center;justify-content:space-between;margin:-16px -16px 0;padding:16px;background:var(--dsw-alias-bg-layer-1)}.dshRemoteRoutePanel>header strong{font-size:14px}.dshRemoteRoutePanel>header button{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:inherit;font-size:20px;cursor:pointer}.dshRemoteRoutePanel>header button:hover{background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteRouteContent ol{display:flex;align-items:stretch;margin:12px 0 0;padding:0 0 16px;border-bottom:1px solid var(--dsw-alias-border-l2);list-style:none}.dshRemoteRouteContent li{position:relative;min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;padding-right:20px}.dshRemoteRouteContent li:not(:last-child)::after{content:"\u2192";position:absolute;right:7px;top:21px;color:var(--dsw-alias-label-tertiary)}.dshRemoteRouteContent li small{color:var(--dsw-alias-label-tertiary)}.dshRemoteRouteContent li strong,.dshRemoteRouteContent li span{overflow:hidden;text-overflow:ellipsis}.dshRemoteRouteContent li strong{font-size:13px}.dshRemoteRouteContent li span{color:var(--dsw-alias-label-secondary);font-size:11px}.dshRemoteRouteSection{padding-top:16px}.dshRemoteRouteSection h3{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}.dshRemoteRouteSection dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:0}.dshRemoteRouteSection dl>div{min-width:0;display:grid;grid-template-columns:minmax(104px,auto) minmax(0,1fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:1.45}.dshRemoteRouteSection dt{color:var(--dsw-alias-label-tertiary)}.dshRemoteRouteSection dd{min-width:0;margin:0;text-align:right;overflow-wrap:anywhere}.dshRemoteRouteSection dd.isMono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}.dshRemoteRoutePanel>p,.dshRemoteRouteContent>p{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}@media(max-width:620px){.dshRemoteSessionHeader{top:8px;max-width:calc(100vw - 112px)}.dshRemoteSessionHeader>svg{display:none}.dshRemoteSessionTarget{max-width:130px}.dshRemoteEncrypted{display:none}.dshRemoteRoutePanel{top:42px;right:12px;max-height:calc(100vh - 56px)}.dshRemoteRouteContent ol{flex-direction:column;gap:18px}.dshRemoteRouteContent li:not(:last-child)::after{content:"\u2193";top:auto;right:auto;bottom:-16px;left:3px}.dshRemoteRouteSection dl{grid-template-columns:1fr}.dshRemoteRouteSection dl>div{grid-template-columns:1fr;gap:2px}.dshRemoteRouteSection dd{text-align:left}}',
       ".dshRemoteBorrowStatusLink{appearance:none;box-sizing:border-box;align-self:center;display:inline-flex;align-items:center;min-height:26px;max-width:100%;padding:0;border:0;border-radius:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;font-weight:400;line-height:1.45;text-align:left;white-space:nowrap;cursor:pointer;text-decoration:none}.dshRemoteBorrowStatusLink>span{overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid currentColor;padding-bottom:1px}.dshRemoteBorrowStatusLink:hover{opacity:.8}.dshRemoteBorrowStatusLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}",
-      ".dshRemoteSessionHeader{left:auto;right:148px;transform:none;max-width:calc(100vw - 420px)}@media(max-width:760px){.dshRemoteSessionHeader{left:auto;right:104px;transform:none;max-width:calc(100vw - 124px)}}",
+      // Native Desktop titlebars park session utilities (后台任务, more, sidebar)
+      // on the same band as this overlay. A fixed 148px inset only cleared the
+      // Windows caption buttons, so the strip ran under that cluster.
+      ".dshRemoteSessionHeader:not(.dshRemoteHeaderSeat){left:auto;right:var(--dsh-remote-header-right,148px);transform:none;max-width:calc(100vw - var(--dsh-remote-header-right,148px) - var(--dsh-remote-header-left,120px))}.dshRemoteSessionHeader:not(.dshRemoteHeaderSeat) .dshRemoteNetwork{min-width:0;flex-shrink:1;overflow:hidden}@media(max-width:760px){.dshRemoteSessionHeader:not(.dshRemoteHeaderSeat){left:auto;right:var(--dsh-remote-header-right,104px);transform:none;max-width:calc(100vw - var(--dsh-remote-header-right,104px) - var(--dsh-remote-header-left,16px))}}",
       ".dshRemoteSessionHeader.dshRemoteHeaderSeat{position:static;inset:auto;transform:none;max-width:min(40vw,360px);min-width:0;flex:0 1 auto}.dshRemoteHeaderSeat .dshRemoteSessionTarget{max-width:140px}.dshRemoteHeaderSeat .dshRemoteNetwork{min-width:0;overflow:hidden;text-overflow:ellipsis}@container(max-width:760px){.dshRemoteHeaderSeat .dshRemoteSessionTarget{display:none}}@container(max-width:480px){.dshRemoteHeaderSeat>svg{display:none}.dshRemoteSessionHeader.dshRemoteHeaderSeat{gap:4px}}",
       ".dshRemoteHostReferencePanel{position:fixed;z-index:2147483000;top:56px;right:20px;bottom:auto;width:min(380px,calc(100vw - 40px));box-sizing:border-box;padding:16px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px var(--dsw-alias-shadow-l2);}.dshRemoteHostReferencePanel header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.dshRemoteHostReferencePanel header button{border:0;background:transparent;color:inherit;font-size:20px;cursor:pointer}.dshRemoteHostReferencePanel dl{margin:0}.dshRemoteHostReferencePanel dl>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteHostReferencePanel dt{color:var(--dsw-alias-label-tertiary)}.dshRemoteHostReferencePanel dd{margin:0;overflow-wrap:anywhere}.dshRemoteHostReferencePanel .isMono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}",
       ".dshRemoteModeButton:focus-visible,.dshRemotePage button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}",
@@ -7688,7 +7780,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         selectedHost.harnessVersion === void 0 ? void 0 : t("harnessVersion", { version: selectedHost.harnessVersion }),
         selectedHost.clientVersion === void 0 ? void 0 : t("pluginVersion", { version: selectedHost.clientVersion }),
         deviceUpdateAvailable(selectedHost) ? t("updateAvailableTag") : void 0
-      ].filter(Boolean).join(" \xB7 "), connectedClients = status?.host?.connectedClients ?? [], connectedCount = connectedClients.length, connectedCountLabel = t("connectedClientCount", { count: connectedCount }), connectedMenu = !needsAuthorization && status?.hostAuthorizationAvailable === !0 ? React.createElement(
+      ].filter(Boolean).join(" \xB7 "), connectedClients = status?.host?.connectedClients ?? [], clientDisplayName = (client) => {
+        let name = client.name.trim();
+        return name === "" ? t("unknownDevice") : client.platform === "web" && isRemoteWebDefaultBrowserName(name) ? t("webBrowserDevice") : name;
+      }, connectedCount = connectedClients.length, connectedCountLabel = t("connectedClientCount", { count: connectedCount }), connectedMenu = !needsAuthorization && status?.hostAuthorizationAvailable === !0 ? React.createElement(
         "div",
         {
           className: `dshRemoteConnectedMenu${devicesOpen ? " isOpen" : ""}`
@@ -7739,7 +7834,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 React.createElement(
                   "span",
                   { className: "dshRemoteHostNameLine" },
-                  React.createElement("strong", null, client.name.trim() === "" ? t("unknownDevice") : client.name),
+                  React.createElement("strong", null, clientDisplayName(client)),
                   null
                 ),
                 React.createElement("small", null, [
@@ -9814,7 +9909,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               isHostcTunnel
             });
           }, "ds-harness-remote: host mention source");
-        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
+        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
           statusFeed,
           control,
           sessions: ctx.sessions,

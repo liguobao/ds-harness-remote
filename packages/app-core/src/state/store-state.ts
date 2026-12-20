@@ -84,6 +84,7 @@ export interface AppState {
   connectionProbeOrder: ConnectionProbeTransport[]
   connectionNetworkDetails?: ConnectionNetworkDetails
   hostDescriptor?: HostDescriptor
+  agentsOnly?: boolean
   hostSessionEvents: boolean
   hostWorkspaceGit: boolean
   hostWorkspaceGitTurns: boolean
@@ -286,7 +287,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'archivedSessionsLoading' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
@@ -299,6 +300,7 @@ export function initialData(): Pick<AppState,
     connectionProbeOrder: [],
     connectionNetworkDetails: undefined,
     hostDescriptor: undefined,
+    agentsOnly: false,
     hostSessionEvents: false,
     hostWorkspaceGit: false,
     hostWorkspaceGitTurns: false,

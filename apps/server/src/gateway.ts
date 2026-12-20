@@ -45,7 +45,7 @@ export interface GatewayOptions extends GatewayTimingOptions {
  */
 type ConnectionState = 'awaiting_hello' | 'authenticated' | 'closing' | 'closed'
 
-type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
+type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; modern: boolean; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
 type Link = { id: string; host: string; client: string; hostPeer: Peer; clientPeer: Peer; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
 type DroppedLink = { host: string; client: string; expiresAt: number; droppedFrames: number }
 type HostAttentionState = { digest?: AttentionDigest; lastRevision: number; tokens: number; lastRefillAt: number }
@@ -74,11 +74,27 @@ const SUPPORTED_TRANSPORTS = ['transport.lan', 'transport.p2p', 'transport.turn'
 const TRANSPORT_NAMES = ['lan', 'p2p', 'turn', 'relay'] as const
 type TransportName = (typeof TRANSPORT_NAMES)[number]
 
+const MODERN_HOST_CAPABILITIES = new Set([
+  'transport.relay.attach',
+  'transport.webrtc.resume.v1',
+  'transport.relay.resume.v1',
+  ATTENTION_SIGNAL_CAPABILITY,
+  'agent.backends.v1',
+  'dsh.go.agents.v1',
+  'dshgo.agents-only.v1',
+])
+
 function modernHost(version: string): boolean {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:\+.*)?$/.exec(version)
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+.*)?$/.exec(version)
   if (!match) return false
   const [major, minor, patch] = match.slice(1).map(Number)
   return major! > 0 || (minor! > 2 || (minor === 2 && patch! >= 15))
+}
+
+function isModernHostPeer(version: string, offeredCapabilities: readonly string[]): boolean {
+  if (modernHost(version)) return true
+  if (version.startsWith('dsh-go/') || version.includes('+dsh-go')) return true
+  return offeredCapabilities.some(capability => MODERN_HOST_CAPABILITIES.has(capability))
 }
 
 const SAFE_TEXT = /^[A-Za-z0-9_.:-]+$/
@@ -166,6 +182,7 @@ export class Gateway {
     const portlessOrigin = publicUrl.port === '' ? undefined : `${publicUrl.protocol}//${publicUrl.hostname}`
 
     store.onInvalidate = id => this.disconnect(id, 'AUTH_INVALID')
+    store.onRevokePair = (hostId, clientId) => this.disconnectPair(hostId, clientId, 'MEMBERSHIP_REQUIRED')
     server.on('upgrade', (req, socket, head) => {
       const path = requestPath(req.url)
       // The route still requires an exact match: a query string is rejected
@@ -329,7 +346,7 @@ export class Gateway {
   private drop(link: Link, code: string): void {
     this.links.delete(link.id)
     this.recordDroppedLink(link)
-    if (this.isPeerActive(link.hostPeer) && modernHost(link.hostPeer.version)) {
+    if (this.isPeerActive(link.hostPeer) && link.hostPeer.modern) {
       this.send(link.hostPeer, createControlFrame('error', { code, message: code, connectionId: link.id, retryable: true }))
     }
     if (this.isPeerActive(link.clientPeer)) {
@@ -388,6 +405,11 @@ export class Gateway {
     for (const link of [...this.links.values()]) if (link.host === id || link.client === id) this.drop(link, code)
     if (!peer) return
     this.closePeerSocket(peer, code)
+  }
+  disconnectPair(hostId: string, clientId: string, code: string): void {
+    for (const link of [...this.links.values()]) {
+      if (link.host === hostId && link.client === clientId) this.drop(link, code)
+    }
   }
 
   /**
@@ -552,7 +574,17 @@ export class Gateway {
           // Keep the negotiated set (what hello.ack advertises), so a link can
           // never coordinate a transport this Server did not offer — e.g. TURN
           // while no TURN deployment is configured.
-          peer = { ws, id: device.deviceId, role: device.role, capabilities: this.negotiatedCapabilities(p.capabilities), version: p.clientVersion ?? device.clientVersion, lastPong: Date.now(), pendingNonces: [] }
+          const peerVersion = p.clientVersion ?? device.clientVersion
+          peer = {
+            ws,
+            id: device.deviceId,
+            role: device.role,
+            capabilities: this.negotiatedCapabilities(p.capabilities),
+            version: peerVersion,
+            modern: device.role === 'host' ? isModernHostPeer(peerVersion, p.capabilities) : true,
+            lastPong: Date.now(),
+            pendingNonces: [],
+          }
           if (peer.role === 'client') {
             let sockets = this.clientSockets.get(peer.id)
             if (sockets === undefined) {
@@ -645,6 +677,10 @@ export class Gateway {
     if (frame.type === 'connect.request') {
       const request = frame.payload as ConnectRequestPayload
       if (peer.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED')
+      const targetDevice = this.store.getRaw(request.hostDeviceId)
+      if (targetDevice && (targetDevice.revoked || !this.store.membershipFor(peer.id, request.hostDeviceId))) {
+        throw new ApiError('MEMBERSHIP_REQUIRED')
+      }
       const candidateHost = this.peers.get(request.hostDeviceId)
       if (candidateHost && Date.now() - candidateHost.lastPong > this.heartbeatDisconnectMs) {
         this.logger.warn('ws_heartbeat_timeout', {
@@ -659,6 +695,7 @@ export class Gateway {
       const host = this.peers.get(request.hostDeviceId)
       if (!host || host.role !== 'host') { this.send(peer, createControlFrame('error', { code: 'HOST_OFFLINE', message: 'Host is offline.', retryable: true })); return }
       this.store.get(host.id)
+      if (!this.store.membershipFor(peer.id, host.id)) throw new ApiError('MEMBERSHIP_REQUIRED')
       if (!request.preferredTransports.includes('relay') || !peer.capabilities.includes('transport.relay') || !host.capabilities.includes('transport.relay')) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
       // The link coordinates only transports both peers actually advertised;
       // the Host receives the same intersection so it never sees a transport
@@ -666,9 +703,9 @@ export class Gateway {
       const preferredTransports = [...new Set(request.preferredTransports)].filter(transport =>
         peer.capabilities.includes(`transport.${transport}`) && host.capabilities.includes(`transport.${transport}`))
       if (preferredTransports.length === 0) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
-      const isModernHost = modernHost(host.version)
+      const isModernHost = host.modern
       const shouldDrop = (existing: Link) =>
-        existing.clientPeer === peer || (!isModernHost && existing.host === host.id)
+        existing.host === host.id && (existing.clientPeer === peer || !isModernHost)
       let clientLinkCount = 0
       let provisionalPairCount = 0
       let survivingLinkCount = 0
@@ -731,7 +768,7 @@ export class Gateway {
         this.send(other, frame)
       } else {
         link.stage = 'accepted'
-        this.send(other, modernHost(peer.version)
+        this.send(other, peer.modern
           ? createControlFrame('connect.accepted', { ...(frame.payload as Record<string, unknown>), parallelConnections: true })
           : frame)
       }
@@ -751,7 +788,7 @@ export class Gateway {
       if (step === 1 && peer === link.clientPeer && link.stage === 'accepted') link.stage = 'handshake'
       else if (step === 2 && peer === link.hostPeer && link.stage === 'handshake') {
         link.stage = 'ready'
-        if (modernHost(peer.version)) {
+        if (peer.modern) {
           for (const old of [...this.links.values()]) {
             if (old.id !== link.id && old.client === link.client && old.host === link.host && old.stage === 'ready') {
               this.drop(old, 'CONNECTION_REPLACED')
@@ -858,7 +895,7 @@ export class Gateway {
       ? 'p2p'
       : transport
     if (!link.preferredTransports.includes(selected)) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
-    if (selected === 'relay' && !modernHost(other.version)) return
+    if (selected === 'relay' && !other.modern) return
     this.send(other, selected === transport
       ? createControlFrame('transport.selected', { ...payload })
       : createControlFrame('transport.selected', { ...payload, transport: selected }))

@@ -10,7 +10,7 @@ import type { AgentBackend, WorkspaceView } from '../../types'
 
 export function isDrawerBackendAvailable(target: AgentBackend): boolean {
   switch (target) {
-    case 'harness': return true
+    case 'harness': return !useAppStore.getState().agentsOnly
     case 'codex': return useAppStore.getState().codexAvailable
     case 'cursor': return useAppStore.getState().cursorAvailable
     case 'antigravity': return useAppStore.getState().antigravityAvailable
@@ -44,7 +44,7 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
   const copilotAvailable = useStoreGateSelector(useAppStore, state => state.copilotAvailable, gate)
   const customAcpBackends = useStoreGateSelector(useAppStore, selectCustomAcpBackends, gate)
   const availableBackends = useStoreGateSelector(useAppStore, state => [
-    'harness', state.codexAvailable && 'codex', state.cursorAvailable && 'cursor',
+    !state.agentsOnly && 'harness', state.codexAvailable && 'codex', state.cursorAvailable && 'cursor',
     state.antigravityAvailable && 'antigravity', state.piAvailable && 'pi',
     state.opencodeAvailable && 'opencode', state.claudeAvailable && 'claude',
     state.hermesAvailable && 'hermes', state.kimiAvailable && 'kimi', state.copilotAvailable && 'copilot', ...selectCustomAcpBackends(state),
@@ -98,11 +98,12 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds])
   const pinnedSet = useMemo(() => new Set(pinnedSessionIds), [pinnedSessionIds])
 
+  const agentsOnly = useStoreGateSelector(useAppStore, state => state.agentsOnly, gate)
   const backends = useMemo(() => [...new Set<AgentBackend>([
-    ...availableBackends.split(',') as AgentBackend[],
+    ...availableBackends.split(',').filter(Boolean) as AgentBackend[],
     ...workspaces.map(workspace => workspace.backend ?? 'harness'),
     ...(selected ? [selected.backend ?? 'harness'] : []),
-  ])], [availableBackends, workspaces, selected])
+  ])].filter(id => !agentsOnly || id !== 'harness'), [availableBackends, workspaces, selected, agentsOnly])
 
   const backendWorkspaces = useMemo(
     () => workspaces.filter(workspace => (workspace.backend ?? 'harness') === backend),
@@ -175,6 +176,7 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
     persistedBotMode,
     botTeamState,
     backends,
+    agentsOnly,
     backendWorkspaces,
     backendWorkspaceById,
     hostFavorites,

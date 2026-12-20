@@ -1,3 +1,4 @@
+# Dependencies / build output
 node_modules/
 .pnpm-store/
 dist/
@@ -5,24 +6,112 @@ dist/
 packages/plugin/dist/*
 !packages/plugin/dist/index.js
 !packages/plugin/dist/client.github.js
-.turbo/
-.local/
-.vite/
-__pycache__/
-*.pyc
-.pytest_cache/
-.venv/
-*.db
-*.sqlite
-*.sqlite3
-.env
-.DS_Store
-/.vscode/
+
+# Local tooling / agent state
+.pi/
 .codegraph/
+.turbo/
+.vite/
+.local/
+# External checkouts fetched locally / by CI (renderer bundle source)
+.deps/
 artifacts/
+
 # Local verification screenshots and recordings
 /docs/screenshots/
-*.tgz
 
 # Minimal self-hosted Server credentials and local state
 apps/server/data/
+
+# Node.js frameworks, caches and tooling
+.next/
+.nuxt/
+.svelte-kit/
+.vercel/
+.parcel-cache/
+.cache/
+.eslintcache
+*.tsbuildinfo
+.yarn/cache/
+.yarn/unplugged/
+*.tgz
+
+# Test reports / coverage
+coverage/
+htmlcov/
+.nyc_output/
+playwright-report/
+test-results/
+
+# .NET / Visual Studio
+[Bb]in/
+# packages/plugin/bin is a committed CLI entry point, not .NET build output
+!packages/plugin/bin/
+!packages/plugin/bin/**
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+*.binlog
+*.nupkg
+*.snupkg
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+*.egg-info/
+.eggs/
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+.ipynb_checkpoints/
+.coverage
+.coverage.*
+
+# Env files / local databases (templates stay tracked)
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.*.sample
+!.env.template
+!.env.*.template
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
+
+# OS / editors / temporary files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+/.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
+*.temp
+*.log
+*.pid
+*.pid.lock
+*.seed

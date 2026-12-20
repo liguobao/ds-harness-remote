@@ -12,6 +12,18 @@ The `/` landing page links to `/app/login`; a successful sign-in continues to `/
 
 The device list lets you rename a device and revoke ones you no longer use (`DELETE /api/v1/account/devices/:id`, requires a Web session). A revoked device disappears from the list immediately and all of its access/refresh credentials stop working; the record is kept as a revoked tombstone, so the same `deviceId` cannot register again with either the original or a new key. The device itself clears its local credentials on `DEVICE_REVOKED` and registers a rotated identity the next time you sign in.
 
+## QR pairing and upgrades
+
+[QR pairing](../../docs/device-pairing-v1.md) is enabled by default. Set `DSH_SERVER_DEVICE_PAIRING_ENABLED=0` in `.env` and recreate the container to disable it. This clears pairing recovery records. Revoke existing relationships separately.
+
+Each instance has one Web login (`DSH_SERVER_ACCOUNT`) and supports multiple paired devices. Either the Host or the phone must already have an active registration under that account. If both devices are new, sign in and register either one before scanning. Each confirmation authorizes only that pair. Restoring a revoked relationship requires explicit pairing again.
+
+The self-hosted Server no longer creates independent `device_only` accounts. Upgrades retain their device identities but reject their credentials and never transfer the devices to the configured account.
+
+**Stop the Server and back up the data volume before upgrading.** Startup migrates the state file to v2. Older builds reject it. To roll back, stop the Server and restore the backup, including its original authorization and revocation state. Never edit the version number manually.
+
+The single-process Server encrypts short-lived pairing records with a key derived separately from the configured password. Restarting with unchanged credentials preserves the original deadlines and token pairs. Changing the password clears recovery records and invalidates device tokens.
+
 ## Refresh response recovery
 
 If a refresh succeeds but its response is lost, retrying the previous refresh token returns the same successor pair, including after a Server restart. Recovery remains available until that successor is rotated again, revoked, or expired; it does not extend either token's lifetime. An expired recovered access token can be replaced by rotating the recovered refresh token. Older tokens are rejected without revoking current credentials.
@@ -101,6 +113,7 @@ Open <http://localhost:8080>. Set the same Server URL on your Host and Client, t
 | `DSH_SERVER_TURN_PASSWORD` | Static TURN password; must be set together with `DSH_SERVER_TURN_USERNAME` |
 | `DSH_SERVER_TURN_TTL_SECONDS` | TURN credential lifetime in seconds, 60–3600, default `300` (applies to short-lived credentials only) |
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | Optional zero-plaintext blind attention webhook URL; empty (default) disables it. Allows only `https:` or loopback `http://127.0.0.1` / `http://localhost` / `http://[::1]`, rejects embedded credentials, and never follows redirects |
+| `DSH_SERVER_DEVICE_PAIRING_ENABLED` | Device QR pairing (`dsh-pairing-v1` / `fragment-ticket-v1`), default `1`. Set `0` to disable `/api/v1/device-pairing/*` and omit `devicePairing` from `/api/v1/auth/oauth/providers` |
 
 For public access, use an HTTPS reverse proxy and set `DSH_SERVER_PUBLIC_URL` to your domain. The proxy must support WebSocket Upgrade at `/ws/v1/connect` with an idle timeout above 75 seconds.
 

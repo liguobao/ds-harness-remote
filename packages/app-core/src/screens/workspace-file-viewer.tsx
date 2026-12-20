@@ -55,8 +55,8 @@ import { Alert } from '../ui/alert'
 import { AnimatedEllipsisLabel } from '../ui/animated-ellipsis'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
-import { MarkdownLinkProvider, NativeMarkdown } from '../ui/markdown'
-import { SelectableText } from '../ui/selectable-text'
+import { MarkdownLinkProvider, NativeMarkdown, markdownPlainText } from '../ui/markdown'
+import { SelectableText, TextSelectionScopeProvider, clearActiveAndroidSelectionScope } from '../ui/selectable-text'
 import { IosFileActions, iosFileActionLabel } from '../ui/ios-file-actions'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
@@ -818,11 +818,13 @@ export function WorkspaceFileViewer({
                 >
                   {markdown ? (
                     <MarkdownLinkProvider>
-                      <NativeMarkdown text={text} sourceFile={file} />
+                      <TextSelectionScopeProvider rawText={text} getPlainText={markdownPlainText}>
+                        <NativeMarkdown text={text} sourceFile={file} />
+                      </TextSelectionScopeProvider>
                     </MarkdownLinkProvider>
                   ) : (
                     <ScrollView horizontal>
-                      <SelectableText selectionText={text} style={[styles.code, { color: colors.ink }]}>{text}</SelectableText>
+                      <SelectableText selectionText={text} monospace style={[styles.code, { color: colors.ink }]}>{text}</SelectableText>
                     </ScrollView>
                   )}
                 </ScrollView>}
@@ -1095,19 +1097,29 @@ export function FileViewerModal({
       statusBarTranslucent
     >
       {showing ? (
-        <WorkspaceFileViewer
-          sessionId={sessionId}
-          offline={offline}
-          botFile={botFile}
-          file={file}
-          leadingMode="close"
-          onLeadingPress={onClose}
-          onOpenDirectory={onOpenDirectory}
-          menuOpen={menuOpen}
-          onMenuOpenChange={setMenuOpen}
-          railOpen={railOpen}
-          onRailOpenChange={setRailOpen}
-        />
+        <View
+          style={styles.flex}
+          onStartShouldSetResponderCapture={Platform.OS === 'android'
+            ? () => {
+              clearActiveAndroidSelectionScope()
+              return false
+            }
+            : undefined}
+        >
+          <WorkspaceFileViewer
+            sessionId={sessionId}
+            offline={offline}
+            botFile={botFile}
+            file={file}
+            leadingMode="close"
+            onLeadingPress={onClose}
+            onOpenDirectory={onOpenDirectory}
+            menuOpen={menuOpen}
+            onMenuOpenChange={setMenuOpen}
+            railOpen={railOpen}
+            onRailOpenChange={setRailOpen}
+          />
+        </View>
       ) : null}
     </Modal>
   )

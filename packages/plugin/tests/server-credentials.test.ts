@@ -159,6 +159,43 @@ describe('credential refresh process lock', () => {
     expect(operation).not.toHaveBeenCalled()
   })
 
+  it.each(['EPERM', 'EACCES'])('serializes Android refreshes when every hard link fails with %s', async code => {
+    const path = await directory()
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('android')
+    vi.mocked(link).mockRejectedValue(Object.assign(new Error('link denied'), { code }))
+    let active = 0
+    let peak = 0
+    try {
+      await Promise.all(Array.from({ length: 8 }, () => new ServerCredentialStore(path).withRefreshLock(async () => {
+        peak = Math.max(peak, ++active)
+        await new Promise(resolve => setTimeout(resolve, 5))
+        active--
+      })))
+      expect(peak).toBe(1)
+      expect(await readdir(path)).toEqual(['server-credentials.json.refresh-lock'])
+      expect(await readFile(lockPath(path), 'utf8')).toBe(marker)
+      if (process.getuid) expect((await stat(lockPath(path))).mode & 0o777).toBe(0o600)
+    } finally {
+      vi.mocked(link).mockImplementation((await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).link)
+    }
+  })
+
+  it('waits for an Android holder still publishing its intent', async () => {
+    const path = await directory()
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('android')
+    await writeFile(lockPath(path), marker)
+    const holder = holderPath(path, process.pid, '00000000-0000-7000-8000-000000000000')
+    await writeFile(holder, '')
+    const release = setTimeout(() => void rm(holder), 100)
+    try {
+      await new ServerCredentialStore(path).withRefreshLock(async () => {
+        await expect(stat(holder)).rejects.toMatchObject({ code: 'ENOENT' })
+      })
+    } finally {
+      clearTimeout(release)
+    }
+  })
+
   it('recovers a lock after its owner process exits during refresh', async () => {
     const path = await directory()
     const entry = join(path, 'store.mjs')
