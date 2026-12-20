@@ -2434,7 +2434,7 @@ The additive `transport.webrtc.resume.v1` contract is specified in
 
 ## Device pairing v1
 
-The full Server and Remote plugin implement phone confirmation followed by one local Host code submission. New Hosts accept incoming connections only. See the [pairing contract and mobile integration](device-pairing-v1.md). This capability is not available in the bundled minimal `apps/server`; unsupported Servers fail closed.
+The full Server and the self-hosted `apps/server` support phone confirmation followed by one local Host code submission. On `apps/server`, at least one device must already have an active registration under the configured Web account. Pairing grants access only to the confirmed pair and never creates a separate `device_only` account on that Server. New Hosts accept incoming connections only. See the [pairing contract and mobile integration](device-pairing-v1.md).
 
 ### Remote official attachment uploads
 

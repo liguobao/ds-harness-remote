@@ -16,7 +16,9 @@ The device list lets you rename a device and revoke ones you no longer use (`DEL
 
 [QR pairing](../../docs/device-pairing-v1.md) is enabled by default. Set `DSH_SERVER_DEVICE_PAIRING_ENABLED=0` in `.env` and recreate the container to disable it. This clears pairing recovery records. Revoke existing relationships separately.
 
-There is one Web login. Two new devices can pair independently without signing in. They share the deployment's device quota and relay resources but are absent from the Web account's device list. Disable pairing for account-only deployments. Restoring a revoked relationship requires explicit pairing again.
+Each instance has one Web login (`DSH_SERVER_ACCOUNT`) and supports multiple paired devices. Either the Host or the phone must already have an active registration under that account. If both devices are new, sign in and register either one before scanning. Each confirmation authorizes only that pair. Restoring a revoked relationship requires explicit pairing again.
+
+The self-hosted Server no longer creates independent `device_only` accounts. Upgrades retain their device identities but reject their credentials and never transfer the devices to the configured account.
 
 **Stop the Server and back up the data volume before upgrading.** Startup migrates the state file to v2. Older builds reject it. To roll back, stop the Server and restore the backup, including its original authorization and revocation state. Never edit the version number manually.
 

@@ -60,8 +60,77 @@ async function begin(host = device('host'), mobile = device('client')) {
   }
 }
 
+async function beginWithRegisteredHost() {
+  const host = device('host')
+  await store.register(host.descriptor)
+  return begin(host)
+}
+
+it('rechecks the configured owner when confirming an outstanding claim', async () => {
+  await runScenarios([
+    { name: 'both new after upgrade', reason: 'PAIRING_REQUIRED' },
+    { name: 'revoked after claim', reason: 'PAIRING_DEVICE_CONFLICT' },
+    { name: 'different owner', reason: 'PAIRING_ACCOUNT_CONFLICT' },
+  ].map(({ name, reason }) => ({ name, run: async () => {
+    const host = device('host'), mobile = device('client')
+    const id = host.descriptor.deviceId
+    await store.register(host.descriptor)
+    const pair = await begin(host, mobile)
+    const { verificationCode } = await pair.claim()
+    if (reason === 'PAIRING_DEVICE_CONFLICT') {
+      await store.revoke(id)
+    } else {
+      await service.close()
+      await store.flush()
+      const state = JSON.parse(readFileSync(file, 'utf8'))
+      if (reason === 'PAIRING_REQUIRED') delete state.devices[id]
+      else state.devices[id].ownerAccount = 'other@example.com'
+      writeFileSync(file, JSON.stringify(state))
+      start()
+    }
+    expect(await pair.confirm(verificationCode)).toMatchObject({ state: 'failed', failureReason: reason, credentials: null })
+    expect(pair.membership()).toBeUndefined()
+    expect(store.getRaw(mobile.descriptor.deviceId)).toBeUndefined()
+    await restart()
+    expect(pair.status()).toMatchObject({ state: 'failed', failureReason: reason, credentials: null })
+  } })))
+})
+
+it('keeps legacy device-only identities isolated and rejects cross-account pairing', async () => {
+  const host = device('host'), mobile = device('client')
+  await store.register(host.descriptor)
+  const pair = await begin(host, mobile)
+  await pair.confirm((await pair.claim()).verificationCode)
+  const { tokens } = pair.status().credentials!
+  await service.close()
+  await store.flush()
+  const state = JSON.parse(readFileSync(file, 'utf8'))
+  const ownerAccount = 'dsh-device:' + randomUUID()
+  const id = mobile.descriptor.deviceId
+  for (const key of [host.descriptor.deviceId, id]) {
+    Object.assign(state.devices[key], { ownerAccount, accountKind: 'device_only', pairingRestricted: true })
+  }
+  for (const key of Object.keys(state.memberships)) state.memberships[key].ownerAccount = ownerAccount
+  writeFileSync(file, JSON.stringify(state))
+  start()
+
+  expect(store.list()).toEqual([])
+  expect(pair.membership()).toBeUndefined()
+  expect(pair.status).toThrow('PAIRING_CLOSED')
+  expect(() => store.authenticate(tokens.accessToken)).toThrow('DEVICE_SCOPE_REQUIRED')
+  await expect(store.refresh(id, tokens.refreshToken)).rejects.toThrow('DEVICE_SCOPE_REQUIRED')
+  await expect(store.register(mobile.descriptor)).rejects.toThrow('DEVICE_SCOPE_REQUIRED')
+  const registered = device('host')
+  await store.register(registered.descriptor)
+  await expect(begin(host)).rejects.toThrow('PAIRING_ACCOUNT_CONFLICT')
+  const mixed = await begin(registered, mobile)
+  await expect(mixed.claim()).rejects.toThrow('PAIRING_ACCOUNT_CONFLICT')
+  expect(store.getRaw(id)).toMatchObject({ ownerAccount, accountKind: 'device_only' })
+})
+
 it('recovers the same ticket, claim and scoped results after restart without plaintext secrets', async () => {
   const host = device('host'), mobile = device('client')
+  await store.register(host.descriptor)
   const pair = await begin(host, mobile)
   await restart()
   expect(service.resolveTicket({ ticket: pair.created.scanSecret })).toEqual(pair.created)
@@ -94,7 +163,7 @@ it('recovers the same ticket, claim and scoped results after restart without pla
 
 it('serializes cancel and confirm in both orders and preserves terminal states', async () => {
   await runScenarios(['cancel', 'confirm'].map(first => ({ name: first, run: async () => {
-    const pair = await begin()
+    const pair = await beginWithRegisteredHost()
     const { verificationCode } = await pair.claim()
     const confirm = () => pair.confirm(verificationCode)
     if (first === 'cancel') {
@@ -112,8 +181,9 @@ it('serializes cancel and confirm in both orders and preserves terminal states',
 })
 
 it('requires the original submission after a failed grant write and never issues a second grant', async () => {
-  const pair = await begin()
+  const pair = await beginWithRegisteredHost()
   const { verificationCode } = await pair.claim()
+  const before = store.list()
   const complete = store.completePairing.bind(store)
   vi.spyOn(store, 'completePairing').mockImplementationOnce(session => {
     mkdirSync(file + '.tmp')
@@ -122,7 +192,7 @@ it('requires the original submission after a failed grant write and never issues
   try {
     await expect(pair.confirm(verificationCode)).rejects.toThrow('AUTHORIZATION_SYNC_PENDING')
     expect(pair.membership()).toBeUndefined()
-    expect(store.list()).toHaveLength(0)
+    expect(store.list()).toEqual(before)
   } finally {
     rmSync(file + '.tmp', { recursive: true, force: true })
   }
@@ -136,7 +206,7 @@ it('requires the original submission after a failed grant write and never issues
 })
 
 it('removes expired recovery records on restart and never revives a failed attempt', async () => {
-  const pair = await begin()
+  const pair = await beginWithRegisteredHost()
   const { verificationCode } = await pair.claim()
   await pair.confirm(verificationCode === '00000000' ? '00000001' : '00000000')
   await restart()
