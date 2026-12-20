@@ -117205,6 +117205,10 @@ var CodexRemoteDomain = class {
         await appServer.close().catch(() => void 0);
         return;
       }
+      if (this.probeCache) {
+        await this.probeCache.clear("codex");
+        if (this.closed || generation !== this.lifecycleGeneration || this.appServer !== appServer) return;
+      }
       const account = await appServer.call("account/read", { refreshToken: false }, 15e3);
       if (!accountCanRun(account)) {
         throw new RpcError("CODEX_AUTH_REQUIRED", "Codex is not signed in on this Host.");
@@ -117218,7 +117222,6 @@ var CodexRemoteDomain = class {
       this.state = "ready";
       this.restartAttempt = 0;
       this.unavailableCode = void 0;
-      void this.probeCache?.clear("codex");
       this.logger.info("Codex Remote domain ready");
     } catch (error62) {
       await this.disposeAppServer(appServer);

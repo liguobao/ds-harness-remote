@@ -4271,6 +4271,17 @@ describe('codexBinaryCandidates', () => {
 
           const healthy = new FakeAppServer(root)
           const create2 = vi.fn(() => healthy)
+          const recoveryCache = new BackendProbeCache(cacheFile, 60_000, () => nowMs)
+          let finishClear!: () => void
+          let startedClear!: () => void
+          const gate = new Promise<void>(resolve => { finishClear = resolve })
+          const clearing = new Promise<void>(resolve => { startedClear = resolve })
+          const clear = recoveryCache.clear.bind(recoveryCache)
+          vi.spyOn(recoveryCache, 'clear').mockImplementationOnce(async backend => {
+            startedClear()
+            await gate
+            await clear(backend)
+          })
           const domain2 = new CodexRemoteDomain(
             { enabled: true, binary: '/missing/codex' },
             logger(),
@@ -4282,7 +4293,7 @@ describe('codexBinaryCandidates', () => {
             undefined,
             undefined,
             undefined,
-            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+            recoveryCache,
           )
           await domain2.start()
           expect(create2).not.toHaveBeenCalled()
@@ -4290,6 +4301,12 @@ describe('codexBinaryCandidates', () => {
 
           // Explicit bypass recovers and clears the cached negative entry.
           domain2.tryRecoverOnDemand({ bypassNegativeCache: true })
+          await clearing
+          try {
+            expect(domain2.isAvailable()).toBe(false)
+          } finally {
+            finishClear()
+          }
           await vi.waitFor(() => expect(domain2.isAvailable()).toBe(true))
           expect(create2).toHaveBeenCalledTimes(1)
           await domain2.close()
