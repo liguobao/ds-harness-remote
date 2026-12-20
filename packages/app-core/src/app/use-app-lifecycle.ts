@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AppState, Platform } from 'react-native'
-import NetInfo from '@react-native-community/netinfo'
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo'
 import { useLocales } from 'expo-localization'
 import * as SplashScreen from 'expo-splash-screen'
 import { shouldHideSplashScreen, type AppRoute } from '../lib/navigation'
@@ -63,6 +63,8 @@ export function useAppLifecycle({
   const [initialRouteChosen, setInitialRouteChosen] = useState(false)
   const didChooseInitialRoute = useRef(false)
   const backgrounded = useRef(AppState.currentState === 'background')
+  const recoveryRef = useRef<ForegroundConnectionRecovery | undefined>(undefined)
+  const networkDown = useRef<NetInfoState | undefined>(undefined)
   const networkRoute = useRef<NetworkRoute | undefined>(undefined)
 
   useEffect(() => {
@@ -168,6 +170,7 @@ export function useAppLifecycle({
         void stopConnectionRecovery()
       },
     )
+    recoveryRef.current = recovery
     const unsubscribe = useAppStore.subscribe(() => recovery.update())
     // Android's headless task can run a bounded retry ladder. iOS only
     // has a short grace period, so leave recovery to the foreground probe.
@@ -185,6 +188,7 @@ export function useAppLifecycle({
     return () => {
       subscription.remove()
       recovery.setActive(false)
+      recoveryRef.current = undefined
       unsubscribe()
       void stopConnectionRecovery()
     }
@@ -197,6 +201,8 @@ export function useAppLifecycle({
     const unsubscribe = NetInfo.addEventListener(state => {
       const app = useAppStore.getState()
       if (state.isConnected === false) {
+        networkDown.current = state
+        recoveryRef.current?.setNetworkAvailable(false)
         clearTimeout(settle)
         if (app.connection.phase !== 'connected') {
           if (app.connection.phase !== 'offline') setOffline()
@@ -221,6 +227,9 @@ export function useAppLifecycle({
         return
       }
       if (state.isConnected !== true) return
+      const restored = networkDown.current !== undefined
+      networkDown.current = undefined
+      recoveryRef.current?.setNetworkAvailable(true)
       const interrupted = pending !== undefined && getConnectionGeneration() === interruptedGeneration
       clearTimeout(pending)
       pending = undefined
@@ -228,7 +237,8 @@ export function useAppLifecycle({
       const previousRoute = networkRoute.current
       if (nextRoute !== 'unknown') networkRoute.current = nextRoute
       if (backgrounded.current || app.selectedDevice === undefined || app.reauthRequired) return
-      if (app.connection.phase === 'offline' && app.connection.retryable !== false) {
+      if (app.connection.phase === 'offline' && app.connection.retryable !== false
+        && (restored || shouldProbeForNetworkRoute(previousRoute, nextRoute))) {
         void reconnect()
       } else if (app.connection.phase === 'connected') {
         if (shouldProbeForNetworkRoute(previousRoute, nextRoute)) {
@@ -263,6 +273,23 @@ export function useAppLifecycle({
       }
       if (state !== 'active' || !backgrounded.current) return
       backgrounded.current = false
+      // NetInfo can miss a network return during suspension. Refresh its
+      // listeners before spending an offline retry on a known missing route.
+      const offlineSnapshot = networkDown.current
+      if (offlineSnapshot) {
+        const generation = getConnectionGeneration()
+        void NetInfo.refresh().catch(() => undefined).then(snapshot => {
+          // refresh normally publishes to the listener. If the native query
+          // fails or returns unknown, don't let a pre-sleep snapshot block
+          // foreground recovery forever. A newer network event takes priority.
+          if (snapshot?.isConnected === false || networkDown.current !== offlineSnapshot
+            || backgrounded.current || !recoveryRef.current) return
+          networkDown.current = undefined
+          recoveryRef.current.setNetworkAvailable(true)
+          if (getConnectionGeneration() === generation) void useAppStore.getState().resumeConnection()
+        })
+        return
+      }
       // Keep healthy carriers, but verify an encrypted round trip before
       // trusting a socket that merely remained locally "open" while asleep.
       void useAppStore.getState().resumeConnection().then(() => {

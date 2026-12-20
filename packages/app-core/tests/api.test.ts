@@ -12,6 +12,17 @@ const identity: DeviceIdentity = {
 }
 
 describe('Remote Server API compatibility', () => {
+  it('keeps proxy maintenance failures retryable without accepting a malformed successful route', async () => {
+    await runScenarios([502, 503, 504, 200].map(status => ({ name: String(status), run: async () => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('<html>maintenance</html>', { status }))
+      const api = new RemoteServerApi('https://server.example', 'test', fetcher)
+      await expect(api.discoverHostGateway('host')).rejects.toMatchObject({
+        status, code: status === 200 ? 'INVALID_MESSAGE' : 'CONNECTION_FAILED', retryable: status !== 200,
+      })
+      expect(fetcher).toHaveBeenCalledOnce()
+    } })))
+  })
+
   it('discovers each target independently and sends TURN to its verified gateway', async () => {
     const primary = 'https://dsh.r2049.cn'
     const peer = 'https://premium.example.net:8443'

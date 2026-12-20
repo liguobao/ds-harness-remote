@@ -995,6 +995,63 @@ describe('session restore state machine', () => {
     }
   })
 
+  it('recovers history on a new gateway after 503 and a late Host, even if the stale route cannot be deleted', async () => {
+    vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const recovery = new ForegroundConnectionRecovery(useAppStore.getState, options => useAppStore.getState().reconnect(options))
+    const unsubscribe = useAppStore.subscribe(() => recovery.update())
+    try {
+      const old = 'https://old.example'
+      const next = 'https://next.example'
+      storage.loadHostGateway.mockResolvedValue(old)
+      storage.saveHostGateway.mockImplementation(async (_, value) => {
+        if (value === null) throw new Error('storage unavailable')
+      })
+      const discoverHostGateway = vi.fn()
+        .mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 503, code: 'CONNECTION_FAILED', retryable: true }))
+        .mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'HOST_OFFLINE', retryable: true }))
+        .mockResolvedValue(next)
+      authenticate.mockResolvedValue({ api: { discoverHostGateway }, credentials: { accessToken: 'device-token' } })
+      useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
+      expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+      recovery.setActive(true)
+      recovery.setBackground(true)
+      transport.connect.mock.calls[0]![5].onClose({ retryable: true, rediscoverGateway: true })
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(discoverHostGateway).toHaveBeenCalledTimes(2)
+      expect(useAppStore.getState().connection).toMatchObject({ phase: 'offline', errorCode: 'HOST_OFFLINE' })
+      expect(proxy.sessionHistory).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(transport.connect.mock.calls.map(call => call[0])).toEqual([old, next])
+      expect(storage.saveHostGateway).toHaveBeenLastCalledWith(expect.any(String), next)
+      expect(useAppStore.getState().connection.phase).toBe('connected')
+      expect(useAppStore.getState().selectedSession?.sessionId).toBe('s1')
+      expect(proxy.sessionHistory).toHaveBeenCalledTimes(1)
+      expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+      recovery.setActive(false)
+      random.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not reopen a conversation when disconnect wins the final reconnect await', async () => {
+    useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
+    let finish!: () => void
+    const saving = new Promise<void>(resolve => { finish = resolve })
+    storage.saveLastConnectedDeviceId.mockReturnValueOnce(saving)
+    const reconnecting = useAppStore.getState().reconnect()
+    await vi.waitFor(() => expect(storage.saveLastConnectedDeviceId).toHaveBeenCalledOnce())
+    const disconnecting = useAppStore.getState().disconnect()
+    expect(useAppStore.getState().selectedDevice).toBeUndefined()
+    finish()
+    expect(await reconnecting).toBe(false)
+    await disconnecting
+    expect(proxy.sessionHistory).not.toHaveBeenCalled()
+    expect(useAppStore.getState().connection.phase).toBe('disconnected')
+  })
+
   it('restores the selected conversation once for overlapping reconnect requests', async () => {
     useAppStore.setState({ selectedDevice: { deviceId: 'host' } as never, config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
     const first = useAppStore.getState().reconnect()

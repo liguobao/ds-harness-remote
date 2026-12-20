@@ -48,8 +48,16 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
   let resumeSequence = 0
   let confirmedRoute: { generation: number; signature: string } | undefined
   let gatewayWrite = Promise.resolve()
+  const failedGatewayDeletes = new Set<string>()
   function persistGateway(key: string, origin: string | null) {
-    gatewayWrite = gatewayWrite.then(() => saveHostGateway(key, origin)).catch(() => undefined)
+    gatewayWrite = gatewayWrite.then(async () => {
+      try {
+        await saveHostGateway(key, origin)
+        failedGatewayDeletes.delete(key)
+      } catch {
+        if (origin === null) failedGatewayDeletes.add(key)
+      }
+    })
     return gatewayWrite
   }
   return {
@@ -134,7 +142,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         await runtime.closeActiveCursorStream(false)
         const { api, credentials } = await serverSession.authenticate(config.baseUrl, identity)
         await gatewayWrite
-        const stored = await loadHostGateway(routeKey).catch(() => null)
+        const stored = failedGatewayDeletes.has(routeKey) ? null : await loadHostGateway(routeKey).catch(() => null)
+        if (generation !== runtime.connectionGeneration) return false
         const gateway = isGatewayOrigin(config.baseUrl, stored)
           ? stored : await api.discoverHostGateway(device.deviceId)
         connectionLog('connect', { phase: 'starting', lane: gatewayLane(config.baseUrl, gateway) })
@@ -314,7 +323,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           client: runtime.connection.getAttentionClient?.(),
         })
         await saveLastConnectedDeviceId(device.deviceId)
-        if (!recovering && generation === runtime.connectionGeneration && get().connection.phase === 'connected') {
+        if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') return false
+        if (!recovering) {
           const selected = get().selectedSession
           if (
             selected !== undefined
@@ -332,8 +342,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         const failedStage = get().connectionStage
         if (failedStage === 'transport' || failedStage === 'secure') await persistGateway(routeKey, null)
         if (generation !== runtime.connectionGeneration) return false
-        console.warn('[dsh-remote] Connection setup failed at stage:', failedStage, error)
         await runtime.connection.close({ preserveRecovery: recovering && !isSessionAuthError(error) })
+        if (generation !== runtime.connectionGeneration) return false
         if (isSessionAuthError(error)) {
           await get().requireReauth(friendlyError(error))
           return false
@@ -384,6 +394,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       set(state => ({ connection: { ...state.connection, phase: 'reconnecting', error: undefined } }))
       const task = (async () => {
         if (!await get().connectDevice(device, options)) return false
+        if (get().selectedDevice?.deviceId !== device.deviceId || get().connection.phase !== 'connected') return false
         const session = get().selectedSession
         if (options.restoreSession !== false && session !== undefined) return get().openSession(session, { fillCompletedTurn: false })
         return true
@@ -505,17 +516,22 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     async disconnect() {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCursorFrames()
-      ++runtime.connectionGeneration
+      const generation = ++runtime.connectionGeneration
       ++runtime.sessionLoadGeneration
       runtime.reconnectFlight = undefined
+      // Cancel pending recovery synchronously, before waiting on old streams.
+      set({ connection: disconnected, selectedDevice: undefined })
       runtime.clearPendingMuxFrames()
       runtime.clearHarnessCatalogSync()
       runtime.clearArchivedSessionsState?.()
       void useAttentionStore.getState().detachConnection()
       sessionFileStatCache.clear()
       await runtime.closeActiveCodexStream(false)
+      if (generation !== runtime.connectionGeneration) return
       await runtime.closeActiveCursorStream(false)
+      if (generation !== runtime.connectionGeneration) return
       await runtime.connection.close()
+      if (generation !== runtime.connectionGeneration) return
       runtime.codexModelSelections.clear()
       runtime.offlineOnlySessionIds.clear()
       runtime.clearCompletedCodexTurns()
@@ -569,11 +585,16 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     },
 
     setOffline() {
-      if (get().connection.phase !== 'disconnected') {
+      if (get().connection.phase !== 'disconnected' && get().connection.phase !== 'offline') {
+        const preserveRecovery = get().connection.phase === 'connected' || runtime.reconnectFlight !== undefined
         runtime.flushPendingMuxFrames()
         runtime.flushPendingCursorFrames()
         ++runtime.connectionGeneration
         ++runtime.sessionLoadGeneration
+        runtime.reconnectFlight = undefined
+        // Retire the dead carrier while keeping Android's existing service
+        // under the bounded recovery owner's control during a network loss.
+        void runtime.connection.close({ preserveRecovery }).catch(() => undefined)
         runtime.clearPendingMuxFrames()
         runtime.clearHarnessCatalogSync()
         runtime.clearArchivedSessionsState?.()

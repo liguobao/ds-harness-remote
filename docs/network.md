@@ -220,7 +220,11 @@ Host 的 Control WebSocket 使用配置上限窗口内的 full jitter 重连（�
 
 Desktop Harness Remote 使用现有 `reconnect` 配置自动重建断开的连接：默认在最大延迟窗口内 full jitter，每次重新校验 membership、固定的 Host key、选路和 Noise 握手。恢复后通知官方 Connection 重开原生订阅，不刷新页面或重发 Prompt、审批、终端输入。退出 Remote、注销、切换 Host 或停止插件会取消等待和在途连接；身份/权限异常、加密校验失败及 `CONNECTION_REPLACED`（WebSocket 4003）停止自动恢复。`reconnect: false` 同时禁用此自动恢复。
 
-当前项目不维护另一套业务 event replay buffer，也不会自动重放结果未知的 Harness mutation。CodeX/ACP 的独立虚拟工作区仍需手动重新打开，不会在掉线后自动切换到 Harness。完整的网络切换 UI、心跳/RTT，以及真机上的恢复体验仍需验证。
+移动端保留已选设备和会话，按当前代次恢复。Android 仅对已连接过的设备复用前台服务、Headless JS 和唤醒锁，从进入后台恢复起，在第 5–20、75–105、185–215 秒各随机安排一次尝试。明确断网时暂停拨号，复网后可在 1–10 秒内提前使用前两次中的下一次，最后一次留给较晚上线的 Host。240 秒后不再发起后台尝试，已发起的请求按各自超时结束。预算耗尽后释放服务。iOS 挂起期间不依赖定时器重连。两端回前台时恢复前台策略，若挂起前已断网则刷新网络状态，已有连接用加密请求复核。手动断开、切换设备、需要重新认证或明确拒绝重试都会阻止旧连接自动恢复。
+
+移动端在收到网关重发现指令或传输握手失败后清除该设备的旧线路，删除失败时在当前进程绕过旧缓存。代理返回非 JSON 的 HTTP 5xx 按临时故障交给连接恢复策略，HTTP 层不自动重发操作。验收时分别记录网关 hello、加密通道可用和原会话历史或订阅恢复；仅有 hello 无法证明业务已恢复。
+
+当前项目不维护另一套业务 event replay buffer，也不会自动重放结果未知的 Harness mutation。桌面端 CodeX/ACP 的独立虚拟工作区仍需手动重新打开，不会在掉线后自动切换到 Harness。完整的网络切换 UI、心跳/RTT，以及真机上的恢复体验仍需验证。
 
 ### 断开来源与 `CONNECTION_FAILED`
 

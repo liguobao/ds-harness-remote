@@ -31,6 +31,76 @@ beforeEach(prepare)
 afterEach(() => { recovery.setActive(false); vi.useRealTimers() })
 
 describe('foreground carrier recovery', () => {
+  it('spreads three Android attempts across maintenance and stops after the Host returns', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    try {
+      await runScenarios([60, 180].map(seconds => ({ name: String(seconds), run: async () => {
+        const started = Date.now()
+        const times: number[] = []
+        recovery.setBackground(true)
+        reconnect.mockImplementation(async () => {
+          const elapsed = Date.now() - started
+          times.push(elapsed)
+          if (elapsed >= seconds * 1_000) {
+            state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+            return true
+          }
+          state.connection.errorCode = 'HOST_OFFLINE'
+          return false
+        })
+        offline()
+        await vi.advanceTimersByTimeAsync(300_000)
+        expect(times).toEqual(seconds === 60 ? [12_500, 90_000] : [12_500, 90_000, 200_000])
+        expect(state.connection.phase).toBe('connected')
+        expect(exhausted).not.toHaveBeenCalled()
+      } })), prepare)
+    } finally { random.mockRestore() }
+  })
+
+  it('accelerates a network return but reserves the last background dial across radio flaps', async () => {
+    recovery.setBackground(true)
+    offline()
+    await vi.advanceTimersByTimeAsync(21_000)
+    expect(reconnect).toHaveBeenCalledOnce()
+    recovery.setNetworkAvailable(false)
+    recovery.setNetworkAvailable(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(reconnect).toHaveBeenCalledTimes(2)
+    recovery.setNetworkAvailable(false)
+    recovery.setNetworkAvailable(true)
+    await vi.advanceTimersByTimeAsync(149_000)
+    expect(reconnect).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(36_000)
+    expect(reconnect).toHaveBeenCalledTimes(3)
+    expect(exhausted).toHaveBeenCalledOnce()
+  })
+
+  it('waits for network without spending attempts or retaining the service indefinitely', async () => {
+    await runScenarios(['return', 'deadline', 'disconnect', 'switched', 'revoked'].map(action => ({
+      name: action, run: async () => {
+        recovery.setBackground(true)
+        offline()
+        recovery.setNetworkAvailable(false)
+        await vi.advanceTimersByTimeAsync(180_000)
+        expect(reconnect).not.toHaveBeenCalled()
+        expect(exhausted).not.toHaveBeenCalled()
+        if (action === 'deadline') await vi.advanceTimersByTimeAsync(60_000)
+        if (action === 'disconnect') state.connection.phase = 'disconnected'
+        if (action === 'switched') state.selectedDevice = { deviceId: 'other' }
+        if (action === 'revoked') state.reauthRequired = true
+        reconnect.mockImplementation(async () => {
+          state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+          return true
+        })
+        recovery.setNetworkAvailable(true)
+        recovery.setNetworkAvailable(true)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(reconnect).toHaveBeenCalledTimes(action === 'return' ? 1 : 0)
+        expect(exhausted).toHaveBeenCalledTimes(action === 'deadline' ? 1 : 0)
+      },
+    })), prepare)
+  })
+
   it('releases the Android service after three background failures and rearms on foreground', async () => {
     recovery.setBackground(true)
     offline()
