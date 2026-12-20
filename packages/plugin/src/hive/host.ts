@@ -14,6 +14,8 @@ import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
 import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.js'
+import { GuestRooms, type VisitingSeat } from './guest.js'
+import type { GuestPolicy } from './guest-policy.js'
 import type { HiveChange } from './settings.js'
 
 const maxDirectSessions = 8
@@ -133,6 +135,7 @@ class Session {
   modeChange: 'idle' | 'pending' | 'unconfirmed' = 'idle'
   native?: DshSession
   room?: Room
+  visitor?: VisitingSeat
   seat?: string
   turn = 0
   seq = 0
@@ -183,6 +186,7 @@ class Session {
 
   finish(kind: string) {
     this.room?.ended(this, kind === 'completed')
+    this.visitor?.ended(kind === 'completed')
     this.answer = ''
     this.busy = false
     this.turnId = this.attempt = undefined
@@ -249,6 +253,7 @@ class Session {
 
   message(attemptId: string, text: string) {
     this.room?.answer(this, text)
+    if (this.visitor?.pending) this.visitor.answer = text.slice(0, 32768)
     this.emit('assistant.message', { canonical: true, attemptId, anchor: attemptId, blocks: [{ type: 'text', text }] })
   }
 
@@ -286,10 +291,8 @@ class Session {
 
 // All seats use this authenticated connection's own Gateway or backend peers.
 export class HiveHost {
-  private readonly feeds = new HiveFeeds(
-    (room, host) => this.rooms.get(room)?.invited(host) === true,
-    (room, host, body) => this.rooms.get(room)?.receive(host, body),
-  )
+  private readonly feeds: HiveFeeds
+  private readonly guests?: GuestRooms
   private readonly deletedRooms = new Set<string>()
   private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
@@ -304,7 +307,48 @@ export class HiveHost {
     private readonly acp?: AcpPeer,
     private readonly backends: () => string[] = () => [],
     private readonly dsh?: DshCarrier,
-  ) {}
+    policy?: GuestPolicy,
+  ) {
+    this.feeds = new HiveFeeds(
+      (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests?.follows(room, host) ?? false,
+      (room, host, body) => {
+        const local = this.rooms.get(room)
+        if (local) local.receive(host, body)
+        else this.guests?.receive(room, host, body)
+      },
+      policy?.key,
+      (room, host, invite) => {
+        if (!this.rooms.has(room)) this.guests?.index(room, host, invite)
+      },
+      host => this.guests?.disconnected(host),
+    )
+    if (policy) this.guests = new GuestRooms(this.feeds, policy, (seat, cwd, text) => this.visit(seat, cwd, text))
+  }
+
+  private async visit(seat: VisitingSeat, cwd: string, text: string) {
+    let session = Array.from(this.sessions.values()).find(s => s.visitor === seat)
+    if (!session) {
+      if (this.occupied() >= maxRoomMembers) throw new RoomLimit()
+      const pending = seat.pending
+      const created = await this.open(this.agent(seat.agent), { kind: 'create', cwd }, undefined, true)
+      if (pending !== seat.pending || this.closed || !this.streams.has(created.streamId) || created.cwd !== cwd ||
+        created.mode === 'full-access' || created.syntheticBypass || this.occupied() >= maxRoomMembers) {
+        await this.releaseMember(created)
+        throw new Error('seat-unavailable')
+      }
+      created.visitor = seat
+      created.seat = seat.id
+      seat.release = () => { void this.releaseMember(created) }
+      this.sessions.set(created.key, created)
+      session = created
+    }
+    const result = await this.dispatch({ op: 'submit', key: session.key, input: { text, clientMessageId: randomUUID() } }, seat)
+    if (!record(result).accepted) throw new Error('not-accepted')
+  }
+
+  private occupied() {
+    return Array.from(this.sessions.values()).filter(s => s.room || s.visitor).length
+  }
 
   settingsRooms() {
     return Array.from(this.rooms.values(), room => room.settingsView())
@@ -390,7 +434,7 @@ export class HiveHost {
 
   private publish() {
     const sessions = Array.from(this.sessions.values(), s => ({
-      key: s.key, cwd: s.cwd, mode: s.mode, syntheticBypass: s.syntheticBypass, busy: s.busy, room: s.room?.id, seat: s.seat, agent: s.agent.id, label: s.agent.label,
+      key: s.key, cwd: s.cwd, mode: s.mode, syntheticBypass: s.syntheticBypass, busy: s.busy, room: s.room?.id ?? s.visitor?.room, seat: s.seat, agent: s.agent.id, label: s.agent.label,
       waiting: s.approvals.size > 0, asks: Array.from(s.approvals.values()),
     }))
     const here = { id: this.feeds.id, name: 'Remote', agents: this.agents() }
@@ -419,6 +463,11 @@ export class HiveHost {
 
   private forget(session: Session) {
     session.room?.disconnected(session)
+    if (session.visitor) {
+      session.visitor.ended(false)
+      session.visitor.release = undefined
+      session.visitor = undefined
+    }
     session.syntheticBypass = false
     session.bypassGeneration++
     if (this.sessions.get(session.key) === session) this.sessions.delete(session.key)
@@ -585,12 +634,12 @@ export class HiveHost {
         for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target.sessionId) {
           if (forRoom) throw new Error('already-live')
           if (target.cwd && target.cwd !== '~' && target.cwd !== s.cwd) throw new Error('workspace-mismatch')
-          if (s.room && mode) throw new ModeUnavailable()
+          if (s.visitor || (s.room && mode)) throw new ModeUnavailable()
           if (mode && (s.mode !== mode || s.modeChange !== 'idle')) await this.setMode(s, mode)
           return s
         }
       }
-      if (!forRoom && Array.from(this.sessions.values()).filter(s => !s.room).length >= maxDirectSessions) throw new Error('busy')
+      if (!forRoom && Array.from(this.sessions.values()).filter(s => !s.room && !s.visitor).length >= maxDirectSessions) throw new Error('busy')
       if (target.kind === 'resume') {
         const { sessionId } = target
         if (agent.acp) {
@@ -721,7 +770,7 @@ export class HiveHost {
     }
   }
 
-  private async dispatch(req: z.infer<typeof hiveRequest>): Promise<unknown> {
+  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat): Promise<unknown> {
     if (this.closed) throw new Error('closed')
     if (req.op === 'list') return {
       backends: this.agents().filter(a => !req.only || req.only.includes(a.id)).map(a => ({ id: a.id, label: a.label, kind: a.id.startsWith('acp:') ? 'acp' : 'native',
@@ -778,7 +827,7 @@ export class HiveHost {
         const remote = this.feeds.remoteAgent(host, id!)
         return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: req.folders?.[host] }
       })
-      const occupied = Array.from(this.sessions.values()).filter(s => s.room).length
+      const occupied = this.occupied()
       if (occupied + agents.filter(a => !('host' in a)).length > maxRoomMembers) throw new RoomLimit()
       const members: (Session | Guest)[] = []
       try {
@@ -852,6 +901,8 @@ export class HiveHost {
     const session = this.sessions.get(req.key)
     if (!session && req.op === 'attach') throw new NotLive()
     if (!session) throw new Error('not-live')
+    if (session.visitor && (req.op === 'mode' || req.op === 'close' ||
+      (req.op === 'submit' && visitor !== session.visitor))) throw new Error('seat-unavailable')
     if (session.room && this.changingRooms.has(session.room.id) && req.op !== 'cancel') throw new Error('busy')
     const threadId = session.sessionId
     const backend = this.agent(session.agent.id).acp
@@ -962,7 +1013,7 @@ export class HiveHost {
         const remote = this.feeds.remoteAgent(host, id!)
         next = { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd }
       } else {
-        if (!local && Array.from(this.sessions.values()).filter(s => s.room).length >= maxRoomMembers) throw new RoomLimit()
+        if (!local && this.occupied() >= maxRoomMembers) throw new RoomLimit()
         const agent = this.agent(id!)
         const prefix = agent.id + '/'
         if (req.session && !req.session.startsWith(prefix)) throw new Error('session-mismatch')
@@ -1003,6 +1054,7 @@ export class HiveHost {
 
   close() {
     this.closed = true
+    this.guests?.close()
     this.lifetime.abort()
     for (const session of this.sessions.values()) session.syntheticBypass = false
     this.deletedRooms.clear()

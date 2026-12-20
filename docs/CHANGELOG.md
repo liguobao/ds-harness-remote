@@ -86,9 +86,9 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 
 ### 已知限制 / Known limitation
 
-**蜂巢跨主机协作** · DSH Go 能发现两台 Remote Host 上的成员，并把他们加入同一个群。目前只有建群主机上的成员会执行群内任务，另一台主机上的成员不会响应群发或点名。需要多名 Agent 一起回复时，请选择同一台主机上的成员。也可以直接与另一台主机上的 Agent 单聊。
+**蜂巢跨主机协作** · 两台 Remote Host 开启蜂巢并分别配置访客密钥和本机工作区后，两边的成员都能响应群发、点名和手动派单。仅开启手机上的设备互通可以发现成员，无法授权访客执行任务。
 
-**Hive across Hosts** · DSH Go can discover agents on two Remote Hosts and add them to one group. Only agents on the Host that created the group respond to broadcasts and mentions. For group replies, choose agents on the same Host. You can still chat directly with an agent on the other Host.
+**Hive across Hosts** · Enable Hive on both Remote Hosts and configure a shared guest key and a local workspace on each. Agents on both Hosts can then respond to broadcasts, mentions and task assignments. Device discovery alone does not grant permission to run guest tasks.
 
 ### 升级说明 / Upgrade notes
 

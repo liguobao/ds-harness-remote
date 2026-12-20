@@ -810,9 +810,10 @@ Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionI
 `room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
 `room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
 同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
-跨设备时，Host 仅跟随当前手机声明的邻居索引和本机已邀请该设备的群。邻居身份由手机转述，不作为授权依据。
+跨设备时，Host 跟随当前手机声明的邻居索引、本机已邀请该设备的群和本机已验证的访客邀请。邻居身份由手机转述，不作为授权依据。
 群数据只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
-转发帧不能作为群主命令，不能触发本机任务、权限变更或审批。
+仅有转发帧不能触发本机任务、权限变更或审批。两台 Remote 显式配置访客密钥后，群主可在 `hive` 索引中附带 `invite {revision,seats,proof}`，其中每项为席位 ID、目标连接节点、后端和绑定 ID。只有目标为本连接且通过校验的席位会跟随群主的 `t/<room>`。
+`proof` 是 HMAC-SHA256 的小写十六进制值，输入为 UTF-8 编码的 JSON 数组，前缀为 `["remote-hive-v1",owner,room]`。邀请追加 `["seats",revision,seats]`。群主记录追加 `[revision,clock,id]`，再追加 `["say",to,say]`、`["assign",task,assignment,title]` 或 `["stop"]`。只接受来自该群主且 `by=you` 的新记录，文字消息还须 `start=false`、无 `about` 且明确选中本席。重读旧流不会重新派发。访客只在本机配置的工作区新建默认权限会话，通过自己的群流返回回复和任务结果。
 流关闭后原节点的读者失效。混合读写端点不自动重试。未启用时两个端点均拒绝。外层 RPC 和加密协议不变。
 
 Harness Remote 固定白名单允许官方 CoT 翻译插件的 `cotTranslation/limits` 与

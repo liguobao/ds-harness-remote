@@ -59,6 +59,9 @@ export class HiveFeeds {
   constructor(
     private readonly invited: (room: string, host: string) => boolean = () => false,
     private readonly result: (room: string, host: string, body: unknown) => void = () => {},
+    readonly guestKey?: string,
+    private readonly index?: (room: string, host: string, invite: unknown) => void,
+    private readonly disconnected?: (host: string) => void,
   ) {}
 
   findRemoteAgent(host: string, agent: string) {
@@ -151,11 +154,14 @@ export class HiveFeeds {
       denied: [],
       signal,
       readers: new Map(),
-      peers: new HiveNeighbours(this.id, this.invited, this.result),
+      peers: new HiveNeighbours(this.id, this.invited, this.result, this.index, this.disconnected),
     }
     this.links.set(node, link)
     const close = () => {
-      if (this.links.get(node) === link) this.links.delete(node)
+      if (this.links.get(node) === link) {
+        this.links.delete(node)
+        link.peers.close()
+      }
       link.wake?.()
     }
     signal.addEventListener('abort', close, { once: true })
