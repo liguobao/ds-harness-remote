@@ -10021,6 +10021,145 @@ function appendMarkdownTableRow(table: MdLine, cells: string[]): void {
 }
 
 /** 把 Markdown 拆成可渲染的行，并去掉会裸露的标记符号。 */
+/** CommonMark 允许 `[x](<path>)` / `![x](<path>)`：地址外层尖括号要去掉。 */
+function stripLinkBrackets(url: string): string {
+  const trimmed: string = url.trim();
+  if (trimmed.length > 2 && trimmed.startsWith('<') && trimmed.endsWith('>')) {
+    return trimmed.substring(1, trimmed.length - 1).trim();
+  }
+  return trimmed;
+}
+
+/** 正文里的裸本地文件路径：`<D:/x/a.html>` 或 `D:\x\a.html`（必须带扩展名）。 */
+class BarePathHit {
+  start: number = 0;
+  end: number = 0;
+  url: string = '';
+  name: string = '';
+}
+
+class LinkTextRange {
+  start: number = 0;
+  end: number = 0;
+}
+
+/** 已有 URL / Markdown 链接覆盖的文本范围：这些范围里的内容不能再当成裸本地路径。 */
+function protectedLinkRanges(text: string): LinkTextRange[] {
+  const ranges: LinkTextRange[] = [];
+  const markdown: RegExp = /\[[^\]]+\]\((<[^>\n]+>|[^)\s]+)\)/g;
+  let md: RegExpExecArray | null = markdown.exec(text);
+  while (md !== null) {
+    const range: LinkTextRange = new LinkTextRange();
+    range.start = md.index;
+    range.end = md.index + md[0].length;
+    ranges.push(range);
+    md = markdown.exec(text);
+  }
+  const url: RegExp = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>"'`，。；、（）]+/g;
+  let u: RegExpExecArray | null = url.exec(text);
+  while (u !== null) {
+    const range: LinkTextRange = new LinkTextRange();
+    range.start = u.index;
+    range.end = u.index + u[0].length;
+    ranges.push(range);
+    u = url.exec(text);
+  }
+  return ranges;
+}
+
+function inProtectedLinkRange(ranges: LinkTextRange[], start: number, end: number): boolean {
+  for (const range of ranges) {
+    if (start < range.end && end > range.start) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findBareLocalPaths(text: string): BarePathHit[] {
+  const out: BarePathHit[] = [];
+  // 盘符左边界：URL 的 https://… 里最后一个 s 不能当成 S: 盘符。
+  const protectedRanges: LinkTextRange[] = protectedLinkRanges(text);
+  const pattern: RegExp = /<((?:[A-Za-z]:[\\/]|\/)[^<>\n]+)>|(?<![A-Za-z0-9])([A-Za-z]:[\\/][^\s，。；、（）()<>"'“”‘’]+)/g;
+  let match: RegExpExecArray | null = pattern.exec(text);
+  while (match !== null) {
+    const wrapped: boolean = match[1] !== undefined;
+    const url: string = wrapped ? match[1] : match[2];
+    if (inProtectedLinkRange(protectedRanges, match.index, match.index + match[0].length)) {
+      match = pattern.exec(text);
+      continue;
+    }
+    const barePath: string = url.replace(/:\d+(?::\d+)?$/, '');
+    const dot: number = barePath.lastIndexOf('.');
+    const slash: number = Math.max(barePath.lastIndexOf('/'), barePath.lastIndexOf('\\'));
+    const hasExt: boolean = dot > slash && /^[A-Za-z0-9]{1,10}$/.test(barePath.substring(dot + 1));
+    if (hasExt && parseLocalFileLink(url) !== undefined) {
+      let start: number = match.index;
+      let end: number = match.index + match[0].length;
+      // 连包裹它的括号一起去掉，避免留下空括号。
+      const before: string = start > 0 ? text.substring(start - 1, start) : '';
+      const after: string = end < text.length ? text.substring(end, end + 1) : '';
+      if ((before === '（' && after === '）') || (before === '(' && after === ')')) {
+        start -= 1;
+        end += 1;
+      }
+      const hit: BarePathHit = new BarePathHit();
+      hit.start = start;
+      hit.end = end;
+      hit.url = url;
+      hit.name = slash >= 0 ? barePath.substring(slash + 1) : barePath;
+      out.push(hit);
+    }
+    match = pattern.exec(text);
+  }
+  return out;
+}
+
+/** 行内代码（`...`）中的路径/链接是示例，不应当成可打开的文件。先替换成占位符，解析完再还原。 */
+class CodeSpanShield {
+  text: string = '';
+  values: string[] = [];
+}
+
+function protectCodeSpans(text: string): CodeSpanShield {
+  const shield: CodeSpanShield = new CodeSpanShield();
+  let result: string = '';
+  let cursor: number = 0;
+  let index: number = 0;
+  while (cursor < text.length) {
+    const open: number = text.indexOf('`', cursor);
+    if (open < 0) {
+      result += text.substring(cursor);
+      break;
+    }
+    const close: number = text.indexOf('`', open + 1);
+    if (close < 0) {
+      result += text.substring(cursor);
+      break;
+    }
+    result += text.substring(cursor, open);
+    shield.values.push(text.substring(open + 1, close));
+    result += '\uE000' + index + '\uE001';
+    index += 1;
+    cursor = close + 1;
+  }
+  shield.text = result;
+  return shield;
+}
+
+function restoreCodeSpans(lines: MdLine[], from: number, shield: CodeSpanShield): void {
+  if (shield.values.length === 0) {
+    return;
+  }
+  for (let i = from; i < lines.length; i++) {
+    let value: string = lines[i].text;
+    for (let j = 0; j < shield.values.length; j++) {
+      value = value.split('\uE000' + j + '\uE001').join(shield.values[j]);
+    }
+    lines[i].text = value;
+  }
+}
+
 function markdownLines(source: string, streaming: boolean = false): MdLine[] {
   const out: MdLine[] = [];
   const effectiveSource: string = streaming ? source + STREAMING_CURSOR : source;
@@ -10079,7 +10218,8 @@ function markdownLines(source: string, streaming: boolean = false): MdLine[] {
       entry.bullet = true;
       body = body.substring(2);
     }
-    body = body.split('`').join('');
+    const codeShield: CodeSpanShield = protectCodeSpans(body);
+    body = codeShield.text;
     body = body.split('**').join('');
     body = body.split('__').join('');
     // 图片单独出行：文字段沿用当前标记（标题/列表），图片段单独成行
@@ -10100,40 +10240,74 @@ function markdownLines(source: string, streaming: boolean = false): MdLine[] {
       textLine.heading = entry.heading;
       textLine.bullet = entry.bullet;
       // 本地文件链接渲染成文件卡片；普通链接保持「整行可点 / 行内降级」两种旧行为。
-      const wholeLink: RegExpMatchArray | null = segment.text.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+      const wholeLink: RegExpMatchArray | null = segment.text.match(/^\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)$/);
       if (wholeLink !== null) {
-        if (parseLocalFileLink(wholeLink[2]) !== undefined) {
+        const wholeUrl: string = stripLinkBrackets(wholeLink[2]);
+        if (parseLocalFileLink(wholeUrl) !== undefined) {
           const card: MdLine = new MdLine();
           card.fileCard = true;
-          card.linkUrl = wholeLink[2];
+          card.linkUrl = wholeUrl;
           card.text = wholeLink[1];
           out.push(card);
           continue;
         }
-        textLine.linkUrl = wholeLink[2];
+        textLine.linkUrl = wholeUrl;
         textLine.text = wholeLink[1];
       } else {
-        const inlineLink: RegExpMatchArray | null = segment.text.match(/\[([^\]]+)\]\(([^)\s]+)\)/);
-        if (inlineLink !== null && parseLocalFileLink(inlineLink[2]) !== undefined) {
-          const before: string = segment.text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1');
+        const inlineLink: RegExpMatchArray | null = segment.text.match(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/);
+        if (inlineLink !== null && parseLocalFileLink(stripLinkBrackets(inlineLink[2])) !== undefined) {
+          const before: string = segment.text.replace(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/g, '$1');
           if (before.length > 0) {
             textLine.text = before;
             out.push(textLine);
           }
           const card: MdLine = new MdLine();
           card.fileCard = true;
-          card.linkUrl = inlineLink[2];
+          card.linkUrl = stripLinkBrackets(inlineLink[2]);
           card.text = inlineLink[1];
           out.push(card);
           continue;
         }
-        textLine.text = segment.text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
+        // 正文里直接写出的本地路径（如「打开 HTML（<D:/x/index.html>）」）也识别成文件卡片。
+        const bareHits: BarePathHit[] = findBareLocalPaths(segment.text);
+        if (bareHits.length > 0) {
+          let cursor: number = 0;
+          let firstText: boolean = true;
+          for (const hit of bareHits) {
+            const beforeText: string = segment.text.substring(cursor, hit.start).trim();
+            if (beforeText.length > 0) {
+              const partLine: MdLine = new MdLine();
+              if (firstText) {
+                partLine.heading = entry.heading;
+                partLine.bullet = entry.bullet;
+              }
+              partLine.text = beforeText;
+              out.push(partLine);
+              firstText = false;
+            }
+            const card: MdLine = new MdLine();
+            card.fileCard = true;
+            card.linkUrl = hit.url;
+            card.text = hit.name;
+            out.push(card);
+            cursor = hit.end;
+          }
+          const tail: string = segment.text.substring(cursor).trim();
+          if (tail.length > 0) {
+            const tailLine: MdLine = new MdLine();
+            tailLine.text = tail;
+            out.push(tailLine);
+          }
+          continue;
+        }
+        textLine.text = segment.text.replace(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/g,
           (match: string, label: string, url: string) => `${label}（${url}）`);
       }
       if (textLine.text.length > 0) {
         out.push(textLine);
       }
     }
+    restoreCodeSpans(out, pushedStart, codeShield);
     if (streaming && index === lastRawIndex && out.length > pushedStart) {
       out[out.length - 1].hasStreamingCursor = true;
     }
