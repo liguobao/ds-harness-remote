@@ -49,7 +49,7 @@ export interface ClientControlContext {
   readonly closeCodexStream: (payload: unknown) => Promise<unknown>
   readonly host: HostAuthorizationControl | undefined
   readonly setHostAuthorization: (enabled: boolean) => Promise<unknown>
-  readonly setMode: (mode: HarnessMode, targetDeviceId?: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
+  readonly setMode: (mode: HarnessMode, targetDeviceId?: string, signal?: AbortSignal, keepConnection?: boolean) => Promise<Record<string, unknown>>
 }
 
 type ControlEndpointHandler = (payload: unknown, signal: AbortSignal) => Promise<unknown> | unknown
@@ -285,6 +285,9 @@ function buildHostAndRouteHandlers(context: ClientControlContext): readonly Cont
       const value = record(payload)
       if (value.mode !== 'local' && value.mode !== 'remote') {
         throw new ClientModeError('INVALID_MESSAGE', 'Mode must be local or remote.')
+      }
+      if (value.mode === 'local' && value.keepConnection === true) {
+        return context.setMode('local', undefined, signal, true)
       }
       return context.setMode(
         value.mode,

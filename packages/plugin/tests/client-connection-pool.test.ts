@@ -11,6 +11,7 @@ import type { ConnectedRemote } from '../src/client-runtime-contract.js'
 import { resolveConfig } from '../src/config.js'
 import { IdentityStore } from '../src/identity-store.js'
 import { SafeLogger } from '../src/logging.js'
+import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { ClientServerApi } from '../src/server-api.js'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -90,6 +91,67 @@ function makeFakeRemote(deviceId: string, gatewayBaseUrl = 'https://gateway-a.ex
 }
 
 describe('ClientModeRuntime per-Host connection pool', () => {
+  it('returns to local routing and reuses the same carrier from the workspace picker until explicit exit', async () => {
+    vi.useFakeTimers()
+    const { runtime, state } = await createRuntime()
+    const host = makeFakeRemote('host-a')
+    const connect = vi.spyOn(state.connection, 'connect').mockResolvedValue(host.remote)
+    const signal = new AbortController().signal
+    await runtime.setMode('remote', 'host-a')
+    const back = await runtime.handleControl('mode.set', { mode: 'local', keepConnection: true }, signal)
+    expect(back).toMatchObject({ ok: true, value: { mode: 'local', connected: false } })
+    expect(runtime.status().target).toBeUndefined()
+    expect(state.connected).toBeUndefined()
+
+    await state.withToolRemote('host-a', signal, async remote => expect(remote).toBe(host.remote))
+    await vi.advanceTimersByTimeAsync(state.poolIdleTimeoutMs + 1)
+    expect(host.close).not.toHaveBeenCalled()
+    vi.spyOn(RemoteTypertGateway.prototype, 'open').mockResolvedValueOnce({
+      async *[Symbol.asyncIterator]() { yield { type: 'baseline', value: { items: [] } } },
+    })
+    await expect(runtime.listRemoteWorkspaces('host-a', signal)).resolves.toEqual([])
+    expect(state.connected).toBe(host.remote)
+    await runtime.setMode('remote', 'host-a')
+    expect(connect).toHaveBeenCalledTimes(1)
+    await runtime.setMode('local')
+    expect(host.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays local if the retained connection drops and dials again only on re-entry', async () => {
+    vi.useFakeTimers()
+    const { runtime, state } = await createRuntime()
+    const first = makeFakeRemote('host-a')
+    const next = makeFakeRemote('host-a')
+    const connect = vi.spyOn(state.connection, 'connect').mockResolvedValueOnce(first.remote).mockResolvedValueOnce(next.remote)
+    await runtime.setMode('remote', 'host-a')
+    await runtime.handleControl('mode.set', { mode: 'local', keepConnection: true }, new AbortController().signal)
+    expect(first.close).not.toHaveBeenCalled()
+    await first.close()
+    await vi.advanceTimersByTimeAsync(state.poolIdleTimeoutMs)
+    expect(runtime.status().mode).toBe('local')
+    expect(connect).toHaveBeenCalledTimes(1)
+    await runtime.setMode('remote', 'host-a')
+    expect(state.connected).toBe(next.remote)
+    expect(connect).toHaveBeenCalledTimes(2)
+  })
+
+  it('releases the previous carrier on a Host switch and the retained carrier on sign-out', async () => {
+    const { runtime, state } = await createRuntime()
+    const a = makeFakeRemote('host-a')
+    const b = makeFakeRemote('host-b')
+    vi.spyOn(state.connection, 'connect').mockResolvedValueOnce(a.remote).mockResolvedValueOnce(b.remote)
+    const signal = new AbortController().signal
+    await runtime.setMode('remote', 'host-a')
+    await runtime.handleControl('mode.set', { mode: 'local', keepConnection: true }, signal)
+    expect(a.close).not.toHaveBeenCalled()
+    await runtime.setMode('remote', 'host-b')
+    expect(a.close).toHaveBeenCalledTimes(1)
+    await runtime.handleControl('mode.set', { mode: 'local', keepConnection: true }, signal)
+    expect(b.close).not.toHaveBeenCalled()
+    await runtime.clearClientAuthorization()
+    expect(b.close).toHaveBeenCalledTimes(1)
+  })
+
   it('deduplicates concurrent tool calls with single-flight dialing, promotes warm entry to UI, survives setMode(local), and closes after idle timeout', async () => {
     vi.useFakeTimers()
     const { runtime, state } = await createRuntime()
@@ -550,6 +612,13 @@ describe('Per-gateway parallelConnections detection, legacy fail-safe, and multi
     ).rejects.toMatchObject({ code: 'PARALLEL_CONNECTIONS_UNSUPPORTED' })
     expect(stats().evictedCount).toBe(0)
     expect(runtime.status()).toMatchObject({ mode: 'remote', connected: true, connectedTargetDeviceId: 'host-a' })
+
+    // Back releases the single-socket gateway for a different Host's tools.
+    const signal = new AbortController().signal
+    await runtime.handleControl('mode.set', { mode: 'local', keepConnection: true }, signal)
+    expect(stats().activeSocketCount).toBe(1)
+    await expect(state.withToolRemote('host-b', signal, async r => r.target.deviceId)).resolves.toBe('host-b')
+    expect(stats()).toMatchObject({ evictedCount: 0, maxConcurrentSockets: 1 })
   })
 
   it('runs concurrent multi-host tools across Host A, Host B, and Host C while UI stays pinned on Host A against a modern parallelConnections Server', async () => {

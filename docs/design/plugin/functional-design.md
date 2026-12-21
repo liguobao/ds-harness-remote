@@ -67,7 +67,9 @@ Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，
 - `/compact` 走 `packages/plugin/src/remote-compaction-operations.ts`：`(deviceId, sessionId, requestId)` 幂等、同会话单活 `AGENT_BUSY`、全局 ≤32 `RATE_LIMITED`、30m 预算；取消/超时查 `session/events` 确认，`succeeded` 优先，`unconfirmed` 禁 Client 重提。
 
 Client 先调用 `harness.transport.describe`；Host 向 `session/list` 发 `{ args: { __remoteCapabilityProbe: true } }` 并**仅认 `gateway/arguments-invalid`**（零调用、5s 预算，禁换合法空请求扫库；余错或意外成功均 fail-closed）。缺少能力发现或仅提供 ApiProxy 的 Host 被拒绝；按 capability、版本 profile 和现有事件/history 归一化选择 carrier。不支持的组合在 mutation 或 UI target 切换前拒绝，不进行任意 wire format 翻译。
-退出 Remote 才回到本地；断线结束旧流但保留所选 Host 的 authority，离线请求失败，不回落 Local。Harness 自动恢复时重新认证并通知官方 Connection 重开订阅；CodeX/ACP 虚拟工作区仍需手动重开，不重放 mutation。
+侧栏「返回」切回本机工作区，解除远程路由并保留最近一台 Host 的连接，再次进入同一设备时复用仍存活的连接。顶部「退出」会释放连接，仍在使用它的后台工具和借用流可继续执行。旧版单连接 Server 切换设备时可回收空闲连接。
+
+远程模式下断线结束旧流但保留所选 Host 的 authority，离线请求失败，不回落 Local。Harness 自动恢复时重新认证并通知官方 Connection 重开订阅；CodeX/ACP 虚拟工作区仍需手动重开，不重放 mutation。
 
 ## 4. 原生文件与终端
 

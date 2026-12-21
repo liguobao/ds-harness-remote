@@ -154,7 +154,8 @@ export function footerFormFor(facts: FooterSeatFacts, wide: boolean): FooterForm
  * covers the sidebar being dragged. The callback fires only when the resolved
  * form changes, so a re-render cannot feed itself.
  */
-export function watchFooterLane(entry: Element, wide: () => boolean, onForm: (form: FooterForm) => void, view: FooterSeatView | undefined = globalThis as unknown as FooterSeatView): () => void {
+export function watchFooterLane(entry: Element, wide: () => boolean, onForm: (form: FooterForm) => void, view?: FooterSeatView): () => void {
+  const slot = entry.parentElement
   let reported: FooterForm | undefined
   let row: Element | null = null
   let resize: ResizeObserver | undefined
@@ -162,11 +163,24 @@ export function watchFooterLane(entry: Element, wide: () => boolean, onForm: (fo
   let disposed = false
   const sync = (): void => {
     if (disposed) return
-    const facts = measureFooterSeat(entry, view)
-    const nextForm = footerFormFor(facts, wide())
-    if (nextForm !== reported) {
-      reported = nextForm
-      onForm(nextForm)
+    // The host can clear the contents of a live slot without detaching our
+    // React ref. Restore only our own empty seat, never a peer or a new slot.
+    if (!entry.isConnected) {
+      if (entry.parentElement !== null || !slot?.isConnected
+        || !slot.hasAttribute('data-slot-item') || slot.childElementCount !== 0) return
+      slot.append(entry)
+    }
+    // The plugin script can live in an iframe while the slot is on the page.
+    const facts = measureFooterSeat(entry, view ?? entry.ownerDocument.defaultView ?? undefined)
+    // A hidden lane has no usable width yet. Keep the last measured form
+    // and still subscribe to the row so its next layout can update us.
+    const expanded = wide()
+    if (facts.rowWidth !== 0 || !expanded) {
+      const nextForm = footerFormFor(facts, expanded)
+      if (nextForm !== reported) {
+        reported = nextForm
+        onForm(nextForm)
+      }
     }
     if (facts.row === row) return
     resize?.disconnect()

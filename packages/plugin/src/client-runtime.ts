@@ -195,6 +195,8 @@ export class ClientModeRuntime {
   private remoteLifetime = new AbortController()
   private selectionLifetime = new AbortController()
   private readonly peerSlots = new Map<string, PeerConnectionSlot>()
+  /** Back keeps one pooled carrier warm without granting it UI authority. */
+  private retainedRemote?: ConnectedRemote
   private readonly remoteLeases = new Map<ConnectedRemote, PeerLeases>()
   /** Borrowed streams listening for this connection dropping. */
   private readonly peerDropListeners = new Map<ConnectedRemote, Set<() => void>>()
@@ -866,9 +868,9 @@ export class ClientModeRuntime {
     })
   }
 
-  async setMode(mode: HarnessMode, targetDeviceId?: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  async setMode(mode: HarnessMode, targetDeviceId?: string, signal?: AbortSignal, keepConnection = false): Promise<Record<string, unknown>> {
     if (mode === 'local') {
-      await this.leaveRemote()
+      await this.leaveRemote(keepConnection)
       this.logger.info('Harness target switched', { mode: 'local' })
       return this.status()
     }
@@ -886,11 +888,11 @@ export class ClientModeRuntime {
         this.connection.clearConnectionProgress(next.progressRunId)
         throw error
       }
-      const previous = this.connected
       await this.closePreview()
       if (signal.aborted || lifetime.aborted || this.closed) {
         throw new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.')
       }
+      const previous = this.connected ?? this.retainedRemote
       this.pinUiRemote(next)
       committed = true
       this.connected = next
@@ -904,7 +906,7 @@ export class ClientModeRuntime {
       this.selectRemoteTarget(next)
       await this.codexStreamBridge.closeCodexStreams(previous?.client)
       if (previous !== undefined && previous !== next) {
-        await this.unpinUiRemote(previous, true).catch(() => undefined)
+        await this.unpinUiRemote(previous).catch(() => undefined)
       }
       this.logger.info('Harness target switched', { mode: 'remote', targetDeviceId: shortId(next.target.deviceId) })
       return this.status()
@@ -1281,27 +1283,26 @@ export class ClientModeRuntime {
     }
   }
 
-  private async leaveRemote(): Promise<void> {
+  private async leaveRemote(keepConnection = false): Promise<void> {
     this.clientAuthRequired = false
     this.beginSelection()
     this.remoteLifetime.abort(new ClientModeError('CANCELLED', 'The Remote connection was closed.'))
     this.remoteLifetime = new AbortController()
-    const previous = this.connected
+    const previous = this.connected ?? this.retainedRemote
+    this.retainedRemote = keepConnection ? previous : undefined
     this.connected = undefined
     this.attentionFollow.stop()
     this.connectionProgress = undefined
     this.pendingWorkspaceSelection = undefined
     this.gatewaySwitch.selectLocal()
-    // Detach authority synchronously. Closing the carrier also releases pending
-    // stream RPCs; one failed stream/preview must never skip carrier cleanup.
-    // Release only the UI lease on `previous`: if background tool leases are
-    // active, keep the pooled connection open until those leases finish.
+    // Detach authority synchronously and release the UI lease even on Back.
+    // Background tools and borrowed streams keep their independent leases.
     const results = await Promise.allSettled([
       this.closeCodexVirtual(),
       this.closeCursorVirtual(),
       this.closePreview(),
       this.codexStreamBridge.closeCodexStreams(previous?.client),
-      previous === undefined ? undefined : this.unpinUiRemote(previous, true),
+      previous === undefined ? undefined : this.unpinUiRemote(previous),
     ])
     const failure = results.find(result => result.status === 'rejected')
     if (failure?.status === 'rejected') throw failure.reason
@@ -1590,14 +1591,14 @@ export class ClientModeRuntime {
         this.connection.clearConnectionProgress(next.progressRunId)
         throw error
       }
-      const previous = this.connected
+      const previous = this.connected ?? this.retainedRemote
       this.pinUiRemote(next)
       committed = true
       this.connected = next
       this.attentionFollow.sync(next)
       this.connection.clearConnectionProgress(next.progressRunId)
       if (previous !== undefined && previous !== next) {
-        await this.unpinUiRemote(previous, true).catch(() => undefined)
+        await this.unpinUiRemote(previous).catch(() => undefined)
       }
       return next
     } finally {
@@ -1752,6 +1753,7 @@ export class ClientModeRuntime {
       void this.closePooledRemote(remote)
       return
     }
+    if (remote === this.retainedRemote) return
     const timer = setTimeout(() => {
       if (slot.idleTimer === timer) slot.idleTimer = undefined
       if (slot.remote !== remote) return
@@ -2014,6 +2016,7 @@ export class ClientModeRuntime {
   }
 
   private pinUiRemote(remote: ConnectedRemote): void {
+    this.retainedRemote = undefined
     let leases = this.remoteLeases.get(remote)
     if (leases === undefined) {
       leases = { ui: true, tools: 0, borrow: 0 }
@@ -2030,7 +2033,7 @@ export class ClientModeRuntime {
     }
   }
 
-  private async unpinUiRemote(remote: ConnectedRemote, closeIfIdle: boolean): Promise<void> {
+  private async unpinUiRemote(remote: ConnectedRemote): Promise<void> {
     const leases = this.remoteLeases.get(remote)
     if (leases === undefined) {
       // Untracked/injected remote (e.g. direct unit-test injection).
@@ -2040,11 +2043,13 @@ export class ClientModeRuntime {
     leases.ui = false
     if (this.remoteLeaseHeld(leases)) return
     const slot = this.peerSlots.get(remote.target.deviceId)
-    if (closeIfIdle || slot?.remote !== remote) {
+    if (remote !== this.retainedRemote || slot?.remote !== remote) {
       await this.closePooledRemote(remote)
       return
     }
-    this.armSlotIdleTimer(slot, remote)
+    // A legacy gateway can reclaim this idle socket for another Host.
+    const gatewayBaseUrl = remote.gatewayBaseUrl ?? slot.gatewayBaseUrl
+    if (gatewayBaseUrl !== undefined) this.releaseLegacyGatewayOwner(gatewayBaseUrl, remote.target.deviceId)
   }
 
   /** Whether these leases keep the connection open for any reason. */
@@ -2153,6 +2158,7 @@ export class ClientModeRuntime {
   }
 
   private detachPooledRemote(remote: ConnectedRemote): string | undefined {
+    if (this.retainedRemote === remote) this.retainedRemote = undefined
     this.remoteLeases.delete(remote)
     const slot = this.peerSlots.get(remote.target.deviceId)
     const gatewayBaseUrl = remote.gatewayBaseUrl ?? slot?.gatewayBaseUrl
