@@ -51,12 +51,14 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
    */
   function useFooterLane(wide: boolean): [(node: HTMLElement | null) => void, FooterForm] {
     const [form, setForm] = React.useState<FooterForm>(wide ? 'label' : 'icon')
-    const [node, setNode] = React.useState<HTMLElement | null>(null)
-    React.useEffect(() => {
-      if (node === null) return undefined
-      return watchFooterLane(node, () => wide, next => setForm(previous => (previous === next ? previous : next)))
-    }, [wide, node])
-    return [setNode, wide ? form : 'icon']
+    // Release the observer synchronously when React removes the entry. A
+    // passive effect cleanup can run after the slot's mutation notification.
+    const stop = React.useRef<(() => void) | undefined>(undefined)
+    const attach = React.useCallback((node: HTMLElement | null) => {
+      stop.current?.()
+      stop.current = node === null ? undefined : watchFooterLane(node, () => wide, setForm)
+    }, [wide])
+    return [attach, wide ? form : 'icon']
   }
 
   /**
