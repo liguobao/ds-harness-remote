@@ -2100,6 +2100,7 @@ If a code was sent, recover the original submission without changing it.`,
     showAllKimiWorkspaces: "Show all Kimi workspaces",
     showAllCopilotWorkspaces: "Show all Copilot workspaces",
     remoteModeLabel: "Remote mode \xB7 {name}",
+    retainedConnectionLabel: "Connected to {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "Relay",
@@ -2613,6 +2614,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllKimiWorkspaces: "\u663E\u793A\u5168\u90E8 Kimi \u5DE5\u4F5C\u533A",
     showAllCopilotWorkspaces: "\u663E\u793A\u5168\u90E8 Copilot \u5DE5\u4F5C\u533A",
     remoteModeLabel: "\u8FDC\u7A0B\u6A21\u5F0F \xB7 {name}",
+    retainedConnectionLabel: "\u5DF2\u8FDE\u63A5 \xB7 {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "\u4E2D\u7EE7",
@@ -3126,6 +3128,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllKimiWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Kimi",
     showAllCopilotWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Copilot",
     remoteModeLabel: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C \xB7 {name}",
+    retainedConnectionLabel: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \xB7 {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "Relay",
@@ -3639,6 +3642,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllKimiWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Kimi",
     showAllCopilotWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Copilot",
     remoteModeLabel: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0439 \u0440\u0435\u0436\u0438\u043C \xB7 {name}",
+    retainedConnectionLabel: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \xB7 {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "Relay",
@@ -4146,7 +4150,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         props.statusFeed.subscribe,
         props.statusFeed.getSnapshot,
         props.statusFeed.getSnapshot
-      ), [busy, setBusy] = React.useState(!1), [routeOpen, setRouteOpen] = React.useState(!1), [hostReference, setHostReference] = React.useState(void 0);
+      ), [busy, setBusy] = React.useState(!1), [routeOpen, setRouteOpen] = React.useState(!1), connection = status?.mode === "remote" ? status : status?.retainedConnection;
+      React.useEffect(() => {
+        setRouteOpen(!1);
+      }, [status?.mode, connection?.target?.deviceId]);
+      let [hostReference, setHostReference] = React.useState(void 0);
       React.useEffect(() => {
         let onReference = (event) => {
           let detail = event.detail;
@@ -4198,15 +4206,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           React.createElement("div", null, React.createElement("dt", null, t("hostReferenceInvocation")), React.createElement("dd", { className: "isMono" }, hostReference.invocation))
         )
       ));
-      if (status?.mode !== "remote") return renderHostReference();
+      if (!status || !connection) return renderHostReference();
       let exit = async () => {
         setBusy(!0);
         try {
-          await props.control("mode.set", { mode: "local" }), page.location.reload();
+          await props.control("mode.set", { mode: "local" }), status.mode === "remote" && page.location.reload();
         } finally {
           setBusy(!1);
         }
-      }, transport = status.network?.webRtc?.mode ?? status.transport ?? "Disconnected", networkLabel = t(transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : transport === "LAN" ? "remoteNetworkLan" : "remoteNetworkOffline"), networkOnline = status.connected === !0 && transport !== "Disconnected", network = status.network;
+      }, network = connection.network, transport = network?.webRtc?.mode ?? connection.transport ?? "Disconnected", networkLabel = t(transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : transport === "LAN" ? "remoteNetworkLan" : "remoteNetworkOffline"), networkOnline = (status.mode === "local" || status.connected === !0) && transport !== "Disconnected", label = t(status.mode === "remote" ? "remoteModeLabel" : "retainedConnectionLabel", { name: connection.target?.name ?? t("host") });
       return React.createElement(
         "div",
         { className: `dshRemoteSessionHeader${props.inline ? " dshRemoteHeaderSeat" : ""}`, role: "status" },
@@ -4219,7 +4227,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           strokeLinejoin: "round",
           "aria-hidden": !0
         }, React.createElement("rect", { x: 3, y: 4, width: 18, height: 13, rx: 2 }), React.createElement("path", { d: "M8 21h8M12 17v4" })),
-        React.createElement("span", { className: "dshRemoteSessionTarget" }, t("remoteModeLabel", { name: status.target?.name ?? t("host") })),
+        React.createElement("span", { className: "dshRemoteSessionTarget", title: label }, label),
         status.clientAuthRequired ? React.createElement("button", {
           type: "button",
           className: "dshRemoteNetwork isOffline",
@@ -4265,12 +4273,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             linked: networkOnline,
             expiresAt: network?.recoveryExpiresAt,
             t,
-            onReconnect: () => {
+            onReconnect: status.mode === "remote" ? () => {
               props.control("mode.set", { mode: "remote", targetDeviceId: status.target?.deviceId }).catch(() => {
               });
-            }
+            } : void 0
           }),
-          renderConnectionDetails(React, status, t)
+          renderConnectionDetails(React, connection, t)
         )))
       );
     }

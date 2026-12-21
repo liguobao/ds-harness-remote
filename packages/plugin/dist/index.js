@@ -105410,6 +105410,8 @@ var ClientModeRuntime = class {
   }
   status() {
     const targetStatus = this.gatewaySwitch.status();
+    const retained = this.retainedRemote;
+    const stats = retained?.client.getStats();
     return {
       available: this.config.serverUrl !== void 0,
       identityReady: this.identity !== void 0,
@@ -105423,6 +105425,12 @@ var ClientModeRuntime = class {
       ...this.clientAuthRequired && !this.connected && targetStatus.mode === "remote" ? { clientAuthRequired: true } : {},
       transport: this.connected?.client.getStats().mode ?? "Disconnected",
       connectedTargetDeviceId: this.connected?.target.deviceId,
+      ...retained !== void 0 && stats?.connected && stats.mode !== "Disconnected" ? {
+        retainedConnection: {
+          target: { deviceId: retained.target.deviceId, name: retained.target.name },
+          transport: stats.mode
+        }
+      } : {},
       preferredTransports: this.config.forceRelay ? ["relay"] : ["lan", "p2p", "turn", "relay"],
       ...this.connectionProgress === void 0 ? {} : {
         connectionProgress: {
@@ -105467,26 +105475,27 @@ var ClientModeRuntime = class {
     };
   }
   async detailedStatus() {
-    const connected = this.connected;
+    const connected = this.connected ?? this.retainedRemote;
     if (connected === void 0 || this.identity === void 0) return this.status();
     const details2 = await connected.transport.connectionDetails();
-    if (this.connected !== connected) return this.status();
-    return {
-      ...this.status(),
-      network: {
-        ...details2,
-        local: {
-          deviceId: this.identity.deviceId,
-          name: this.identity.name,
-          platform: process.platform
-        },
-        remote: {
-          deviceId: connected.target.deviceId,
-          name: connected.target.name,
-          platform: connected.target.platform
-        }
+    const status2 = this.status();
+    if ((this.connected ?? this.retainedRemote) !== connected || this.identity === void 0) return status2;
+    const network = {
+      ...details2,
+      local: {
+        deviceId: this.identity.deviceId,
+        name: this.identity.name,
+        platform: process.platform
+      },
+      remote: {
+        deviceId: connected.target.deviceId,
+        name: connected.target.name,
+        platform: connected.target.platform
       }
     };
+    if (this.connected === connected) return { ...status2, network };
+    if (status2.retainedConnection === void 0) return status2;
+    return { ...status2, retainedConnection: { ...record4(status2.retainedConnection), network } };
   }
   async devices(signal) {
     signal = signal === void 0 ? this.remoteLifetime.signal : AbortSignal.any([signal, this.remoteLifetime.signal]);

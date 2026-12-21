@@ -611,6 +611,9 @@ export class ClientModeRuntime {
 
   status(): Record<string, unknown> {
     const targetStatus = this.gatewaySwitch.status()
+    // The header can show a live connection without selecting it for local requests.
+    const retained = this.retainedRemote
+    const stats = retained?.client.getStats()
     return {
       available: this.config.serverUrl !== undefined,
       identityReady: this.identity !== undefined,
@@ -624,6 +627,12 @@ export class ClientModeRuntime {
       ...(this.clientAuthRequired && !this.connected && targetStatus.mode === 'remote' ? { clientAuthRequired: true } : {}),
       transport: this.connected?.client.getStats().mode ?? 'Disconnected',
       connectedTargetDeviceId: this.connected?.target.deviceId,
+      ...(retained !== undefined && stats?.connected && stats.mode !== 'Disconnected' ? {
+        retainedConnection: {
+          target: { deviceId: retained.target.deviceId, name: retained.target.name },
+          transport: stats.mode,
+        },
+      } : {}),
       preferredTransports: this.config.forceRelay ? ['relay'] : ['lan', 'p2p', 'turn', 'relay'],
       ...(this.connectionProgress === undefined ? {} : {
         connectionProgress: {
@@ -680,26 +689,27 @@ export class ClientModeRuntime {
   }
 
   private async detailedStatus(): Promise<Record<string, unknown>> {
-    const connected = this.connected
+    const connected = this.connected ?? this.retainedRemote
     if (connected === undefined || this.identity === undefined) return this.status()
     const details = await connected.transport.connectionDetails()
-    if (this.connected !== connected) return this.status()
-    return {
-      ...this.status(),
-      network: {
-        ...details,
-        local: {
-          deviceId: this.identity.deviceId,
-          name: this.identity.name,
-          platform: process.platform,
-        },
-        remote: {
-          deviceId: connected.target.deviceId,
-          name: connected.target.name,
-          platform: connected.target.platform,
-        },
+    const status = this.status()
+    if ((this.connected ?? this.retainedRemote) !== connected || this.identity === undefined) return status
+    const network = {
+      ...details,
+      local: {
+        deviceId: this.identity.deviceId,
+        name: this.identity.name,
+        platform: process.platform,
+      },
+      remote: {
+        deviceId: connected.target.deviceId,
+        name: connected.target.name,
+        platform: connected.target.platform,
       },
     }
+    if (this.connected === connected) return { ...status, network }
+    if (status.retainedConnection === undefined) return status
+    return { ...status, retainedConnection: { ...record(status.retainedConnection), network } }
   }
 
   async devices(signal?: AbortSignal): Promise<RemoteDeviceView[]> {

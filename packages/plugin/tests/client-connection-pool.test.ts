@@ -102,6 +102,19 @@ describe('ClientModeRuntime per-Host connection pool', () => {
     expect(back).toMatchObject({ ok: true, value: { mode: 'local', connected: false } })
     expect(runtime.status().target).toBeUndefined()
     expect(state.connected).toBeUndefined()
+    const status = await runtime.handleControl('status', {}, signal)
+    expect(status).toMatchObject({
+      ok: true,
+      value: {
+        mode: 'local', connected: false, transport: 'Disconnected',
+        retainedConnection: {
+          target: { deviceId: 'host-a', name: 'host-a' },
+          transport: 'Relay',
+          network: { remote: { deviceId: 'host-a', name: 'host-a' } },
+        },
+      },
+    })
+    if (status.ok) expect(status.value).not.toHaveProperty('network')
 
     await state.withToolRemote('host-a', signal, async remote => expect(remote).toBe(host.remote))
     await vi.advanceTimersByTimeAsync(state.poolIdleTimeoutMs + 1)
@@ -113,6 +126,7 @@ describe('ClientModeRuntime per-Host connection pool', () => {
     expect(state.connected).toBe(host.remote)
     await runtime.setMode('remote', 'host-a')
     expect(connect).toHaveBeenCalledTimes(1)
+    expect(runtime.status().retainedConnection).toBeUndefined()
     await runtime.setMode('local')
     expect(host.close).toHaveBeenCalledTimes(1)
   })
@@ -129,10 +143,32 @@ describe('ClientModeRuntime per-Host connection pool', () => {
     await first.close()
     await vi.advanceTimersByTimeAsync(state.poolIdleTimeoutMs)
     expect(runtime.status().mode).toBe('local')
+    expect(runtime.status().retainedConnection).toBeUndefined()
     expect(connect).toHaveBeenCalledTimes(1)
     await runtime.setMode('remote', 'host-a')
     expect(state.connected).toBe(next.remote)
     expect(connect).toHaveBeenCalledTimes(2)
+  })
+
+  it('discards late connection details when exiting a retained Host from a local workspace', async () => {
+    const { runtime, state } = await createRuntime()
+    const host = makeFakeRemote('host-a')
+    vi.spyOn(state.connection, 'connect').mockResolvedValue(host.remote)
+    const signal = new AbortController().signal
+    await runtime.setMode('remote', 'host-a')
+    await runtime.handleControl('mode.set', { mode: 'local', keepConnection: true }, signal)
+    const readDetails = host.remote.transport.connectionDetails.bind(host.remote.transport)
+    vi.spyOn(host.remote.transport, 'connectionDetails').mockImplementationOnce(async () => {
+      await runtime.handleControl('mode.set', { mode: 'local' }, signal)
+      return readDetails()
+    })
+    const status = await runtime.handleControl('status', {}, signal)
+    expect(status).toMatchObject({ ok: true, value: { mode: 'local', connected: false } })
+    if (status.ok) {
+      expect(status.value).not.toHaveProperty('retainedConnection')
+      expect(status.value).not.toHaveProperty('network')
+    }
+    expect(host.close).toHaveBeenCalledTimes(1)
   })
 
   it('releases the previous carrier on a Host switch and the retained carrier on sign-out', async () => {

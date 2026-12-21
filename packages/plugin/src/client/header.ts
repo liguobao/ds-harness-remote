@@ -22,6 +22,10 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
     )
     const [busy, setBusy] = React.useState(false)
     const [routeOpen, setRouteOpen] = React.useState(false)
+    const connection = status?.mode === 'remote' ? status : status?.retainedConnection
+    React.useEffect(() => {
+      setRouteOpen(false)
+    }, [status?.mode, connection?.target?.deviceId])
     const [hostReference, setHostReference] = React.useState<{ label: string; platform: string; deviceId: string; invocation: string } | undefined>(undefined)
     React.useEffect(() => {
       const onReference = (event: Event): void => {
@@ -87,17 +91,18 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
         React.createElement('div', null, React.createElement('dt', null, t('hostReferenceSystem')), React.createElement('dd', null, hostReference.platform)),
         React.createElement('div', null, React.createElement('dt', null, t('hostReferenceDeviceId')), React.createElement('dd', { className: 'isMono' }, hostReference.deviceId)),
         React.createElement('div', null, React.createElement('dt', null, t('hostReferenceInvocation')), React.createElement('dd', { className: 'isMono' }, hostReference.invocation)))))
-    if (status?.mode !== 'remote') return renderHostReference()
+    if (!status || !connection) return renderHostReference()
     const exit = async (): Promise<void> => {
       setBusy(true)
       try {
         await props.control('mode.set', { mode: 'local' })
-        window.location.reload()
+        if (status.mode === 'remote') window.location.reload()
       } finally {
         setBusy(false)
       }
     }
-    const transport = status.network?.webRtc?.mode ?? status.transport ?? 'Disconnected'
+    const network = connection.network
+    const transport = network?.webRtc?.mode ?? connection.transport ?? 'Disconnected'
     const networkLabel = transport === 'P2P'
       ? t('remoteNetworkP2p')
       : transport === 'TURN'
@@ -107,14 +112,14 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
           : transport === 'LAN'
             ? t('remoteNetworkLan')
             : t('remoteNetworkOffline')
-    const networkOnline = status.connected === true && transport !== 'Disconnected'
-    const network = status.network
+    const networkOnline = (status.mode === 'local' || status.connected === true) && transport !== 'Disconnected'
+    const label = t(status.mode === 'remote' ? 'remoteModeLabel' : 'retainedConnectionLabel', { name: connection.target?.name ?? t('host') })
     return React.createElement('div', { className: `dshRemoteSessionHeader${props.inline ? ' dshRemoteHeaderSeat' : ''}`, role: 'status' },
       React.createElement('svg', {
         viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7,
         strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
       }, React.createElement('rect', { x: 3, y: 4, width: 18, height: 13, rx: 2 }), React.createElement('path', { d: 'M8 21h8M12 17v4' })),
-      React.createElement('span', { className: 'dshRemoteSessionTarget' }, t('remoteModeLabel', { name: status.target?.name ?? t('host') })),
+      React.createElement('span', { className: 'dshRemoteSessionTarget', title: label }, label),
       status.clientAuthRequired ? React.createElement('button', {
         type: 'button', className: 'dshRemoteNetwork isOffline', onClick: props.onSignIn,
       }, t('clientSignInAgain')) : React.createElement('button', {
@@ -146,9 +151,9 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
         React.createElement(ServerNotice, {
           offline: network !== undefined && network.controlChannelState !== 'open',
           linked: networkOnline, expiresAt: network?.recoveryExpiresAt, t,
-          onReconnect: () => { void props.control('mode.set', { mode: 'remote', targetDeviceId: status.target?.deviceId }).catch(() => undefined) },
+          onReconnect: status.mode === 'remote' ? () => { void props.control('mode.set', { mode: 'remote', targetDeviceId: status.target?.deviceId }).catch(() => undefined) } : undefined,
         }),
-        renderConnectionDetails(React, status, t)))))
+        renderConnectionDetails(React, connection, t)))))
   }
 
   return RemoteSessionHeaderAction
