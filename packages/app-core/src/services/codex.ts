@@ -1,3 +1,4 @@
+import { compactPageBoundary } from '@ds-harness-remote/protocol'
 import {
   codexSubagentActivity,
   codexThreadSubagent,
@@ -159,12 +160,14 @@ export async function readCodexHistoryPage(
     } satisfies HistoryEntry
   })
   // A non-advancing page must not clear the caller's retry cursor.
-  if (page.hasMore && events.length === 0) throw new Error(strings.runtime.codexInvalidResponse)
+  const boundary = compactPageBoundary(page.compactOldestSeq, beforeSeq, events)
+  if (page.hasMore && events.length === 0 && boundary.compactOldestSeq === undefined) throw new Error(strings.runtime.codexInvalidResponse)
   const activeTurnId = string(page.activeTurnId)
   const preset = string(page.permissionPreset)
   const permissionPreset = preset !== undefined && isCodexPermissionPreset(preset) ? preset : undefined
   return {
     events,
+    ...boundary,
     hasMore: page.hasMore,
     ...(typeof page.goalActive === 'boolean' ? { goalActive: page.goalActive } : {}),
     ...(permissionPreset === undefined ? {} : { permissionPreset }),

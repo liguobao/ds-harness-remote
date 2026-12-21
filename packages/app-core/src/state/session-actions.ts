@@ -38,7 +38,7 @@ import {
 import { forkMessage } from '../services/message-actions'
 import * as browseMemoryModule from '../services/browse-memory'
 import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, saveSessionMessagesSnapshot, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
-import type { AgentBackend, ChatItem, RemoteSession, WorkspaceView } from '../types'
+import type { AgentBackend, ChatItem, RemoteSession, SessionHistoryPage, WorkspaceView } from '../types'
 import { mergeCodexHistory, syncActiveCodexTurn } from './codex-reconcile'
 import { withCodexPermissionState } from './codex-session-state'
 import { foldHistory, hasVisibleMessageText, settleTurnItems } from './event-reducer'
@@ -60,6 +60,11 @@ function transientRestoreFailure(error: unknown): boolean {
 }
 const CODEX_CONTEXT_PROMPTS = 8
 export const cachedSnapshotItems = new WeakSet<ChatItem>()
+
+function hasConversation(items: ChatItem[]): boolean {
+  return items.some(item => item.kind === 'message' && !item.context && !item.usageOnly
+    && (hasVisibleMessageText(item.text) || item.images?.length || item.files?.length))
+}
 
 function isHistoryPrompt(item: ChatItem): boolean {
   return item.kind === 'message' && item.role === 'user' && !item.id.startsWith('local:')
@@ -645,6 +650,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const cachedItems = inMemoryMessages?.length ? preservedMessages ?? [] : []
       const cachedById = new Map(cachedItems.map(item => [item.id, item]))
       let contiguousCache = false
+      let filteredStart: number | undefined
+      let fillFilteredPage = false
+      const noteFilteredPage = (start: number | undefined, items: ChatItem[]) => {
+        filteredStart = start
+        fillFilteredPage = start !== undefined && !hasConversation(items)
+      }
       const browseLive = (items: import('../types').ChatItem[], existing: import('../types').ChatItem[]) => {
         // A live Codex echo can overlap a fresh tail even after a gap in the
         // persisted records. Only matching history positions bridge the gap.
@@ -658,7 +669,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const retained = contiguousCache
           ? existing
           : existing.filter(item => !cachedById.has(item.id) || item.id.startsWith('local:') || isPendingInteraction(item))
-        return retained.filter(item => !isSettledEphemeralInteraction(item))
+        // Do not resurrect completed tools from a previously live/cached tail.
+        // New frames and the older prefix are outside the refreshed snapshot.
+        return retained.filter(item => !isSettledEphemeralInteraction(item)
+          && !(filteredStart !== undefined && item.kind === 'tool'
+            && (cachedById.get(item.id) === item || cachedSnapshotItems.has(item))
+            && (item.nativeSeq ?? Infinity) >= filteredStart))
       }
       runtime.clearCodexRecoveryTimer()
       runtime.clearCursorRecoveryTimer()
@@ -756,6 +772,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             if (history.goalActive !== undefined) timeline.session.goalActive = history.goalActive
             runtime.activeCodexTimeline = syncActiveCodexTurn(timeline, activeTurnId)
             const items = foldHistory(history.events, session.sessionId, true)
+            noteFilteredPage(history.compactOldestSeq, items)
             set(state => {
               const latestSession = state.sessions.find(item => item.sessionId === session.sessionId) ?? session
               const snapshot = {
@@ -784,7 +801,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                     ...state.messages,
                     [session.sessionId]: nextList,
                   },
-                ...pageState(history.hasMore, oldestSeq(history.events), items),
+                ...pageState(history.hasMore, history.compactOldestSeq ?? oldestSeq(history.events), items),
               }
             })
           }
@@ -794,6 +811,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             goalBeforeRefresh: boolean | undefined,
           ) => {
             const items = foldHistory(history.events, session.sessionId, true)
+            noteFilteredPage(history.compactOldestSeq, items)
             const activeTurnId = history.activeTurnId !== undefined
               && !runtime.isCodexTurnCompleted(threadId, history.activeTurnId)
               ? history.activeTurnId
@@ -838,7 +856,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                     ...state.messages,
                     [session.sessionId]: nextList,
                   },
-                ...pageState(history.hasMore, oldestSeq(history.events), items),
+                ...pageState(history.hasMore, history.compactOldestSeq ?? oldestSeq(history.events), items),
               }
             })
           }
@@ -1028,13 +1046,14 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           // against. Cursor is excluded: its history reader is optional on the
           // Host, which answers with an empty list even for a session that does
           // have history, so emptiness proves nothing there.
-          if (acpBackend !== 'cursor' && details.running === false && details.events.length === 0) {
+          if (acpBackend !== 'cursor' && details.running === false && details.events.length === 0 && details.compactOldestSeq === undefined) {
             runtime.emptyAcpHistory = { sessionId: session.sessionId, loadGeneration, connectionGeneration }
           } else if (runtime.emptyAcpHistory?.sessionId === session.sessionId) {
             runtime.emptyAcpHistory = undefined
           }
           const models = normalizeAcpModels(details.models, acpBackend)
           const items = foldAcpHistory(details.events, session.sessionId)
+          noteFilteredPage(details.compactOldestSeq, items)
           const historyContextPressure = details.contextUsage !== undefined
             ? {
                 used: details.contextUsage.used,
@@ -1207,6 +1226,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         runtime.flushPendingMuxFrames()
         const ratings = feedback === undefined ? undefined : new Map(feedback.map(row => [row.messageId, row.rating]))
         const items = foldHistory(history.events, session.sessionId, true)
+        noteFilteredPage(history.compactOldestSeq, items)
         set(state => {
           const latest = state.sessions.find(item => item.sessionId === session.sessionId)
             ?? (state.selectedSession?.sessionId === session.sessionId ? state.selectedSession : session)
@@ -1270,7 +1290,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             messages: nextList === prevList
               ? state.messages
               : { ...state.messages, [session.sessionId]: nextList },
-            ...pageState(history.hasMore, oldestSeq(history.events), items),
+            ...pageState(history.hasMore, history.compactOldestSeq ?? oldestSeq(history.events), items),
             busyAction: undefined,
           }
         })
@@ -1281,13 +1301,14 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (!current()) return false
         runtime.offlineOnlySessionIds.delete(session.sessionId)
         const opened = await finishOpen()
-        if (opened && current() && options?.fillCompletedTurn !== false && completed
-          && (!hasPrompt || needsCodexContext(get(), session.sessionId))
-          && get().historyHasMore && canFillTurn(get(), session.sessionId)) {
-          if (!hasPrompt) set({ historyTurnIncomplete: true })
+        const fillTurn = completed && (!hasPrompt || needsCodexContext(get(), session.sessionId))
+          && canFillTurn(get(), session.sessionId)
+        if (opened && current() && options?.fillCompletedTurn !== false && get().historyHasMore
+          && (fillFilteredPage || fillTurn)) {
+          if (fillTurn && !hasPrompt) set({ historyTurnIncomplete: true })
           const before = get().oldestLoadedSeq
           setTimeout(() => {
-            if (current() && get().oldestLoadedSeq === before) void get().loadOlderHistory('auto')
+            if (current() && get().oldestLoadedSeq === before) void get().loadOlderHistory(fillTurn ? 'auto' : 'page')
           }, 0)
         }
         return opened
@@ -2379,8 +2400,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const current = () => generation === runtime.sessionLoadGeneration && connectionGeneration === runtime.connectionGeneration
         && get().selectedSession?.sessionId === id
       const filling = mode !== 'page'
-      const budget = mode === 'turn' ? Infinity
-        : mode === 'auto' || session.backend === 'codex' ? AUTO_HISTORY_PAGES : 1
+      // Only a filtered/hidden page consumes another read in manual mode.
+      const budget = mode === 'turn' ? Infinity : AUTO_HISTORY_PAGES
       set({ historyLoadingOlder: true })
       try {
         for (let pageIndex = 0; pageIndex < budget; pageIndex++) {
@@ -2392,7 +2413,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           if (isAcpManagedBackend(session.backend)) {
             const buffer = acpOlderHistory.get(id) ?? []
             if (buffer.length > 0) {
-              let start = Math.max(0, buffer.length - ACP_PAGE_SIZE * budget)
+              let start = Math.max(0, buffer.length - ACP_PAGE_SIZE * (filling ? budget : 1))
               if (filling) {
                 for (let index = buffer.length - 1; index >= start; index--) {
                   if (isHistoryPrompt(buffer[index]!)) {
@@ -2449,11 +2470,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                 oldestLoadedSeq: nextHasMore ? validOlderSeq : undefined,
               }
             })
-            if (!get().historyTurnIncomplete || validOlderSeq === undefined) return
+            if (!nextHasMore || validOlderSeq === undefined) return
+            if (filling ? !get().historyTurnIncomplete : page.compactOldestSeq === undefined || hasConversation(items)) return
             beforeSeq = validOlderSeq
             continue
           }
-          const page = session.backend === 'codex'
+          const page: SessionHistoryPage = session.backend === 'codex'
             ? await readCodexHistoryPage(runtime.connection.requireCodex(), codexThreadId(session), beforeSeq, CODEX_HISTORY_PAGE_SIZE, runtime.sessionReadAbort?.signal)
             : await runtime.connection.requireProxy().sessionHistory(id, beforeSeq, 60, isSubagentSession(session) ? session.parentSessionId : undefined)
           if (!current() || get().oldestLoadedSeq !== beforeSeq) return
@@ -2462,7 +2484,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             return
           }
           const items = foldHistory(page.events, id, true)
-          const older = oldestSeq(page.events)
+          const older = page.compactOldestSeq ?? oldestSeq(page.events)
           const hasMore = page.hasMore && older !== undefined && older < beforeSeq
           set(state => {
             const existing = state.messages[id] ?? []
@@ -2480,9 +2502,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           if (mode === 'page') {
             // A byte-limited page can consist entirely of collapsed tool
             // activity. Keep the rows and continue to visible conversation.
-            if (session.backend !== 'codex' || items.some(item => item.kind === 'message'
-              && !item.context && !item.usageOnly
-              && (hasVisibleMessageText(item.text) || item.images?.length || item.files?.length))) return
+            if ((session.backend !== 'codex' && page.compactOldestSeq === undefined) || hasConversation(items)) return
           }
           beforeSeq = older
         }

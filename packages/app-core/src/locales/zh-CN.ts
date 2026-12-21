@@ -810,7 +810,7 @@ const zhCN = {
     language: '语言', languageSystem: '跟随系统', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: '无法保存会话精简设置',
     haptics: '触感反馈', hapticsNote: '在系统允许时为发送、长按等操作提供振动反馈。',
-    compactHistory: '会话精简模式', compactHistoryNote: '缩减历史工具详情，保留正文和状态。需 Host 支持；切换后重新打开会话生效。',
+    compactHistory: '会话精简模式', compactHistoryNote: '支持的 Host 会隐藏历史中成功的普通工具调用，保留正文和错误。更改后重新打开会话生效。',
     chatAppearance: '会话排版与配色',
     chatAppearanceReset: '恢复默认',
     chatAppearancePreviewUser: '帮我写一个带重试的 `fetchJson` 函数',

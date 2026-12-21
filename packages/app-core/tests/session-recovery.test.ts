@@ -118,6 +118,28 @@ const prepareScenario1 = () => {
 beforeEach(prepareScenario1)
 
 describe('Harness session history routing', () => {
+  it('advances over filtered pages on open and manual pagination and bounds consecutive empty reads', async () => {
+    const filtered = (seq: number) => ({ events: [], hasMore: true, compactOldestSeq: seq })
+    const text = (seq: number) => entry('user/message', seq, { id: 'u' + seq, source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] })
+    useAppStore.setState({ compactHistory: true })
+    proxy.sessionHistory.mockResolvedValueOnce(filtered(100))
+      .mockResolvedValueOnce(filtered(90))
+      .mockResolvedValueOnce({ ...filtered(80), events: [text(85)] })
+    const get = useAppStore.getState
+    expect(await get().openSession(session)).toBe(true)
+    await vi.waitFor(() => expect(get().oldestLoadedSeq).toBe(80))
+    expect(get().messages.s1?.map(item => item.id)).toEqual(['u85'])
+    proxy.sessionHistory.mockResolvedValueOnce(filtered(70)).mockResolvedValueOnce(filtered(60))
+      .mockResolvedValueOnce(filtered(50)).mockResolvedValueOnce(page([text(40)]))
+    await get().loadOlderHistory()
+    expect(get().oldestLoadedSeq).toBe(50)
+    expect(get().historyHasMore).toBe(true)
+    await get().loadOlderHistory()
+    expect(proxy.sessionHistory.mock.calls.map(args => args[1])).toEqual([undefined, 100, 90, 80, 70, 60, 50])
+    expect(get().messages.s1?.map(item => item.id)).toEqual(['u40', 'u85'])
+    expect(get().historyHasMore).toBe(false)
+  })
+
   it('keeps Timeline across catalog sync, rejects stale or foreign data and recovers on a newer view', async () => {
     const update = (seq: number, value: unknown, sessionId = 's1') => useAppStore.getState().handleMuxFrame({
       rpcId: '', payload: { type: 'session/projection', sessionId, key: 'timeline', value, seq },
@@ -153,6 +175,18 @@ describe('Harness session history routing', () => {
     useAppStore.getState().setOffline()
     update(13, first)
     expect(useAppStore.getState().harnessTimeline).toBeUndefined()
+  })
+
+  it('does not restore a successful cached tool when reopening a filtered snapshot', async () => {
+    const prompt = entry('user/message', 1, { id: 'prompt', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] })
+    useAppStore.setState({ compactHistory: true })
+    proxy.sessionHistory.mockResolvedValueOnce(page([prompt, call(), result()]))
+      .mockResolvedValueOnce({ ...page([prompt]), compactOldestSeq: 1 })
+    const get = useAppStore.getState
+    await get().openSession(session)
+    expect(get().messages.s1?.map(item => item.id)).toEqual(['prompt', 'c1'])
+    await get().openSession(session)
+    expect(get().messages.s1?.map(item => item.id)).toEqual(['prompt'])
   })
 
   it('uses subagent parent routing only for explicit subagent origins on open and pagination', async () => {

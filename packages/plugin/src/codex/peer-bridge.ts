@@ -1,4 +1,5 @@
 import { encodeImageFrameParts, imageFrameParts } from '../image-frame.js'
+import { filterHistoryTools } from '../filter-history-tools.js'
 import { compactHistory } from '../compact-history.js'
 import { previewCall } from './history-preview.js'
 import type {
@@ -58,6 +59,7 @@ const MAX_ACTIVE_TRANSFERS = MAX_ACTIVE_TRANSFERS_PER_DIRECTION
 /** Per-authenticated-connection state for the Codex Remote domain. */
 export class CodexPeerBridge {
   compactHistoryEnabled = false
+  filterHistoryTools = false
   private readonly streams = new Map<string, string>()
   private readonly openingStreams = new Map<string, OpeningStream>()
   private readonly pendingOpens = new Map<string, { threadId: string; cancelled: boolean }>()
@@ -83,8 +85,14 @@ export class CodexPeerBridge {
   private async callDomain(input: unknown, logFailure: boolean): Promise<unknown> {
     this.requireOpen()
     try {
-      const result = await previewCall(this, input, value => this.domain.call(this.context.connectionId, value))
-      return this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory' ? compactHistory(result) : result
+      const history = this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory'
+      const filter = history && this.filterHistoryTools
+      const result = await previewCall(this, input, async value => {
+        const page = await this.domain.call(this.context.connectionId, value)
+        // Inspect the original result before the preview replaces it with a detail handle.
+        return filter ? filterHistoryTools(page) : page
+      })
+      return history ? compactHistory(result) : result
     } catch (error) {
       if (logFailure) {
         this.logger?.warn('Codex call failed', {

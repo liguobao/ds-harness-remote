@@ -136,7 +136,7 @@ Alterne entre Hosts online, backends ACP e salas do DS-Bot em uma única gaveta.
 
 As configurações do app têm uma opção global **Compact conversations**, desligada por padrão, que passa a valer na próxima vez que você abrir uma conversa.
 
-Hosts compatíveis reduzem os detalhes do histórico de ferramentas, mas mantêm as mensagens e o status de cada ferramenta. Para carregar o histórico completo, desligue a opção e abra a conversa de novo.
+Quando ambos os lados oferecem suporte ao filtro, o Host omite do histórico as chamadas rotineiras de ferramentas que tiveram sucesso. Mensagens, erros, arquivos entregues e atualizações ao vivo são mantidos. Hosts com o modo compacto anterior apenas resumem os detalhes. Para carregar o histórico completo, desligue a opção e abra a conversa de novo.
 
 ## Como funciona
 

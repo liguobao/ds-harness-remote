@@ -65708,6 +65708,19 @@ var workspaceDownloadDescriptorSchema = external_exports.object({
   chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
   office: workspaceOfficeMetadataSchema.strict().optional()
 }).strict();
+function compactPageBoundary(value, beforeSeq, events) {
+  if (value === void 0)
+    return {};
+  const seq = external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(value);
+  if (beforeSeq !== void 0 && seq >= beforeSeq || events?.some((row) => row.event.seq >= 0 && row.event.seq < seq)) {
+    throw new Error("Invalid compact history boundary");
+  }
+  return { compactOldestSeq: seq };
+}
+var historyConfigureSchema = external_exports.union([
+  external_exports.object({ compact: external_exports.boolean() }).strict(),
+  external_exports.object({ compact: external_exports.literal(true), filterTools: external_exports.literal(true) }).strict()
+]);
 function selectCapabilities(offered, supported) {
   const offeredCapabilities = new Set(offered);
   return [...new Set(supported)].filter((capability) => offeredCapabilities.has(capability));
@@ -82140,6 +82153,7 @@ var AgentAcpClient = class {
       ...contextUsage ? { contextUsage } : {},
       ...running !== void 0 ? { running } : {},
       ...hasMore !== void 0 ? { hasMore } : {},
+      ...compactPageBoundary(result.compactOldestSeq, options?.beforeSeq),
       ...oldestSeq !== void 0 ? { oldestSeq } : {}
     };
   }
@@ -85835,46 +85849,46 @@ var AcpLiveProjection = class {
     if (kind === "tool_call" || kind === "tool_call_update") {
       const toolName = string4(update.title) ?? string4(update.toolName) ?? string4(update.name) ?? "tool";
       const status2 = string4(update.status);
-      const callId = string4(update.toolCallId) ?? string4(update.callId) ?? toolName;
+      const callId2 = string4(update.toolCallId) ?? string4(update.callId) ?? toolName;
       const terminal = status2 === "completed" || status2 === "failed";
       const termDelta = record5(record5(update._meta).terminal_output).data;
       if (this.context.backend === "pi") {
-        const call3 = follow.piToolCalls.get(callId) ?? { name: toolName };
+        const call3 = follow.piToolCalls.get(callId2) ?? { name: toolName };
         if (typeof update.title === "string") call3.name = update.title;
         if (update.rawInput != null) call3.input = update.rawInput;
         const titleArguments2 = commandTitleArguments(update);
         if (titleArguments2 !== "") call3.titleArguments = titleArguments2;
-        follow.piToolCalls.set(callId, call3);
+        follow.piToolCalls.set(callId2, call3);
         const output2 = piToolResult(update);
         if (typeof termDelta === "string") {
-          const buffered = follow.piToolOutputs.get(callId) ?? { text: "", overflow: false };
+          const buffered = follow.piToolOutputs.get(callId2) ?? { text: "", overflow: false };
           if (!buffered.overflow) {
             if (buffered.text.length + termDelta.length > 1048576) {
               buffered.text = "";
               buffered.overflow = true;
             } else buffered.text += termDelta;
           }
-          follow.piToolOutputs.set(callId, buffered);
+          follow.piToolOutputs.set(callId2, buffered);
         }
         if (!terminal && status2 !== "in_progress") return;
-        if (!follow.activeToolCalls.has(callId)) {
+        if (!follow.activeToolCalls.has(callId2)) {
           this.ensurePiStep(follow, false);
           this.finishPiAssistant(follow);
           follow.piAfterTools = true;
           this.pushEvent(follow, "tool/call", {
             turn: follow.turn,
             step: follow.piStep ?? 1,
-            callId,
-            toolCallId: callId,
+            callId: callId2,
+            toolCallId: callId2,
             name: call3.name,
             toolName: call3.name,
             arguments: toolCallArguments(call3, update),
             status: terminal ? status2 === "failed" ? "failed" : "finished" : "running"
           });
-          follow.activeToolCalls.add(callId);
+          follow.activeToolCalls.add(callId2);
         }
         if (terminal) {
-          const buffered = follow.piToolOutputs.get(callId);
+          const buffered = follow.piToolOutputs.get(callId2);
           const content = buffered ? [{
             type: "text",
             text: buffered.overflow ? "[Pi tool output exceeds the live preview limit; reload history to read the bounded persisted result.]" : buffered.text
@@ -85883,43 +85897,43 @@ var AcpLiveProjection = class {
             turn: follow.turn,
             step: follow.piStep ?? 1,
             message: {
-              id: `${callId}:result`,
+              id: `${callId2}:result`,
               role: "user",
               content: [{
                 type: "tool-result",
-                toolCallId: callId,
+                toolCallId: callId2,
                 content,
                 ...output2.isError ? { isError: true } : {}
               }],
-              source: { kind: "tool", callId }
+              source: { kind: "tool", callId: callId2 }
             }
           });
-          follow.piToolOutputs.delete(callId);
-          follow.piToolCalls.delete(callId);
-          follow.activeToolCalls.delete(callId);
+          follow.piToolOutputs.delete(callId2);
+          follow.piToolCalls.delete(callId2);
+          follow.activeToolCalls.delete(callId2);
         }
         if (session2 !== void 0) session2.updatedAt = Date.now();
         return;
       }
       if (typeof termDelta === "string") {
-        const buffered = follow.piToolOutputs.get(callId) ?? { text: "", overflow: false };
+        const buffered = follow.piToolOutputs.get(callId2) ?? { text: "", overflow: false };
         if (!buffered.overflow) {
           if (buffered.text.length + termDelta.length > 1048576) {
             buffered.text = "";
             buffered.overflow = true;
           } else buffered.text += termDelta;
         }
-        follow.piToolOutputs.set(callId, buffered);
+        follow.piToolOutputs.set(callId2, buffered);
       }
-      const existingCall = follow.piToolCalls.get(callId);
+      const existingCall = follow.piToolCalls.get(callId2);
       const call2 = existingCall ?? { name: toolName };
       if (typeof update.title === "string") call2.name = update.title;
       if (update.parameters !== void 0) call2.input = update.parameters;
       else if (update.rawInput != null) call2.input = update.rawInput;
       const titleArguments = commandTitleArguments(update);
       if (titleArguments !== "") call2.titleArguments = titleArguments;
-      follow.piToolCalls.set(callId, call2);
-      if (!follow.activeToolCalls.has(callId)) {
+      follow.piToolCalls.set(callId2, call2);
+      if (!follow.activeToolCalls.has(callId2)) {
         if (!terminal && kind === "tool_call_update" && status2 !== "in_progress" && status2 !== "pending") {
           if (session2 !== void 0) session2.updatedAt = Date.now();
           return;
@@ -85933,21 +85947,21 @@ var AcpLiveProjection = class {
         this.pushEvent(follow, "tool/call", {
           turn: follow.turn,
           step: 1,
-          callId,
+          callId: callId2,
           name: call2.name,
           arguments: toolCallArguments(call2, update),
-          toolCallId: callId,
+          toolCallId: callId2,
           toolName: call2.name,
           status: status2 === "completed" ? "finished" : status2 === "failed" ? "failed" : "running"
         });
-        if (!terminal) follow.activeToolCalls.add(callId);
+        if (!terminal) follow.activeToolCalls.add(callId2);
       } else if (!terminal) {
         if (session2 !== void 0) session2.updatedAt = Date.now();
         return;
       }
       if (terminal) {
         const output2 = piToolResult(update);
-        const buffered = follow.piToolOutputs.get(callId);
+        const buffered = follow.piToolOutputs.get(callId2);
         const content = output2.content.length > 0 ? output2.content : buffered !== void 0 ? [{
           type: "text",
           text: buffered.overflow ? "[Tool output exceeds the live preview limit; reload history to read the bounded persisted result.]" : buffered.text
@@ -85956,20 +85970,20 @@ var AcpLiveProjection = class {
           turn: follow.turn,
           step: 1,
           message: {
-            id: `${callId}:result`,
+            id: `${callId2}:result`,
             role: "user",
             content: [{
               type: "tool-result",
-              toolCallId: callId,
+              toolCallId: callId2,
               content,
               ...output2.isError ? { isError: true } : {}
             }],
-            source: { kind: "tool", callId }
+            source: { kind: "tool", callId: callId2 }
           }
         });
-        follow.piToolOutputs.delete(callId);
-        follow.piToolCalls.delete(callId);
-        follow.activeToolCalls.delete(callId);
+        follow.piToolOutputs.delete(callId2);
+        follow.piToolCalls.delete(callId2);
+        follow.activeToolCalls.delete(callId2);
       }
       if (session2 !== void 0) session2.updatedAt = Date.now();
       return;
@@ -95200,9 +95214,9 @@ var ObservedState = class {
     }
     if (event2.type === "approval/asked" && id7) this.approvals.add(id7);
     if (event2.type === "approval/decided" && id7) this.approvals.delete(id7);
-    const callId = record9(record9(data2.message).source).callId ?? data2.callId ?? data2.id;
-    if (event2.type === "tool/call" && (data2.name ?? data2.toolName) === "ask_user_question" && typeof callId === "string") this.questions.add(callId);
-    if (event2.type === "tool/result" && typeof callId === "string") this.questions.delete(callId);
+    const callId2 = record9(record9(data2.message).source).callId ?? data2.callId ?? data2.id;
+    if (event2.type === "tool/call" && (data2.name ?? data2.toolName) === "ask_user_question" && typeof callId2 === "string") this.questions.add(callId2);
+    if (event2.type === "tool/result" && typeof callId2 === "string") this.questions.delete(callId2);
   }
   projection(key, value) {
     if (key === "inbox") this.queued = Array.isArray(record9(value)["next-turn"]) && record9(value)["next-turn"].length > 0;
@@ -108123,8 +108137,8 @@ function harnessApprovalItemId(eventId) {
 function harnessQuestionItemId(eventId) {
   return truncateId(`harness:question:${eventId}`, 256);
 }
-function harnessProjectedQuestionItemId(sessionId, callId) {
-  return truncateId(`harness:question:${sessionId}:${callId}`, 256);
+function harnessProjectedQuestionItemId(sessionId, callId2) {
+  return truncateId(`harness:question:${sessionId}:${callId2}`, 256);
 }
 function botApprovalItemId(approvalId) {
   return truncateId(`ds-bot:approval:${approvalId}`, 256);
@@ -109514,9 +109528,9 @@ var HarnessObserver = class {
   handleHarnessQuestionWaterfall(eventId, sessionId, request2) {
     const summary3 = extractHarnessQuestionSummary(request2);
     const wait = isRecord15(request2.wait) ? request2.wait : void 0;
-    const callId = typeof wait?.callId === "string" && wait.callId.length > 0 ? wait.callId : void 0;
-    const itemId = callId === void 0 ? harnessQuestionItemId(eventId) : harnessProjectedQuestionItemId(sessionId, callId);
-    if (callId !== void 0) {
+    const callId2 = typeof wait?.callId === "string" && wait.callId.length > 0 ? wait.callId : void 0;
+    const itemId = callId2 === void 0 ? harnessQuestionItemId(eventId) : harnessProjectedQuestionItemId(sessionId, callId2);
+    if (callId2 !== void 0) {
       setBoundedLru(this.harnessQuestionEventToItemId, eventId, itemId, MAX_SESSION_METADATA_ENTRIES);
     }
     this.host.onInteractionPending({
@@ -111852,6 +111866,136 @@ function imageFrameParts(event2, data2, limit) {
   return encodeImageFrameParts(event2, data2, limit)?.map((part) => part.data);
 }
 
+// packages/plugin/src/filter-history-tools.ts
+var TOOL_EVENT_TYPES = /* @__PURE__ */ new Set([
+  "tool/call",
+  "tool/result",
+  "tool/ptc-dispatch",
+  "tool/ptc-dispatch-start",
+  "tool/code-dispatch",
+  "tool/code-dispatch-start"
+]);
+var isRow = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var eventOf = (row) => isRow(row) ? isRow(row.event) ? row.event : row : void 0;
+var retainedTools = /* @__PURE__ */ new Set([
+  "present",
+  "present_files",
+  "write",
+  "write_file",
+  "write_to_file",
+  "edit",
+  "edit_file",
+  "patch",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "str_replace_editor",
+  "group_relay",
+  "ask_user_question",
+  "remote_download_file",
+  "remote_upload_file",
+  "codex.filechange",
+  "codex.image",
+  "codex.subagent"
+]);
+function keepPayload(value) {
+  if (typeof value === "string") return value.includes('"replies"') || value.includes('\\"replies\\"');
+  if (Array.isArray(value)) return value.some(keepPayload);
+  if (!isRow(value)) return false;
+  if (value.failed === true || value.isError === true || value.success === false || value.ok === false || value.error || typeof value.exitCode === "number" && value.exitCode !== 0 || typeof value.status === "string" && !["completed", "success", "finished", "succeeded"].includes(value.status) || value.type === "image" || value.type === "file" || value.attachment || value.images || value.files || value.uiResultMeta || value.replies) return true;
+  return Object.values(value).some(keepPayload);
+}
+function callId(data2) {
+  const message = isRow(data2.message) ? data2.message : {};
+  const source = isRow(message.source) ? message.source : {};
+  const id7 = source.callId ?? data2.callId ?? message.toolCallId ?? data2.toolCallId ?? data2.id;
+  return typeof id7 === "string" && id7.length ? id7 : void 0;
+}
+function assistantBlocks(data2) {
+  const message = isRow(data2.message) ? data2.message : data2;
+  return Array.isArray(message.content) ? message.content : [];
+}
+function filterPage(rows, active2) {
+  const started = /* @__PURE__ */ new Set();
+  const calls = /* @__PURE__ */ new Set();
+  const finished = /* @__PURE__ */ new Set();
+  const keep = /* @__PURE__ */ new Set();
+  const closedTurns = /* @__PURE__ */ new Set();
+  const turns = /* @__PURE__ */ new Map();
+  let oldest = Infinity;
+  function observe(data2, result) {
+    const id7 = callId(data2);
+    if (!id7) return;
+    const name2 = String(data2.toolName ?? data2.name ?? "").toLowerCase();
+    if (retainedTools.has(name2) || name2.startsWith("ui_") || keepPayload(data2)) keep.add(id7);
+    if (data2.turn !== void 0) {
+      if (turns.has(id7) && turns.get(id7) !== data2.turn) keep.add(id7);
+      turns.set(id7, data2.turn);
+    }
+    if (result) {
+      if (!started.has(id7) || finished.has(id7)) keep.add(id7);
+      finished.add(id7);
+    } else {
+      if (finished.has(id7)) keep.add(id7);
+      started.add(id7);
+    }
+  }
+  for (const row of rows) {
+    const event2 = eventOf(row);
+    if (!event2 || typeof event2.seq !== "number" || !Number.isSafeInteger(event2.seq) || event2.seq < 0) return;
+    oldest = Math.min(oldest, event2.seq);
+    if (!isRow(event2.data)) continue;
+    const data2 = event2.data;
+    if (event2.type === "turn/end" && data2.turn !== void 0) closedTurns.add(data2.turn);
+    if (event2.type === "assistant/message") {
+      for (const block of assistantBlocks(data2)) {
+        if (isRow(block) && block.type === "tool-call") observe(block, false);
+      }
+    } else if (typeof event2.type === "string" && event2.type.startsWith("tool/")) {
+      if (TOOL_EVENT_TYPES.has(event2.type)) {
+        const id7 = callId(data2);
+        if (id7 && event2.type === "tool/call") {
+          if (calls.has(id7)) keep.add(id7);
+          calls.add(id7);
+        }
+        if (id7 && isRow(row) && keepPayload(row.view)) keep.add(id7);
+        if (id7 && isRow(data2.message) && Array.isArray(data2.message.content) && data2.message.content.some((block) => isRow(block) && block.type === "tool-result" && block.toolCallId !== id7)) keep.add(id7);
+        observe(data2, event2.type === "tool/result");
+      } else {
+        const id7 = callId(data2);
+        if (id7) keep.add(id7);
+      }
+    }
+  }
+  for (const id7 of finished) {
+    if (keep.has(id7) || active2 && !closedTurns.has(turns.get(id7))) finished.delete(id7);
+  }
+  if (!finished.size) return;
+  const filtered = rows.flatMap((row) => {
+    const event2 = eventOf(row);
+    if (!isRow(event2.data)) return [row];
+    const data2 = event2.data;
+    if (typeof event2.type === "string" && event2.type.startsWith("tool/") && finished.has(callId(data2) ?? "")) return [];
+    if (event2.type !== "assistant/message") return [row];
+    const blocks = assistantBlocks(data2);
+    const content = blocks.filter((block) => !isRow(block) || block.type !== "tool-call" || !finished.has(callId(block) ?? ""));
+    if (content.length === blocks.length) return [row];
+    const next = { ...event2, data: isRow(data2.message) ? { ...data2, message: { ...data2.message, content } } : { ...data2, content } };
+    return [isRow(row) && isRow(row.event) ? { ...row, event: next } : next];
+  });
+  return { rows: filtered, oldest };
+}
+function filterHistoryTools(value) {
+  if (!isRow(value)) return value;
+  if (value.ok === true && isRow(value.value)) return { ...value, value: filterHistoryTools(value.value) };
+  let page = value;
+  for (const key of ["records", "events"]) {
+    if (!Array.isArray(value[key])) continue;
+    const filtered = filterPage(value[key], Boolean(value.activeTurnId || value.running));
+    if (filtered) page = { ...page, [key]: filtered.rows, compactOldestSeq: filtered.oldest };
+  }
+  return page;
+}
+
 // packages/plugin/src/compact-bot-round.ts
 var HEADER = '{"replies"';
 var SAVE_TOKEN_SUFFIX_RE = /\n\n\[save-token #[\s\S]*$/u;
@@ -112001,14 +112145,6 @@ function compactBotRound(text) {
 var LIMIT = 512;
 var MARKER = "\n[Compact history: output omitted]";
 var ROUND_BUDGET = 128 * 1024;
-var TOOL_EVENT_TYPES = /* @__PURE__ */ new Set([
-  "tool/call",
-  "tool/result",
-  "tool/ptc-dispatch",
-  "tool/ptc-dispatch-start",
-  "tool/code-dispatch",
-  "tool/code-dispatch-start"
-]);
 var object3 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 function preservedRound(text, budget) {
   const round = compactBotRound(text);
@@ -112129,8 +112265,8 @@ function project(value, budget) {
   }
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, project(child, budget)]));
 }
-function compactHistory(value) {
-  return project(value, { remaining: ROUND_BUDGET });
+function compactHistory(value, filterTools = false) {
+  return project(filterTools ? filterHistoryTools(value) : value, { remaining: ROUND_BUDGET });
 }
 
 // packages/plugin/src/codex/history-preview.ts
@@ -112448,6 +112584,7 @@ var CodexPeerBridge = class {
     this.logger = logger2;
   }
   compactHistoryEnabled = false;
+  filterHistoryTools = false;
   streams = /* @__PURE__ */ new Map();
   openingStreams = /* @__PURE__ */ new Map();
   pendingOpens = /* @__PURE__ */ new Map();
@@ -112464,8 +112601,13 @@ var CodexPeerBridge = class {
   async callDomain(input4, logFailure) {
     this.requireOpen();
     try {
-      const result = await previewCall(this, input4, (value) => this.domain.call(this.context.connectionId, value));
-      return this.compactHistoryEnabled && safeMethod(input4) === "dsh/sessionHistory" ? compactHistory(result) : result;
+      const history2 = this.compactHistoryEnabled && safeMethod(input4) === "dsh/sessionHistory";
+      const filter = history2 && this.filterHistoryTools;
+      const result = await previewCall(this, input4, async (value) => {
+        const page = await this.domain.call(this.context.connectionId, value);
+        return filter ? filterHistoryTools(page) : page;
+      });
+      return history2 ? compactHistory(result) : result;
     } catch (error62) {
       if (logFailure) {
         this.logger?.warn("Codex call failed", {
@@ -123078,13 +123220,13 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       } else if (stepType === "tool") {
         const toolInfo = step.tool_info ?? {};
         const toolName = typeof step.tool_name === "string" ? step.tool_name : toolInfo.name ?? "tool";
-        const callId = String(step.step_index ?? Date.now());
+        const callId2 = String(step.step_index ?? Date.now());
         if (step.state === "ACTIVE") {
           this.emitNotification("session/update", {
             sessionId,
             update: {
               sessionUpdate: "tool_call",
-              callId,
+              callId: callId2,
               name: toolName,
               parameters: toolInfo.parameters ?? {}
             }
@@ -123096,7 +123238,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
             sessionId,
             update: {
               sessionUpdate: "tool_call_update",
-              callId,
+              callId: callId2,
               status: status2,
               ...reply.images.length ? { content: reply.images, output: reply.text } : { output: typeof toolInfo.output === "string" ? toolInfo.output : JSON.stringify(toolInfo.output ?? "") }
             }
@@ -124046,17 +124188,17 @@ function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HIST
     const inner = innerEvent(pool[index]);
     const type = typeof inner?.type === "string" ? inner.type : "";
     if (type === "tool/result") {
-      const callId = extractToolCallId(inner?.data);
-      if (callId !== void 0 && remainingCalls.has(callId)) neededToolCalls.add(callId);
+      const callId2 = extractToolCallId(inner?.data);
+      if (callId2 !== void 0 && remainingCalls.has(callId2)) neededToolCalls.add(callId2);
       continue;
     }
     if (type === "tool/call") {
-      const callId = extractToolCallId(inner?.data);
-      if (callId !== void 0) {
-        neededToolCalls.delete(callId);
-        const remaining = (remainingCalls.get(callId) ?? 1) - 1;
-        if (remaining === 0) remainingCalls.delete(callId);
-        else remainingCalls.set(callId, remaining);
+      const callId2 = extractToolCallId(inner?.data);
+      if (callId2 !== void 0) {
+        neededToolCalls.delete(callId2);
+        const remaining = (remainingCalls.get(callId2) ?? 1) - 1;
+        if (remaining === 0) remainingCalls.delete(callId2);
+        else remainingCalls.set(callId2, remaining);
       }
       visibleCount += 1;
       continue;
@@ -124308,21 +124450,21 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
           const toolName = typeof call2.name === "string" && call2.name.length > 0 ? call2.name : "tool";
           const count = seenNames.get(toolName) ?? 0;
           seenNames.set(toolName, count + 1);
-          const callId = count === 0 ? `${record15.step_index}:${toolName}` : `${record15.step_index}:${toolName}:${count}`;
+          const callId2 = count === 0 ? `${record15.step_index}:${toolName}` : `${record15.step_index}:${toolName}:${count}`;
           const isError = call2.status === "ERROR";
           push2("tool/call", {
             turn: currentTurn,
             step: 1,
-            callId,
+            callId: callId2,
             name: toolName,
             arguments: typeof call2.args === "object" && call2.args !== null ? JSON.stringify(call2.args) : "{}",
-            toolCallId: callId,
+            toolCallId: callId2,
             toolName,
             status: isError ? "failed" : "finished"
           }, time3, false);
           if (call2.status !== "CALLING" && call2.status !== "EXECUTING") {
             const reply = agyReply(call2.result);
-            const images = acpOutputImages(reply.images, `${sessionId}:${callId}`);
+            const images = acpOutputImages(reply.images, `${sessionId}:${callId2}`);
             let resultText = "";
             if (images.length) resultText = reply.text;
             else if (typeof call2.result === "string") {
@@ -124338,12 +124480,12 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
               turn: currentTurn,
               step: 1,
               message: {
-                id: `${sessionId}:${record15.step_index}:tool-result:${callId}`,
+                id: `${sessionId}:${record15.step_index}:tool-result:${callId2}`,
                 role: "user",
-                source: { kind: "tool", callId },
+                source: { kind: "tool", callId: callId2 },
                 content: [{
                   type: "tool-result",
-                  toolCallId: callId,
+                  toolCallId: callId2,
                   content: [...resultText.length > 0 ? [{ type: "text", text: resultText }] : [], ...images],
                   ...isError ? { isError: true } : {}
                 }]
@@ -124777,6 +124919,7 @@ var AcpPeerBridge = class {
     this.logger = logger2;
   }
   compactHistoryEnabled = false;
+  filterHistoryTools = false;
   toolControllers = /* @__PURE__ */ new Map();
   streams = /* @__PURE__ */ new Map();
   pendingReleaseSessions = /* @__PURE__ */ new Set();
@@ -124812,7 +124955,7 @@ var AcpPeerBridge = class {
     try {
       const result = await this.domain.call(this.context.connectionId, input4, signal);
       signal?.throwIfAborted();
-      return this.compactHistoryEnabled && safeMethod2(input4) === "dsh/sessionHistory" ? compactHistory(result) : result;
+      return this.compactHistoryEnabled && safeMethod2(input4) === "dsh/sessionHistory" ? compactHistory(result, this.filterHistoryTools) : result;
     } catch (error62) {
       if (logFailure) {
         this.logger?.warn("Cursor call failed", {
@@ -132108,7 +132251,7 @@ function collectUploadCapabilities(deps, hostCapabilities) {
 }
 function collectGatewayCapabilities(deps, hostCapabilities) {
   const remoteAvailable = hostCapabilities.includes("harness.remote.v1") || hostCapabilities.includes("harness.remote.v3");
-  const extras = ["remote.history.compact.v1"];
+  const extras = ["remote.history.compact.v1", "remote.history.filter-tools.v1"];
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
@@ -132175,7 +132318,6 @@ async function describeTransport(deps, params) {
 // packages/plugin/src/rpc-router/routes-transport.ts
 var dshWebOpenSchema = external_exports.object({ port: external_exports.number().int().min(1024).max(65535).optional() }).strict();
 var secureNegotiateSchema = external_exports.object({ maxMessageBytes: external_exports.literal(NEGOTIATED_SECURE_MESSAGE_BYTES) }).strict();
-var historyConfigureSchema = external_exports.object({ compact: external_exports.boolean() }).strict();
 function requireTransportUpgrade(deps) {
   return requireFeature(
     deps.transportUpgrade,
@@ -132193,11 +132335,13 @@ function buildTransportRoutes(deps) {
       return { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES };
     }],
     ["remote.history.configure", (params) => {
-      const { compact } = historyConfigureSchema.parse(params);
+      const mode2 = historyConfigureSchema.parse(params);
       for (const bridge of [deps.harnessRemote, deps.codex, deps.acp]) {
-        if (bridge !== void 0) bridge.compactHistoryEnabled = compact;
+        if (bridge === void 0) continue;
+        bridge.compactHistoryEnabled = mode2.compact;
+        bridge.filterHistoryTools = "filterTools" in mode2;
       }
-      return { compact };
+      return mode2;
     }],
     ["dsh.web.open", (params) => {
       const { port } = dshWebOpenSchema.parse(params);
@@ -135489,6 +135633,7 @@ var HarnessRemoteBridge = class {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
   compactHistoryEnabled = false;
+  filterHistoryTools = false;
   lifetime = new AbortController();
   workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true, { additional: false }),
@@ -135735,7 +135880,7 @@ var HarnessRemoteBridge = class {
       }
       const wireResult = normalizeWorkspaceBinaryResult2(
         params.endpoint,
-        this.compactHistoryEnabled && ["session/page", "session/events", "session/history", "subagent/history"].includes(params.endpoint) ? compactHistory(filteredResult) : filteredResult,
+        this.compactHistoryEnabled && ["session/page", "session/events", "session/history", "subagent/history"].includes(params.endpoint) ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== "session/events") : filteredResult,
         binaryWorkspaceRead
       );
       this.completeWorkspaceResponseGuard(params, wireResult)?.();
@@ -136184,7 +136329,7 @@ var HarnessRemoteBridge = class {
         const frame = {
           streamId,
           hasValue: true,
-          ...value === void 0 ? {} : { value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value) : value }
+          ...value === void 0 ? {} : { value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value, this.filterHistoryTools) : value }
         };
         const eventMessage = createEvent("harness.remote.frame", frame);
         const encodedEvent = encodeMessage(eventMessage);
@@ -137855,11 +138000,11 @@ var DshSession = class {
   // Match both before answering. A native UI can also prompt this session.
   async allowOnce(clientId, frame, signal, enabled) {
     const { eventId } = frame;
-    const { callId, toolName } = record5(frame.request);
+    const { callId: callId2, toolName } = record5(frame.request);
     const pending = this.pending;
-    if (!pending || !clientId || frame.agentId !== this.sessionId || typeof eventId !== "string" || !eventId || typeof callId !== "string" || !callId || typeof toolName !== "string" || !["bash", "read", "write", "edit", "apply_patch", "glob", "grep", "web_fetch", "web_search"].includes(toolName)) return false;
+    if (!pending || !clientId || frame.agentId !== this.sessionId || typeof eventId !== "string" || !eventId || typeof callId2 !== "string" || !callId2 || typeof toolName !== "string" || !["bash", "read", "write", "edit", "apply_patch", "glob", "grep", "web_fetch", "web_search"].includes(toolName)) return false;
     if (this.answered.has(eventId)) return true;
-    const match = () => Array.from(this.asked).find(([, ask]) => ask.callId === callId && ask.toolName === toolName);
+    const match = () => Array.from(this.asked).find(([, ask]) => ask.callId === callId2 && ask.toolName === toolName);
     if (!match() && !signal.aborted && !this.stop.signal.aborted) {
       await new Promise((resolve13) => {
         const done = () => {
@@ -137920,9 +138065,9 @@ var DshSession = class {
             return;
           }
         } else if (event2.type === "approval/asked" && this.current !== void 0 && this.pending?.turn === this.current) {
-          const { id: id7, callId, toolName } = data2;
-          if (this.asked.size < 256 && typeof id7 === "string" && id7 && typeof callId === "string" && typeof toolName === "string") {
-            this.asked.set(id7, { callId, toolName });
+          const { id: id7, callId: callId2, toolName } = data2;
+          if (this.asked.size < 256 && typeof id7 === "string" && id7 && typeof callId2 === "string" && typeof toolName === "string") {
+            this.asked.set(id7, { callId: callId2, toolName });
             for (const check2 of this.waiting) check2();
           }
         } else if (event2.type === "approval/decided" && typeof data2.id === "string") {
@@ -138743,7 +138888,7 @@ var Session2 = class {
       this.finish(outcome.kind === "completed" ? "completed" : outcome.kind === "aborted" ? "cancelled" : "failed");
     }
   }
-  permission(handle, title, callId, toolName, upstream) {
+  permission(handle, title, callId2, toolName, upstream) {
     if (typeof handle !== "string" || !handle || this.approvals.has(handle)) return;
     const options = [
       { id: "allow-once", kind: "allow-once", label: "Allow once" },
@@ -138760,7 +138905,7 @@ var Session2 = class {
     this.emit("permission.request", { request: {
       requestId: handle,
       toolName: string4(toolName) ?? "tool",
-      callId,
+      callId: callId2,
       title: description,
       description,
       options

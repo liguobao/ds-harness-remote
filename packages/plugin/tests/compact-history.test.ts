@@ -1,3 +1,5 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import fixture from '../../protocol/fixtures/protocol/v1/negotiation/compact-history.json' with { type: 'json' }
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,7 +56,64 @@ const blockText = (record: unknown, index: number): string =>
   (record as { event: { data: { message: { content: { text: string }[] } } } }).event.data.message.content[index]!.text
 const parsedRound = (text: string) => JSON.parse(text) as { replies: { name?: string; text?: string; kind?: string }[]; truncated?: boolean }
 
+const toolPair = (name = 'read', more = {}) => [
+  { type: 'event', event: { type: 'tool/call', seq: 42, time: 1, data: { turn: 1, name, callId: 'c' } } },
+  { type: 'event', event: { type: 'tool/result', seq: 43, time: 2, data: { turn: 1, message: {
+    source: { callId: 'c' }, content: [{ type: 'tool-result', toolCallId: 'c', content: [{ type: 'text', text: output }] }],
+  }, ...more } } },
+]
+
 describe('compact history recovery contract', () => {
+  it('negotiates per peer and preserves an empty filtered page boundary across mode changes', async () => {
+    const source = { records: toolPair(), hasMore: true }
+    const domain = { call: vi.fn(async () => source), detachPeer: vi.fn(async () => undefined) }
+    const peer = new CodexPeerBridge(domain as never, { connectionId: 'filtered' } as never, async () => undefined)
+    const router = new RpcRouter(128, undefined, undefined, undefined, undefined, peer)
+    const request = { method: 'dsh/sessionHistory', params: { threadId: 'thread' } }
+    const configure = (params: unknown) => router.handle(createRpcRequest('remote.history.configure', params))
+    expect(await configure(fixture.params)).toMatchObject({ type: 'rpc.response', payload: { result: fixture.params } })
+    expect(await configure(fixture.invalid)).toMatchObject({ type: 'rpc.error' })
+    expect(await peer.call(request)).toEqual(fixture.filteredPage)
+    expect(await peer.call({ ...request, previewHistory: true })).toEqual(fixture.filteredPage)
+    expect(await peer.call({ method: 'thread/read' })).toEqual(source)
+    await configure(fixture.legacy)
+    expect(await peer.call(request)).toEqual(compactHistory(source))
+    expect(source.records).toHaveLength(2)
+    await peer.closeAll()
+  })
+
+  it('filters V3 inline calls and dispatch while keeping usage, reasoning, final text and lifecycle', () => {
+    const source = JSON.parse(readFileSync(v3FixturePath, 'utf8'))
+    const filtered = compactHistory(source, true)
+    expect(filtered.records.map((row: typeof source) => row.event.seq)).toEqual([10, 11, 12, 13, 14, 17, 18])
+    expect(filtered.records[4].event.data.usage).toEqual(source.records[4].event.data.usage)
+    expect(filtered.records[4].event.data.message.content).toEqual([source.records[4].event.data.message.content[0]])
+    expect(filtered.records[5].event.data.message.content).toEqual(source.records[7].event.data.message.content)
+    expect(source.records).toHaveLength(9)
+  })
+
+  it('keeps ambiguous calls, special outputs, failures and live-turn tools while pruning ordinary pairs', async () => {
+    await runScenarios([
+      { name: 'duplicate ID', records: [toolPair()[0], ...toolPair()] },
+      { name: 'mixed results', records: toolPair('read', { message: { source: { callId: 'c' }, content: [{ type: 'tool-result', toolCallId: 'other' }] } }) },
+      { name: 'split call', records: toolPair().slice(0, 1) },
+      { name: 'split result', records: toolPair().slice(1) },
+      { name: 'error', records: toolPair('read', { failed: true }) },
+      { name: 'nested error', records: toolPair('read', { message: { source: { callId: 'c' }, content: [{ type: 'tool-result', isError: true }] } }) },
+      { name: 'image', records: toolPair('bash', { content: [{ type: 'image' }] }) },
+      { name: 'group', records: toolPair('group_relay') },
+      { name: 'embedded replies', records: toolPair('dispatch', { output: groupRound([groupReply('reply')]) }) },
+      { name: 'file', records: toolPair('present_files') },
+      { name: 'UI', records: toolPair('ui_render') },
+      { name: 'question', records: toolPair('ask_user_question') },
+      { name: 'active', records: toolPair(), activeTurnId: 'current' },
+    ].map(({ name, ...page }) => ({ name, run: () => {
+      expect(compactHistory(page, true)).toEqual(compactHistory(page))
+    } })))
+    const acp = { events: toolPair(), oldestSeq: 42, hasMore: true }
+    expect(compactHistory(acp, true)).toEqual({ ...acp, events: [], compactOldestSeq: 42 })
+  })
+
   it('preserves cursors, correlation, errors, text and lifecycle without mutating stored history', () => {
     const original = page(), snapshot = structuredClone(original)
     const result = compactHistory(original)

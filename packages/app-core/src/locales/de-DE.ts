@@ -812,7 +812,7 @@ const deDE = {
     language: "Sprache", languageSystem: "Systemsprache", languageChinese: "简体中文", languageEnglish: "English",
     compactHistorySaveFailed: "Die Einstellung für die kompakte Konversation konnte nicht gespeichert werden",
     haptics: 'Haptisches Feedback', hapticsNote: 'Beim Senden oder langen Drücken vibrieren, wenn das System es erlaubt.',
-    compactHistory: "Kompakte Gespräche", compactHistoryNote: "Verkürzt den Werkzeugverlauf und behält Text und Status bei. Erfordert Hostunterstützung. Öffnen Sie die Konversation erneut, nachdem Sie dies geändert haben.",
+    compactHistory: "Kompakte Gespräche", compactHistoryNote: "Unterstützte Hosts blenden erfolgreiche Standard-Toolaufrufe im Verlauf aus. Nachrichten und Fehler bleiben erhalten. Öffnen Sie die Unterhaltung nach einer Änderung erneut.",
     chatAppearance: "Chat-Schrift & Farben",
     chatAppearanceReset: "Zurücksetzen",
     chatAppearancePreviewUser: "Schreibe eine `fetchJson`-Funktion mit Retries",

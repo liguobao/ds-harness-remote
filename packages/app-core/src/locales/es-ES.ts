@@ -812,7 +812,7 @@ const esES = {
     language: "Idioma", languageSystem: "Seguir el sistema", languageChinese: "简体中文", languageEnglish: "English",
     compactHistorySaveFailed: "No se pudo guardar la configuración de conversación compacta",
     haptics: 'Respuesta háptica', hapticsNote: 'Vibrar al enviar o mantener pulsado si el sistema lo permite.',
-    compactHistory: "Conversaciones compactas", compactHistoryNote: "Acorta el historial de la herramienta, manteniendo el texto y el estado. Requiere soporte de anfitrión. Vuelva a abrir la conversación después de cambiar esto.",
+    compactHistory: "Conversaciones compactas", compactHistoryNote: "Los hosts compatibles ocultan las llamadas habituales a herramientas que tuvieron éxito y conservan los mensajes y errores. Vuelve a abrir la conversación para aplicar los cambios.",
     chatAppearance: "Tipografía y color del chat",
     chatAppearanceReset: "Restablecer",
     chatAppearancePreviewUser: "Escribe una función `fetchJson` con reintentos",

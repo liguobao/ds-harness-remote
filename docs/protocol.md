@@ -1019,7 +1019,7 @@ Typert Host 必须只宣告与本机 Session wire 对应的一项：v0.1.2 使�
 `METHOD_NOT_FOUND` 时，当前 Plugin Client 与 Android 必须拒绝连接，不得按版本号推测 ApiProxy 能力。
 
 支持 `remote.history.compact.v1` 的 Host 接受加密 RPC `remote.history.configure`，
-Params 为严格的 `{ "compact": boolean }`，Result 回显 `{ "compact": boolean }`。
+基础 Params 为严格的 `{ "compact": boolean }`，Result 回显所接受的参数。
 模式默认为 `false`，仅绑定当前已认证连接，断线后重置；不修改 Host 配置或会话原始记录，
 不影响其他 Client。移动端全局偏好在每次打开会话前设置，重连重新打开时再次设置。
 未声明该能力的旧 Host 不发送此 RPC，也不在移动端做本地精简兜底。
@@ -1030,6 +1030,16 @@ seq/cursor/throughSeq/hasMore、轮次生命周期及工具关联/错误状态�
 省略完整工具展示投影。实时流与审批原样传递，允许的 RPC/权限边界不变。
 关闭模式后重新打开会话加载完整历史；CodeX 已有的详情句柄与按需读取继续有效。
 此能力只减少 Host → Client 历史载荷，不保证减少后端读取历史成本。
+
+Host 同时声明 `remote.history.filter-tools.v1` 时，Client 可用严格的
+`{ "compact": true, "filterTools": true }` 开启历史工具过滤。再次发送基础参数即关闭过滤。
+仅对历史页和首屏快照执行。Host 在摘要前按调用 ID 匹配同页内的成功调用、分派、结果和助手消息内的调用块。
+跨页、未完成、失败、关联不明确的调用，以及图片、文件交付、交互、智能 UI 和 Bot 群聊内容继续走摘要路径。
+保留助手消息外层、用量、轮次状态和原有序号，实时事件与审批不参与过滤。
+
+实际过滤的页额外返回 `compactOldestSeq`（过滤前页内最小非负安全整数序号），原 `cursor`、`throughSeq`、
+`hasMore` 和 ACP `oldestSeq` 不变。Client 用该边界作为下一页的 `beforeSeq`，必须严格向前推进。
+即使 `records` 或 `events` 为空也可继续。移动端一次自动续读最多请求三页，仍有历史时保留手动入口。
 
 Session V3 最终 `assistant/message.data.stream` 是逐块回放数据，精简投影省略该字段；正文、
 reasoning、工具关联、`source` 模型信息与 `surfaceOp` 仍以最终 `message` 与事件字段为准。省略前，

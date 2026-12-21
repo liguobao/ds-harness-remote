@@ -812,7 +812,7 @@ const enUS = {
     language: 'Language', languageSystem: 'System default', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: 'Could not save compact conversation setting',
     haptics: 'Haptic feedback', hapticsNote: 'Vibrate on send, long press and similar actions when allowed by the system.',
-    compactHistory: 'Compact conversations', compactHistoryNote: 'Shortens tool history, keeping text and status. Requires Host support. Reopen the conversation after changing this.',
+    compactHistory: 'Compact conversations', compactHistoryNote: 'Supported Hosts hide successful routine tool calls in history and keep messages and errors. Reopen the conversation to apply changes.',
     chatAppearance: 'Chat appearance',
     chatAppearanceReset: 'Reset',
     chatAppearancePreviewUser: 'Write a `fetchJson` helper with retries',

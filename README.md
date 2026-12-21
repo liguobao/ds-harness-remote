@@ -138,7 +138,7 @@ Switch across online Hosts, ACP backends, and DS-Bot rooms in one drawer; send t
 
 Mobile Settings includes a global **Compact conversations** switch, off by default and applied when a conversation is next opened.
 
-Supporting Hosts reduce historical tool details while preserving messages and tool status. Turn the setting off and reopen the conversation to load full history.
+When both ends support filtering, the Host omits successful routine tool calls from history. Messages, errors, file deliveries and live updates remain available. Older Hosts with compact mode only shorten tool details. Turn the setting off and reopen the conversation to load full history.
 
 ## How it works
 

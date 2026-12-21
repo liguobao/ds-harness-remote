@@ -826,7 +826,7 @@ const ukUA = {
     language: 'Мова', languageSystem: 'Як у системі', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: 'Не вдалося зберегти налаштування компактних діалогів',
     haptics: 'Тактильний відгук', hapticsNote: 'Вібрація під час надсилання й тривалого натискання, якщо система дозволяє.',
-    compactHistory: 'Компактні діалоги', compactHistoryNote: 'Скорочує історію інструментів, зберігаючи текст і стани. Потребує підтримки на Хості. Після зміни відкрийте діалог знову.',
+    compactHistory: 'Компактні діалоги', compactHistoryNote: 'Сумісні хости приховують в історії успішні звичайні виклики інструментів, зберігаючи повідомлення й помилки. Після зміни знову відкрийте діалог.',
     chatAppearance: 'Вигляд чату',
     chatAppearanceReset: 'Скинути',
     chatAppearancePreviewUser: 'Напишіть функцію `fetchJson` з повторами',

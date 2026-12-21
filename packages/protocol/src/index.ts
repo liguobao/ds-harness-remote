@@ -682,10 +682,27 @@ export const workspaceDownloadDescriptorSchema = z.object({
   office: workspaceOfficeMetadataSchema.strict().optional(),
 }).strict()
 
+// Filtered pages may have no remaining events. A boundary must still move
+// strictly backwards and cannot skip over the first retained event.
+export function compactPageBoundary(value: unknown, beforeSeq?: number, events?: readonly { event: { seq: number } }[]): { compactOldestSeq?: number } {
+  if (value === undefined) return {}
+  const seq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(value)
+  if ((beforeSeq !== undefined && seq >= beforeSeq) || events?.some(row => row.event.seq >= 0 && row.event.seq < seq)) {
+    throw new Error('Invalid compact history boundary')
+  }
+  return { compactOldestSeq: seq }
+}
+
+export const historyConfigureSchema = z.union([
+  z.object({ compact: z.boolean() }).strict(),
+  z.object({ compact: z.literal(true), filterTools: z.literal(true) }).strict(),
+])
+
 export const harnessCapabilityValues = [
   'session.transfer.export.v1',
   'session.transfer.import.v1',
   'remote.history.compact.v1',
+  'remote.history.filter-tools.v1',
   'remote.compaction.async.v1',
   'remote.session.events.v1',
   'remote.session.list.archive-filter.v1',

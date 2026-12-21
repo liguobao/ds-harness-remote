@@ -1,6 +1,7 @@
+import { filterHistoryTools, TOOL_EVENT_TYPES } from './filter-history-tools.js'
 import { compactBotRound } from './compact-bot-round.js'
 
-/** Read-only history projection. Never removes records or changes cursor/identity/state. */
+/** Read-only history projection. Tool filtering is a separate, negotiated step before field compaction. */
 const LIMIT = 512
 const MARKER = '\n[Compact history: output omitted]'
 /**
@@ -9,14 +10,6 @@ const MARKER = '\n[Compact history: output omitted]'
  * follow stream has no transfer fallback, so growth has to stay far below it.
  */
 const ROUND_BUDGET = 128 * 1024
-const TOOL_EVENT_TYPES = new Set([
-  'tool/call',
-  'tool/result',
-  'tool/ptc-dispatch',
-  'tool/ptc-dispatch-start',
-  'tool/code-dispatch',
-  'tool/code-dispatch-start',
-])
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 type Budget = { remaining: number }
@@ -170,6 +163,6 @@ function project(value: unknown, budget: Budget): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, project(child, budget)]))
 }
 
-export function compactHistory<T>(value: T): T {
-  return project(value, { remaining: ROUND_BUDGET }) as T
+export function compactHistory<T>(value: T, filterTools = false): T {
+  return project(filterTools ? filterHistoryTools(value) : value, { remaining: ROUND_BUDGET }) as T
 }

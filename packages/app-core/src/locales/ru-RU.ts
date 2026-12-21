@@ -823,7 +823,7 @@ const ruRU = {
     language: 'Язык', languageSystem: 'Как в системе', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: 'Не удалось сохранить настройку компактных диалогов',
     haptics: 'Тактильный отклик', hapticsNote: 'Вибрация при отправке и долгом нажатии, если разрешено системой.',
-    compactHistory: 'Компактные диалоги', compactHistoryNote: 'Сокращает историю инструментов, сохраняя текст и статусы. Требуется поддержка на хосте. После изменения откройте диалог заново.',
+    compactHistory: 'Компактные диалоги', compactHistoryNote: 'Поддерживаемые хосты скрывают в истории успешные обычные вызовы инструментов, сохраняя сообщения и ошибки. После изменения снова откройте диалог.',
     chatAppearance: 'Оформление чата',
     chatAppearanceReset: 'Сбросить',
     chatAppearancePreviewUser: 'Напиши функцию `fetchJson` с повторами',

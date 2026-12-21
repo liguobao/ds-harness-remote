@@ -55,6 +55,7 @@ const MAX_ACTIVE_TRANSFERS = 2
 /** Per-authenticated-connection state for the Cursor Remote domain. */
 export class AcpPeerBridge {
   compactHistoryEnabled = false
+  filterHistoryTools = false
   private readonly toolControllers = new Map<string, AbortController>()
   private readonly streams = new Map<string, { sessionId: string; token: symbol }>()
   private readonly pendingReleaseSessions = new Set<string>()
@@ -102,7 +103,7 @@ export class AcpPeerBridge {
     try {
       const result = await this.domain.call(this.context.connectionId, input, signal)
       signal?.throwIfAborted()
-      return this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory' ? compactHistory(result) : result
+      return this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory' ? compactHistory(result, this.filterHistoryTools) : result
     } catch (error) {
       if (logFailure) {
         this.logger?.warn('Cursor call failed', {

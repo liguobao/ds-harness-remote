@@ -252,6 +252,7 @@ describe('capability constants', () => {
       'session.transfer.export.v1',
       'session.transfer.import.v1',
       'remote.history.compact.v1',
+      'remote.history.filter-tools.v1',
       'remote.compaction.async.v1',
       'remote.session.events.v1',
       'remote.session.list.archive-filter.v1',

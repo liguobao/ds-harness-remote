@@ -582,7 +582,7 @@ function buildEnglish(): Map<string, string> {
   map.set('已清空本地数据', 'Local data cleared');
   map.set('已粘贴图片', 'Image pasted');
   map.set('已遮挡敏感内容 · 点此看原文', 'Sensitive text masked · tap to reveal');
-  map.set('开 · 历史工具输出转摘要', 'On · history tool output summarized');
+  map.set('开 · 精简工具记录', 'On · compact tool history');
   map.set('开 · 干活/等确认/完成 四态', 'On · four states: working / waiting / done / idle');
   map.set('开 · 点气泡看原文', 'On · tap a bubble to reveal');
   map.set('引用到输入框', 'Quote into composer');

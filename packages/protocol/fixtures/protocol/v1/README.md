@@ -45,6 +45,9 @@ The [binary workspace response vector](workspace/binary-read.json) pins the encr
 message codec separately from the control conformance manifest. `frameHex` represents the
 plaintext RPC frame before secure fragmentation and Noise encryption.
 
+The [compact history vector](negotiation/compact-history.json) covers the optional
+tool filter, its legacy fallback and an empty page with an advancing boundary.
+
 The [secure message limit vector](negotiation/secure-message-limit.json) shows the authenticated
 RPC opt-in for 16 MiB messages after Noise. It uses the existing Remote message envelope.
 

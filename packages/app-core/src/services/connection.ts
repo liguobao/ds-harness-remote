@@ -97,6 +97,7 @@ export interface AndroidConnectionOptions {
 
 export class AndroidRemoteConnection {
   private compactHistorySupported = false
+  private filterHistoryToolsSupported = false
   private memberRelayUpload = false
   private binaryUploads = false
   private lanWeb = false
@@ -141,7 +142,8 @@ export class AndroidRemoteConnection {
 
   async configureHistory(compact: boolean): Promise<void> {
     if (this.core !== undefined && this.compactHistorySupported) {
-      await this.core.rpc('remote.history.configure', { compact })
+      await this.core.rpc('remote.history.configure', compact && this.filterHistoryToolsSupported
+        ? { compact, filterTools: true } : { compact })
     }
   }
 
@@ -355,6 +357,7 @@ export class AndroidRemoteConnection {
         this.muxHandler?.(frame)
       }
       this.compactHistorySupported = features.capabilities.includes('remote.history.compact.v1')
+      this.filterHistoryToolsSupported = features.capabilities.includes('remote.history.filter-tools.v1')
       this.memberRelayUpload = features.capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
       this.binaryUploads = features.capabilities.includes('workspace.upload.v1') && features.capabilities.includes('workspace.upload.binary.v1')
       const sender = this.binaryUploads && features.capabilities.includes(LAN_UPLOAD_CAPABILITY) ? nativeWebSocketSender() : undefined

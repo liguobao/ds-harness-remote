@@ -1,4 +1,4 @@
-import { imageFrameReceiver } from '@ds-harness-remote/protocol'
+import { compactPageBoundary, imageFrameReceiver } from '@ds-harness-remote/protocol'
 import { isImageBase64 } from './inline-image.js'
 import type {
   AcpAvailableCommand,
@@ -334,6 +334,7 @@ export class AgentAcpClient {
     running?: boolean
     hasMore?: boolean
     oldestSeq?: number
+    compactOldestSeq?: number
   }> {
     // Legacy callers and Cursor can connect to Hosts without a history reader.
     const strictHistoryBackend = backend !== undefined && backend !== 'cursor'
@@ -402,6 +403,7 @@ export class AgentAcpClient {
       ...(contextUsage ? { contextUsage } : {}),
       ...(running !== undefined ? { running } : {}),
       ...(hasMore !== undefined ? { hasMore } : {}),
+      ...compactPageBoundary(result.compactOldestSeq, options?.beforeSeq),
       ...(oldestSeq !== undefined ? { oldestSeq } : {}),
     }
   }

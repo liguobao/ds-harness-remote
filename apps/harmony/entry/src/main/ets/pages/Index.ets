@@ -3768,7 +3768,7 @@ struct Index {
   }
 
   private compactHistoryLabel(): string {
-    return this.compactHistory ? this.tr('开 · 历史工具输出转摘要') : this.tr('关 · 传完整历史');
+    return this.compactHistory ? this.tr('开 · 精简工具记录') : this.tr('关 · 传完整历史');
   }
 
   private secretMaskLabel(): string {

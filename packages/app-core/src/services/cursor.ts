@@ -131,6 +131,7 @@ export async function readAcpHistory(
   running?: boolean
   hasMore?: boolean
   oldestSeq?: number
+  compactOldestSeq?: number
 }> {
   if (typeof client.loadSessionDetails === 'function') {
     const paginatedOptions = options !== undefined && client.supportsHistoryPagination?.() === true
@@ -148,6 +149,7 @@ export async function readAcpHistory(
       ...(details.permissionPreset !== undefined ? { permissionPreset: details.permissionPreset } : {}),
       ...(details.running !== undefined ? { running: details.running } : {}),
       ...(details.hasMore !== undefined ? { hasMore: details.hasMore } : {}),
+      ...(details.compactOldestSeq !== undefined ? { compactOldestSeq: details.compactOldestSeq } : {}),
       ...(details.oldestSeq !== undefined ? { oldestSeq: details.oldestSeq } : {}),
     }
   }

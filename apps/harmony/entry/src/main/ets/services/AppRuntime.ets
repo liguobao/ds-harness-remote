@@ -1281,7 +1281,7 @@ export class AppRuntime {
       this.autoConnectSuppressed = false;
       // 连着主机时申请长时任务：熄屏/后台不再被系统冻结，心跳与直连都活着
       KeepAlive.start().catch(() => undefined);
-      // 精简历史：主机侧把历史工具参数/输出转摘要（remote.history.configure）
+      // 精简历史：支持的主机过滤成功的普通工具调用（remote.history.configure）
       this.applyCompactHistory().catch(() => undefined);
       this.connectCount += 1;
       this.connectedAt = Date.now();
@@ -2867,7 +2867,7 @@ export class AppRuntime {
     if (!this.historyHasMore || this.loadingOlderHistory) {
       return;
     }
-    const before: number = this.oldestHistorySeq;
+    let before: number = this.oldestHistorySeq;
     if (before < 0) {
       // 首屏没给出可用 seq（空会话、主机未回游标）：没有翻页锚点，收手
       this.historyHasMore = false;
@@ -2876,38 +2876,41 @@ export class AppRuntime {
     this.loadingOlderHistory = true;
     this.notify();
     try {
-      const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
-      if (this.currentSessionId !== sessionId || this.harness !== harness) {
-        return;
-      }
-      const older: ChatItem[] = foldHistory(page.entries);
-      if (older.length > 0) {
-        const cut: number = oldestSeqOf(page.entries);
-        // 已经有的 seq 不再插一遍（翻页边界偶尔会重叠一两条）
-        const seen: number[] = [];
-        for (const item of this.messages) {
-          if (item.seq > 0) {
-            seen.push(item.seq);
+      for (let index: number = 0; index < 3; index++) {
+        const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
+        if (this.currentSessionId !== sessionId || this.harness !== harness || this.oldestHistorySeq !== before) {
+          break;
+        }
+        const older: ChatItem[] = foldHistory(page.entries);
+        if (older.length > 0) {
+          // 已经有的 seq 不再插一遍（翻页边界偶尔会重叠一两条）
+          const seen: number[] = [];
+          for (const item of this.messages) {
+            if (item.seq > 0) {
+              seen.push(item.seq);
+            }
           }
-        }
-        const kept: ChatItem[] = [];
-        for (const item of older) {
-          if (item.seq > 0 && seen.includes(item.seq)) {
-            continue;
+          const kept: ChatItem[] = [];
+          for (const item of older) {
+            if (item.seq > 0 && seen.includes(item.seq)) {
+              continue;
+            }
+            kept.push(item);
           }
-          kept.push(item);
+          const merged: ChatItem[] = kept.concat(this.messages);
+          this.messages = merged;
+          this.rememberHistory(sessionId, merged);
+          this.scheduleImageHydration();
         }
-        const merged: ChatItem[] = kept.concat(this.messages);
-        this.messages = merged;
-        this.rememberHistory(sessionId, merged);
-        if (cut >= 0) {
-          this.oldestHistorySeq = cut;
-        }
-        this.scheduleImageHydration();
+        const cut: number = page.compactOldestSeq ?? oldestSeqOf(page.entries);
+        this.historyHasMore = page.hasMore && cut >= 0 && cut < before;
+        if (cut >= 0 && cut < before) this.oldestHistorySeq = cut;
+        this.clearRetry();
+        logInfo('session/page before=' + before + ' -> ' + older.length + ' item(s), hasMore=' + page.hasMore);
+        if (!this.historyHasMore || page.compactOldestSeq === undefined ||
+          older.some((item: ChatItem) => item.kind === 'user' || item.kind === 'assistant')) break;
+        before = cut;
       }
-      this.historyHasMore = page.hasMore;
-      this.clearRetry();
-      logInfo('session/page before=' + before + ' -> ' + older.length + ' item(s), hasMore=' + page.hasMore);
     } catch (error) {
       const text: string = errorMessage(error);
       logWarn('session/page failed: ' + text);
@@ -4851,7 +4854,7 @@ export class AppRuntime {
     }
     this.messages = foldHistory(page.entries);
     this.historyHasMore = page.hasMore;
-    this.oldestHistorySeq = oldestSeqOf(page.entries);
+    this.oldestHistorySeq = page.compactOldestSeq ?? oldestSeqOf(page.entries);
     this.rememberHistory(sessionId, this.messages);
     // 历史里的图片只有 attachmentId，这里排程补水（自动打开的会话也走这条）
     this.scheduleImageHydration();
@@ -4873,6 +4876,10 @@ export class AppRuntime {
       }
     }
     this.generating = running;
+    if (page.compactOldestSeq !== undefined && page.hasMore &&
+      !this.messages.some((item: ChatItem) => item.kind === 'user' || item.kind === 'assistant')) {
+      this.loadOlderHistory().catch(() => undefined);
+    }
     this.notify();
     this.refreshProjections().catch(() => undefined);
   }
@@ -5388,11 +5395,15 @@ export class AppRuntime {
   /** 把「精简历史」设置同步给主机；失败不打扰用户，只记日志。 */
   async applyCompactHistory(): Promise<void> {
     const core: RemoteClientCore | undefined = this.core;
-    if (core === undefined) {
+    if (core === undefined || !this.hostFeatures?.capabilities.includes('remote.history.compact.v1')) {
       return;
     }
     try {
-      await core.rpc('remote.history.configure', { 'compact': this.compactHistory }, 6000,
+      const params: Record<string, Object> = { 'compact': this.compactHistory };
+      if (this.compactHistory && this.hostFeatures?.capabilities.includes('remote.history.filter-tools.v1')) {
+        params['filterTools'] = true;
+      }
+      await core.rpc('remote.history.configure', params, 6000,
         'remote.history.configure');
       LinkLog.write('conn', '精简历史=' + (this.compactHistory ? '开' : '关') + ' 已同步给主机');
     } catch (error) {
@@ -5596,7 +5607,7 @@ export class AppRuntime {
     const silence: number = relay !== undefined ? relay.silenceMs() : -1;
     rows.push('链路：' + (silence < 0 ? '未知'
       : (Math.round(silence / 100) / 10) + ' 秒前收到过数据'));
-    rows.push('精简历史：' + (this.compactHistory ? '开（历史工具输出转摘要）' : '关'));
+    rows.push('精简历史：' + (this.compactHistory ? '开（精简工具记录）' : '关'));
     return rows;
   }
 

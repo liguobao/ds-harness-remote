@@ -9,6 +9,7 @@ import {
 } from './remote-gateway.js'
 import type { RemoteClientCore } from './index.js'
 import {
+  compactPageBoundary,
   REMOTE_COMPACTION_CAPABILITY,
   REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY,
   type SessionListArchivedFilter,
@@ -310,6 +311,7 @@ export interface HarnessHistoryEntry {
 }
 
 export interface HarnessSessionHistoryPage {
+  compactOldestSeq?: number
   events: HarnessHistoryEntry[]
   hasMore: boolean
   throughSeq?: number
@@ -919,7 +921,7 @@ export class HarnessAlphaClient {
   async sessionHistory(sessionId: string, beforeSeq?: number, maxMessages = 60, parentSessionId?: string): Promise<HarnessSessionHistoryPage> {
     if (beforeSeq !== undefined) {
       const throughSeq = this.followCursors.get(sessionId) ?? beforeSeq
-      const page = await this.callValue<{ records: unknown[]; hasMore: boolean }>('session/page', {
+      const page = await this.callValue<{ records: unknown[]; hasMore: boolean; compactOldestSeq?: number }>('session/page', {
         request: {
           address: this.sessionAddress(sessionId, parentSessionId),
           throughSeq,
@@ -927,8 +929,10 @@ export class HarnessAlphaClient {
           maxMessages,
         },
       })
+      const events = historyEntriesFromRecords(Array.isArray(page.records) ? page.records : [])
       return {
-        events: historyEntriesFromRecords(Array.isArray(page.records) ? page.records : []),
+        events,
+        ...compactPageBoundary(page.compactOldestSeq, beforeSeq, events),
         hasMore: page.hasMore === true,
         throughSeq,
       }
@@ -973,10 +977,17 @@ export class HarnessAlphaClient {
     }
     const snapshot = first.value
     const cursor = typeof snapshot.cursor === 'number' ? snapshot.cursor : undefined
+    const events = historyEntriesFromRecords(Array.isArray(snapshot.records) ? snapshot.records : [])
+    let boundary: ReturnType<typeof compactPageBoundary>
+    try {
+      boundary = compactPageBoundary(snapshot.compactOldestSeq, undefined, events)
+    } catch {
+      await this.closeSessionFollow()
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid history boundary.')
+    }
     if (cursor !== undefined) this.followCursors.set(sessionId, cursor)
     handle.durableCursor = cursor ?? -1
     handle.transientInGap = 0
-    const events = historyEntriesFromRecords(Array.isArray(snapshot.records) ? snapshot.records : [])
     if (this.host.sessionFormat === 3) {
       handle.assistant = assistantStreamBaseline(snapshot.assistantStream)
       if (handle.assistant !== undefined && handle.assistant.nextIndex >= 0
@@ -1002,6 +1013,7 @@ export class HarnessAlphaClient {
     void this.pumpSessionFollow(handle, iterator).catch(error => this.emitStreamFailure(handle, this.sessionFollow, error))
     return {
       events,
+      ...boundary,
       hasMore: snapshot.hasMore === true,
       ...(cursor === undefined ? {} : { throughSeq: cursor }),
     }

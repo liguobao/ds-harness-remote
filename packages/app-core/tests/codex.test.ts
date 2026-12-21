@@ -248,6 +248,16 @@ describe('Android CodeX Remote projection', () => {
     await expect(loadCodexCatalog(client)).rejects.toThrow()
   })
 
+  it('allows an empty filtered Codex page only with an advancing boundary', async () => {
+    const result = { header: { id: 'codex:thread' }, records: [], hasMore: true }
+    const request = vi.fn().mockResolvedValueOnce({ ...result, compactOldestSeq: 0 })
+      .mockResolvedValueOnce({ ...result, compactOldestSeq: 4 }).mockResolvedValueOnce(result)
+    const client = { request } as unknown as CodexRemoteClient
+    await expect(readCodexHistoryPage(client, 'thread', 4)).resolves.toEqual({ events: [], hasMore: true, compactOldestSeq: 0 })
+    await expect(readCodexHistoryPage(client, 'thread', 4)).rejects.toThrow()
+    await expect(readCodexHistoryPage(client, 'thread', 4)).rejects.toThrow()
+  })
+
   it('accepts only the bounded native History page shape', async () => {
     const client = {
       request: vi.fn(async () => ({

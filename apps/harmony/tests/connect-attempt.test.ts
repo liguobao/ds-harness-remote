@@ -104,6 +104,20 @@ describe('AppRuntime session body search', () => {
     })))
   })
 
+  it('keeps the original compact boundary when all tools on a history page were removed', async () => {
+    const app = new Runtime()
+    const sessionPage = vi.fn().mockResolvedValueOnce({ entries: [], hasMore: true, compactOldestSeq: 12 })
+      .mockResolvedValueOnce({ entries: [], hasMore: false, compactOldestSeq: 2 })
+    app.harness = { sessionPage }
+    app.currentSessionId = 's'
+    app.historyHasMore = true
+    app.oldestHistorySeq = 20
+    await app.loadOlderHistory()
+    expect(sessionPage.mock.calls.map(args => args[1])).toEqual([20, 12])
+    expect(app.historyHasMore).toBe(false)
+    expect(app.oldestHistorySeq).toBe(2)
+  })
+
   it('prefers a matching snippet on an older page and stops when the cursor stalls', async () => {
     await runScenarios(['older', 'stalled'].map(mode => ({
       name: mode,

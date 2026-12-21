@@ -165,7 +165,7 @@ export async function reconcileActiveCodexSession(
     runtime.activeCodexTimeline = syncActiveCodexTurn(runtime.activeCodexTimeline, undefined)
   }
   const folded = foldHistory(history.events, target.sessionId, true)
-  const oldest = oldestSeq(history.events)
+  const oldest = history.compactOldestSeq ?? oldestSeq(history.events)
   const canPersistSnapshot = Boolean(get().config?.baseUrl && get().selectedDevice?.identityKey)
   const memoryScope = browseScope(get())
   let applied = false

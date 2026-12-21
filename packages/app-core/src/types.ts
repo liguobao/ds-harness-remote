@@ -260,6 +260,7 @@ export interface HistoryEntry {
 }
 
 export interface SessionHistoryPage {
+  compactOldestSeq?: number
   events: HistoryEntry[]
   hasMore: boolean
   activeTurnId?: string

@@ -1938,6 +1938,21 @@ describe('HarnessAlphaClient', () => {
     await client.close()
   })
 
+  it('preserves the compact pagination boundary independently of the live follow cursor', async () => {
+    const core = new ScriptedCore()
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, () => undefined)
+    const opening = client.sessionHistory('s')
+    await vi.waitFor(() => expect(core.streamIdFor('session/follow')).toBeTruthy())
+    core.emit({ event: 'harness.remote.frame', data: {
+      streamId: core.streamIdFor('session/follow'), hasValue: true,
+      value: { type: 'snapshot', cursor: 88, records: [], hasMore: true, compactOldestSeq: 42 },
+    } })
+    await expect(opening).resolves.toMatchObject({ throughSeq: 88, compactOldestSeq: 42, hasMore: true })
+    vi.spyOn(core, 'rpc').mockResolvedValueOnce({ ok: true, value: { records: [], hasMore: true, compactOldestSeq: 12 } })
+    await expect(client.sessionHistory('s', 42)).resolves.toEqual({ events: [], throughSeq: 88, compactOldestSeq: 12, hasMore: true })
+    await client.close()
+  })
+
   it('reads another session read-only via session/page without closing an active sessionFollow', async () => {
     const core = new ScriptedCore()
     const frames: Array<{ rpcId: string; payload: Record<string, unknown> }> = []

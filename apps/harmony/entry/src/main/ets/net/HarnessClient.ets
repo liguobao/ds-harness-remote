@@ -157,6 +157,7 @@ export class HarnessHistoryEntry {
 }
 
 export class HistoryPage {
+  compactOldestSeq?: number;
   entries: HarnessHistoryEntry[] = [];
   hasMore: boolean = false;
   throughSeq: number = -1;
@@ -1192,6 +1193,10 @@ export class HarnessAlphaClient {
     const records: Object[] | undefined = root !== undefined ? asArray(root['records']) : undefined;
     const page: HistoryPage = new HistoryPage();
     page.entries = records !== undefined ? entriesFromRecords(records) : [];
+    const boundary: Object | undefined = root?.['compactOldestSeq'];
+    if (typeof boundary === 'number' && Number.isSafeInteger(boundary) && boundary >= 0 && boundary < beforeSeq) {
+      page.compactOldestSeq = boundary;
+    }
     page.hasMore = root !== undefined ? asBool(root['hasMore']) === true : false;
     page.throughSeq = throughSeq;
     return page;
@@ -1335,6 +1340,10 @@ export class HarnessAlphaClient {
     const records: Object[] | undefined = asArray(snapshot['records']);
     const page: HistoryPage = new HistoryPage();
     page.entries = records !== undefined ? entriesFromRecords(records) : [];
+    const boundary: Object | undefined = snapshot['compactOldestSeq'];
+    if (typeof boundary === 'number' && Number.isSafeInteger(boundary) && boundary >= 0) {
+      page.compactOldestSeq = boundary;
+    }
     page.hasMore = asBool(snapshot['hasMore']) === true;
     if (typeof cursorRaw === 'number') {
       page.throughSeq = cursorRaw;
