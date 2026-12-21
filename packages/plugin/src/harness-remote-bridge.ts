@@ -161,6 +161,10 @@ const SESSION_LIST_INVALIDATING_EVENTS = new Set([
 
 const core03Calls = [
   'actionCards/act',
+  'cuaAccess/animationsAvailable',
+  'cuaAccess/previewAvailable',
+  'cuaAccess/sessionAppIcon',
+  'userQuestions/holdTimeout',
   'goals/get',
   'mcpManager/probe',
   'mcpManager/restart',
@@ -170,7 +174,22 @@ const core03Calls = [
   'subagents/interruptByUser',
   'subagents/selectModelByUser',
 ]
-const core03Streams = ['mcpManager/watch', 'sessionAutoResume/watch', 'sessionStatus/follow']
+const core03Streams = [
+  'cuaAccess/sessionApps',
+  'mcpManager/watch',
+  'sessionAutoResume/watch',
+  'sessionStatus/follow',
+  'userQuestions/watchTimeout',
+]
+
+// RC.4 grants application and system-input access for a session or longer.
+// Delegate this delivery to other owner clients without exposing the grant here.
+function requiresLocalCuaConsent(frame: Record<string, unknown>): boolean {
+  if (frame.event !== 'user-questions/request' || !isRecord(frame.request)) return false
+  const questions = frame.request.questions
+  return Array.isArray(questions) && questions.some(question => isRecord(question)
+    && (question.id === 'cua-app-access' || question.id === 'cua-system-input'))
+}
 
 /** Fixed Typert Remote subset exposed to authenticated peers. */
 export const HARNESS_REMOTE_ALLOWLIST = [
@@ -1212,6 +1231,14 @@ export class HarnessRemoteBridge {
         if (forwardedEvents) {
           if (isRecord(value) && value.type === 'ready') {
             eventClientId = typeof value.clientId === 'string' ? value.clientId : undefined
+          }
+          if (isRecord(value) && value.type === 'waterfall' && requiresLocalCuaConsent(value)) {
+            if (!eventClientId || typeof value.eventId !== 'string') throw new RpcError('INVALID_MESSAGE', 'Invalid Host question.')
+            const result = await this.gateway.dispatch('$events/result', {
+              args: { clientId: eventClientId, eventId: value.eventId, outcome: { kind: 'next' } },
+            }, signal)
+            if (!result.ok) throw new RpcError('METHOD_NOT_ALLOWED', 'Cannot delegate Host consent.')
+            continue
           }
           if (eventClientId && this.hive && isRecord(value) && value.type === 'waterfall'
             && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue

@@ -23,7 +23,7 @@ import type { AppState } from './store-state'
 
 /** Prompt actions use the store's single connection/session runtime. */
 export function createPromptActions(access: SessionAccess): Pick<AppState,
-  'sendMessage' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'respondApproval' | 'respondQuestion'> {
+  'sendMessage' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'respondApproval' | 'holdQuestionTimeout' | 'respondQuestion'> {
   const { get, set, runtime } = access
   let stopOperation = 0
   let cancelRequested: AppState['pendingHarnessCommand']
@@ -290,6 +290,16 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
       }
     },
 
+    holdQuestionTimeout(itemId) {
+      const item = findQuestion(get().messages, itemId)
+      if (!item?.frameRpcId || item.callId !== undefined || item.outcome !== undefined
+        || item.questionState !== 'open' || get().selectedSession?.sessionId !== item.sessionId) return
+      try {
+        void runtime.connection.requireProxy().holdQuestionTimeout(item.frameRpcId, item.sessionId).catch(() => undefined)
+      } catch {
+        // A disconnect leaves the Host countdown authoritative.
+      }
+    },
     async respondQuestion(itemId, selected, custom) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCursorFrames()
