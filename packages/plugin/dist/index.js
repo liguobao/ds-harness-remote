@@ -83507,7 +83507,7 @@ var RemoteSessionHistoryCache = class {
         ...snapshot2,
         ...isRecord5(snapshot2.assistantStream) ? { assistantStream: { ...snapshot2.assistantStream, revision: 0 } } : {}
       },
-      sameClient: entry2.client === client,
+      sameClient: entry2.snapshotClient === client,
       cursor: cursor3
     };
   }
@@ -83525,12 +83525,13 @@ var RemoteSessionHistoryCache = class {
     const cloned = cloneStructured(sourceFrame);
     this.invalidateUnary(id7, existing);
     existing.client = client;
+    existing.snapshotClient = client;
     existing.snapshot = cloned;
     touchLru(this.sessions, id7, existing, MAX_CACHED_SESSIONS);
   }
   prependBackfilledRecords(client, sessionId, backfilled) {
     const entry2 = this.sessions.get(sessionId);
-    if (entry2 === void 0 || entry2.client !== client || entry2.snapshot === void 0 || !Array.isArray(entry2.snapshot.records)) return;
+    if (entry2 === void 0 || entry2.snapshotClient !== client || entry2.snapshot === void 0 || !Array.isArray(entry2.snapshot.records)) return;
     const bySeq = /* @__PURE__ */ new Map();
     for (let i = 0; i < backfilled.length; i += 1) {
       const item = backfilled[i];
@@ -83563,7 +83564,7 @@ var RemoteSessionHistoryCache = class {
   recordFollowFrame(client, sessionId, frame) {
     if (sessionId.length === 0 || !isRecord5(frame)) return;
     const entry2 = this.sessions.get(sessionId);
-    if (entry2 === void 0 || entry2.client !== client || entry2.snapshot === void 0) return;
+    if (entry2 === void 0 || entry2.snapshotClient !== client || entry2.snapshot === void 0) return;
     if (frame.type === "event" && isRecord5(frame.event) && typeof frame.event.seq === "number") {
       const seq = frame.event.seq;
       const currentCursor = typeof entry2.snapshot.cursor === "number" ? entry2.snapshot.cursor : -1;
@@ -83628,6 +83629,7 @@ var RemoteSessionHistoryCache = class {
     const entry2 = existing ?? { unary: /* @__PURE__ */ new Map() };
     if (entry2.client !== void 0 && entry2.client !== client) {
       entry2.unary.clear();
+      entry2.snapshotClient = void 0;
     }
     entry2.client = client;
     touchLru(entry2.unary, key, { client, value: cloned }, MAX_UNARY_PAGES_PER_SESSION);
@@ -83658,7 +83660,7 @@ var RemoteSessionHistoryCache = class {
   }
   slicePageFromSnapshot(client, sessionId, payload) {
     const entry2 = this.sessions.get(sessionId);
-    if (entry2 === void 0 || entry2.client !== client || entry2.snapshot === void 0) return void 0;
+    if (entry2 === void 0 || entry2.snapshotClient !== client || entry2.snapshot === void 0) return void 0;
     if (entry2.snapshot.hasMore === true) return void 0;
     return this.sliceSnapshotRecords(entry2.snapshot, payload);
   }
