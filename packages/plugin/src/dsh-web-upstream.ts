@@ -88,6 +88,11 @@ export function resolveDshWebRuntime(
   rootCtx?: DshWebContextLike,
 ): DshWebRuntime | undefined {
   if (!hasWebGuiSurface(ctx, rootCtx)) return
+  return resolvePluginWebRuntime(ctx, rootCtx)
+}
+
+/** Plugin HTTP handlers may exist without a mounted Web GUI. */
+export function resolvePluginWebRuntime(ctx: DshWebContextLike, rootCtx?: DshWebContextLike): DshWebRuntime | undefined {
   const listener = safeGetService(ctx, 'webServer') as { getOrigin?(): string } | undefined
   const auth = safeGetService(ctx, 'connection') as (Partial<DshWebBrowserAuth> & { admit?: DshWebEntryUrlAuth['admit'] }) | undefined
   if (typeof listener?.getOrigin !== 'function') return
@@ -156,7 +161,7 @@ export async function openDshWebUpstream(resolveRuntime: ResolveRuntime, signal:
   }
 }
 
-async function browserCookie(runtime: DshWebRuntime, signal: AbortSignal): Promise<string> {
+export async function browserCookie(runtime: DshWebRuntime, signal: AbortSignal): Promise<string> {
   if ('auth' in runtime) return legacyBrowserCookie(runtime)
   return entryUrlBrowserCookie(runtime.origin, runtime.entryAuth, signal)
 }

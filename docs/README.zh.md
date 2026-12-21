@@ -42,7 +42,7 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 
 ## 主要特性
 
-- [第三方插件 RPC 授权示例](../examples/dsh-rpc-demo/README.md) — 按插件开启远程访问，或在高级设置中单独授权某个方法。
+- [第三方插件 RPC 授权示例](../examples/dsh-rpc-demo/README.md) — 一个插件开关统一授权 RPC、Fetch 与 WebServer 接口。
 - 从另一台设备（Web、PC、移动端）远程到本地Harness实例：DSH 优先，CodeX、Cursor、Antigravity 一样可用。
 - 已支持 DeepSeek Harness 桌面版，安装即可使用。原生界面，不另外维护一套桌面会话 UI。
 - 支持新建工作区、模型配置、对话模型切换，远端如本地一样丝滑。

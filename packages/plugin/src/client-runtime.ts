@@ -1312,6 +1312,9 @@ export class ClientModeRuntime {
     if (remote === undefined || this.status().mode !== 'remote') {
       throw new ClientModeError('REMOTE_NOT_CONNECTED', 'No Remote Host is selected.', true)
     }
+    if (route === 'plugin.http' && this.status().backend !== 'harness') {
+      throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Plugin HTTP requires a Harness workspace.')
+    }
     if (route === 'api/session/uploadFileBinary' && this.codexVirtual !== undefined) {
       const virtual = this.codexVirtual
       const request = record(body)

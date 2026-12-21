@@ -161,6 +161,7 @@ export interface HostAuthorizationControl {
   applyHiveChange?(target: import('./hive/settings.js').HiveChange): Promise<boolean>
   setTerminalEnabled?(enabled: boolean): void
   setLoopbackPorts?(ports: readonly number[]): void
+  pluginHttpOwner?(endpoint: string): string | undefined
   remoteRpcPlugins?(): import('./remote-rpc-plugins.js').RemoteRpcPlugin[]
   setRemoteRpcAllowlist?(endpoints: readonly string[], grants?: ResolvedConfig['remoteRpcPluginGrants']): void
   pairingControl?(action: 'start' | 'status' | 'confirm' | 'cancel', input: { sessionId?: string; verificationCode?: string }): Promise<import('./pairing-contract.js').HostPairingView | undefined>

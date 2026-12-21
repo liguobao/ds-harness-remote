@@ -60,6 +60,10 @@
       "path": "account/authorization.json"
     },
     {
+      "name": "plugin-http",
+      "path": "negotiation/plugin-http.json"
+    },
+    {
       "name": "transport-upgrade-rpc",
       "path": "negotiation/transport-upgrade-rpc.json"
     },

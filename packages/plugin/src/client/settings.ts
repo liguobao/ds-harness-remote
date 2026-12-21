@@ -894,12 +894,23 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       const pending = endpoints.filter(endpoint => !allowed.includes(endpoint))
       const inactive = grant?.endpoints.filter(endpoint => !endpoints.includes(endpoint)) ?? []
       const enabled = grant !== undefined || allowed.length > 0
+      const visible = enabled ? allowed : endpoints
+      const counts = new Map<string, number>()
+      for (const key of visible) {
+        const kind = key.startsWith('fetch ') ? 'Fetch' : key.startsWith('web ') ? 'WebServer' : 'RPC'
+        counts.set(kind, (counts.get(kind) ?? 0) + 1)
+      }
       if (enabled) enabledPlugins++
       const disabled = rpcDisabled || remoteRpcAllowlistDirty
       return React.createElement('div', { className: 'dshRemoteRpcRow', key: packageName },
         React.createElement('div', { className: 'dshRemoteRpcMethods' },
           React.createElement('strong', null, packageName),
-          React.createElement('code', null, (enabled ? allowed : endpoints).join(' · ')),
+          visible.length > 0
+            ? React.createElement('details', { className: 'dshRemoteRpcAdvanced' },
+              React.createElement('summary', null, settingsChevron,
+                [...counts].map(([label, count]) => `${label} ${count}`).join(' · ')),
+              ...visible.map(key => React.createElement('div', { key }, React.createElement('code', null, key))))
+            : null,
           inactive.length > 0 ? React.createElement('p', null, t('remoteRpcInactive'), ' ',
             React.createElement('code', null, inactive.join(' · '))) : null,
           enabled && pending.length > 0 ? React.createElement('div', { className: 'dshRemoteRpcPending' },
@@ -921,7 +932,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       React.createElement('div', { className: 'dshRemoteRpcAllowlist' },
         React.createElement('div', null,
           React.createElement('strong', null, t('remoteRpcManual')),
-          React.createElement('span', { className: 'dshRemoteAcpCountText' }, ` · ${rpcCount}/${MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS} RPC`),
+          React.createElement('span', { className: 'dshRemoteAcpCountText' }, ` · ${rpcCount}/${MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS}`),
           React.createElement('p', null, t('remoteRpcManualHint'))),
         React.createElement('textarea', {
           rows: 4,
@@ -968,7 +979,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         remoteRpcAllowlistDirty
           ? React.createElement('span', { className: 'dshRemoteNotice', role: 'status' }, t('remoteRpcAllowlistUnsaved'))
           : null,
-        manualRpcSetting))
+        remoteRpcAllowlist.length || remoteRpcAllowlistDirty ? manualRpcSetting : null))
 
     const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
