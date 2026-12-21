@@ -8,6 +8,17 @@ from pathlib import Path
 
 from haru_android import DISPOSABLE, DeviceError, android_target
 
+MODEL_CATALOG = Path(__file__).resolve().with_name("deepseek-models.json")
+DEEPSEEK_SETTINGS = (
+    'model_provider="deepseek"',
+    'model="deepseek-flash"',
+    'model_reasoning_effort="high"',
+    'model_providers.deepseek.name="deepseek"',
+    'model_providers.deepseek.base_url="https://api.deepseek.com/"',
+    'model_providers.deepseek.wire_api="responses"',
+    'model_providers.deepseek.env_key="DEEPSEEK_API_KEY"',
+)
+
 CHECKS = {
     "BUILD": ["build_failed", "host_offline", "server_start_failed"],
     "DEVICE": ["adb_offline", "fresh_user_creation_failed", "app_unavailable"],
@@ -117,9 +128,17 @@ def run(target):
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as private:
             schema, result = (Path(private) / n for n in ("schema", "result"))
             schema.write_text(json.dumps(SCHEMA))
-            args = ["timeout", "--kill-after=30s", "80m", "codex", "exec", "--sandbox",
-                    "danger-full-access", "--json", "--output-schema", str(schema),
-                    "--output-last-message", str(result), "-C", os.environ["GITHUB_WORKSPACE"], "-"]
+            # The runner's shared ChatGPT quota blocks this job. Run the E2E
+            # agent against the DeepSeek Responses API with its own API key.
+            settings = (
+                *DEEPSEEK_SETTINGS,
+                f'model_catalog_json={json.dumps(str(MODEL_CATALOG))}',
+            )
+            args = ["timeout", "--kill-after=30s", "80m", "codex", "exec"]
+            for setting in settings:
+                args += ["-c", setting]
+            args += ["--sandbox", "danger-full-access", "--json", "--output-schema", str(schema),
+                     "--output-last-message", str(result), "-C", os.environ["GITHUB_WORKSPACE"], "-"]
             with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL) as proc:
                 proc.stdin.write(prompt.encode())

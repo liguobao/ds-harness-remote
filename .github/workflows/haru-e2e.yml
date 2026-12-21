@@ -94,6 +94,8 @@ jobs:
 
       - name: Run dsh-e2e locally
         shell: bash
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           set -eo pipefail
           preflight() { printf 'Haru E2E preflight: %s\n' "$1" > "$HARU_REPORT"; }
@@ -111,6 +113,10 @@ jobs:
           fi
           if ! codex --version >/dev/null 2>&1; then
             preflight "Codex CLI missing or unusable for the runner service account"
+            exit 1
+          fi
+          if [[ -z "${DEEPSEEK_API_KEY:-}" ]]; then
+            preflight "DeepSeek API key is missing for the runner service account"
             exit 1
           fi
           if [[ ! -r "${CODEX_HOME:-$HOME/.codex}/skills/dsh-e2e/SKILL.md" ]]; then
