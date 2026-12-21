@@ -4,45 +4,35 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 
 ## 中文
 
-- **DSH Go 蜂巢（实验性）** · 手机上可将不同电脑上的 DSH、Codex 和 ACP 成员拉进同一个群，群发消息、点名回复或跨主机转派任务。访客自动匹配本机工作区。请只在互信的 Host 上启用「蜂窝模式」，并在已配对的手机上打开「和其他设备互通」。
-- **选中后追问** · Android 和 iOS 长按助手回复可选中文字，点「询问智能体」可连续引用多段。Android 还可从系统选词菜单直接追问。在 Android 和 iOS 17 及以上版本中，即使段落之间隔着工具卡片，也能跨段拖选。复制整轮正文时会略过工具输出。
-- **移动端会话** · Android 和 iOS 支持用外接键盘按 Enter 发送。支持分叉的会话可从指定消息创建分支。归档 Harness 会话或删除快捷提示词后，6 秒内可撤销。运行 `/compact` 期间仍可发送普通消息。修复停止压缩后切换会话可能误停新任务的问题。
-- **DS-Bot 与任务进度** · 在 Android 和 iOS 的 Bot 单聊中，可对每条新消息选择「插话」或「排队」，支持折叠队列和一键回到最新消息。中途打开会话也能看到模型重试进度，失败详情可长按复制。待处理收件箱和通知显示 Codex 子代理的任务名。
-- **移动端界面** · 新增 Plum，现有 13 套强调色。高对比度可跟随系统，触感反馈可单独关闭。优化长对话的流式排版，修复工具卡片折叠后仍露出一行文字的问题。Android 切换会话或收起键盘时更好地保留阅读位置。iOS 的审批卡片固定在滚动列表外，自动滚动时也能点中。
-- **视频与图片** · Android 和 iOS 可在应用内播放工作区视频，重播和保存时复用已下载的文件。Android 可换用其他播放器，iOS 在系统确认保存后立即提示结果。聊天图片使用缓存，较大的 GIF 点按后播放。
-- **鸿蒙** · 新增 DS-Bot 单聊和群聊，可发送文字、查看历史和流式回复。普通会话中可将排队消息提前发送或移出队列，发送失败后可逐条重试或丢弃。支持选中文字后追问、查看 Markdown 表格和整块复制代码。输入框新增拍照入口，Host 支持时还可上传文件。可从工作区新建会话、搜索轨迹，点击文件路径跳到指定行。
-- **Codex 与 ACP** · 新增 GitHub Copilot CLI 文本对话。Antigravity 支持恢复会话、从指定消息分叉并同步运行状态。在 Android 和 iOS 上可向 Codex 发送长截图，也可在父子会话间跳转。修复切换模型提供商后历史缺失，以及回执迟到或重新加载历史时提问排在回复之后的问题。
-- **桌面端与插件设置** · 恢复本地和远程任务完成通知。可在 Remote 设置中按插件授权 RPC 方法，新方法需再次确认。在「蜂窝模式」中可查看群成员和所在主机，调整本机成员权限。Windows 启动通过 npm 安装的原生 Codex 时不再弹出终端窗口。
-- **设备配对与自部署** · 自部署 Server 扫码配对时，至少一端须已登记在部署者账号下。撤销后需重新扫码确认，不影响其他 Host 的连接。无界面 Host 可保留原设备身份重新授权。修复并发登录导致新凭据失效和长设备名导致信任记录加载失败的问题。
-- **移动端连接恢复** · Android 在后台断线后最多重连三次，断网时暂停。iOS 回到前台时检查连接。网络恢复后，两端可从中继切回直连。若会话历史或订阅暂时无法加载，会在同一连接上最多重试两次，不会重发消息或审批。
-- **Host 与连接** · 缩短 Host 断线后首次重连原网关的等待时间。网关改派后，Host 和桌面端会重新查询地址。macOS 桌面自带的 Node 无法加载原生 WebRTC 时，可改用独立安装的 Node。修复部分 Tailscale 路由误标为局域网直连的问题。共享模型分批处理集中返回的内容，减少流式回复中断。
-- **独立 P2P SDK** · 同一局域网内的两台 Node.js 设备可使用 `mode: 'lan'` 和相同的 `pairKey` 直连，无需信令服务器。浏览器不支持此模式，连接超时不会回退到共享服务。
+- **DSH Go 蜂巢（实验性）** · 在手机上把不同电脑的 DSH、Codex 和 ACP 成员拉进同一个群，群发消息、点名或转派任务。仅在互信设备间开启互通。
+- **移动端会话** · Android 和 iOS 可选中多段回复追问、复制整轮正文、从指定消息分叉，支持外接键盘按 Enter 发送。运行 `/compact` 时仍可发送普通消息。
+- **DS-Bot 与任务** · Android 和 iOS 的 Bot 单聊可逐条选择插话或排队，支持折叠队列、一键回到最新消息。聊天页显示模型重试进度，通知显示 Codex 子代理任务名。
+- **移动端界面与文件** · 新增 Plum 配色、高对比度和触感反馈开关。工作区视频可在应用内播放，重播和保存时复用已下载的文件。Android 上翻长对话时更稳定，iOS 审批卡片不再随消息滚动。
+- **鸿蒙** · 新增 DS-Bot 单聊和群聊，支持引用追问、拍照、Markdown 表格和轨迹搜索。普通会话可调整发送队列，失败消息可逐条重试或丢弃。
+- **Codex 与 ACP** · 新增 GitHub Copilot CLI 文本对话。Antigravity 支持恢复和分叉会话。移动端 Codex 支持长截图和父子会话跳转，修复历史缺失和提问排在回复之后的问题。
+- **桌面端与插件** · 恢复任务完成通知。Remote 设置可按插件授权 RPC 方法，查看蜂窝成员和调整本机权限。Windows 启动通过 npm 安装的原生 Codex 时不再弹出终端窗口。
+- **配对与自部署** · 扫码配对时至少一端须已登记在部署者账号下。撤销后需重新扫码，不影响其他 Host。无界面 Host 可保留设备身份重新授权。
+- **连接恢复** · Android 后台最多重连三次，iOS 回到前台时检查连接。两端重连后可重试读取历史和恢复订阅，不重发消息或审批。Host 和桌面端支持网关改派后自动更新地址。
+- **独立 P2P SDK** · 同一局域网内的两台 Node.js 设备可用 `mode: 'lan'` 和相同的 `pairKey` 直连，无需信令服务器。
 
 ## English
 
-- **DSH Go Hive (experimental)** · Bring DSH, Codex and ACP agents from different computers into one group on your phone. Broadcast to everyone, mention one member for a reply or reassign a task to another computer. Guests automatically select a local workspace. Enable Hive only on trusted Hosts and turn on cross-device sharing on the paired phone.
-- **Ask about a passage** · On Android and iOS, long-press a reply, select text and tap Ask Agent. Quote several passages in one question. Android also offers Ask Agent in the system selection menu. Android and iOS 17 or later support selecting text across tool cards in a single reply. Copy a full reply without including tool output.
-- **Mobile sessions** · On Android and iOS, press Enter on a hardware keyboard to send. Fork a supported chat directly from a message. You have six seconds to undo archiving a Harness chat or deleting a saved prompt. You can keep sending regular messages during `/compact`. Switching chats after stopping compaction no longer interrupts a task in the new chat.
-- **DS-Bot and task progress** · In direct Bot chats on Android and iOS, choose Steer or Queue for each message, collapse the queue or jump to the latest message. Model retries are visible even when you open a chat mid-run. Long-press error details to copy them. Inbox items and notifications show Codex subagent task names.
-- **Mobile interface** · Plum brings the number of accent palettes to 13. High contrast can follow the system, and haptics have a separate switch. Long chats render more smoothly while streaming. Collapsed tool cards no longer show stray text. Android better preserves your reading position when switching chats or dismissing the keyboard. On iOS, approval cards stay in place as replies scroll.
-- **Video and images** · Play workspace videos in the Android and iOS apps and reuse downloads for replay and saving. Android offers another player if playback fails. iOS confirms saves as soon as the system does. Chats cache images and play large GIFs on tap.
-- **HarmonyOS** · Send text in DS-Bot direct and group chats, read history and follow streaming replies. Manage queued messages in regular chats and retry or discard failed messages individually. Quote selected text, read Markdown tables and copy entire code blocks. Take photos from the composer and upload files on supported Hosts. Start a chat from a workspace, search the activity timeline and follow file links to a specific line.
-- **Codex and ACP** · Added text chat with GitHub Copilot CLI. Resume Antigravity sessions, fork from a message and follow live status. On Android and iOS, send long screenshots to Codex and switch between parent and subagent sessions. Fixed missing history after switching providers and questions appearing below replies when acknowledgments arrive late or history reloads.
-- **Desktop and plugin settings** · Desktop notifications are back for local and remote task completion. Grant RPC access by plugin in Remote settings. New methods require fresh approval. Hive lists members and their Hosts and lets you change permissions for local members. On Windows, launching native Codex installed via npm no longer opens a terminal window.
-- **Device pairing and self-hosting** · QR pairing on a self-hosted Server requires at least one device registered to the operator’s account. Pair again after revocation without interrupting other Host connections. Reauthorize a headless Host without replacing its identity. Fixed concurrent sign-ins invalidating fresh credentials and long device names preventing trust records from loading.
-- **Mobile connection recovery** · Android staggers up to three background retries and pauses while offline. iOS checks the connection when you return. Both apps can switch from relay back to a direct connection when the network recovers. After reconnecting, both apps retry temporary failures loading history or restoring subscriptions up to twice on the same connection without resending messages or approval decisions.
-- **Hosts and connections** · The Host waits less on its first reconnect to the same cached gateway. Hosts and desktop clients refresh the address after a redirect. On macOS, the plugin can use a standalone Node installation if the bundled runtime cannot load native WebRTC. Fixed some Tailscale routes incorrectly labeled as LAN. Shared models now process bursts of output in batches to reduce streaming interruptions.
-- **Standalone P2P SDK** · Two Node.js peers on the same LAN can connect with `mode: 'lan'` and a shared `pairKey` without a signaling server. Browsers do not support this mode. A timeout never triggers a fallback to a shared service.
+- **DSH Go Hive (experimental)** · Group DSH, Codex and ACP agents from different computers on your phone. Broadcast, mention members or reassign tasks. Enable cross-device sharing only between trusted devices.
+- **Mobile chats** · On Android and iOS, quote several passages, copy a full reply, fork from a message or press Enter on a hardware keyboard to send. Keep chatting during `/compact`.
+- **DS-Bot and tasks** · In DS-Bot direct chats on Android and iOS, steer or queue each message, collapse the queue or jump to the latest reply. Chats show model retries. Notifications name Codex subagent tasks.
+- **Mobile interface and files** · Added Plum, high contrast, a haptics switch and in-app video playback. Replay or save videos without downloading them again. Android better preserves your place in long chats. On iOS, approval cards stay put as messages scroll.
+- **HarmonyOS** · Added DS-Bot direct and group chats, quoted replies, camera capture, Markdown tables and activity search. Manage queued messages and retry or discard individual failures in regular chats.
+- **Codex and ACP** · Chat with GitHub Copilot CLI and resume or fork Antigravity sessions. Mobile Codex supports long screenshots and switching between parent and subagent sessions. Fixed missing history and questions appearing below replies.
+- **Desktop and plugins** · Task notifications are back. Grant RPC access by plugin, view Hive members and manage local permissions in Remote settings. On Windows, native Codex installed via npm no longer opens a terminal window.
+- **Pairing and self-hosting** · QR pairing requires one or both devices to be registered to the operator’s account. Pair again after revocation without interrupting other Hosts. Reauthorize a headless Host without changing its identity.
+- **Connection recovery** · Android retries up to three times in the background. iOS checks the connection on return. Both retry history and subscriptions without resending messages or approvals. Hosts and desktop clients refresh gateway addresses after redirects.
+- **Standalone P2P SDK** · Two Node.js peers on the same LAN can connect using `mode: 'lan'` and a shared `pairKey` without a signaling server.
 
 ## 升级说明 / Upgrade notes
 
-建议同时升级客户端和 Host。升级 Host 前请停止所有 Harness 进程并备份配置与凭据。覆盖安装鸿蒙 HAP 须沿用原签名证书。鸿蒙旧版草稿会保留在本地，但不会自动填入会话，请提前保存所需内容。
+建议同时升级客户端和 Host。升级前停止所有 Harness 进程并备份配置与凭据。TUI 从 0.6.11 或更早版本升级时，先移除旧版 `ds-harness-remote-tui` 再安装。鸿蒙 HAP 须沿用原签名，旧草稿不会自动恢复，请提前保存。
 
-Upgrade the client and Host together. Before upgrading the Host, stop all Harness processes and back up profiles and credentials. Use the original signing certificate for HarmonyOS updates. Save any drafts you need first. Older HarmonyOS drafts stay on the device but cannot be restored automatically.
-
-TUI 插件改为从当前 DSH 安装目录加载官方 Host API。从 0.6.11 或更早版本升级时，请先在对应 profile 中移除旧版 `ds-harness-remote-tui`，再重新安装，以免旧依赖导致连接模块被禁用。
-
-The TUI plugin now loads the official Host API from the current DSH installation. When upgrading from 0.6.11 or earlier, remove `ds-harness-remote-tui` from the affected profile before reinstalling it. Leftover dependencies can disable the connection module.
+Upgrade the client and Host together. Stop all Harness processes and back up profiles and credentials first. For TUI 0.6.11 or earlier, remove `ds-harness-remote-tui` before reinstalling. On HarmonyOS, keep the original signing certificate and save old drafts first. They won’t restore automatically.
 
 ## 鸣谢 / Acknowledgments
 
