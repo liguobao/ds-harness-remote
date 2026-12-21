@@ -557,6 +557,29 @@ describe('chat scroll follow intent', () => {
     expect(test.scrollCalls()).toBe(0)
   })
 
+  it('reveals the rest of a large Android page on taps at offset zero without another drag or fetch', () => {
+    const test = setup('page-tap', 'android', 2)
+    test.clearScrollCalls()
+    test.state.onListScroll(scrollEvent(0))
+    test.setHistoryLoadingOlder(true)
+    let current = test.prependPage(22)
+    expect(current.displaySections).toHaveLength(6)
+    for (const count of [10, 14, 18, 22, 24]) {
+      const previous = current.displaySections
+      current.revealOlderSections!()
+      const anchored = test.read()
+      expect(anchored.maintainVisibleContentPosition).toBeDefined()
+      expect(anchored.displaySections).toEqual(previous)
+      flushScroll(test.render)
+      current = test.read()
+      expect(current.displaySections).toHaveLength(count)
+      expect(current.displaySections.slice(-previous.length)).toEqual(previous)
+    }
+    expect(current.revealOlderSections).toBeUndefined()
+    expect(test.loadOlder).not.toHaveBeenCalled()
+    expect(test.scrollCalls()).toBe(0)
+  })
+
   it('does not snap back after a slight upward drag inside the latest edge', () => {
     const test = setup('sess-up-small')
     test.clearScrollCalls()

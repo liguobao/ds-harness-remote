@@ -240,8 +240,9 @@ export function useChatScroll({
   displaySectionsRef.current = displaySections
   const displaySectionsLengthRef = useRef(displaySections.length)
   displaySectionsLengthRef.current = displaySections.length
-  const isTailSlicedRef = useRef(displaySections.length < visibleSections.length)
-  isTailSlicedRef.current = displaySections.length < visibleSections.length
+  const isTailSliced = displaySections.length < visibleSections.length
+  const isTailSlicedRef = useRef(isTailSliced)
+  isTailSlicedRef.current = isTailSliced
   const visibleAnchor = useRef<string | undefined>(undefined)
   const laidOutSessionRef = useRef<string | undefined>(undefined)
   const restoringPosition = useRef(false)
@@ -615,7 +616,7 @@ export function useChatScroll({
 
   // Latch the first mounted section key once cold-loaded sections arrive so
   // subsequent appends at the bottom never shift existing rows out of the slice.
-  const firstMountedKey = displaySections.length < visibleSections.length ? displaySections[0]?.key : undefined
+  const firstMountedKey = isTailSliced ? displaySections[0]?.key : undefined
   const hasVisibleSections = visibleSections.length > 0
   useEffect(() => {
     if (firstMountedKey === undefined && !hasVisibleSections) return
@@ -1141,9 +1142,10 @@ export function useChatScroll({
     return () => cancelAnimationFrame(frame)
   }, [displaySections, executeSearchScroll, sessionId])
 
-  const scrollToSectionKey = useCallback((sectionKey: string) => {
+  const beginReadingHistory = useCallback(() => {
     historyGesture.current = null
-    const generation = ++scrollIntentGenerationRef.current
+    scrollIntentGenerationRef.current++
+    pendingSearchTargetRef.current = undefined
     cancelPendingScroll()
     cancelTailExpansion()
     pinToBottomRef.current = false
@@ -1152,6 +1154,19 @@ export function useChatScroll({
     dragStartOffsetRef.current = null
     dragMovedUpRef.current = false
     momentumStartOffsetRef.current = null
+  }, [cancelPendingScroll, cancelTailExpansion])
+
+  // At offset zero Android may emit no further upward scroll events. A tap
+  // must reveal the next local batch even after the last server page arrived.
+  const revealOlderSections = useCallback(() => {
+    beginReadingHistory()
+    restoringPosition.current = false
+    expandTailWindow()
+  }, [beginReadingHistory, expandTailWindow])
+
+  const scrollToSectionKey = useCallback((sectionKey: string) => {
+    beginReadingHistory()
+    const generation = scrollIntentGenerationRef.current
     restoringPosition.current = true
     const mountedIndex = displaySectionsRef.current.findIndex(section => section.key === sectionKey)
     if (mountedIndex >= 0) {
@@ -1178,7 +1193,7 @@ export function useChatScroll({
       anchorEnabled: false,
       coldPending: false,
     })
-  }, [cancelPendingScroll, cancelTailExpansion, executeSearchScroll])
+  }, [beginReadingHistory, executeSearchScroll])
 
   const onScrollToIndexFailed = useCallback((info: { index: number; averageItemLength: number }) => {
     listRef.current?.scrollToOffset({
@@ -1270,6 +1285,7 @@ export function useChatScroll({
   }, [cancelPendingScroll])
   return {
     listRef, readingListKey, initialContentOffset, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
+    revealOlderSections: isTailSliced ? revealOlderSections : undefined,
     jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll, onListLayout, onListContentSizeChange, onListScroll,
     onListDragEnd, onListMomentumEnd, onScrollBeginDrag, onMomentumScrollBegin,
   }
