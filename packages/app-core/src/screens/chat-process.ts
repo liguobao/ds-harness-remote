@@ -1,5 +1,5 @@
 import { heartbeatMessageBody } from '../ui/heartbeat-message'
-import type { ChatItem, ChatMessage, ToolActivity } from '../types'
+import type { ChatImage, ChatItem, ChatMessage, ToolActivity } from '../types'
 import { commandDescription, isCommandTool } from '../lib/command-description'
 import { hasVisibleMessageText } from '../state/event-reducer'
 import { strings } from '../locales/i18n'
@@ -30,8 +30,23 @@ function reasoningView(item: ChatMessage): ChatMessage {
   return view
 }
 
+/** Live frames identify imageView directly. History uses codex.image for both
+ * operations, with a path argument only for reads. */
+export function isCodexImageView(tool: ToolActivity): boolean {
+  if (!tool.sessionId.startsWith('codex:')) return false
+  if (tool.toolKey === 'codex.read_image') return true
+  if (tool.toolKey !== 'codex.image' || !tool.arguments) return false
+  try {
+    return typeof JSON.parse(tool.arguments)?.path === 'string'
+  } catch {
+    return false
+  }
+}
+
 export function processSegments(items: ChatItem[]): ProcessSegment[] {
   const segments: ProcessSegment[] = []
+  const images: ChatImage[] = []
+  const viewedAttachments = new Set<string>()
   let pending: ChatItem[] = []
   const flush = () => {
     if (pending.length > 0) segments.push({ kind: 'activity', key: `activity:${pending[0]!.id}`, items: pending })
@@ -39,6 +54,16 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
   }
   for (const item of items) {
     if (item.kind !== 'message' || item.role !== 'assistant') {
+      if (item.kind === 'tool' && item.images?.length && item.sessionId.startsWith('codex:')) {
+        if (isCodexImageView(item)) {
+          // History may also mirror inline tool attachments on the final reply.
+          for (const image of item.images) {
+            if (image.attachmentId) viewedAttachments.add(image.attachmentId)
+          }
+        } else {
+          images.push(...item.images)
+        }
+      }
       pending.push(item)
       continue
     }
@@ -51,18 +76,18 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
   flush()
   // A live Codex tool and the following reply often arrive in separate batches.
   // Project at turn scope so changing the final reply never mutates stored rows.
-  const images = items.flatMap(item => item.kind === 'tool' && item.sessionId.startsWith('codex:') ? item.images ?? [] : [])
-  if (images.length) {
+  if (images.length || viewedAttachments.size) {
     const response = segments.findLast(segment => segment.kind === 'response')
     if (response?.kind === 'response') {
-      const merged = [...(response.item.images ?? [])]
+      const merged = (response.item.images ?? []).filter(image =>
+        !image.attachmentId || !viewedAttachments.has(image.attachmentId))
       for (const image of images) {
         if (!merged.some(existing => image.attachmentId ? image.attachmentId === existing.attachmentId : image.uri === existing.uri)) merged.push(image)
       }
       // `response.item` may be the cached projection shared with earlier
       // renders. Build a fresh row instead of mutating its images in place,
       // so removing/replacing a Codex tool image is reflected.
-      response.item = { ...response.item, images: merged }
+      response.item = { ...response.item, images: merged.length ? merged : undefined }
     }
   }
   return segments
@@ -265,7 +290,7 @@ export function toolActivity(tool: ToolActivity): ProcessActivity {
       return command === 'view' ? 'read' : command === 'create' ? 'write' : 'edit'
     } catch { return 'tools' }
   }
-  if (name === 'read_image') return 'readImage'
+  if (name === 'read_image' || isCodexImageView(tool)) return 'readImage'
   if (['grep', 'glob', 'grep_search', 'find_by_name', 'list_dir'].includes(name) || name.endsWith('_inspect')) return 'search'
   if (['write', 'write_file', 'write_to_file'].includes(name)) return 'write'
   if (['edit', 'edit_file', 'apply_patch', 'patch', 'replace_file_content', 'multi_replace_file_content'].includes(name)) return 'edit'

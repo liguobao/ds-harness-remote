@@ -78,7 +78,7 @@ import { parseBotReplyPayload } from '../bot/replies'
 import { BotReplies } from '../bot/reply-view'
 import type { BotObject } from '../../services/bot-catalog'
 import type { ProcessActivity, ProcessSegment } from '../chat-process'
-import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, turnResponseText, turnSelectionParts } from '../chat-process'
+import { aggregateTurnUsage, isActiveChatItem, isCodexImageView, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, turnResponseText, turnSelectionParts } from '../chat-process'
 export { isActiveChatItem } from '../chat-process'
 import { MessageActions } from '../message-actions'
 import { SelectableText, TextSelectionAskAgentContext, TextSelectionScopeProvider, TextSelectionSheet, clearActiveAndroidSelectionScope } from '../../ui/selectable-text'
@@ -997,7 +997,7 @@ function collapsedToolImagePreviews(
   let remaining = limit
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index]!
-    if (item.kind !== 'tool' || !item.images?.length) continue
+    if (item.kind !== 'tool' || !item.images?.length || isCodexImageView(item)) continue
     const images = item.images.filter(image => !responseImages?.has(image.attachmentId ?? image.uri))
     total += images.length
     if (images.length === 0 || remaining <= 0) continue
@@ -1877,8 +1877,7 @@ function ReplyImages({ item }: { item: ChatMessage }) {
   const images = useMemo(() => {
     const all = item.images ?? []
     if (!item.sessionId.startsWith('codex:') || !item.text.includes('![')) return all
-    // A view_image result is useful while streaming. Once the reply embeds
-    // the same file, keep only the author's inline placement.
+    // Keep the author's inline placement when a generated file is also embedded.
     const embedded = new Set<string>()
     const nodes = [...parseMarkdownBlocks(item.text)]
     while (nodes.length) {

@@ -421,6 +421,7 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
       ...(activity === undefined ? {} : { arguments: JSON.stringify(activity) }),
       ...(item.kind === 'file-change' ? { toolKey: 'file_change' } : {}),
       ...(item.details?.type === 'commandExecution' ? { toolKey: 'codex.command' } : {}),
+      ...(item.details?.type === 'imageView' ? { toolKey: 'codex.read_image' } : {}),
       ...(item.details?.type === 'contextCompaction' ? { toolKey: 'codex.compaction' } : {}),
       ...(item.details?.type === 'collabAgentToolCall' || item.details?.type === 'subAgentActivity'
         ? { toolKey: 'codex.subagent' } : {}),

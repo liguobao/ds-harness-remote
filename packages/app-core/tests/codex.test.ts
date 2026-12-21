@@ -12,10 +12,71 @@ import {
   readCodexHistoryPage,
 } from '../src/services/codex'
 import { codexChildSessions } from '../src/services/codex-subagents'
+import { isCodexImageView, processSegments } from '../src/screens/chat-process'
 import { foldHistory } from '../src/state/event-reducer'
 import { mergeHistoryAndLive } from '../src/state/message-helpers'
 
 describe('Android CodeX Remote projection', () => {
+  it('keeps image reads on their tool across live delivery and history replay without losing generated images', async () => {
+    const path = 'preview.png'
+    const savedPath = 'output.png'
+    const text = '![preview](preview.png)'
+    const timeline = [
+      { id: 'read', type: 'imageView', path },
+      { id: 'create', type: 'imageGeneration', savedPath },
+      { id: 'reply', type: 'agentMessage', text },
+    ].reduce((state, item) => reduceCodexTimelineFrame(state, {
+      method: 'item/completed', params: { turnId: 'turn', item },
+    }), createCodexTimelineState({ id: 'thread' })!)
+    const live = codexItemsToChat(timeline.items)
+    const history = foldHistory([
+      { event: { type: 'tool/call', seq: 1, time: 1, data: {
+        callId: 'read', name: 'codex.image', arguments: JSON.stringify({ path }),
+      } } },
+      { event: { type: 'tool/result', seq: 2, time: 2, data: {
+        callId: 'read', message: { content: [{ type: 'image', workspacePath: path }] },
+      } } },
+      { event: { type: 'tool/call', seq: 3, time: 3, data: {
+        callId: 'create', name: 'codex.image', arguments: JSON.stringify({ transparentBackground: false }),
+      } } },
+      { event: { type: 'tool/result', seq: 4, time: 4, data: {
+        callId: 'create', message: { content: [{ type: 'image', workspacePath: savedPath }] },
+      } } },
+      { event: { type: 'assistant/message', seq: 5, time: 5, data: {
+        message: { id: 'reply', content: [{ type: 'text', text }] },
+      } } },
+    ], 'codex:thread')
+    await runScenarios([
+      { name: 'live', rows: live },
+      { name: 'history', rows: history },
+      { name: 'replayed', rows: mergeCodexLive(history, live) },
+    ].map(({ name, rows }) => ({ name, run: () => {
+      expect(rows.filter(row => row.kind === 'tool' && isCodexImageView(row)))
+        .toMatchObject([{ id: 'read', images: [{ uri: path }] }])
+      expect(processSegments(rows).at(-1)).toMatchObject({
+        kind: 'response', item: { text, images: [{ uri: savedPath }] },
+      })
+    } })))
+  })
+
+  it('removes only mirrored imageView attachments from the projected reply and leaves history intact', () => {
+    const viewed = { type: 'image', attachment: { attachmentId: 'viewed' } }
+    const original = { type: 'image', attachment: { attachmentId: 'original' } }
+    const history = foldHistory([
+      { event: { type: 'tool/call', seq: 1, time: 1, data: {
+        callId: 'read', name: 'codex.image', arguments: JSON.stringify({ path: 'input.png' }),
+      } } },
+      { event: { type: 'tool/result', seq: 2, time: 2, data: {
+        callId: 'read', message: { content: [{ type: 'tool-result', content: [viewed] }] },
+      } } },
+      { event: { type: 'assistant/message', seq: 3, time: 3, data: {
+        message: { id: 'reply', content: [original, viewed] },
+      } } },
+    ], 'codex:thread')
+    expect(processSegments(history).at(-1)).toMatchObject({ item: { images: [original.attachment] } })
+    expect(history.at(-1)).toMatchObject({ images: [original.attachment, viewed.attachment] })
+  })
+
   it('merges V2 child lifecycle events across live tool completion, replay and paginated history', async () => {
     const parent = codexSession(createCodexTimelineState({ id: 'parent' })!.session)
     const activity = { type: 'subAgentActivity', agentThreadId: 'child', agentPath: '/root/review' }
