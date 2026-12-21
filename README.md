@@ -254,7 +254,7 @@ It is in TestFlight beta today and not publicly released; see [issue #20](https:
 
 **Can I change what Enter does in the Web composer?**
 
-Yes. In **Plugins → Remote settings → Web composer keys**, choose Enter sends, Enter newline (Ctrl/Cmd+Enter sends), or Ctrl/Cmd+Enter newline. The preference is stored in this browser and applies only to this device.
+Yes. In the Web client, open **Plugins → Remote settings → Web composer keys** and choose Enter sends, Enter newline (Ctrl/Cmd+Enter sends), or Ctrl/Cmd+Enter newline. The preference is stored in this browser and applies only to this device.
 
 **How is this different from frp, a tunnel, or remote desktop?**
 

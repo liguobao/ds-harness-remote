@@ -391,7 +391,7 @@ window.__ModuleLoader__.load({
       }
       let composerKeyMode: ComposerKeyMode = readStoredComposerKeyMode()
       const composerKeyListeners = new Set<() => void>()
-      const composerKeys: ComposerKeyPreference = {
+      const composerKeys: ComposerKeyPreference | undefined = isDesktopShell ? undefined : {
         read: () => composerKeyMode,
         subscribe: listener => {
           composerKeyListeners.add(listener)
@@ -616,7 +616,9 @@ window.__ModuleLoader__.load({
       })
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
-      ctx.effect(() => installComposerKeyHandler(composerKeys), 'ds-harness-remote: composer keys')
+      if (composerKeys !== undefined) {
+        ctx.effect(() => installComposerKeyHandler(composerKeys), 'ds-harness-remote: composer keys')
+      }
       ctx.effect(() => installHeaderOverlayClearance(), 'ds-harness-remote: titlebar overlay clearance')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
       if (!isHostcTunnel) {

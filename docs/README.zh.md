@@ -257,7 +257,7 @@ CodeX/ACP 保留独立数据面，Desktop 内存投影统一使用 Typert。
 
 **Web 输入框可以改 Enter 发送键吗？**
 
-可以。在 **插件 → Remote 设置 → Web 输入框按键** 中选择 Enter 发送、Enter 换行（Ctrl/Cmd+Enter 发送）或 Ctrl/Cmd+Enter 换行。该设置保存在当前浏览器，只影响当前设备。
+可以。在 Web 端的 **插件 → Remote 设置 → Web 输入框按键** 中选择 Enter 发送、Enter 换行（Ctrl/Cmd+Enter 发送）或 Ctrl/Cmd+Enter 换行。该设置保存在当前浏览器，只影响当前设备。
 
 **和 frp、内网穿透或远程桌面有什么不同？**
 

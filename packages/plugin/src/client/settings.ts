@@ -153,6 +153,11 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [composerKeyMode, setComposerKeyMode] = React.useState<ComposerKeyMode>(
       () => parseComposerKeyMode(props.composerKeys?.read?.() ?? DEFAULT_COMPOSER_KEY_MODE),
     )
+    React.useEffect(() => {
+      const preference = props.composerKeys
+      if (preference === undefined) return
+      return preference.subscribe(() => setComposerKeyMode(parseComposerKeyMode(preference.read())))
+    }, [props.composerKeys])
     const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
     const [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(false)
     const [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(false)
@@ -1294,7 +1299,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         onClick: () => void setSidebarEntryStyle(choice.value),
       }, t(choice.label)))))
 
-    const composerKeySetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+    const composerKeySetting = props.composerKeys === undefined ? null : React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
         React.createElement('strong', null, t('composerKeys')),
         React.createElement('p', null, t('composerKeysHint'))),
@@ -1658,7 +1663,12 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           React.createElement('span', { className: 'dshRemotePluginCardChevron', 'aria-hidden': true }, '⌄'))),
       !open ? null : React.createElement('div', { className: 'dshRemotePluginCardBody' },
         !loaded
-          ? React.createElement('p', { className: 'dshRemoteSettingsState' }, error ?? t('loadingSettings'))
+          ? React.createElement('div', { className: 'dshRemoteSettings' },
+            React.createElement('p', { className: 'dshRemoteSettingsState' }, error ?? t('loadingSettings')),
+            composerKeySetting,
+            notice !== undefined
+              ? React.createElement('p', { className: 'dshRemoteNotice', role: 'status' }, t(notice.key, notice.params))
+              : null)
           : association !== undefined
             ? React.createElement('div', { className: 'dshRemoteSettings' },
               React.createElement('div', { className: 'dshRemoteSettingsTop' },

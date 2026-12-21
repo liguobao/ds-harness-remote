@@ -3876,15 +3876,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return mode === "enter-send" || event.key !== "Enter" || event.altKey ? "default" : mode === "enter-newline" ? event.shiftKey ? "default" : event.ctrlKey || event.metaKey ? "send" : "newline" : event.ctrlKey || event.metaKey ? event.shiftKey ? "default" : "newline" : "default";
   }
   function isComposerEditable(target) {
-    return !(target instanceof HTMLElement) || target.closest("[data-composer-card]") === null ? !1 : target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement || target.isContentEditable || target.closest('[contenteditable="true"]') !== null;
+    if (!(target instanceof Element) || target.closest("[data-composer-card]") === null) return !1;
+    let element = target;
+    return element.tagName === "TEXTAREA" || element.tagName === "INPUT" || element.isContentEditable === !0 || target.closest('[contenteditable="true"]') !== null;
   }
-  function dispatchComposerEnter(target, shiftKey) {
+  function dispatchComposerEnter(target) {
     let event = new KeyboardEvent("keydown", {
       key: "Enter",
       code: "Enter",
       bubbles: !0,
       cancelable: !0,
-      shiftKey
+      shiftKey: !1
     });
     for (let [name, value] of [["keyCode", 13], ["which", 13], ["charCode", 13]])
       try {
@@ -3893,8 +3895,52 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
     target.dispatchEvent(event);
   }
+  function dispatchComposerInput(target, data) {
+    let view = (target.ownerDocument ?? pageDocument).defaultView, InputEventCtor = view?.InputEvent ?? (typeof InputEvent == "function" ? InputEvent : void 0), EventCtor = view?.Event ?? Event, event = typeof InputEventCtor == "function" ? new InputEventCtor("input", { bubbles: !0, inputType: "insertLineBreak", data }) : new EventCtor("input", { bubbles: !0 });
+    target.dispatchEvent(event);
+  }
+  function insertComposerNewline(target) {
+    let element = target;
+    if (element.tagName === "TEXTAREA" || element.tagName === "INPUT") {
+      let value = element.value ?? "", start = typeof element.selectionStart == "number" ? element.selectionStart : value.length, end = typeof element.selectionEnd == "number" ? element.selectionEnd : start, next = `${value.slice(0, start)}
+${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = prototype === null ? void 0 : Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+      setter !== void 0 ? setter.call(element, next) : element.value = next;
+      let cursor = start + 1;
+      try {
+        element.setSelectionRange?.(cursor, cursor);
+      } catch {
+      }
+      dispatchComposerInput(target, `
+`);
+      return;
+    }
+    let doc = target.ownerDocument ?? pageDocument, inserted = !1;
+    try {
+      inserted = typeof doc.execCommand == "function" && doc.execCommand("insertLineBreak");
+    } catch {
+      inserted = !1;
+    }
+    if (!inserted)
+      try {
+        inserted = typeof doc.execCommand == "function" && doc.execCommand("insertText", !1, `
+`);
+      } catch {
+        inserted = !1;
+      }
+    if (!inserted) {
+      let selection = doc.getSelection?.();
+      if (selection != null && selection.rangeCount > 0) {
+        let range = selection.getRangeAt(0);
+        range.deleteContents();
+        let node = doc.createTextNode(`
+`);
+        range.insertNode(node), range.setStartAfter(node), range.collapse(!0), selection.removeAllRanges(), selection.addRange(range), dispatchComposerInput(target, `
+`);
+      }
+    }
+  }
   function installComposerKeyHandler(preference) {
-    if (typeof pageDocument > "u" || typeof page > "u" || typeof HTMLElement > "u" || typeof KeyboardEvent > "u") return () => {
+    if (typeof pageDocument > "u" || typeof page > "u" || typeof Element > "u" || typeof KeyboardEvent > "u") return () => {
     };
     let synthetic = !1, onKeyDown = (event) => {
       if (synthetic) return;
@@ -3904,9 +3950,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       if (action === "default") return;
       event.preventDefault(), event.stopImmediatePropagation();
       let target = event.target;
+      if (action === "newline") {
+        insertComposerNewline(target);
+        return;
+      }
       synthetic = !0;
       try {
-        dispatchComposerEnter(target, action === "newline");
+        dispatchComposerEnter(target);
       } finally {
         synthetic = !1;
       }
@@ -5652,7 +5702,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         getStatusSnapshot
       ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState([]), [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState(""), [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(!1), [rpcError, setRpcError] = React.useState(void 0), remoteRpcAllowlistDraftEdited = React.useRef(!1), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [hiveOpen, setHiveOpen] = React.useState(!1), [hiveBusy, setHiveBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [composerKeyMode, setComposerKeyMode] = React.useState(
         () => parseComposerKeyMode(props.composerKeys?.read?.() ?? DEFAULT_COMPOSER_KEY_MODE)
-      ), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
+      );
+      React.useEffect(() => {
+        let preference = props.composerKeys;
+        if (preference !== void 0)
+          return preference.subscribe(() => setComposerKeyMode(parseComposerKeyMode(preference.read())));
+      }, [props.composerKeys]);
+      let [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
       }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
@@ -6547,7 +6603,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           disabled: sidebarEntryBusy || !writable,
           onClick: () => void setSidebarEntryStyle(choice.value)
         }, t(choice.label))))
-      ), composerKeySetting = React.createElement(
+      ), composerKeySetting = props.composerKeys === void 0 ? null : React.createElement(
         "div",
         { className: "dshRemoteAuthorizationSetting" },
         React.createElement(
@@ -7172,7 +7228,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 role: error !== void 0 ? "alert" : "status"
               }, error ?? t(notice.key, notice.params))
             ) : null
-          ) : React.createElement("p", { className: "dshRemoteSettingsState" }, error ?? t("loadingSettings"))
+          ) : React.createElement(
+            "div",
+            { className: "dshRemoteSettings" },
+            React.createElement("p", { className: "dshRemoteSettingsState" }, error ?? t("loadingSettings")),
+            composerKeySetting,
+            notice !== void 0 ? React.createElement("p", { className: "dshRemoteNotice", role: "status" }, t(notice.key, notice.params)) : null
+          )
         ) : null
       );
     }
@@ -10954,7 +11016,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               for (let listener of sidebarEntryListeners) listener();
             }
           }
-        }, composerKeyMode = readStoredComposerKeyMode(), composerKeyListeners = /* @__PURE__ */ new Set(), composerKeys = {
+        }, composerKeyMode = readStoredComposerKeyMode(), composerKeyListeners = /* @__PURE__ */ new Set(), composerKeys = isDesktopShell ? void 0 : {
           read: () => composerKeyMode,
           subscribe: (listener) => (composerKeyListeners.add(listener), () => {
             composerKeyListeners.delete(listener);
@@ -11094,7 +11156,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               isHostcTunnel
             });
           }, "ds-harness-remote: host mention source");
-        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installComposerKeyHandler(composerKeys), "ds-harness-remote: composer keys"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
+        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), composerKeys !== void 0 && ctx.effect(() => installComposerKeyHandler(composerKeys), "ds-harness-remote: composer keys"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
           statusFeed,
           control,
           sessions: ctx.sessions,
