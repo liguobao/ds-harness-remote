@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes18, createHash: createHash12 } = __require("crypto");
+    var { randomBytes: randomBytes19, createHash: createHash12 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2816,7 +2816,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort2 = isSecure ? 443 : 80;
-      const key = randomBytes18(16).toString("base64");
+      const key = randomBytes19(16).toString("base64");
       const request2 = isSecure ? https2.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -65708,15 +65708,6 @@ var workspaceDownloadDescriptorSchema = external_exports.object({
   chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
   office: workspaceOfficeMetadataSchema.strict().optional()
 }).strict();
-function compactPageBoundary(value, beforeSeq, events) {
-  if (value === void 0)
-    return {};
-  const seq = external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(value);
-  if (beforeSeq !== void 0 && seq >= beforeSeq || events?.some((row) => row.event.seq >= 0 && row.event.seq < seq)) {
-    throw new Error("Invalid compact history boundary");
-  }
-  return { compactOldestSeq: seq };
-}
 var historyConfigureSchema = external_exports.union([
   external_exports.object({ compact: external_exports.boolean() }).strict(),
   external_exports.object({ compact: external_exports.literal(true), filterTools: external_exports.literal(true) }).strict()
@@ -68844,7 +68835,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
   });
   const { prehash } = eddsaOpts;
   const { BASE, Fp: Fp2, Fn: Fn2 } = Point;
-  const randomBytes18 = eddsaOpts.randomBytes || randomBytes2;
+  const randomBytes19 = eddsaOpts.randomBytes || randomBytes2;
   const adjustScalarBytes3 = eddsaOpts.adjustScalarBytes || ((bytes) => bytes);
   const domain2 = eddsaOpts.domain || ((data2, ctx, phflag) => {
     _abool2(phflag, "phflag");
@@ -68926,7 +68917,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     signature: 2 * _size2,
     seed: _size2
   };
-  function randomSecretKey(seed = randomBytes18(lengths.seed)) {
+  function randomSecretKey(seed = randomBytes19(lengths.seed)) {
     return _abytes2(seed, lengths.seed, "seed");
   }
   function keygen(seed) {
@@ -71250,18 +71241,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes18, length) {
-  if (randomBytes18 === void 0)
+function probeRandomBytes(randomBytes19, length) {
+  if (randomBytes19 === void 0)
     return void 0;
-  afunction(randomBytes18, "randomBytes");
+  afunction(randomBytes19, "randomBytes");
   try {
-    const probe = randomBytes18(length);
+    const probe = randomBytes19(length);
     if (!isBytes3(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes18;
+  return randomBytes19;
 }
 function validateMSMPoints2(points, c) {
   aarray(points, "points");
@@ -71354,9 +71345,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point, randomBytes18) {
+  constructor(Point, randomBytes19) {
     validatePointCons(Point);
-    this.randomBytes = probeRandomBytes(randomBytes18, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes19, BLIND_BYTES);
     this.Point = Point;
     this.BASE = Point.BASE;
     this.ZERO = Point.ZERO;
@@ -71627,7 +71618,7 @@ function edwards2(params, extraOpts = {}) {
   if (FpLegendre2(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject2(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes18 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
+  const randomBytes19 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
   const MASK = _2n6 << BigInt(Fp2.BYTES * 8) - _1n10;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -71888,7 +71879,7 @@ function edwards2(params, extraOpts = {}) {
     }
   }
   const normalize2 = (points) => normalizeZ2(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes18);
+  const wnaf = new ScalarMultiplier(Point, randomBytes19);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -82456,7 +82447,6 @@ var AgentAcpClient = class {
       ...contextUsage ? { contextUsage } : {},
       ...running !== void 0 ? { running } : {},
       ...hasMore !== void 0 ? { hasMore } : {},
-      ...compactPageBoundary(result.compactOldestSeq, options?.beforeSeq),
       ...oldestSeq !== void 0 ? { oldestSeq } : {}
     };
   }
@@ -96063,6 +96053,7 @@ function normalizeTerminalEnvironment(endpoint, value) {
 }
 
 // packages/plugin/src/werift-rtc.ts
+import { randomBytes as randomBytes12 } from "node:crypto";
 import { createSocket as createSocket4 } from "node:dgram";
 import { isIPv6 as isIPv63 } from "node:net";
 import { networkInterfaces as networkInterfaces2 } from "node:os";
@@ -97035,123 +97026,294 @@ var DeferredFallbackPeerConnection = class {
     this.oniceconnectionstatechange?.();
   }
 };
+var DEFAULT_STUN_PROBE_TIMEOUT_MS = 1500;
+var STUN_BINDING_REQUEST = 1;
+var STUN_BINDING_SUCCESS_RESPONSE = 257;
+var STUN_MAGIC_COOKIE = 554869826;
 function buildWeriftFactory(werift, options = {}) {
   return {
     create(configuration) {
-      const interfaces = options.interfaces ?? networkInterfaces2();
-      const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates);
-      const hostIpv6Candidates = detectHostIpv6Candidates(interfaces);
-      const allowedHostAddresses = /* @__PURE__ */ new Set([...hostIpv4Candidates, ...hostIpv6Candidates]);
-      const raw = new werift.RTCPeerConnection({
-        iceServers: orderIceServersForWerift(configuration.iceServers ?? []),
-        iceTransportPolicy: configuration.iceTransportPolicy,
-        iceUseIpv4: true,
-        iceUseIpv6: hostIpv6Candidates.length > 0,
-        iceUseLinkLocalAddress: false,
-        ...allowedHostAddresses.size === 0 ? {} : {
-          iceAdditionalHostAddresses: [...allowedHostAddresses],
-          iceFilterCandidatePair: (pair) => {
-            const allowed = shouldUseCandidatePair(pair, allowedHostAddresses);
-            if (!allowed) {
-              configuration.onDiagnostic?.({
-                type: "candidate-pair-filtered",
-                localCandidate: summarizeWeriftCandidate(localCandidate(pair)),
-                reason: "local-host-not-allowed"
-              });
-            }
-            return allowed;
-          }
-        }
-      });
-      let onIceCandidate = null;
-      let onDataChannel = null;
-      raw.onicecandidate = (event2) => {
-        if (onIceCandidate === null) return;
-        const candidate = event2.candidate === void 0 ? null : event2.candidate.toJSON();
-        if (candidate !== null && !shouldAdvertiseCandidate(candidate, allowedHostAddresses)) {
+      const orderedIceServers = orderIceServersForWerift(configuration.iceServers ?? []);
+      if (collectProbeableStunUrls(orderedIceServers).length <= 1) {
+        return buildWeriftPeerConnection(werift, orderedIceServers, configuration, options);
+      }
+      const resolved = resolveWeriftStunIceServers(orderedIceServers, {
+        timeoutMs: options.stunProbeTimeoutMs,
+        logger: options.logger
+      }).then((iceServers) => buildWeriftPeerConnection(werift, iceServers, configuration, options));
+      return new DeferredFallbackPeerConnection(resolved);
+    }
+  };
+}
+function buildWeriftPeerConnection(werift, orderedIceServers, configuration, options) {
+  const interfaces = options.interfaces ?? networkInterfaces2();
+  const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates);
+  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces);
+  const allowedHostAddresses = /* @__PURE__ */ new Set([...hostIpv4Candidates, ...hostIpv6Candidates]);
+  const raw = new werift.RTCPeerConnection({
+    iceServers: [...orderedIceServers],
+    iceTransportPolicy: configuration.iceTransportPolicy,
+    iceUseIpv4: true,
+    iceUseIpv6: hostIpv6Candidates.length > 0,
+    iceUseLinkLocalAddress: false,
+    ...allowedHostAddresses.size === 0 ? {} : {
+      iceAdditionalHostAddresses: [...allowedHostAddresses],
+      iceFilterCandidatePair: (pair) => {
+        const allowed = shouldUseCandidatePair(pair, allowedHostAddresses);
+        if (!allowed) {
           configuration.onDiagnostic?.({
-            type: "local-candidate-filtered",
-            candidate: summarizeIceCandidate(candidate),
+            type: "candidate-pair-filtered",
+            localCandidate: summarizeWeriftCandidate(localCandidate(pair)),
             reason: "local-host-not-allowed"
           });
-          return;
         }
-        onIceCandidate({ candidate });
-      };
-      raw.ondatachannel = (event2) => {
-        if (onDataChannel === null) return;
-        onDataChannel({ channel: adaptDataChannel2(event2.channel) });
-      };
-      const pc = {
-        get connectionState() {
-          return raw.connectionState;
-        },
-        get iceConnectionState() {
-          return raw.iceConnectionState;
-        },
-        get iceGatheringState() {
-          return raw.iceGatheringState;
-        },
-        get signalingState() {
-          return raw.signalingState;
-        },
-        set onconnectionstatechange(value) {
-          raw.onconnectionstatechange = value;
-        },
-        get onconnectionstatechange() {
-          return raw.onconnectionstatechange;
-        },
-        set oniceconnectionstatechange(value) {
-          raw.oniceconnectionstatechange = value;
-        },
-        get oniceconnectionstatechange() {
-          return raw.oniceconnectionstatechange;
-        },
-        set onicegatheringstatechange(value) {
-          raw.onicegatheringstatechange = value;
-        },
-        get onicegatheringstatechange() {
-          return raw.onicegatheringstatechange;
-        },
-        set onicecandidate(value) {
-          onIceCandidate = value;
-        },
-        get onicecandidate() {
-          return onIceCandidate;
-        },
-        set ondatachannel(value) {
-          onDataChannel = value;
-        },
-        get ondatachannel() {
-          return onDataChannel;
-        },
-        createDataChannel(label, options2) {
-          return adaptDataChannel2(raw.createDataChannel(label, { ordered: options2?.ordered ?? true }));
-        },
-        createOffer() {
-          return raw.createOffer();
-        },
-        createAnswer() {
-          return raw.createAnswer();
-        },
-        setLocalDescription(description) {
-          return raw.setLocalDescription(description).then(() => void 0);
-        },
-        setRemoteDescription(description) {
-          return raw.setRemoteDescription(description);
-        },
-        addIceCandidate(candidate) {
-          return raw.addIceCandidate(candidate);
-        },
-        getStats() {
-          return raw.getStats();
-        },
-        close() {
-          void raw.close().catch(() => void 0);
-        }
-      };
-      return pc;
+        return allowed;
+      }
     }
+  });
+  const configuredStunUrls = collectProbeableStunUrls(orderedIceServers);
+  let sawReflexiveCandidate = false;
+  let warnedNoReflexiveCandidate = false;
+  let onIceCandidate = null;
+  let onIceGatheringStateChange = null;
+  let onDataChannel = null;
+  raw.onicecandidate = (event2) => {
+    const candidate = event2.candidate === void 0 ? null : event2.candidate.toJSON();
+    if (candidate !== null && summarizeIceCandidate(candidate).candidateType === "srflx") {
+      sawReflexiveCandidate = true;
+    }
+    if (onIceCandidate === null) return;
+    if (candidate !== null && !shouldAdvertiseCandidate(candidate, allowedHostAddresses)) {
+      configuration.onDiagnostic?.({
+        type: "local-candidate-filtered",
+        candidate: summarizeIceCandidate(candidate),
+        reason: "local-host-not-allowed"
+      });
+      return;
+    }
+    onIceCandidate({ candidate });
+  };
+  raw.onicegatheringstatechange = () => {
+    if (raw.iceGatheringState === "complete" && configuredStunUrls.length > 0 && !sawReflexiveCandidate && !warnedNoReflexiveCandidate) {
+      warnedNoReflexiveCandidate = true;
+      options.logger?.warn("STUN configured but no srflx ICE candidate gathered", {
+        stunUrls: configuredStunUrls
+      });
+    }
+    onIceGatheringStateChange?.();
+  };
+  raw.ondatachannel = (event2) => {
+    if (onDataChannel === null) return;
+    onDataChannel({ channel: adaptDataChannel2(event2.channel) });
+  };
+  return {
+    get connectionState() {
+      return raw.connectionState;
+    },
+    get iceConnectionState() {
+      return raw.iceConnectionState;
+    },
+    get iceGatheringState() {
+      return raw.iceGatheringState;
+    },
+    get signalingState() {
+      return raw.signalingState;
+    },
+    set onconnectionstatechange(value) {
+      raw.onconnectionstatechange = value;
+    },
+    get onconnectionstatechange() {
+      return raw.onconnectionstatechange;
+    },
+    set oniceconnectionstatechange(value) {
+      raw.oniceconnectionstatechange = value;
+    },
+    get oniceconnectionstatechange() {
+      return raw.oniceconnectionstatechange;
+    },
+    set onicegatheringstatechange(value) {
+      onIceGatheringStateChange = value;
+    },
+    get onicegatheringstatechange() {
+      return onIceGatheringStateChange;
+    },
+    set onicecandidate(value) {
+      onIceCandidate = value;
+    },
+    get onicecandidate() {
+      return onIceCandidate;
+    },
+    set ondatachannel(value) {
+      onDataChannel = value;
+    },
+    get ondatachannel() {
+      return onDataChannel;
+    },
+    createDataChannel(label, options2) {
+      return adaptDataChannel2(raw.createDataChannel(label, { ordered: options2?.ordered ?? true }));
+    },
+    createOffer() {
+      return raw.createOffer();
+    },
+    createAnswer() {
+      return raw.createAnswer();
+    },
+    setLocalDescription(description) {
+      return raw.setLocalDescription(description).then(() => void 0);
+    },
+    setRemoteDescription(description) {
+      return raw.setRemoteDescription(description);
+    },
+    addIceCandidate(candidate) {
+      return raw.addIceCandidate(candidate);
+    },
+    getStats() {
+      return raw.getStats();
+    },
+    close() {
+      void raw.close().catch(() => void 0);
+    }
+  };
+}
+function parseStunServerUrl(url2) {
+  const matched = /^(stuns?):(.+)$/i.exec(url2.trim());
+  if (!matched) return void 0;
+  const scheme = matched[1].toLowerCase();
+  const [authority] = matched[2].split("?", 1);
+  if (authority === void 0 || authority.length === 0) return void 0;
+  const value = authority.startsWith("//") ? authority.slice(2) : authority;
+  if (value.length === 0) return void 0;
+  const defaultPort2 = scheme === "stuns" ? 5349 : 3478;
+  if (value.startsWith("[")) {
+    const end = value.indexOf("]");
+    if (end <= 1) return void 0;
+    const host2 = value.slice(1, end);
+    const rest = value.slice(end + 1);
+    if (rest.length === 0) return { host: host2, port: defaultPort2, ipv6: true };
+    if (!rest.startsWith(":")) return void 0;
+    const port2 = Number(rest.slice(1));
+    return isValidPort(port2) ? { host: host2, port: port2, ipv6: true } : void 0;
+  }
+  const colon = value.indexOf(":");
+  if (colon === -1) return { host: value, port: defaultPort2, ipv6: isIPv63(value) };
+  if (value.indexOf(":", colon + 1) !== -1) return { host: value, port: defaultPort2, ipv6: true };
+  const host = value.slice(0, colon);
+  const port = Number(value.slice(colon + 1));
+  if (host.length === 0 || !isValidPort(port)) return void 0;
+  return { host, port, ipv6: isIPv63(host) };
+}
+function isValidPort(port) {
+  return Number.isSafeInteger(port) && port > 0 && port <= 65535;
+}
+function collectProbeableStunUrls(iceServers) {
+  const urls = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const server of iceServers) {
+    const list2 = Array.isArray(server.urls) ? server.urls : [server.urls];
+    for (const url2 of list2) {
+      const trimmed = url2.trim();
+      if (seen.has(trimmed) || parseStunServerUrl(trimmed) === void 0) continue;
+      seen.add(trimmed);
+      urls.push(trimmed);
+    }
+  }
+  return urls;
+}
+async function resolveWeriftStunIceServers(iceServers, options = {}) {
+  const stunUrls = collectProbeableStunUrls(iceServers);
+  if (stunUrls.length <= 1) return [...iceServers];
+  const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS);
+  if (reachable === void 0) {
+    options.logger?.warn("no configured STUN server responded; keeping configured order", { stunUrls });
+    return [...iceServers];
+  }
+  if (reachable === stunUrls[0]) return [...iceServers];
+  return prioritizeStunUrl(iceServers, reachable);
+}
+function prioritizeStunUrl(iceServers, targetUrl) {
+  const result = [];
+  let placed = false;
+  for (const server of iceServers) {
+    const source = Array.isArray(server.urls) ? server.urls : [server.urls];
+    if (!source.some((url2) => parseStunServerUrl(url2) !== void 0)) {
+      result.push({ ...server, urls: Array.isArray(server.urls) ? [...source] : server.urls });
+      continue;
+    }
+    const remaining = source.filter((url2) => url2.trim() !== targetUrl);
+    const target3 = source.find((url2) => url2.trim() === targetUrl);
+    const urls = placed ? remaining : [target3 ?? targetUrl, ...remaining];
+    if (!placed) placed = true;
+    if (urls.length === 0) continue;
+    result.push({ ...server, urls });
+  }
+  return result;
+}
+function firstReachableStunUrl(urls, timeoutMs) {
+  const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0);
+  if (candidates.length === 0) return Promise.resolve(void 0);
+  return new Promise((resolve13) => {
+    let pending = candidates.length;
+    let settled = false;
+    const cancels = [];
+    const settle2 = (url2) => {
+      if (settled) return;
+      settled = true;
+      for (const cancel of cancels) cancel();
+      resolve13(url2);
+    };
+    for (const { url: url2, address: address2 } of candidates) {
+      cancels.push(startStunProbe(address2, timeoutMs, (reachable) => {
+        if (settled) return;
+        if (reachable) settle2(url2);
+        else if (--pending === 0) settle2(void 0);
+      }));
+    }
+  });
+}
+function startStunProbe(address2, timeoutMs, onResult) {
+  const socket = createSocket4(address2.ipv6 ? "udp6" : "udp4");
+  const transactionId = randomBytes12(12);
+  const request2 = Buffer.alloc(20);
+  request2.writeUInt16BE(STUN_BINDING_REQUEST, 0);
+  request2.writeUInt16BE(0, 2);
+  request2.writeUInt32BE(STUN_MAGIC_COOKIE, 4);
+  transactionId.copy(request2, 8);
+  let settled = false;
+  const cleanup = () => {
+    clearTimeout(timer2);
+    socket.removeAllListeners();
+    socket.on("error", () => void 0);
+    try {
+      socket.close();
+    } catch {
+    }
+  };
+  const finish = (reachable) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    onResult(reachable);
+  };
+  const timer2 = setTimeout(() => finish(false), timeoutMs);
+  timer2.unref?.();
+  socket.once("error", () => finish(false));
+  socket.on("message", (message) => {
+    if (message.length < 20 || message.readUInt16BE(0) !== STUN_BINDING_SUCCESS_RESPONSE) return;
+    if (message.readUInt32BE(4) !== STUN_MAGIC_COOKIE || !message.subarray(8, 20).equals(transactionId)) return;
+    finish(true);
+  });
+  try {
+    socket.send(request2, address2.port, address2.host, (error62) => {
+      if (error62) finish(false);
+    });
+  } catch {
+    finish(false);
+  }
+  socket.unref?.();
+  return () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
   };
 }
 function adaptDataChannel2(raw) {
@@ -108401,7 +108563,7 @@ function isRecord14(value) {
 import { randomUUID as randomUUID15 } from "node:crypto";
 
 // packages/plugin/src/attention-tracker.ts
-import { randomBytes as randomBytes12 } from "node:crypto";
+import { randomBytes as randomBytes13 } from "node:crypto";
 
 // packages/plugin/src/attention-tracker/helpers.ts
 var DEFAULT_OBSERVER_BACKOFF_MS = [2e3, 5e3, 1e4, 3e4, 6e4];
@@ -110494,7 +110656,7 @@ var HostAttentionTracker = class {
       if (oldest === void 0) break;
       this.tokens.delete(oldest);
     }
-    const token = randomBytes12(16).toString("hex");
+    const token = randomBytes13(16).toString("hex");
     this.tokens.set(token, {
       target: {
         kind: "session",
@@ -123721,7 +123883,7 @@ import { Buffer as Buffer11 } from "node:buffer";
 import { realpath as realpath8 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
-import { randomBytes as randomBytes13 } from "node:crypto";
+import { randomBytes as randomBytes14 } from "node:crypto";
 import { createServer as createServer3 } from "node:net";
 import { realpath as realpath7 } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
@@ -123756,7 +123918,7 @@ var OpencodeNativeApi = class {
     this.request = request2;
     if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin) || Number(new URL(origin).port) > 65535) throw unavailable();
   }
-  password = randomBytes13(32).toString("hex");
+  password = randomBytes14(32).toString("hex");
   shutdown = new AbortController();
   async isArchived(sessionId, cwd2) {
     const session2 = await this.session("GET", sessionId, cwd2);
@@ -130449,7 +130611,7 @@ function redact(value, key = "") {
 }
 
 // packages/plugin/src/dsh-web-lan.ts
-import { randomBytes as randomBytes14, randomUUID as randomUUID21 } from "node:crypto";
+import { randomBytes as randomBytes15, randomUUID as randomUUID21 } from "node:crypto";
 import { createServer as createServer4, request } from "node:http";
 import { request as secureRequest } from "node:https";
 import { networkInterfaces as networkInterfaces3 } from "node:os";
@@ -130570,9 +130732,9 @@ var DshWebLanPeer = class {
       const peerHostname = sameLinkIpv6Pair && new URL(`http://[${sameLinkIpv6Pair.peerAddress}]`).hostname;
       const upstream = await openDshWebUpstream(this.runtime, AbortSignal.any([signal, AbortSignal.timeout(5e3)]));
       signal.throwIfAborted();
-      let ticket = randomBytes14(32).toString("base64url");
+      let ticket = randomBytes15(32).toString("base64url");
       const expiresAt = Date.now() + 3e4;
-      const cookie = "dsh_lan_" + lease.id.replaceAll("-", "") + "=" + randomBytes14(32).toString("base64url");
+      const cookie = "dsh_lan_" + lease.id.replaceAll("-", "") + "=" + randomBytes15(32).toString("base64url");
       let redeemed = false;
       let origin;
       const live = () => {
@@ -131037,7 +131199,7 @@ var SessionTransferPeer = class {
 };
 
 // packages/plugin/src/lan-upload.ts
-import { randomBytes as randomBytes15 } from "node:crypto";
+import { randomBytes as randomBytes16 } from "node:crypto";
 import { createServer as createServer5 } from "node:http";
 import { networkInterfaces as networkInterfaces4 } from "node:os";
 var LanUploadHost = class {
@@ -131078,7 +131240,7 @@ var LanUploadHost = class {
       if (!this.live() || entry2.disposed) throw unavailable2();
       const address2 = server.address();
       if (!address2 || typeof address2 === "string") throw unavailable2();
-      const token = randomBytes15(32).toString("base64url");
+      const token = randomBytes16(32).toString("base64url");
       const path = `/ds-harness-remote/upload/${token}`;
       const offer = {
         sessionId: p.sessionId,
@@ -131228,7 +131390,7 @@ function unavailable2() {
 }
 
 // packages/plugin/src/host-pairing.ts
-import { createHash as createHash10, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes16, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
+import { createHash as createHash10, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes17, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
 import { join as join20 } from "node:path";
 import { rm as rm6 } from "node:fs/promises";
 var root = "/api/v1/device-pairing/sessions";
@@ -131461,7 +131623,7 @@ var HostPairing = class {
     const key = createHash10("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
     try {
       if (encrypt) {
-        const iv = randomBytes16(12);
+        const iv = randomBytes17(12);
         const c2 = createCipheriv5("aes-256-gcm", key, iv);
         c2.setAAD(Buffer.from(id7));
         const data2 = Buffer.concat([c2.update(value, "utf8"), c2.final()]);
@@ -137986,7 +138148,7 @@ function projectText(records, hasMore) {
 }
 
 // packages/plugin/src/hive/feed.ts
-import { randomBytes as randomBytes17 } from "node:crypto";
+import { randomBytes as randomBytes18 } from "node:crypto";
 
 // packages/plugin/src/hive/neighbours.ts
 var routingId = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
@@ -138127,7 +138289,7 @@ var HiveNeighbours = class {
 };
 
 // packages/plugin/src/hive/feed.ts
-var hiveId = () => randomBytes17(6).toString("base64url");
+var hiveId = () => randomBytes18(6).toString("base64url");
 var nodeName = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 var hiveChannel = external_exports.number().int().nonnegative().safe();
 var hivePosition = external_exports.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() });
