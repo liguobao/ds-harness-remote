@@ -228,6 +228,7 @@ export interface AppState {
   rateMessage(message: ChatMessage, rating: 'positive' | 'negative'): Promise<boolean>
   stopSession(): Promise<void>
   respondApproval(itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string): Promise<void>
+  holdQuestionTimeout(itemId: string): void
   respondQuestion(itemId: string, selected: Record<string, string[]>, custom?: Record<string, string>): Promise<void>
   createSession(workspaceId?: string, backend?: AgentBackend): Promise<boolean>
   loadSessionHandoffItems(session: RemoteSession): Promise<ChatItem[]>

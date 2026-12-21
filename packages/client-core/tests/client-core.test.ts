@@ -1292,6 +1292,77 @@ class ScriptedCore {
 }
 
 describe('HarnessAlphaClient', () => {
+  it('observes blocking deadlines, holds only on interaction and drops late frames after cancellation', async () => {
+    const core = new ScriptedCore()
+    const frames: Array<{ rpcId: string; payload: Record<string, unknown> }> = []
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, frame => frames.push(frame))
+    const emit = (endpoint: string, value: unknown) => core.emit({
+      event: 'harness.remote.frame', data: { streamId: core.streamIdFor(endpoint), hasValue: true, value },
+    })
+    client.start()
+    try {
+      emit('$events', { type: 'ready', clientId: 'owner' })
+      emit('$events', { type: 'waterfall', event: 'user-questions/request', eventId: 'event', agentId: 's',
+        request: { questions: [{ id: 'q' }], timeout: { id: 'timeout' } } })
+      const args = { agentId: 's', id: 'timeout' }
+      await vi.waitFor(() => expect(core.rpcCalls).toContainEqual({
+        method: 'harness.remote.stream.open',
+        params: expect.objectContaining({ endpoint: 'userQuestions/watchTimeout', payload: { args } }),
+      }))
+      const watch = 'userQuestions/watchTimeout'
+      const hold = 'userQuestions/holdTimeout'
+      emit(watch, { remainingMs: 12000 })
+      await vi.waitFor(() => expect(frames.at(-1)?.payload.deadline).toEqual(expect.any(Number)))
+      const holds = () => core.rpcCalls.filter(call => (call.params as { endpoint?: string })?.endpoint === hold)
+      await client.holdQuestionTimeout('event', 'other')
+      expect(holds()).toHaveLength(0)
+      await Promise.all([client.holdQuestionTimeout('event', 's'), client.holdQuestionTimeout('event', 's')])
+      expect(holds()).toEqual([{ method: 'harness.remote.call', params: { endpoint: hold, payload: { args } } }])
+      expect(frames.at(-1)?.payload.deadline).toEqual(expect.any(Number))
+      emit(watch, { held: true })
+      await vi.waitFor(() => expect(frames.at(-1)?.payload.deadline).toBeUndefined())
+      expect(frames.at(-1)?.rpcId).toBe('event')
+      emit('$events', { type: 'cancel', eventId: 'event' })
+      await vi.waitFor(() => expect(frames.at(-1)?.payload.outcome).toBe('cancelled'))
+      emit(watch, { remainingMs: 9999 })
+      await expect(client.respondQuestion('event', 's', { answers: [] })).rejects.toMatchObject({ code: 'PERMISSION_NOT_PENDING' })
+      expect(frames.at(-1)?.payload.outcome).toBe('cancelled')
+    } finally {
+      await client.close()
+    }
+  })
+
+  it('answers the original event once even if a legacy bridge cannot watch its timeout', async () => {
+    const core = new ScriptedCore()
+    const rpc = core.rpc.bind(core)
+    vi.spyOn(core, 'rpc').mockImplementation(async (method, params) => {
+      if ((params as { endpoint?: string })?.endpoint === 'userQuestions/watchTimeout') {
+        throw new RemoteGatewayError('METHOD_NOT_ALLOWED', 'Legacy Host')
+      }
+      return rpc(method, params)
+    })
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, vi.fn())
+    client.start()
+    try {
+      const streamId = core.streamIdFor('$events')
+      const emit = (value: unknown) => core.emit({ event: 'harness.remote.frame', data: { streamId, hasValue: true, value } })
+      emit({ type: 'ready', clientId: 'c' })
+      emit({ type: 'waterfall', event: 'user-questions/request', eventId: 'e', agentId: 's',
+        request: { timeout: { id: 't' }, questions: [{ id: 'q' }] } })
+      await vi.waitFor(() => expect(core.rpcCalls.some(call => call.method === 'harness.remote.stream.close')).toBe(true))
+      const answer = { answers: [{ id: 'q', selected: ['Yes'] }] }
+      await expect(client.respondQuestion('e', 'other', answer)).rejects.toMatchObject({ code: 'PERMISSION_NOT_PENDING' })
+      await client.respondQuestion('e', 's', answer)
+      await expect(client.respondQuestion('e', 's', answer)).rejects.toMatchObject({ code: 'PERMISSION_NOT_PENDING' })
+      expect(core.rpcCalls.filter(call => call.method === 'harness.remote.call')).toEqual([{
+        method: 'harness.remote.call',
+        params: { endpoint: '$events/result', payload: { args: { clientId: 'c', eventId: 'e', outcome: { kind: 'result', value: answer } } } },
+      }])
+    } finally {
+      await client.close()
+    }
+  })
+
   it('emits focused detail only for the followed session and clears it only on a full baseline', async () => {
     const core = new ScriptedCore()
     const values: unknown[] = []

@@ -1275,6 +1275,10 @@ picker 时，可以退回 Plugin Host 本地只读目录枚举；`session/canOpe
 dispatcher 将远程 RPC 拒绝与传输错误封装为官方 `{ ok: false, error }`，保留 request 的
 `rpcId`，不得回落到本地服务或把预期拒绝变成裸 HTTP 500。
 
+Harness `0.3.0-rc.4` 的阻塞提问携带 `timeout.id`。客户端以 `{ agentId, id }` 订阅 `userQuestions/watchTimeout`（stream），收到 `remainingMs` 后显示倒计时。用户主动交互才调用 `userQuestions/holdTimeout`（call），以返回 true 或流中的 `held: true` 为准。只观察不暂停，断线不重放，结算仍由原 `$events` 问答处理。旧 `wait.callId` 流程不变。
+
+Computer Use 仅增加 `cuaAccess/sessionApps`（stream）和 `cuaAccess/sessionAppIcon`、`cuaAccess/previewAvailable`、`cuaAccess/animationsAvailable`（call）。可用性查询不传输屏幕内容。应用和系统输入授权覆盖整个会话或更久，Host 对这两种提问通过 `$events/result` 返回 `next`，由本机处理。禁止通过额外白名单扩展 `cuaAccess` 或 `appCast`。
+
 Harness `0.2.1` 增加固定官方端点 `userQuestions/answer`（call）、`userQuestions/attachWait`（stream）与可选 `claudeCodeMods/pressBand`（call）、`claudeCodeMods/watchBand`（stream）。它们复用现有加密 carrier，不增加 Remote namespace。问答使用 Gateway 验证的 `agentId`、`callId`；Mods 使用 `agentId`、`generation` 和 `actionId`，所有业务校验由官方 Gateway/service 执行。禁止按 namespace 放开其他方法。
 
 限时问答事件保留官方 `wait.callId` 与 `wait.timed`；Client 先打开 `attachWait`，根据 Host 返回的 `remainingMs` 计时，窗口内回答沿用 `$events/result`，到期回传具备 `name: UserQuestionError`、`code: ASK_TIMED_OUT` 的拒绝结果。断线释放 claim 并取消本地计时，禁止重放回复。只有 Host 的 `userQuestions.active` projection 标记 `continued` 后，才可调用 `answer` 补答；`answer` 接受回复仅表示已排队，Client 不将其提前标记为已回答；`settled` 确认问题已结束。投影序号落后时不得恢复旧问题。上一版 RC 没有 `wait.timed` 的问答保持旧事件流程。

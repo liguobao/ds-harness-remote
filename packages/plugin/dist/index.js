@@ -75915,6 +75915,7 @@ var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
   "agentbackends",
   "agentpresets",
   "agentteams",
+  "appcast",
   "approval",
   "approvals",
   "browser",
@@ -75929,6 +75930,7 @@ var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
   "cordis",
   "cottranslation",
   "credentials",
+  "cuaaccess",
   "deepseekaccount",
   "desktop",
   "desktopfiles",
@@ -135414,6 +135416,10 @@ var SESSION_LIST_INVALIDATING_EVENTS = /* @__PURE__ */ new Set([
 ]);
 var core03Calls = [
   "actionCards/act",
+  "cuaAccess/animationsAvailable",
+  "cuaAccess/previewAvailable",
+  "cuaAccess/sessionAppIcon",
+  "userQuestions/holdTimeout",
   "goals/get",
   "mcpManager/probe",
   "mcpManager/restart",
@@ -135423,7 +135429,18 @@ var core03Calls = [
   "subagents/interruptByUser",
   "subagents/selectModelByUser"
 ];
-var core03Streams = ["mcpManager/watch", "sessionAutoResume/watch", "sessionStatus/follow"];
+var core03Streams = [
+  "cuaAccess/sessionApps",
+  "mcpManager/watch",
+  "sessionAutoResume/watch",
+  "sessionStatus/follow",
+  "userQuestions/watchTimeout"
+];
+function requiresLocalCuaConsent(frame) {
+  if (frame.event !== "user-questions/request" || !isRecord32(frame.request)) return false;
+  const questions = frame.request.questions;
+  return Array.isArray(questions) && questions.some((question) => isRecord32(question) && (question.id === "cua-app-access" || question.id === "cua-system-input"));
+}
 var HARNESS_REMOTE_ALLOWLIST = [
   ...core03Calls,
   ...core03Streams,
@@ -136314,6 +136331,14 @@ var HarnessRemoteBridge = class {
         if (forwardedEvents) {
           if (isRecord32(value) && value.type === "ready") {
             eventClientId = typeof value.clientId === "string" ? value.clientId : void 0;
+          }
+          if (isRecord32(value) && value.type === "waterfall" && requiresLocalCuaConsent(value)) {
+            if (!eventClientId || typeof value.eventId !== "string") throw new RpcError("INVALID_MESSAGE", "Invalid Host question.");
+            const result = await this.gateway.dispatch("$events/result", {
+              args: { clientId: eventClientId, eventId: value.eventId, outcome: { kind: "next" } }
+            }, signal);
+            if (!result.ok) throw new RpcError("METHOD_NOT_ALLOWED", "Cannot delegate Host consent.");
+            continue;
           }
           if (eventClientId && this.hive && isRecord32(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue;
           if (this.sessionListCache !== void 0 && isRecord32(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {

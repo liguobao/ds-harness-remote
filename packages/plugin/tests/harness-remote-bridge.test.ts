@@ -402,6 +402,72 @@ describe('HarnessRemoteBridge', () => {
     } }))))
   })
 
+  it('keeps blocking deadline and read-only Computer Use endpoints on their declared carriers', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: true }))
+    const open = vi.fn(async () => (async function* () { yield { held: true } })())
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), vi.fn(async () => undefined))
+    const deadline = { agentId: 'a', id: 't' }
+    const cases = [
+      ['userQuestions/watchTimeout', deadline, 'stream'],
+      ['userQuestions/holdTimeout', deadline, 'call'],
+      ['cuaAccess/sessionApps', { sessionId: 'a' }, 'stream'],
+      ['cuaAccess/sessionAppIcon', { sessionId: 'a', id: 'app' }, 'call'],
+      ['cuaAccess/previewAvailable', {}, 'call'],
+      ['cuaAccess/animationsAvailable', {}, 'call'],
+      ['cuaAccess/requestPermission', {}, 'deny'],
+      ['cuaAccess/setSystemInputBlocked', { blocked: false }, 'deny'],
+      ['cuaAccess/enablePersistentPtc', {}, 'deny'],
+      ['appCast/open', {}, 'deny'],
+    ] as const
+    await runScenarios(cases.map(([endpoint, args, mode]) => ({ name: endpoint, run: async () => {
+      dispatch.mockClear()
+      open.mockClear()
+      const payload = { args }
+      const call = bridge.call({ endpoint, payload })
+      if (mode === 'call') {
+        await expect(call).resolves.toMatchObject({ ok: true })
+        expect(dispatch).toHaveBeenCalledWith(endpoint, payload, expect.any(AbortSignal))
+      } else {
+        await expect(call).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+        expect(dispatch).not.toHaveBeenCalled()
+      }
+      const stream = bridge.openStream({ streamId: endpoint, endpoint, payload })
+      if (mode === 'stream') {
+        await expect(stream).resolves.toMatchObject({ opened: true })
+        expect(open).toHaveBeenCalledWith(endpoint, payload, expect.any(AbortSignal))
+      } else {
+        await expect(stream).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+        expect(open).not.toHaveBeenCalled()
+      }
+    } })))
+    await bridge.closeAll()
+  })
+
+  it('delegates session-wide CUA grants to local owners and still forwards the timed introduction', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const }))
+    const open = async () => (async function* () {
+      yield { type: 'ready', clientId: 'owner' }
+      for (const id of ['cua-app-access', 'cua-system-input', 'cua-first-use']) {
+        yield { type: 'waterfall', event: 'user-questions/request', eventId: id, agentId: 's',
+          request: { questions: [{ id }], timeout: { id: 'deadline' } } }
+      }
+    })()
+    const publish = vi.fn(async () => undefined)
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), publish)
+    await bridge.openStream({ streamId: 'events', endpoint: '$events', payload: { args: {} } })
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('harness.remote.stream.closed', { streamId: 'events', reason: 'completed' }))
+    expect(dispatch).toHaveBeenCalledTimes(2)
+    for (const eventId of ['cua-app-access', 'cua-system-input']) {
+      expect(dispatch).toHaveBeenCalledWith('$events/result', {
+        args: { clientId: 'owner', eventId, outcome: { kind: 'next' } },
+      }, expect.any(AbortSignal))
+    }
+    expect(publish).toHaveBeenCalledTimes(3)
+    expect(publish).toHaveBeenNthCalledWith(2, 'harness.remote.frame', expect.objectContaining({
+      value: expect.objectContaining({ eventId: 'cua-first-use' }),
+    }))
+  })
+
   it('forwards the DSH 0.3 device and subagent endpoints with strict call-vs-stream separation', async () => {
     const dispatch = vi.fn(async () => ({ ok: true as const, value: { accepted: true } }))
     const open = vi.fn(async () => (async function* () { yield { recognition: 'recognized' } })())

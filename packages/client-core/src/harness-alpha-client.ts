@@ -324,6 +324,8 @@ interface PendingRemoteEvent {
   eventId: string
   sessionId: string
   frame: HarnessClientFrame
+  timeout?: StreamHandle & { id: string; holding?: boolean }
+  answering?: boolean
 }
 
 type StreamHandle = {
@@ -417,12 +419,14 @@ export class HarnessAlphaClient {
     this.sessionFollow = undefined
     this.events = undefined
     this.control = undefined
+    const pending = [...this.pendingEvents.values()]
+    this.pendingEvents.clear()
     await Promise.all([
+      ...pending.map(event => this.closeHandle(event.timeout, notifyRemote)),
       this.closeHandle(follow, notifyRemote),
       this.closeHandle(events, notifyRemote),
       this.closeHandle(control, notifyRemote),
     ])
-    this.pendingEvents.clear()
     this.sessionsCache.clear()
     this.latestAppliedSessionListSeqByFilter.clear()
     this.hasLoadedSessionList = false
@@ -1354,8 +1358,21 @@ export class HarnessAlphaClient {
 
   async respondQuestion(frameRpcId: string, sessionId: string, answer: HarnessQuestionAnswer): Promise<void> {
     if (await this.questions.answer(frameRpcId, sessionId, answer)) return
-    await this.respondEvent(frameRpcId, { kind: 'result', value: answer })
+    const pending = this.pendingEvents.get(frameRpcId)
+    if (pending?.event !== 'user-questions/request' || pending.sessionId !== sessionId || pending.answering) {
+      throw new RemoteGatewayError('PERMISSION_NOT_PENDING', 'That question is no longer pending.')
+    }
+    pending.answering = true
+    try {
+      await this.respondEvent(frameRpcId, { kind: 'result', value: answer })
+    } catch (error) {
+      // A lost response cannot establish whether the Host accepted the answer.
+      if (this.pendingEvents.get(frameRpcId) === pending) this.cancelRemoteEvent(frameRpcId)
+      throw error
+    }
+    if (this.pendingEvents.get(frameRpcId) !== pending) return
     this.pendingEvents.delete(frameRpcId)
+    void this.closeHandle(pending.timeout, true)
     this.emitFrame({
       rpcId: '',
       payload: { type: 'question/resolved', sessionId, questionRpcId: frameRpcId, outcome: 'answered' },
@@ -1614,9 +1631,64 @@ export class HarnessAlphaClient {
           questions: Array.isArray(request.questions) ? request.questions : [],
         },
       }
-      this.pendingEvents.set(eventId, { event, eventId, sessionId, frame })
+      const pending: PendingRemoteEvent = { event, eventId, sessionId, frame }
+      const id = isRecord(request.timeout) ? request.timeout.id : undefined
+      if (typeof id === 'string' && id.length > 0) {
+        pending.timeout = { id, controller: new AbortController() }
+        frame.payload.questionState = 'open'
+      }
+      void this.closeHandle(this.pendingEvents.get(eventId)?.timeout, true)
+      this.pendingEvents.set(eventId, pending)
       this.emitFrame(frame)
+      // A legacy bridge can reject observation. The original event still owns the reply.
+      if (pending.timeout) void this.watchQuestionTimeout(pending, pending.timeout).catch(() => undefined)
     }
+  }
+
+  private async watchQuestionTimeout(pending: PendingRemoteEvent, timeout: NonNullable<PendingRemoteEvent['timeout']>): Promise<void> {
+    const stream = await this.gateway.open('userQuestions/watchTimeout', {
+      args: { agentId: pending.sessionId, id: timeout.id },
+    }, timeout.controller.signal)
+    if (timeout.controller.signal.aborted) { await stream.close(false); return }
+    timeout.stream = stream
+    for await (const value of stream) {
+      if (this.pendingEvents.get(pending.eventId) !== pending || pending.timeout !== timeout) return
+      if (!isRecord(value)) continue
+      if (value.held === true) {
+        this.clearQuestionTimeout(pending)
+        return
+      }
+      const ms = value.remainingMs
+      if (typeof ms !== 'number' || !Number.isSafeInteger(ms) || ms < 0 || ms > 2_147_483_647) continue
+      pending.frame = { ...pending.frame, payload: { ...pending.frame.payload, deadline: Date.now() + ms } }
+      this.emitFrame(pending.frame)
+    }
+  }
+
+  /** Only a user gesture can stop a blocking deadline. Observation never claims the answer. */
+  async holdQuestionTimeout(eventId: string, sessionId: string): Promise<void> {
+    const pending = this.pendingEvents.get(eventId)
+    const timeout = pending?.timeout
+    if (!pending || pending.sessionId !== sessionId || pending.answering || !timeout || timeout.holding) return
+    timeout.holding = true
+    try {
+      const held = await this.gateway.call<boolean>('userQuestions/holdTimeout', {
+        args: { agentId: sessionId, id: timeout.id },
+      }, timeout.controller.signal)
+      if (held === true && this.pendingEvents.get(eventId) === pending && pending.timeout === timeout) {
+        this.clearQuestionTimeout(pending)
+      }
+    } finally {
+      timeout.holding = false
+    }
+  }
+
+  private clearQuestionTimeout(pending: PendingRemoteEvent): void {
+    void this.closeHandle(pending.timeout, true)
+    pending.timeout = undefined
+    const { deadline: _deadline, ...payload } = pending.frame.payload
+    pending.frame = { ...pending.frame, payload }
+    this.emitFrame(pending.frame)
   }
 
   private republishPendingSessionInteractions(sessionId: string, hasUserQuestionsProjection: boolean): void {
@@ -1631,6 +1703,7 @@ export class HarnessAlphaClient {
     const pending = this.pendingEvents.get(eventId)
     if (pending === undefined) return
     this.pendingEvents.delete(eventId)
+    void this.closeHandle(pending.timeout, true)
     if (pending.event === 'approval/request') {
       this.emitFrame({
         rpcId: '',

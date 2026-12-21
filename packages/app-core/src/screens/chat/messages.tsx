@@ -2091,7 +2091,11 @@ function QuestionCard({ item, busy, onRespond }: {
     )
   }
 
+  const attend = () => {
+    if (item.questionState === 'open' && item.callId === undefined) useAppStore.getState().holdQuestionTimeout(item.id)
+  }
   const toggle = (questionId: string, label: string, multi: boolean) => {
+    attend()
     triggerSelectionHaptic()
     const values = selected[questionId] ?? []
     const next = multi
@@ -2142,6 +2146,7 @@ function QuestionCard({ item, busy, onRespond }: {
             )
           })}
           <ThemedTextInput
+            onFocus={attend}
             style={styles.questionCustom}
             accessibilityLabel={zhCN.chat.questionCustomPlaceholder}
             placeholder={zhCN.chat.questionCustomPlaceholder}

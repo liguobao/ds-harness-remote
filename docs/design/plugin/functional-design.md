@@ -47,7 +47,7 @@ Harness 仅使用官方 Typert invoke、stream、`$events` / `$events/result`；
 激活备共享 fallback owner Peer，每条已认证连接独占释放独立 owner Peer；`RemoteSnapshotStream` 延后断线错至重连取消点；`RemoteTypertGateway` 为旧 `ui-theme` 补默认字体。
 Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，不读取 Harness 内部 SessionStore 或重建业务模型。
 
-- Unary、respond、stream open/close 进入对应固定 allowlist；问答限 `userQuestions/answer|attachWait`（断线释放 claim）；`session/list` 超 2,048 行时 Host 只留最新根会话并提升 `projections.values.title`，Client 先过滤再截断。
+- Unary、respond、stream open/close 进入对应固定 allowlist；问答限 `userQuestions/answer|attachWait|watchTimeout|holdTimeout`（断线释放 claim 和倒计时订阅），Computer Use 限会话应用、图标及预览和动画能力查询；`session/list` 超 2,048 行时 Host 只留最新根会话并提升 `projections.values.title`，Client 先过滤再截断。
 - 第三方插件默认不授权。Host 本机的「第三方插件授权」按包列出可核实的直接一元方法。Typert 生成的端点 ID、Host 包的方法声明和 Gateway 实际服务提供者的 Loader 包名必须一致。开关保存包名和当时列出的精确端点（`remoteRpcPluginGrants`），每次调用前复核归属。新增方法需再次授权，归属失效时暂停调用，已卸载插件仍可撤销授权。
 - 「高级设置」保留手动 `remoteRpcAllowlist`，适用于无法识别归属的旧插件。手动条目只匹配端点名。操作插件开关时一并接管或撤销匹配的手动条目。两种授权合计最多 64 个精确 `<namespace>/<method>`，仅适用于 unary `call`。内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝。远程客户端不能修改授权。本机保存成功后对现有连接立即生效，非法修改被拒绝。读取非法存量配置时停用对应列表，保留其他设置供本机修正。
 - 图片 Prompt 和大 History / attachment 走已协商的有界 transfer，保持原生业务 envelope。
