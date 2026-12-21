@@ -37,7 +37,7 @@ import { forkMessage } from '../services/message-actions'
 import * as browseMemoryModule from '../services/browse-memory'
 import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, saveSessionMessagesSnapshot, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import type { AgentBackend, ChatItem, RemoteSession, WorkspaceView } from '../types'
-import { syncActiveCodexTurn } from './codex-reconcile'
+import { mergeCodexHistory, syncActiveCodexTurn } from './codex-reconcile'
 import { withCodexPermissionState } from './codex-session-state'
 import { foldHistory, hasVisibleMessageText, settleTurnItems } from './event-reducer'
 import { inboxRpcIds, isPendingInteraction, isSettledEphemeralInteraction, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
@@ -737,6 +737,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const isCurrentCodexSession = () => current()
             && get().connection.phase === 'connected'
             && get().selectedSession?.sessionId === session.sessionId
+          const mergeSnapshot = (items: ChatItem[], existing: ChatItem[]) =>
+            mergeHistoryAndLive(items, browseLive(items, existing))
           const applyCodexSnapshot = (
             read: Awaited<ReturnType<typeof readCodexSession>>,
             history: Awaited<ReturnType<typeof readCodexHistoryPage>>,
@@ -763,7 +765,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                 ? snapshot
                 : withCodexPermission(snapshot, history.permissionPreset)
               const prevList = state.messages[session.sessionId]
-              const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
+              const codexMerged = mergeCodexHistory(history.events, items, prevList ?? [], mergeSnapshot)
               completed = completed && !codexMerged.some(isPendingInteraction)
               const codexSettled = activeTurnId !== undefined
                 ? settleTurnItems(codexMerged, undefined, activeTurnId)
@@ -814,7 +816,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             set(state => {
               const prevList = state.messages[session.sessionId]
               completed = completed && !running
-              const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
+              const codexMerged = mergeCodexHistory(history.events, items, prevList ?? [], mergeSnapshot)
               completed = completed && !codexMerged.some(isPendingInteraction)
               const codexSettled = effectiveActiveTurnId !== undefined
                 ? settleTurnItems(codexMerged, undefined, effectiveActiveTurnId)
@@ -2460,13 +2462,18 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const items = foldHistory(page.events, id, true)
           const older = oldestSeq(page.events)
           const hasMore = page.hasMore && older !== undefined && older < beforeSeq
-          set(state => ({
-            messages: { ...state.messages, [id]: applyFeedback(prependHistory(items, state.messages[id] ?? []),
-              session.backend === 'codex' ? undefined : state.feedbackBySession[id]) },
-            historyHasMore: hasMore,
-            historyTurnIncomplete: state.historyTurnIncomplete && hasMore && !items.some(isHistoryPrompt),
-            oldestLoadedSeq: older ?? beforeSeq,
-          }))
+          set(state => {
+            const existing = state.messages[id] ?? []
+            const merged = session.backend === 'codex'
+              ? mergeCodexHistory(page.events, items, existing, prependHistory)
+              : applyFeedback(prependHistory(items, existing), state.feedbackBySession[id])
+            return {
+              messages: { ...state.messages, [id]: merged },
+              historyHasMore: hasMore,
+              historyTurnIncomplete: state.historyTurnIncomplete && hasMore && !items.some(isHistoryPrompt),
+              oldestLoadedSeq: older ?? beforeSeq,
+            }
+          })
           if (!hasMore || older === undefined) return
           if (mode === 'page') {
             // A byte-limited page can consist entirely of collapsed tool

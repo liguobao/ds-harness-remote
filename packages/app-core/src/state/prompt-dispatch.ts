@@ -56,6 +56,7 @@ export function validateSendPreconditions(
   if (get().busyAction?.startsWith('session:')) return undefined
   runtime.flushPendingMuxFrames()
   runtime.flushPendingCursorFrames()
+  if (get().selectedSession?.backend === 'codex') runtime.flushPendingCodexFrames()
   set({ commandResult: undefined })
   const session = get().selectedSession
   const text = input.trim()
@@ -378,6 +379,22 @@ function markCodexOptimisticFailed(set: SessionAccess['set'], sessionId: string,
   }))
 }
 
+// The RPC can succeed before the user item reaches the subscription. Keep
+// the confirmed turn on that local row so a history read can identify it.
+function confirmCodexPrompt(
+  set: SessionAccess['set'], sessionId: string, optimisticId: string, turnId: string, mode: 'start' | 'steer',
+): void {
+  set(state => {
+    const rows = state.messages[sessionId]
+    const index = rows?.findIndex(item => item.id === optimisticId) ?? -1
+    const local = rows?.[index]
+    if (!rows || local?.kind !== 'message') return {}
+    const next = rows.slice()
+    next[index] = { ...local, codexTurnId: turnId, submittedWhileIdle: mode === 'start' }
+    return { messages: { ...state.messages, [sessionId]: next } }
+  })
+}
+
 function markCodexTurnRunning(
   { set, runtime }: SessionAccess,
   sessionId: string,
@@ -441,7 +458,9 @@ export async function startCodexTurn(
     set(state => state.busyAction === 'send-message' ? { busyAction: undefined } : {})
     return 'sent'
   }
-  markCodexTurnRunning(access, session.sessionId, threadId, stringValue(record(result.turn).id))
+  const turnId = stringValue(record(result.turn).id)
+  if (turnId !== undefined) confirmCodexPrompt(set, session.sessionId, optimisticId, turnId, 'start')
+  markCodexTurnRunning(access, session.sessionId, threadId, turnId)
   return undefined
 }
 
@@ -470,6 +489,7 @@ export async function dispatchCodexPrompt(
     : undefined
   if (activeTurnId !== undefined) {
     await client.request('turn/steer', { threadId, expectedTurnId: activeTurnId, input: promptInput })
+    if (isCurrentTarget()) confirmCodexPrompt(set, session.sessionId, optimisticId, activeTurnId, 'steer')
     return finishStandardPromptSend(set, 'steer', isCurrentTarget)
   }
   const earlyOutcome = await startCodexTurn(access, session, client, threadId, promptInput, optimisticId, isCurrentTarget)

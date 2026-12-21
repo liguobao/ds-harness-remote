@@ -464,13 +464,15 @@ export function mergeCodexLive(current: ChatItem[], live: ChatItem[]): ChatItem[
     const index = next.findIndex(value => value.id === item.id)
     if (index < 0 && item.kind === 'message' && item.role === 'user') {
       const messageText = item.text
-      // Text is the only echo correlation codex offers; prefer the same-text
+      const turnId = item.turn
+      // Codex echoes lack a request ID. Within the turn prefer the same-text
       // candidate whose image presence matches so queued same-text sends do
       // not swap attachments, then fall back to FIFO order.
       const incomingHasImages = item.images !== undefined
       const textMatches = next.flatMap((value, index) => value.kind === 'message'
         && value.role === 'user'
         && value.id.startsWith('local:')
+        && (value.codexTurnId === undefined || value.codexTurnId === turnId)
         && value.text === messageText
         // A failed/canceled row is user-owned retry material; a later echo must
         // not consume it (it belongs to a different send).
@@ -484,7 +486,10 @@ export function mergeCodexLive(current: ChatItem[], live: ChatItem[]): ChatItem[
         if (local?.kind === 'message' && local.images !== undefined) item = { ...item, images: local.images }
         if (local?.kind === 'message' && local.files !== undefined) item = { ...item, files: local.files }
         if (local !== undefined && item.createdAt <= 0) item = { ...item, createdAt: local.createdAt }
-        next.splice(optimistic, 1)
+        // A delta, tool or even the full reply can arrive before this echo.
+        // The local send already owns its position in the conversation.
+        next[optimistic] = item
+        continue
       }
     }
     if (index < 0) next.push(item.createdAt > 0 ? item : { ...item, createdAt: Date.now() })

@@ -315,7 +315,7 @@ export interface ChatMessage extends ChatItemBase {
   sendState?: 'queued' | 'failed' | 'unconfirmed' | 'canceled'
   /** Human-readable delivery failure reason kept on the row (single error surface). */
   sendError?: string
-  /** Local Harness submission optimistically placed in the idle transcript. */
+  /** Local idle Harness submission or a confirmed Codex turn/start (not a steer). */
   submittedWhileIdle?: boolean
   /** The Host inbox adopted this local prompt — it must never re-enter the local queue fallback. */
   queuedAdopted?: boolean

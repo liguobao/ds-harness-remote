@@ -200,6 +200,71 @@ describe('Codex permission inheritance', () => {
 })
 
 describe('fast browsing without changing writer ownership', () => {
+  it('keeps each Codex send before its reply across late echoes, steering and history recovery', async () => {
+    const scenarios = ['late echo', 'completion', 'steer', 'history only', 'mid-turn history', 'paged history']
+    await runScenarios(scenarios.map(name => ({
+      name, run: async () => {
+        const target = session('a')
+        const turnId = 'turn-2'
+        const input = { id: 'u2', type: 'userMessage', content: [{ type: 'text', text: 'again' }] }
+        const reply = { id: 'a2', type: 'agentMessage', text: 'done' }
+        const tool = { id: 'tool', type: 'commandExecution', command: 'pwd', status: 'completed' }
+        const frame = (item: typeof input | typeof reply | typeof tool) => ({
+          method: 'item/completed', params: { threadId: 'a', turnId, item },
+        })
+        const record = (seq: number, type: string, data: unknown) => ({ type: 'event', event: { seq, time: 1000, type, data } })
+        const prior = [
+          record(0, 'turn/start', { turn: 1, nativeTurnId: 'turn-1' }),
+          record(1, 'user/message', { ...input, id: 'u1', source: { kind: 'user' } }),
+          record(2, 'assistant/message', { turn: 1, message: { id: 'a1', content: [{ type: 'text', text: 'first' }] } }),
+          record(3, 'turn/end', { turn: 1, reason: 'completed' }),
+        ]
+        const latest = [
+          record(4, 'turn/start', { turn: 2, nativeTurnId: turnId }),
+          record(5, 'user/message', { ...input, source: { kind: 'user' } }),
+          record(6, 'assistant/message', { turn: 2, codexTurnId: turnId, message: { id: reply.id, content: [{ type: 'text', text: reply.text }] } }),
+        ]
+        let refreshed = false
+        client.request.mockImplementation(async (method, args) => {
+          if (method === 'thread/read') return { thread: thread('a') }
+          if (method === 'turn/start') return { turn: { id: turnId } }
+          if (method !== 'dsh/sessionHistory') return {}
+          if (!refreshed) return { ...page('a'), records: prior }
+          if (name === 'mid-turn history') return { ...page('a', [], true), records: latest.slice(1) }
+          if (name === 'paged history') return args.beforeSeq === undefined
+            ? { ...page('a', [], true), records: latest.slice(2) }
+            : { ...page('a'), records: [...prior, ...latest.slice(0, 2)] }
+          return { ...page('a'), records: [...prior, ...latest] }
+        })
+        expect(await state.openSession(target)).toBe(true)
+        if (name === 'steer') {
+          runtime.enqueueCodexFrame(runtime.sessionLoadGeneration, { method: 'turn/started', params: { turn: { id: turnId } } })
+          runtime.enqueueCodexFrame(runtime.sessionLoadGeneration, frame({ ...reply, id: 'before-steer' }))
+        }
+        expect(await state.sendMessage('again')).toBe('sent')
+        const ids = () => state.messages[target.sessionId]?.map(row => row.id)
+        if (name.includes('history')) {
+          refreshed = true
+          expect(await state.openSession(target, { fillCompletedTurn: false })).toBe(true)
+          if (name === 'paged history') {
+            expect(ids()).toEqual([expect.stringMatching(/^local:/), 'a2'])
+            await state.loadOlderHistory()
+          }
+          expect(ids()).toEqual(name === 'mid-turn history' ? ['u2', 'a2'] : ['u1', 'a1', 'u2', 'a2'])
+        } else {
+          state.handleCodexFrames([frame(tool), frame(reply)])
+          state.handleCodexFrame(name === 'completion'
+            ? { method: 'turn/completed', params: { turn: { id: turnId, items: [input, tool, reply] } } }
+            : frame(input))
+          state.handleCodexFrame(frame(input))
+          expect(ids()).toEqual(['u1', 'a1', ...(name === 'steer' ? ['before-steer'] : []), 'u2', 'tool', 'a2'])
+        }
+        expect(client.request.mock.calls.map(([method]) => method).filter(method => method.startsWith('turn/')))
+          .toEqual([name === 'steer' ? 'turn/steer' : 'turn/start'])
+      },
+    })), prepareScenario)
+  })
+
   it('reconfigures global history mode before reads and invalidates pagination across mode changes', async () => {
     const target = session('a')
     state.compactHistory = false
