@@ -1822,7 +1822,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     target: '_blank', rel: 'noreferrer', title: t('manageHosts'),
                   }, t('manageHosts'), React.createElement('span', { 'aria-hidden': true }, ' ↗')) : null,
                   status?.hostAuthorizationAvailable ? React.createElement('div', { className: 'dshRemoteHostControlToggle' },
-                    React.createElement('span', null, t('allowControlDevice')),
+                    React.createElement('span', {
+                      'aria-disabled': busy ? true : undefined,
+                      onClick: () => { if (!busy) void setCurrentDeviceControl(status.host?.authorized !== true) },
+                    }, t('allowControlDevice')),
                     React.createElement(Switch, {
                       label: t('allowControlDevice'), disabled: busy,
                       checked: status.host?.authorized === true,
@@ -1840,6 +1843,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   : listedHosts.map(device => React.createElement('button', {
                     type: 'button',
                     key: device.deviceId,
+                    className: serverUnavailable || !device.online ? 'isOffline' : undefined,
                     disabled: busy || serverUnavailable || !device.online,
                     'aria-current': connectingHost?.deviceId === device.deviceId ? 'true' : undefined,
                     onClick: () => void selectHost(device),

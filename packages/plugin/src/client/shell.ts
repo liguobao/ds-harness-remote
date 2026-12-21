@@ -775,9 +775,12 @@ export function installStyle(clientModuleId: string): () => void {
         display:flex; align-items:center; gap:8px; min-height:30px; min-width:0;
         color:var(--dsw-alias-label-secondary); font-size:13px; line-height:20px;
       }
-      .dshRemoteHostToolbar .dshRemoteHostControlToggle>span { min-width:0; white-space:nowrap; }
+      .dshRemoteHostToolbar .dshRemoteHostControlToggle>span { min-width:0; white-space:nowrap; cursor:pointer; }
+      .dshRemoteHostToolbar .dshRemoteHostControlToggle>span:hover { color:var(--dsw-alias-label-primary); }
+      .dshRemoteHostToolbar .dshRemoteHostControlToggle>span[aria-disabled=true] { cursor:default; color:inherit; }
       .dshRemoteHostToolbar .dshRemoteConnectedMenu { margin-inline-start:auto; }
       .dshRemoteHostToolbar .dshRemoteConnectedMenu>button { color:var(--dsh-remote-status-ok); font-size:13px; }
+      .dshRemoteHostToolbar .dshRemoteConnectedMenu>button:disabled { color:var(--dsw-alias-label-secondary); text-decoration:none; }
       .dshRemoteHosts>.dshRemoteHint { margin:-2px 0 10px; line-height:20px; }
 
       .dshRemoteHostList {
@@ -796,7 +799,9 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteHostList>button[aria-current=true] { background:var(--dsw-alias-interactive-bg-hover); }
       .dshRemoteHostList>button:enabled:active { background:var(--dsw-alias-interactive-bg-active); }
       .dshRemoteHostList>button:focus-visible { outline-offset:-2px; }
-      .dshRemoteHostList>button:disabled { cursor:default; opacity:.55; }
+      .dshRemoteHostList>button:disabled { cursor:default; }
+      .dshRemoteHostList>button.isOffline { opacity:.55; }
+      .dshRemoteHostList>button:disabled:not(.isOffline):not([aria-current]) { color:inherit; }
       .dshRemoteHostList>button>span { min-width:0; display:flex; flex-direction:column; gap:3px; }
       .dshRemoteHostList>button strong { font-size:14px; font-weight:500; line-height:22px; }
       .dshRemoteHostList>button small { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:18px; }
@@ -807,8 +812,8 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteHostList>button>small::before {
         content:''; flex:none; width:6px; height:6px; border-radius:50%; background:currentColor;
       }
-      .dshRemoteHostList>button:enabled>small, .dshRemoteHostList>button[aria-current]>small { color:var(--dsh-remote-status-ok); }
-      .dshRemoteHostList>button:disabled>small { color:var(--dsw-alias-label-tertiary); }
+      .dshRemoteHostList>button:not(.isOffline)>small { color:var(--dsh-remote-status-ok); }
+      .dshRemoteHostList>button.isOffline>small { color:var(--dsw-alias-label-tertiary); }
 
       .dshRemoteConnectedPanel {
         position:fixed; inset:auto; z-index:2147483000; box-sizing:border-box;
@@ -871,7 +876,8 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteBackdrop{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-mask-3);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:20px;-webkit-app-region:no-drag}',
     `@keyframes dshRemotePageIn { from { opacity:0;transform:translateY(6px) } to { opacity:1;transform:none } }
     @media(prefers-reduced-motion:reduce) { .dshRemotePage { animation:none } }
-    .dshRemoteStarLink { flex:auto; container-type:inline-size; display:flex; align-items:center; min-height:34px }
+    .dshRemotePageTitleRow { container-type:inline-size; }
+    .dshRemoteStarLink { flex:0 0 auto; max-width:100%; display:flex; align-items:center; min-height:34px }
     .dshRemoteStarLink svg { display:none }
     .dshRemotePageTitleRow>strong:has(+a) { flex-shrink:0; max-width:calc(100% - 44px); white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
     @container (max-width:240px) {
