@@ -10,6 +10,7 @@ import type {
   RtcStatsEntry,
 } from '../src/rtc-adapter.js'
 import { browserRtcFactory, stunOnlyIceServers } from '../src/rtc-adapter.js'
+import { RtcChunkCodec } from '../src/rtc-chunking.js'
 import {
   detectSelectedPath,
   detectSelectedTransport,
@@ -31,6 +32,7 @@ class FakeChannel implements RtcDataChannel {
   readonly ordered = true
   readyState: RtcDataChannel['readyState'] = 'connecting'
   bufferedAmount = 0
+  bufferedAmountLowThreshold = 0
   binaryType = ''
   onopen: (() => void) | null = null
   onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
@@ -38,8 +40,21 @@ class FakeChannel implements RtcDataChannel {
   onerror: (() => void) | null = null
   onbufferedamountlow: (() => void) | null = null
   sent: (ArrayBuffer | string)[] = []
+  trackBuffered = false
 
-  send(data: ArrayBuffer | string): void { this.sent.push(data) }
+  send(data: ArrayBuffer | string): void {
+    this.sent.push(data)
+    if (this.trackBuffered) {
+      this.bufferedAmount += typeof data === 'string' ? new TextEncoder().encode(data).byteLength : data.byteLength
+    }
+  }
+  drain(bytes: number, emitLow = true): void {
+    const previous = this.bufferedAmount
+    this.bufferedAmount = Math.max(0, this.bufferedAmount - bytes)
+    if (emitLow && previous > this.bufferedAmountLowThreshold && this.bufferedAmount <= this.bufferedAmountLowThreshold) {
+      this.onbufferedamountlow?.()
+    }
+  }
   close(): void { this.readyState = 'closed'; this.onclose?.() }
   open(): void { this.readyState = 'open'; this.onopen?.() }
   receive(data: ArrayBuffer | string): void { this.onmessage?.({ data }) }
@@ -1002,4 +1017,432 @@ it('sends UTF-8 and raw bytes over the same peer without changing the binary fra
   } finally {
     await peer.close()
   }
+})
+
+async function openTestTransport(options: Partial<ConstructorParameters<typeof RtcDataChannelTransport>[0]> = {}) {
+  const pc = new FakePeerConnection()
+  pc.stats = lanStats()
+  const transport = new RtcDataChannelTransport({
+    role: 'initiator',
+    factory: factoryFor(pc),
+    onSignal: () => undefined,
+    ...options,
+  })
+  const connecting = transport.connect()
+  await vi.advanceTimersByTimeAsync(0)
+  transport.handleSignal({ type: 'answer', sdp: 'v=0 answer' })
+  await vi.advanceTimersByTimeAsync(0)
+  const channel = pc.channels[0]!
+  channel.open()
+  await connecting
+  return { pc, transport, channel }
+}
+
+function decodeAllFrames(frames: (ArrayBuffer | string)[]): Uint8Array[] {
+  const codec = new RtcChunkCodec()
+  const messages: Uint8Array[] = []
+  for (const frame of frames) {
+    const bytes = typeof frame === 'string' ? new TextEncoder().encode(frame) : new Uint8Array(frame)
+    const decoded = codec.decode(bytes)
+    if (decoded !== undefined) messages.push(decoded)
+  }
+  return messages
+}
+
+describe('RtcDataChannelTransport send backpressure', () => {
+  it('enforces high/low watermarks via onbufferedamountlow and polling fallback while keeping chunk order', async () => {
+    await runScenarios([
+      {
+        name: 'pauses above high water, respects hysteresis, wakes immediately on onbufferedamountlow, and preserves payload',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 32 * 1024,
+              sendLowWaterBytes: 16 * 1024,
+              sendPollIntervalMs: 500,
+            })
+            expect(channel.bufferedAmountLowThreshold).toBe(16 * 1024)
+            channel.trackBuffered = true
+            let maxBuffered = 0
+            const origSend = channel.send.bind(channel)
+            channel.send = data => {
+              origSend(data)
+              maxBuffered = Math.max(maxBuffered, channel.bufferedAmount)
+            }
+
+            const payload = new Uint8Array(96 * 1024)
+            for (let i = 0; i < payload.length; i += 1) payload[i] = i & 0xff
+            let completed = false
+            const sending = transport.send(payload).then(() => { completed = true })
+            await Promise.resolve()
+
+            // Paused after crossing 32 KiB high water instead of blasting all 12 chunks.
+            expect(completed).toBe(false)
+            expect(channel.sent.length).toBeLessThan(12)
+            expect(maxBuffered).toBeLessThanOrEqual(41 * 1024)
+            const pausedCount = channel.sent.length
+
+            // Draining to 24 KiB (still above 16 KiB low water) must stay paused.
+            channel.drain(channel.bufferedAmount - 24 * 1024, true)
+            await Promise.resolve()
+            expect(channel.sent.length).toBe(pausedCount)
+
+            // Draining to <= 16 KiB emits onbufferedamountlow and wakes without advancing the 500ms poll timer.
+            while (!completed) {
+              channel.drain(channel.bufferedAmount, true)
+              await Promise.resolve()
+              await Promise.resolve()
+            }
+            await sending
+            expect(decodeAllFrames(channel.sent)).toEqual([payload])
+            expect(vi.getTimerCount()).toBe(0)
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'falls back to polling when the RTC backend never fires onbufferedamountlow',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendPollIntervalMs: 10,
+            })
+            channel.trackBuffered = true
+            const payload = new Uint8Array(40 * 1024).fill(0x5a)
+            let completed = false
+            const sending = transport.send(payload).then(() => { completed = true })
+            await Promise.resolve()
+            expect(completed).toBe(false)
+
+            // Drain without emitting onbufferedamountlow (e.g. werift).
+            while (!completed) {
+              channel.drain(channel.bufferedAmount, false)
+              await vi.advanceTimersByTimeAsync(10)
+            }
+            await sending
+            expect(decodeAllFrames(channel.sent)).toEqual([payload])
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'serializes concurrent sends in FIFO order without interleaving chunked frames',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendPollIntervalMs: 10,
+            })
+            channel.trackBuffered = true
+            const m1 = new Uint8Array(32 * 1024).fill(1)
+            const m2 = new Uint8Array(24 * 1024).fill(2)
+            const m3 = new Uint8Array([3, 3, 3])
+            const done: number[] = []
+            const p1 = transport.send(m1).then(() => { done.push(1) })
+            const p2 = transport.send(m2).then(() => { done.push(2) })
+            const p3 = transport.send(m3).then(() => { done.push(3) })
+            await Promise.resolve()
+            expect(done).toEqual([])
+
+            while (done.length < 3) {
+              channel.drain(channel.bufferedAmount, true)
+              await vi.advanceTimersByTimeAsync(0)
+            }
+            await Promise.all([p1, p2, p3])
+            expect(done).toEqual([1, 2, 3])
+            expect(decodeAllFrames(channel.sent)).toEqual([m1, m2, m3])
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'allows disabling backpressure with sendHighWaterBytes: 0',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({ sendHighWaterBytes: 0 })
+            channel.trackBuffered = true
+            channel.bufferedAmount = 2 * 1024 * 1024
+            const payload = new Uint8Array(32 * 1024).fill(7)
+            await transport.send(payload)
+            expect(decodeAllFrames(channel.sent)).toEqual([payload])
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+    ])
+  })
+
+  it('handles AbortSignal cancellation and close() cleanly without leaking timers or corrupting ordered streams', async () => {
+    await runScenarios([
+      {
+        name: 'cancels cleanly before first chunk on congested channel and keeps transport healthy',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendPollIntervalMs: 10,
+            })
+            channel.bufferedAmount = 32 * 1024
+            const controller = new AbortController()
+            const sending = transport.send(new Uint8Array([1, 2, 3]), { signal: controller.signal })
+            await Promise.resolve()
+            expect(channel.sent).toHaveLength(0)
+
+            controller.abort()
+            await expect(sending).rejects.toMatchObject({ code: 'RTC_SEND_ABORTED' })
+            expect(vi.getTimerCount()).toBe(0)
+            expect(transport.getStats().connected).toBe(true)
+
+            // Subsequent send succeeds once buffer drains.
+            channel.bufferedAmount = 0
+            await transport.send(new Uint8Array([4, 5, 6]))
+            expect(decodeAllFrames(channel.sent)).toEqual([new Uint8Array([4, 5, 6])])
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'cancels a queued concurrent send without disrupting active or later sends',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendPollIntervalMs: 10,
+            })
+            channel.trackBuffered = true
+            const m1 = new Uint8Array(32 * 1024).fill(1)
+            const m2 = new Uint8Array([2, 2])
+            const m3 = new Uint8Array([3, 3])
+            const c2 = new AbortController()
+
+            const p1 = transport.send(m1)
+            const p2 = transport.send(m2, { signal: c2.signal })
+            const p3 = transport.send(m3)
+            await Promise.resolve()
+
+            c2.abort()
+            await expect(p2).rejects.toMatchObject({ code: 'RTC_SEND_ABORTED' })
+
+            let finished = false
+            const all = Promise.all([p1, p3]).then(() => { finished = true })
+            while (!finished) {
+              channel.drain(channel.bufferedAmount, true)
+              await vi.advanceTimersByTimeAsync(0)
+            }
+            await all
+            expect(decodeAllFrames(channel.sent)).toEqual([m1, m3])
+            expect(transport.getStats().connected).toBe(true)
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'fails closed when AbortSignal aborts mid-chunk after partial frames were written',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendPollIntervalMs: 10,
+            })
+            channel.trackBuffered = true
+            const controller = new AbortController()
+            const sending = transport.send(new Uint8Array(32 * 1024).fill(9), { signal: controller.signal })
+            await Promise.resolve()
+            expect(channel.sent.length).toBeGreaterThan(0)
+            expect(channel.sent.length).toBeLessThan(4)
+
+            controller.abort()
+            await expect(sending).rejects.toMatchObject({ code: 'RTC_SEND_ABORTED' })
+            expect(transport.getStats().connected).toBe(false)
+            expect(vi.getTimerCount()).toBe(0)
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'rejects both active backpressured send and queued sends immediately on close()',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendPollIntervalMs: 10,
+            })
+            channel.bufferedAmount = 32 * 1024
+            const p1 = transport.send(new Uint8Array([1]))
+            const p2 = transport.send(new Uint8Array([2]))
+            await Promise.resolve()
+
+            await transport.close()
+            await expect(p1).rejects.toThrow('WebRTC data channel is not open.')
+            await expect(p2).rejects.toThrow('WebRTC data channel is not open.')
+            expect(vi.getTimerCount()).toBe(0)
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+    ])
+  })
+
+  it('tolerates slow draining progress, fails on stall timeout, and fails on max-wait timeout', async () => {
+    await runScenarios([
+      {
+        name: 'completes when bufferedAmount drains past sendStallTimeoutMs while staying within sendMaxWaitMs',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendStallTimeoutMs: 500,
+              sendMaxWaitMs: 2_000,
+              sendPollIntervalMs: 100,
+            })
+            channel.bufferedAmount = 20 * 1024
+            const sending = transport.send(new Uint8Array([1, 2, 3]))
+            // Drain 1 KiB every 100ms for 1.2s (> 500ms stall timeout, < 2000ms maxWait).
+            for (let i = 0; i < 12; i += 1) {
+              await vi.advanceTimersByTimeAsync(100)
+              channel.drain(1024, false)
+            }
+            await vi.advanceTimersByTimeAsync(100)
+            await sending
+            expect(decodeAllFrames(channel.sent)).toEqual([new Uint8Array([1, 2, 3])])
+            expect(transport.getStats().connected).toBe(true)
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'emits RTC_SEND_TIMEOUT and closes transport when bufferedAmount stalls',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendStallTimeoutMs: 500,
+              sendMaxWaitMs: 5_000,
+              sendPollIntervalMs: 50,
+            })
+            const errors: Error[] = []
+            transport.onError(error => errors.push(error))
+            channel.bufferedAmount = 32 * 1024
+            let caught: unknown
+            const sending = transport.send(new Uint8Array([1])).catch(error => { caught = error })
+            await vi.advanceTimersByTimeAsync(500)
+            await sending
+            expect(caught).toBeInstanceOf(RtcConnectError)
+            expect(caught).toMatchObject({ code: 'RTC_SEND_TIMEOUT' })
+            expect(errors).toEqual([expect.objectContaining({ code: 'RTC_SEND_TIMEOUT' })])
+            expect(transport.getStats().connected).toBe(false)
+            expect(vi.getTimerCount()).toBe(0)
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'emits RTC_SEND_TIMEOUT and closes transport when slow progress exceeds sendMaxWaitMs',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendStallTimeoutMs: 500,
+              sendMaxWaitMs: 1_000,
+              sendPollIntervalMs: 100,
+            })
+            const errors: Error[] = []
+            transport.onError(error => errors.push(error))
+            channel.bufferedAmount = 64 * 1024
+            let caught: unknown
+            const sending = transport.send(new Uint8Array([1])).catch(error => { caught = error })
+            // Drain only 100 bytes per 100ms so stall timer keeps resetting, hitting maxWaitMs at 1000ms.
+            for (let i = 0; i < 10; i += 1) {
+              channel.drain(100, false)
+              await vi.advanceTimersByTimeAsync(100)
+            }
+            await sending
+            expect(caught).toBeInstanceOf(RtcConnectError)
+            expect(caught).toMatchObject({ code: 'RTC_SEND_TIMEOUT' })
+            expect(errors).toEqual([expect.objectContaining({ code: 'RTC_SEND_TIMEOUT' })])
+            expect(transport.getStats().connected).toBe(false)
+            expect(vi.getTimerCount()).toBe(0)
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'clears an earlier sendTimeoutMs watchdog while backpressure wait actively manages drain progress',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendTimeoutMs: 500,
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendStallTimeoutMs: 1_000,
+              sendMaxWaitMs: 3_000,
+              sendPollIntervalMs: 100,
+            })
+            channel.trackBuffered = true
+            // First small send leaves bufferedAmount > 0 and arms sendTimeoutMs (500ms).
+            await transport.send(new Uint8Array([1]))
+            await vi.advanceTimersByTimeAsync(400)
+
+            // Second chunked send pauses on backpressure; advancing past the first
+            // watchdog's 500ms deadline must not false-timeout while draining.
+            const sending = transport.send(new Uint8Array(32 * 1024).fill(2))
+            await vi.advanceTimersByTimeAsync(200)
+            expect(transport.getStats().connected).toBe(true)
+
+            let completed = false
+            const done = sending.then(() => { completed = true })
+            while (!completed) {
+              channel.drain(channel.bufferedAmount, true)
+              await vi.advanceTimersByTimeAsync(0)
+            }
+            await done
+            expect(transport.getStats().connected).toBe(true)
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+    ])
+  })
 })

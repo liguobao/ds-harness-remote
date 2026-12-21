@@ -124,6 +124,10 @@ export type RtcSignal =
   | { type: 'answer'; sdp: string }
   | { type: 'ice'; candidate: RtcIceCandidateInit }
 
+export interface RtcSendOptions {
+  signal?: AbortSignal
+}
+
 export interface RtcDataChannelTransportOptions {
   role: RtcRole
   iceServers?: RtcIceServer[]
@@ -140,13 +144,51 @@ export interface RtcDataChannelTransportOptions {
    * some werift versions retain a positive value after data was delivered.
    */
   sendTimeoutMs?: number
+  /**
+   * High-water mark in bytes for DataChannel send backpressure. When
+   * `bufferedAmount` exceeds this threshold, `send()` pauses until the buffer
+   * drains to `sendLowWaterBytes`. Set to `0` to disable backpressure.
+   * Defaults to 512 KiB.
+   */
+  sendHighWaterBytes?: number
+  /**
+   * Low-water mark in bytes to resume sending after hitting `sendHighWaterBytes`.
+   * Defaults to half of `sendHighWaterBytes` (256 KiB by default).
+   */
+  sendLowWaterBytes?: number
+  /**
+   * Maximum time in ms without `bufferedAmount` decreasing while paused on
+   * backpressure before failing the transport with `RTC_SEND_TIMEOUT`.
+   * Defaults to 15_000.
+   */
+  sendStallTimeoutMs?: number
+  /**
+   * Maximum total time in ms a single backpressure wait may take before failing
+   * the transport with `RTC_SEND_TIMEOUT`. Defaults to 30_000.
+   */
+  sendMaxWaitMs?: number
+  /**
+   * Fallback poll interval in ms while waiting for `bufferedAmount` to drop
+   * (for RTC backends that do not emit `onbufferedamountlow`). Defaults to 10.
+   */
+  sendPollIntervalMs?: number
   /** Human-readable diagnostic label; never logged with sensitive content. */
   label?: string
   /** Candidate/state telemetry hook. Events never contain SDP, credentials, or payload bytes. */
   onDiagnostic?: (event: RtcDiagnosticEvent) => void
 }
 
+interface SendTurnWaiter {
+  resolve: () => void
+  reject: (error: Error) => void
+  cleanup: () => void
+}
+
 const DEFAULT_NEGOTIATE_TIMEOUT_MS = 8_000
+const DEFAULT_SEND_HIGH_WATER_BYTES = 512 * 1024
+const DEFAULT_SEND_STALL_TIMEOUT_MS = 15_000
+const DEFAULT_SEND_MAX_WAIT_MS = 30_000
+const DEFAULT_SEND_POLL_INTERVAL_MS = 10
 const SELECTED_PATH_RETRY_COUNT = 5
 const SELECTED_PATH_RETRY_DELAY_MS = 50
 
@@ -166,6 +208,11 @@ export class RtcDataChannelTransport {
   private readonly negotiateTimeoutMs: number
   private readonly channelLabel: string
   private readonly sendTimeoutMs?: number
+  private readonly sendHighWaterBytes: number
+  private readonly sendLowWaterBytes: number
+  private readonly sendStallTimeoutMs: number
+  private readonly sendMaxWaitMs: number
+  private readonly sendPollIntervalMs: number
   private readonly label?: string
   private readonly onDiagnostic?: (event: RtcDiagnosticEvent) => void
 
@@ -187,6 +234,9 @@ export class RtcDataChannelTransport {
   private negotiateTimer?: ReturnType<typeof setTimeout>
   private removeAbort?: () => void
   private watchdogTimer?: ReturnType<typeof setTimeout>
+  private sending = false
+  private readonly sendWaiters: SendTurnWaiter[] = []
+  private sendDrainCheck?: () => void
 
   private readonly outgoing: RtcChunkCodec
   private readonly incoming: RtcChunkCodec
@@ -212,6 +262,14 @@ export class RtcDataChannelTransport {
     this.negotiateTimeoutMs = options.negotiateTimeoutMs ?? DEFAULT_NEGOTIATE_TIMEOUT_MS
     this.channelLabel = options.channelLabel ?? RTC_DATA_CHANNEL_LABEL
     this.sendTimeoutMs = options.sendTimeoutMs
+    const highWater = normalizeNonNegativeInt(options.sendHighWaterBytes, DEFAULT_SEND_HIGH_WATER_BYTES)
+    this.sendHighWaterBytes = highWater
+    this.sendLowWaterBytes = highWater === 0
+      ? 0
+      : Math.min(highWater, normalizeNonNegativeInt(options.sendLowWaterBytes, Math.floor(highWater / 2)))
+    this.sendStallTimeoutMs = normalizePositiveInt(options.sendStallTimeoutMs, DEFAULT_SEND_STALL_TIMEOUT_MS)
+    this.sendMaxWaitMs = normalizePositiveInt(options.sendMaxWaitMs, DEFAULT_SEND_MAX_WAIT_MS)
+    this.sendPollIntervalMs = normalizePositiveInt(options.sendPollIntervalMs, DEFAULT_SEND_POLL_INTERVAL_MS)
     this.label = options.label
     this.onDiagnostic = options.onDiagnostic
 
@@ -268,14 +326,46 @@ export class RtcDataChannelTransport {
     else void this.handleIce(signal.candidate)
   }
 
-  async send(data: Uint8Array): Promise<void> {
-    const channel = this.requireOpenChannel()
-    if (channel.readyState !== 'open') throw new Error('WebRTC data channel is not open.')
-    for (const frame of this.outgoing.encode(data)) {
-      channel.send(toArrayBuffer(frame))
+  async send(data: Uint8Array, options?: RtcSendOptions): Promise<void> {
+    const signal = options?.signal
+    if (signal?.aborted) throw new RtcConnectError('RTC_SEND_ABORTED', 'WebRTC send was aborted.')
+    this.requireOpenChannel()
+    if (this.sending) {
+      await this.waitForSendTurn(signal)
+    } else {
+      this.sending = true
     }
-    this.bytesSent += data.byteLength
-    this.armWatchdog(channel)
+    let sentFrames = 0
+    try {
+      const current = this.requireOpenChannel()
+      if (signal?.aborted) throw new RtcConnectError('RTC_SEND_ABORTED', 'WebRTC send was aborted.')
+      const frames = this.outgoing.encode(data)
+      for (const frame of frames) {
+        if (this.sendHighWaterBytes > 0 && bufferedBytes(current) > this.sendHighWaterBytes) {
+          this.clearWatchdog()
+          await this.waitForSendCapacity(current, signal)
+        }
+        if (this.closed || this.channel !== current || current.readyState !== 'open') {
+          throw new Error('WebRTC data channel is not open.')
+        }
+        if (signal?.aborted) throw new RtcConnectError('RTC_SEND_ABORTED', 'WebRTC send was aborted.')
+        current.send(toArrayBuffer(frame))
+        sentFrames += 1
+      }
+      this.bytesSent += data.byteLength
+      this.armWatchdog(current)
+    } catch (error) {
+      if (sentFrames > 0 && error instanceof RtcConnectError && error.code === 'RTC_SEND_ABORTED') {
+        // Partial chunked message was already written to the ordered channel;
+        // fail closed so peers cannot observe torn frames or desynced Noise nonces.
+        void this.close()
+      } else if (!this.closed && this.channel?.readyState === 'open') {
+        this.armWatchdog(this.channel)
+      }
+      throw error
+    } finally {
+      this.releaseSendTurn()
+    }
   }
 
   onMessage(handler: (data: Uint8Array) => void): () => void {
@@ -373,6 +463,8 @@ export class RtcDataChannelTransport {
     this.openResolve = undefined
     this.openReject = undefined
     this.clearWatchdog()
+    this.sendDrainCheck?.()
+    this.rejectPendingSends(new Error('WebRTC data channel is not open.'))
     this.incoming.reset()
     this.remoteCandidates.length = 0
     const channel = this.channel
@@ -487,6 +579,12 @@ export class RtcDataChannelTransport {
     }
     this.channel = channel
     channel.binaryType = 'arraybuffer'
+    if (this.sendHighWaterBytes > 0) {
+      try { channel.bufferedAmountLowThreshold = this.sendLowWaterBytes } catch { /* read-only or unsupported */ }
+    }
+    channel.onbufferedamountlow = () => {
+      this.sendDrainCheck?.()
+    }
     const markChannelOpen = () => {
       if (this.closed || this.opened || this.opening || this.channel !== channel) return
       this.opening = true
@@ -531,6 +629,7 @@ export class RtcDataChannelTransport {
     channel.onerror = () => {
       const error = new RtcConnectError('RTC_FAILED', 'WebRTC data channel reported an error.')
       this.failOpen(error)
+      this.sendDrainCheck?.()
       for (const handler of this.errorHandlers) handler(error)
     }
     if (channel.readyState === 'open') markChannelOpen()
@@ -616,6 +715,119 @@ export class RtcDataChannelTransport {
       throw new Error('WebRTC data channel is not open.')
     }
     return channel
+  }
+
+  private waitForSendTurn(signal: AbortSignal | undefined): Promise<void> {
+    if (signal?.aborted) return Promise.reject(new RtcConnectError('RTC_SEND_ABORTED', 'WebRTC send was aborted.'))
+    if (this.closed) return Promise.reject(new Error('WebRTC data channel is not open.'))
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        const index = this.sendWaiters.indexOf(waiter)
+        if (index >= 0) this.sendWaiters.splice(index, 1)
+        waiter.cleanup()
+        reject(new RtcConnectError('RTC_SEND_ABORTED', 'WebRTC send was aborted.'))
+      }
+      const waiter: SendTurnWaiter = {
+        resolve,
+        reject,
+        cleanup: () => signal?.removeEventListener('abort', onAbort),
+      }
+      this.sendWaiters.push(waiter)
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+
+  private releaseSendTurn(): void {
+    const next = this.sendWaiters.shift()
+    if (next === undefined) {
+      this.sending = false
+      return
+    }
+    next.cleanup()
+    next.resolve()
+  }
+
+  private rejectPendingSends(error: Error): void {
+    const pending = this.sendWaiters.splice(0, this.sendWaiters.length)
+    for (const waiter of pending) {
+      waiter.cleanup()
+      waiter.reject(error)
+    }
+  }
+
+  private waitForSendCapacity(channel: RtcDataChannel, signal: AbortSignal | undefined): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const startedAt = Date.now()
+      let lastProgressAt = startedAt
+      let lowestBuffered = bufferedBytes(channel)
+      let settled = false
+      let pollTimer: ReturnType<typeof setTimeout> | undefined
+
+      const cleanup = () => {
+        if (pollTimer !== undefined) {
+          clearTimeout(pollTimer)
+          pollTimer = undefined
+        }
+        if (this.sendDrainCheck === check) {
+          this.sendDrainCheck = undefined
+        }
+        signal?.removeEventListener('abort', onAbort)
+      }
+
+      const finish = (error?: Error) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        if (error !== undefined) reject(error)
+        else resolve()
+      }
+
+      const onAbort = () => {
+        finish(new RtcConnectError('RTC_SEND_ABORTED', 'WebRTC send was aborted.'))
+      }
+
+      const failTimeout = () => {
+        const error = new RtcConnectError('RTC_SEND_TIMEOUT', 'WebRTC data channel send backpressure timed out.')
+        finish(error)
+        for (const handler of this.errorHandlers) handler(error)
+        void this.close()
+      }
+
+      const check = () => {
+        if (settled) return
+        if (this.closed || this.channel !== channel || channel.readyState !== 'open') {
+          finish(new Error('WebRTC data channel is not open.'))
+          return
+        }
+        if (signal?.aborted) {
+          onAbort()
+          return
+        }
+        const currentBuffered = bufferedBytes(channel)
+        if (currentBuffered <= this.sendLowWaterBytes) {
+          finish()
+          return
+        }
+        const now = Date.now()
+        if (currentBuffered < lowestBuffered) {
+          lowestBuffered = currentBuffered
+          lastProgressAt = now
+        }
+        if (now - lastProgressAt >= this.sendStallTimeoutMs || now - startedAt >= this.sendMaxWaitMs) {
+          failTimeout()
+          return
+        }
+        const remainingStall = this.sendStallTimeoutMs - (now - lastProgressAt)
+        const remainingMax = this.sendMaxWaitMs - (now - startedAt)
+        const nextDelay = Math.max(1, Math.min(this.sendPollIntervalMs, remainingStall, remainingMax))
+        if (pollTimer !== undefined) clearTimeout(pollTimer)
+        pollTimer = setTimeout(check, nextDelay)
+      }
+
+      this.sendDrainCheck = check
+      signal?.addEventListener('abort', onAbort, { once: true })
+      check()
+    })
   }
 
   private armWatchdog(channel: RtcDataChannel): void {
@@ -1009,6 +1221,21 @@ function toArrayBuffer(data: Uint8Array): ArrayBuffer {
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new RtcConnectError('RTC_FAILED', 'WebRTC negotiation failed.')
+}
+
+function normalizeNonNegativeInt(value: number | undefined, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback
+  return Math.floor(value)
+}
+
+function normalizePositiveInt(value: number | undefined, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return fallback
+  return Math.floor(value)
+}
+
+function bufferedBytes(channel: RtcDataChannel): number {
+  const value = channel.bufferedAmount
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 }
 
 function sleep(ms: number): Promise<void> {
