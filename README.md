@@ -254,7 +254,7 @@ It is in TestFlight beta today and not publicly released; see [issue #20](https:
 
 **Why do sidebar plugins differ in Remote mode?**
 
-The Harness interface and its sidebar plugins load from the device where you opened Harness. Switching to a remote Host redirects standard Harness workspace, session, and plugin API calls to that Host, but it does not load the Host's plugin frontends. To use a sidebar plugin such as recent activity while connected remotely, enable it on this device too; its standard Harness reads and writes then target the remote Host, while custom local HTTP routes or desktop actions stay local. Local-only entries remain visible because they still act on this device.
+The Harness interface and its sidebar plugins load from the device where you opened Harness. Switching to a remote Host redirects standard Harness workspace, session, and plugin-manager calls to that Host, but it does not load the Host's plugin frontends. Extra Typert/HTTP endpoints registered by local plugins only reach the remote Host after Host authorization and fail without falling back to the local route; unregistered HTTP routes, `dynamicCordisRunner`, and desktop actions stay local. To use a sidebar plugin such as recent activity while connected remotely, enable it on this device too. Local-only entries remain visible because they still act on this device.
 
 **How is this different from frp, a tunnel, or remote desktop?**
 

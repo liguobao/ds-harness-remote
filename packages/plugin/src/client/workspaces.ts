@@ -1266,8 +1266,11 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const remoteLabel = reauth ? t('clientSignInAgain') : status?.mode === 'remote'
       ? t('activeRemote', { name: status.target?.name ?? t('host') })
       : t('remoteEntry')
+    const remoteScopeHint = status?.mode === 'remote'
+      ? t('remotePluginScopeHint', { name: status.target?.name ?? t('host') })
+      : undefined
     const remoteActionLabel = !reauth && status?.mode === 'remote'
-      ? `${remoteLabel} · ${t('exitRemote')}`
+      ? `${remoteLabel} · ${t('remoteScopeBadge')}`
       : remoteLabel
     const visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3)
     const visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3)
@@ -1465,17 +1468,17 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         ...(options.ref === undefined ? {} : { ref: options.ref }),
         className: `dshRemoteSidebarEntry${remoteActive ? ' isActive' : ''}${entryLabelled ? ' isWide' : ' isRail'}${localUpdateAvailable ? ' hasUpdate' : ''}${options.inAccountRow ? ' isAccountRow' : ''}`,
       },
-        React.createElement(remoteActive && entryLabelled && !reauth ? 'div' : 'button', {
-          ...(remoteActive && entryLabelled && !reauth ? {} : {
-            type: 'button',
-            disabled: remoteActive && busy,
-            onClick: () => void (remoteActive && !reauth ? openLocalWorkspaces() : show()),
-          }),
+        React.createElement('button', {
+          type: 'button',
+          disabled: remoteActive && busy,
+          onClick: () => void show(),
           className: 'dshRemoteModeButton',
-          title: entryLabelled ? remoteLabel : remoteActionLabel,
-          'aria-label': entryLabelled ? remoteLabel : remoteActionLabel,
+          title: remoteActive ? remoteScopeHint : (entryLabelled ? remoteLabel : remoteActionLabel),
+          'aria-label': remoteActive ? remoteActionLabel : (entryLabelled ? remoteLabel : remoteActionLabel),
         }, computerIcon, entryLabelled
-          ? React.createElement('span', { className: 'dshRemoteSidebarLabel' }, remoteLabel)
+          ? React.createElement(React.Fragment, null,
+            React.createElement('span', { className: 'dshRemoteSidebarLabel' }, remoteLabel),
+            remoteActive ? React.createElement('span', { className: 'dshRemoteScopeBadge' }, t('remoteScopeBadge')) : null)
           : null, entryLabelled ? updateSuffix : updateDot),
         remoteActive && entryLabelled ? React.createElement('button', {
           type: 'button',
