@@ -2067,6 +2067,8 @@ If a code was sent, recover the original submission without changing it.`,
     noRemoteWorkspaces: "No remote workspaces yet. Use + to add one.",
     activeRemote: "{name}",
     exitRemote: "Exit",
+    disconnectRemote: "Disconnect",
+    backToLocal: "Back",
     addRemoteWorkspace: "Add remote workspace",
     addCodexWorkspace: "Add CodeX workspace",
     addCursorWorkspace: "Add Cursor workspace",
@@ -2099,6 +2101,7 @@ If a code was sent, recover the original submission without changing it.`,
     showAllKimiWorkspaces: "Show all Kimi workspaces",
     showAllCopilotWorkspaces: "Show all Copilot workspaces",
     remoteModeLabel: "Remote mode \xB7 {name}",
+    retainedConnectionLabel: "Connected to {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "Relay",
@@ -2579,6 +2582,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     noRemoteWorkspaces: "\u8FD9\u53F0\u4E3B\u673A\u8FD8\u6CA1\u6709\u5DE5\u4F5C\u533A\uFF0C\u70B9\u51FB + \u6DFB\u52A0\u3002",
     activeRemote: "{name}",
     exitRemote: "\u9000\u51FA",
+    disconnectRemote: "\u65AD\u5F00",
+    backToLocal: "\u8FD4\u56DE",
     addRemoteWorkspace: "\u6DFB\u52A0\u8FDC\u7A0B\u5DE5\u4F5C\u533A",
     addCodexWorkspace: "\u6DFB\u52A0 CodeX \u5DE5\u4F5C\u533A",
     addCursorWorkspace: "\u6DFB\u52A0 Cursor \u5DE5\u4F5C\u533A",
@@ -2611,6 +2616,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllKimiWorkspaces: "\u663E\u793A\u5168\u90E8 Kimi \u5DE5\u4F5C\u533A",
     showAllCopilotWorkspaces: "\u663E\u793A\u5168\u90E8 Copilot \u5DE5\u4F5C\u533A",
     remoteModeLabel: "\u8FDC\u7A0B\u6A21\u5F0F \xB7 {name}",
+    retainedConnectionLabel: "\u5DF2\u8FDE\u63A5 \xB7 {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "\u4E2D\u7EE7",
@@ -3091,6 +3097,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     noRemoteWorkspaces: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0440\u0430\u0431\u043E\u0447\u0438\u0445 \u043E\u0431\u043B\u0430\u0441\u0442\u0435\u0439 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 +, \u0447\u0442\u043E\u0431\u044B \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C.",
     activeRemote: "{name}",
     exitRemote: "\u0412\u044B\u0439\u0442\u0438",
+    disconnectRemote: "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F",
+    backToLocal: "\u041D\u0430\u0437\u0430\u0434",
     addRemoteWorkspace: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u0443\u044E \u0440\u0430\u0431\u043E\u0447\u0443\u044E \u043E\u0431\u043B\u0430\u0441\u0442\u044C",
     addCodexWorkspace: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0447\u0443\u044E \u043E\u0431\u043B\u0430\u0441\u0442\u044C CodeX",
     addCursorWorkspace: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0447\u0443\u044E \u043E\u0431\u043B\u0430\u0441\u0442\u044C Cursor",
@@ -3123,6 +3131,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllKimiWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Kimi",
     showAllCopilotWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Copilot",
     remoteModeLabel: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C \xB7 {name}",
+    retainedConnectionLabel: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \xB7 {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "Relay",
@@ -3603,6 +3612,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     noRemoteWorkspaces: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0445 \u0440\u043E\u0431\u043E\u0447\u0438\u0445 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0456\u0432 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454. \u0414\u043E\u0434\u0430\u0439\u0442\u0435 \u0457\u0445 \u043A\u043D\u043E\u043F\u043A\u043E\u044E +.",
     activeRemote: "{name}",
     exitRemote: "\u0412\u0438\u0439\u0442\u0438",
+    disconnectRemote: "\u0412\u0456\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0438\u0441\u044F",
+    backToLocal: "\u041D\u0430\u0437\u0430\u0434",
     addRemoteWorkspace: "\u0414\u043E\u0434\u0430\u0442\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0439 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440",
     addCodexWorkspace: "\u0414\u043E\u0434\u0430\u0442\u0438 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440 CodeX",
     addCursorWorkspace: "\u0414\u043E\u0434\u0430\u0442\u0438 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440 Cursor",
@@ -3635,6 +3646,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllKimiWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Kimi",
     showAllCopilotWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Copilot",
     remoteModeLabel: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0439 \u0440\u0435\u0436\u0438\u043C \xB7 {name}",
+    retainedConnectionLabel: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \xB7 {name}",
     remoteNetworkP2p: "P2P",
     remoteNetworkTurn: "TURN",
     remoteNetworkRelay: "Relay",
@@ -4142,7 +4154,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         props.statusFeed.subscribe,
         props.statusFeed.getSnapshot,
         props.statusFeed.getSnapshot
-      ), [busy, setBusy] = React.useState(!1), [routeOpen, setRouteOpen] = React.useState(!1), [hostReference, setHostReference] = React.useState(void 0);
+      ), [busy, setBusy] = React.useState(!1), [routeOpen, setRouteOpen] = React.useState(!1), connection = status?.mode === "remote" ? status : status?.retainedConnection;
+      React.useEffect(() => {
+        setRouteOpen(!1);
+      }, [status?.mode, connection?.target?.deviceId]);
+      let [hostReference, setHostReference] = React.useState(void 0);
       React.useEffect(() => {
         let onReference = (event) => {
           let detail = event.detail;
@@ -4194,15 +4210,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           React.createElement("div", null, React.createElement("dt", null, t("hostReferenceInvocation")), React.createElement("dd", { className: "isMono" }, hostReference.invocation))
         )
       ));
-      if (status?.mode !== "remote") return renderHostReference();
+      if (!status || !connection) return renderHostReference();
       let exit = async () => {
         setBusy(!0);
         try {
-          await props.control("mode.set", { mode: "local" }), page.location.reload();
+          await props.control("mode.set", { mode: "local" }), status.mode === "remote" && page.location.reload();
         } finally {
           setBusy(!1);
         }
-      }, transport = status.network?.webRtc?.mode ?? status.transport ?? "Disconnected", networkLabel = t(transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : transport === "LAN" ? "remoteNetworkLan" : "remoteNetworkOffline"), networkOnline = status.connected === !0 && transport !== "Disconnected", network = status.network;
+      }, network = connection.network, transport = network?.webRtc?.mode ?? connection.transport ?? "Disconnected", networkLabel = t(transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : transport === "LAN" ? "remoteNetworkLan" : "remoteNetworkOffline"), networkOnline = (status.mode === "local" || status.connected === !0) && transport !== "Disconnected", label = t(status.mode === "remote" ? "remoteModeLabel" : "retainedConnectionLabel", { name: connection.target?.name ?? t("host") });
       return React.createElement(
         "div",
         { className: `dshRemoteSessionHeader${props.inline ? " dshRemoteHeaderSeat" : ""}`, role: "status" },
@@ -4215,7 +4231,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           strokeLinejoin: "round",
           "aria-hidden": !0
         }, React.createElement("rect", { x: 3, y: 4, width: 18, height: 13, rx: 2 }), React.createElement("path", { d: "M8 21h8M12 17v4" })),
-        React.createElement("span", { className: "dshRemoteSessionTarget" }, t("remoteModeLabel", { name: status.target?.name ?? t("host") })),
+        React.createElement("span", { className: "dshRemoteSessionTarget", title: label }, label),
         status.clientAuthRequired ? React.createElement("button", {
           type: "button",
           className: "dshRemoteNetwork isOffline",
@@ -4236,7 +4252,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           t
         }),
         renderHostReference(),
-        React.createElement("button", { type: "button", className: "dshRemoteHeaderExitLink", disabled: busy, onClick: () => void exit() }, t("exitRemote")),
+        React.createElement(
+          "button",
+          { type: "button", className: "dshRemoteHeaderExitLink", disabled: busy, onClick: () => void exit() },
+          t(status.mode === "remote" ? "exitRemote" : "disconnectRemote")
+        ),
         !routeOpen || !networkOnline ? null : renderBodyPortal(portal, React.createElement("div", {
           className: "dshRemoteRouteBackdrop",
           role: "presentation",
@@ -4261,12 +4281,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             linked: networkOnline,
             expiresAt: network?.recoveryExpiresAt,
             t,
-            onReconnect: () => {
+            onReconnect: status.mode === "remote" ? () => {
               props.control("mode.set", { mode: "remote", targetDeviceId: status.target?.deviceId }).catch(() => {
               });
-            }
+            } : void 0
           }),
-          renderConnectionDetails(React, status, t)
+          renderConnectionDetails(React, connection, t)
         )))
       );
     }
@@ -7181,9 +7201,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       // 9px inline paint inset and a 2px inline margin (4px between neighbours).
       ".dshRemoteSidebarEntry{box-sizing:border-box;flex:none;width:36px;min-width:36px;display:block;margin:4px 2px}.dshRemoteSidebarEntry .dshRemoteModeButton{box-sizing:border-box;width:36px;height:36px;min-height:36px;justify-content:center;gap:0;padding:0;border-radius:var(--dsw-radius-md,12px)}.dshRemoteSidebarEntry.isWide{flex:0 1 auto;width:fit-content;min-width:36px;max-width:100%;height:42px}.dshRemoteSidebarEntry.isWide .dshRemoteModeButton{width:auto;max-width:100%;min-width:0;height:42px;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);padding:0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;border-radius:var(--dsw-radius-md,12px);font:inherit;font-size:14px;line-height:22px;text-align:start}.dshRemoteSidebarLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dshRemoteSidebarEntry.isRail{height:36px}.dshRemoteSidebarEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}.dshRemoteSidebarEntry .dshRemoteModeButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.dshRemoteSidebarEntry .dshRemoteModeButton:disabled{opacity:.45;cursor:default}",
       ".dshRemoteSidebarEntry.isWide.isActive .dshRemoteSidebarLabel{max-width:170px}",
-      // Share the row with neighbouring actions. In Compact mode the portal
-      // wrapper, rather than the entry itself, is the account row's flex item.
-      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow),span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}",
+      // Paint the standard entry above the preceding positioned session scroller
+      // and its bottom fade, without changing the host footer or its neighbours.
+      ".dshRemoteSidebarEntry:not(.isAccountRow){position:relative;z-index:0}",
+      // Let Back reach the trailing edge of the free space in the footer.
+      // Compact still shares the account row through its portal wrapper.
+      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow){flex:1 1 0%;width:auto;min-width:0}span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}",
       ".dshRemoteComputerIcon{box-sizing:border-box;width:18px;height:18px;flex:0 0 18px;color:var(--dsw-alias-label-primary)}.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon{width:16px;height:16px;flex-basis:16px}",
       // Compact entry: the same button portalled to the end of the host account row.
       ".dshRemoteAccountEntry{display:inline-flex;align-items:center;flex:none}.dshRemoteAccountEntry .dshRemoteAccountEntryButton{box-sizing:border-box;width:26px;height:26px;min-width:26px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:0}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:disabled{opacity:.45;cursor:default}.dshRemoteAccountEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}",
@@ -8224,11 +8247,19 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function footerFormFor(facts, wide) {
     return wide ? facts.row === null || !facts.lane || facts.wrapped ? "label" : resolveFooterForm(facts.count, facts.rowWidth) : "icon";
   }
-  function watchFooterLane(entry, wide, onForm, view = globalThis) {
-    let reported, row = null, resize, mutation, disposed = !1, sync = () => {
+  function watchFooterLane(entry, wide, onForm, view) {
+    let slot = entry.parentElement, reported, row = null, resize, mutation, disposed = !1, sync = () => {
       if (disposed) return;
-      let facts = measureFooterSeat(entry, view), nextForm = footerFormFor(facts, wide());
-      nextForm !== reported && (reported = nextForm, onForm(nextForm)), facts.row !== row && (resize?.disconnect(), mutation?.disconnect(), resize = void 0, mutation = void 0, row = facts.row, row !== null && (typeof ResizeObserver == "function" && (resize = new ResizeObserver(sync), resize.observe(row), resize.observe(entry)), typeof MutationObserver == "function" && (mutation = new MutationObserver(sync), mutation.observe(row, { childList: !0, subtree: !0, attributes: !0, attributeFilter: ["style", "class", "hidden"] }))));
+      if (!entry.isConnected) {
+        if (entry.parentElement !== null || !slot?.isConnected || !slot.hasAttribute("data-slot-item") || slot.childElementCount !== 0) return;
+        slot.append(entry);
+      }
+      let facts = measureFooterSeat(entry, view ?? entry.ownerDocument.defaultView ?? void 0), expanded = wide();
+      if (facts.rowWidth !== 0 || !expanded) {
+        let nextForm = footerFormFor(facts, expanded);
+        nextForm !== reported && (reported = nextForm, onForm(nextForm));
+      }
+      facts.row !== row && (resize?.disconnect(), mutation?.disconnect(), resize = void 0, mutation = void 0, row = facts.row, row !== null && (typeof ResizeObserver == "function" && (resize = new ResizeObserver(sync), resize.observe(row), resize.observe(entry)), typeof MutationObserver == "function" && (mutation = new MutationObserver(sync), mutation.observe(row, { childList: !0, subtree: !0, attributes: !0, attributeFilter: ["style", "class", "hidden"] }))));
     };
     return sync(), typeof page < "u" && page.addEventListener("resize", sync), () => {
       disposed = !0, resize?.disconnect(), mutation?.disconnect(), typeof page < "u" && page.removeEventListener("resize", sync);
@@ -8308,11 +8339,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function createRemoteWorkspaceAction(React, portal) {
     let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), RemoteProgressView = createRemoteProgressView(React);
     function useFooterLane(wide) {
-      let [form, setForm] = React.useState(wide ? "label" : "icon"), [node, setNode] = React.useState(null);
-      return React.useEffect(() => {
-        if (node !== null)
-          return watchFooterLane(node, () => wide, (next) => setForm((previous) => previous === next ? previous : next));
-      }, [wide, node]), [setNode, wide ? form : "icon"];
+      let [form, setForm] = React.useState(wide ? "label" : "icon"), stop = React.useRef(void 0);
+      return [React.useCallback((node) => {
+        stop.current?.(), stop.current = node === null ? void 0 : watchFooterLane(node, () => wide, setForm);
+      }, [wide]), wide ? form : "icon"];
     }
     function RemoteAccountEntry(props) {
       let [container, setContainer] = React.useState(null), { portal: portal2 } = props;
@@ -8691,7 +8721,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, openLocalWorkspaces = async () => {
         setBusy(!0), setError(void 0);
         try {
-          await props.control("mode.set", { mode: "local" }), page.location.reload();
+          await props.control("mode.set", { mode: "local", keepConnection: !0 }), page.location.reload();
         } catch (reason) {
           setError(messageOf(reason, t)), setBusy(!1);
         }
@@ -8745,7 +8775,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             setError(messageOf(reason, t)), setBusy(!1);
           }
         }
-      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
+      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("backToLocal")}` : remoteLabel, visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
         if (!(!canUpgradeInPlace || updateInfo === void 0)) {
           setUpgradePhase("running"), setUpgradeError(void 0);
           try {
@@ -8882,9 +8912,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           remoteActive && entryLabelled ? React.createElement("button", {
             type: "button",
             className: "dshRemoteExitLink",
+            title: t("openLocalWorkspaces"),
             disabled: busy,
             onClick: () => void openLocalWorkspaces()
-          }, t("exitRemote")) : null
+          }, t("backToLocal")) : null
         );
       }, entry = renderEntry(labelled, { ref: attachEntry }), accountEntry = remoteActive ? renderEntry(props.wide, { inAccountRow: !0 }) : React.createElement(
         "div",
@@ -10404,15 +10435,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     if (typeof data == "string")
       try {
         let parsed = JSON.parse(data);
-        return parsed === null || typeof parsed != "object" ? void 0 : parsed;
+        return parsed === null || typeof parsed != "object" || Array.isArray(parsed) ? void 0 : parsed;
       } catch {
         return;
       }
   }
   function createStatusFeed(options) {
-    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, publish = (next) => {
+    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, warned2 = !1, notify = (listener, value) => {
+      try {
+        listener(value);
+      } catch {
+        warned2 || console.warn("ds-harness-remote: a status listener failed"), warned2 = !0;
+      }
+    }, publish = (next) => {
       status = next;
-      for (let listener of [...listeners]) listener(next);
+      for (let listener of [...listeners]) notify(listener, next);
     }, teardown = () => {
       openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0), pollTimer !== void 0 && (clearInterval(pollTimer), pollTimer = void 0), source?.close(), source = void 0;
     }, poll = () => {
@@ -10435,16 +10472,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       openTimer = setTimeout(() => {
         received || fallbackToPolling("silent");
       }, openTimeoutMs), opened.onmessage = (event) => {
-        received = !0, openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0);
         let next = parseStatus(event.data);
-        next !== void 0 && publish(next);
+        next !== void 0 && (received = !0, openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0), publish(next));
       }, opened.onerror = () => {
         opened.readyState === 2 && fallbackToPolling("unavailable");
       };
     };
     return {
       getSnapshot: () => status,
-      subscribe: (listener) => (listeners.add(listener), status !== void 0 && listener(status), listeners.size === 1 && openStream(), () => {
+      subscribe: (listener) => (listeners.add(listener), status !== void 0 && notify(listener, status), listeners.size === 1 && openStream(), () => {
         listeners.delete(listener), listeners.size === 0 && teardown();
       }),
       close: () => {
@@ -10615,10 +10651,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     } catch {
       return !1;
     }
-  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar"), readyPluginSessions, pluginSessions = new Promise((resolve) => {
-    readyPluginSessions = resolve;
-  }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
-    beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
+  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar");
+  function pendingSessionCatalog() {
+    let ready;
+    return { promise: new Promise((resolve) => {
+      ready = resolve;
+    }), ready };
+  }
+  var pluginSessions = pendingSessionCatalog(), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
+    beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions.promise),
     isLanWeb: createLanWebProbe(originalPluginFetch.bind(page), page.location, { desktop: isDesktopShell })
   }) : void 0;
   pluginRouteFetch !== void 0 && (page.fetch = pluginRouteFetch);
@@ -10656,13 +10697,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }
         }, label);
       }
-      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = [
-        "connection",
-        "slots",
-        "locale",
-        "workspaces",
-        "sessions"
-      ];
+      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = ["connection", "slots", "locale"];
       function RemoteModeAction(props) {
         let { t } = props, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), hostVerification = useAccountVerification(React, status?.serverUrl), [busy, setBusy] = React.useState(!1), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), [error, setError] = React.useState(void 0), [supported, setSupported] = React.useState(!0), refresh = async () => {
           let [nextStatus, nextDevices] = await Promise.all([
@@ -10819,7 +10854,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
       function apply(ctx) {
         if (page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__) return;
-        page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = !0, readyPluginSessions(ctx.sessions), ctx.effect(() => () => {
+        page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = !0, ctx.effect(() => () => {
           page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = !1;
         }, "ds-harness-remote: client singleton"), ctx.effect(() => () => {
           pluginRouteFetch !== void 0 && page.fetch === pluginRouteFetch && (page.fetch = originalPluginFetch);
@@ -10911,32 +10946,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         }), ctx.inject(["uiConversation", "sidebarRight"], (previewContext) => {
           let conversation = previewContext.get("uiConversation"), sidebar = previewContext.get("sidebarRight");
           typeof conversation?.binding != "function" || typeof sidebar?.openResource != "function" || previewContext.effect(() => installMessageFilePreview(statusFeed, conversation, sidebar), "ds-harness-remote: message file preview");
-        }), ctx.effect(() => {
+        });
+        let selectionConsumed = !1, resumeSelection = (workspaces, sessions) => {
           let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, opening = !1, reconcile = () => {
             if (disposed || opening || selection === void 0) return;
-            let pending = selection, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
+            let pending = selection, workspaceSnapshot = workspaces.list.getSnapshot();
             if (!workspacesReady(workspaceSnapshot) || !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
-            let sessionSnapshot = ctx.sessions.list.getSnapshot();
+            let sessionSnapshot = sessions.list.getSnapshot();
             if (pending.sessionId !== void 0 && sessionSnapshot.phase !== "ready" && !sessionSnapshot.ids.includes(pending.sessionId)) return;
             opening = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
-            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
+            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
             (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
-              disposed || (await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
+              disposed || (await openListedSession(sessionId, workspaces, sessions, navigation), !disposed && (selectionConsumed = !0, page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
               })));
             }).catch(() => {
               disposed || (notification ? (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), page.alert(t("taskNotifyOpenFailed"))) : console.warn("remote workspace selection failed"));
             });
           }, statusHandled = !1, unsubscribeStatus = statusFeed.subscribe((status) => {
-            if (disposed || statusHandled || status.controlUnavailable === !0) return;
+            if (disposed || selectionConsumed || statusHandled || status.controlUnavailable === !0) return;
             statusHandled = !0;
             let pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
-            status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
+            status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = workspaces.list.subscribe(reconcile), unsubscribeSessions = sessions.list.subscribe(reconcile), reconcile());
           });
           return () => {
             disposed = !0, unsubscribeStatus(), unsubscribeWorkspaces?.(), unsubscribeSessions?.();
           };
-        }, "ds-harness-remote: resume selected workspace");
-        let RemoteMentionIcon = (props) => React.createElement(
+        }, RemoteMentionIcon = (props) => React.createElement(
           "svg",
           {
             width: props.size ?? 18,
@@ -10967,15 +11002,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               isHostcTunnel
             });
           }, "ds-harness-remote: host mention source");
-        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
-          statusFeed,
-          control,
-          sessions: ctx.sessions,
-          workspaces: ctx.workspaces,
-          uiWorkspace: () => ctx.get("uiWorkspace"),
-          preference: taskNotifications,
-          t
-        }), "ds-harness-remote: task notifications"), isHostcTunnel) {
+        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), ctx.inject(["sessions"], (scope) => {
+          let sessions = scope.get("sessions");
+          sessions && scope.effect(() => (pluginSessions.ready(sessions), () => {
+            pluginSessions = pendingSessionCatalog();
+          }), "ds-harness-remote: plugin session catalog");
+        }), ctx.inject(["workspaces", "sessions"], (scope) => {
+          let workspaces = scope.get("workspaces"), sessions = scope.get("sessions");
+          !sessions || !workspaces || (scope.effect(() => resumeSelection(workspaces, sessions), "ds-harness-remote: resume selected workspace"), !isHostcTunnel && scope.effect(() => installTaskNotifications({
+            statusFeed,
+            control,
+            sessions,
+            workspaces,
+            uiWorkspace: () => ctx.get("uiWorkspace"),
+            preference: taskNotifications,
+            t
+          }), "ds-harness-remote: task notifications"));
+        }), isHostcTunnel) {
           let WebFooter2 = function() {
             let [dismissed, setDismissed] = React.useState(() => {
               try {

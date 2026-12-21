@@ -54,7 +54,7 @@ function parseStatus<T>(data: unknown): T | undefined {
   if (typeof data !== 'string') return undefined
   try {
     const parsed = JSON.parse(data) as T | null
-    return parsed === null || typeof parsed !== 'object' ? undefined : parsed
+    return parsed === null || typeof parsed !== 'object' || Array.isArray(parsed) ? undefined : parsed
   } catch {
     return undefined
   }
@@ -75,10 +75,22 @@ export function createStatusFeed<T>(options: StatusStreamOptions<T>): StatusFeed
   let source: StatusStreamSource | undefined
   let openTimer: ReturnType<typeof setTimeout> | undefined
   let pollTimer: ReturnType<typeof setInterval> | undefined
+  let warned = false
+
+  // A frame may be the only update until the Host changes. An optional
+  // integration failing during startup must not starve the remaining listeners.
+  const notify = (listener: (value: T) => void, value: T): void => {
+    try {
+      listener(value)
+    } catch {
+      if (!warned) console.warn('ds-harness-remote: a status listener failed')
+      warned = true
+    }
+  }
 
   const publish = (next: T): void => {
     status = next
-    for (const listener of [...listeners]) listener(next)
+    for (const listener of [...listeners]) notify(listener, next)
   }
 
   const teardown = (): void => {
@@ -130,13 +142,14 @@ export function createStatusFeed<T>(options: StatusStreamOptions<T>): StatusFeed
       if (!received) fallbackToPolling('silent')
     }, openTimeoutMs)
     opened.onmessage = event => {
+      const next = parseStatus<T>(event.data)
+      if (next === undefined) return
       received = true
       if (openTimer !== undefined) {
         clearTimeout(openTimer)
         openTimer = undefined
       }
-      const next = parseStatus<T>(event.data)
-      if (next !== undefined) publish(next)
+      publish(next)
     }
     opened.onerror = () => {
       // A permanent failure (a non-2xx response or a non-event-stream content
@@ -151,7 +164,7 @@ export function createStatusFeed<T>(options: StatusStreamOptions<T>): StatusFeed
     getSnapshot: () => status,
     subscribe: listener => {
       listeners.add(listener)
-      if (status !== undefined) listener(status)
+      if (status !== undefined) notify(listener, status)
       if (listeners.size === 1) openStream()
       return () => {
         listeners.delete(listener)

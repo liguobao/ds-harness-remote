@@ -67,6 +67,27 @@ describe('browser status feed', () => {
     )
   }, 10000)
 
+  it('delivers the first remote frame and subsequent changes even when another subscriber throws', () => {
+    const { feed, sources } = stubFeed()
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const seen: FakeStatus[] = []
+      const unavailable = () => { throw new Error('service unavailable') }
+      const stop = feed.subscribe(unavailable)
+      feed.subscribe(status => seen.push(status))
+      sources.latest.message('{"mode":"remote"}')
+      stop()
+      const stopReplay = feed.subscribe(unavailable)
+      stopReplay()
+      sources.latest.message('{"mode":"local"}')
+      expect(seen).toEqual([{ mode: 'remote' }, { mode: 'local' }])
+      expect(warning).toHaveBeenCalledTimes(1)
+    } finally {
+      feed.close()
+      warning.mockRestore()
+    }
+  })
+
   it('ignores a frame that is not a JSON object', () => {
     const { feed, sources } = stubFeed()
     const seen: FakeStatus[] = []
@@ -145,6 +166,20 @@ describe('browser status feed', () => {
 
             await vi.advanceTimersByTimeAsync(20)
             expect(readStatus).toHaveBeenCalledTimes(1)
+          },
+        },
+        {
+          name: 'keeps the first-frame deadline after an invalid event',
+          run: async () => {
+            vi.useFakeTimers()
+            const { feed, sources, readStatus } = stubFeed(undefined, { openTimeoutMs: 50 })
+            feed.subscribe(() => undefined)
+            sources.latest.message('not JSON')
+            sources.latest.message('[]')
+            await vi.advanceTimersByTimeAsync(50)
+            expect(readStatus).toHaveBeenCalledTimes(1)
+            expect(feed.getSnapshot()?.mode).toBe('local')
+            feed.close()
           },
         },
         {

@@ -15,6 +15,12 @@ export interface RemoteStatus {
   mode: 'local' | 'remote'
   backend?: string
   target?: { deviceId: string; name: string }
+  /** Kept after Back for the titlebar only. Local workspaces have no remote target. */
+  retainedConnection?: {
+    target: { deviceId: string; name: string }
+    transport: 'LAN' | 'P2P' | 'TURN' | 'Relay'
+    network?: RemoteNetworkDetails
+  }
   workspaceSelection?: RemoteWorkspaceSelection
   available: boolean
   controlUnavailable?: boolean

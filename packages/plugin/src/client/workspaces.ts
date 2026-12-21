@@ -51,12 +51,14 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
    */
   function useFooterLane(wide: boolean): [(node: HTMLElement | null) => void, FooterForm] {
     const [form, setForm] = React.useState<FooterForm>(wide ? 'label' : 'icon')
-    const [node, setNode] = React.useState<HTMLElement | null>(null)
-    React.useEffect(() => {
-      if (node === null) return undefined
-      return watchFooterLane(node, () => wide, next => setForm(previous => (previous === next ? previous : next)))
-    }, [wide, node])
-    return [setNode, wide ? form : 'icon']
+    // Release the observer synchronously when React removes the entry. A
+    // passive effect cleanup can run after the slot's mutation notification.
+    const stop = React.useRef<(() => void) | undefined>(undefined)
+    const attach = React.useCallback((node: HTMLElement | null) => {
+      stop.current?.()
+      stop.current = node === null ? undefined : watchFooterLane(node, () => wide, setForm)
+    }, [wide])
+    return [attach, wide ? form : 'icon']
   }
 
   /**
@@ -1124,7 +1126,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       setBusy(true)
       setError(undefined)
       try {
-        await props.control('mode.set', { mode: 'local' })
+        await props.control('mode.set', { mode: 'local', keepConnection: true })
         window.location.reload()
       } catch (reason) {
         setError(messageOf(reason, t))
@@ -1267,7 +1269,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       ? t('activeRemote', { name: status.target?.name ?? t('host') })
       : t('remoteEntry')
     const remoteActionLabel = !reauth && status?.mode === 'remote'
-      ? `${remoteLabel} · ${t('exitRemote')}`
+      ? `${remoteLabel} · ${t('backToLocal')}`
       : remoteLabel
     const visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3)
     const visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3)
@@ -1480,13 +1482,14 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         remoteActive && entryLabelled ? React.createElement('button', {
           type: 'button',
           className: 'dshRemoteExitLink',
+          title: t('openLocalWorkspaces'),
           disabled: busy,
           onClick: () => void openLocalWorkspaces(),
-        }, t('exitRemote')) : null)
+        }, t('backToLocal')) : null)
     }
     const entry = renderEntry(labelled, { ref: attachEntry })
     // Compact stays in the account row, but remote mode must expose the Host
-    // identity and the same explicit exit action as the standard entry. That
+    // identity and the same Back action as the standard entry. That
     // portalled entry sits in the host account row rather than the shared
     // footer lane, so it keeps `props.wide` instead of measuring account-row
     // siblings as footer occupants.

@@ -90494,6 +90494,9 @@ function buildHostAndRouteHandlers(context) {
       if (value.mode !== "local" && value.mode !== "remote") {
         throw new ClientModeError("INVALID_MESSAGE", "Mode must be local or remote.");
       }
+      if (value.mode === "local" && value.keepConnection === true) {
+        return context.setMode("local", void 0, signal, true);
+      }
       return context.setMode(
         value.mode,
         typeof value.targetDeviceId === "string" ? value.targetDeviceId : void 0,
@@ -105093,6 +105096,8 @@ var ClientModeRuntime = class {
   remoteLifetime = new AbortController();
   selectionLifetime = new AbortController();
   peerSlots = /* @__PURE__ */ new Map();
+  /** Back keeps one pooled carrier warm without granting it UI authority. */
+  retainedRemote;
   remoteLeases = /* @__PURE__ */ new Map();
   /** Borrowed streams listening for this connection dropping. */
   peerDropListeners = /* @__PURE__ */ new Map();
@@ -105405,6 +105410,8 @@ var ClientModeRuntime = class {
   }
   status() {
     const targetStatus = this.gatewaySwitch.status();
+    const retained = this.retainedRemote;
+    const stats = retained?.client.getStats();
     return {
       available: this.config.serverUrl !== void 0,
       identityReady: this.identity !== void 0,
@@ -105418,6 +105425,12 @@ var ClientModeRuntime = class {
       ...this.clientAuthRequired && !this.connected && targetStatus.mode === "remote" ? { clientAuthRequired: true } : {},
       transport: this.connected?.client.getStats().mode ?? "Disconnected",
       connectedTargetDeviceId: this.connected?.target.deviceId,
+      ...retained !== void 0 && stats?.connected && stats.mode !== "Disconnected" ? {
+        retainedConnection: {
+          target: { deviceId: retained.target.deviceId, name: retained.target.name },
+          transport: stats.mode
+        }
+      } : {},
       preferredTransports: this.config.forceRelay ? ["relay"] : ["lan", "p2p", "turn", "relay"],
       ...this.connectionProgress === void 0 ? {} : {
         connectionProgress: {
@@ -105462,26 +105475,27 @@ var ClientModeRuntime = class {
     };
   }
   async detailedStatus() {
-    const connected = this.connected;
+    const connected = this.connected ?? this.retainedRemote;
     if (connected === void 0 || this.identity === void 0) return this.status();
     const details2 = await connected.transport.connectionDetails();
-    if (this.connected !== connected) return this.status();
-    return {
-      ...this.status(),
-      network: {
-        ...details2,
-        local: {
-          deviceId: this.identity.deviceId,
-          name: this.identity.name,
-          platform: process.platform
-        },
-        remote: {
-          deviceId: connected.target.deviceId,
-          name: connected.target.name,
-          platform: connected.target.platform
-        }
+    const status2 = this.status();
+    if ((this.connected ?? this.retainedRemote) !== connected || this.identity === void 0) return status2;
+    const network = {
+      ...details2,
+      local: {
+        deviceId: this.identity.deviceId,
+        name: this.identity.name,
+        platform: process.platform
+      },
+      remote: {
+        deviceId: connected.target.deviceId,
+        name: connected.target.name,
+        platform: connected.target.platform
       }
     };
+    if (this.connected === connected) return { ...status2, network };
+    if (status2.retainedConnection === void 0) return status2;
+    return { ...status2, retainedConnection: { ...record4(status2.retainedConnection), network } };
   }
   async devices(signal) {
     signal = signal === void 0 ? this.remoteLifetime.signal : AbortSignal.any([signal, this.remoteLifetime.signal]);
@@ -105641,9 +105655,9 @@ var ClientModeRuntime = class {
       }
     });
   }
-  async setMode(mode2, targetDeviceId, signal) {
+  async setMode(mode2, targetDeviceId, signal, keepConnection = false) {
     if (mode2 === "local") {
-      await this.leaveRemote();
+      await this.leaveRemote(keepConnection);
       this.logger.info("Harness target switched", { mode: "local" });
       return this.status();
     }
@@ -105661,11 +105675,11 @@ var ClientModeRuntime = class {
         this.connection.clearConnectionProgress(next.progressRunId);
         throw error62;
       }
-      const previous = this.connected;
       await this.closePreview();
       if (signal.aborted || lifetime2.aborted || this.closed) {
         throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
       }
+      const previous = this.connected ?? this.retainedRemote;
       this.pinUiRemote(next);
       committed = true;
       this.connected = next;
@@ -105679,7 +105693,7 @@ var ClientModeRuntime = class {
       this.selectRemoteTarget(next);
       await this.codexStreamBridge.closeCodexStreams(previous?.client);
       if (previous !== void 0 && previous !== next) {
-        await this.unpinUiRemote(previous, true).catch(() => void 0);
+        await this.unpinUiRemote(previous).catch(() => void 0);
       }
       this.logger.info("Harness target switched", { mode: "remote", targetDeviceId: shortId(next.target.deviceId) });
       return this.status();
@@ -106008,12 +106022,13 @@ var ClientModeRuntime = class {
       this.gatewaySwitch.restore();
     }
   }
-  async leaveRemote() {
+  async leaveRemote(keepConnection = false) {
     this.clientAuthRequired = false;
     this.beginSelection();
     this.remoteLifetime.abort(new ClientModeError("CANCELLED", "The Remote connection was closed."));
     this.remoteLifetime = new AbortController();
-    const previous = this.connected;
+    const previous = this.connected ?? this.retainedRemote;
+    this.retainedRemote = keepConnection ? previous : void 0;
     this.connected = void 0;
     this.attentionFollow.stop();
     this.connectionProgress = void 0;
@@ -106024,7 +106039,7 @@ var ClientModeRuntime = class {
       this.closeCursorVirtual(),
       this.closePreview(),
       this.codexStreamBridge.closeCodexStreams(previous?.client),
-      previous === void 0 ? void 0 : this.unpinUiRemote(previous, true)
+      previous === void 0 ? void 0 : this.unpinUiRemote(previous)
     ]);
     const failure4 = results.find((result) => result.status === "rejected");
     if (failure4?.status === "rejected") throw failure4.reason;
@@ -106293,14 +106308,14 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         this.connection.clearConnectionProgress(next.progressRunId);
         throw error62;
       }
-      const previous = this.connected;
+      const previous = this.connected ?? this.retainedRemote;
       this.pinUiRemote(next);
       committed = true;
       this.connected = next;
       this.attentionFollow.sync(next);
       this.connection.clearConnectionProgress(next.progressRunId);
       if (previous !== void 0 && previous !== next) {
-        await this.unpinUiRemote(previous, true).catch(() => void 0);
+        await this.unpinUiRemote(previous).catch(() => void 0);
       }
       return next;
     } finally {
@@ -106445,6 +106460,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       void this.closePooledRemote(remote);
       return;
     }
+    if (remote === this.retainedRemote) return;
     const timer2 = setTimeout(() => {
       if (slot.idleTimer === timer2) slot.idleTimer = void 0;
       if (slot.remote !== remote) return;
@@ -106670,6 +106686,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     };
   }
   pinUiRemote(remote) {
+    this.retainedRemote = void 0;
     let leases = this.remoteLeases.get(remote);
     if (leases === void 0) {
       leases = { ui: true, tools: 0, borrow: 0 };
@@ -106685,7 +106702,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       if (gw !== void 0) this.wakeLegacyWaiters(gw);
     }
   }
-  async unpinUiRemote(remote, closeIfIdle) {
+  async unpinUiRemote(remote) {
     const leases = this.remoteLeases.get(remote);
     if (leases === void 0) {
       await remote.client.close();
@@ -106694,11 +106711,12 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     leases.ui = false;
     if (this.remoteLeaseHeld(leases)) return;
     const slot = this.peerSlots.get(remote.target.deviceId);
-    if (closeIfIdle || slot?.remote !== remote) {
+    if (remote !== this.retainedRemote || slot?.remote !== remote) {
       await this.closePooledRemote(remote);
       return;
     }
-    this.armSlotIdleTimer(slot, remote);
+    const gatewayBaseUrl = remote.gatewayBaseUrl ?? slot.gatewayBaseUrl;
+    if (gatewayBaseUrl !== void 0) this.releaseLegacyGatewayOwner(gatewayBaseUrl, remote.target.deviceId);
   }
   /** Whether these leases keep the connection open for any reason. */
   remoteLeaseHeld(leases) {
@@ -106796,6 +106814,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.armSlotIdleTimer(slot, remote);
   }
   detachPooledRemote(remote) {
+    if (this.retainedRemote === remote) this.retainedRemote = void 0;
     this.remoteLeases.delete(remote);
     const slot = this.peerSlots.get(remote.target.deviceId);
     const gatewayBaseUrl = remote.gatewayBaseUrl ?? slot?.gatewayBaseUrl;
