@@ -18,11 +18,20 @@ export async function connectPreferredTransport(
   let chosen: AdaptiveTransport | undefined
   let finished = false
   let succeeded = false
+  let turnAvailable: boolean | undefined
   const begin = (attempt: 'direct' | 'turn') => {
     if (finished || lifetime.signal.aborted || candidates.has(attempt)) return
+    // Without negotiated TURN, a TURN leg would open a redundant Relay
+    // connection. Mark that leg unavailable so a failed direct path can
+    // proceed to the real Relay attempt without waiting for the deadline.
+    if (attempt === 'turn' && turnAvailable === false) {
+      race.failed('turn')
+      return
+    }
     try {
       const transport = create(attempt, {
         signal: lifetime.signal, failOnWebRtcFallback: true, useServerNegotiateTimeout: true,
+        onConnectAccepted: attempt === 'direct' ? info => { turnAvailable = info.turnAvailable } : undefined,
         onParallelConnections: attempt === 'direct' ? () => begin('turn') : undefined,
         onWebRtcStarted: timeoutMs => race.startAttempt(attempt, timeoutMs),
       })

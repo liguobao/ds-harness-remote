@@ -54,7 +54,7 @@ export interface AdaptiveTransportOptions {
   preferredTransports?: Array<'lan' | 'p2p' | 'turn' | 'relay'>
   failOnWebRtcFallback?: boolean
   onParallelConnections?: () => void
-  onConnectAccepted?: (info: { parallelConnections: boolean }) => void
+  onConnectAccepted?: (info: { parallelConnections: boolean; turnAvailable: boolean }) => void
   onWebRtcStarted?: (timeoutMs: number) => void
   forceRelay?: boolean
   /** Select Relay for initial setup only on routes that do not request LAN; LAN always negotiates WebRTC first. */
@@ -371,7 +371,10 @@ export class AdaptiveTransport extends BaseTransport {
           this.serverNegotiateTimeoutMs = payload.webrtcFallbackTimeoutMs
         }
         this.parallelConnectionsSupported = payload.parallelConnections === true
-        this.options.onConnectAccepted?.({ parallelConnections: this.parallelConnectionsSupported })
+        this.options.onConnectAccepted?.({
+          parallelConnections: this.parallelConnectionsSupported,
+          turnAvailable: this.webrtcEnabled && this.negotiatedCapabilities.includes('transport.turn'),
+        })
         if (this.parallelConnectionsSupported) this.options.onParallelConnections?.()
         if (this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY)) this.recoveryTicket = payload.recoveryTicket
         if (this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY)) this.relayRecoveryTicket = payload.relayRecoveryTicket

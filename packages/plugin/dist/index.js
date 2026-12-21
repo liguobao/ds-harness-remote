@@ -79920,7 +79920,10 @@ var AdaptiveTransport = class extends BaseTransport {
           this.serverNegotiateTimeoutMs = payload.webrtcFallbackTimeoutMs;
         }
         this.parallelConnectionsSupported = payload.parallelConnections === true;
-        this.options.onConnectAccepted?.({ parallelConnections: this.parallelConnectionsSupported });
+        this.options.onConnectAccepted?.({
+          parallelConnections: this.parallelConnectionsSupported,
+          turnAvailable: this.webrtcEnabled && this.negotiatedCapabilities.includes("transport.turn")
+        });
         if (this.parallelConnectionsSupported)
           this.options.onParallelConnections?.();
         if (this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY))
@@ -88426,13 +88429,21 @@ async function connectPreferredTransport(create, signal) {
   let chosen;
   let finished = false;
   let succeeded = false;
+  let turnAvailable;
   const begin = (attempt) => {
     if (finished || lifetime2.signal.aborted || candidates.has(attempt)) return;
+    if (attempt === "turn" && turnAvailable === false) {
+      race.failed("turn");
+      return;
+    }
     try {
       const transport = create(attempt, {
         signal: lifetime2.signal,
         failOnWebRtcFallback: true,
         useServerNegotiateTimeout: true,
+        onConnectAccepted: attempt === "direct" ? (info) => {
+          turnAvailable = info.turnAvailable;
+        } : void 0,
         onParallelConnections: attempt === "direct" ? () => begin("turn") : void 0,
         onWebRtcStarted: (timeoutMs) => race.startAttempt(attempt, timeoutMs)
       });
