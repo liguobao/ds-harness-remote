@@ -66,6 +66,22 @@ from the schema. On observing a failure immediately emit STAGE=failed:reason as 
 standalone message using the enum for that stage, before moving to cleanup.
 In the final object mark unobserved checks unverified. Use cause_undetermined only
 when the cause could not be established.
+
+Work efficiently:
+- Do not re-check a stage that already passed. Emit the next stage key and continue.
+- Keep an ambiguous check bounded: retry at most twice. If it is still unclear, record the
+  matching failed or unverified value and finish cleanup rather than looping.
+- For PERMISSION, a request already in flight before networking was disabled can still finish
+  after it is restored. That does not prove access survived. Toggle once, wait up to 15 seconds
+  for a newly started request to fail, restore networking, and wait up to 60 seconds for a new
+  request to succeed. That is sufficient; do not clear the app process or repeat the full
+  toggle cycle more than once.
+- Use the live Network details panel for LAN evidence: its Connection method must show
+  Direct LAN and its Candidate path must be a matching local pair (for example private →
+  private). The Settings diagnostics transport field or an older Connection log entry is not
+  authoritative when the live Network details panel is unambiguous. Pass LAN and continue.
+- Let a bounded wait finish inside one command (yield_time_ms up to 60000) instead of starting
+  repeated short sleeps or polling the same state every few seconds.
 """
 INSTALLED = """Create a fresh Android user and use the device-installed APK. Never replace it.
 Only change the temporary user's app settings. After install-existing
