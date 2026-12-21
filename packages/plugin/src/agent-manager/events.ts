@@ -625,6 +625,7 @@ export function groupTimeline(
 export type MdBlock =
   | { type: 'heading'; level: number; text: string }
   | { type: 'code'; lang: string; code: string }
+  | { type: 'math'; tex: string }
   | { type: 'quote'; text: string }
   | { type: 'list'; ordered: boolean; items: string[] }
   | { type: 'table'; headers: string[]; alignments: Array<'left' | 'center' | 'right' | null>; rows: string[][] }
@@ -894,6 +895,29 @@ export function parseMarkdownBlocks(input: string): MdBlock[] {
       blocks.push({ type: 'code', lang: fence[1] ?? '', code: buf.join('\n') })
       continue
     }
+    const trimmed = line.trim()
+    const mathOpen = trimmed.startsWith('$$') ? '$$' : trimmed.startsWith('\\[') ? '\\[' : undefined
+    if (mathOpen) {
+      const mathClose = mathOpen === '$$' ? '$$' : '\\]'
+      let content = trimmed.slice(mathOpen.length)
+      let j = i
+      while (!content.trimEnd().endsWith(mathClose) && j + 1 < lines.length) {
+        j += 1
+        content += '\n' + lines[j]!
+      }
+      if (content.trimEnd().endsWith(mathClose)) {
+        const tex = content.trimEnd().slice(0, -mathClose.length).trim()
+        if (tex) {
+          blocks.push({ type: 'math', tex })
+          i = j + 1
+          continue
+        }
+      }
+      // Unclosed or empty display-math delimiter: emit raw text and advance so streaming never loops.
+      blocks.push({ type: 'paragraph', text: lines.slice(i, j + 1).join('\n') })
+      i = j + 1
+      continue
+    }
     const heading = line.match(/^(#{1,4})\s+(.+)$/)
     if (heading) {
       blocks.push({ type: 'heading', level: heading[1]!.length, text: heading[2]! })
@@ -943,7 +967,9 @@ export function parseMarkdownBlocks(input: string): MdBlock[] {
     const buf: string[] = []
     while (i < lines.length) {
       const cur = lines[i]!
-      if (!cur.trim() || cur.startsWith('```') || /^(#{1,4})\s+/.test(cur) || cur.startsWith('> ') || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur)) break
+      const curTrim = cur.trim()
+      if (!curTrim || cur.startsWith('```') || (buf.length > 0 && (curTrim.startsWith('$$') || curTrim.startsWith('\\[')))
+        || /^(#{1,4})\s+/.test(cur) || cur.startsWith('> ') || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur)) break
       if (cur.includes('|') && i + 1 < lines.length && parseTableSeparator(lines[i + 1]!, splitTableRow(cur).length)) break
       buf.push(cur)
       i++
@@ -956,34 +982,103 @@ export function parseMarkdownBlocks(input: string): MdBlock[] {
 export type InlineToken =
   | { type: 'text'; value: string }
   | { type: 'code'; value: string }
+  | { type: 'math'; tex: string }
   | { type: 'bold'; value: string }
   | { type: 'italic'; value: string }
   | { type: 'link'; label: string; href: string }
 
 const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^\s)]+)\)|\*[^*\n]+\*)/g
 
+function findInlineMath(text: string, fromIndex: number, maxEnd = text.length): { end: number; tex: string } | undefined {
+  const ch = text[fromIndex]
+  const open = (text.startsWith('\\(', fromIndex) && !isEscapedAt(text, fromIndex))
+    ? '\\('
+    : (ch === '$' && text[fromIndex + 1] !== '$' && text[fromIndex - 1] !== '$' && !isEscapedAt(text, fromIndex))
+      ? '$'
+      : undefined
+  if (!open) return undefined
+  const start = fromIndex + open.length
+  if (open === '$' && /\s/u.test(text[start] ?? ' ')) return undefined
+  const close = open === '$' ? '$' : '\\)'
+  let end = start
+  while ((end = text.indexOf(close, end)) >= 0) {
+    if (end + close.length > maxEnd) return undefined
+    if (!isEscapedAt(text, end)) break
+    end += close.length
+  }
+  if (end <= start) return undefined
+  const tex = text.slice(start, end)
+  if (tex.includes('\n')) return undefined
+  if (open === '$' && (/\s/u.test(text[end - 1]!) || /[\d$]/u.test(text[end + 1] ?? ''))) return undefined
+  return { end: end + close.length, tex }
+}
+
 export function parseInlineMarkdown(text: string): InlineToken[] {
   const tokens: InlineToken[] = []
-  let last = 0
-  for (const match of text.matchAll(INLINE_RE)) {
-    const start = match.index ?? 0
-    if (start > last) tokens.push({ type: 'text', value: text.slice(last, start) })
-    const raw = match[0]
+  const pushText = (chunk: string) => {
+    if (!chunk) return
+    const prev = tokens.at(-1)
+    if (prev && prev.type === 'text') prev.value += chunk
+    else tokens.push({ type: 'text', value: chunk })
+  }
+  let pos = 0
+  INLINE_RE.lastIndex = 0
+  while (pos < text.length) {
+    // Only inline code spans strictly preempt math so `$a * b + c * d$` is not split by italic `*`.
+    const nextMatch = (() => {
+      INLINE_RE.lastIndex = pos
+      return INLINE_RE.exec(text)
+    })()
+    const nextCodePos = (() => {
+      let search = pos
+      while (search < text.length) {
+        const tick = text.indexOf('`', search)
+        if (tick < 0) return text.length
+        const close = text.indexOf('`', tick + 1)
+        if (close > tick) return tick
+        search = tick + 1
+      }
+      return text.length
+    })()
+    let mathPos = -1
+    let mathHit: { end: number; tex: string } | undefined
+    for (let i = pos; i < nextCodePos; i++) {
+      if (text[i] === '$' || (text[i] === '\\' && text[i + 1] === '(')) {
+        const candidate = findInlineMath(text, i, nextCodePos)
+        if (candidate) {
+          mathPos = i
+          mathHit = candidate
+          break
+        }
+      }
+    }
+    if (mathHit && mathPos >= 0 && (!nextMatch || mathPos <= nextMatch.index)) {
+      pushText(text.slice(pos, mathPos))
+      tokens.push({ type: 'math', tex: mathHit.tex })
+      pos = mathHit.end
+      continue
+    }
+    if (!nextMatch) {
+      pushText(text.slice(pos))
+      break
+    }
+    const start = nextMatch.index
+    if (start > pos) pushText(text.slice(pos, start))
+    const raw = nextMatch[0]
     if (raw.startsWith('`') && raw.endsWith('`')) {
       tokens.push({ type: 'code', value: raw.slice(1, -1) })
     } else if (raw.startsWith('**') && raw.endsWith('**')) {
       tokens.push({ type: 'bold', value: raw.slice(2, -2) })
-    } else if (raw.startsWith('[') && match[2]) {
+    } else if (raw.startsWith('[') && nextMatch[2]) {
       const labelEnd = raw.indexOf('](')
-      tokens.push({ type: 'link', label: raw.slice(1, labelEnd), href: match[2] })
+      tokens.push({ type: 'link', label: raw.slice(1, labelEnd), href: nextMatch[2] })
     } else if (raw.startsWith('*') && raw.endsWith('*')) {
       tokens.push({ type: 'italic', value: raw.slice(1, -1) })
     } else {
-      tokens.push({ type: 'text', value: raw })
+      pushText(raw)
     }
-    last = start + raw.length
+    pos = start + raw.length
   }
-  if (last < text.length) tokens.push({ type: 'text', value: text.slice(last) })
   return tokens
 }
 

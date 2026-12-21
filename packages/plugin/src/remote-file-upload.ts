@@ -13,6 +13,7 @@ type UploadClient = Pick<RemoteClientCore, 'rpc'> & Partial<Pick<RemoteClientCor
 type UploadOutcome =
   | { status: 'accepted'; name: string; path: string; bytes: number }
   | { status: 'rejected' | 'unknown' }
+export type WorkspaceUploadOutcome = UploadOutcome
 
 /** Reuses the dedicated connection-owned uploader, never a filesystem RPC. */
 export async function uploadRemoteFile(client: UploadClient, sessionId: string,
@@ -40,11 +41,17 @@ export async function uploadRemoteFile(client: UploadClient, sessionId: string,
   }
 }
 
+/** Structured outcome variant for callers that must distinguish `unknown` from `rejected`. */
+export function uploadRemoteBufferOutcome(client: UploadClient, sessionId: string, name: string,
+  data: Uint8Array, signal: AbortSignal, assertCurrent: () => void, features: UploadFeatures = {}): Promise<WorkspaceUploadOutcome> {
+  return uploadWorkspaceSource(client, sessionId, name, data.byteLength, signal, assertCurrent, features,
+    (offset, size) => data.subarray(offset, offset + size))
+}
+
 /** Desktop browser input already arrives as bytes. */
 export async function uploadRemoteBuffer(client: UploadClient, sessionId: string, name: string,
   data: Uint8Array, signal: AbortSignal, assertCurrent: () => void, features: UploadFeatures = {}) {
-  const result = await uploadWorkspaceSource(client, sessionId, name, data.byteLength, signal, assertCurrent, features,
-    (offset, size) => data.subarray(offset, offset + size))
+  const result = await uploadRemoteBufferOutcome(client, sessionId, name, data, signal, assertCurrent, features)
   if (result.status === 'accepted') return result
   throw new Error(result.status === 'unknown'
     ? 'The upload result is uncertain. Check the remote workspace before retrying.'

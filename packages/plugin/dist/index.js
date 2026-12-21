@@ -81176,8 +81176,8 @@ async function uploadRemoteFile(client, sessionId, localPath, name2, signal, ass
     await file2?.close();
   }
 }
-async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, assertCurrent, features = {}) {
-  const result = await uploadWorkspaceSource(
+function uploadRemoteBufferOutcome(client, sessionId, name2, data2, signal, assertCurrent, features = {}) {
+  return uploadWorkspaceSource(
     client,
     sessionId,
     name2,
@@ -81187,6 +81187,9 @@ async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, asser
     features,
     (offset2, size2) => data2.subarray(offset2, offset2 + size2)
   );
+}
+async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, assertCurrent, features = {}) {
+  const result = await uploadRemoteBufferOutcome(client, sessionId, name2, data2, signal, assertCurrent, features);
   if (result.status === "accepted") return result;
   throw new Error(result.status === "unknown" ? "The upload result is uncertain. Check the remote workspace before retrying." : "The file could not be uploaded to the selected CodeX workspace.");
 }
@@ -96091,6 +96094,10 @@ var answerQuestionInput = sessionTarget.extend({
   requestId: handleSchema,
   answers: external_exports.array(questionAnswerEntry).min(1).max(32)
 }).strict();
+var holdQuestionTimeoutInput = sessionTarget.extend({
+  backend: external_exports.literal("harness"),
+  requestId: handleSchema
+}).strict();
 var queueActionInput = sessionTarget.extend({
   backend: external_exports.literal("harness"),
   itemId: handleSchema,
@@ -96101,21 +96108,19 @@ var singleLineTitle = external_exports.string().min(1).max(256).refine((v) => v.
 var anyBackendSchema = external_exports.string().refine((v) => v === "harness" || v === "codex" || v === v.trim() && isValidAcpBackendId(v), {
   message: "Invalid backend."
 });
-var nonCodexBackendSchema = external_exports.string().refine((v) => v === "harness" || v === v.trim() && isValidAcpBackendId(v), {
-  message: "Invalid workspace backend."
-});
 var listDirectoryInput = agentHostInput.extend({
   backend: anyBackendSchema.optional(),
   path: singleLinePath.optional()
 }).strict();
 var createWorkspaceInput = agentHostInput.extend({
-  backend: nonCodexBackendSchema,
+  backend: anyBackendSchema,
   path: singleLinePath,
-  title: singleLineTitle.optional()
+  title: singleLineTitle.optional(),
+  operationId: operationIdSchema.optional()
 }).strict();
 var safeWorkspaceId = external_exports.string().min(1).max(5e4).refine((v) => !/[\r\n\0]/u.test(v), { message: "Invalid workspaceId." });
 var deleteWorkspaceInput = agentHostInput.extend({
-  backend: nonCodexBackendSchema,
+  backend: anyBackendSchema,
   workspaceId: safeWorkspaceId
 }).strict();
 var renameSessionInput = external_exports.union([
@@ -96178,7 +96183,23 @@ var discardUploadInput = external_exports.union([
   sessionTarget.extend({ receiptId: external_exports.string().regex(/^staged:[A-Za-z0-9-]+$/u) }).strict(),
   codexSessionTarget.extend({ receiptId: external_exports.string().regex(/^staged:[A-Za-z0-9-]+$/u) }).strict()
 ]);
+var workspaceUploadNameSchema = external_exports.string().min(1).max(256).refine(
+  (v) => Buffer.byteLength(v, "utf8") <= 220 && v !== "." && v !== ".." && v.toLowerCase() !== ".git" && !v.startsWith(".dsh-upload-") && !/[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(v) && !/[. ]$/u.test(v) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(v),
+  { message: "Invalid workspace file name." }
+);
 var uploadDataSchema = external_exports.string().min(4).max(Math.ceil(20 * 1024 * 1024 * 4 / 3) + 16);
+var uploadFileInput = external_exports.union([
+  sessionTarget.extend({
+    operationId: operationIdSchema,
+    name: workspaceUploadNameSchema,
+    data: uploadDataSchema
+  }).strict(),
+  codexSessionTarget.extend({
+    operationId: operationIdSchema,
+    name: workspaceUploadNameSchema,
+    data: uploadDataSchema
+  }).strict()
+]);
 var uploadAttachmentInput = external_exports.union([
   sessionTarget.extend({
     operationId: operationIdSchema,
@@ -96433,13 +96454,23 @@ async function agentControl(client, endpoint, payload, authority, signal) {
         sessionId: parsed.sessionId
       }, parsed.requestId, parsed.answers, scopedOpId, signal);
     }
+    if (endpoint === "agents.holdQuestionTimeout") {
+      const parsed = holdQuestionTimeoutInput.parse(args);
+      return client.holdAgentQuestionTimeout({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.requestId, signal);
+    }
     if (endpoint === "agents.listDirectory") {
       const parsed = listDirectoryInput.parse(args);
       return client.listAgentDirectory(parsed.hostId, parsed.backend, parsed.path, signal);
     }
     if (endpoint === "agents.createWorkspace") {
       const parsed = createWorkspaceInput.parse(args);
-      return client.createAgentWorkspace(parsed.hostId, parsed.backend, parsed.path, parsed.title, signal);
+      const idempotencyKey = parsed.operationId ? hashAgentOperation("sha256").update(JSON.stringify([scope3, "createWs", parsed.operationId])).digest("hex") : void 0;
+      return client.createAgentWorkspace(parsed.hostId, parsed.backend, parsed.path, parsed.title, signal, idempotencyKey);
     }
     if (endpoint === "agents.deleteWorkspace") {
       const parsed = deleteWorkspaceInput.parse(args);
@@ -96537,6 +96568,20 @@ async function agentControl(client, endpoint, payload, authority, signal) {
       }, {
         mediaType: parsed.mediaType,
         ...parsed.name !== void 0 ? { name: parsed.name } : {},
+        data: parsed.data
+      }, scopedOpId, signal);
+      return { ...res, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.uploadFile") {
+      const parsed = uploadFileInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, "uploadFile", parsed.operationId])).digest("hex");
+      const res = await client.uploadAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, {
+        name: parsed.name,
         data: parsed.data
       }, scopedOpId, signal);
       return { ...res, operationId: parsed.operationId };
@@ -106474,7 +106519,7 @@ var ClientModeRuntime = class {
   invalidateHostEnrollment(signedOut = false) {
     if (this.pendingWorkspaceSelection?.exact) this.pendingWorkspaceSelection = void 0;
     this.agentLifetime.abort();
-    this.agentInteractions.clear();
+    this.clearAllAgentInteractions();
     this.agentInteractionOps.clear();
     this.clearAgentCodexState();
     if (!signedOut) this.agentLifetime = new AbortController();
@@ -106613,6 +106658,7 @@ var ClientModeRuntime = class {
   agentCodexOps = /* @__PURE__ */ new Map();
   agentCompactionOps = /* @__PURE__ */ new Map();
   agentUploadOps = /* @__PURE__ */ new Map();
+  agentFileUploadOps = /* @__PURE__ */ new Map();
   agentAttachmentSendOps = /* @__PURE__ */ new Map();
   agentStagedUploads = /* @__PURE__ */ new Map();
   pruneAgentStagedUploads() {
@@ -106634,6 +106680,7 @@ var ClientModeRuntime = class {
     this.agentCodexOps.clear();
     this.agentCompactionOps.clear();
     this.agentUploadOps.clear();
+    this.agentFileUploadOps.clear();
     this.agentAttachmentSendOps.clear();
     this.agentStagedUploads.clear();
   }
@@ -106836,7 +106883,7 @@ var ClientModeRuntime = class {
   async clearClientAuthorization() {
     this.invalidateHostEnrollment(true);
     this.sessionTools.invalidate();
-    this.agentInteractions.clear();
+    this.clearAllAgentInteractions();
     this.agentInteractionOps.clear();
     this.clearAgentCodexState();
     this.abortSessionLifetime();
@@ -107830,7 +107877,19 @@ var ClientModeRuntime = class {
         if (!remote.features.codex) {
           throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
         }
-        if (!path) throw new ClientModeError("INVALID_MESSAGE", "A directory path is required.");
+        if (!path) {
+          if (remote.features.remoteGateway) {
+            const gateway = new RemoteTypertGateway2(remote.client);
+            const raw3 = await gateway.invoke({
+              namespace: "directoryPicker",
+              method: "list",
+              args: {},
+              signal: active2
+            });
+            return this.normalizeDirectoryListing(raw3, "");
+          }
+          return { path: "", crumbs: [], entries: [], truncated: false };
+        }
         const codex = new CodexRemoteClient(remote.client);
         const raw2 = await codex.request("dsh/directoryList", { path }, active2);
         return this.normalizeDirectoryListing(raw2, path);
@@ -107859,11 +107918,35 @@ var ClientModeRuntime = class {
       return this.normalizeDirectoryListing(raw, path);
     });
   }
-  async createAgentWorkspace(hostId, backend, path, title, signal) {
-    if (backend === "codex") {
-      throw new ClientModeError("WORKSPACE_READ_ONLY", "CodeX virtual Workspaces cannot be created remotely.");
-    }
+  async createAgentWorkspace(hostId, backend, path, title, signal, idempotencyKey) {
     return this.withToolRemote(hostId, signal, async (remote, active2) => {
+      if (backend === "codex") {
+        if (!remote.features.codex) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+        }
+        const codex = new CodexRemoteClient(remote.client);
+        const desiredName = (title?.trim() || pathBasename(path) || path).slice(0, 256);
+        const res2 = asRecord3(await codex.request("project/create", {
+          name: desiredName,
+          roots: [{ path }],
+          idempotencyKey: idempotencyKey && idempotencyKey.length >= 16 ? idempotencyKey : `codex-ws-${uuidV7()}`
+        }, active2));
+        const project2 = asRecord3(res2.project);
+        const projectId = typeof project2.id === "string" && project2.id.length > 0 ? project2.id : void 0;
+        if (!projectId) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid CodeX project.");
+        const roots = Array.isArray(project2.roots) ? project2.roots : [];
+        const firstRoot = asRecord3(roots[0]);
+        const projectPath = typeof firstRoot.path === "string" && firstRoot.path ? firstRoot.path : path;
+        const projectName = typeof project2.name === "string" && project2.name.trim() ? project2.name.trim() : desiredName;
+        this.agentCodexCatalogCache?.delete(hostId);
+        return {
+          hostId,
+          backend: "codex",
+          workspaceId: codexProjectWorkspaceId(projectId),
+          title: projectName.slice(0, 256),
+          path: projectPath
+        };
+      }
       if (backend === "harness") {
         if (!remote.features.remoteGateway) {
           throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
@@ -107915,10 +107998,45 @@ var ClientModeRuntime = class {
     }
   }
   async deleteAgentWorkspace(hostId, backend, workspaceId, signal) {
-    if (backend === "codex") {
-      throw new ClientModeError("WORKSPACE_READ_ONLY", "CodeX virtual Workspaces cannot be deleted.");
-    }
     return this.withToolRemote(hostId, signal, async (remote, active2) => {
+      if (backend === "codex") {
+        if (!remote.features.codex) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+        }
+        const prefix = "codex-workspace:project:";
+        if (!workspaceId.startsWith(prefix)) {
+          throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX project cannot be deleted.");
+        }
+        const projectId = workspaceId.slice(prefix.length);
+        if (!projectId || projectId.startsWith("cwd-")) {
+          throw new ClientModeError("WORKSPACE_NOT_FOUND", "Derived CodeX cwd workspaces cannot be deleted.");
+        }
+        const codex = new CodexRemoteClient(remote.client);
+        const projectIds = /* @__PURE__ */ new Set();
+        let cursor3;
+        for (let page = 0; page < 32; page += 1) {
+          const raw = asRecord3(await codex.request("project/list", {
+            limit: 100,
+            ...cursor3 ? { cursor: cursor3 } : {}
+          }, active2));
+          const data2 = Array.isArray(raw.data) ? raw.data : [];
+          for (const row2 of data2) {
+            const id7 = asRecord3(row2).id;
+            if (typeof id7 === "string" && id7) projectIds.add(id7);
+          }
+          cursor3 = typeof raw.nextCursor === "string" && raw.nextCursor ? raw.nextCursor : void 0;
+          if (!cursor3) break;
+        }
+        if (!projectIds.has(projectId)) {
+          throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX project is no longer available.");
+        }
+        await codex.request("project/delete", { projectId }, active2);
+        this.agentCodexCatalogCache?.delete(hostId);
+        for (const [k, entry2] of this.agentCodexBlankThreads) {
+          if (entry2.hostId === hostId && entry2.workspaceId === workspaceId) this.agentCodexBlankThreads.delete(k);
+        }
+        return { deleted: true };
+      }
       if (backend === "harness") {
         if (!remote.features.remoteGateway) {
           throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
@@ -108265,6 +108383,8 @@ var ClientModeRuntime = class {
     const mode2 = remote.client.getStats?.()?.mode;
     const member = remote.features.memberRelayUpload === true;
     const transportLimit = workspaceUploadMaxBytes(mode2, member);
+    const fileMaxBytes = Math.min(20 * 1024 * 1024, transportLimit);
+    const fileSupported = fileMaxBytes > 0;
     if (backend !== "harness" && backend !== "codex") {
       const maxImg = Number(acpImageLimits(backend).maxImageBytes ?? 0);
       if (!Number.isFinite(maxImg) || maxImg <= 0) {
@@ -108272,6 +108392,8 @@ var ClientModeRuntime = class {
           maxFileBytes: 0,
           maxMessageBytes: 0,
           maxFiles: 0,
+          fileMaxBytes,
+          fileSupported,
           ...mode2 ? { transportMode: mode2 } : {},
           memberRelayUpload: member,
           supported: false
@@ -108281,6 +108403,8 @@ var ClientModeRuntime = class {
         maxFileBytes: Math.min(maxImg, transportLimit),
         maxMessageBytes: Math.min(32 * 1024 * 1024, transportLimit),
         maxFiles: 4,
+        fileMaxBytes,
+        fileSupported,
         ...mode2 ? { transportMode: mode2 } : {},
         memberRelayUpload: member,
         supported: true
@@ -108290,6 +108414,8 @@ var ClientModeRuntime = class {
       maxFileBytes: Math.min(20 * 1024 * 1024, transportLimit),
       maxMessageBytes: Math.min(100 * 1024 * 1024, transportLimit),
       maxFiles: 4,
+      fileMaxBytes,
+      fileSupported,
       ...mode2 ? { transportMode: mode2 } : {},
       memberRelayUpload: member,
       supported: true
@@ -108603,6 +108729,101 @@ var ClientModeRuntime = class {
     const entry2 = this.agentStagedUploads.get(receiptId);
     if (!entry2 || entry2.targetKey !== agentTargetKey(target3)) return false;
     return this.agentStagedUploads.delete(receiptId);
+  }
+  async uploadAgentWorkspaceFile(target3, file2, scopedOpId, signal) {
+    if (!file2.name || Buffer.byteLength(file2.name, "utf8") > 220 || file2.name === "." || file2.name === ".." || file2.name.toLowerCase() === ".git" || file2.name.startsWith(".dsh-upload-") || /[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(file2.name) || /[. ]$/u.test(file2.name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(file2.name)) {
+      return { status: "rejected", reason: "INVALID_FILE_NAME" };
+    }
+    if (typeof file2.data !== "string" || file2.data.length === 0 || file2.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(file2.data)) {
+      return { status: "rejected", reason: "INVALID_FILE" };
+    }
+    const tail = file2.data.slice(-4);
+    if (Buffer.from(tail, "base64").toString("base64") !== tail) {
+      return { status: "rejected", reason: "INVALID_FILE" };
+    }
+    const buffer3 = Buffer.from(file2.data, "base64");
+    if (buffer3.byteLength <= 0 || buffer3.byteLength > 20 * 1024 * 1024) {
+      return { status: "rejected", reason: buffer3.byteLength <= 0 ? "INVALID_FILE" : "UPLOAD_TOO_LARGE" };
+    }
+    const dataHash = hashAgentScope("sha256").update(buffer3).digest("hex");
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "uploadFile",
+      target3.hostId,
+      target3.backend,
+      target3.workspaceId,
+      target3.sessionId,
+      file2.name,
+      dataHash
+    ])).digest("hex");
+    const existing = this.agentFileUploadOps.get(scopedOpId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint3) {
+        throw new ClientModeError("INVALID_MESSAGE", "OPERATION_ID_CONFLICT");
+      }
+      return existing.pending ?? existing.result ?? { status: "unknown" };
+    }
+    if (this.agentFileUploadOps.size >= 512) {
+      return { status: "rejected", reason: "OPERATION_RECEIPT_LIMIT" };
+    }
+    const entry2 = { fingerprint: fingerprint3 };
+    const pending = (async () => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          const mode2 = remote.client.getStats?.()?.mode;
+          const transportLimit = workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload === true);
+          if (buffer3.byteLength > transportLimit) {
+            this.agentFileUploadOps.delete(scopedOpId);
+            return { status: "rejected", reason: "UPLOAD_TOO_LARGE" };
+          }
+          if (target3.backend === "harness") {
+            if (!remote.features.remoteGateway) {
+              throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+            }
+            const gateway = new RemoteTypertGateway2(remote.client);
+            await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+          } else if (target3.backend === "codex") {
+            await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+          } else {
+            await this.verifyAcpWorkspace(remote, target3, active2);
+          }
+          active2.throwIfAborted();
+          dispatched = true;
+          const outcome = await uploadRemoteBufferOutcome(
+            remote.client,
+            target3.sessionId,
+            file2.name,
+            buffer3,
+            active2,
+            () => {
+              active2.throwIfAborted();
+            },
+            remote.features
+          );
+          if (outcome.status === "accepted") {
+            return { status: "accepted", name: outcome.name, path: outcome.path, bytes: outcome.bytes };
+          }
+          if (outcome.status === "unknown") {
+            return { status: "unknown" };
+          }
+          this.agentFileUploadOps.delete(scopedOpId);
+          return { status: "rejected", reason: "UPLOAD_FAILED" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentFileUploadOps.delete(scopedOpId);
+          return { status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { status: "unknown" };
+      }
+    })().then((result) => {
+      entry2.pending = void 0;
+      entry2.result = result;
+      return result;
+    });
+    entry2.pending = pending;
+    this.agentFileUploadOps.set(scopedOpId, entry2);
+    return pending;
   }
   getAgentAttachmentSendReceipt(scopedOpId) {
     const entry2 = this.agentAttachmentSendOps.get(scopedOpId);
@@ -109285,12 +109506,20 @@ var ClientModeRuntime = class {
         let turn = 0;
         let turnGen2 = 0;
         let activeTurnId2;
+        let codexRetryAttempt = 0;
         const startedItems = /* @__PURE__ */ new Set();
         const completedItems = /* @__PURE__ */ new Set();
         const buffered2 = [];
+        const clearCodexRetry = () => {
+          if (codexRetryAttempt > 0) {
+            codexRetryAttempt = 0;
+            emit2({ type: "retry", retry: null });
+          }
+        };
         const setStatus2 = (next) => {
           if (currentStatus2 === next) return;
           if (next === "running" || next === "needs_user_input") turnGen2 += 1;
+          else clearCodexRetry();
           currentStatus2 = next;
           emit2({ type: "status", status: next });
         };
@@ -109338,10 +109567,16 @@ var ClientModeRuntime = class {
             }
             return;
           }
+          if (frame.method === "error" && params.willRetry === true) {
+            codexRetryAttempt += 1;
+            emit2({ type: "retry", retry: { attempt: codexRetryAttempt } });
+            return;
+          }
           if (frame.method === "turn/started") {
             const t = asRecord3(params.turn);
             turn += 1;
             turnGen2 += 1;
+            clearCodexRetry();
             activeTurnId2 = typeof t.id === "string" && t.id ? t.id : void 0;
             if (activeTurnId2) this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey2, activeTurnId2, 256);
             startedItems.clear();
@@ -109355,6 +109590,7 @@ var ClientModeRuntime = class {
           if (frame.method === "item/agentMessage/delta") {
             const delta = typeof params.delta === "string" ? params.delta : "";
             if (delta) {
+              clearCodexRetry();
               setStatus2("running");
               emit2({ type: "delta", textDelta: delta });
             }
@@ -109363,6 +109599,7 @@ var ClientModeRuntime = class {
           if (frame.method === "item/reasoning/summaryTextDelta" || frame.method === "item/reasoning/textDelta" || frame.method === "item/plan/delta") {
             const delta = typeof params.delta === "string" ? params.delta : "";
             if (delta) {
+              clearCodexRetry();
               setStatus2("running");
               emit2({ type: "delta", reasoningDelta: delta });
             }
@@ -109373,6 +109610,7 @@ var ClientModeRuntime = class {
             const itemId = typeof item.id === "string" && item.id ? item.id : void 0;
             const itemType = typeof item.type === "string" ? item.type : void 0;
             if (itemId && isToolItemType2(itemType)) {
+              clearCodexRetry();
               if (!startedItems.has(itemId)) {
                 startedItems.add(itemId);
                 for (const ev of itemEvents(item, turn, 1, void 0, currentSelection(), target3.sessionId)) {
@@ -109438,13 +109676,14 @@ var ClientModeRuntime = class {
           }
           if (frame.method === "serverRequest/resolved") {
             const handle = typeof params.requestHandle === "string" && params.requestHandle ? params.requestHandle : typeof params.requestId === "string" && params.requestId ? params.requestId : void 0;
-            if (handle && this.agentInteractions.delete(`${targetKey2}\0${handle}`)) {
+            if (handle && this.deleteAgentInteraction(`${targetKey2}\0${handle}`)) {
               emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey2) });
             }
             return;
           }
           if (frame.method === "turn/completed") {
             const t = asRecord3(params.turn);
+            clearCodexRetry();
             this.clearAgentInteractionsByToken(streamToken2);
             emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey2) });
             activeTurnId2 = void 0;
@@ -109615,26 +109854,70 @@ var ClientModeRuntime = class {
                   const wait = asRecord3(req.wait);
                   const callId2 = typeof wait.callId === "string" && wait.callId ? wait.callId : void 0;
                   const requiresNative = isCuaConsentQuestion(questions);
-                  this.setAgentInteraction(targetKey2, {
+                  const rawTimeoutId = asRecord3(req.timeout).id;
+                  const timeoutId = !requiresNative && typeof rawTimeoutId === "string" && rawTimeoutId ? rawTimeoutId : void 0;
+                  const timeoutStop = timeoutId ? new AbortController() : void 0;
+                  const tracked = {
                     targetKey: targetKey2,
                     source: "harness-event",
                     streamToken: streamToken2,
                     eventClientId,
                     gateway,
                     callId: callId2,
+                    ...timeoutId ? { timeoutId } : {},
+                    ...timeoutStop ? { timeoutStop } : {},
                     item: {
                       id: msg.eventId,
                       kind: "question",
                       requestHandle: msg.eventId,
                       questions,
                       state: "open",
-                      ...requiresNative ? { requiresNative: true } : {}
+                      ...requiresNative ? { requiresNative: true } : {},
+                      ...timeoutId ? { canHoldTimeout: true } : {}
                     }
-                  });
+                  };
+                  this.setAgentInteraction(targetKey2, tracked);
                   publishInteractions();
+                  if (timeoutId && timeoutStop) {
+                    const watchSignal = AbortSignal.any([eventsSignal, timeoutStop.signal]);
+                    const watchKey = `${targetKey2}\0${msg.eventId}`;
+                    void (async () => {
+                      let timeoutIterator;
+                      try {
+                        const timeoutStream = await gateway.open("userQuestions/watchTimeout", {
+                          args: { agentId: target3.sessionId, id: timeoutId }
+                        }, watchSignal);
+                        timeoutIterator = timeoutStream[Symbol.asyncIterator]();
+                        while (!watchSignal.aborted) {
+                          const tick = await timeoutIterator.next();
+                          if (tick.done || watchSignal.aborted) break;
+                          const current = this.agentInteractions.get(watchKey);
+                          if (current !== tracked || current.timeoutId !== timeoutId) break;
+                          const value = asRecord3(tick.value);
+                          if (value.held === true) {
+                            this.clearTrackedQuestionTimeout(tracked);
+                            publishInteractions();
+                            break;
+                          }
+                          const ms = value.remainingMs;
+                          if (typeof ms === "number" && Number.isSafeInteger(ms) && ms >= 0 && ms <= 2147483647) {
+                            tracked.item = {
+                              ...tracked.item,
+                              deadline: Date.now() + ms,
+                              canHoldTimeout: true
+                            };
+                            publishInteractions();
+                          }
+                        }
+                      } catch {
+                      } finally {
+                        await timeoutIterator?.return?.().catch(() => void 0);
+                      }
+                    })();
+                  }
                 }
               } else if (msg.type === "cancel" && typeof msg.eventId === "string") {
-                if (this.agentInteractions.delete(`${targetKey2}\0${msg.eventId}`)) {
+                if (this.deleteAgentInteraction(`${targetKey2}\0${msg.eventId}`)) {
                   publishInteractions();
                 }
               }
@@ -109663,6 +109946,7 @@ var ClientModeRuntime = class {
           const throughSeq = typeof snapshot2.cursor === "number" && Number.isSafeInteger(snapshot2.cursor) && snapshot2.cursor >= -1 ? snapshot2.cursor : maxSeqOfRecords(rawRecords);
           const bounded = buildBoundedSnapshot(rawRecords, snapshot2.hasMore === true, throughSeq);
           emit2({ type: "snapshot", status: tracker.status, records: bounded.records, nextCursor: bounded.nextCursor });
+          if (tracker.modelRetry) emit2({ type: "retry", retry: tracker.modelRetry });
           emit2({ type: "queue", items: Object.hasOwn(projValues, "inbox") ? normalizeInboxQueue(projValues.inbox) : [] });
           const snapPressure = projValues.contextPressure === null ? null : parseContextPressure(projValues.contextPressure);
           const snapTokenUsage = parseTokenUsage(projValues.tokenUsage);
@@ -109703,9 +109987,12 @@ var ClientModeRuntime = class {
             const frame = asRecord3(next.value);
             if (frame.type === "event" || frame.type === "chunks") {
               const prevStatus = tracker.status;
+              const prevRetryKey = tracker.modelRetry ? `${tracker.modelRetry.attempt}:${tracker.modelRetry.maxAttempts ?? ""}` : "";
               const ev = asRecord3(frame.event);
               tracker.event(ev);
+              const nextRetryKey = tracker.modelRetry ? `${tracker.modelRetry.attempt}:${tracker.modelRetry.maxAttempts ?? ""}` : "";
               if (tracker.status !== prevStatus) emit2({ type: "status", status: tracker.status });
+              if (nextRetryKey !== prevRetryKey) emit2({ type: "retry", retry: tracker.modelRetry ?? null });
               const rec = formatStreamRecord(frame);
               if (rec) {
                 emit2({ type: "record", record: rec });
@@ -109725,8 +110012,13 @@ var ClientModeRuntime = class {
               } else if (asFrame.type === "chunk") {
                 const chunk = asRecord3(asFrame.chunk);
                 const chunkText = extractChunkText(chunk);
-                if (chunkText && chunk.type === "text-delta") emit2({ type: "delta", textDelta: chunkText });
-                else if (chunkText && chunk.type === "reasoning-delta") emit2({ type: "delta", reasoningDelta: chunkText });
+                if (chunkText && chunk.type === "text-delta") {
+                  if (tracker.clearRetry()) emit2({ type: "retry", retry: null });
+                  emit2({ type: "delta", textDelta: chunkText });
+                } else if (chunkText && chunk.type === "reasoning-delta") {
+                  if (tracker.clearRetry()) emit2({ type: "retry", retry: null });
+                  emit2({ type: "delta", reasoningDelta: chunkText });
+                }
               } else if (asFrame.type === "end") {
                 if (asRecord3(asFrame.outcome).kind === "abandoned") emit2({ type: "delta", reset: true });
               }
@@ -110038,16 +110330,43 @@ var ClientModeRuntime = class {
       }
     });
   }
-  setAgentInteraction(targetKey, entry2) {
-    if (this.agentInteractions.size >= 256) {
-      const oldest = this.agentInteractions.keys().next().value;
-      if (oldest !== void 0) this.agentInteractions.delete(oldest);
+  clearTrackedQuestionTimeout(entry2) {
+    entry2.timeoutStop?.abort();
+    entry2.timeoutStop = void 0;
+    entry2.timeoutId = void 0;
+    const { deadline: _deadline, canHoldTimeout: _canHold, ...rest } = entry2.item;
+    entry2.item = rest;
+  }
+  deleteAgentInteraction(key) {
+    const existing = this.agentInteractions.get(key);
+    if (!existing) return false;
+    existing.timeoutStop?.abort();
+    existing.timeoutStop = void 0;
+    return this.agentInteractions.delete(key);
+  }
+  clearAllAgentInteractions() {
+    for (const entry2 of this.agentInteractions.values()) {
+      entry2.timeoutStop?.abort();
+      entry2.timeoutStop = void 0;
     }
-    this.agentInteractions.set(`${targetKey}\0${entry2.item.id}`, entry2);
+    this.agentInteractions.clear();
+  }
+  setAgentInteraction(targetKey, entry2) {
+    const key = `${targetKey}\0${entry2.item.id}`;
+    const prev = this.agentInteractions.get(key);
+    if (prev && prev !== entry2) {
+      prev.timeoutStop?.abort();
+      prev.timeoutStop = void 0;
+    }
+    if (this.agentInteractions.size >= 256 && !prev) {
+      const oldest = this.agentInteractions.keys().next().value;
+      if (oldest !== void 0) this.deleteAgentInteraction(oldest);
+    }
+    this.agentInteractions.set(key, entry2);
   }
   clearAgentInteractionsByToken(token) {
     for (const [k, entry2] of this.agentInteractions) {
-      if (entry2.streamToken === token) this.agentInteractions.delete(k);
+      if (entry2.streamToken === token) this.deleteAgentInteraction(k);
     }
   }
   runAgentInteractionOp(scopedOperationId, work) {
@@ -110066,7 +110385,7 @@ var ClientModeRuntime = class {
     const activeIds = new Set(items.map((item) => item.id));
     for (const [k, entry2] of this.agentInteractions) {
       if (entry2.targetKey === targetKey && entry2.source === "harness-question" && !activeIds.has(entry2.item.id)) {
-        this.agentInteractions.delete(k);
+        this.deleteAgentInteraction(k);
       }
     }
     for (const item of items) {
@@ -110165,13 +110484,13 @@ var ClientModeRuntime = class {
         const codexDecision = decision === "allow-once" ? "accept" : decision === "reject-once" ? "decline" : "cancel";
         try {
           await codex.respond(requestHandle, codexDecision, active2);
-          this.agentInteractions.delete(`${targetKey}\0${requestHandle}`);
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
           return { status: "accepted" };
         } catch (error62) {
           if (active2.aborted) throw error62;
           const code = remoteRpcErrorCode(error62);
           if (code === "CODEX_APPROVAL_NOT_FOUND") {
-            this.agentInteractions.delete(`${targetKey}\0${requestHandle}`);
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
             return { status: "expired" };
           }
           if (code === "INVALID_MESSAGE" || code === "METHOD_NOT_ALLOWED") {
@@ -110184,13 +110503,13 @@ var ClientModeRuntime = class {
         const { acp } = await this.verifyAcpWorkspace(remote, target3, active2);
         try {
           await acp.respond(requestHandle, decision, void 0, active2);
-          this.agentInteractions.delete(`${targetKey}\0${requestHandle}`);
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
           return { status: "accepted" };
         } catch (error62) {
           if (active2.aborted) throw error62;
           const code = remoteRpcErrorCode(error62);
           if (code === "CURSOR_APPROVAL_NOT_FOUND") {
-            this.agentInteractions.delete(`${targetKey}\0${requestHandle}`);
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
             return { status: "expired" };
           }
           if (code === "INVALID_MESSAGE" || code === "REQUEST_CONFLICT" || code === "METHOD_NOT_ALLOWED") {
@@ -110217,12 +110536,12 @@ var ClientModeRuntime = class {
           }
         }, active2);
         if (res.ok) {
-          this.agentInteractions.delete(`${targetKey}\0${requestHandle}`);
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
           return { status: "accepted" };
         }
         const code = res.error.code.toLowerCase();
         if (code.includes("not-found") || code.includes("expired") || code.includes("settled")) {
-          this.agentInteractions.delete(`${targetKey}\0${requestHandle}`);
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
           return { status: "expired" };
         }
         return { status: "rejected", reason: "APPROVAL_REJECTED" };
@@ -110249,13 +110568,13 @@ var ClientModeRuntime = class {
         const { acp } = await this.verifyAcpWorkspace(remote, target3, active2);
         try {
           await acp.respond(requestId2, "allow-once", { answers }, active2);
-          this.agentInteractions.delete(`${targetKey}\0${requestId2}`);
+          this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
           return { status: "accepted" };
         } catch (error62) {
           if (active2.aborted) throw error62;
           const code = remoteRpcErrorCode(error62);
           if (code === "CURSOR_APPROVAL_NOT_FOUND") {
-            this.agentInteractions.delete(`${targetKey}\0${requestId2}`);
+            this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
             return { status: "expired" };
           }
           if (code === "INVALID_MESSAGE" || code === "REQUEST_CONFLICT" || code === "METHOD_NOT_ALLOWED") {
@@ -110281,12 +110600,12 @@ var ClientModeRuntime = class {
               }
             }, active2);
             if (res.ok) {
-              this.agentInteractions.delete(`${targetKey}\0${requestId2}`);
+              this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
               return { status: "accepted" };
             }
             const code = res.error.code.toLowerCase();
             if (code.includes("not-found") || code.includes("expired") || code.includes("settled")) {
-              this.agentInteractions.delete(`${targetKey}\0${requestId2}`);
+              this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
               return { status: "expired" };
             }
             return { status: "rejected", reason: "QUESTION_REJECTED" };
@@ -110311,11 +110630,11 @@ var ClientModeRuntime = class {
           return { status: "rejected", reason: "QUESTION_REJECTED" };
         }
         if (res.value === true || asRecord3(res.value).value === true) {
-          this.agentInteractions.delete(`${targetKey}\0${requestId2}`);
+          this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
           return { status: "accepted" };
         }
         if (res.value === false || asRecord3(res.value).value === false) {
-          this.agentInteractions.delete(`${targetKey}\0${requestId2}`);
+          this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
           return { status: "expired" };
         }
         return { status: "unknown" };
@@ -110324,6 +110643,32 @@ var ClientModeRuntime = class {
         return { status: "unknown" };
       }
     }));
+  }
+  async holdAgentQuestionTimeout(target3, requestId2, signal) {
+    if (target3.backend !== "harness") return { held: false };
+    const key = `${agentTargetKey(target3)}\0${requestId2}`;
+    const tracked = this.agentInteractions.get(key);
+    if (!tracked || tracked.source !== "harness-event" || tracked.item.kind !== "question" || tracked.item.requiresNative || !tracked.timeoutId || !tracked.gateway || tracked.holdingTimeout) {
+      return { held: false };
+    }
+    const timeoutId = tracked.timeoutId;
+    const timeoutStop = tracked.timeoutStop;
+    const active2 = timeoutStop ? AbortSignal.any([signal, timeoutStop.signal]) : signal;
+    tracked.holdingTimeout = true;
+    try {
+      const res = await tracked.gateway.dispatch("userQuestions/holdTimeout", {
+        args: { agentId: target3.sessionId, id: timeoutId }
+      }, active2);
+      if (res.ok && res.value === true && this.agentInteractions.get(key) === tracked && tracked.timeoutId === timeoutId) {
+        this.clearTrackedQuestionTimeout(tracked);
+        return { held: true };
+      }
+      return { held: false };
+    } catch {
+      return { held: false };
+    } finally {
+      tracked.holdingTimeout = false;
+    }
   }
   async selectCodexWorkspace(remote, workspaceId, generation, signal, borrowed = false, assertAuthority, requiredSessionId) {
     const assertCurrent = () => {
@@ -110566,7 +110911,7 @@ var ClientModeRuntime = class {
     this.closed = true;
     this.started = false;
     this.sessionTools.invalidate();
-    this.agentInteractions.clear();
+    this.clearAllAgentInteractions();
     this.agentInteractionOps.clear();
     this.clearAgentCodexState();
     this.abortSessionLifetime();
@@ -111813,6 +112158,7 @@ function buildAcpSnapshot(historyRaw) {
 }
 var HarnessStreamStatusTracker = class {
   status;
+  modelRetry;
   running;
   queued = false;
   failed = false;
@@ -111840,20 +112186,39 @@ var HarnessStreamStatusTracker = class {
     this.update();
     return this.status !== prev;
   }
+  clearRetry() {
+    if (!this.modelRetry) return false;
+    this.modelRetry = void 0;
+    return true;
+  }
   event(event2) {
     const data2 = asRecord3(event2.data);
     const id7 = typeof data2.id === "string" ? data2.id : void 0;
     if (event2.type === "turn/start") {
       this.failed = false;
+      this.modelRetry = void 0;
       this.approvals.clear();
       this.questions.clear();
       this.running = true;
       this.queued = false;
     } else if (event2.type === "turn/end") {
       this.failed = data2.reason === "error" || data2.reason === "failed" || asRecord3(data2.reason).kind === "error" || asRecord3(data2.reason).kind === "failed";
+      this.modelRetry = void 0;
       this.approvals.clear();
       this.questions.clear();
       this.running = false;
+    } else if (event2.type === "llm/retry" && this.running) {
+      const retry = data2.retry;
+      const maxRetries = data2.maxRetries;
+      if (typeof retry === "number" && Number.isSafeInteger(retry) && retry >= 1) {
+        const validMax = typeof maxRetries === "number" && Number.isSafeInteger(maxRetries) && maxRetries >= retry ? maxRetries : void 0;
+        this.modelRetry = {
+          attempt: retry,
+          ...validMax !== void 0 ? { maxAttempts: validMax } : {}
+        };
+      }
+    } else if (this.modelRetry !== void 0 && (event2.type === "assistant/chunk" || event2.type === "assistant/message" || event2.type === "tool/call" || event2.type === "step/start")) {
+      this.modelRetry = void 0;
     } else if (event2.type === "approval/asked" && id7) {
       this.approvals.add(id7);
     } else if (event2.type === "approval/decided" && id7) {
@@ -111876,6 +112241,7 @@ var HarnessStreamStatusTracker = class {
   }
   update() {
     this.status = this.running && (this.approvals.size > 0 || this.questions.size > 0) ? "needs_user_input" : this.running || this.queued ? "running" : this.failed ? "failed" : "idle";
+    if (this.status !== "running") this.modelRetry = void 0;
   }
 };
 function remoteAcpCapabilities(features) {

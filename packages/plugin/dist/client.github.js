@@ -1904,6 +1904,16 @@ Minimum version required to store current data is: ` + bestVersion + `.
     agentCompactConfirmTitle: "Compact context",
     agentCompactConfirmBody: "Run /compact on this remote Harness session to summarize earlier context.",
     agentAttachImage: "Attach image",
+    agentAttachFile: "Attach image or file",
+    agentUploadFileHint: "Files up to {fileLimit} each (uploaded to workspace)",
+    agentUploadInvalidName: "Invalid file name for remote workspace.",
+    agentFileUploadedTo: "Uploaded to {path}",
+    agentQuestionRemaining: "{seconds}s left",
+    agentQuestionExpired: "Expired",
+    agentModelRetrying: "Retrying model (attempt {attempt})\u2026",
+    agentModelRetryingOf: "Retrying model ({attempt}/{max})\u2026",
+    agentMermaidDiagram: "Diagram",
+    agentMermaidSource: "Source",
     agentUploadHint: "Images up to {fileLimit} ({msgLimit} total; Relay/TURN 20 MiB, Member 100 MiB)",
     agentUploadUploading: "Uploading\u2026",
     agentUploadFailed: "Upload failed",
@@ -2641,6 +2651,16 @@ If a code was sent, recover the original submission without changing it.`,
     agentCompactConfirmTitle: "\u538B\u7F29\u4E0A\u4E0B\u6587",
     agentCompactConfirmBody: "\u5728\u8FDC\u7AEF Harness \u4F1A\u8BDD\u4E2D\u6267\u884C /compact \u4EE5\u538B\u7F29\u8F83\u65E9\u7684\u4E0A\u4E0B\u6587\u3002",
     agentAttachImage: "\u6DFB\u52A0\u56FE\u7247",
+    agentAttachFile: "\u6DFB\u52A0\u56FE\u7247\u6216\u6587\u4EF6",
+    agentUploadFileHint: "\u5355\u6587\u4EF6\u4E0A\u9650 {fileLimit}\uFF08\u4E0A\u4F20\u81F3\u8FDC\u7AEF\u5DE5\u4F5C\u533A\uFF09",
+    agentUploadInvalidName: "\u6587\u4EF6\u540D\u4E0D\u7B26\u5408\u8FDC\u7AEF\u5DE5\u4F5C\u533A\u89C4\u8303\u3002",
+    agentFileUploadedTo: "\u5DF2\u4E0A\u4F20\u81F3 {path}",
+    agentQuestionRemaining: "\u5269\u4F59 {seconds} \u79D2",
+    agentQuestionExpired: "\u5DF2\u8D85\u65F6",
+    agentModelRetrying: "\u6A21\u578B\u91CD\u8BD5\u4E2D\uFF08\u7B2C {attempt} \u6B21\uFF09\u2026",
+    agentModelRetryingOf: "\u6A21\u578B\u91CD\u8BD5\u4E2D\uFF08{attempt}/{max}\uFF09\u2026",
+    agentMermaidDiagram: "\u56FE\u8868",
+    agentMermaidSource: "\u6E90\u7801",
     agentUploadHint: "\u56FE\u7247\u5355\u5F20\u4E0A\u9650 {fileLimit}\uFF08\u5355\u6761 {msgLimit}\uFF1BRelay/TURN 20 MiB\uFF0C\u4F1A\u5458 100 MiB\uFF09",
     agentUploadUploading: "\u4E0A\u4F20\u4E2D\u2026",
     agentUploadFailed: "\u4E0A\u4F20\u5931\u8D25",
@@ -3378,6 +3398,16 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentCompactConfirmTitle: "\u0421\u0436\u0430\u0442\u044C \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
     agentCompactConfirmBody: "\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C /compact \u0432 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0439 \u0441\u0435\u0441\u0441\u0438\u0438 Harness \u0434\u043B\u044F \u0441\u0436\u0430\u0442\u0438\u044F \u0440\u0430\u043D\u043D\u0435\u0433\u043E \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0430.",
     agentAttachImage: "\u041F\u0440\u0438\u043A\u0440\u0435\u043F\u0438\u0442\u044C \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
+    agentAttachFile: "\u041F\u0440\u0438\u043A\u0440\u0435\u043F\u0438\u0442\u044C \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0438\u043B\u0438 \u0444\u0430\u0439\u043B",
+    agentUploadFileHint: "\u0424\u0430\u0439\u043B\u044B \u0434\u043E {fileLimit} (\u0437\u0430\u0433\u0440\u0443\u0436\u0430\u044E\u0442\u0441\u044F \u0432 \u0440\u0430\u0431\u043E\u0447\u0443\u044E \u043E\u0431\u043B\u0430\u0441\u0442\u044C)",
+    agentUploadInvalidName: "\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0438\u043C\u044F \u0444\u0430\u0439\u043B\u0430 \u0434\u043B\u044F \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438.",
+    agentFileUploadedTo: "\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E \u0432 {path}",
+    agentQuestionRemaining: "\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C {seconds} \u0441",
+    agentQuestionExpired: "\u0412\u0440\u0435\u043C\u044F \u0432\u044B\u0448\u043B\u043E",
+    agentModelRetrying: "\u041F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430\u043F\u0440\u043E\u0441\u0430 \u043A \u043C\u043E\u0434\u0435\u043B\u0438 (\u043F\u043E\u043F\u044B\u0442\u043A\u0430 {attempt})\u2026",
+    agentModelRetryingOf: "\u041F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430\u043F\u0440\u043E\u0441\u0430 \u043A \u043C\u043E\u0434\u0435\u043B\u0438 ({attempt}/{max})\u2026",
+    agentMermaidDiagram: "\u0414\u0438\u0430\u0433\u0440\u0430\u043C\u043C\u0430",
+    agentMermaidSource: "\u0418\u0441\u0445\u043E\u0434\u043D\u0438\u043A",
     agentUploadHint: "\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0432\u0441\u0435\u0433\u043E; Relay/TURN 20 MiB, \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
     agentUploadUploading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
     agentUploadFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438",
@@ -4115,6 +4145,16 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentCompactConfirmTitle: "\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
     agentCompactConfirmBody: "\u0412\u0438\u043A\u043E\u043D\u0430\u0442\u0438 /compact \u0443 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456\u0439 \u0441\u0435\u0441\u0456\u0457 Harness \u0434\u043B\u044F \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u0440\u0430\u043D\u043D\u044C\u043E\u0433\u043E \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443.",
     agentAttachImage: "\u0414\u043E\u0434\u0430\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F",
+    agentAttachFile: "\u0414\u043E\u0434\u0430\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0444\u0430\u0439\u043B",
+    agentUploadFileHint: "\u0424\u0430\u0439\u043B\u0438 \u0434\u043E {fileLimit} (\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u044E\u0442\u044C\u0441\u044F \u0432 \u0440\u043E\u0431\u043E\u0447\u0443 \u043E\u0431\u043B\u0430\u0441\u0442\u044C)",
+    agentUploadInvalidName: "\u041D\u0435\u043F\u0440\u0438\u043F\u0443\u0441\u0442\u0438\u043C\u0430 \u043D\u0430\u0437\u0432\u0430 \u0444\u0430\u0439\u043B\u0443 \u0434\u043B\u044F \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0457 \u043E\u0431\u043B\u0430\u0441\u0442\u0456.",
+    agentFileUploadedTo: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E \u0432 {path}",
+    agentQuestionRemaining: "\u0417\u0430\u043B\u0438\u0448\u0438\u043B\u043E\u0441\u044C {seconds} \u0441",
+    agentQuestionExpired: "\u0427\u0430\u0441 \u0432\u0438\u0439\u0448\u043E\u0432",
+    agentModelRetrying: "\u041F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430\u043F\u0438\u0442\u0443 \u0434\u043E \u043C\u043E\u0434\u0435\u043B\u0456 (\u0441\u043F\u0440\u043E\u0431\u0430 {attempt})\u2026",
+    agentModelRetryingOf: "\u041F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430\u043F\u0438\u0442\u0443 \u0434\u043E \u043C\u043E\u0434\u0435\u043B\u0456 ({attempt}/{max})\u2026",
+    agentMermaidDiagram: "\u0414\u0456\u0430\u0433\u0440\u0430\u043C\u0430",
+    agentMermaidSource: "\u0412\u0438\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043E\u0434",
     agentUploadHint: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0443\u0441\u044C\u043E\u0433\u043E; Relay/TURN 20 MiB, \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
     agentUploadUploading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u2026",
     agentUploadFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F",
@@ -11664,6 +11704,23 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
 `) });
         continue;
       }
+      let trimmed = line.trim(), mathOpen = trimmed.startsWith("$$") ? "$$" : trimmed.startsWith("\\[") ? "\\[" : void 0;
+      if (mathOpen) {
+        let mathClose = mathOpen === "$$" ? "$$" : "\\]", content = trimmed.slice(mathOpen.length), j = i;
+        for (; !content.trimEnd().endsWith(mathClose) && j + 1 < lines.length; )
+          j += 1, content += `
+` + lines[j];
+        if (content.trimEnd().endsWith(mathClose)) {
+          let tex = content.trimEnd().slice(0, -mathClose.length).trim();
+          if (tex) {
+            blocks.push({ type: "math", tex }), i = j + 1;
+            continue;
+          }
+        }
+        blocks.push({ type: "paragraph", text: lines.slice(i, j + 1).join(`
+`) }), i = j + 1;
+        continue;
+      }
       let heading = line.match(/^(#{1,4})\s+(.+)$/);
       if (heading) {
         blocks.push({ type: "heading", level: heading[1].length, text: heading[2] }), i++;
@@ -11702,8 +11759,8 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       }
       let buf = [];
       for (; i < lines.length; ) {
-        let cur = lines[i];
-        if (!cur.trim() || cur.startsWith("```") || /^(#{1,4})\s+/.test(cur) || cur.startsWith("> ") || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur) || cur.includes("|") && i + 1 < lines.length && parseTableSeparator(lines[i + 1], splitTableRow(cur).length)) break;
+        let cur = lines[i], curTrim = cur.trim();
+        if (!curTrim || cur.startsWith("```") || buf.length > 0 && (curTrim.startsWith("$$") || curTrim.startsWith("\\[")) || /^(#{1,4})\s+/.test(cur) || cur.startsWith("> ") || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur) || cur.includes("|") && i + 1 < lines.length && parseTableSeparator(lines[i + 1], splitTableRow(cur).length)) break;
         buf.push(cur), i++;
       }
       buf.length && blocks.push({ type: "paragraph", text: buf.join(`
@@ -11712,23 +11769,70 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     return blocks;
   }
   var INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^\s)]+)\)|\*[^*\n]+\*)/g;
+  function findInlineMath(text, fromIndex, maxEnd = text.length) {
+    let ch = text[fromIndex], open = text.startsWith("\\(", fromIndex) && !isEscapedAt(text, fromIndex) ? "\\(" : ch === "$" && text[fromIndex + 1] !== "$" && text[fromIndex - 1] !== "$" && !isEscapedAt(text, fromIndex) ? "$" : void 0;
+    if (!open) return;
+    let start = fromIndex + open.length;
+    if (open === "$" && /\s/u.test(text[start] ?? " ")) return;
+    let close = open === "$" ? "$" : "\\)", end = start;
+    for (; (end = text.indexOf(close, end)) >= 0; ) {
+      if (end + close.length > maxEnd) return;
+      if (!isEscapedAt(text, end)) break;
+      end += close.length;
+    }
+    if (end <= start) return;
+    let tex = text.slice(start, end);
+    if (!tex.includes(`
+`) && !(open === "$" && (/\s/u.test(text[end - 1]) || /[\d$]/u.test(text[end + 1] ?? ""))))
+      return { end: end + close.length, tex };
+  }
   function parseInlineMarkdown(text) {
-    let tokens = [], last = 0;
-    for (let match of text.matchAll(INLINE_RE)) {
-      let start = match.index ?? 0;
-      start > last && tokens.push({ type: "text", value: text.slice(last, start) });
-      let raw = match[0];
+    let tokens = [], pushText = (chunk) => {
+      if (!chunk) return;
+      let prev = tokens.at(-1);
+      prev && prev.type === "text" ? prev.value += chunk : tokens.push({ type: "text", value: chunk });
+    }, pos = 0;
+    for (INLINE_RE.lastIndex = 0; pos < text.length; ) {
+      let nextMatch = (INLINE_RE.lastIndex = pos, INLINE_RE.exec(text)), nextCodePos = (() => {
+        let search = pos;
+        for (; search < text.length; ) {
+          let tick = text.indexOf("`", search);
+          if (tick < 0) return text.length;
+          if (text.indexOf("`", tick + 1) > tick) return tick;
+          search = tick + 1;
+        }
+        return text.length;
+      })(), mathPos = -1, mathHit;
+      for (let i = pos; i < nextCodePos; i++)
+        if (text[i] === "$" || text[i] === "\\" && text[i + 1] === "(") {
+          let candidate = findInlineMath(text, i, nextCodePos);
+          if (candidate) {
+            mathPos = i, mathHit = candidate;
+            break;
+          }
+        }
+      if (mathHit && mathPos >= 0 && (!nextMatch || mathPos <= nextMatch.index)) {
+        pushText(text.slice(pos, mathPos)), tokens.push({ type: "math", tex: mathHit.tex }), pos = mathHit.end;
+        continue;
+      }
+      if (!nextMatch) {
+        pushText(text.slice(pos));
+        break;
+      }
+      let start = nextMatch.index;
+      start > pos && pushText(text.slice(pos, start));
+      let raw = nextMatch[0];
       if (raw.startsWith("`") && raw.endsWith("`"))
         tokens.push({ type: "code", value: raw.slice(1, -1) });
       else if (raw.startsWith("**") && raw.endsWith("**"))
         tokens.push({ type: "bold", value: raw.slice(2, -2) });
-      else if (raw.startsWith("[") && match[2]) {
+      else if (raw.startsWith("[") && nextMatch[2]) {
         let labelEnd = raw.indexOf("](");
-        tokens.push({ type: "link", label: raw.slice(1, labelEnd), href: match[2] });
-      } else raw.startsWith("*") && raw.endsWith("*") ? tokens.push({ type: "italic", value: raw.slice(1, -1) }) : tokens.push({ type: "text", value: raw });
-      last = start + raw.length;
+        tokens.push({ type: "link", label: raw.slice(1, labelEnd), href: nextMatch[2] });
+      } else raw.startsWith("*") && raw.endsWith("*") ? tokens.push({ type: "italic", value: raw.slice(1, -1) }) : pushText(raw);
+      pos = start + raw.length;
     }
-    return last < text.length && tokens.push({ type: "text", value: text.slice(last) }), tokens;
+    return tokens;
   }
   var safeNonNeg = (value) => typeof value == "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
   function parseContextPressure(value) {
@@ -11887,7 +11991,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
   }
   function isPendingInteraction(value) {
     let obj = asRecord2(value);
-    return !(typeof obj.id != "string" || !obj.id || obj.kind !== "approval" && obj.kind !== "question" || typeof obj.requestHandle != "string" || !obj.requestHandle || obj.toolName !== void 0 && typeof obj.toolName != "string" || obj.summary !== void 0 && typeof obj.summary != "string" || obj.argsText !== void 0 && typeof obj.argsText != "string" || obj.reason !== void 0 && typeof obj.reason != "string" || obj.requiresNative !== void 0 && typeof obj.requiresNative != "boolean" || obj.state !== void 0 && obj.state !== "open" && obj.state !== "continued" || obj.questions !== void 0 && (!Array.isArray(obj.questions) || !obj.questions.every(isQuestionField)));
+    return !(typeof obj.id != "string" || !obj.id || obj.kind !== "approval" && obj.kind !== "question" || typeof obj.requestHandle != "string" || !obj.requestHandle || obj.toolName !== void 0 && typeof obj.toolName != "string" || obj.summary !== void 0 && typeof obj.summary != "string" || obj.argsText !== void 0 && typeof obj.argsText != "string" || obj.reason !== void 0 && typeof obj.reason != "string" || obj.requiresNative !== void 0 && typeof obj.requiresNative != "boolean" || obj.state !== void 0 && obj.state !== "open" && obj.state !== "continued" || obj.deadline !== void 0 && (typeof obj.deadline != "number" || !Number.isSafeInteger(obj.deadline) || obj.deadline <= 0) || obj.canHoldTimeout !== void 0 && typeof obj.canHoldTimeout != "boolean" || obj.questions !== void 0 && (!Array.isArray(obj.questions) || !obj.questions.every(isQuestionField)));
   }
   function isQueuedPromptItem(value) {
     let obj = asRecord2(value);
@@ -11952,6 +12056,17 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       case "todos": {
         let items = normalizeTodoItems(frame.items);
         return items === void 0 ? void 0 : { type: "todos", items };
+      }
+      case "retry": {
+        if (frame.retry === null) return { type: "retry", retry: null };
+        let obj = asRecord2(frame.retry);
+        return typeof obj.attempt != "number" || !Number.isSafeInteger(obj.attempt) || obj.attempt < 1 || obj.maxAttempts !== void 0 && (typeof obj.maxAttempts != "number" || !Number.isSafeInteger(obj.maxAttempts) || obj.maxAttempts < obj.attempt) ? void 0 : {
+          type: "retry",
+          retry: {
+            attempt: obj.attempt,
+            ...obj.maxAttempts !== void 0 ? { maxAttempts: obj.maxAttempts } : {}
+          }
+        };
       }
       default:
         return;
@@ -12535,8 +12650,24 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
 
   // packages/plugin/src/agent-manager/model.ts
   var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]), MAX_TAB_IMAGE_URLS = 40;
+  function formatWorkspaceFileRefs(files, message) {
+    let paths = files.map((f) => f.path.trim()).filter(Boolean);
+    if (!paths.length) return message;
+    let header = `Attached workspace files:
+${paths.map((p) => `- ${p}`).join(`
+`)}`, body = message.trim();
+    return body ? `${header}
+
+${body}` : header;
+  }
+  function isWorkspaceFileUpload(u) {
+    return u.kind === "file";
+  }
+  function isReadyUpload(u) {
+    return u.status === "ready" && (isWorkspaceFileUpload(u) ? !!u.remotePath : !!u.receiptId);
+  }
   function sessionCapabilities(backend) {
-    return backend === "harness" ? { createWorkspace: !0, deleteWorkspace: !0, rename: !0, pin: !0, archive: !0, unarchive: !0, fork: !0, search: !0 } : backend === "codex" ? { createWorkspace: !1, deleteWorkspace: !1, rename: !0, pin: !1, archive: !0, unarchive: !1, fork: !0, search: !0 } : {
+    return backend === "harness" ? { createWorkspace: !0, deleteWorkspace: !0, rename: !0, pin: !0, archive: !0, unarchive: !0, fork: !0, search: !0 } : backend === "codex" ? { createWorkspace: !0, deleteWorkspace: !0, rename: !0, pin: !1, archive: !0, unarchive: !1, fork: !0, search: !0 } : {
       createWorkspace: !0,
       deleteWorkspace: !0,
       rename: !0,
@@ -12548,6 +12679,17 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     };
   }
   var uncertain = (r) => r?.status === "pending" || r?.status === "unknown" || r?.status === "not_found";
+  function utf8ByteLength(text) {
+    let bytes = 0;
+    for (let i = 0; i < text.length; i++) {
+      let code = text.codePointAt(i);
+      code <= 127 ? bytes += 1 : code <= 2047 ? bytes += 2 : code <= 65535 ? bytes += 3 : (bytes += 4, i += 1);
+    }
+    return bytes;
+  }
+  function isValidWorkspaceUploadName(name) {
+    return name.length >= 1 && name.length <= 256 && utf8ByteLength(name) <= 220 && name !== "." && name !== ".." && name.toLowerCase() !== ".git" && !name.startsWith(".dsh-upload-") && !/[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(name) && !/[. ]$/u.test(name) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name);
+  }
   function targetOf(t) {
     let { hostId, backend, workspaceId, sessionId } = t;
     if (![hostId, backend, workspaceId].every((v) => typeof v == "string" && v.length)) throw new Error2("Invalid target");
@@ -12566,7 +12708,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
           let sent = this.dispatched.delete(keyOf(target));
           status === "needs_user_input" && previous !== status && (previous !== "unknown" || sent) && this.notify(target), (status !== "running" || previous === "unknown" || this.viewing(keyOf(target))) && this.peek(target);
           let tab = this.tabs.get(keyOf(target));
-          tab && (status === "failed" && tab.localQueue?.length ? tab.queuePaused = !0 : status === "idle" && this.maybeDrainQueue(tab));
+          tab && (status !== "running" && (tab.modelRetry = void 0), status === "failed" && tab.localQueue?.length ? tab.queuePaused = !0 : status === "idle" && this.maybeDrainQueue(tab));
         }
         this.emit();
       });
@@ -12602,6 +12744,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     peeks = /* @__PURE__ */ new Map();
     compactionTimers = /* @__PURE__ */ new Map();
     compactionPolls = /* @__PURE__ */ new Map();
+    holdingTimeouts = /* @__PURE__ */ new Set();
     streamId = 0;
     streamKey;
     streamAbort;
@@ -12629,9 +12772,9 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     close() {
       this.disposed = !0, this.stopStream(), this.lifetime.abort(), this.peeks.clear();
       for (let timer of this.compactionTimers.values()) clearTimeout(timer);
-      this.compactionTimers.clear(), this.compactionPolls.clear(), this.watch.close();
+      this.compactionTimers.clear(), this.compactionPolls.clear(), this.holdingTimeouts.clear(), this.watch.close();
       for (let tab of this.tabs.values())
-        tab.liveDelta = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, tab.localQueue?.forEach((item) => this.revokeUploadList(tab, item.uploads, !1)), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab);
+        tab.liveDelta = void 0, tab.modelRetry = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, tab.localQueue?.forEach((item) => this.revokeUploadList(tab, item.uploads, !1)), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab);
       this.tabs.clear(), this.dispatched.clear(), this.replies.clear(), this.unread.clear(), this.hosts = void 0, this.catalogs.clear(), this.lists.clear(), this.favorites.clear(), this.loading.clear(), this.errors.clear(), this.mutating.clear(), this.searchResults.clear(), this.searchSeq.clear(), this.selected = void 0, this.listeners.clear();
     }
     async call(route, args, signal) {
@@ -12719,9 +12862,9 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     async createWorkspace(hostId, backend, path, title) {
       if (sessionCapabilities(backend).createWorkspace)
         return this.runMutation(`ws:create:${hostId}:${backend}`, async () => {
-          let created = await this.call(
+          let operationId = crypto.randomUUID(), created = await this.call(
             "createWorkspace",
-            { hostId, backend, path, ...title?.trim() ? { title: title.trim() } : {} }
+            { hostId, backend, path, operationId, ...title?.trim() ? { title: title.trim() } : {} }
           );
           if (!this.disposed)
             return await this.expand(hostId), { hostId: created.hostId, backend: created.backend, workspaceId: created.workspaceId };
@@ -12833,7 +12976,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     closeTab(tab) {
       let key = keyOf(tab.target);
       if (!(tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab)) {
-        if (tab.reading?.abort(), this.cancelCompactionPoll(key), tab.liveDelta = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.interactionNotice = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, this.revokeLocalQueueUploads(tab, !0), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab, !0), this.tabs.delete(key), this.selected === key) {
+        if (tab.reading?.abort(), this.cancelCompactionPoll(key), tab.liveDelta = void 0, tab.modelRetry = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.interactionNotice = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, this.revokeLocalQueueUploads(tab, !0), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab, !0), this.tabs.delete(key), this.selected === key) {
           this.selected = [...this.tabs.keys()].at(-1);
           let next = this.tabs.get(this.selected ?? "");
           next && this.open(next.target, next.title);
@@ -12856,7 +12999,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     revokeUploadList(tab, list, discardRemote = !1) {
       if (list)
         for (let entry of list)
-          entry.previewUrl && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(entry.previewUrl), discardRemote && entry.status === "ready" && entry.receiptId?.startsWith("staged:") && tab.target.sessionId && this.call("discardUpload", { ...tab.target, receiptId: entry.receiptId }).catch(() => {
+          entry.previewUrl && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(entry.previewUrl), discardRemote && !isWorkspaceFileUpload(entry) && entry.status === "ready" && entry.receiptId?.startsWith("staged:") && tab.target.sessionId && this.call("discardUpload", { ...tab.target, receiptId: entry.receiptId }).catch(() => {
           });
     }
     revokeLocalQueueUploads(tab, discardRemote = !1) {
@@ -12965,6 +13108,8 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
         maxFileBytes: (isLarge ? 20 : 8) * 1024 * 1024,
         maxMessageBytes: (isLarge ? 100 : 32) * 1024 * 1024,
         maxFiles: 4,
+        fileMaxBytes: 20 * 1024 * 1024,
+        fileSupported: !0,
         supported: !0
       };
     }
@@ -12988,6 +13133,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       let operationId = crypto.randomUUID(), id = operationId, entry = {
         id,
         operationId,
+        kind: "image",
         name: input.name,
         mediaType: input.mediaType,
         bytes: input.bytes,
@@ -13005,12 +13151,50 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
         return this.disposed || this.tabs.get(key) !== tab || !tab.uploads?.some((u) => u.id === id) ? (revoke(input.previewUrl), { ok: !1, reason: "CANCELLED" }) : (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "unknown" } : u), this.emit(), { ok: !1, reason: "UPLOAD_UNCONFIRMED" });
       }
     }
+    async uploadFile(tab, input) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab)
+        return { ok: !1, reason: "UPLOAD_UNAVAILABLE" };
+      let existing = tab.uploads ?? [];
+      if (existing.some((u) => u.status === "unknown"))
+        return { ok: !1, reason: "UPLOAD_UNCONFIRMED" };
+      let limits = this.uploadLimitsFor(tab);
+      if (limits.fileSupported === !1)
+        return { ok: !1, reason: "UPLOAD_UNAVAILABLE" };
+      if (!isValidWorkspaceUploadName(input.name))
+        return { ok: !1, reason: "INVALID_FILE_NAME" };
+      let activeUploads = existing.filter((u) => u.status === "ready" || u.status === "uploading");
+      if (activeUploads.length >= limits.maxFiles)
+        return { ok: !1, reason: "UPLOAD_MAX_FILES" };
+      let maxFileBytes = limits.fileMaxBytes ?? Math.min(20 * 1024 * 1024, limits.maxMessageBytes), totalBytes = activeUploads.reduce((sum, u) => sum + u.bytes, 0);
+      if (!Number.isFinite(input.bytes) || input.bytes <= 0 || input.bytes > maxFileBytes || totalBytes + input.bytes > Math.max(limits.maxMessageBytes, maxFileBytes))
+        return { ok: !1, reason: "UPLOAD_TOO_LARGE" };
+      let operationId = crypto.randomUUID(), id = operationId, entry = {
+        id,
+        operationId,
+        kind: "file",
+        name: input.name,
+        mediaType: input.mediaType || "application/octet-stream",
+        bytes: input.bytes,
+        status: "uploading"
+      };
+      tab.uploads = [...existing, entry], this.emit();
+      try {
+        let res = await this.call(
+          "uploadFile",
+          { ...tab.target, operationId, name: input.name, data: input.data }
+        );
+        return this.disposed || this.tabs.get(key) !== tab || !tab.uploads?.some((u) => u.id === id) ? { ok: !1, reason: "CANCELLED" } : res?.status === "accepted" && typeof res.path == "string" && res.path ? (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "ready", remotePath: res.path, name: res.name || u.name } : u), this.emit(), { ok: !0 }) : res?.status === "rejected" ? (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "rejected", reason: res.reason } : u), this.emit(), { ok: !1, reason: res.reason ?? "UPLOAD_REJECTED" }) : (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "unknown" } : u), this.emit(), { ok: !1, reason: "UPLOAD_UNCONFIRMED" });
+      } catch {
+        return this.disposed || this.tabs.get(key) !== tab || !tab.uploads?.some((u) => u.id === id) ? { ok: !1, reason: "CANCELLED" } : (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "unknown" } : u), this.emit(), { ok: !1, reason: "UPLOAD_UNCONFIRMED" });
+      }
+    }
     removeUpload(tab, id) {
       let key = keyOf(tab.target);
       if (this.disposed || this.tabs.get(key) !== tab || !tab.uploads) return;
       let target = tab.uploads.find((u) => u.id === id);
       if (!target || target.status === "uploading") return;
-      target.previewUrl && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(target.previewUrl), target.status === "ready" && target.receiptId?.startsWith("staged:") && tab.target.sessionId && this.call("discardUpload", { ...tab.target, receiptId: target.receiptId }).catch(() => {
+      target.previewUrl && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(target.previewUrl), !isWorkspaceFileUpload(target) && target.status === "ready" && target.receiptId?.startsWith("staged:") && tab.target.sessionId && this.call("discardUpload", { ...tab.target, receiptId: target.receiptId }).catch(() => {
       });
       let next = tab.uploads.filter((u) => u.id !== id);
       tab.uploads = next.length ? next : void 0, this.emit();
@@ -13211,6 +13395,29 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     answerQuestion(tab, requestId, answers) {
       return tab.target.backend === "codex" || isCuaConsentQuestion(answers) ? Promise.resolve() : this.submitInteraction(tab, requestId, "answerQuestion", { requestId, answers });
     }
+    async holdQuestionTimeout(tab, requestId) {
+      let key = keyOf(tab.target);
+      if (this.disposed || tab.target.backend !== "harness" || !tab.target.sessionId || this.tabs.get(key) !== tab)
+        return !1;
+      let item = tab.interactions?.find((entry) => entry.id === requestId);
+      if (!item || item.kind !== "question" || item.requiresNative || !item.canHoldTimeout || item.deadline === void 0)
+        return !1;
+      let lockKey = `${key}\0${requestId}`;
+      if (this.holdingTimeouts.has(lockKey)) return !1;
+      this.holdingTimeouts.add(lockKey);
+      try {
+        let res = await this.call("holdQuestionTimeout", { ...tab.target, requestId });
+        return this.disposed || this.tabs.get(key) !== tab ? !1 : res?.held === !0 && tab.interactions ? (tab.interactions = tab.interactions.map((entry) => {
+          if (entry.id !== requestId) return entry;
+          let { deadline: _d, canHoldTimeout: _c, ...rest } = entry;
+          return rest;
+        }), this.emit(), !0) : !1;
+      } catch {
+        return !1;
+      } finally {
+        this.holdingTimeouts.delete(lockKey);
+      }
+    }
     async reconcileInteraction(tab, id) {
       let key = keyOf(tab.target);
       if (this.disposed || this.tabs.get(key) !== tab || !tab.target.sessionId) return;
@@ -13271,7 +13478,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
             let firstSeq = nextPage.records[0]?.seq, throughSeq = nextPage.nextCursor?.throughSeq ?? nextPage.records.at(-1)?.seq;
             nextPage.nextCursor = firstSeq !== void 0 && firstSeq > 0 && throughSeq !== void 0 && throughSeq >= firstSeq ? { throughSeq, beforeSeq: firstSeq } : null;
           }
-          tab.streamEpoch = (tab.streamEpoch ?? 0) + 1, tab.liveDelta = void 0, tab.history = nextPage, tab.error = !1, this.recordReply(key, nextPage);
+          tab.streamEpoch = (tab.streamEpoch ?? 0) + 1, tab.liveDelta = void 0, tab.modelRetry = void 0, tab.history = nextPage, tab.error = !1, this.recordReply(key, nextPage);
           let job = this.watch.jobs.get(key);
           job && (job.status = frame.status, job.offline = !1, job.confirmed = Date.now()), frame.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0), this.emit(), frame.status === "idle" && this.maybeDrainQueue(tab);
           return;
@@ -13290,7 +13497,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
           return;
         }
         if (frame.type === "status") {
-          tab.history && (tab.history = { ...tab.history, status: frame.status }), (frame.status === "idle" || frame.status === "failed") && (tab.liveDelta = void 0);
+          tab.history && (tab.history = { ...tab.history, status: frame.status }), (frame.status === "idle" || frame.status === "failed") && (tab.liveDelta = void 0), frame.status !== "running" && (tab.modelRetry = void 0);
           let job = this.watch.jobs.get(key);
           job && (job.status = frame.status, job.offline = !1, job.confirmed = Date.now()), frame.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0), this.emit(), frame.status === "idle" && this.maybeDrainQueue(tab);
           return;
@@ -13321,7 +13528,11 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
           }, this.emit();
           return;
         }
-        frame.type === "todos" && (tab.todos = frame.items, this.emit());
+        if (frame.type === "todos") {
+          tab.todos = frame.items, this.emit();
+          return;
+        }
+        frame.type === "retry" && (tab.modelRetry = frame.retry ?? void 0, this.emit());
       }
     }
     cancelPeek(key) {
@@ -13391,15 +13602,15 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       });
     }
     async write(tab, route) {
-      let operationId = crypto.randomUUID(), readyUploads = route === "send" ? (tab.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId) : [];
+      let operationId = crypto.randomUUID(), readyUploads = route === "send" ? (tab.uploads ?? []).filter(isReadyUpload) : [], readyImages = readyUploads.filter((u) => !isWorkspaceFileUpload(u) && u.receiptId), readyFiles = readyUploads.filter((u) => isWorkspaceFileUpload(u) && u.remotePath), composedMessage = route === "send" ? formatWorkspaceFileRefs(readyFiles.map((f) => ({ path: f.remotePath })), tab.draft) : "";
       tab.action = route, tab.receipt = { operationId, status: "pending" }, this.emit();
       try {
         let receipt = await this.call(route, {
           ...tab.target,
           operationId,
           ...route === "send" ? {
-            message: tab.draft,
-            ...readyUploads.length > 0 ? { attachments: readyUploads.map((u) => ({ receiptId: u.receiptId })) } : {}
+            message: composedMessage,
+            ...readyImages.length > 0 ? { attachments: readyImages.map((u) => ({ receiptId: u.receiptId })) } : {}
           } : {}
         });
         tab.receipt = this.verifiedReceipt(tab, operationId, receipt);
@@ -13423,7 +13634,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
         url && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(url);
       }, remaining = [];
       for (let u of tab.uploads)
-        u.status === "ready" && u.receiptId ? revoke(u.previewUrl) : remaining.push(u);
+        isReadyUpload(u) ? revoke(u.previewUrl) : remaining.push(u);
       tab.uploads = remaining.length ? remaining : void 0;
     }
     async reconcile(tab) {
@@ -13460,7 +13671,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       queuedItem ? (queuedItem.unconfirmed = !1, queuedItem.error = void 0) : (tab.draft = "", wasSend && this.consumeSentUploads(tab)), this.emit();
     }
     canSend(tab) {
-      let { target, history } = tab, uploads = tab.uploads ?? [], hasReadyUpload = uploads.some((u) => u.status === "ready" && u.receiptId), uploadBlocked = uploads.some((u) => u.status === "uploading" || u.status === "unknown"), compactBlocked = tab.compaction !== void 0 && (tab.compaction.status === "submitting" || tab.compaction.status === "accepted" || tab.compaction.status === "running" || tab.compaction.status === "unconfirmed");
+      let { target, history } = tab, uploads = tab.uploads ?? [], hasReadyUpload = uploads.some(isReadyUpload), uploadBlocked = uploads.some((u) => u.status === "uploading" || u.status === "unknown"), compactBlocked = tab.compaction !== void 0 && (tab.compaction.status === "submitting" || tab.compaction.status === "accepted" || tab.compaction.status === "running" || tab.compaction.status === "unconfirmed");
       if (this.disposed || this.loading.has("native") || tab.busy || tab.reading || uncertain(tab.receipt) || uploadBlocked || compactBlocked || this.tabs.get(keyOf(target)) !== tab) return !1;
       if (!target.sessionId) return !!tab.draft.trim() && !this.errors.has(keyOf(target));
       if (!tab.draft.trim() && !hasReadyUpload) return !1;
@@ -13475,7 +13686,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       let key = keyOf(tab.target);
       if (this.disposed || !tab.target.sessionId || tab.target.backend === "harness" || this.tabs.get(key) !== tab)
         return;
-      let readyUploads = (tab.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId);
+      let readyUploads = (tab.uploads ?? []).filter(isReadyUpload);
       if (!tab.draft.trim() && readyUploads.length === 0) return;
       let item = {
         id: crypto.randomUUID(),
@@ -13484,7 +13695,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
         ...readyUploads.length > 0 ? { uploads: readyUploads } : {}
       };
       if (tab.draft = "", tab.uploads) {
-        let remaining = tab.uploads.filter((u) => !(u.status === "ready" && u.receiptId));
+        let remaining = tab.uploads.filter((u) => !isReadyUpload(u));
         tab.uploads = remaining.length ? remaining : void 0;
       }
       return tab.localQueue = [...tab.localQueue ?? [], item], tab.queueError = void 0, this.emit(), item;
@@ -13572,15 +13783,15 @@ ${text}` : text);
       if (tab.target.backend !== "codex" || tab.busy || uncertain(tab.receipt) || this.loading.has("native")) return !1;
       let item = tab.localQueue?.find((entry) => entry.id === itemId);
       if (!item || item.sending || item.unconfirmed) return !1;
-      let readyUploads = (item.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId);
+      let readyUploads = (item.uploads ?? []).filter(isReadyUpload), readyImages = readyUploads.filter((u) => !isWorkspaceFileUpload(u) && u.receiptId), readyFiles = readyUploads.filter((u) => isWorkspaceFileUpload(u) && u.remotePath), composedMessage = formatWorkspaceFileRefs(readyFiles.map((f) => ({ path: f.remotePath })), item.text);
       item.sending = !0, item.error = void 0, tab.busy = !0, tab.action = "send", tab.receipt = { operationId: item.operationId, status: "pending" }, tab.queueError = void 0, this.emit();
       try {
         this.dispatched.add(key);
         let receipt = this.verifiedReceipt(tab, item.operationId, await this.call("steer", {
           ...tab.target,
           operationId: item.operationId,
-          message: item.text,
-          ...readyUploads.length > 0 ? { attachments: readyUploads.map((u) => ({ receiptId: u.receiptId })) } : {}
+          message: composedMessage,
+          ...readyImages.length > 0 ? { attachments: readyImages.map((u) => ({ receiptId: u.receiptId })) } : {}
         }));
         if (this.disposed || this.tabs.get(key) !== tab) return !1;
         if (tab.receipt = receipt, receipt.status === "accepted") {
@@ -13651,15 +13862,15 @@ ${text}` : text);
       if (tab.history?.status !== "idle" || job?.offline || job?.status === "needs_user_input") return;
       let item = tab.localQueue[0];
       if (item.sending || item.unconfirmed) return;
-      let readyUploads = (item.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId);
+      let readyUploads = (item.uploads ?? []).filter(isReadyUpload), readyImages = readyUploads.filter((u) => !isWorkspaceFileUpload(u) && u.receiptId), readyFiles = readyUploads.filter((u) => isWorkspaceFileUpload(u) && u.remotePath), composedMessage = formatWorkspaceFileRefs(readyFiles.map((f) => ({ path: f.remotePath })), item.text);
       item.sending = !0, item.error = void 0, tab.busy = !0, tab.action = "send", tab.receipt = { operationId: item.operationId, status: "pending" }, tab.queueError = void 0, this.emit();
       try {
         this.dispatched.add(key);
         let receipt = this.verifiedReceipt(tab, item.operationId, await this.call("send", {
           ...tab.target,
           operationId: item.operationId,
-          message: item.text,
-          ...readyUploads.length > 0 ? { attachments: readyUploads.map((u) => ({ receiptId: u.receiptId })) } : {}
+          message: composedMessage,
+          ...readyImages.length > 0 ? { attachments: readyImages.map((u) => ({ receiptId: u.receiptId })) } : {}
         }));
         if (this.disposed || this.tabs.get(key) !== tab) return;
         if (tab.receipt = receipt, receipt.status === "accepted") {
@@ -14144,7 +14355,7 @@ ${text}` : text);
   function createComposer(React, t, icons, PopoverMenu) {
     let h = React.createElement, QueueDock = createQueueDock(React, t, icons);
     return function(props) {
-      let { model: m, tab, status, sendKeyMode, isHero = !1 } = props, { target, receipt } = tab, { hostId, backend, workspaceId, sessionId } = target, key = keyOf(target), [caret, setCaret] = React.useState(tab.draft.length), [acIndex, setAcIndex] = React.useState(0), [acDismissed, setAcDismissed] = React.useState(""), [fileRefs, setFileRefs] = React.useState(null), [uploadErrors, setUploadErrors] = React.useState({}), fileRefSeqRef = React.useRef(0), localTextareaRef = React.useRef(null), textareaRef = props.textareaRef ?? localTextareaRef, fileInputRef = React.useRef(null), mentionMatch = sessionId && backend === "harness" ? extractMentionQuery(tab.draft, Math.min(caret, tab.draft.length)) : null, mentionQuery = mentionMatch?.query ?? null, draftLenRef = React.useRef(tab.draft.length);
+      let { model: m, tab, status, sendKeyMode, isHero = !1 } = props, { target, receipt } = tab, { hostId, backend, workspaceId, sessionId } = target, key = keyOf(target), [caret, setCaret] = React.useState(tab.draft.length), [acIndex, setAcIndex] = React.useState(0), [acDismissed, setAcDismissed] = React.useState(""), [fileRefs, setFileRefs] = React.useState(null), [uploadErrors, setUploadErrors] = React.useState({}), [dragOver, setDragOver] = React.useState(!1), fileRefSeqRef = React.useRef(0), localTextareaRef = React.useRef(null), textareaRef = props.textareaRef ?? localTextareaRef, fileInputRef = React.useRef(null), mentionMatch = sessionId && backend === "harness" ? extractMentionQuery(tab.draft, Math.min(caret, tab.draft.length)) : null, mentionQuery = mentionMatch?.query ?? null, draftLenRef = React.useRef(tab.draft.length);
       draftLenRef.current = tab.draft.length, React.useEffect(() => {
         setCaret(draftLenRef.current), setAcIndex(0), setAcDismissed("");
       }, [key]), React.useEffect(() => {
@@ -14183,47 +14394,63 @@ ${text}` : text);
           }
           return { ...prev, [key]: msg };
         });
-      }, handleImageFiles = (files) => {
+      }, handlePickedFiles = (files) => {
         if (!sessionId || !files.length) return;
         setTabUploadError(void 0);
         let limits = tab.controls?.uploadLimits ?? {
           maxFileBytes: (backend === "harness" || backend === "codex" ? 20 : 8) * 1024 * 1024,
           maxMessageBytes: (backend === "harness" || backend === "codex" ? 100 : 32) * 1024 * 1024,
           maxFiles: 4,
+          fileMaxBytes: 20 * 1024 * 1024,
+          fileSupported: !0,
           supported: !0
+        }, activeExisting = (tab.uploads ?? []).filter((u) => u.status === "ready" || u.status === "uploading"), usedSlots = activeExisting.length, usedBytes = activeExisting.reduce((sum, u) => sum + u.bytes, 0), fileMaxBytes = limits.fileMaxBytes ?? Math.min(20 * 1024 * 1024, limits.maxMessageBytes), encodeBase64 = (buf) => {
+          let bytes = new Uint8Array(buf), binary = "";
+          for (let i = 0; i < bytes.length; i += 32768)
+            binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+          return btoa(binary);
+        }, sanitizeName = (raw, fallback) => {
+          let cleaned = (raw || fallback).replace(/[\u0000-\x1f\x7f/\\:<>|?*"]/gu, "_").replace(/[. ]+$/u, "");
+          if (!cleaned) return fallback;
+          let bytes = 0, out = "";
+          for (let ch of cleaned) {
+            let code = ch.codePointAt(0), chBytes = code <= 127 ? 1 : code <= 2047 ? 2 : code <= 65535 ? 3 : 4;
+            if (bytes + chBytes > 220) break;
+            out += ch, bytes += chBytes;
+          }
+          return out.replace(/[. ]+$/u, "") || fallback;
         };
-        if (!limits.supported) {
-          setTabUploadError(t("agentUploadFailed"));
-          return;
-        }
-        let activeExisting = (tab.uploads ?? []).filter((u) => u.status === "ready" || u.status === "uploading"), usedSlots = activeExisting.length, usedBytes = activeExisting.reduce((sum, u) => sum + u.bytes, 0);
         for (let file of files) {
-          if (!ALLOWED_IMAGE_MIMES2.has(file.type)) {
-            setTabUploadError(t("agentUploadUnsupported"));
+          let asImage = ALLOWED_IMAGE_MIMES2.has(file.type) && limits.supported;
+          if (!asImage && limits.fileSupported === !1) {
+            setTabUploadError(t("agentUploadFailed"));
             continue;
           }
           if (usedSlots >= limits.maxFiles) {
             setTabUploadError(t("agentUploadMaxFiles", { count: limits.maxFiles }));
             break;
           }
-          if (file.size <= 0 || file.size > limits.maxFileBytes || usedBytes + file.size > limits.maxMessageBytes) {
-            setTabUploadError(t("agentUploadTooLarge", { limit: formatByteLimit(limits.maxFileBytes) }));
+          let singleLimit = asImage ? limits.maxFileBytes : fileMaxBytes, totalLimit = asImage ? limits.maxMessageBytes : Math.max(limits.maxMessageBytes, fileMaxBytes);
+          if (file.size <= 0 || file.size > singleLimit || usedBytes + file.size > totalLimit) {
+            setTabUploadError(t("agentUploadTooLarge", { limit: formatByteLimit(singleLimit) }));
             continue;
           }
           usedSlots += 1, usedBytes += file.size, (async () => {
-            let buf = await file.arrayBuffer(), bytes = new Uint8Array(buf), binary = "";
-            for (let i = 0; i < bytes.length; i += 32768)
-              binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
-            let data = btoa(binary), previewUrl = typeof URL < "u" && typeof URL.createObjectURL == "function" ? URL.createObjectURL(file) : void 0, res = await m.uploadImage(tab, {
-              name: (file.name || "image.png").replace(/[\r\n\0/\\:]/gu, "_").slice(0, 200),
+            let data = encodeBase64(await file.arrayBuffer()), name = sanitizeName(file.name, asImage ? "image.png" : "file.bin"), res = asImage ? await m.uploadImage(tab, {
+              name,
               mediaType: file.type,
               bytes: file.size,
               data,
-              previewUrl
+              previewUrl: typeof URL < "u" && typeof URL.createObjectURL == "function" ? URL.createObjectURL(file) : void 0
+            }) : await m.uploadFile(tab, {
+              name,
+              mediaType: file.type || "application/octet-stream",
+              bytes: file.size,
+              data
             });
             if (!res.ok && res.reason) {
               if (res.reason === "CANCELLED" || m.tabs.get(key) !== tab) return;
-              let msg = res.reason === "UPLOAD_TOO_LARGE" ? t("agentUploadTooLarge", { limit: formatByteLimit(limits.maxFileBytes) }) : res.reason === "UPLOAD_MAX_FILES" ? t("agentUploadMaxFiles", { count: limits.maxFiles }) : res.reason === "UNSUPPORTED_MIME" ? t("agentUploadUnsupported") : res.reason === "UPLOAD_UNCONFIRMED" ? t("agentUploadUnknown") : t("agentUploadFailed");
+              let msg = res.reason === "UPLOAD_TOO_LARGE" ? t("agentUploadTooLarge", { limit: formatByteLimit(singleLimit) }) : res.reason === "UPLOAD_MAX_FILES" ? t("agentUploadMaxFiles", { count: limits.maxFiles }) : res.reason === "UNSUPPORTED_MIME" ? t("agentUploadUnsupported") : res.reason === "INVALID_FILE_NAME" ? t("agentUploadInvalidName") : res.reason === "UPLOAD_UNCONFIRMED" ? t("agentUploadUnknown") : t("agentUploadFailed");
               setTabUploadError(msg);
             }
           })().catch(() => {
@@ -14235,8 +14462,10 @@ ${text}` : text);
         maxFileBytes: (backend === "harness" || backend === "codex" ? 20 : 8) * 1024 * 1024,
         maxMessageBytes: (backend === "harness" || backend === "codex" ? 100 : 32) * 1024 * 1024,
         maxFiles: 4,
+        fileMaxBytes: 20 * 1024 * 1024,
+        fileSupported: !0,
         supported: !0
-      }, slashQuery = sessionId ? extractSlashQuery(tab.draft) : null, slashCandidates = slashQuery !== null ? (tab.commands ?? (backend === "harness" ? [{ name: "compact", description: "Compact conversation context" }] : [])).filter((cmd) => cmd.name.toLowerCase().startsWith(slashQuery)) : [], mentionOpen = mentionMatch !== null && acDismissed !== `m:${key}:${mentionMatch.query}` && fileRefs !== null && fileRefs.tabKey === key && fileRefs.query === mentionMatch.query, slashOpen = slashQuery !== null && acDismissed !== `s:${key}:${tab.draft}` && slashCandidates.length > 0 && !mentionOpen, applySlashCommand = (cmd) => {
+      }, canPickAnyFile = !!sessionId && (uploadLimits.supported || uploadLimits.fileSupported !== !1), slashQuery = sessionId ? extractSlashQuery(tab.draft) : null, slashCandidates = slashQuery !== null ? (tab.commands ?? (backend === "harness" ? [{ name: "compact", description: "Compact conversation context" }] : [])).filter((cmd) => cmd.name.toLowerCase().startsWith(slashQuery)) : [], mentionOpen = mentionMatch !== null && acDismissed !== `m:${key}:${mentionMatch.query}` && fileRefs !== null && fileRefs.tabKey === key && fileRefs.query === mentionMatch.query, slashOpen = slashQuery !== null && acDismissed !== `s:${key}:${tab.draft}` && slashCandidates.length > 0 && !mentionOpen, applySlashCommand = (cmd) => {
         let nextDraft = cmd.name === "compact" && !cmd.hint ? "/compact" : `/${cmd.name} `;
         tab.draft = nextDraft, setCaret(nextDraft.length), setAcIndex(0), setAcDismissed(`s:${key}:${nextDraft}`), m.emit(), textareaRef.current?.focus();
       }, applyMention = (item) => {
@@ -14317,7 +14546,20 @@ ${text}` : text);
 `), style: { cursor: "default" } }, ringSvg, h("span", null, labelText));
       }, isQueueSend = !!sessionId && (status === "running" || backend !== "harness" && (tab.localQueue?.length ?? 0) > 0), sendBox = h(
         "div",
-        { className: "agComposer" },
+        {
+          className: "agComposer" + (dragOver ? " isDragOver" : ""),
+          onDragOver: (e) => {
+            !canPickAnyFile || frozen || hasUnknownUpload || Array.from(e.dataTransfer?.types ?? []).includes("Files") && (e.preventDefault(), setDragOver(!0));
+          },
+          onDragLeave: (e) => {
+            e.currentTarget === e.target && setDragOver(!1);
+          },
+          onDrop: (e) => {
+            if (setDragOver(!1), !canPickAnyFile || frozen || hasUnknownUpload) return;
+            let dropped = Array.from(e.dataTransfer?.files ?? []);
+            dropped.length > 0 && (e.preventDefault(), handlePickedFiles(dropped));
+          }
+        },
         slashOpen ? h(
           "div",
           { className: "agAutocomplete", role: "listbox", "aria-label": t("agentSlashCommands") },
@@ -14370,10 +14612,12 @@ ${text}` : text);
             "div",
             {
               key: u.id,
-              className: "agUploadChip" + (u.status === "unknown" ? " isUnknown" : u.status === "rejected" ? " isErr" : "")
+              className: "agUploadChip" + (u.status === "unknown" ? " isUnknown" : u.status === "rejected" ? " isErr" : ""),
+              title: u.remotePath ? t("agentFileUploadedTo", { path: u.remotePath }) : u.name
             },
-            u.previewUrl ? h("img", { className: "agUploadThumb", src: u.previewUrl, alt: u.name }) : null,
+            u.previewUrl ? h("img", { className: "agUploadThumb", src: u.previewUrl, alt: u.name }) : h("span", { className: "agUploadFileIcon" }, icons.fileText(13)),
             h("span", { className: "agUploadName" }, u.status === "uploading" ? t("agentUploadUploading") : u.name),
+            u.kind === "file" ? h("span", { className: "agUploadMeta" }, formatByteLimit(u.bytes)) : null,
             u.status !== "uploading" ? h("button", {
               type: "button",
               className: "agIconBtn isSm",
@@ -14401,14 +14645,14 @@ ${text}` : text);
             setCaret(el.selectionStart ?? el.value.length);
           },
           onPaste: (e) => {
-            if (!sessionId || frozen || hasUnknownUpload || !uploadLimits.supported) return;
+            if (!canPickAnyFile || frozen || hasUnknownUpload) return;
             let items = Array.from(e.clipboardData?.items ?? []), files = [];
             for (let item of items)
-              if (item.kind === "file" && item.type.startsWith("image/")) {
+              if (item.kind === "file") {
                 let file = item.getAsFile();
                 file && files.push(file);
               }
-            files.length > 0 && (e.preventDefault(), handleImageFiles(files));
+            files.length > 0 && (e.preventDefault(), handlePickedFiles(files));
           },
           onKeyDown: (e) => {
             if (!e.isComposing) {
@@ -14444,12 +14688,11 @@ ${text}` : text);
         h("input", {
           ref: fileInputRef,
           type: "file",
-          accept: "image/png,image/jpeg,image/webp,image/gif",
           multiple: !0,
           style: { display: "none" },
           onChange: (e) => {
             let input = e.target, picked = Array.from(input.files ?? []);
-            input.value = "", !frozen && !hasUnknownUpload && picked.length > 0 && handleImageFiles(picked);
+            input.value = "", !frozen && !hasUnknownUpload && picked.length > 0 && handlePickedFiles(picked);
           }
         }),
         h(
@@ -14458,13 +14701,13 @@ ${text}` : text);
           h(
             "div",
             { className: "agComposerLeft" },
-            sessionId && uploadLimits.supported ? h("button", {
+            canPickAnyFile ? h("button", {
               type: "button",
               className: "agIconBtn isSm",
               style: { width: 26, height: 26 },
-              title: `${t("agentAttachImage")}
-${t("agentUploadHint", { fileLimit: formatByteLimit(uploadLimits.maxFileBytes), msgLimit: formatByteLimit(uploadLimits.maxMessageBytes) })}`,
-              "aria-label": t("agentAttachImage"),
+              title: `${t("agentAttachFile")}
+${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxBytes ?? uploadLimits.maxFileBytes) })}`,
+              "aria-label": t("agentAttachFile"),
               disabled: frozen || hasUnknownUpload,
               onClick: () => fileInputRef.current?.click()
             }, icons.paperclip(13)) : null,
@@ -14664,12 +14907,12 @@ ${t("agentUploadHint", { fileLimit: formatByteLimit(uploadLimits.maxFileBytes), 
             }, icons.stop(11)) : null,
             h("button", {
               type: "button",
-              className: isQueueSend ? "agQueueBtn" : "agSendBtn",
+              className: isQueueSend ? "agSendBtn isQueue" : "agSendBtn",
               title: t(sessionId ? isQueueSend ? "agentQueue" : "agentSend" : "agentCreate"),
               "aria-label": t(sessionId ? isQueueSend ? "agentQueue" : "agentSend" : "agentCreate"),
               disabled: !m.canSend(tab),
               onClick: triggerSend
-            }, isQueueSend ? t("agentQueue") : icons.send(14))
+            }, isQueueSend ? icons.queueAdd(14) : icons.send(14))
           )
         )
       );
@@ -14987,6 +15230,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
       refresh: (size = 14) => svg(["M21 12a9 9 0 1 1-2.64-6.36", "M21 3v6h-6"], size),
       external: (size = 13) => svg(["M15 3h6v6", "M10 14L21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"], size),
       send: (size = 13) => svg(["M12 19V5", "M5 12l7-7 7 7"], size),
+      queueAdd: (size = 14) => svg(["M4 6h11", "M4 11h11", "M4 16h7", "M17 13v6", "M14 16h6"], size),
       stop: (size = 12) => h("svg", {
         width: size,
         height: size,
@@ -15172,8 +15416,17 @@ ${t("agentRenameInlineHint")}` : tab.title,
   function createInteractions(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab, fullMeta } = props, key = keyOf(tab.target), { receipt } = tab, compactState = tab.compaction, compactBusy = compactState !== void 0 && (compactState.status === "submitting" || compactState.status === "accepted" || compactState.status === "running"), compactUnconfirmed = compactState?.status === "unconfirmed", [questionDrafts, setQuestionDrafts] = React.useState({});
-      return (tab.interactions?.length ?? 0) > 0 || !!tab.interactionNotice || !!receipt || !!compactState ? h(
+      let { model: m, tab, fullMeta } = props, key = keyOf(tab.target), { receipt } = tab, compactState = tab.compaction, compactBusy = compactState !== void 0 && (compactState.status === "submitting" || compactState.status === "accepted" || compactState.status === "running"), compactUnconfirmed = compactState?.status === "unconfirmed", [questionDrafts, setQuestionDrafts] = React.useState({}), [now, setNow] = React.useState(() => Date.now()), hasTimedQuestion = (tab.interactions ?? []).some(
+        (item) => item.kind === "question" && !item.requiresNative && item.deadline !== void 0
+      );
+      React.useEffect(() => {
+        if (!hasTimedQuestion) return;
+        setNow(Date.now());
+        let timer = setInterval(() => setNow(Date.now()), 250);
+        return () => clearInterval(timer);
+      }, [hasTimedQuestion]);
+      let showReceipt = !!receipt && receipt.status !== "accepted" && receipt.status !== "pending";
+      return (tab.interactions?.length ?? 0) > 0 || !!tab.interactionNotice || showReceipt || !!compactState ? h(
         "div",
         { className: "agDockCards" },
         tab.interactionNotice === "expired" ? h(
@@ -15219,14 +15472,19 @@ ${t("agentRenameInlineHint")}` : tab.title,
               )
             );
           if (item.kind === "question") {
-            let draftKey = `${key}:${item.id}`, draft = questionDrafts[draftKey] ?? { selected: {}, custom: {} }, questions = item.questions ?? [], hasAnswer = questions.some((q) => (draft.selected[q.id]?.length ?? 0) > 0 || !!draft.custom[q.id]?.trim());
+            let draftKey = `${key}:${item.id}`, draft = questionDrafts[draftKey] ?? { selected: {}, custom: {} }, questions = item.questions ?? [], hasAnswer = questions.some((q) => (draft.selected[q.id]?.length ?? 0) > 0 || !!draft.custom[q.id]?.trim()), remaining = item.deadline !== void 0 ? Math.max(0, Math.ceil((item.deadline - now) / 1e3)) : void 0, expired = item.state === "open" && remaining === 0, attend = () => {
+              item.canHoldTimeout && item.deadline !== void 0 && item.state !== "continued" && m.holdQuestionTimeout(tab, item.id);
+            };
             return h(
               "div",
               { key: item.id, className: "agInteractionCard", role: "region", "aria-label": t("agentQuestionAsked") },
               h(
                 "div",
                 { className: "agInteractionHead" },
-                h("span", { className: "agInteractionTitle" }, t("agentQuestionAsked"))
+                h("span", { className: "agInteractionTitle" }, t("agentQuestionAsked")),
+                remaining !== void 0 ? h("span", {
+                  className: "agQuestionCountdown" + (remaining <= 10 ? " isUrgent" : "")
+                }, remaining > 0 ? t("agentQuestionRemaining", { seconds: remaining }) : t("agentQuestionExpired")) : null
               ),
               ...questions.map((q) => {
                 let chosen = draft.selected[q.id] ?? [];
@@ -15244,13 +15502,15 @@ ${t("agentRenameInlineHint")}` : tab.title,
                         {
                           key: opt.label,
                           type: "button",
-                          disabled: locked,
+                          disabled: locked || expired,
                           "aria-pressed": isSel,
                           className: "agQuestionOpt" + (isSel ? " isSelected" : ""),
-                          onClick: () => setQuestionDrafts((prev) => {
-                            let cur = prev[draftKey] ?? { selected: {}, custom: {} }, prevList = cur.selected[q.id] ?? [], nextList = q.multiSelect ? prevList.includes(opt.label) ? prevList.filter((v) => v !== opt.label) : [...prevList, opt.label] : [opt.label];
-                            return { ...prev, [draftKey]: { ...cur, selected: { ...cur.selected, [q.id]: nextList } } };
-                          })
+                          onClick: () => {
+                            attend(), setQuestionDrafts((prev) => {
+                              let cur = prev[draftKey] ?? { selected: {}, custom: {} }, prevList = cur.selected[q.id] ?? [], nextList = q.multiSelect ? prevList.includes(opt.label) ? prevList.filter((v) => v !== opt.label) : [...prevList, opt.label] : [opt.label];
+                              return { ...prev, [draftKey]: { ...cur, selected: { ...cur.selected, [q.id]: nextList } } };
+                            });
+                          }
                         },
                         h("span", { className: "agQuestionNum" }, String(idx + 1)),
                         h(
@@ -15265,9 +15525,10 @@ ${t("agentRenameInlineHint")}` : tab.title,
                   h("input", {
                     type: "text",
                     className: "agModalInput",
-                    disabled: locked,
+                    disabled: locked || expired,
                     placeholder: t("agentQuestionPlaceholder"),
                     value: draft.custom[q.id] ?? "",
+                    onFocus: attend,
                     onChange: (e) => {
                       let val = e.target.value;
                       setQuestionDrafts((prev) => {
@@ -15286,7 +15547,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
                 h("button", {
                   type: "button",
                   className: "agBtn isPrimary",
-                  disabled: locked || !hasAnswer,
+                  disabled: locked || expired || !hasAnswer,
                   onClick: () => {
                     let answers = questions.map((q) => {
                       let freeText = draft.custom[q.id]?.trim();
@@ -15351,17 +15612,17 @@ ${t("agentRenameInlineHint")}` : tab.title,
             )
           );
         }),
-        receipt ? h(
+        showReceipt && receipt ? h(
           "div",
           {
             role: "status",
-            className: "agNoticeStrip" + (receipt.status === "accepted" ? " isOk" : receipt.status === "rejected" ? " isErr" : " isWarn")
+            className: "agNoticeStrip" + (receipt.status === "rejected" ? " isErr" : " isWarn")
           },
           h("strong", null, t(tab.action === "create" ? "agentNew" : tab.action === "interrupt" ? "agentInterrupt" : "agentSend")),
           h(
             "span",
             { className: "agNoticeText" },
-            t(receipt.status === "accepted" ? "agentAccepted" : receipt.status === "rejected" ? "agentRejected" : receipt.status === "pending" ? "agentPending" : "agentUnknown"),
+            t(receipt.status === "rejected" ? "agentRejected" : "agentUnknown"),
             receipt.reason ? " \xB7 " + (receipt.reason === "ACP_SESSION_BUSY" || receipt.reason === "CODEX_SESSION_BUSY" ? t("agentBusy") : receipt.reason === "REMOTE_PREFLIGHT_FAILED" ? t("agentPreflight") : receipt.reason) : ""
           ),
           uncertain(receipt) ? h("button", {
@@ -17216,6 +17477,14 @@ ${t("agentRenameInlineHint")}` : tab.title,
   max-width: 100%;
   min-width: 0;
 }
+.dshAgents .agLiveRow.isRetrying {
+  color: var(--ag-warn);
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ag-warn) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ag-warn) 28%, transparent);
+  width: fit-content;
+}
 .dshAgents .agLiveLabel {
   min-width: 0;
   flex: 0 1 auto;
@@ -17291,6 +17560,20 @@ ${t("agentRenameInlineHint")}` : tab.title,
   gap: 8px;
 }
 .dshAgents .agInteractionHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.dshAgents .agQuestionCountdown {
+  margin-left: auto;
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--ag-muted);
+  background: var(--ag-surface-3);
+}
+.dshAgents .agQuestionCountdown.isUrgent {
+  color: var(--ag-warn);
+  background: color-mix(in srgb, var(--ag-warn) 16%, transparent);
+}
 .dshAgents .agInteractionTitle { font-weight: 600; color: var(--ag-warn); display: inline-flex; align-items: center; gap: 5px; }
 .dshAgents .agInteractionSummary { font-size: 12.5px; color: var(--ag-ink); overflow-wrap: anywhere; }
 .dshAgents .agInteractionActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -17621,6 +17904,61 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agSendBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-brand) 88%, #000); }
 .dshAgents .agSendBtn.isStop { background: color-mix(in srgb, var(--ag-danger) 14%, transparent); color: var(--ag-danger); border: 1px solid color-mix(in srgb, var(--ag-danger) 32%, transparent); }
 .dshAgents .agSendBtn.isStop:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-danger) 22%, transparent); }
+.dshAgents .agSendBtn.isQueue { background: var(--ag-brand); color: #fff; }
+.dshAgents .agComposer.isDragOver {
+  border-color: var(--ag-brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-brand) 22%, transparent);
+}
+.dshAgents .agUploadFileIcon {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ag-surface-2);
+  color: var(--ag-muted);
+  flex: 0 0 auto;
+}
+.dshAgents .agUploadMeta {
+  font-family: var(--ag-mono);
+  font-size: 10px;
+  color: var(--ag-dim);
+  flex: 0 0 auto;
+}
+.dshAgents .agMathBlock {
+  margin: 8px 0;
+  padding: 10px 14px;
+  overflow-x: auto;
+  text-align: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ag-surface-2) 65%, transparent);
+  border: var(--ag-rule-soft);
+}
+.dshAgents .agMathMl { font-size: 1.05em; color: var(--ag-ink); }
+.dshAgents .agMathMl.isDisplay { display: block; margin: 0 auto; }
+.dshAgents .agMathFallback { font-family: var(--ag-mono); font-size: 0.9em; color: var(--ag-muted); }
+.dshAgents .agMathFallbackBlock {
+  margin: 0;
+  text-align: start;
+  font-family: var(--ag-mono);
+  font-size: 12px;
+  color: var(--ag-muted);
+  white-space: pre-wrap;
+}
+.dshAgents .agMermaidHeadActions { display: inline-flex; align-items: center; gap: 8px; }
+.dshAgents .agMermaidBody {
+  padding: 12px;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+  background: var(--ag-surface-1);
+}
+.dshAgents .agMermaidSvg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
 .dshAgents .agQueueBtn {
   height: 28px;
   padding: 0 10px;
@@ -18044,11 +18382,1219 @@ ${t("agentRenameInlineHint")}` : tab.title,
 
   // packages/plugin/src/agent-manager/ui/timeline.ts
   init_page_globals();
+
+  // packages/plugin/src/agent-manager/math.ts
+  init_page_globals();
+  var GREEK = {
+    alpha: "\u03B1",
+    beta: "\u03B2",
+    gamma: "\u03B3",
+    delta: "\u03B4",
+    epsilon: "\u03F5",
+    varepsilon: "\u03B5",
+    zeta: "\u03B6",
+    eta: "\u03B7",
+    theta: "\u03B8",
+    vartheta: "\u03D1",
+    iota: "\u03B9",
+    kappa: "\u03BA",
+    lambda: "\u03BB",
+    mu: "\u03BC",
+    nu: "\u03BD",
+    xi: "\u03BE",
+    pi: "\u03C0",
+    varpi: "\u03D6",
+    rho: "\u03C1",
+    varrho: "\u03F1",
+    sigma: "\u03C3",
+    varsigma: "\u03C2",
+    tau: "\u03C4",
+    upsilon: "\u03C5",
+    phi: "\u03D5",
+    varphi: "\u03C6",
+    chi: "\u03C7",
+    psi: "\u03C8",
+    omega: "\u03C9",
+    Gamma: "\u0393",
+    Delta: "\u0394",
+    Theta: "\u0398",
+    Lambda: "\u039B",
+    Xi: "\u039E",
+    Pi: "\u03A0",
+    Sigma: "\u03A3",
+    Upsilon: "\u03A5",
+    Phi: "\u03A6",
+    Psi: "\u03A8",
+    Omega: "\u03A9"
+  }, SYMBOLS = {
+    infty: "\u221E",
+    partial: "\u2202",
+    nabla: "\u2207",
+    forall: "\u2200",
+    exists: "\u2203",
+    nexists: "\u2204",
+    in: "\u2208",
+    notin: "\u2209",
+    ni: "\u220B",
+    subset: "\u2282",
+    subseteq: "\u2286",
+    supset: "\u2283",
+    supseteq: "\u2287",
+    cup: "\u222A",
+    cap: "\u2229",
+    setminus: "\u2216",
+    emptyset: "\u2205",
+    varnothing: "\u2205",
+    pm: "\xB1",
+    mp: "\u2213",
+    times: "\xD7",
+    cdot: "\u22C5",
+    div: "\xF7",
+    ast: "\u2217",
+    star: "\u22C6",
+    circ: "\u2218",
+    bullet: "\u2022",
+    oplus: "\u2295",
+    otimes: "\u2297",
+    leq: "\u2264",
+    le: "\u2264",
+    geq: "\u2265",
+    ge: "\u2265",
+    neq: "\u2260",
+    ne: "\u2260",
+    approx: "\u2248",
+    equiv: "\u2261",
+    sim: "\u223C",
+    simeq: "\u2243",
+    cong: "\u2245",
+    propto: "\u221D",
+    ll: "\u226A",
+    gg: "\u226B",
+    perp: "\u22A5",
+    parallel: "\u2225",
+    mid: "\u2223",
+    to: "\u2192",
+    rightarrow: "\u2192",
+    leftarrow: "\u2190",
+    leftrightarrow: "\u2194",
+    Rightarrow: "\u21D2",
+    Leftarrow: "\u21D0",
+    Leftrightarrow: "\u21D4",
+    iff: "\u27FA",
+    implies: "\u27F9",
+    mapsto: "\u21A6",
+    uparrow: "\u2191",
+    downarrow: "\u2193",
+    ldots: "\u2026",
+    dots: "\u2026",
+    cdots: "\u22EF",
+    vdots: "\u22EE",
+    ddots: "\u22F1",
+    neg: "\xAC",
+    lnot: "\xAC",
+    land: "\u2227",
+    lor: "\u2228",
+    therefore: "\u2234",
+    because: "\u2235",
+    angle: "\u2220",
+    triangle: "\u25B3",
+    degree: "\xB0",
+    prime: "\u2032",
+    ell: "\u2113",
+    hbar: "\u210F",
+    Re: "\u211C",
+    Im: "\u2111",
+    aleph: "\u2135",
+    langle: "\u27E8",
+    rangle: "\u27E9",
+    lceil: "\u2308",
+    rceil: "\u2309",
+    lfloor: "\u230A",
+    rfloor: "\u230B",
+    lbrace: "{",
+    rbrace: "}",
+    Vert: "\u2016",
+    vert: "|"
+  }, BIG_OPS = {
+    sum: "\u2211",
+    prod: "\u220F",
+    coprod: "\u2210",
+    int: "\u222B",
+    iint: "\u222C",
+    iiint: "\u222D",
+    oint: "\u222E",
+    bigcup: "\u22C3",
+    bigcap: "\u22C2",
+    bigoplus: "\u2A01",
+    bigotimes: "\u2A02"
+  }, NAMED_OPS = /* @__PURE__ */ new Set([
+    "lim",
+    "limsup",
+    "liminf",
+    "max",
+    "min",
+    "sup",
+    "inf",
+    "arg",
+    "det",
+    "dim",
+    "exp",
+    "gcd",
+    "hom",
+    "ker",
+    "lg",
+    "ln",
+    "log",
+    "Pr",
+    "sin",
+    "cos",
+    "tan",
+    "cot",
+    "sec",
+    "csc",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "sinh",
+    "cosh",
+    "tanh",
+    "deg",
+    "mod",
+    "rank",
+    "tr",
+    "argmin",
+    "argmax"
+  ]), LIMIT_OPS = /* @__PURE__ */ new Set(["lim", "limsup", "liminf", "max", "min", "sup", "inf", "argmin", "argmax"]), ACCENTS = {
+    hat: "^",
+    widehat: "^",
+    tilde: "~",
+    widetilde: "~",
+    bar: "\xAF",
+    overline: "\u203E",
+    vec: "\u2192",
+    dot: "\u02D9",
+    ddot: "\xA8",
+    check: "\u02C7",
+    breve: "\u02D8",
+    acute: "\xB4",
+    grave: "`"
+  }, SPACING = {
+    ",": "0.167em",
+    ":": "0.222em",
+    ";": "0.278em",
+    "!": "-0.167em",
+    quad: "1em",
+    qquad: "2em",
+    " ": "0.25em"
+  }, BLACKBOARD = {
+    R: "\u211D",
+    Z: "\u2124",
+    N: "\u2115",
+    Q: "\u211A",
+    C: "\u2102",
+    E: "\u{1D53C}",
+    P: "\u2119",
+    F: "\u{1D53D}",
+    H: "\u210D"
+  }, MATRIX_FENCES = {
+    matrix: void 0,
+    pmatrix: ["(", ")"],
+    bmatrix: ["[", "]"],
+    Bmatrix: ["{", "}"],
+    vmatrix: ["|", "|"],
+    Vmatrix: ["\u2016", "\u2016"],
+    cases: ["{", ""],
+    aligned: void 0,
+    align: void 0,
+    "align*": void 0,
+    gather: void 0,
+    gathered: void 0
+  }, TeXParser = class {
+    constructor(src, display) {
+      this.src = src;
+      this.display = display;
+    }
+    pos = 0;
+    nodeCount = 0;
+    tick() {
+      if (this.nodeCount += 1, this.nodeCount > 1200) throw new Error2("TEX_NODE_LIMIT");
+    }
+    skipSpace() {
+      for (; this.pos < this.src.length && /\s/.test(this.src[this.pos]); ) this.pos += 1;
+    }
+    parseSequence(stopAt, depth = 0) {
+      if (depth > 32) throw new Error2("TEX_DEPTH_LIMIT");
+      let nodes = [];
+      for (; this.pos < this.src.length && (this.skipSpace(), !(this.pos >= this.src.length)); ) {
+        let ch = this.src[this.pos];
+        if (ch === "}" || stopAt && stopAt(ch) || ch === "&") break;
+        if (ch === "\\") {
+          let next = this.src[this.pos + 1];
+          if (next === "\\" || next === "e" && this.src.startsWith("\\end{", this.pos) || next === "r" && this.src.startsWith("\\right", this.pos) && !/[A-Za-z]/.test(this.src[this.pos + 6] ?? "")) break;
+        }
+        let base = this.parseAtom(depth + 1);
+        if (!base) break;
+        nodes.push(this.parseScripts(base, depth + 1));
+      }
+      return nodes;
+    }
+    wrap(nodes) {
+      return this.tick(), nodes.length === 1 ? nodes[0] : { tag: "mrow", children: nodes };
+    }
+    readCommand() {
+      if (this.pos += 1, this.pos >= this.src.length) return "";
+      let first = this.src[this.pos];
+      if (!/[A-Za-z]/.test(first))
+        return this.pos += 1, first;
+      let start = this.pos;
+      for (; this.pos < this.src.length && /[A-Za-z*]/.test(this.src[this.pos]); ) this.pos += 1;
+      return this.src.slice(start, this.pos);
+    }
+    readRawBraceGroup() {
+      if (this.skipSpace(), this.src[this.pos] !== "{") {
+        let ch = this.src[this.pos] ?? "";
+        return ch && (this.pos += 1), ch;
+      }
+      this.pos += 1;
+      let depth = 1, start = this.pos;
+      for (; this.pos < this.src.length && depth > 0; ) {
+        let ch = this.src[this.pos];
+        if (ch === "\\" && this.pos + 1 < this.src.length) {
+          this.pos += 2;
+          continue;
+        }
+        ch === "{" ? depth += 1 : ch === "}" && (depth -= 1), depth > 0 && (this.pos += 1);
+      }
+      let content = this.src.slice(start, this.pos);
+      return this.src[this.pos] === "}" && (this.pos += 1), content;
+    }
+    readArg(depth) {
+      if (this.skipSpace(), this.src[this.pos] === "{") {
+        this.pos += 1;
+        let inner = this.parseSequence(void 0, depth + 1);
+        if (this.src[this.pos] !== "}") throw new Error2("TEX_UNCLOSED_BRACE");
+        return this.pos += 1, this.wrap(inner);
+      }
+      let atom = this.parseAtom(depth + 1);
+      return atom || { tag: "mrow", children: [] };
+    }
+    readOptionalBracket(depth) {
+      if (this.skipSpace(), this.src[this.pos] !== "[") return;
+      this.pos += 1;
+      let inner = this.parseSequence((ch) => ch === "]", depth + 1);
+      if (this.src[this.pos] !== "]") throw new Error2("TEX_UNCLOSED_BRACKET");
+      return this.pos += 1, this.wrap(inner);
+    }
+    readDelimiter() {
+      this.skipSpace();
+      let ch = this.src[this.pos];
+      if (!ch) return "";
+      if (ch === ".")
+        return this.pos += 1, "";
+      if (ch === "\\") {
+        let cmd = this.readCommand();
+        return cmd === "{" || cmd === "}" ? cmd : cmd === "|" ? "\u2016" : SYMBOLS[cmd] ? SYMBOLS[cmd] : cmd;
+      }
+      return this.pos += 1, ch;
+    }
+    parseAtom(depth) {
+      if (depth > 32) throw new Error2("TEX_DEPTH_LIMIT");
+      if (this.skipSpace(), this.pos >= this.src.length) return;
+      let ch = this.src[this.pos];
+      if (ch === "{") {
+        this.pos += 1;
+        let inner = this.parseSequence(void 0, depth + 1);
+        if (this.src[this.pos] !== "}") throw new Error2("TEX_UNCLOSED_BRACE");
+        return this.pos += 1, this.wrap(inner);
+      }
+      if (ch === "\\")
+        return this.parseCommand(depth);
+      if (/[0-9]/.test(ch)) {
+        let start = this.pos;
+        for (; this.pos < this.src.length && /[0-9.]/.test(this.src[this.pos]); ) this.pos += 1;
+        return this.tick(), { tag: "mn", text: this.src.slice(start, this.pos) };
+      }
+      if (/[A-Za-z]/.test(ch))
+        return this.pos += 1, this.tick(), { tag: "mi", text: ch };
+      if (ch === "'") {
+        let primes = "";
+        for (; this.pos < this.src.length && this.src[this.pos] === "'"; )
+          primes += "\u2032", this.pos += 1;
+        return this.tick(), { tag: "mo", text: primes };
+      }
+      return this.pos += 1, this.tick(), { tag: "mo", text: ch === "-" ? "\u2212" : ch };
+    }
+    parseCommand(depth) {
+      let cmd = this.readCommand();
+      if (cmd) {
+        if (this.tick(), SPACING[cmd]) return { tag: "mspace", width: SPACING[cmd] };
+        if (cmd === "{" || cmd === "}" || cmd === "%" || cmd === "$" || cmd === "#" || cmd === "&" || cmd === "_")
+          return { tag: "mo", text: cmd };
+        if (cmd === "|") return { tag: "mo", text: "\u2016" };
+        if (GREEK[cmd]) return { tag: "mi", text: GREEK[cmd] };
+        if (SYMBOLS[cmd]) return { tag: "mo", text: SYMBOLS[cmd] };
+        if (BIG_OPS[cmd]) return { tag: "mo", text: BIG_OPS[cmd], largeop: !0 };
+        if (NAMED_OPS.has(cmd)) return { tag: "mi", text: cmd, variant: "normal" };
+        if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
+          let num = this.readArg(depth), den = this.readArg(depth);
+          return { tag: "mfrac", num, den };
+        }
+        if (cmd === "binom" || cmd === "dbinom" || cmd === "tbinom") {
+          let num = this.readArg(depth), den = this.readArg(depth);
+          return {
+            tag: "mrow",
+            children: [
+              { tag: "mo", text: "(", fence: !0 },
+              { tag: "mfrac", num, den, linethickness: "0" },
+              { tag: "mo", text: ")", fence: !0 }
+            ]
+          };
+        }
+        if (cmd === "sqrt") {
+          let idx = this.readOptionalBracket(depth), base = this.readArg(depth);
+          return idx ? { tag: "mroot", base, index: idx } : { tag: "msqrt", child: base };
+        }
+        if (ACCENTS[cmd])
+          return { tag: "mover", base: this.readArg(depth), over: { tag: "mo", text: ACCENTS[cmd] } };
+        if (cmd === "underline")
+          return { tag: "munder", base: this.readArg(depth), under: { tag: "mo", text: "_" } };
+        if (cmd === "overset") {
+          let over = this.readArg(depth);
+          return { tag: "mover", base: this.readArg(depth), over };
+        }
+        if (cmd === "underset") {
+          let under = this.readArg(depth);
+          return { tag: "munder", base: this.readArg(depth), under };
+        }
+        if (cmd === "text" || cmd === "textrm" || cmd === "mathrm" || cmd === "operatorname") {
+          let raw = this.readRawBraceGroup();
+          return cmd === "operatorname" ? { tag: "mi", text: raw, variant: "normal" } : { tag: "mtext", text: raw };
+        }
+        if (cmd === "mathbf" || cmd === "boldsymbol" || cmd === "bm") {
+          let inner = this.readArg(depth);
+          return applyVariant(inner, "bold");
+        }
+        if (cmd === "mathit")
+          return this.readArg(depth);
+        if (cmd === "mathbb")
+          return { tag: "mi", text: [...this.readRawBraceGroup()].map((c) => BLACKBOARD[c] ?? c).join(""), variant: "double-struck" };
+        if (cmd === "mathcal")
+          return { tag: "mi", text: this.readRawBraceGroup(), variant: "script" };
+        if (cmd === "left") {
+          let leftDelim = this.readDelimiter(), inner = this.parseSequence(void 0, depth + 1), rightDelim = "";
+          if (this.src.startsWith("\\right", this.pos))
+            this.readCommand(), rightDelim = this.readDelimiter();
+          else
+            throw new Error2("TEX_UNCLOSED_LEFT");
+          let children = [];
+          return leftDelim && children.push({ tag: "mo", text: leftDelim, fence: !0 }), children.push(...inner), rightDelim && children.push({ tag: "mo", text: rightDelim, fence: !0 }), { tag: "mrow", children };
+        }
+        if (cmd === "begin") {
+          let env = this.readRawBraceGroup().trim();
+          if (!Object.hasOwn(MATRIX_FENCES, env)) throw new Error2("TEX_UNSUPPORTED_ENV");
+          let rows = [], currentRow = [], closed = !1;
+          for (; this.pos < this.src.length; ) {
+            if (this.skipSpace(), this.src.startsWith("\\end{", this.pos)) {
+              if (this.readCommand(), this.readRawBraceGroup().trim() !== env) throw new Error2("TEX_MISMATCHED_ENV");
+              closed = !0;
+              break;
+            }
+            let cellNodes = this.parseSequence(void 0, depth + 1);
+            if (currentRow.push(this.wrap(cellNodes)), this.skipSpace(), this.src[this.pos] === "&") {
+              this.pos += 1;
+              continue;
+            }
+            if (this.src.startsWith("\\\\", this.pos)) {
+              if (this.pos += 2, this.src[this.pos] === "[") {
+                for (; this.pos < this.src.length && this.src[this.pos] !== "]"; ) this.pos += 1;
+                this.src[this.pos] === "]" && (this.pos += 1);
+              }
+              rows.push(currentRow), currentRow = [];
+              continue;
+            }
+            if (!this.src.startsWith("\\end{", this.pos) && this.pos >= this.src.length)
+              throw new Error2("TEX_UNCLOSED_ENV");
+          }
+          if (!closed) throw new Error2("TEX_UNCLOSED_ENV");
+          currentRow.length > 0 && rows.push(currentRow);
+          let table = { tag: "mtable", rows }, fences = MATRIX_FENCES[env];
+          if (!fences) return table;
+          let children = [];
+          return fences[0] && children.push({ tag: "mo", text: fences[0], fence: !0 }), children.push(table), fences[1] && children.push({ tag: "mo", text: fences[1], fence: !0 }), { tag: "mrow", children };
+        }
+        if (cmd === "displaystyle" || cmd === "textstyle" || cmd === "scriptstyle" || cmd === "limits" || cmd === "nolimits")
+          return this.parseAtom(depth + 1);
+        throw new Error2(`TEX_UNKNOWN_CMD:${cmd}`);
+      }
+    }
+    parseScripts(base, depth) {
+      let sub, sup;
+      for (; this.pos < this.src.length; ) {
+        this.skipSpace();
+        let ch = this.src[this.pos];
+        if (ch === "_" && sub === void 0)
+          this.pos += 1, sub = this.readArg(depth);
+        else if (ch === "^" && sup === void 0)
+          this.pos += 1, sup = this.readArg(depth);
+        else
+          break;
+      }
+      if (!sub && !sup) return base;
+      let useUnderOver = this.display && (base.tag === "mo" && base.largeop === !0 || base.tag === "mi" && LIMIT_OPS.has(base.text));
+      return this.tick(), sub && sup ? useUnderOver ? { tag: "munderover", base, under: sub, over: sup } : { tag: "msubsup", base, sub, sup } : sub ? useUnderOver ? { tag: "munder", base, under: sub } : { tag: "msub", base, sub } : useUnderOver ? { tag: "mover", base, over: sup } : { tag: "msup", base, sup };
+    }
+  };
+  function applyVariant(node, variant) {
+    return node.tag === "mi" ? { ...node, variant } : node.tag === "mrow" ? { ...node, children: node.children.map((child) => applyVariant(child, variant)) } : node;
+  }
+  function parseTeXToMathML(source, display = !1) {
+    let trimmed = source.trim();
+    if (!(!trimmed || trimmed.length > 4096))
+      try {
+        let parser = new TeXParser(trimmed, display), nodes = parser.parseSequence(void 0, 0);
+        return nodes.length === 0 || parser.pos < trimmed.length ? void 0 : nodes.length === 1 ? nodes[0] : { tag: "mrow", children: nodes };
+      } catch {
+        return;
+      }
+  }
+  function renderMathNode(React, node, key) {
+    let h = React.createElement;
+    switch (node.tag) {
+      case "mrow":
+        return h("mrow", { key }, ...node.children.map((c, i) => renderMathNode(React, c, `${key}-${i}`)));
+      case "mi":
+        return h("mi", node.variant ? { key, mathvariant: node.variant } : { key }, node.text);
+      case "mn":
+        return h("mn", { key }, node.text);
+      case "mo":
+        return h("mo", node.fence ? { key, fence: "true" } : { key }, node.text);
+      case "mtext":
+        return h("mtext", { key }, node.text);
+      case "mspace":
+        return h("mspace", { key, width: node.width });
+      case "mfrac":
+        return h(
+          "mfrac",
+          node.linethickness !== void 0 ? { key, linethickness: node.linethickness } : { key },
+          renderMathNode(React, node.num, `${key}-n`),
+          renderMathNode(React, node.den, `${key}-d`)
+        );
+      case "msqrt":
+        return h("msqrt", { key }, renderMathNode(React, node.child, `${key}-c`));
+      case "mroot":
+        return h("mroot", { key }, renderMathNode(React, node.base, `${key}-b`), renderMathNode(React, node.index, `${key}-i`));
+      case "msub":
+        return h("msub", { key }, renderMathNode(React, node.base, `${key}-b`), renderMathNode(React, node.sub, `${key}-s`));
+      case "msup":
+        return h("msup", { key }, renderMathNode(React, node.base, `${key}-b`), renderMathNode(React, node.sup, `${key}-p`));
+      case "msubsup":
+        return h(
+          "msubsup",
+          { key },
+          renderMathNode(React, node.base, `${key}-b`),
+          renderMathNode(React, node.sub, `${key}-s`),
+          renderMathNode(React, node.sup, `${key}-p`)
+        );
+      case "munder":
+        return h("munder", { key }, renderMathNode(React, node.base, `${key}-b`), renderMathNode(React, node.under, `${key}-u`));
+      case "mover":
+        return h("mover", { key }, renderMathNode(React, node.base, `${key}-b`), renderMathNode(React, node.over, `${key}-o`));
+      case "munderover":
+        return h(
+          "munderover",
+          { key },
+          renderMathNode(React, node.base, `${key}-b`),
+          renderMathNode(React, node.under, `${key}-u`),
+          renderMathNode(React, node.over, `${key}-o`)
+        );
+      case "mtable":
+        return h(
+          "mtable",
+          { key },
+          ...node.rows.map((row, rIdx) => h(
+            "mtr",
+            { key: `${key}-r${rIdx}` },
+            ...row.map((cell, cIdx) => h("mtd", { key: `${key}-r${rIdx}c${cIdx}` }, renderMathNode(React, cell, `${key}-${rIdx}-${cIdx}`)))
+          ))
+        );
+    }
+  }
+  function renderMathElement(React, source, display, key) {
+    let ast = parseTeXToMathML(source, display);
+    if (ast)
+      return React.createElement(
+        "math",
+        {
+          key,
+          xmlns: "http://www.w3.org/1998/Math/MathML",
+          display: display ? "block" : "inline",
+          className: display ? "agMathMl isDisplay" : "agMathMl"
+        },
+        renderMathNode(React, ast, `${key}-m`)
+      );
+  }
+
+  // packages/plugin/src/agent-manager/mermaid.ts
+  init_page_globals();
+  var PIE_COLORS = [
+    "var(--ag-brand)",
+    "var(--ag-ok)",
+    "var(--ag-warn)",
+    "#7c6cf0",
+    "#2ba3b5",
+    "var(--ag-danger)",
+    "#c779d0",
+    "#8c99a8"
+  ];
+  function measureTextWidth(text, fontSize = 12) {
+    let units = 0;
+    for (let ch of text)
+      units += ch.charCodeAt(0) > 127 ? 1 : 0.62;
+    return Math.ceil(units * fontSize);
+  }
+  function unquote(text) {
+    let t = text.trim();
+    return t.startsWith('"') && t.endsWith('"') || t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).trim() : t;
+  }
+  function cleanLabel(text) {
+    return unquote(text.replace(/<br\s*\/?>/gi, " ")).slice(0, 80);
+  }
+  function parseNodeToken(raw) {
+    let token = raw.trim();
+    if (!token) return;
+    let patterns = [
+      [/^([A-Za-z0-9_.-]+)\(\[([\s\S]*?)\]\)$/, "stadium"],
+      [/^([A-Za-z0-9_.-]+)\(\(([\s\S]*?)\)\)$/, "circle"],
+      [/^([A-Za-z0-9_.-]+)\[\(([\s\S]*?)\)\]$/, "database"],
+      [/^([A-Za-z0-9_.-]+)\{\{([\s\S]*?)\}\}$/, "hexagon"],
+      [/^([A-Za-z0-9_.-]+)\[([\s\S]*?)\]$/, "rect"],
+      [/^([A-Za-z0-9_.-]+)\(([\s\S]*?)\)$/, "round"],
+      [/^([A-Za-z0-9_.-]+)\{([\s\S]*?)\}$/, "diamond"]
+    ];
+    for (let [re, shape] of patterns) {
+      let m = re.exec(token);
+      if (m) return { id: m[1], label: cleanLabel(m[2]), shape };
+    }
+    let bare = /^([A-Za-z0-9_.-]+)$/.exec(token);
+    if (bare) return { id: bare[1] };
+  }
+  var ARROW_RE = /^\s*(-->|---|-\.->|-\.-|==>|===)(\|([^|]*)\|)?\s*/;
+  function splitEdgeChain(line) {
+    let parts = [], rest = line.trim();
+    for (; rest.length > 0; ) {
+      let idx = -1, matched, depthBracket = 0, depthParen = 0, depthBrace = 0, inQuote = !1;
+      for (let i = 0; i < rest.length; i++) {
+        let ch = rest[i];
+        if (ch === '"') {
+          inQuote = !inQuote;
+          continue;
+        }
+        if (!inQuote && (ch === "[" ? depthBracket++ : ch === "]" ? depthBracket = Math.max(0, depthBracket - 1) : ch === "(" ? depthParen++ : ch === ")" ? depthParen = Math.max(0, depthParen - 1) : ch === "{" ? depthBrace++ : ch === "}" && (depthBrace = Math.max(0, depthBrace - 1)), depthBracket === 0 && depthParen === 0 && depthBrace === 0)) {
+          if (ch === "-" && rest.startsWith("-- ", i) && rest[i + 3] && rest[i + 3] !== "-") {
+            let endIdx = rest.indexOf(" -->", i + 3);
+            if (endIdx > i + 3) {
+              let rawLabel = rest.slice(i + 3, endIdx).trim();
+              if (rawLabel) {
+                idx = i, matched = { len: endIdx + 4 - i, style: "solid", arrow: !0, label: cleanLabel(rawLabel) };
+                break;
+              }
+            }
+          }
+          if (ch === "-" || ch === "=" || ch === " ") {
+            let sub = rest.slice(i), m = ARROW_RE.exec(sub);
+            if (m) {
+              let op = m[1];
+              idx = i, matched = {
+                len: m[0].length,
+                style: op.startsWith("-.") ? "dotted" : op.startsWith("==") ? "thick" : "solid",
+                arrow: op.endsWith(">"),
+                ...m[3] ? { label: cleanLabel(m[3]) } : {}
+              };
+              break;
+            }
+          }
+        }
+      }
+      if (idx < 0 || !matched) {
+        parts.push({ raw: rest.trim() });
+        break;
+      }
+      parts.push({ raw: rest.slice(0, idx).trim(), arrow: matched }), rest = rest.slice(idx + matched.len).trim();
+    }
+    if (parts.length < 2) return;
+    let edges = [];
+    for (let i = 0; i < parts.length - 1; i++) {
+      let left = parseNodeToken(parts[i].raw), right = parseNodeToken(parts[i + 1].raw), arr = parts[i].arrow;
+      if (!left || !right || !arr) return;
+      edges.push({
+        from: left,
+        to: right,
+        style: arr.style,
+        arrow: arr.arrow,
+        ...arr.label ? { label: arr.label } : {}
+      });
+    }
+    return edges;
+  }
+  function layoutDirectedGraph(kind, direction, nodeMap, edges, groupTitles) {
+    let ids = [...nodeMap.keys()], incoming = /* @__PURE__ */ new Map(), adj = /* @__PURE__ */ new Map();
+    for (let id of ids)
+      incoming.set(id, 0), adj.set(id, []);
+    for (let e of edges)
+      e.from !== e.to && (adj.get(e.from)?.push(e.to), incoming.set(e.to, (incoming.get(e.to) ?? 0) + 1));
+    let layer = /* @__PURE__ */ new Map(), queue = ids.filter((id) => (incoming.get(id) ?? 0) === 0);
+    !queue.length && ids.length && queue.push(ids[0]);
+    for (let id of queue) layer.set(id, 0);
+    let visitedCount = /* @__PURE__ */ new Map(), qIdx = 0;
+    for (; qIdx < queue.length; ) {
+      let u = queue[qIdx++], lu = layer.get(u) ?? 0;
+      for (let v of adj.get(u) ?? []) {
+        let nextLayer = lu + 1;
+        nextLayer > (layer.get(v) ?? -1) && (visitedCount.get(v) ?? 0) < ids.length && (layer.set(v, nextLayer), visitedCount.set(v, (visitedCount.get(v) ?? 0) + 1), queue.push(v));
+      }
+    }
+    for (let id of ids) layer.has(id) || layer.set(id, 0);
+    let maxLayer = Math.max(0, ...layer.values()), ranks = Array.from({ length: maxLayer + 1 }, () => []);
+    for (let id of ids) ranks[layer.get(id)].push(id);
+    for (let r = 1; r < ranks.length; r++) {
+      let prevPos = new Map(ranks[r - 1].map((id, idx) => [id, idx]));
+      ranks[r].sort((a, b) => {
+        let avg = (nodeId) => {
+          let preds = edges.filter((e) => e.to === nodeId && prevPos.has(e.from)).map((e) => prevPos.get(e.from));
+          return preds.length ? preds.reduce((s, p) => s + p, 0) / preds.length : Number.MAX_SAFE_INTEGER;
+        };
+        return avg(a) - avg(b);
+      });
+    }
+    (direction === "BT" || direction === "RL") && ranks.reverse();
+    let horizontal = direction === "LR" || direction === "RL", sized = /* @__PURE__ */ new Map();
+    for (let [id, n] of nodeMap) {
+      if (n.shape === "start" || n.shape === "end") {
+        sized.set(id, { w: 22, h: 22 });
+        continue;
+      }
+      let textW = measureTextWidth(n.label, 12), w = Math.max(n.shape === "circle" ? 56 : 76, Math.min(220, textW + (n.shape === "diamond" ? 40 : 28))), h = n.shape === "diamond" ? 50 : n.shape === "circle" ? Math.min(90, w) : n.shape === "database" ? 44 : 36;
+      sized.set(id, { w, h });
+    }
+    let pad = 28, gapMain = horizontal ? 62 : 48, gapCross = horizontal ? 24 : 28, rankCross = ranks.map((rank) => rank.reduce((sum, id) => sum + (horizontal ? sized.get(id).h : sized.get(id).w), 0) + Math.max(0, rank.length - 1) * gapCross), maxCross = Math.max(120, ...rankCross), rankMain = ranks.map((rank) => Math.max(24, ...rank.map((id) => horizontal ? sized.get(id).w : sized.get(id).h))), placed = /* @__PURE__ */ new Map(), mainOffset = pad;
+    ranks.forEach((rank, rIdx) => {
+      let crossUsed = rankCross[rIdx], crossOffset = pad + (maxCross - crossUsed) / 2, span = rankMain[rIdx];
+      for (let id of rank) {
+        let n = nodeMap.get(id), { w, h } = sized.get(id), x = horizontal ? mainOffset + (span - w) / 2 : crossOffset, y = horizontal ? crossOffset : mainOffset + (span - h) / 2;
+        placed.set(id, { id, label: n.label, shape: n.shape, x, y, width: w, height: h }), crossOffset += (horizontal ? h : w) + gapCross;
+      }
+      mainOffset += span + gapMain;
+    });
+    let totalMain = mainOffset - gapMain + pad, totalCross = maxCross + pad * 2, width = Math.max(180, Math.ceil(horizontal ? totalMain : totalCross)), height = Math.max(96, Math.ceil(horizontal ? totalCross : totalMain)), subgraphs = [];
+    groupTitles.forEach((title, gIdx) => {
+      let members = [...nodeMap.values()].filter((n) => n.group === gIdx).map((n) => placed.get(n.id)).filter(Boolean);
+      if (!members.length) return;
+      let minX = Math.min(...members.map((m) => m.x)) - 14, minY = Math.min(...members.map((m) => m.y)) - 26, maxX = Math.max(...members.map((m) => m.x + m.width)) + 14, maxY = Math.max(...members.map((m) => m.y + m.height)) + 14;
+      subgraphs.push({ title, x: minX, y: minY, width: maxX - minX, height: maxY - minY });
+    });
+    let layoutEdges = [];
+    for (let e of edges) {
+      let a = placed.get(e.from), b = placed.get(e.to);
+      if (!a || !b) continue;
+      if (a.id === b.id) {
+        let sx = a.x + a.width, sy = a.y + a.height / 2, path = `M ${sx} ${sy - 5} C ${sx + 34} ${sy - 26}, ${sx + 34} ${sy + 26}, ${sx} ${sy + 5}`;
+        layoutEdges.push({ ...e, path, ...e.label ? { labelX: sx + 30, labelY: sy } : {} });
+        continue;
+      }
+      let aRank = layer.get(a.id) ?? 0, bRank = layer.get(b.id) ?? 0, forward = direction === "BT" || direction === "RL" ? aRank >= bRank : aRank <= bRank;
+      if (horizontal) {
+        let x1 = forward ? a.x + a.width : a.x, y1 = a.y + a.height / 2, x2 = forward ? b.x : b.x + b.width, y2 = b.y + b.height / 2, dx = Math.max(24, Math.abs(x2 - x1) * 0.5) * (forward ? 1 : -1), path = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+        layoutEdges.push({ ...e, path, ...e.label ? { labelX: (x1 + x2) / 2, labelY: (y1 + y2) / 2 } : {} });
+      } else {
+        let x1 = a.x + a.width / 2, y1 = forward ? a.y + a.height : a.y, x2 = b.x + b.width / 2, y2 = forward ? b.y : b.y + b.height, dy = Math.max(20, Math.abs(y2 - y1) * 0.5) * (forward ? 1 : -1), path = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+        layoutEdges.push({ ...e, path, ...e.label ? { labelX: (x1 + x2) / 2, labelY: (y1 + y2) / 2 } : {} });
+      }
+    }
+    return { kind, width, height, nodes: [...placed.values()], edges: layoutEdges, subgraphs };
+  }
+  function parseFlowchart(header, bodyLines) {
+    let dirMatch = /^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\s*$/i.exec(header);
+    if (!dirMatch) return { ok: !1 };
+    let rawDir = (dirMatch[1] ?? "TD").toUpperCase(), direction = rawDir === "TB" ? "TD" : rawDir, nodes = /* @__PURE__ */ new Map(), edges = [], groupTitles = [], groupStack = [], ensureNode = (tok) => {
+      let existing = nodes.get(tok.id);
+      if (existing) {
+        tok.label !== void 0 && (existing.label = tok.label), tok.shape !== void 0 && (existing.shape = tok.shape), existing.group === void 0 && groupStack.length > 0 && (existing.group = groupStack.at(-1));
+        return;
+      }
+      if (nodes.size >= 80) throw new Error2("MERMAID_LIMIT");
+      nodes.set(tok.id, {
+        id: tok.id,
+        label: tok.label ?? tok.id,
+        shape: tok.shape ?? "rect",
+        ...groupStack.length > 0 ? { group: groupStack.at(-1) } : {}
+      });
+    };
+    try {
+      for (let rawLine of bodyLines) {
+        let line = rawLine.trim();
+        if (!line || line.startsWith("%%") || /^(?:classDef|class|style|linkStyle|click)\s+/i.test(line)) continue;
+        let subMatch = /^subgraph\s+(?:[A-Za-z0-9_.-]+\s+\[([^\]]+)\]|(.+))$/i.exec(line);
+        if (subMatch) {
+          groupTitles.push(cleanLabel(subMatch[1] ?? subMatch[2] ?? "Group")), groupStack.push(groupTitles.length - 1);
+          continue;
+        }
+        if (line === "end") {
+          groupStack.pop();
+          continue;
+        }
+        let chain = splitEdgeChain(line);
+        if (chain) {
+          for (let e of chain) {
+            if (ensureNode(e.from), ensureNode(e.to), edges.length >= 160) throw new Error2("MERMAID_LIMIT");
+            edges.push({ from: e.from.id, to: e.to.id, style: e.style, arrow: e.arrow, ...e.label ? { label: e.label } : {} });
+          }
+          continue;
+        }
+        let single = parseNodeToken(line);
+        single && ensureNode(single);
+      }
+      return nodes.size === 0 ? { ok: !1 } : { ok: !0, diagram: layoutDirectedGraph("flowchart", direction, nodes, edges, groupTitles) };
+    } catch {
+      return { ok: !1 };
+    }
+  }
+  function parseStateDiagram(bodyLines) {
+    let nodes = /* @__PURE__ */ new Map(), edges = [], starCounter = 0, ensureState = (rawId, isEnd = !1) => {
+      let t = rawId.trim();
+      if (t === "[*]") {
+        let id = isEnd ? "__end__" : `__start_${starCounter++}`;
+        if (!nodes.has(id)) {
+          if (nodes.size >= 80) throw new Error2("MERMAID_LIMIT");
+          nodes.set(id, { id, label: "", shape: isEnd ? "end" : "start" });
+        }
+        return id;
+      }
+      if (!nodes.has(t)) {
+        if (nodes.size >= 80) throw new Error2("MERMAID_LIMIT");
+        nodes.set(t, { id: t, label: t, shape: "round" });
+      }
+      return t;
+    };
+    try {
+      for (let rawLine of bodyLines) {
+        let line = rawLine.trim();
+        if (!line || line.startsWith("%%") || /^direction\s+/i.test(line)) continue;
+        let alias = /^state\s+"([^"]+)"\s+as\s+([A-Za-z0-9_.-]+)$/i.exec(line);
+        if (alias) {
+          ensureState(alias[2]), nodes.get(alias[2]).label = cleanLabel(alias[1]);
+          continue;
+        }
+        let trans = /^(\[\*\]|[A-Za-z0-9_.-]+?)\s*-->\s*(\[\*\]|[A-Za-z0-9_.-]+)(?:\s*:\s*(.+))?$/.exec(line);
+        if (trans) {
+          let fromId = ensureState(trans[1], !1), toId = ensureState(trans[2], trans[2] === "[*]");
+          if (edges.length >= 160) throw new Error2("MERMAID_LIMIT");
+          edges.push({ from: fromId, to: toId, style: "solid", arrow: !0, ...trans[3] ? { label: cleanLabel(trans[3]) } : {} });
+          continue;
+        }
+        let desc = /^([A-Za-z0-9_.-]+)\s*:\s*(.+)$/.exec(line);
+        if (desc) {
+          let id = ensureState(desc[1]);
+          nodes.get(id).label = cleanLabel(desc[2]);
+        }
+      }
+      return nodes.size === 0 ? { ok: !1 } : { ok: !0, diagram: layoutDirectedGraph("state", "TD", nodes, edges, []) };
+    } catch {
+      return { ok: !1 };
+    }
+  }
+  function parseSequenceDiagram(bodyLines) {
+    let participants = [], idxMap = /* @__PURE__ */ new Map(), messages = [], notes = [], blocks = [], openBlocks = [], ensurePart = (id, label, actor = !1) => {
+      let clean = id.trim(), existing = idxMap.get(clean);
+      if (existing !== void 0)
+        return label && (participants[existing].label = cleanLabel(label)), actor && (participants[existing].actor = !0), existing;
+      if (participants.length >= 80) throw new Error2("MERMAID_LIMIT");
+      let idx = participants.length;
+      return participants.push({ id: clean, label: cleanLabel(label ?? clean), actor }), idxMap.set(clean, idx), idx;
+    }, y = 74;
+    try {
+      for (let rawLine of bodyLines) {
+        let line = rawLine.trim();
+        if (!line || line.startsWith("%%") || /^(?:activate|deactivate|autonumber)\b/i.test(line)) continue;
+        let partMatch = /^(participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$/i.exec(line);
+        if (partMatch) {
+          ensurePart(partMatch[2], partMatch[3], partMatch[1].toLowerCase() === "actor");
+          continue;
+        }
+        let blockStart = /^(alt|opt|loop|par|critical|break)\b\s*(.*)$/i.exec(line);
+        if (blockStart) {
+          let block = {
+            kind: blockStart[1].toLowerCase(),
+            label: cleanLabel(blockStart[2] ?? ""),
+            x: 0,
+            y: y - 8,
+            width: 0,
+            height: 0,
+            dividers: []
+          };
+          openBlocks.push({ block, startY: y - 8 }), blocks.push(block), y += 22;
+          continue;
+        }
+        let blockMid = /^(else|and)\b\s*(.*)$/i.exec(line);
+        if (blockMid && openBlocks.length > 0) {
+          openBlocks.at(-1).block.dividers.push({ y, label: cleanLabel(blockMid[2] ?? "") }), y += 22;
+          continue;
+        }
+        if (line === "end" && openBlocks.length > 0) {
+          let closed = openBlocks.pop();
+          closed.block.height = Math.max(30, y - closed.startY + 6), y += 14;
+          continue;
+        }
+        let noteMatch = /^Note\s+(left of|right of|over)\s+([A-Za-z0-9_.,\s-]+?)\s*:\s*(.+)$/i.exec(line);
+        if (noteMatch) {
+          let targets = noteMatch[2].split(",").map((s) => ensurePart(s)).filter(Number.isInteger);
+          targets.length && (notes.push({
+            x: targets[0],
+            // temp participant index; resolved below
+            y,
+            width: Math.max(70, Math.min(200, measureTextWidth(cleanLabel(noteMatch[3]), 11) + 18)),
+            height: 24,
+            text: cleanLabel(noteMatch[3])
+          }), y += 36);
+          continue;
+        }
+        let msgMatch = /^([A-Za-z0-9_.-]+?)\s*(-->>|->>|-->|->|--x|-x)\s*([A-Za-z0-9_.-]+)\s*:\s*(.*)$/.exec(line);
+        if (msgMatch) {
+          let fromIdx = ensurePart(msgMatch[1]), toIdx = ensurePart(msgMatch[3]), op = msgMatch[2], self = fromIdx === toIdx;
+          if (messages.length >= 160) throw new Error2("MERMAID_LIMIT");
+          messages.push({
+            fromIdx,
+            toIdx,
+            label: cleanLabel(msgMatch[4] ?? ""),
+            y,
+            dashed: op.startsWith("--"),
+            cross: op.endsWith("x"),
+            self
+          }), y += self ? 44 : 38;
+        }
+      }
+      if (participants.length === 0 || messages.length === 0 && notes.length === 0) return { ok: !1 };
+      for (; openBlocks.length > 0; ) {
+        let open = openBlocks.pop();
+        open.block.height = Math.max(30, y - open.startY + 6);
+      }
+      let colGap = 32, minColW = 92, placedParts = [], x = 24;
+      for (let p of participants) {
+        let w = Math.max(minColW, Math.min(180, measureTextWidth(p.label, 12) + 24));
+        placedParts.push({ id: p.id, label: p.label, x: x + w / 2, width: w, actor: p.actor }), x += w + colGap;
+      }
+      let width = Math.max(240, Math.ceil(x - colGap + 24)), resolvedNotes = notes.map((n) => {
+        let cx = placedParts[n.x]?.x ?? width / 2;
+        return { ...n, x: Math.max(10, Math.min(width - n.width - 10, cx - n.width / 2)) };
+      });
+      for (let b of blocks)
+        b.x = 14, b.width = width - 28;
+      let lifelineBottom = y + 12;
+      return {
+        ok: !0,
+        diagram: {
+          kind: "sequence",
+          width,
+          height: lifelineBottom + 44,
+          participants: placedParts,
+          messages,
+          notes: resolvedNotes,
+          blocks,
+          lifelineTop: 46,
+          lifelineBottom
+        }
+      };
+    } catch {
+      return { ok: !1 };
+    }
+  }
+  function parsePie(header, bodyLines) {
+    let showData = /\bshowData\b/i.test(header), title, raw = [];
+    for (let rawLine of bodyLines) {
+      let line = rawLine.trim();
+      if (!line || line.startsWith("%%")) continue;
+      let tMatch = /^title\s+(.+)$/i.exec(line);
+      if (tMatch) {
+        title = cleanLabel(tMatch[1]);
+        continue;
+      }
+      let sMatch = /^"([^"]+)"\s*:\s*([0-9]+(?:\.[0-9]+)?)$/.exec(line);
+      if (sMatch) {
+        let val = Number(sMatch[2]);
+        Number.isFinite(val) && val > 0 && raw.length < 24 && raw.push({ label: cleanLabel(sMatch[1]), value: val });
+      }
+    }
+    let total = raw.reduce((s, r) => s + r.value, 0);
+    if (!raw.length || total <= 0) return { ok: !1 };
+    let cx = 92, cy = title ? 112 : 92, radius = 66, angle = -Math.PI / 2, slices = raw.map((item, idx) => {
+      let pct = item.value / total, sweep = pct * Math.PI * 2, x1 = cx + radius * Math.cos(angle), y1 = cy + radius * Math.sin(angle), end = angle + sweep, x2 = cx + radius * Math.cos(end), y2 = cy + radius * Math.sin(end), largeArc = sweep > Math.PI ? 1 : 0, path = raw.length === 1 ? `M ${cx} ${cy - radius} A ${radius} ${radius} 0 1 1 ${cx - 0.01} ${cy - radius} Z` : `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+      return angle = end, { label: item.label, value: item.value, pct, path, color: PIE_COLORS[idx % PIE_COLORS.length] };
+    }), legendH = slices.length * 22 + 24, height = Math.max(cy + radius + 24, (title ? 40 : 18) + legendH);
+    return { ok: !0, diagram: { kind: "pie", title, showData, width: 420, height, cx, cy, radius, slices } };
+  }
+  var cache = /* @__PURE__ */ new Map();
+  function parseMermaidDiagram(source) {
+    if (!source || source.length > 16384) return { ok: !1 };
+    let cached = cache.get(source);
+    if (cached)
+      return cache.delete(source), cache.set(source, cached), cached;
+    let lines = source.replace(/\r\n/g, `
+`).split(`
+`), firstIdx = 0;
+    for (; firstIdx < lines.length && (!lines[firstIdx].trim() || lines[firstIdx].trim().startsWith("%%")); )
+      firstIdx += 1;
+    let result = { ok: !1 };
+    if (firstIdx < lines.length) {
+      let header = lines[firstIdx].trim(), body = lines.slice(firstIdx + 1);
+      /^(?:flowchart|graph)\b/i.test(header) ? result = parseFlowchart(header, body) : /^stateDiagram(?:-v2)?\s*$/i.test(header) ? result = parseStateDiagram(body) : /^sequenceDiagram\s*$/i.test(header) ? result = parseSequenceDiagram(body) : /^pie\b/i.test(header) && (result = parsePie(header, body));
+    }
+    if (cache.set(source, result), cache.size > 64) {
+      let oldest = cache.keys().next().value;
+      oldest !== void 0 && cache.delete(oldest);
+    }
+    return result;
+  }
+  function renderFlowchartSvg(React, diagram, key) {
+    let h = React.createElement, markerId = `ag-arr-${key.replace(/[^A-Za-z0-9_-]/g, "")}`, renderShape = (n) => {
+      let { x, y, width: w, height: ht } = n, cx = x + w / 2, cy = y + ht / 2, baseStyle = { fill: "var(--ag-surface-2)", stroke: "var(--ag-border)", strokeWidth: 1.25 };
+      if (n.shape === "start") return h("circle", { key: `${key}-n-${n.id}`, cx, cy, r: 8, fill: "var(--ag-ink)" });
+      if (n.shape === "end")
+        return h(
+          "g",
+          { key: `${key}-n-${n.id}` },
+          h("circle", { cx, cy, r: 10, fill: "none", stroke: "var(--ag-ink)", strokeWidth: 1.5 }),
+          h("circle", { cx, cy, r: 5.5, fill: "var(--ag-ink)" })
+        );
+      let shapeEl;
+      return n.shape === "diamond" ? shapeEl = h("polygon", { points: `${cx},${y} ${x + w},${cy} ${cx},${y + ht} ${x},${cy}`, ...baseStyle }) : n.shape === "circle" ? shapeEl = h("ellipse", { cx, cy, rx: w / 2, ry: ht / 2, ...baseStyle }) : n.shape === "hexagon" ? shapeEl = h("polygon", { points: `${x + 12},${y} ${x + w - 12},${y} ${x + w},${cy} ${x + w - 12},${y + ht} ${x + 12},${y + ht} ${x},${cy}`, ...baseStyle }) : n.shape === "stadium" ? shapeEl = h("rect", { x, y, width: w, height: ht, rx: ht / 2, ry: ht / 2, ...baseStyle }) : n.shape === "round" ? shapeEl = h("rect", { x, y, width: w, height: ht, rx: 10, ry: 10, ...baseStyle }) : n.shape === "database" ? shapeEl = h(
+        "g",
+        null,
+        h("path", { d: `M ${x} ${y + 6} A ${w / 2} 6 0 0 1 ${x + w} ${y + 6} L ${x + w} ${y + ht - 6} A ${w / 2} 6 0 0 1 ${x} ${y + ht - 6} Z`, ...baseStyle }),
+        h("ellipse", { cx, cy: y + 6, rx: w / 2, ry: 6, fill: "var(--ag-surface-3)", stroke: "var(--ag-border)", strokeWidth: 1.25 })
+      ) : shapeEl = h("rect", { x, y, width: w, height: ht, rx: 5, ry: 5, ...baseStyle }), h(
+        "g",
+        { key: `${key}-n-${n.id}` },
+        shapeEl,
+        h("text", {
+          x: cx,
+          y: cy + 4,
+          textAnchor: "middle",
+          fill: "var(--ag-ink)",
+          fontSize: 12,
+          fontFamily: "var(--ag-font)"
+        }, n.label)
+      );
+    };
+    return h(
+      "svg",
+      {
+        key,
+        className: "agMermaidSvg",
+        viewBox: `0 0 ${diagram.width} ${diagram.height}`,
+        width: diagram.width,
+        height: diagram.height,
+        role: "img",
+        "aria-label": "Mermaid diagram"
+      },
+      h(
+        "defs",
+        null,
+        h("marker", {
+          id: markerId,
+          viewBox: "0 0 10 10",
+          refX: 8.5,
+          refY: 5,
+          markerWidth: 6.5,
+          markerHeight: 6.5,
+          orient: "auto-start-reverse"
+        }, h("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: "var(--ag-muted)" }))
+      ),
+      ...diagram.subgraphs.map((g, i) => h(
+        "g",
+        { key: `${key}-sg-${i}` },
+        h("rect", {
+          x: g.x,
+          y: g.y,
+          width: g.width,
+          height: g.height,
+          rx: 8,
+          fill: "var(--ag-surface-2)",
+          fillOpacity: 0.45,
+          stroke: "var(--ag-border)",
+          strokeDasharray: "4 3",
+          strokeWidth: 1
+        }),
+        h("text", { x: g.x + 10, y: g.y + 15, fontSize: 10.5, fontWeight: 600, fill: "var(--ag-muted)" }, g.title)
+      )),
+      ...diagram.edges.map((e, i) => h(
+        "g",
+        { key: `${key}-e-${i}` },
+        h("path", {
+          d: e.path,
+          fill: "none",
+          stroke: "var(--ag-muted)",
+          strokeWidth: e.style === "thick" ? 2.4 : 1.35,
+          strokeDasharray: e.style === "dotted" ? "4 3" : void 0,
+          markerEnd: e.arrow ? `url(#${markerId})` : void 0
+        }),
+        e.label && e.labelX !== void 0 && e.labelY !== void 0 ? (() => {
+          let lw = Math.max(24, measureTextWidth(e.label, 10.5) + 10);
+          return h(
+            "g",
+            null,
+            h("rect", { x: e.labelX - lw / 2, y: e.labelY - 8.5, width: lw, height: 17, rx: 4, fill: "var(--ag-surface-1)", stroke: "var(--ag-border-soft)", strokeWidth: 0.8 }),
+            h("text", { x: e.labelX, y: e.labelY + 3.5, textAnchor: "middle", fontSize: 10.5, fill: "var(--ag-muted)" }, e.label)
+          );
+        })() : null
+      )),
+      ...diagram.nodes.map(renderShape)
+    );
+  }
+  function renderSequenceSvg(React, diagram, key) {
+    let h = React.createElement, markerId = `ag-seq-${key.replace(/[^A-Za-z0-9_-]/g, "")}`;
+    return h(
+      "svg",
+      {
+        key,
+        className: "agMermaidSvg",
+        viewBox: `0 0 ${diagram.width} ${diagram.height}`,
+        width: diagram.width,
+        height: diagram.height,
+        role: "img",
+        "aria-label": "Mermaid sequence diagram"
+      },
+      h(
+        "defs",
+        null,
+        h("marker", {
+          id: markerId,
+          viewBox: "0 0 10 10",
+          refX: 8.5,
+          refY: 5,
+          markerWidth: 6.5,
+          markerHeight: 6.5,
+          orient: "auto"
+        }, h("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: "var(--ag-muted)" }))
+      ),
+      ...diagram.blocks.map((b, i) => h(
+        "g",
+        { key: `${key}-b-${i}` },
+        h("rect", {
+          x: b.x,
+          y: b.y,
+          width: b.width,
+          height: b.height,
+          rx: 4,
+          fill: "none",
+          stroke: "var(--ag-border)",
+          strokeWidth: 1
+        }),
+        h("rect", {
+          x: b.x,
+          y: b.y,
+          width: Math.max(40, measureTextWidth(b.kind, 10) + 14),
+          height: 16,
+          rx: 3,
+          fill: "var(--ag-surface-3)",
+          stroke: "var(--ag-border)",
+          strokeWidth: 0.8
+        }),
+        h("text", { x: b.x + 7, y: b.y + 11.5, fontSize: 10, fontWeight: 600, fill: "var(--ag-ink)" }, b.kind),
+        b.label ? h("text", { x: b.x + Math.max(46, measureTextWidth(b.kind, 10) + 22), y: b.y + 11.5, fontSize: 10, fill: "var(--ag-muted)" }, b.label) : null,
+        ...b.dividers.map((d, di) => h(
+          "g",
+          { key: `${key}-b-${i}-d-${di}` },
+          h("line", { x1: b.x, y1: d.y, x2: b.x + b.width, y2: d.y, stroke: "var(--ag-border)", strokeDasharray: "4 3", strokeWidth: 1 }),
+          d.label ? h("text", { x: b.x + 8, y: d.y + 12, fontSize: 10, fill: "var(--ag-muted)" }, d.label) : null
+        ))
+      )),
+      ...diagram.participants.map((p, i) => h(
+        "g",
+        { key: `${key}-p-${i}` },
+        h("line", { x1: p.x, y1: diagram.lifelineTop, x2: p.x, y2: diagram.lifelineBottom, stroke: "var(--ag-border)", strokeDasharray: "3 3", strokeWidth: 1 }),
+        h("rect", { x: p.x - p.width / 2, y: 14, width: p.width, height: 32, rx: p.actor ? 16 : 6, fill: "var(--ag-surface-2)", stroke: "var(--ag-border)", strokeWidth: 1.2 }),
+        h("text", { x: p.x, y: 34, textAnchor: "middle", fontSize: 12, fontWeight: 500, fill: "var(--ag-ink)" }, p.label),
+        h("rect", { x: p.x - p.width / 2, y: diagram.lifelineBottom, width: p.width, height: 30, rx: p.actor ? 15 : 6, fill: "var(--ag-surface-2)", stroke: "var(--ag-border)", strokeWidth: 1.2 }),
+        h("text", { x: p.x, y: diagram.lifelineBottom + 19, textAnchor: "middle", fontSize: 12, fontWeight: 500, fill: "var(--ag-ink)" }, p.label)
+      )),
+      ...diagram.messages.map((m, i) => {
+        let x1 = diagram.participants[m.fromIdx].x, x2 = diagram.participants[m.toIdx].x;
+        return m.self ? h(
+          "g",
+          { key: `${key}-m-${i}` },
+          h("path", {
+            d: `M ${x1} ${m.y} L ${x1 + 36} ${m.y} L ${x1 + 36} ${m.y + 20} L ${x1 + 2} ${m.y + 20}`,
+            fill: "none",
+            stroke: "var(--ag-muted)",
+            strokeWidth: 1.3,
+            strokeDasharray: m.dashed ? "4 3" : void 0,
+            markerEnd: m.cross ? void 0 : `url(#${markerId})`
+          }),
+          m.label ? h("text", { x: x1 + 42, y: m.y + 13, fontSize: 11, fill: "var(--ag-ink)" }, m.label) : null
+        ) : h(
+          "g",
+          { key: `${key}-m-${i}` },
+          h("line", {
+            x1,
+            y1: m.y,
+            x2,
+            y2: m.y,
+            stroke: "var(--ag-muted)",
+            strokeWidth: 1.3,
+            strokeDasharray: m.dashed ? "4 3" : void 0,
+            markerEnd: m.cross ? void 0 : `url(#${markerId})`
+          }),
+          m.cross ? h("text", { x: x2 + (x2 > x1 ? -4 : 4), y: m.y + 4, textAnchor: "middle", fontSize: 12, fontWeight: 700, fill: "var(--ag-danger)" }, "\xD7") : null,
+          m.label ? h("text", { x: (x1 + x2) / 2, y: m.y - 6, textAnchor: "middle", fontSize: 11, fill: "var(--ag-ink)" }, m.label) : null
+        );
+      }),
+      ...diagram.notes.map((n, i) => h(
+        "g",
+        { key: `${key}-nt-${i}` },
+        h("rect", { x: n.x, y: n.y, width: n.width, height: n.height, rx: 4, fill: "color-mix(in srgb, var(--ag-warn) 14%, var(--ag-surface-1))", stroke: "color-mix(in srgb, var(--ag-warn) 42%, transparent)", strokeWidth: 1 }),
+        h("text", { x: n.x + n.width / 2, y: n.y + 16, textAnchor: "middle", fontSize: 10.5, fill: "var(--ag-ink)" }, n.text)
+      ))
+    );
+  }
+  function renderPieSvg(React, diagram, key) {
+    let h = React.createElement, legendTop = diagram.title ? 40 : 18;
+    return h(
+      "svg",
+      {
+        key,
+        className: "agMermaidSvg",
+        viewBox: `0 0 ${diagram.width} ${diagram.height}`,
+        width: diagram.width,
+        height: diagram.height,
+        role: "img",
+        "aria-label": diagram.title ?? "Mermaid pie chart"
+      },
+      diagram.title ? h("text", { x: diagram.width / 2, y: 20, textAnchor: "middle", fontSize: 13, fontWeight: 600, fill: "var(--ag-ink)" }, diagram.title) : null,
+      ...diagram.slices.map((s, i) => h("path", { key: `${key}-s-${i}`, d: s.path, fill: s.color, stroke: "var(--ag-surface-1)", strokeWidth: 1.5 })),
+      ...diagram.slices.map((s, i) => {
+        let ly = legendTop + i * 22 + 12, pctText = `${Math.round(s.pct * 100)}%`;
+        return h(
+          "g",
+          { key: `${key}-lg-${i}` },
+          h("rect", { x: 184, y: ly - 9, width: 10, height: 10, rx: 2, fill: s.color }),
+          h(
+            "text",
+            { x: 200, y: ly, fontSize: 11.5, fill: "var(--ag-ink)" },
+            `${s.label} (${diagram.showData ? `${s.value} \xB7 ` : ""}${pctText})`
+          )
+        );
+      })
+    );
+  }
+  function renderMermaidSvg(React, diagram, key) {
+    return diagram.kind === "pie" ? renderPieSvg(React, diagram, key) : diagram.kind === "sequence" ? renderSequenceSvg(React, diagram, key) : renderFlowchartSvg(React, diagram, key);
+  }
+
+  // packages/plugin/src/agent-manager/ui/timeline.ts
   var LONG_PROMPT_LINES = 14, LONG_PROMPT_CHARS = 900;
   function createTimeline(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), [stepToggles, setStepToggles] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
+      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), [stepToggles, setStepToggles] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
       React.useEffect(() => {
         !tab.reading && loadingOlder && setLoadingOlder(!1);
       }, [tab.reading, loadingOlder]), React.useEffect(() => {
@@ -18075,8 +19621,10 @@ ${t("agentRenameInlineHint")}` : tab.title,
       }, [historyItems, historyRecords, tab.liveDelta, status]), entries = React.useMemo(
         () => timeline.length > 0 ? groupTimeline(timeline, { isRunning: isStepsActive, showRaw: !1 }) : [],
         [timeline, isStepsActive]
-      ), liveActivityLabel = React.useMemo(() => {
+      ), isRetrying = isLive && !!tab.modelRetry, liveActivityLabel = React.useMemo(() => {
         if (!isLive) return "";
+        if (tab.modelRetry)
+          return tab.modelRetry.maxAttempts !== void 0 ? t("agentModelRetryingOf", { attempt: tab.modelRetry.attempt, max: tab.modelRetry.maxAttempts }) : t("agentModelRetrying", { attempt: tab.modelRetry.attempt });
         for (let i = timeline.length - 1; i >= 0; i--) {
           let it = timeline[i];
           if (it.kind === "user" || it.kind === "turn") break;
@@ -18086,7 +19634,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
           }
         }
         return t("agentLiveWorking");
-      }, [isLive, timeline]);
+      }, [isLive, tab.modelRetry, timeline]);
       React.useEffect(() => {
         let box = scrollRef.current;
         if (!box) return;
@@ -18106,7 +19654,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
         stickyRef.current = !1, box && (anchorRef.current = { prevHeight: box.scrollHeight, prevTop: box.scrollTop }), setLoadingOlder(!0), m.read(tab, !0);
       }, renderInline = (text, prefix) => parseInlineMarkdown(text).map((tok, idx) => {
         let key = `${prefix}-${idx}`;
-        return tok.type === "code" ? h("code", { key }, tok.value) : tok.type === "bold" ? h("strong", { key }, tok.value) : tok.type === "italic" ? h("em", { key }, tok.value) : tok.type === "link" ? h("a", { key, href: tok.href, target: "_blank", rel: "noreferrer noopener" }, tok.label) : tok.value;
+        return tok.type === "code" ? h("code", { key }, tok.value) : tok.type === "math" ? renderMathElement(React, tok.tex, !1, key) ?? h("code", { key, className: "agMathFallback" }, `$${tok.tex}$`) : tok.type === "bold" ? h("strong", { key }, tok.value) : tok.type === "italic" ? h("em", { key }, tok.value) : tok.type === "link" ? h("a", { key, href: tok.href, target: "_blank", rel: "noreferrer noopener" }, tok.label) : tok.value;
       }), renderDiff = (lines, keyPrefix) => h(
         "div",
         { key: keyPrefix, className: "agDiff" },
@@ -18166,8 +19714,52 @@ ${t("agentRenameInlineHint")}` : tab.title,
         );
       }, renderMarkdown = (text, scopeKey) => parseMarkdownBlocks(text).map((block, idx) => {
         let key = `${scopeKey}-md-${idx}`;
+        if (block.type === "math") {
+          let el = renderMathElement(React, block.tex, !0, `${key}-ml`);
+          return h(
+            "div",
+            { key, className: "agMathBlock" },
+            el ?? h("pre", { className: "agMathFallbackBlock" }, h("code", null, block.tex))
+          );
+        }
         if (block.type === "code") {
-          let copyId = `code:${key}`, langLower = block.lang.toLowerCase(), diff = langLower === "diff" || langLower === "patch" ? parseDiffLines(block.code, !0) : void 0;
+          let copyId = `code:${key}`, langLower = block.lang.toLowerCase();
+          if (langLower === "mermaid") {
+            let parsed = parseMermaidDiagram(block.code);
+            if (parsed.ok) {
+              let showSrc = !!mermaidSource[key];
+              return h(
+                "div",
+                { key, className: "agCodeBlock agMermaidCard" },
+                h(
+                  "div",
+                  { className: "agCodeHead" },
+                  h("span", null, "mermaid"),
+                  h(
+                    "div",
+                    { className: "agMermaidHeadActions" },
+                    h("button", {
+                      type: "button",
+                      className: "agCodeCopy",
+                      onClick: () => setMermaidSource((prev) => ({ ...prev, [key]: !showSrc }))
+                    }, t(showSrc ? "agentMermaidDiagram" : "agentMermaidSource")),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "agCodeCopy",
+                        onClick: () => props.onCopy(copyId, block.code)
+                      },
+                      props.copiedKey === copyId ? icons.check(11) : icons.copy(11),
+                      props.copiedKey === copyId ? t("agentCopied") : t("agentCopy")
+                    )
+                  )
+                ),
+                showSrc ? h("pre", null, h("code", null, block.code)) : h("div", { className: "agMermaidBody" }, renderMermaidSvg(React, parsed.diagram, key))
+              );
+            }
+          }
+          let diff = langLower === "diff" || langLower === "patch" ? parseDiffLines(block.code, !0) : void 0;
           return h(
             "div",
             { key, className: "agCodeBlock" },
@@ -18407,8 +19999,8 @@ ${t("agentRenameInlineHint")}` : tab.title,
               ...entries.map((entry, idx) => renderEntry(entry, idx)),
               isLive ? h(
                 "div",
-                { className: "agLiveRow" },
-                h("span", { className: "agDot isRunning", "aria-hidden": "true" }),
+                { className: "agLiveRow" + (isRetrying ? " isRetrying" : "") },
+                h("span", { className: "agDot " + (isRetrying ? "isNeeds" : "isRunning"), "aria-hidden": "true" }),
                 h("span", { className: "agLiveLabel", role: "status", "aria-live": "polite" }, liveActivityLabel),
                 h("span", { className: "agLiveTime", "aria-hidden": "true" }, formatElapsed(shownElapsed))
               ) : null,

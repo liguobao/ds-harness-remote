@@ -995,6 +995,14 @@ export const agentStylesCss = `
   max-width: 100%;
   min-width: 0;
 }
+.dshAgents .agLiveRow.isRetrying {
+  color: var(--ag-warn);
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ag-warn) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ag-warn) 28%, transparent);
+  width: fit-content;
+}
 .dshAgents .agLiveLabel {
   min-width: 0;
   flex: 0 1 auto;
@@ -1070,6 +1078,20 @@ export const agentStylesCss = `
   gap: 8px;
 }
 .dshAgents .agInteractionHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.dshAgents .agQuestionCountdown {
+  margin-left: auto;
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--ag-muted);
+  background: var(--ag-surface-3);
+}
+.dshAgents .agQuestionCountdown.isUrgent {
+  color: var(--ag-warn);
+  background: color-mix(in srgb, var(--ag-warn) 16%, transparent);
+}
 .dshAgents .agInteractionTitle { font-weight: 600; color: var(--ag-warn); display: inline-flex; align-items: center; gap: 5px; }
 .dshAgents .agInteractionSummary { font-size: 12.5px; color: var(--ag-ink); overflow-wrap: anywhere; }
 .dshAgents .agInteractionActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -1400,6 +1422,61 @@ export const agentStylesCss = `
 .dshAgents .agSendBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-brand) 88%, #000); }
 .dshAgents .agSendBtn.isStop { background: color-mix(in srgb, var(--ag-danger) 14%, transparent); color: var(--ag-danger); border: 1px solid color-mix(in srgb, var(--ag-danger) 32%, transparent); }
 .dshAgents .agSendBtn.isStop:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-danger) 22%, transparent); }
+.dshAgents .agSendBtn.isQueue { background: var(--ag-brand); color: #fff; }
+.dshAgents .agComposer.isDragOver {
+  border-color: var(--ag-brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-brand) 22%, transparent);
+}
+.dshAgents .agUploadFileIcon {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ag-surface-2);
+  color: var(--ag-muted);
+  flex: 0 0 auto;
+}
+.dshAgents .agUploadMeta {
+  font-family: var(--ag-mono);
+  font-size: 10px;
+  color: var(--ag-dim);
+  flex: 0 0 auto;
+}
+.dshAgents .agMathBlock {
+  margin: 8px 0;
+  padding: 10px 14px;
+  overflow-x: auto;
+  text-align: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ag-surface-2) 65%, transparent);
+  border: var(--ag-rule-soft);
+}
+.dshAgents .agMathMl { font-size: 1.05em; color: var(--ag-ink); }
+.dshAgents .agMathMl.isDisplay { display: block; margin: 0 auto; }
+.dshAgents .agMathFallback { font-family: var(--ag-mono); font-size: 0.9em; color: var(--ag-muted); }
+.dshAgents .agMathFallbackBlock {
+  margin: 0;
+  text-align: start;
+  font-family: var(--ag-mono);
+  font-size: 12px;
+  color: var(--ag-muted);
+  white-space: pre-wrap;
+}
+.dshAgents .agMermaidHeadActions { display: inline-flex; align-items: center; gap: 8px; }
+.dshAgents .agMermaidBody {
+  padding: 12px;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+  background: var(--ag-surface-1);
+}
+.dshAgents .agMermaidSvg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
 .dshAgents .agQueueBtn {
   height: 28px;
   padding: 0 10px;

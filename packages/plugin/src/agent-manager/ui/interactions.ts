@@ -25,10 +25,23 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
       && (compactState.status === 'submitting' || compactState.status === 'accepted' || compactState.status === 'running')
     const compactUnconfirmed = compactState?.status === 'unconfirmed'
     const [questionDrafts, setQuestionDrafts] = React.useState<Record<string, { selected: Record<string, string[]>; custom: Record<string, string> }>>({})
+    const [now, setNow] = React.useState(() => Date.now())
+
+    const hasTimedQuestion = (tab.interactions ?? []).some(
+      item => item.kind === 'question' && !item.requiresNative && item.deadline !== undefined,
+    )
+    React.useEffect(() => {
+      if (!hasTimedQuestion) return
+      setNow(Date.now())
+      const timer = setInterval(() => setNow(Date.now()), 250)
+      return () => clearInterval(timer)
+    }, [hasTimedQuestion])
+
+    const showReceipt = !!receipt && receipt.status !== 'accepted' && receipt.status !== 'pending'
 
     const hasAnything = (tab.interactions?.length ?? 0) > 0
       || !!tab.interactionNotice
-      || !!receipt
+      || showReceipt
       || !!compactState
 
     if (!hasAnything) return null
@@ -66,9 +79,19 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
           const draft = questionDrafts[draftKey] ?? { selected: {}, custom: {} }
           const questions = item.questions ?? []
           const hasAnswer = questions.some(q => (draft.selected[q.id]?.length ?? 0) > 0 || !!(draft.custom[q.id]?.trim()))
+          const remaining = item.deadline !== undefined ? Math.max(0, Math.ceil((item.deadline - now) / 1000)) : undefined
+          const expired = item.state === 'open' && remaining === 0
+          const attend = () => {
+            if (item.canHoldTimeout && item.deadline !== undefined && item.state !== 'continued') {
+              void m.holdQuestionTimeout(tab, item.id)
+            }
+          }
           return h('div', { key: item.id, className: 'agInteractionCard', role: 'region', 'aria-label': t('agentQuestionAsked') },
             h('div', { className: 'agInteractionHead' },
-              h('span', { className: 'agInteractionTitle' }, t('agentQuestionAsked'))),
+              h('span', { className: 'agInteractionTitle' }, t('agentQuestionAsked')),
+              remaining !== undefined ? h('span', {
+                className: 'agQuestionCountdown' + (remaining <= 10 ? ' isUrgent' : ''),
+              }, remaining > 0 ? t('agentQuestionRemaining', { seconds: remaining }) : t('agentQuestionExpired')) : null),
             ...questions.map(q => {
               const chosen = draft.selected[q.id] ?? []
               return h('div', { key: q.id, className: 'agQuestionField' },
@@ -79,17 +102,20 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
                     return h('button', {
                       key: opt.label,
                       type: 'button',
-                      disabled: locked,
+                      disabled: locked || expired,
                       'aria-pressed': isSel,
                       className: 'agQuestionOpt' + (isSel ? ' isSelected' : ''),
-                      onClick: () => setQuestionDrafts(prev => {
-                        const cur = prev[draftKey] ?? { selected: {}, custom: {} }
-                        const prevList = cur.selected[q.id] ?? []
-                        const nextList = q.multiSelect
-                          ? (prevList.includes(opt.label) ? prevList.filter(v => v !== opt.label) : [...prevList, opt.label])
-                          : [opt.label]
-                        return { ...prev, [draftKey]: { ...cur, selected: { ...cur.selected, [q.id]: nextList } } }
-                      }),
+                      onClick: () => {
+                        attend()
+                        setQuestionDrafts(prev => {
+                          const cur = prev[draftKey] ?? { selected: {}, custom: {} }
+                          const prevList = cur.selected[q.id] ?? []
+                          const nextList = q.multiSelect
+                            ? (prevList.includes(opt.label) ? prevList.filter(v => v !== opt.label) : [...prevList, opt.label])
+                            : [opt.label]
+                          return { ...prev, [draftKey]: { ...cur, selected: { ...cur.selected, [q.id]: nextList } } }
+                        })
+                      },
                     },
                     h('span', { className: 'agQuestionNum' }, String(idx + 1)),
                     h('span', null,
@@ -99,9 +125,10 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
                 h('input', {
                   type: 'text',
                   className: 'agModalInput',
-                  disabled: locked,
+                  disabled: locked || expired,
                   placeholder: t('agentQuestionPlaceholder'),
                   value: draft.custom[q.id] ?? '',
+                  onFocus: attend,
                   onChange: (e: Event) => {
                     const val = (e.target as HTMLInputElement).value
                     setQuestionDrafts(prev => {
@@ -117,7 +144,7 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
               h('button', {
                 type: 'button',
                 className: 'agBtn isPrimary',
-                disabled: locked || !hasAnswer,
+                disabled: locked || expired || !hasAnswer,
                 onClick: () => {
                   const answers = questions.map(q => {
                     const freeText = draft.custom[q.id]?.trim()
@@ -161,14 +188,13 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
               onClick: () => void m.reconcileInteraction(tab, item.id),
             }, t('agentRefreshCheck')) : null))
       }),
-      receipt ? h('div', {
+      showReceipt && receipt ? h('div', {
         role: 'status',
-        className: 'agNoticeStrip' + (receipt.status === 'accepted' ? ' isOk' : receipt.status === 'rejected' ? ' isErr' : ' isWarn'),
+        className: 'agNoticeStrip' + (receipt.status === 'rejected' ? ' isErr' : ' isWarn'),
       },
       h('strong', null, t(tab.action === 'create' ? 'agentNew' : tab.action === 'interrupt' ? 'agentInterrupt' : 'agentSend')),
       h('span', { className: 'agNoticeText' },
-        t(receipt.status === 'accepted' ? 'agentAccepted' : receipt.status === 'rejected' ? 'agentRejected'
-          : receipt.status === 'pending' ? 'agentPending' : 'agentUnknown'),
+        t(receipt.status === 'rejected' ? 'agentRejected' : 'agentUnknown'),
         receipt.reason ? ' · ' + ((receipt.reason === 'ACP_SESSION_BUSY' || receipt.reason === 'CODEX_SESSION_BUSY') ? t('agentBusy')
           : receipt.reason === 'REMOTE_PREFLIGHT_FAILED' ? t('agentPreflight') : receipt.reason) : ''),
       uncertain(receipt) ? h('button', {

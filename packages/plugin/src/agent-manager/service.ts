@@ -158,6 +158,10 @@ const answerQuestionInput = sessionTarget.extend({
   requestId: handleSchema,
   answers: z.array(questionAnswerEntry).min(1).max(32),
 }).strict()
+const holdQuestionTimeoutInput = sessionTarget.extend({
+  backend: z.literal('harness'),
+  requestId: handleSchema,
+}).strict()
 const queueActionInput = sessionTarget.extend({
   backend: z.literal('harness'),
   itemId: handleSchema,
@@ -168,21 +172,19 @@ const singleLineTitle = z.string().min(1).max(256).refine(v => v.trim().length >
 const anyBackendSchema = z.string().refine(v => v === 'harness' || v === 'codex' || (v === v.trim() && isValidAcpBackendId(v)), {
   message: 'Invalid backend.',
 })
-const nonCodexBackendSchema = z.string().refine(v => v === 'harness' || (v === v.trim() && isValidAcpBackendId(v)), {
-  message: 'Invalid workspace backend.',
-})
 const listDirectoryInput = agentHostInput.extend({
   backend: anyBackendSchema.optional(),
   path: singleLinePath.optional(),
 }).strict()
 const createWorkspaceInput = agentHostInput.extend({
-  backend: nonCodexBackendSchema,
+  backend: anyBackendSchema,
   path: singleLinePath,
   title: singleLineTitle.optional(),
+  operationId: operationIdSchema.optional(),
 }).strict()
 const safeWorkspaceId = z.string().min(1).max(50000).refine(v => !/[\r\n\0]/u.test(v), { message: 'Invalid workspaceId.' })
 const deleteWorkspaceInput = agentHostInput.extend({
-  backend: nonCodexBackendSchema,
+  backend: anyBackendSchema,
   workspaceId: safeWorkspaceId,
 }).strict()
 const renameSessionInput = z.union([
@@ -245,7 +247,30 @@ const discardUploadInput = z.union([
   sessionTarget.extend({ receiptId: z.string().regex(/^staged:[A-Za-z0-9-]+$/u) }).strict(),
   codexSessionTarget.extend({ receiptId: z.string().regex(/^staged:[A-Za-z0-9-]+$/u) }).strict(),
 ])
+const workspaceUploadNameSchema = z.string().min(1).max(256).refine(
+  v => Buffer.byteLength(v, 'utf8') <= 220
+    && v !== '.'
+    && v !== '..'
+    && v.toLowerCase() !== '.git'
+    && !v.startsWith('.dsh-upload-')
+    && !/[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(v)
+    && !/[. ]$/u.test(v)
+    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(v),
+  { message: 'Invalid workspace file name.' },
+)
 const uploadDataSchema = z.string().min(4).max(Math.ceil((20 * 1024 * 1024 * 4) / 3) + 16)
+const uploadFileInput = z.union([
+  sessionTarget.extend({
+    operationId: operationIdSchema,
+    name: workspaceUploadNameSchema,
+    data: uploadDataSchema,
+  }).strict(),
+  codexSessionTarget.extend({
+    operationId: operationIdSchema,
+    name: workspaceUploadNameSchema,
+    data: uploadDataSchema,
+  }).strict(),
+])
 const uploadAttachmentInput = z.union([
   sessionTarget.extend({
     operationId: operationIdSchema,
@@ -303,6 +328,7 @@ type Client = Pick<
   | 'getAgentCompactionStatus'
   | 'listAgentFileReferences'
   | 'uploadAgentAttachment'
+  | 'uploadAgentWorkspaceFile'
   | 'discardAgentStagedUpload'
   | 'sendAgentMessageWithAttachments'
   | 'getAgentAttachmentSendReceipt'
@@ -315,6 +341,7 @@ type Client = Pick<
   | 'getAgentPendingInteractions'
   | 'respondAgentApproval'
   | 'answerAgentQuestion'
+  | 'holdAgentQuestionTimeout'
   | 'updateAgentQueue'
   | 'steerAgentCodexMessage'
 >
@@ -563,13 +590,25 @@ export async function agentControl(client: Client, endpoint: string, payload: un
         sessionId: parsed.sessionId,
       }, parsed.requestId, parsed.answers, scopedOpId, signal)
     }
+    if (endpoint === 'agents.holdQuestionTimeout') {
+      const parsed = holdQuestionTimeoutInput.parse(args)
+      return client.holdAgentQuestionTimeout({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, parsed.requestId, signal)
+    }
     if (endpoint === 'agents.listDirectory') {
       const parsed = listDirectoryInput.parse(args)
       return client.listAgentDirectory(parsed.hostId, parsed.backend, parsed.path, signal)
     }
     if (endpoint === 'agents.createWorkspace') {
       const parsed = createWorkspaceInput.parse(args)
-      return client.createAgentWorkspace(parsed.hostId, parsed.backend, parsed.path, parsed.title, signal)
+      const idempotencyKey = parsed.operationId
+        ? hashAgentOperation('sha256').update(JSON.stringify([scope, 'createWs', parsed.operationId])).digest('hex')
+        : undefined
+      return client.createAgentWorkspace(parsed.hostId, parsed.backend, parsed.path, parsed.title, signal, idempotencyKey)
     }
     if (endpoint === 'agents.deleteWorkspace') {
       const parsed = deleteWorkspaceInput.parse(args)
@@ -667,6 +706,20 @@ export async function agentControl(client: Client, endpoint: string, payload: un
       }, {
         mediaType: parsed.mediaType,
         ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+        data: parsed.data,
+      }, scopedOpId, signal)
+      return { ...res, operationId: parsed.operationId }
+    }
+    if (endpoint === 'agents.uploadFile') {
+      const parsed = uploadFileInput.parse(args)
+      const scopedOpId = hashAgentOperation('sha256').update(JSON.stringify([scope, 'uploadFile', parsed.operationId])).digest('hex')
+      const res = await client.uploadAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, {
+        name: parsed.name,
         data: parsed.data,
       }, scopedOpId, signal)
       return { ...res, operationId: parsed.operationId }

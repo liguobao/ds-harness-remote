@@ -34,6 +34,7 @@ export type PendingQuestionField = {
   multiSelect?: boolean
 }
 export type QuestionAnswer = { id: string; selected: string[]; custom?: string }
+export type ModelRetryState = { attempt: number; maxAttempts?: number }
 export type PendingInteraction = {
   id: string
   kind: 'approval' | 'question'
@@ -45,6 +46,8 @@ export type PendingInteraction = {
   questions?: PendingQuestionField[]
   requiresNative?: boolean
   state?: 'open' | 'continued'
+  deadline?: number
+  canHoldTimeout?: boolean
 }
 export type InteractionSubmitResult =
   | { status: 'accepted' }
@@ -77,6 +80,7 @@ export type AgentStreamFrame =
   | { type: 'queue'; items: QueuedPromptItem[] }
   | { type: 'usage'; contextPressure?: SessionContextPressure | null; tokenUsage?: SessionUsageSummary }
   | { type: 'todos'; items: TodoItem[] }
+  | { type: 'retry'; retry: ModelRetryState | null }
   | { type: 'heartbeat' }
 
 const OWN_QUEUE_KINDS = new Set(['user', 'schedule', 'user-question-reply'])
@@ -293,6 +297,8 @@ function isPendingInteraction(value: unknown): value is PendingInteraction {
   if (obj.reason !== undefined && typeof obj.reason !== 'string') return false
   if (obj.requiresNative !== undefined && typeof obj.requiresNative !== 'boolean') return false
   if (obj.state !== undefined && obj.state !== 'open' && obj.state !== 'continued') return false
+  if (obj.deadline !== undefined && (typeof obj.deadline !== 'number' || !Number.isSafeInteger(obj.deadline) || obj.deadline <= 0)) return false
+  if (obj.canHoldTimeout !== undefined && typeof obj.canHoldTimeout !== 'boolean') return false
   if (obj.questions !== undefined && (!Array.isArray(obj.questions) || !obj.questions.every(isQuestionField))) return false
   return true
 }
@@ -404,6 +410,21 @@ export function parseAgentStreamFrame(line: string): AgentStreamFrame | undefine
     case 'todos': {
       const items = normalizeTodoItems(frame.items)
       return items === undefined ? undefined : { type: 'todos', items }
+    }
+    case 'retry': {
+      if (frame.retry === null) return { type: 'retry', retry: null }
+      const obj = asRecord(frame.retry)
+      if (typeof obj.attempt !== 'number' || !Number.isSafeInteger(obj.attempt) || obj.attempt < 1) return undefined
+      if (obj.maxAttempts !== undefined && (typeof obj.maxAttempts !== 'number' || !Number.isSafeInteger(obj.maxAttempts) || obj.maxAttempts < obj.attempt)) {
+        return undefined
+      }
+      return {
+        type: 'retry',
+        retry: {
+          attempt: obj.attempt,
+          ...(obj.maxAttempts !== undefined ? { maxAttempts: obj.maxAttempts } : {}),
+        },
+      }
     }
     default:
       return undefined

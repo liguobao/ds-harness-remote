@@ -23,6 +23,7 @@ import {
   type ApprovalDecision,
   type InteractionSubmitResult,
   type LiveDelta,
+  type ModelRetryState,
   type PendingInteraction,
   type QuestionAnswer,
   type QueueActionResult,
@@ -36,6 +37,7 @@ export type {
   ApprovalDecision,
   InteractionSubmitResult,
   LiveDelta,
+  ModelRetryState,
   PendingInteraction,
   PendingQuestionField,
   QuestionAnswer,
@@ -70,6 +72,8 @@ export type UploadLimits = {
   maxFileBytes: number
   maxMessageBytes: number
   maxFiles: number
+  fileMaxBytes?: number
+  fileSupported?: boolean
   transportMode?: string
   memberRelayUpload?: boolean
   supported: boolean
@@ -84,13 +88,32 @@ export type CompactionState = {
 export type PendingUpload = {
   id: string
   operationId: string
+  kind?: 'image' | 'file'
   name: string
   mediaType: string
   bytes: number
   previewUrl?: string
   status: 'uploading' | 'ready' | 'rejected' | 'unknown'
   receiptId?: string
+  remotePath?: string
   reason?: string
+}
+
+/** Prepend uploaded workspace file paths to a prompt so the Agent reads them via host tools. */
+export function formatWorkspaceFileRefs(files: readonly { path: string }[], message: string): string {
+  const paths = files.map(f => f.path.trim()).filter(Boolean)
+  if (!paths.length) return message
+  const header = `Attached workspace files:\n${paths.map(p => `- ${p}`).join('\n')}`
+  const body = message.trim()
+  return body ? `${header}\n\n${body}` : header
+}
+
+function isWorkspaceFileUpload(u: PendingUpload): boolean {
+  return u.kind === 'file'
+}
+
+function isReadyUpload(u: PendingUpload): boolean {
+  return u.status === 'ready' && (isWorkspaceFileUpload(u) ? !!u.remotePath : !!u.receiptId)
 }
 export type LocalQueuedItem = {
   id: string
@@ -125,7 +148,7 @@ export type Tab = {
   target: Target; title: string; draft: string; busy: boolean; error?: boolean
   action?: 'create' | 'send' | 'interrupt'
   history?: History; reading?: AbortController; receipt?: Receipt; request: number
-  liveDelta?: LiveDelta; streamEpoch?: number
+  liveDelta?: LiveDelta; modelRetry?: ModelRetryState; streamEpoch?: number
   models?: SessionModels; modelsLoading?: boolean; modelsError?: boolean
   selectingModel?: boolean; modelError?: string
   controls?: SessionControls; controlsLoading?: boolean; controlsError?: boolean
@@ -189,7 +212,7 @@ export function sessionCapabilities(backend: string): SessionCapabilities {
     return { createWorkspace: true, deleteWorkspace: true, rename: true, pin: true, archive: true, unarchive: true, fork: true, search: true }
   }
   if (backend === 'codex') {
-    return { createWorkspace: false, deleteWorkspace: false, rename: true, pin: false, archive: true, unarchive: false, fork: true, search: true }
+    return { createWorkspace: true, deleteWorkspace: true, rename: true, pin: false, archive: true, unarchive: false, fork: true, search: true }
   }
   return {
     createWorkspace: true,
@@ -204,6 +227,31 @@ export function sessionCapabilities(backend: string): SessionCapabilities {
 }
 type List = { sessions: SessionSummary[]; nextOffset: number | null }
 export const uncertain = (r?: Receipt) => r?.status === 'pending' || r?.status === 'unknown' || r?.status === 'not_found'
+
+function utf8ByteLength(text: string): number {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i)!
+    if (code <= 0x7f) bytes += 1
+    else if (code <= 0x7ff) bytes += 2
+    else if (code <= 0xffff) bytes += 3
+    else { bytes += 4; i += 1 }
+  }
+  return bytes
+}
+
+export function isValidWorkspaceUploadName(name: string): boolean {
+  return name.length >= 1
+    && name.length <= 256
+    && utf8ByteLength(name) <= 220
+    && name !== '.'
+    && name !== '..'
+    && name.toLowerCase() !== '.git'
+    && !name.startsWith('.dsh-upload-')
+    && !/[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(name)
+    && !/[. ]$/u.test(name)
+    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name)
+}
 
 function targetOf(t: Target): Target {
   const { hostId, backend, workspaceId, sessionId } = t
@@ -226,6 +274,7 @@ export class AgentManager {
   private readonly peeks = new Map<string, AbortController>()
   private readonly compactionTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly compactionPolls = new Map<string, number>()
+  private readonly holdingTimeouts = new Set<string>()
   private streamId = 0
   private streamKey?: string
   private streamAbort?: AbortController
@@ -264,6 +313,7 @@ export class AgentManager {
         if (status !== 'running' || previous === 'unknown' || this.viewing(keyOf(target))) void this.peek(target)
         const tab = this.tabs.get(keyOf(target))
         if (tab) {
+          if (status !== 'running') tab.modelRetry = undefined
           if (status === 'failed' && tab.localQueue?.length) tab.queuePaused = true
           else if (status === 'idle') void this.maybeDrainQueue(tab)
         }
@@ -299,9 +349,11 @@ export class AgentManager {
     for (const timer of this.compactionTimers.values()) clearTimeout(timer)
     this.compactionTimers.clear()
     this.compactionPolls.clear()
+    this.holdingTimeouts.clear()
     this.watch.close()
     for (const tab of this.tabs.values()) {
       tab.liveDelta = undefined
+      tab.modelRetry = undefined
       tab.interactions = undefined
       tab.interactionStates = undefined
       tab.usage = undefined
@@ -436,9 +488,10 @@ export class AgentManager {
   async createWorkspace(hostId: string, backend: string, path: string, title?: string): Promise<Workspace | undefined> {
     if (!sessionCapabilities(backend).createWorkspace) return undefined
     return this.runMutation(`ws:create:${hostId}:${backend}`, async () => {
+      const operationId = crypto.randomUUID()
       const created = await this.call<{ hostId: string; backend: string; workspaceId: string; title: string; path: string }>(
         'createWorkspace',
-        { hostId, backend, path, ...(title?.trim() ? { title: title.trim() } : {}) },
+        { hostId, backend, path, operationId, ...(title?.trim() ? { title: title.trim() } : {}) },
       )
       if (this.disposed) return undefined
       await this.expand(hostId)
@@ -599,6 +652,7 @@ export class AgentManager {
     tab.reading?.abort()
     this.cancelCompactionPoll(key)
     tab.liveDelta = undefined
+    tab.modelRetry = undefined
     tab.interactions = undefined
     tab.interactionStates = undefined
     tab.interactionNotice = undefined
@@ -659,7 +713,7 @@ export class AgentManager {
       if (entry.previewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
         URL.revokeObjectURL(entry.previewUrl)
       }
-      if (discardRemote && entry.status === 'ready' && entry.receiptId?.startsWith('staged:') && tab.target.sessionId) {
+      if (discardRemote && !isWorkspaceFileUpload(entry) && entry.status === 'ready' && entry.receiptId?.startsWith('staged:') && tab.target.sessionId) {
         void this.call('discardUpload', { ...tab.target, receiptId: entry.receiptId }).catch(() => undefined)
       }
     }
@@ -841,6 +895,8 @@ export class AgentManager {
       maxFileBytes: (isLarge ? 20 : 8) * 1024 * 1024,
       maxMessageBytes: (isLarge ? 100 : 32) * 1024 * 1024,
       maxFiles: 4,
+      fileMaxBytes: 20 * 1024 * 1024,
+      fileSupported: true,
       supported: true,
     }
   }
@@ -882,6 +938,7 @@ export class AgentManager {
     const entry: PendingUpload = {
       id,
       operationId,
+      kind: 'image',
       name: input.name,
       mediaType: input.mediaType,
       bytes: input.bytes,
@@ -923,6 +980,80 @@ export class AgentManager {
     }
   }
 
+  async uploadFile(
+    tab: Tab,
+    input: { name: string; mediaType?: string; bytes: number; data: string },
+  ): Promise<{ ok: boolean; reason?: string }> {
+    const key = keyOf(tab.target)
+    if (this.disposed || !tab.target.sessionId || tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab) {
+      return { ok: false, reason: 'UPLOAD_UNAVAILABLE' }
+    }
+    const existing = tab.uploads ?? []
+    if (existing.some(u => u.status === 'unknown')) {
+      return { ok: false, reason: 'UPLOAD_UNCONFIRMED' }
+    }
+    const limits = this.uploadLimitsFor(tab)
+    if (limits.fileSupported === false) {
+      return { ok: false, reason: 'UPLOAD_UNAVAILABLE' }
+    }
+    if (!isValidWorkspaceUploadName(input.name)) {
+      return { ok: false, reason: 'INVALID_FILE_NAME' }
+    }
+    const activeUploads = existing.filter(u => u.status === 'ready' || u.status === 'uploading')
+    if (activeUploads.length >= limits.maxFiles) {
+      return { ok: false, reason: 'UPLOAD_MAX_FILES' }
+    }
+    const maxFileBytes = limits.fileMaxBytes ?? Math.min(20 * 1024 * 1024, limits.maxMessageBytes)
+    const totalBytes = activeUploads.reduce((sum, u) => sum + u.bytes, 0)
+    if (!Number.isFinite(input.bytes) || input.bytes <= 0 || input.bytes > maxFileBytes || totalBytes + input.bytes > Math.max(limits.maxMessageBytes, maxFileBytes)) {
+      return { ok: false, reason: 'UPLOAD_TOO_LARGE' }
+    }
+    const operationId = crypto.randomUUID()
+    const id = operationId
+    const entry: PendingUpload = {
+      id,
+      operationId,
+      kind: 'file',
+      name: input.name,
+      mediaType: input.mediaType || 'application/octet-stream',
+      bytes: input.bytes,
+      status: 'uploading',
+    }
+    tab.uploads = [...existing, entry]
+    this.emit()
+    try {
+      const res = await this.call<{ status: 'accepted' | 'rejected' | 'unknown'; name?: string; path?: string; bytes?: number; reason?: string }>(
+        'uploadFile',
+        { ...tab.target, operationId, name: input.name, data: input.data },
+      )
+      if (this.disposed || this.tabs.get(key) !== tab || !tab.uploads?.some(u => u.id === id)) {
+        return { ok: false, reason: 'CANCELLED' }
+      }
+      if (res?.status === 'accepted' && typeof res.path === 'string' && res.path) {
+        tab.uploads = tab.uploads.map(u => u.id === id
+          ? { ...u, status: 'ready', remotePath: res.path, name: res.name || u.name }
+          : u)
+        this.emit()
+        return { ok: true }
+      }
+      if (res?.status === 'rejected') {
+        tab.uploads = tab.uploads.map(u => u.id === id ? { ...u, status: 'rejected', reason: res.reason } : u)
+        this.emit()
+        return { ok: false, reason: res.reason ?? 'UPLOAD_REJECTED' }
+      }
+      tab.uploads = tab.uploads.map(u => u.id === id ? { ...u, status: 'unknown' } : u)
+      this.emit()
+      return { ok: false, reason: 'UPLOAD_UNCONFIRMED' }
+    } catch {
+      if (this.disposed || this.tabs.get(key) !== tab || !tab.uploads?.some(u => u.id === id)) {
+        return { ok: false, reason: 'CANCELLED' }
+      }
+      tab.uploads = tab.uploads.map(u => u.id === id ? { ...u, status: 'unknown' } : u)
+      this.emit()
+      return { ok: false, reason: 'UPLOAD_UNCONFIRMED' }
+    }
+  }
+
   removeUpload(tab: Tab, id: string): void {
     const key = keyOf(tab.target)
     if (this.disposed || this.tabs.get(key) !== tab || !tab.uploads) return
@@ -931,7 +1062,7 @@ export class AgentManager {
     if (target.previewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
       URL.revokeObjectURL(target.previewUrl)
     }
-    if (target.status === 'ready' && target.receiptId?.startsWith('staged:') && tab.target.sessionId) {
+    if (!isWorkspaceFileUpload(target) && target.status === 'ready' && target.receiptId?.startsWith('staged:') && tab.target.sessionId) {
       void this.call('discardUpload', { ...tab.target, receiptId: target.receiptId }).catch(() => undefined)
     }
     const next = tab.uploads.filter(u => u.id !== id)
@@ -1243,6 +1374,38 @@ export class AgentManager {
     return this.submitInteraction(tab, requestId, 'answerQuestion', { requestId, answers })
   }
 
+  async holdQuestionTimeout(tab: Tab, requestId: string): Promise<boolean> {
+    const key = keyOf(tab.target)
+    if (this.disposed || tab.target.backend !== 'harness' || !tab.target.sessionId || this.tabs.get(key) !== tab) {
+      return false
+    }
+    const item = tab.interactions?.find(entry => entry.id === requestId)
+    if (!item || item.kind !== 'question' || item.requiresNative || !item.canHoldTimeout || item.deadline === undefined) {
+      return false
+    }
+    const lockKey = `${key}\0${requestId}`
+    if (this.holdingTimeouts.has(lockKey)) return false
+    this.holdingTimeouts.add(lockKey)
+    try {
+      const res = await this.call<{ held: boolean }>('holdQuestionTimeout', { ...tab.target, requestId })
+      if (this.disposed || this.tabs.get(key) !== tab) return false
+      if (res?.held === true && tab.interactions) {
+        tab.interactions = tab.interactions.map(entry => {
+          if (entry.id !== requestId) return entry
+          const { deadline: _d, canHoldTimeout: _c, ...rest } = entry
+          return rest
+        })
+        this.emit()
+        return true
+      }
+      return false
+    } catch {
+      return false
+    } finally {
+      this.holdingTimeouts.delete(lockKey)
+    }
+  }
+
   async reconcileInteraction(tab: Tab, id: string): Promise<void> {
     const key = keyOf(tab.target)
     if (this.disposed || this.tabs.get(key) !== tab || !tab.target.sessionId) return
@@ -1354,6 +1517,7 @@ export class AgentManager {
       }
       tab.streamEpoch = (tab.streamEpoch ?? 0) + 1
       tab.liveDelta = undefined
+      tab.modelRetry = undefined
       tab.history = nextPage
       tab.error = false
       this.recordReply(key, nextPage)
@@ -1395,6 +1559,7 @@ export class AgentManager {
     if (frame.type === 'status') {
       if (tab.history) tab.history = { ...tab.history, status: frame.status }
       if (frame.status === 'idle' || frame.status === 'failed') tab.liveDelta = undefined
+      if (frame.status !== 'running') tab.modelRetry = undefined
       const job = this.watch.jobs.get(key)
       if (job) {
         job.status = frame.status
@@ -1441,6 +1606,11 @@ export class AgentManager {
     }
     if (frame.type === 'todos') {
       tab.todos = frame.items
+      this.emit()
+      return
+    }
+    if (frame.type === 'retry') {
+      tab.modelRetry = frame.retry ?? undefined
       this.emit()
     }
   }
@@ -1543,15 +1713,20 @@ export class AgentManager {
 
   private async write(tab: Tab, route: 'create' | 'send' | 'interrupt'): Promise<Receipt> {
     const operationId = crypto.randomUUID()
-    const readyUploads = route === 'send' ? (tab.uploads ?? []).filter(u => u.status === 'ready' && u.receiptId) : []
+    const readyUploads = route === 'send' ? (tab.uploads ?? []).filter(isReadyUpload) : []
+    const readyImages = readyUploads.filter(u => !isWorkspaceFileUpload(u) && u.receiptId)
+    const readyFiles = readyUploads.filter(u => isWorkspaceFileUpload(u) && u.remotePath)
+    const composedMessage = route === 'send'
+      ? formatWorkspaceFileRefs(readyFiles.map(f => ({ path: f.remotePath! })), tab.draft)
+      : ''
     tab.action = route
     tab.receipt = { operationId, status: 'pending' }
     this.emit()
     try {
       const receipt = await this.call<Receipt>(route, { ...tab.target, operationId,
         ...(route === 'send' ? {
-          message: tab.draft,
-          ...(readyUploads.length > 0 ? { attachments: readyUploads.map(u => ({ receiptId: u.receiptId! })) } : {}),
+          message: composedMessage,
+          ...(readyImages.length > 0 ? { attachments: readyImages.map(u => ({ receiptId: u.receiptId! })) } : {}),
         } : {}) })
       tab.receipt = this.verifiedReceipt(tab, operationId, receipt)
     } catch { tab.receipt = { operationId, status: 'unknown' } }
@@ -1590,7 +1765,7 @@ export class AgentManager {
     }
     const remaining: PendingUpload[] = []
     for (const u of tab.uploads) {
-      if (u.status === 'ready' && u.receiptId) revoke(u.previewUrl)
+      if (isReadyUpload(u)) revoke(u.previewUrl)
       else remaining.push(u)
     }
     tab.uploads = remaining.length ? remaining : undefined
@@ -1650,7 +1825,7 @@ export class AgentManager {
   canSend(tab: Tab): boolean {
     const { target, history } = tab
     const uploads = tab.uploads ?? []
-    const hasReadyUpload = uploads.some(u => u.status === 'ready' && u.receiptId)
+    const hasReadyUpload = uploads.some(isReadyUpload)
     const uploadBlocked = uploads.some(u => u.status === 'uploading' || u.status === 'unknown')
     const compactBlocked = tab.compaction !== undefined
       && (tab.compaction.status === 'submitting' || tab.compaction.status === 'accepted'
@@ -1677,7 +1852,7 @@ export class AgentManager {
     if (this.disposed || !tab.target.sessionId || tab.target.backend === 'harness' || this.tabs.get(key) !== tab) {
       return undefined
     }
-    const readyUploads = (tab.uploads ?? []).filter(u => u.status === 'ready' && u.receiptId)
+    const readyUploads = (tab.uploads ?? []).filter(isReadyUpload)
     if (!tab.draft.trim() && readyUploads.length === 0) return undefined
     const item: LocalQueuedItem = {
       id: crypto.randomUUID(),
@@ -1687,7 +1862,7 @@ export class AgentManager {
     }
     tab.draft = ''
     if (tab.uploads) {
-      const remaining = tab.uploads.filter(u => !(u.status === 'ready' && u.receiptId))
+      const remaining = tab.uploads.filter(u => !isReadyUpload(u))
       tab.uploads = remaining.length ? remaining : undefined
     }
     tab.localQueue = [...(tab.localQueue ?? []), item]
@@ -1849,7 +2024,10 @@ export class AgentManager {
     if (tab.busy || uncertain(tab.receipt) || this.loading.has('native')) return false
     const item = tab.localQueue?.find(entry => entry.id === itemId)
     if (!item || item.sending || item.unconfirmed) return false
-    const readyUploads = (item.uploads ?? []).filter(u => u.status === 'ready' && u.receiptId)
+    const readyUploads = (item.uploads ?? []).filter(isReadyUpload)
+    const readyImages = readyUploads.filter(u => !isWorkspaceFileUpload(u) && u.receiptId)
+    const readyFiles = readyUploads.filter(u => isWorkspaceFileUpload(u) && u.remotePath)
+    const composedMessage = formatWorkspaceFileRefs(readyFiles.map(f => ({ path: f.remotePath! })), item.text)
     item.sending = true
     item.error = undefined
     tab.busy = true
@@ -1862,8 +2040,8 @@ export class AgentManager {
       const receipt = this.verifiedReceipt(tab, item.operationId, await this.call<Receipt>('steer', {
         ...tab.target,
         operationId: item.operationId,
-        message: item.text,
-        ...(readyUploads.length > 0 ? { attachments: readyUploads.map(u => ({ receiptId: u.receiptId! })) } : {}),
+        message: composedMessage,
+        ...(readyImages.length > 0 ? { attachments: readyImages.map(u => ({ receiptId: u.receiptId! })) } : {}),
       }))
       if (this.disposed || this.tabs.get(key) !== tab) return false
       tab.receipt = receipt
@@ -1994,7 +2172,10 @@ export class AgentManager {
     if (status !== 'idle' || job?.offline || job?.status === 'needs_user_input') return
     const item = tab.localQueue[0]!
     if (item.sending || item.unconfirmed) return
-    const readyUploads = (item.uploads ?? []).filter(u => u.status === 'ready' && u.receiptId)
+    const readyUploads = (item.uploads ?? []).filter(isReadyUpload)
+    const readyImages = readyUploads.filter(u => !isWorkspaceFileUpload(u) && u.receiptId)
+    const readyFiles = readyUploads.filter(u => isWorkspaceFileUpload(u) && u.remotePath)
+    const composedMessage = formatWorkspaceFileRefs(readyFiles.map(f => ({ path: f.remotePath! })), item.text)
     item.sending = true
     item.error = undefined
     tab.busy = true
@@ -2007,8 +2188,8 @@ export class AgentManager {
       const receipt = this.verifiedReceipt(tab, item.operationId, await this.call<Receipt>('send', {
         ...tab.target,
         operationId: item.operationId,
-        message: item.text,
-        ...(readyUploads.length > 0 ? { attachments: readyUploads.map(u => ({ receiptId: u.receiptId! })) } : {}),
+        message: composedMessage,
+        ...(readyImages.length > 0 ? { attachments: readyImages.map(u => ({ receiptId: u.receiptId! })) } : {}),
       }))
       if (this.disposed || this.tabs.get(key) !== tab) return
       tab.receipt = receipt

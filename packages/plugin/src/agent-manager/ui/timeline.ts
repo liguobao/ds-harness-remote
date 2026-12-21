@@ -14,6 +14,8 @@ import {
   type TimelineEntry,
   type TimelineItem,
 } from '../events.js'
+import { renderMathElement } from '../math.js'
+import { parseMermaidDiagram, renderMermaidSvg } from '../mermaid.js'
 import type { AgentManager, Tab } from '../model.js'
 import { keyOf, type State } from '../watch.js'
 import type { IconSet } from './icons.js'
@@ -40,6 +42,7 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
     const tabKey = keyOf(tab.target)
     const [stepToggles, setStepToggles] = React.useState<Record<string, boolean>>({})
     const [expandedPrompts, setExpandedPrompts] = React.useState<Record<string, boolean>>({})
+    const [mermaidSource, setMermaidSource] = React.useState<Record<string, boolean>>({})
     const [showScrollBottom, setShowScrollBottom] = React.useState(false)
     const [elapsed, setElapsed] = React.useState<{ key: string; sec: number }>({ key: tabKey, sec: 0 })
     const [loadingOlder, setLoadingOlder] = React.useState(false)
@@ -106,8 +109,14 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
       [timeline, isStepsActive],
     )
 
+    const isRetrying = isLive && !!tab.modelRetry
     const liveActivityLabel = React.useMemo(() => {
       if (!isLive) return ''
+      if (tab.modelRetry) {
+        return tab.modelRetry.maxAttempts !== undefined
+          ? t('agentModelRetryingOf', { attempt: tab.modelRetry.attempt, max: tab.modelRetry.maxAttempts })
+          : t('agentModelRetrying', { attempt: tab.modelRetry.attempt })
+      }
       for (let i = timeline.length - 1; i >= 0; i--) {
         const it = timeline[i]!
         if (it.kind === 'user' || it.kind === 'turn') break
@@ -117,7 +126,7 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
         }
       }
       return t('agentLiveWorking')
-    }, [isLive, timeline])
+    }, [isLive, tab.modelRetry, timeline])
 
     // Combined scroll management: preserve anchor when older messages prepend; sticky-bottom otherwise
     React.useEffect(() => {
@@ -161,6 +170,10 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
       parseInlineMarkdown(text).map((tok, idx) => {
         const key = `${prefix}-${idx}`
         if (tok.type === 'code') return h('code', { key }, tok.value)
+        if (tok.type === 'math') {
+          const el = renderMathElement(React, tok.tex, false, key)
+          return el ?? h('code', { key, className: 'agMathFallback' }, `$${tok.tex}$`)
+        }
         if (tok.type === 'bold') return h('strong', { key }, tok.value)
         if (tok.type === 'italic') return h('em', { key }, tok.value)
         if (tok.type === 'link') {
@@ -236,9 +249,39 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
     const renderMarkdown = (text: string, scopeKey: string) =>
       parseMarkdownBlocks(text).map((block, idx) => {
         const key = `${scopeKey}-md-${idx}`
+        if (block.type === 'math') {
+          const el = renderMathElement(React, block.tex, true, `${key}-ml`)
+          return h('div', { key, className: 'agMathBlock' },
+            el ?? h('pre', { className: 'agMathFallbackBlock' }, h('code', null, block.tex)))
+        }
         if (block.type === 'code') {
           const copyId = `code:${key}`
           const langLower = block.lang.toLowerCase()
+          if (langLower === 'mermaid') {
+            const parsed = parseMermaidDiagram(block.code)
+            if (parsed.ok) {
+              const showSrc = !!mermaidSource[key]
+              return h('div', { key, className: 'agCodeBlock agMermaidCard' },
+                h('div', { className: 'agCodeHead' },
+                  h('span', null, 'mermaid'),
+                  h('div', { className: 'agMermaidHeadActions' },
+                    h('button', {
+                      type: 'button',
+                      className: 'agCodeCopy',
+                      onClick: () => setMermaidSource(prev => ({ ...prev, [key]: !showSrc })),
+                    }, t(showSrc ? 'agentMermaidDiagram' : 'agentMermaidSource')),
+                    h('button', {
+                      type: 'button',
+                      className: 'agCodeCopy',
+                      onClick: () => props.onCopy(copyId, block.code),
+                    },
+                    props.copiedKey === copyId ? icons.check(11) : icons.copy(11),
+                    props.copiedKey === copyId ? t('agentCopied') : t('agentCopy')))),
+                showSrc
+                  ? h('pre', null, h('code', null, block.code))
+                  : h('div', { className: 'agMermaidBody' }, renderMermaidSvg(React, parsed.diagram, key)))
+            }
+          }
           const diff = langLower === 'diff' || langLower === 'patch' ? parseDiffLines(block.code, true) : undefined
           return h('div', { key, className: 'agCodeBlock' },
             h('div', { className: 'agCodeHead' },
@@ -435,8 +478,8 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
               }, loadingOlder && tab.reading ? t('agentWaiting') : t('agentEarlier')))
             : null,
           ...entries.map((entry, idx) => renderEntry(entry, idx)),
-          isLive ? h('div', { className: 'agLiveRow' },
-            h('span', { className: 'agDot isRunning', 'aria-hidden': 'true' }),
+          isLive ? h('div', { className: 'agLiveRow' + (isRetrying ? ' isRetrying' : '') },
+            h('span', { className: 'agDot ' + (isRetrying ? 'isNeeds' : 'isRunning'), 'aria-hidden': 'true' }),
             h('span', { className: 'agLiveLabel', role: 'status', 'aria-live': 'polite' }, liveActivityLabel),
             h('span', { className: 'agLiveTime', 'aria-hidden': 'true' }, formatElapsed(shownElapsed))) : null,
           tab.reading && tab.history && !loadingOlder

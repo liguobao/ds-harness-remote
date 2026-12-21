@@ -22,6 +22,7 @@ export function createIcons(React: ClientReact) {
     refresh: (size = 14) => svg(['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'], size),
     external: (size = 13) => svg(['M15 3h6v6', 'M10 14L21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'], size),
     send: (size = 13) => svg(['M12 19V5', 'M5 12l7-7 7 7'], size),
+    queueAdd: (size = 14) => svg(['M4 6h11', 'M4 11h11', 'M4 16h7', 'M17 13v6', 'M14 16h6'], size),
     stop: (size = 12) => h('svg', {
       width: size, height: size, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true',
       style: { flex: '0 0 auto' },

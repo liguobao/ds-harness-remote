@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http'
 import { basename as pathBasename } from 'node:path'
 import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
 import { parseCodexSessionId } from './codex/session-id.js'
-import { uploadRemoteBuffer } from './remote-file-upload.js'
+import { uploadRemoteBuffer, uploadRemoteBufferOutcome } from './remote-file-upload.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { uploadLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
@@ -103,6 +103,7 @@ import {
   type AgentStreamFrame,
   type ApprovalDecision,
   type InteractionSubmitResult,
+  type ModelRetryState,
   type PendingInteraction,
   type PendingQuestionField,
   type QuestionAnswer,
@@ -704,7 +705,7 @@ export class ClientModeRuntime {
   private invalidateHostEnrollment(signedOut = false): void {
     if (this.pendingWorkspaceSelection?.exact) this.pendingWorkspaceSelection = undefined
     this.agentLifetime.abort()
-    this.agentInteractions.clear()
+    this.clearAllAgentInteractions()
     this.agentInteractionOps.clear()
     this.clearAgentCodexState()
     if (!signedOut) this.agentLifetime = new AbortController()
@@ -849,6 +850,7 @@ export class ClientModeRuntime {
   private readonly agentCodexOps = new Map<string, AgentCodexOpEntry>()
   private readonly agentCompactionOps = new Map<string, { fingerprint: string; pending?: Promise<AgentCompactionResult>; result?: AgentCompactionResult }>()
   private readonly agentUploadOps = new Map<string, { fingerprint: string; pending?: Promise<AgentUploadResult>; result?: AgentUploadResult }>()
+  private readonly agentFileUploadOps = new Map<string, { fingerprint: string; pending?: Promise<AgentFileUploadResult>; result?: AgentFileUploadResult }>()
   private readonly agentAttachmentSendOps = new Map<string, AgentCodexOpEntry>()
   private readonly agentStagedUploads = new Map<string, { targetKey: string; mediaType: string; data: string; name?: string; bytes: number; createdAt: number }>()
 
@@ -872,6 +874,7 @@ export class ClientModeRuntime {
     this.agentCodexOps.clear()
     this.agentCompactionOps.clear()
     this.agentUploadOps.clear()
+    this.agentFileUploadOps.clear()
     this.agentAttachmentSendOps.clear()
     this.agentStagedUploads.clear()
   }
@@ -1095,7 +1098,7 @@ export class ClientModeRuntime {
   async clearClientAuthorization(): Promise<void> {
     this.invalidateHostEnrollment(true)
     this.sessionTools.invalidate()
-    this.agentInteractions.clear()
+    this.clearAllAgentInteractions()
     this.agentInteractionOps.clear()
     this.clearAgentCodexState()
     this.abortSessionLifetime()
@@ -2275,7 +2278,19 @@ export class ClientModeRuntime {
         if (!remote.features.codex) {
           throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
         }
-        if (!path) throw new ClientModeError('INVALID_MESSAGE', 'A directory path is required.')
+        if (!path) {
+          if (remote.features.remoteGateway) {
+            const gateway = new RemoteTypertGateway(remote.client)
+            const raw = await gateway.invoke({
+              namespace: 'directoryPicker',
+              method: 'list',
+              args: {},
+              signal: active,
+            })
+            return this.normalizeDirectoryListing(raw, '')
+          }
+          return { path: '', crumbs: [], entries: [], truncated: false }
+        }
         const codex = new CodexRemoteClient(remote.client)
         const raw = await codex.request('dsh/directoryList', { path }, active)
         return this.normalizeDirectoryListing(raw, path)
@@ -2311,11 +2326,36 @@ export class ClientModeRuntime {
     path: string,
     title: string | undefined,
     signal: AbortSignal,
+    idempotencyKey?: string,
   ): Promise<{ hostId: string; backend: string; workspaceId: string; title: string; path: string }> {
-    if (backend === 'codex') {
-      throw new ClientModeError('WORKSPACE_READ_ONLY', 'CodeX virtual Workspaces cannot be created remotely.')
-    }
     return this.withToolRemote(hostId, signal, async (remote, active) => {
+      if (backend === 'codex') {
+        if (!remote.features.codex) {
+          throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
+        }
+        const codex = new CodexRemoteClient(remote.client)
+        const desiredName = (title?.trim() || pathBasename(path) || path).slice(0, 256)
+        const res = asRecord(await codex.request('project/create', {
+          name: desiredName,
+          roots: [{ path }],
+          idempotencyKey: idempotencyKey && idempotencyKey.length >= 16 ? idempotencyKey : `codex-ws-${uuidV7()}`,
+        }, active))
+        const project = asRecord(res.project)
+        const projectId = typeof project.id === 'string' && project.id.length > 0 ? project.id : undefined
+        if (!projectId) throw new ClientModeError('INVALID_MESSAGE', 'The Host returned an invalid CodeX project.')
+        const roots = Array.isArray(project.roots) ? project.roots : []
+        const firstRoot = asRecord(roots[0])
+        const projectPath = typeof firstRoot.path === 'string' && firstRoot.path ? firstRoot.path : path
+        const projectName = typeof project.name === 'string' && project.name.trim() ? project.name.trim() : desiredName
+        this.agentCodexCatalogCache?.delete(hostId)
+        return {
+          hostId,
+          backend: 'codex',
+          workspaceId: codexProjectWorkspaceId(projectId),
+          title: projectName.slice(0, 256),
+          path: projectPath,
+        }
+      }
       if (backend === 'harness') {
         if (!remote.features.remoteGateway) {
           throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not expose the remote gateway.')
@@ -2378,10 +2418,46 @@ export class ClientModeRuntime {
     workspaceId: string,
     signal: AbortSignal,
   ): Promise<{ deleted: true }> {
-    if (backend === 'codex') {
-      throw new ClientModeError('WORKSPACE_READ_ONLY', 'CodeX virtual Workspaces cannot be deleted.')
-    }
     return this.withToolRemote(hostId, signal, async (remote, active) => {
+      if (backend === 'codex') {
+        if (!remote.features.codex) {
+          throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
+        }
+        const prefix = 'codex-workspace:project:'
+        if (!workspaceId.startsWith(prefix)) {
+          throw new ClientModeError('WORKSPACE_NOT_FOUND', 'The selected CodeX project cannot be deleted.')
+        }
+        const projectId = workspaceId.slice(prefix.length)
+        if (!projectId || projectId.startsWith('cwd-')) {
+          throw new ClientModeError('WORKSPACE_NOT_FOUND', 'Derived CodeX cwd workspaces cannot be deleted.')
+        }
+        const codex = new CodexRemoteClient(remote.client)
+        // Confirm the project actually exists in project/list (reject synthetic cwd-* fallbacks).
+        const projectIds = new Set<string>()
+        let cursor: string | undefined
+        for (let page = 0; page < 32; page += 1) {
+          const raw = asRecord(await codex.request('project/list', {
+            limit: 100,
+            ...(cursor ? { cursor } : {}),
+          }, active))
+          const data = Array.isArray(raw.data) ? raw.data : []
+          for (const row of data) {
+            const id = asRecord(row).id
+            if (typeof id === 'string' && id) projectIds.add(id)
+          }
+          cursor = typeof raw.nextCursor === 'string' && raw.nextCursor ? raw.nextCursor : undefined
+          if (!cursor) break
+        }
+        if (!projectIds.has(projectId)) {
+          throw new ClientModeError('WORKSPACE_NOT_FOUND', 'The selected CodeX project is no longer available.')
+        }
+        await codex.request('project/delete', { projectId }, active)
+        this.agentCodexCatalogCache?.delete(hostId)
+        for (const [k, entry] of this.agentCodexBlankThreads) {
+          if (entry.hostId === hostId && entry.workspaceId === workspaceId) this.agentCodexBlankThreads.delete(k)
+        }
+        return { deleted: true }
+      }
       if (backend === 'harness') {
         if (!remote.features.remoteGateway) {
           throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not expose the remote gateway.')
@@ -2770,6 +2846,8 @@ export class ClientModeRuntime {
     const mode = remote.client.getStats?.()?.mode
     const member = remote.features.memberRelayUpload === true
     const transportLimit = workspaceUploadMaxBytes(mode, member)
+    const fileMaxBytes = Math.min(20 * 1024 * 1024, transportLimit)
+    const fileSupported = fileMaxBytes > 0
     if (backend !== 'harness' && backend !== 'codex') {
       const maxImg = Number(acpImageLimits(backend).maxImageBytes ?? 0)
       if (!Number.isFinite(maxImg) || maxImg <= 0) {
@@ -2777,6 +2855,8 @@ export class ClientModeRuntime {
           maxFileBytes: 0,
           maxMessageBytes: 0,
           maxFiles: 0,
+          fileMaxBytes,
+          fileSupported,
           ...(mode ? { transportMode: mode } : {}),
           memberRelayUpload: member,
           supported: false,
@@ -2786,6 +2866,8 @@ export class ClientModeRuntime {
         maxFileBytes: Math.min(maxImg, transportLimit),
         maxMessageBytes: Math.min(32 * 1024 * 1024, transportLimit),
         maxFiles: 4,
+        fileMaxBytes,
+        fileSupported,
         ...(mode ? { transportMode: mode } : {}),
         memberRelayUpload: member,
         supported: true,
@@ -2795,6 +2877,8 @@ export class ClientModeRuntime {
       maxFileBytes: Math.min(20 * 1024 * 1024, transportLimit),
       maxMessageBytes: Math.min(100 * 1024 * 1024, transportLimit),
       maxFiles: 4,
+      fileMaxBytes,
+      fileSupported,
       ...(mode ? { transportMode: mode } : {}),
       memberRelayUpload: member,
       supported: true,
@@ -3151,6 +3235,120 @@ export class ClientModeRuntime {
     const entry = this.agentStagedUploads.get(receiptId)
     if (!entry || entry.targetKey !== agentTargetKey(target)) return false
     return this.agentStagedUploads.delete(receiptId)
+  }
+
+  async uploadAgentWorkspaceFile(
+    target: SessionTarget,
+    file: { name: string; data: string },
+    scopedOpId: string,
+    signal: AbortSignal,
+  ): Promise<AgentFileUploadResult> {
+    if (
+      !file.name
+      || Buffer.byteLength(file.name, 'utf8') > 220
+      || file.name === '.'
+      || file.name === '..'
+      || file.name.toLowerCase() === '.git'
+      || file.name.startsWith('.dsh-upload-')
+      || /[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(file.name)
+      || /[. ]$/u.test(file.name)
+      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(file.name)
+    ) {
+      return { status: 'rejected', reason: 'INVALID_FILE_NAME' }
+    }
+    if (
+      typeof file.data !== 'string'
+      || file.data.length === 0
+      || file.data.length % 4 !== 0
+      || !/^[A-Za-z0-9+/]+={0,2}$/u.test(file.data)
+    ) {
+      return { status: 'rejected', reason: 'INVALID_FILE' }
+    }
+    const tail = file.data.slice(-4)
+    if (Buffer.from(tail, 'base64').toString('base64') !== tail) {
+      return { status: 'rejected', reason: 'INVALID_FILE' }
+    }
+    const buffer = Buffer.from(file.data, 'base64')
+    if (buffer.byteLength <= 0 || buffer.byteLength > 20 * 1024 * 1024) {
+      return { status: 'rejected', reason: buffer.byteLength <= 0 ? 'INVALID_FILE' : 'UPLOAD_TOO_LARGE' }
+    }
+    const dataHash = hashAgentScope('sha256').update(buffer).digest('hex')
+    const fingerprint = hashAgentScope('sha256').update(JSON.stringify([
+      'uploadFile',
+      target.hostId,
+      target.backend,
+      target.workspaceId,
+      target.sessionId,
+      file.name,
+      dataHash,
+    ])).digest('hex')
+    const existing = this.agentFileUploadOps.get(scopedOpId)
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) {
+        throw new ClientModeError('INVALID_MESSAGE', 'OPERATION_ID_CONFLICT')
+      }
+      return existing.pending ?? existing.result ?? { status: 'unknown' }
+    }
+    if (this.agentFileUploadOps.size >= 512) {
+      return { status: 'rejected', reason: 'OPERATION_RECEIPT_LIMIT' }
+    }
+    const entry: { fingerprint: string; pending?: Promise<AgentFileUploadResult>; result?: AgentFileUploadResult } = { fingerprint }
+    const pending = (async (): Promise<AgentFileUploadResult> => {
+      let dispatched = false
+      try {
+        return await this.withToolRemote(target.hostId, signal, async (remote, active) => {
+          const mode = remote.client.getStats?.()?.mode
+          const transportLimit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload === true)
+          if (buffer.byteLength > transportLimit) {
+            this.agentFileUploadOps.delete(scopedOpId)
+            return { status: 'rejected', reason: 'UPLOAD_TOO_LARGE' }
+          }
+          if (target.backend === 'harness') {
+            if (!remote.features.remoteGateway) {
+              throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not expose the remote gateway.')
+            }
+            const gateway = new RemoteTypertGateway(remote.client)
+            await this.verifyHarnessWorkspaceSession(gateway, target.workspaceId, target.sessionId, active)
+          } else if (target.backend === 'codex') {
+            await this.verifyCodexWorkspace(remote, target.hostId, target.workspaceId, target.sessionId, active)
+          } else {
+            await this.verifyAcpWorkspace(remote, target, active)
+          }
+          active.throwIfAborted()
+          dispatched = true
+          const outcome = await uploadRemoteBufferOutcome(
+            remote.client,
+            target.sessionId,
+            file.name,
+            buffer,
+            active,
+            () => { active.throwIfAborted() },
+            remote.features,
+          )
+          if (outcome.status === 'accepted') {
+            return { status: 'accepted', name: outcome.name, path: outcome.path, bytes: outcome.bytes }
+          }
+          if (outcome.status === 'unknown') {
+            return { status: 'unknown' }
+          }
+          this.agentFileUploadOps.delete(scopedOpId)
+          return { status: 'rejected', reason: 'UPLOAD_FAILED' }
+        })
+      } catch (error) {
+        if (!dispatched) {
+          this.agentFileUploadOps.delete(scopedOpId)
+          return { status: 'rejected', reason: remoteRpcErrorCode(error) }
+        }
+        return { status: 'unknown' }
+      }
+    })().then(result => {
+      entry.pending = undefined
+      entry.result = result
+      return result
+    })
+    entry.pending = pending
+    this.agentFileUploadOps.set(scopedOpId, entry)
+    return pending
   }
 
   getAgentAttachmentSendReceipt(scopedOpId: string): AgentCodexReceipt | undefined {
@@ -3917,12 +4115,20 @@ export class ClientModeRuntime {
         let turn = 0
         let turnGen = 0
         let activeTurnId: string | undefined
+        let codexRetryAttempt = 0
         const startedItems = new Set<string>()
         const completedItems = new Set<string>()
         const buffered: Array<{ method: string; params: unknown }> = []
+        const clearCodexRetry = () => {
+          if (codexRetryAttempt > 0) {
+            codexRetryAttempt = 0
+            emit({ type: 'retry', retry: null })
+          }
+        }
         const setStatus = (next: State) => {
           if (currentStatus === next) return
           if (next === 'running' || next === 'needs_user_input') turnGen += 1
+          else clearCodexRetry()
           currentStatus = next
           emit({ type: 'status', status: next })
         }
@@ -3981,10 +4187,16 @@ export class ClientModeRuntime {
             }
             return
           }
+          if (frame.method === 'error' && params.willRetry === true) {
+            codexRetryAttempt += 1
+            emit({ type: 'retry', retry: { attempt: codexRetryAttempt } })
+            return
+          }
           if (frame.method === 'turn/started') {
             const t = asRecord(params.turn)
             turn += 1
             turnGen += 1
+            clearCodexRetry()
             activeTurnId = typeof t.id === 'string' && t.id ? t.id : undefined
             if (activeTurnId) this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey, activeTurnId, 256)
             startedItems.clear()
@@ -3998,6 +4210,7 @@ export class ClientModeRuntime {
           if (frame.method === 'item/agentMessage/delta') {
             const delta = typeof params.delta === 'string' ? params.delta : ''
             if (delta) {
+              clearCodexRetry()
               setStatus('running')
               emit({ type: 'delta', textDelta: delta })
             }
@@ -4010,6 +4223,7 @@ export class ClientModeRuntime {
           ) {
             const delta = typeof params.delta === 'string' ? params.delta : ''
             if (delta) {
+              clearCodexRetry()
               setStatus('running')
               emit({ type: 'delta', reasoningDelta: delta })
             }
@@ -4020,6 +4234,7 @@ export class ClientModeRuntime {
             const itemId = typeof item.id === 'string' && item.id ? item.id : undefined
             const itemType = typeof item.type === 'string' ? item.type : undefined
             if (itemId && isToolItemType(itemType)) {
+              clearCodexRetry()
               if (!startedItems.has(itemId)) {
                 startedItems.add(itemId)
                 for (const ev of itemEvents(item, turn, 1, undefined, currentSelection(), target.sessionId)) {
@@ -4089,13 +4304,14 @@ export class ClientModeRuntime {
             const handle = typeof params.requestHandle === 'string' && params.requestHandle
               ? params.requestHandle
               : typeof params.requestId === 'string' && params.requestId ? params.requestId : undefined
-            if (handle && this.agentInteractions.delete(`${targetKey}\0${handle}`)) {
+            if (handle && this.deleteAgentInteraction(`${targetKey}\0${handle}`)) {
               emit({ type: 'interactions', items: this.collectAgentInteractions(targetKey) })
             }
             return
           }
           if (frame.method === 'turn/completed') {
             const t = asRecord(params.turn)
+            clearCodexRetry()
             this.clearAgentInteractionsByToken(streamToken)
             emit({ type: 'interactions', items: this.collectAgentInteractions(targetKey) })
             activeTurnId = undefined
@@ -4268,13 +4484,18 @@ export class ClientModeRuntime {
                   const wait = asRecord(req.wait)
                   const callId = typeof wait.callId === 'string' && wait.callId ? wait.callId : undefined
                   const requiresNative = isCuaConsentQuestion(questions)
-                  this.setAgentInteraction(targetKey, {
+                  const rawTimeoutId = asRecord(req.timeout).id
+                  const timeoutId = !requiresNative && typeof rawTimeoutId === 'string' && rawTimeoutId ? rawTimeoutId : undefined
+                  const timeoutStop = timeoutId ? new AbortController() : undefined
+                  const tracked: TrackedAgentInteraction = {
                     targetKey,
                     source: 'harness-event',
                     streamToken,
                     eventClientId,
                     gateway,
                     callId,
+                    ...(timeoutId ? { timeoutId } : {}),
+                    ...(timeoutStop ? { timeoutStop } : {}),
                     item: {
                       id: msg.eventId,
                       kind: 'question',
@@ -4282,12 +4503,52 @@ export class ClientModeRuntime {
                       questions,
                       state: 'open',
                       ...(requiresNative ? { requiresNative: true } : {}),
+                      ...(timeoutId ? { canHoldTimeout: true } : {}),
                     },
-                  })
+                  }
+                  this.setAgentInteraction(targetKey, tracked)
                   publishInteractions()
+                  if (timeoutId && timeoutStop) {
+                    const watchSignal = AbortSignal.any([eventsSignal, timeoutStop.signal])
+                    const watchKey = `${targetKey}\0${msg.eventId}`
+                    void (async () => {
+                      let timeoutIterator: AsyncIterator<unknown> | undefined
+                      try {
+                        const timeoutStream = await gateway.open('userQuestions/watchTimeout', {
+                          args: { agentId: target.sessionId, id: timeoutId },
+                        }, watchSignal)
+                        timeoutIterator = timeoutStream[Symbol.asyncIterator]()
+                        while (!watchSignal.aborted) {
+                          const tick = await timeoutIterator.next()
+                          if (tick.done || watchSignal.aborted) break
+                          const current = this.agentInteractions.get(watchKey)
+                          if (current !== tracked || current.timeoutId !== timeoutId) break
+                          const value = asRecord(tick.value)
+                          if (value.held === true) {
+                            this.clearTrackedQuestionTimeout(tracked)
+                            publishInteractions()
+                            break
+                          }
+                          const ms = value.remainingMs
+                          if (typeof ms === 'number' && Number.isSafeInteger(ms) && ms >= 0 && ms <= 2_147_483_647) {
+                            tracked.item = {
+                              ...tracked.item,
+                              deadline: Date.now() + ms,
+                              canHoldTimeout: true,
+                            }
+                            publishInteractions()
+                          }
+                        }
+                      } catch {
+                        // Older Hosts without watchTimeout degrade cleanly without affecting answers.
+                      } finally {
+                        await timeoutIterator?.return?.().catch(() => undefined)
+                      }
+                    })()
+                  }
                 }
               } else if (msg.type === 'cancel' && typeof msg.eventId === 'string') {
-                if (this.agentInteractions.delete(`${targetKey}\0${msg.eventId}`)) {
+                if (this.deleteAgentInteraction(`${targetKey}\0${msg.eventId}`)) {
                   publishInteractions()
                 }
               }
@@ -4319,6 +4580,7 @@ export class ClientModeRuntime {
             : maxSeqOfRecords(rawRecords)
           const bounded = buildBoundedSnapshot(rawRecords, snapshot.hasMore === true, throughSeq)
           emit({ type: 'snapshot', status: tracker.status, records: bounded.records, nextCursor: bounded.nextCursor })
+          if (tracker.modelRetry) emit({ type: 'retry', retry: tracker.modelRetry })
           emit({ type: 'queue', items: Object.hasOwn(projValues, 'inbox') ? normalizeInboxQueue(projValues.inbox) : [] })
           const snapPressure = projValues.contextPressure === null ? null : parseContextPressure(projValues.contextPressure)
           const snapTokenUsage = parseTokenUsage(projValues.tokenUsage)
@@ -4361,9 +4623,12 @@ export class ClientModeRuntime {
             const frame = asRecord(next.value)
             if (frame.type === 'event' || frame.type === 'chunks') {
               const prevStatus = tracker.status
+              const prevRetryKey = tracker.modelRetry ? `${tracker.modelRetry.attempt}:${tracker.modelRetry.maxAttempts ?? ''}` : ''
               const ev = asRecord(frame.event)
               tracker.event(ev)
+              const nextRetryKey = tracker.modelRetry ? `${tracker.modelRetry.attempt}:${tracker.modelRetry.maxAttempts ?? ''}` : ''
               if (tracker.status !== prevStatus) emit({ type: 'status', status: tracker.status })
+              if (nextRetryKey !== prevRetryKey) emit({ type: 'retry', retry: tracker.modelRetry ?? null })
               const rec = formatStreamRecord(frame)
               if (rec) {
                 emit({ type: 'record', record: rec })
@@ -4383,8 +4648,13 @@ export class ClientModeRuntime {
               } else if (asFrame.type === 'chunk') {
                 const chunk = asRecord(asFrame.chunk)
                 const chunkText = extractChunkText(chunk)
-                if (chunkText && chunk.type === 'text-delta') emit({ type: 'delta', textDelta: chunkText })
-                else if (chunkText && chunk.type === 'reasoning-delta') emit({ type: 'delta', reasoningDelta: chunkText })
+                if (chunkText && chunk.type === 'text-delta') {
+                  if (tracker.clearRetry()) emit({ type: 'retry', retry: null })
+                  emit({ type: 'delta', textDelta: chunkText })
+                } else if (chunkText && chunk.type === 'reasoning-delta') {
+                  if (tracker.clearRetry()) emit({ type: 'retry', retry: null })
+                  emit({ type: 'delta', reasoningDelta: chunkText })
+                }
               } else if (asFrame.type === 'end') {
                 if (asRecord(asFrame.outcome).kind === 'abandoned') emit({ type: 'delta', reset: true })
               }
@@ -4728,17 +4998,47 @@ export class ClientModeRuntime {
     })
   }
 
-  private setAgentInteraction(targetKey: string, entry: TrackedAgentInteraction): void {
-    if (this.agentInteractions.size >= 256) {
-      const oldest = this.agentInteractions.keys().next().value
-      if (oldest !== undefined) this.agentInteractions.delete(oldest)
+  private clearTrackedQuestionTimeout(entry: TrackedAgentInteraction): void {
+    entry.timeoutStop?.abort()
+    entry.timeoutStop = undefined
+    entry.timeoutId = undefined
+    const { deadline: _deadline, canHoldTimeout: _canHold, ...rest } = entry.item
+    entry.item = rest
+  }
+
+  private deleteAgentInteraction(key: string): boolean {
+    const existing = this.agentInteractions.get(key)
+    if (!existing) return false
+    existing.timeoutStop?.abort()
+    existing.timeoutStop = undefined
+    return this.agentInteractions.delete(key)
+  }
+
+  private clearAllAgentInteractions(): void {
+    for (const entry of this.agentInteractions.values()) {
+      entry.timeoutStop?.abort()
+      entry.timeoutStop = undefined
     }
-    this.agentInteractions.set(`${targetKey}\0${entry.item.id}`, entry)
+    this.agentInteractions.clear()
+  }
+
+  private setAgentInteraction(targetKey: string, entry: TrackedAgentInteraction): void {
+    const key = `${targetKey}\0${entry.item.id}`
+    const prev = this.agentInteractions.get(key)
+    if (prev && prev !== entry) {
+      prev.timeoutStop?.abort()
+      prev.timeoutStop = undefined
+    }
+    if (this.agentInteractions.size >= 256 && !prev) {
+      const oldest = this.agentInteractions.keys().next().value
+      if (oldest !== undefined) this.deleteAgentInteraction(oldest)
+    }
+    this.agentInteractions.set(key, entry)
   }
 
   private clearAgentInteractionsByToken(token: symbol): void {
     for (const [k, entry] of this.agentInteractions) {
-      if (entry.streamToken === token) this.agentInteractions.delete(k)
+      if (entry.streamToken === token) this.deleteAgentInteraction(k)
     }
   }
 
@@ -4765,7 +5065,7 @@ export class ClientModeRuntime {
     const activeIds = new Set(items.map(item => item.id))
     for (const [k, entry] of this.agentInteractions) {
       if (entry.targetKey === targetKey && entry.source === 'harness-question' && !activeIds.has(entry.item.id)) {
-        this.agentInteractions.delete(k)
+        this.deleteAgentInteraction(k)
       }
     }
     for (const item of items) {
@@ -4878,13 +5178,13 @@ export class ClientModeRuntime {
           const codexDecision = decision === 'allow-once' ? 'accept' : decision === 'reject-once' ? 'decline' : 'cancel'
           try {
             await codex.respond(requestHandle, codexDecision, active)
-            this.agentInteractions.delete(`${targetKey}\0${requestHandle}`)
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
             return { status: 'accepted' }
           } catch (error) {
             if (active.aborted) throw error
             const code = remoteRpcErrorCode(error)
             if (code === 'CODEX_APPROVAL_NOT_FOUND') {
-              this.agentInteractions.delete(`${targetKey}\0${requestHandle}`)
+              this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
               return { status: 'expired' }
             }
             if (code === 'INVALID_MESSAGE' || code === 'METHOD_NOT_ALLOWED') {
@@ -4897,13 +5197,13 @@ export class ClientModeRuntime {
           const { acp } = await this.verifyAcpWorkspace(remote, target, active)
           try {
             await acp.respond(requestHandle, decision, undefined, active)
-            this.agentInteractions.delete(`${targetKey}\0${requestHandle}`)
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
             return { status: 'accepted' }
           } catch (error) {
             if (active.aborted) throw error
             const code = remoteRpcErrorCode(error)
             if (code === 'CURSOR_APPROVAL_NOT_FOUND') {
-              this.agentInteractions.delete(`${targetKey}\0${requestHandle}`)
+              this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
               return { status: 'expired' }
             }
             if (code === 'INVALID_MESSAGE' || code === 'REQUEST_CONFLICT' || code === 'METHOD_NOT_ALLOWED') {
@@ -4930,12 +5230,12 @@ export class ClientModeRuntime {
             },
           }, active)
           if (res.ok) {
-            this.agentInteractions.delete(`${targetKey}\0${requestHandle}`)
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
             return { status: 'accepted' }
           }
           const code = res.error.code.toLowerCase()
           if (code.includes('not-found') || code.includes('expired') || code.includes('settled')) {
-            this.agentInteractions.delete(`${targetKey}\0${requestHandle}`)
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
             return { status: 'expired' }
           }
           return { status: 'rejected', reason: 'APPROVAL_REJECTED' }
@@ -4970,13 +5270,13 @@ export class ClientModeRuntime {
           const { acp } = await this.verifyAcpWorkspace(remote, target, active)
           try {
             await acp.respond(requestId, 'allow-once', { answers }, active)
-            this.agentInteractions.delete(`${targetKey}\0${requestId}`)
+            this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
             return { status: 'accepted' }
           } catch (error) {
             if (active.aborted) throw error
             const code = remoteRpcErrorCode(error)
             if (code === 'CURSOR_APPROVAL_NOT_FOUND') {
-              this.agentInteractions.delete(`${targetKey}\0${requestId}`)
+              this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
               return { status: 'expired' }
             }
             if (code === 'INVALID_MESSAGE' || code === 'REQUEST_CONFLICT' || code === 'METHOD_NOT_ALLOWED') {
@@ -5002,12 +5302,12 @@ export class ClientModeRuntime {
                 },
               }, active)
               if (res.ok) {
-                this.agentInteractions.delete(`${targetKey}\0${requestId}`)
+                this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
                 return { status: 'accepted' }
               }
               const code = res.error.code.toLowerCase()
               if (code.includes('not-found') || code.includes('expired') || code.includes('settled')) {
-                this.agentInteractions.delete(`${targetKey}\0${requestId}`)
+                this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
                 return { status: 'expired' }
               }
               return { status: 'rejected', reason: 'QUESTION_REJECTED' }
@@ -5033,11 +5333,11 @@ export class ClientModeRuntime {
             return { status: 'rejected', reason: 'QUESTION_REJECTED' }
           }
           if (res.value === true || asRecord(res.value).value === true) {
-            this.agentInteractions.delete(`${targetKey}\0${requestId}`)
+            this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
             return { status: 'accepted' }
           }
           if (res.value === false || asRecord(res.value).value === false) {
-            this.agentInteractions.delete(`${targetKey}\0${requestId}`)
+            this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
             return { status: 'expired' }
           }
           return { status: 'unknown' }
@@ -5046,6 +5346,45 @@ export class ClientModeRuntime {
           return { status: 'unknown' }
         }
       }))
+  }
+
+  async holdAgentQuestionTimeout(
+    target: SessionTarget,
+    requestId: string,
+    signal: AbortSignal,
+  ): Promise<{ held: boolean }> {
+    if (target.backend !== 'harness') return { held: false }
+    const key = `${agentTargetKey(target)}\0${requestId}`
+    const tracked = this.agentInteractions.get(key)
+    if (
+      !tracked
+      || tracked.source !== 'harness-event'
+      || tracked.item.kind !== 'question'
+      || tracked.item.requiresNative
+      || !tracked.timeoutId
+      || !tracked.gateway
+      || tracked.holdingTimeout
+    ) {
+      return { held: false }
+    }
+    const timeoutId = tracked.timeoutId
+    const timeoutStop = tracked.timeoutStop
+    const active = timeoutStop ? AbortSignal.any([signal, timeoutStop.signal]) : signal
+    tracked.holdingTimeout = true
+    try {
+      const res = await tracked.gateway.dispatch('userQuestions/holdTimeout', {
+        args: { agentId: target.sessionId, id: timeoutId },
+      }, active)
+      if (res.ok && res.value === true && this.agentInteractions.get(key) === tracked && tracked.timeoutId === timeoutId) {
+        this.clearTrackedQuestionTimeout(tracked)
+        return { held: true }
+      }
+      return { held: false }
+    } catch {
+      return { held: false }
+    } finally {
+      tracked.holdingTimeout = false
+    }
   }
 
   private async selectCodexWorkspace(remote: ConnectedRemote, workspaceId: string, generation: number,
@@ -5316,7 +5655,7 @@ export class ClientModeRuntime {
     this.closed = true
     this.started = false
     this.sessionTools.invalidate()
-    this.agentInteractions.clear()
+    this.clearAllAgentInteractions()
     this.agentInteractionOps.clear()
     this.clearAgentCodexState()
     this.abortSessionLifetime()
@@ -6609,6 +6948,14 @@ interface AgentUploadResult {
   reason?: string
 }
 
+interface AgentFileUploadResult {
+  status: 'accepted' | 'rejected' | 'unknown'
+  name?: string
+  path?: string
+  bytes?: number
+  reason?: string
+}
+
 function mapCompactionState(raw: unknown): AgentCompactionResult['status'] {
   if (raw === 'accepted' || raw === 'running' || raw === 'succeeded' || raw === 'failed') return raw
   if (raw === 'cancelling') return 'running'
@@ -6630,6 +6977,9 @@ interface TrackedAgentInteraction {
   gateway?: RemoteTypertGateway
   callId?: string
   acpMethod?: string
+  timeoutId?: string
+  timeoutStop?: AbortController
+  holdingTimeout?: boolean
   item: PendingInteraction
 }
 
@@ -6748,6 +7098,7 @@ function buildAcpSnapshot(historyRaw: unknown) {
 
 class HarnessStreamStatusTracker {
   status: State
+  modelRetry?: ModelRetryState
   private running: boolean
   private queued = false
   private failed = false
@@ -6779,11 +7130,18 @@ class HarnessStreamStatusTracker {
     return this.status !== prev
   }
 
+  clearRetry(): boolean {
+    if (!this.modelRetry) return false
+    this.modelRetry = undefined
+    return true
+  }
+
   event(event: Record<string, unknown>): void {
     const data = asRecord(event.data)
     const id = typeof data.id === 'string' ? data.id : undefined
     if (event.type === 'turn/start') {
       this.failed = false
+      this.modelRetry = undefined
       this.approvals.clear()
       this.questions.clear()
       this.running = true
@@ -6791,9 +7149,26 @@ class HarnessStreamStatusTracker {
     } else if (event.type === 'turn/end') {
       this.failed = data.reason === 'error' || data.reason === 'failed'
         || asRecord(data.reason).kind === 'error' || asRecord(data.reason).kind === 'failed'
+      this.modelRetry = undefined
       this.approvals.clear()
       this.questions.clear()
       this.running = false
+    } else if (event.type === 'llm/retry' && this.running) {
+      const retry = data.retry
+      const maxRetries = data.maxRetries
+      if (typeof retry === 'number' && Number.isSafeInteger(retry) && retry >= 1) {
+        const validMax = typeof maxRetries === 'number' && Number.isSafeInteger(maxRetries) && maxRetries >= retry
+          ? maxRetries : undefined
+        this.modelRetry = {
+          attempt: retry,
+          ...(validMax !== undefined ? { maxAttempts: validMax } : {}),
+        }
+      }
+    } else if (
+      this.modelRetry !== undefined
+      && (event.type === 'assistant/chunk' || event.type === 'assistant/message' || event.type === 'tool/call' || event.type === 'step/start')
+    ) {
+      this.modelRetry = undefined
     } else if (event.type === 'approval/asked' && id) {
       this.approvals.add(id)
     } else if (event.type === 'approval/decided' && id) {
@@ -6820,6 +7195,7 @@ class HarnessStreamStatusTracker {
     this.status = this.running && (this.approvals.size > 0 || this.questions.size > 0)
       ? 'needs_user_input'
       : this.running || this.queued ? 'running' : this.failed ? 'failed' : 'idle'
+    if (this.status !== 'running') this.modelRetry = undefined
   }
 }
 

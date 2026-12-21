@@ -66,6 +66,7 @@ export function createComposer(
     const [acDismissed, setAcDismissed] = React.useState('')
     const [fileRefs, setFileRefs] = React.useState<{ tabKey: string; query: string; items: FileReferenceItem[]; loading: boolean; error?: boolean } | null>(null)
     const [uploadErrors, setUploadErrors] = React.useState<Record<string, string>>({})
+    const [dragOver, setDragOver] = React.useState(false)
     const fileRefSeqRef = React.useRef(0)
     const localTextareaRef = React.useRef<HTMLTextAreaElement | null>(null)
     const textareaRef = props.textareaRef ?? localTextareaRef
@@ -135,66 +136,94 @@ export function createComposer(
       })
     }
 
-    const handleImageFiles = (files: File[]) => {
+    const handlePickedFiles = (files: File[]) => {
       if (!sessionId || !files.length) return
       setTabUploadError(undefined)
       const limits = tab.controls?.uploadLimits ?? {
         maxFileBytes: (backend === 'harness' || backend === 'codex' ? 20 : 8) * 1024 * 1024,
         maxMessageBytes: (backend === 'harness' || backend === 'codex' ? 100 : 32) * 1024 * 1024,
         maxFiles: 4,
+        fileMaxBytes: 20 * 1024 * 1024,
+        fileSupported: true,
         supported: true,
-      }
-      if (!limits.supported) {
-        setTabUploadError(t('agentUploadFailed'))
-        return
       }
       const activeExisting = (tab.uploads ?? []).filter(u => u.status === 'ready' || u.status === 'uploading')
       let usedSlots = activeExisting.length
       let usedBytes = activeExisting.reduce((sum, u) => sum + u.bytes, 0)
+      const fileMaxBytes = limits.fileMaxBytes ?? Math.min(20 * 1024 * 1024, limits.maxMessageBytes)
+      const encodeBase64 = (buf: ArrayBuffer) => {
+        const bytes = new Uint8Array(buf)
+        let binary = ''
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+        }
+        return btoa(binary)
+      }
+      const sanitizeName = (raw: string, fallback: string) => {
+        const cleaned = (raw || fallback).replace(/[\u0000-\x1f\x7f/\\:<>|?*"]/gu, '_').replace(/[. ]+$/u, '')
+        if (!cleaned) return fallback
+        let bytes = 0
+        let out = ''
+        for (const ch of cleaned) {
+          const code = ch.codePointAt(0)!
+          const chBytes = code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4
+          if (bytes + chBytes > 220) break
+          out += ch
+          bytes += chBytes
+        }
+        return out.replace(/[. ]+$/u, '') || fallback
+      }
+
       for (const file of files) {
-        if (!ALLOWED_IMAGE_MIMES.has(file.type)) {
-          setTabUploadError(t('agentUploadUnsupported'))
+        const asImage = ALLOWED_IMAGE_MIMES.has(file.type) && limits.supported
+        if (!asImage && limits.fileSupported === false) {
+          setTabUploadError(t('agentUploadFailed'))
           continue
         }
         if (usedSlots >= limits.maxFiles) {
           setTabUploadError(t('agentUploadMaxFiles', { count: limits.maxFiles }))
           break
         }
-        if (file.size <= 0 || file.size > limits.maxFileBytes || usedBytes + file.size > limits.maxMessageBytes) {
-          setTabUploadError(t('agentUploadTooLarge', { limit: formatByteLimit(limits.maxFileBytes) }))
+        const singleLimit = asImage ? limits.maxFileBytes : fileMaxBytes
+        const totalLimit = asImage ? limits.maxMessageBytes : Math.max(limits.maxMessageBytes, fileMaxBytes)
+        if (file.size <= 0 || file.size > singleLimit || usedBytes + file.size > totalLimit) {
+          setTabUploadError(t('agentUploadTooLarge', { limit: formatByteLimit(singleLimit) }))
           continue
         }
         usedSlots += 1
         usedBytes += file.size
         void (async () => {
-          const buf = await file.arrayBuffer()
-          const bytes = new Uint8Array(buf)
-          let binary = ''
-          for (let i = 0; i < bytes.length; i += 0x8000) {
-            binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-          }
-          const data = btoa(binary)
-          const previewUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-            ? URL.createObjectURL(file)
-            : undefined
-          const res = await m.uploadImage(tab, {
-            name: (file.name || 'image.png').replace(/[\r\n\0/\\:]/gu, '_').slice(0, 200),
-            mediaType: file.type,
-            bytes: file.size,
-            data,
-            previewUrl,
-          })
+          const data = encodeBase64(await file.arrayBuffer())
+          const name = sanitizeName(file.name, asImage ? 'image.png' : 'file.bin')
+          const res = asImage
+            ? await m.uploadImage(tab, {
+              name,
+              mediaType: file.type,
+              bytes: file.size,
+              data,
+              previewUrl: typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+                ? URL.createObjectURL(file)
+                : undefined,
+            })
+            : await m.uploadFile(tab, {
+              name,
+              mediaType: file.type || 'application/octet-stream',
+              bytes: file.size,
+              data,
+            })
           if (!res.ok && res.reason) {
             if (res.reason === 'CANCELLED' || m.tabs.get(key) !== tab) return
             const msg = res.reason === 'UPLOAD_TOO_LARGE'
-              ? t('agentUploadTooLarge', { limit: formatByteLimit(limits.maxFileBytes) })
+              ? t('agentUploadTooLarge', { limit: formatByteLimit(singleLimit) })
               : res.reason === 'UPLOAD_MAX_FILES'
                 ? t('agentUploadMaxFiles', { count: limits.maxFiles })
                 : res.reason === 'UNSUPPORTED_MIME'
                   ? t('agentUploadUnsupported')
-                  : res.reason === 'UPLOAD_UNCONFIRMED'
-                    ? t('agentUploadUnknown')
-                    : t('agentUploadFailed')
+                  : res.reason === 'INVALID_FILE_NAME'
+                    ? t('agentUploadInvalidName')
+                    : res.reason === 'UPLOAD_UNCONFIRMED'
+                      ? t('agentUploadUnknown')
+                      : t('agentUploadFailed')
             setTabUploadError(msg)
           }
         })().catch(() => {
@@ -218,8 +247,11 @@ export function createComposer(
       maxFileBytes: (backend === 'harness' || backend === 'codex' ? 20 : 8) * 1024 * 1024,
       maxMessageBytes: (backend === 'harness' || backend === 'codex' ? 100 : 32) * 1024 * 1024,
       maxFiles: 4,
+      fileMaxBytes: 20 * 1024 * 1024,
+      fileSupported: true,
       supported: true,
     }
+    const canPickAnyFile = !!sessionId && (uploadLimits.supported || uploadLimits.fileSupported !== false)
 
     const slashQuery = sessionId ? extractSlashQuery(tab.draft) : null
     const slashCandidates: SlashCommand[] = slashQuery !== null
@@ -365,7 +397,28 @@ export function createComposer(
     }
 
     const isQueueSend = !!sessionId && (status === 'running' || (backend !== 'harness' && (tab.localQueue?.length ?? 0) > 0))
-    const sendBox = h('div', { className: 'agComposer' },
+    const sendBox = h('div', {
+      className: 'agComposer' + (dragOver ? ' isDragOver' : ''),
+      onDragOver: (e: DragEvent) => {
+        if (!canPickAnyFile || frozen || hasUnknownUpload) return
+        if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+          e.preventDefault()
+          setDragOver(true)
+        }
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (e.currentTarget === e.target) setDragOver(false)
+      },
+      onDrop: (e: DragEvent) => {
+        setDragOver(false)
+        if (!canPickAnyFile || frozen || hasUnknownUpload) return
+        const dropped = Array.from(e.dataTransfer?.files ?? [])
+        if (dropped.length > 0) {
+          e.preventDefault()
+          handlePickedFiles(dropped)
+        }
+      },
+    },
       slashOpen ? h('div', { className: 'agAutocomplete', role: 'listbox', 'aria-label': t('agentSlashCommands') },
         h('div', { className: 'agAcHead' }, t('agentSlashCommands')),
         ...slashCandidates.map((cmd, idx) => h('button', {
@@ -399,9 +452,13 @@ export function createComposer(
         ...uploads.map(u => h('div', {
           key: u.id,
           className: 'agUploadChip' + (u.status === 'unknown' ? ' isUnknown' : u.status === 'rejected' ? ' isErr' : ''),
+          title: u.remotePath ? t('agentFileUploadedTo', { path: u.remotePath }) : u.name,
         },
-        u.previewUrl ? h('img', { className: 'agUploadThumb', src: u.previewUrl, alt: u.name }) : null,
+        u.previewUrl
+          ? h('img', { className: 'agUploadThumb', src: u.previewUrl, alt: u.name })
+          : h('span', { className: 'agUploadFileIcon' }, icons.fileText(13)),
         h('span', { className: 'agUploadName' }, u.status === 'uploading' ? t('agentUploadUploading') : u.name),
+        u.kind === 'file' ? h('span', { className: 'agUploadMeta' }, formatByteLimit(u.bytes)) : null,
         u.status !== 'uploading' ? h('button', {
           type: 'button',
           className: 'agIconBtn isSm',
@@ -432,18 +489,18 @@ export function createComposer(
           setCaret(el.selectionStart ?? el.value.length)
         },
         onPaste: (e: ClipboardEvent) => {
-          if (!sessionId || frozen || hasUnknownUpload || !uploadLimits.supported) return
+          if (!canPickAnyFile || frozen || hasUnknownUpload) return
           const items = Array.from(e.clipboardData?.items ?? [])
           const files: File[] = []
           for (const item of items) {
-            if (item.kind === 'file' && item.type.startsWith('image/')) {
+            if (item.kind === 'file') {
               const file = item.getAsFile()
               if (file) files.push(file)
             }
           }
           if (files.length > 0) {
             e.preventDefault()
-            handleImageFiles(files)
+            handlePickedFiles(files)
           }
         },
         onKeyDown: (e: KeyboardEvent) => {
@@ -494,24 +551,23 @@ export function createComposer(
       h('input', {
         ref: fileInputRef,
         type: 'file',
-        accept: 'image/png,image/jpeg,image/webp,image/gif',
         multiple: true,
         style: { display: 'none' },
         onChange: (e: Event) => {
           const input = e.target as HTMLInputElement
           const picked = Array.from(input.files ?? [])
           input.value = ''
-          if (!frozen && !hasUnknownUpload && picked.length > 0) handleImageFiles(picked)
+          if (!frozen && !hasUnknownUpload && picked.length > 0) handlePickedFiles(picked)
         },
       }),
       h('div', { className: 'agComposerBar' },
         h('div', { className: 'agComposerLeft' },
-          sessionId && uploadLimits.supported ? h('button', {
+          canPickAnyFile ? h('button', {
             type: 'button',
             className: 'agIconBtn isSm',
             style: { width: 26, height: 26 },
-            title: `${t('agentAttachImage')}\n${t('agentUploadHint', { fileLimit: formatByteLimit(uploadLimits.maxFileBytes), msgLimit: formatByteLimit(uploadLimits.maxMessageBytes) })}`,
-            'aria-label': t('agentAttachImage'),
+            title: `${t('agentAttachFile')}\n${t('agentUploadFileHint', { fileLimit: formatByteLimit(uploadLimits.fileMaxBytes ?? uploadLimits.maxFileBytes) })}`,
+            'aria-label': t('agentAttachFile'),
             disabled: frozen || hasUnknownUpload,
             onClick: () => fileInputRef.current?.click(),
           }, icons.paperclip(13)) : null,
@@ -690,12 +746,12 @@ export function createComposer(
           }, icons.stop(11)) : null,
           h('button', {
             type: 'button',
-            className: isQueueSend ? 'agQueueBtn' : 'agSendBtn',
+            className: isQueueSend ? 'agSendBtn isQueue' : 'agSendBtn',
             title: !sessionId ? t('agentCreate') : isQueueSend ? t('agentQueue') : t('agentSend'),
             'aria-label': !sessionId ? t('agentCreate') : isQueueSend ? t('agentQueue') : t('agentSend'),
             disabled: !m.canSend(tab),
             onClick: triggerSend,
-          }, isQueueSend ? t('agentQueue') : icons.send(14)))))
+          }, isQueueSend ? icons.queueAdd(14) : icons.send(14)))))
 
     if (isHero) return sendBox
 
