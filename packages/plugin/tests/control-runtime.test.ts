@@ -226,6 +226,20 @@ describe('PluginControlRuntime settings setup', () => {
     expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
   })
 
+  it('stores RPC, Fetch and WebServer together and refuses a partial or stale snapshot', async () => {
+    const settings = settingsBinding({})
+    const host = { hostStatus: () => ({}), remoteRpcPlugins: () => [plugin] } as unknown as HostAuthorizationControl
+    const plugin = { packageName: 'notes', endpoints: ['fetch POST /api/notes/list', 'notes/count', 'web GET /notes/summary'] }
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    const toggle = (enabled: boolean, endpoints = plugin.endpoints) =>
+      handler('settings.remoteRpcPlugin.set', { ...plugin, enabled, endpoints }, signal())
+    expect(await toggle(true, plugin.endpoints.slice(1))).toMatchObject({ ok: false })
+    expect(await toggle(true)).toMatchObject({ ok: true })
+    expect(settings.get().remoteRpcPluginGrants).toEqual([plugin])
+    expect(await toggle(false)).toMatchObject({ ok: true })
+    expect(settings.get().remoteRpcPluginGrants).toEqual([])
+  })
+
   it('grants only the displayed plugin snapshot and revokes matching manual entries without affecting other grants', async () => {
     const plugin = { packageName: 'usage-monitor', endpoints: ['usage/getBalance', 'usage/getUsage'] }
     const other = { packageName: 'notes', endpoints: ['notes/list'] }

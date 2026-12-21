@@ -65738,6 +65738,14 @@ function workspaceUploadMaxBytes(mode2, member = false) {
     return 1024 ** 3;
   return (member && (mode2 === "TURN" || mode2 === "Relay") ? 100 : 20) * 1024 ** 2;
 }
+var pluginHttpCallSchema = external_exports.object({
+  route: external_exports.literal("plugin.http"),
+  body: external_exports.object({
+    packageName: external_exports.string().min(1).max(214),
+    endpoint: external_exports.string().max(256).regex(/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/),
+    payload: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
+  }).strict()
+}).strict().refine(({ body }) => body.endpoint.includes(" POST ") === (body.payload !== void 0));
 var REMOTE_COMPACTION_CAPABILITY = "remote.compaction.async.v1";
 var REMOTE_SESSION_EVENTS_CAPABILITY = "remote.session.events.v1";
 var REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = "remote.session.list.archive-filter.v1";
@@ -75895,6 +75903,199 @@ defineMethod("transform", [
 // packages/plugin/src/sidebar-entry.ts
 var DEFAULT_SIDEBAR_ENTRY = "compact";
 
+// packages/plugin/src/dsh-web-upstream.ts
+var cordisOriginal = Symbol.for("cordis.original");
+function originalObject(value) {
+  return typeof value === "object" && value !== null ? Reflect.get(value, cordisOriginal) ?? value : value;
+}
+function safeGetService(ctx, name2) {
+  if (ctx === void 0) return void 0;
+  try {
+    return ctx.get?.(name2, false);
+  } catch {
+    return void 0;
+  }
+}
+function hasMountedPlugin(ctx, pluginName) {
+  if (ctx?.registry === void 0) return false;
+  try {
+    for (const fiber of ctx.registry.values()) {
+      if (fiber?.name === pluginName) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+function hasWebGuiSurface(ctx, rootCtx) {
+  return Boolean(safeGetService(ctx, "webApp") ?? safeGetService(rootCtx, "webApp")) || hasMountedPlugin(ctx, "dsbot-engine") || hasMountedPlugin(rootCtx, "dsbot-engine");
+}
+function isValidEntryUrl(url2, origin) {
+  const tokens = url2.searchParams.getAll("token");
+  return url2.origin === origin.origin && url2.pathname === "/" && tokens.length === 1 && Boolean(tokens[0]);
+}
+function findValidEntryUrl(entries, origin) {
+  for (const candidate of entries) {
+    if (typeof candidate !== "object" || candidate === null) continue;
+    const rawUrl = candidate.url;
+    if (typeof rawUrl !== "string") continue;
+    try {
+      const parsed = new URL(rawUrl);
+      if (isValidEntryUrl(parsed, origin)) return parsed;
+    } catch {
+    }
+  }
+  return void 0;
+}
+function resolveDshWebRuntime(ctx, rootCtx) {
+  if (!hasWebGuiSurface(ctx, rootCtx)) return;
+  return resolvePluginWebRuntime(ctx, rootCtx);
+}
+function resolvePluginWebRuntime(ctx, rootCtx) {
+  const listener = safeGetService(ctx, "webServer");
+  const auth = safeGetService(ctx, "connection");
+  if (typeof listener?.getOrigin !== "function") return;
+  let origin;
+  try {
+    origin = new URL(listener.getOrigin());
+  } catch {
+    return;
+  }
+  if (!["http:", "https:"].includes(origin.protocol) || origin.href !== origin.origin + "/") return;
+  if (typeof auth?.authenticatedUrl === "function" && typeof auth.authorizeIndex === "function" && typeof auth.requestRejection === "function") {
+    return { origin, auth };
+  }
+  const rawAuth = originalObject(auth);
+  if (typeof rawAuth?.admit !== "function") return;
+  const entries = [];
+  const emitEntryUrls = (target3) => {
+    try {
+      target3?.emit?.(listener, "webserver/entry-url", origin.href, entries);
+    } catch {
+    }
+  };
+  emitEntryUrls(ctx);
+  if (entries.length === 0 && rootCtx !== void 0 && rootCtx.events !== ctx.events) {
+    emitEntryUrls(rootCtx);
+  }
+  const entryUrl = findValidEntryUrl(entries, origin);
+  if (entryUrl === void 0) return;
+  return {
+    origin,
+    entryAuth: {
+      entryUrl,
+      admit: (request2) => rawAuth.admit(request2)
+    },
+    authIdentity: rawAuth,
+    listenerIdentity: originalObject(listener)
+  };
+}
+function sameRuntime(a, b) {
+  if (b === void 0 || a.origin.href !== b.origin.href) return false;
+  if ("auth" in a) return "auth" in b && originalObject(a.auth) === originalObject(b.auth);
+  return "entryAuth" in b && originalObject(a.authIdentity) === originalObject(b.authIdentity) && originalObject(a.listenerIdentity) === originalObject(b.listenerIdentity);
+}
+async function openDshWebUpstream(resolveRuntime, signal) {
+  const runtime = resolveRuntime();
+  if (!runtime) throw new RpcError("DSH_WEB_NOT_READY", "The DSH Web GUI is unavailable.", void 0, true);
+  const cookie = await browserCookie(runtime, signal);
+  const local = await fetch(runtime.origin, { headers: { cookie }, redirect: "manual", signal });
+  await local.body?.cancel();
+  if (!local.ok || !local.headers.get("content-type")?.startsWith("text/html"))
+    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI did not respond.", void 0, true);
+  const isCurrent = () => sameRuntime(runtime, resolveRuntime());
+  return {
+    target: runtime.origin,
+    isCurrent,
+    authorize(request2, browserOrigin) {
+      if (!isCurrent()) return;
+      return authorizeUpstream(request2, browserOrigin, cookie);
+    },
+    stripResponseHeaders
+  };
+}
+async function browserCookie(runtime, signal) {
+  if ("auth" in runtime) return legacyBrowserCookie(runtime);
+  return entryUrlBrowserCookie(runtime.origin, runtime.entryAuth, signal);
+}
+function legacyBrowserCookie({ origin, auth }) {
+  const bootstrap = new URL(auth.authenticatedUrl(origin.href));
+  let cookie;
+  auth.authorizeIndex({ method: "GET", url: "/" + bootstrap.search, headers: { host: origin.host } }, {
+    writeHead(status2, headers) {
+      if (status2 === 303) cookie = headers?.["set-cookie"]?.split(";")[0];
+    },
+    end() {
+    }
+  });
+  if (!cookie || auth.requestRejection({ headers: { host: origin.host, cookie } }) !== void 0)
+    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
+  return cookie;
+}
+function extractMintedCookie(headers) {
+  const setCookies = typeof headers.getSetCookie === "function" ? headers.getSetCookie() : headers.get("set-cookie") ? [headers.get("set-cookie")] : [];
+  const pairs = [];
+  for (const headerValue of setCookies) {
+    const [pair = "", ...attrs] = headerValue.split(";");
+    if (attrs.some((attr) => /^\s*max-age\s*=\s*(?:0|-)/i.test(attr))) continue;
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name2 = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (!name2 || !value) continue;
+    pairs.push(`${name2}=${value}`);
+  }
+  return pairs.length > 0 ? pairs.join("; ") : void 0;
+}
+async function entryUrlBrowserCookie(origin, entryAuth, signal) {
+  if (!isValidEntryUrl(entryAuth.entryUrl, origin)) {
+    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
+  }
+  const response = await fetch(entryAuth.entryUrl, { method: "GET", redirect: "manual", signal });
+  const cookie = extractMintedCookie(response.headers);
+  await response.body?.cancel();
+  if (response.status !== 303 || cookie === void 0) {
+    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
+  }
+  let admission;
+  try {
+    admission = entryAuth.admit({
+      headers: { host: origin.host, cookie },
+      method: "GET",
+      url: origin.href,
+      transport: "http"
+    });
+  } catch {
+    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
+  }
+  if (admission === void 0 || admission.rejection !== void 0 || admission.peer === void 0 || admission.peer.signal?.aborted === true) {
+    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
+  }
+  return cookie;
+}
+function authorizeUpstream(request2, publicUrl, cookie) {
+  let path;
+  try {
+    path = decodeURIComponent(request2.path.split("?")[0] ?? "");
+  } catch {
+    return;
+  }
+  if (!path.startsWith("/") || path.startsWith("//") || /[%\\\u0000-\u0020\u007f?#]/.test(path) || path.split("/").some((segment) => segment === "." || segment === "..") || /^\/(ds-harness-remote|__remote|connect)(\/|$)/i.test(path) || new URL(request2.path, publicUrl).searchParams.has("token") || !/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(request2.method)) return;
+  const headers = [];
+  for (const [name2, value] of request2.headers) {
+    const lower = name2.toLowerCase();
+    if (lower === "origin" && value !== publicUrl.origin) return;
+    if (lower === "sec-fetch-site" && value === "cross-site") return;
+    if (lower === "cookie" || lower === "authorization" || lower === "forwarded" || lower.startsWith("x-forwarded-")) continue;
+    headers.push([name2, value]);
+  }
+  if (cookie !== void 0) headers.push(["cookie", cookie]);
+  return { ...request2, headers };
+}
+function stripResponseHeaders(headers) {
+  return headers.filter(([name2, value]) => name2.toLowerCase() !== "set-cookie" && !(name2.toLowerCase() === "location" && /[?&]token=/i.test(value)));
+}
+
 // packages/plugin/src/typert-gateway-contract.ts
 var LOCAL_ONLY_NAMESPACES = /* @__PURE__ */ new Set(["dynamicCordisRunner"]);
 
@@ -76044,11 +76245,271 @@ function isAdditionalRemoteRpcEndpointAllowed(endpoint, allowlist) {
   return allowlist !== void 0 && allowlist.has(endpoint) && isValidAdditionalRemoteRpcEndpoint(endpoint);
 }
 
+// packages/plugin/src/plugin-http-policy.ts
+var BOT_ENDPOINT = "fetch POST /api/bot";
+var marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]);
+var forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
+function validHttpEndpoint(key) {
+  if (key === BOT_ENDPOINT) return true;
+  if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return false;
+  const [kind, method, path] = key.split(" ");
+  if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return false;
+  if (path.startsWith("/dsh-market/")) return method === "GET" && marketReads.has(path);
+  const segments = path.slice(1).split("/");
+  if (segments[0] === "api" || segments[0] === "plugin") segments.shift();
+  const ns = segments[0].toLowerCase();
+  return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
+}
+
+// packages/plugin/src/plugin-route-dispatcher.ts
+var READ_ONLY_BOT_ENDPOINTS = /* @__PURE__ */ new Set([
+  "state",
+  "hello",
+  "models",
+  "efforts",
+  "providers",
+  "local-agents",
+  "folders",
+  "folder-list",
+  "schedules",
+  "usage",
+  "usage-summary",
+  "memory-view",
+  "memory-history",
+  "chat",
+  "room-chat",
+  "group-rows",
+  "room-progress",
+  "earlier",
+  "notices",
+  "avatar",
+  "avatar-library"
+]);
+function isReadOnlyBotRoute(route, body) {
+  if (route !== "api/bot" || typeof body !== "object" || body === null) return false;
+  const endpoint = body.endpoint;
+  return typeof endpoint === "string" && READ_ONLY_BOT_ENDPOINTS.has(endpoint);
+}
+function createPluginRouteDispatcher(readConnection, readPort, peer) {
+  let cookie;
+  return async (route, body, signal) => {
+    signal.throwIfAborted();
+    const connection = readConnection();
+    const handler = connection?.createSharedFetchHandler?.("/api");
+    const upload = route === "api/session/uploadFileBinary" ? body.payload : void 0;
+    const query = upload === void 0 ? "" : `?${new URLSearchParams({
+      sessionId: upload.sessionId,
+      ...upload.mediaType === void 0 ? {} : { mediaType: upload.mediaType },
+      ...upload.name === void 0 ? {} : { name: upload.name }
+    })}`;
+    const contentType2 = upload === void 0 ? "application/json" : "application/octet-stream";
+    const requestBody = upload === void 0 ? JSON.stringify(body ?? {}) : Buffer.from(upload.data, "base64");
+    let response;
+    if (handler !== void 0 && route !== "plugin/git-worktree/worktree") {
+      response = await withSignal(handler.fetch(new Request(`http://127.0.0.1/${route}${query}`, {
+        method: "POST",
+        headers: { "content-type": contentType2 },
+        body: requestBody,
+        signal
+      }), peer), signal);
+    } else {
+      const port = readPort();
+      if (connection?.authenticatedUrl === void 0 || typeof port !== "number") {
+        return { status: 503, json: { ok: false, error: { code: "gateway/unavailable", message: "The local plugin route carrier is unavailable." } } };
+      }
+      const origin = `http://127.0.0.1:${port}`;
+      const authenticateCookie = async () => {
+        const launch = await fetch(connection.authenticatedUrl(`${origin}/`), { redirect: "manual", signal });
+        await launch.body?.cancel();
+        const setCookie = typeof launch.headers.getSetCookie === "function" ? launch.headers.getSetCookie() : [];
+        return setCookie.map((item) => item.split(";", 1)[0]).join("; ") || void 0;
+      };
+      const postFallback = async () => fetch(`${origin}/${route}${query}`, {
+        method: "POST",
+        headers: { "content-type": contentType2, ...cookie === void 0 ? {} : { cookie } },
+        body: requestBody,
+        signal
+      });
+      if (cookie === void 0) {
+        cookie = await authenticateCookie();
+      }
+      response = await postFallback();
+      if (response.status === 401) {
+        cookie = void 0;
+        if (isReadOnlyBotRoute(route, body)) {
+          const refreshedCookie = await authenticateCookie();
+          if (refreshedCookie !== void 0) {
+            cookie = refreshedCookie;
+            await response.body?.cancel();
+            response = await postFallback();
+            if (response.status === 401) cookie = void 0;
+          }
+        }
+      }
+    }
+    const text = await response.text();
+    let json2 = null;
+    if (text !== "") {
+      try {
+        json2 = JSON.parse(text);
+      } catch {
+        json2 = text;
+      }
+    }
+    return { status: response.status, json: json2 };
+  };
+}
+function withSignal(pending, signal) {
+  return new Promise((resolve13, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    void pending.then(resolve13, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+// packages/plugin/src/plugin-http.ts
+var webOwners = /* @__PURE__ */ new WeakMap();
+function observeWebRoutes(ctx) {
+  const server = ctx.reflect._getImpl("webServer")?.value;
+  if (!server || !(server.exact instanceof Map) || typeof server.register !== "function" || !Object.isExtensible(server)) return;
+  const previous = server.register;
+  const descriptor2 = Object.getOwnPropertyDescriptor(server, "register");
+  if (descriptor2 && !descriptor2.writable) return;
+  ctx.effect(() => {
+    function register2(route) {
+      const dispose = previous.call(this, route);
+      if (route.kind === "exact" && this.ctx?.fiber) {
+        webOwners.set(route, { fiber: this.ctx.fiber, handler: route.handler ?? route.resource });
+      }
+      return dispose;
+    }
+    server.register = register2;
+    return () => {
+      if (server.register !== register2) return;
+      if (descriptor2) Object.defineProperty(server, "register", descriptor2);
+      else Reflect.deleteProperty(server, "register");
+    };
+  }, "Remote WebServer route ownership");
+}
+function loaderName(ctx, fiber) {
+  if (fiber.uid === null || fiber.state !== 2) return;
+  const loader = ctx.get("loader");
+  const id7 = loader.locate(fiber);
+  if (!id7) return;
+  try {
+    const { options } = loader.resolve(id7);
+    if (!options.disabled) return options.name;
+  } catch {
+    return;
+  }
+}
+function* labels(effects) {
+  for (const { label, children } of effects) {
+    yield label;
+    yield* labels(children);
+  }
+}
+function httpOwners(ctx, only) {
+  const owners = /* @__PURE__ */ new Map();
+  const add3 = (key, name2) => {
+    if (only && only !== key || !validHttpEndpoint(key) || key === BOT_ENDPOINT && name2 !== "ds-bot") return;
+    owners.set(key, owners.has(key) ? "" : name2);
+  };
+  const connection = ctx.get("connection", false);
+  const pathFilter = only?.split(" ")[2];
+  if (connection?.fetchRoutes instanceof Map && typeof connection.createSharedFetchHandler === "function" && (!pathFilter || connection.fetchRoutes.has(pathFilter))) {
+    const impl = ctx.reflect._getImpl("connection");
+    for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+      if (fiber.ctx.reflect._getImpl("connection") !== impl) continue;
+      for (const label of labels(fiber.getEffects())) {
+        const path = /^client-connection: (\/api\/\S+) Fetch route$/.exec(label)?.[1];
+        if (!path || pathFilter && pathFilter !== path) continue;
+        const route = connection.fetchRoutes.get(path);
+        if (route?.requestBody !== "buffered" || typeof route.fetch !== "function") continue;
+        const name2 = loaderName(ctx, fiber);
+        if (name2) for (const method of route.methods) add3(`fetch ${method} ${path}`, name2);
+      }
+    }
+  }
+  const server = ctx.get("webServer", false);
+  if (server?.exact instanceof Map) for (const [path, route] of server.exact) {
+    if (pathFilter && pathFilter !== path) continue;
+    const owner = webOwners.get(route);
+    if (!owner || typeof owner.handler !== "function" || route.kind !== "exact" || path !== route.path || owner.handler !== (route.handler ?? route.resource) || route.auth !== void 0 && route.auth !== "required") continue;
+    const name2 = loaderName(ctx, owner.fiber);
+    if (!name2) continue;
+    for (const method of route.resource ? ["GET"] : route.methods ?? ["GET"]) add3(`web ${method} ${path}`, name2);
+  }
+  return owners;
+}
+function refused() {
+  throw new RpcError("METHOD_NOT_ALLOWED", "Plugin HTTP access unavailable.");
+}
+async function dispatchHttp(ctx, body, peer, allowed, signal) {
+  const owner = peer;
+  if (owner?.principal?.kind !== "owner" || !owner.signal || body.endpoint === BOT_ENDPOINT || !validHttpEndpoint(body.endpoint) || !allowed()) refused();
+  signal = AbortSignal.any([signal, owner.signal]);
+  signal.throwIfAborted();
+  const [kind, method, path] = body.endpoint.split(" ");
+  const init = { method, redirect: "error", signal };
+  const headers = new Headers({ accept: "application/json" });
+  if (method === "POST") {
+    headers.set("content-type", "application/json");
+    init.body = JSON.stringify(body.payload);
+  }
+  let response;
+  if (kind === "fetch") {
+    const connection = ctx.get("connection", false);
+    if (!connection) refused();
+    response = await withSignal(connection.createSharedFetchHandler("/api").fetch(
+      new Request("http://127.0.0.1" + path, { ...init, headers }),
+      peer
+    ), signal);
+  } else {
+    const server = ctx.get("webServer", false);
+    const route = server?.exact.get(path);
+    if (!route) refused();
+    if (route.resource && server?.readResource && method === "GET") {
+      response = await withSignal(server.readResource(new Request("http://127.0.0.1" + path, { ...init, headers }), peer), signal);
+    } else {
+      const runtime = resolvePluginWebRuntime(ctx);
+      if (!runtime || !["127.0.0.1", "[::1]"].includes(runtime.origin.hostname)) refused();
+      headers.set("cookie", await browserCookie(runtime, signal));
+      if (!allowed() || server?.exact.get(path) !== route) refused();
+      response = await fetch(new URL(path, runtime.origin), { ...init, headers });
+    }
+  }
+  if (!response.ok || !response.headers.get("content-type")?.match(/^application\/json(?:;|$)/i)) {
+    void response.body?.cancel().catch(() => {
+    });
+    return { status: response.status >= 400 || response.status === 204 ? response.status : 502, json: null };
+  }
+  const reader = response.body?.getReader();
+  if (!reader) refused();
+  const chunks = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await withSignal(reader.read(), signal);
+      if (done) break;
+      length += value.byteLength;
+      if (length > MAX_SECURE_MESSAGE_BYTES) throw new RpcError("RESPONSE_TOO_LARGE", "Plugin response too large.");
+      chunks.push(value);
+    }
+    if (!allowed()) refused();
+    return { status: response.status, json: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+}
+
 // packages/plugin/src/remote-rpc-plugins.ts
 var packageName = external_exports.string().max(214).regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).refine((name2) => !name2.startsWith("@deepseek-ai/") && name2 !== "ds-harness-remote" && name2 !== "@dsh-remote/plugin");
 var pluginGrants = external_exports.array(external_exports.object({
   packageName,
-  endpoints: external_exports.array(external_exports.string().refine(isValidAdditionalRemoteRpcEndpoint)).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS)
+  endpoints: external_exports.array(external_exports.string().refine((key) => isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key))).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS)
 }).strict()).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine((grants) => {
   const endpoints = grants.flatMap((grant) => grant.endpoints);
   return endpoints.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS && new Set(endpoints).size === endpoints.length && new Set(grants.map((grant) => grant.packageName)).size === grants.length;
@@ -76088,22 +76549,36 @@ var RemoteRpcCatalog = class {
       return;
     }
   }
+  http(endpoint) {
+    try {
+      const owners = httpOwners(this.ctx, endpoint);
+      for (const [key, name2] of owners) if (!packageName.safeParse(name2).success) owners.delete(key);
+      return owners;
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  dispatch(body, peer, allowed, signal) {
+    return dispatchHttp(this.ctx, body, peer, allowed, signal);
+  }
   list() {
+    const groups = /* @__PURE__ */ new Map();
+    const add3 = (endpoint, name2) => {
+      if (!name2) return;
+      const endpoints = groups.get(name2) ?? [];
+      endpoints.push(endpoint);
+      groups.set(name2, endpoints);
+    };
+    for (const [endpoint, name2] of this.http()) add3(endpoint, name2);
     try {
       const registry2 = this.gatewayContext().get("typert");
-      const groups = /* @__PURE__ */ new Map();
       for (const d of registry2.local.list()) {
         const endpoint = `${d.namespace}/${d.method}`;
-        const name2 = this.ownerOf(endpoint);
-        if (!name2) continue;
-        const endpoints = groups.get(name2) ?? [];
-        endpoints.push(endpoint);
-        groups.set(name2, endpoints);
+        add3(endpoint, this.ownerOf(endpoint));
       }
-      return [...groups].map(([packageName2, endpoints]) => ({ packageName: packageName2, endpoints: endpoints.sort() })).sort((a, b) => a.packageName.localeCompare(b.packageName));
     } catch {
-      return [];
     }
+    return [...groups].map(([packageName2, endpoints]) => ({ packageName: packageName2, endpoints: endpoints.sort() })).sort((a, b) => a.packageName.localeCompare(b.packageName));
   }
 };
 var RemoteRpcPolicy = class {
@@ -76117,6 +76592,9 @@ var RemoteRpcPolicy = class {
   owners = /* @__PURE__ */ new Map();
   get size() {
     return this.owners.size;
+  }
+  allowsHttp(name2, endpoint) {
+    return this.owners.get(endpoint) === name2 && this.catalog?.http(endpoint).get(endpoint) === name2;
   }
   has(endpoint) {
     const owner = this.owners.get(endpoint);
@@ -77357,196 +77835,6 @@ function requireRecord(value, name2) {
     throw new ServerApiError("INVALID_MESSAGE", `The Server returned invalid ${name2} data.`, false);
   }
   return value;
-}
-
-// packages/plugin/src/dsh-web-upstream.ts
-var cordisOriginal = Symbol.for("cordis.original");
-function originalObject(value) {
-  return typeof value === "object" && value !== null ? Reflect.get(value, cordisOriginal) ?? value : value;
-}
-function safeGetService(ctx, name2) {
-  if (ctx === void 0) return void 0;
-  try {
-    return ctx.get?.(name2, false);
-  } catch {
-    return void 0;
-  }
-}
-function hasMountedPlugin(ctx, pluginName) {
-  if (ctx?.registry === void 0) return false;
-  try {
-    for (const fiber of ctx.registry.values()) {
-      if (fiber?.name === pluginName) return true;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-function hasWebGuiSurface(ctx, rootCtx) {
-  return Boolean(safeGetService(ctx, "webApp") ?? safeGetService(rootCtx, "webApp")) || hasMountedPlugin(ctx, "dsbot-engine") || hasMountedPlugin(rootCtx, "dsbot-engine");
-}
-function isValidEntryUrl(url2, origin) {
-  const tokens = url2.searchParams.getAll("token");
-  return url2.origin === origin.origin && url2.pathname === "/" && tokens.length === 1 && Boolean(tokens[0]);
-}
-function findValidEntryUrl(entries, origin) {
-  for (const candidate of entries) {
-    if (typeof candidate !== "object" || candidate === null) continue;
-    const rawUrl = candidate.url;
-    if (typeof rawUrl !== "string") continue;
-    try {
-      const parsed = new URL(rawUrl);
-      if (isValidEntryUrl(parsed, origin)) return parsed;
-    } catch {
-    }
-  }
-  return void 0;
-}
-function resolveDshWebRuntime(ctx, rootCtx) {
-  if (!hasWebGuiSurface(ctx, rootCtx)) return;
-  const listener = safeGetService(ctx, "webServer");
-  const auth = safeGetService(ctx, "connection");
-  if (typeof listener?.getOrigin !== "function") return;
-  let origin;
-  try {
-    origin = new URL(listener.getOrigin());
-  } catch {
-    return;
-  }
-  if (!["http:", "https:"].includes(origin.protocol) || origin.href !== origin.origin + "/") return;
-  if (typeof auth?.authenticatedUrl === "function" && typeof auth.authorizeIndex === "function" && typeof auth.requestRejection === "function") {
-    return { origin, auth };
-  }
-  const rawAuth = originalObject(auth);
-  if (typeof rawAuth?.admit !== "function") return;
-  const entries = [];
-  const emitEntryUrls = (target3) => {
-    try {
-      target3?.emit?.(listener, "webserver/entry-url", origin.href, entries);
-    } catch {
-    }
-  };
-  emitEntryUrls(ctx);
-  if (entries.length === 0 && rootCtx !== void 0 && rootCtx.events !== ctx.events) {
-    emitEntryUrls(rootCtx);
-  }
-  const entryUrl = findValidEntryUrl(entries, origin);
-  if (entryUrl === void 0) return;
-  return {
-    origin,
-    entryAuth: {
-      entryUrl,
-      admit: (request2) => rawAuth.admit(request2)
-    },
-    authIdentity: rawAuth,
-    listenerIdentity: originalObject(listener)
-  };
-}
-function sameRuntime(a, b) {
-  if (b === void 0 || a.origin.href !== b.origin.href) return false;
-  if ("auth" in a) return "auth" in b && originalObject(a.auth) === originalObject(b.auth);
-  return "entryAuth" in b && originalObject(a.authIdentity) === originalObject(b.authIdentity) && originalObject(a.listenerIdentity) === originalObject(b.listenerIdentity);
-}
-async function openDshWebUpstream(resolveRuntime, signal) {
-  const runtime = resolveRuntime();
-  if (!runtime) throw new RpcError("DSH_WEB_NOT_READY", "The DSH Web GUI is unavailable.", void 0, true);
-  const cookie = await browserCookie(runtime, signal);
-  const local = await fetch(runtime.origin, { headers: { cookie }, redirect: "manual", signal });
-  await local.body?.cancel();
-  if (!local.ok || !local.headers.get("content-type")?.startsWith("text/html"))
-    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI did not respond.", void 0, true);
-  const isCurrent = () => sameRuntime(runtime, resolveRuntime());
-  return {
-    target: runtime.origin,
-    isCurrent,
-    authorize(request2, browserOrigin) {
-      if (!isCurrent()) return;
-      return authorizeUpstream(request2, browserOrigin, cookie);
-    },
-    stripResponseHeaders
-  };
-}
-async function browserCookie(runtime, signal) {
-  if ("auth" in runtime) return legacyBrowserCookie(runtime);
-  return entryUrlBrowserCookie(runtime.origin, runtime.entryAuth, signal);
-}
-function legacyBrowserCookie({ origin, auth }) {
-  const bootstrap = new URL(auth.authenticatedUrl(origin.href));
-  let cookie;
-  auth.authorizeIndex({ method: "GET", url: "/" + bootstrap.search, headers: { host: origin.host } }, {
-    writeHead(status2, headers) {
-      if (status2 === 303) cookie = headers?.["set-cookie"]?.split(";")[0];
-    },
-    end() {
-    }
-  });
-  if (!cookie || auth.requestRejection({ headers: { host: origin.host, cookie } }) !== void 0)
-    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
-  return cookie;
-}
-function extractMintedCookie(headers) {
-  const setCookies = typeof headers.getSetCookie === "function" ? headers.getSetCookie() : headers.get("set-cookie") ? [headers.get("set-cookie")] : [];
-  const pairs = [];
-  for (const headerValue of setCookies) {
-    const [pair = "", ...attrs] = headerValue.split(";");
-    if (attrs.some((attr) => /^\s*max-age\s*=\s*(?:0|-)/i.test(attr))) continue;
-    const eq = pair.indexOf("=");
-    if (eq <= 0) continue;
-    const name2 = pair.slice(0, eq).trim();
-    const value = pair.slice(eq + 1).trim();
-    if (!name2 || !value) continue;
-    pairs.push(`${name2}=${value}`);
-  }
-  return pairs.length > 0 ? pairs.join("; ") : void 0;
-}
-async function entryUrlBrowserCookie(origin, entryAuth, signal) {
-  if (!isValidEntryUrl(entryAuth.entryUrl, origin)) {
-    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
-  }
-  const response = await fetch(entryAuth.entryUrl, { method: "GET", redirect: "manual", signal });
-  const cookie = extractMintedCookie(response.headers);
-  await response.body?.cancel();
-  if (response.status !== 303 || cookie === void 0) {
-    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
-  }
-  let admission;
-  try {
-    admission = entryAuth.admit({
-      headers: { host: origin.host, cookie },
-      method: "GET",
-      url: origin.href,
-      transport: "http"
-    });
-  } catch {
-    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
-  }
-  if (admission === void 0 || admission.rejection !== void 0 || admission.peer === void 0 || admission.peer.signal?.aborted === true) {
-    throw new RpcError("DSH_WEB_NOT_READY", "The local Web GUI authentication is unavailable.", void 0, true);
-  }
-  return cookie;
-}
-function authorizeUpstream(request2, publicUrl, cookie) {
-  let path;
-  try {
-    path = decodeURIComponent(request2.path.split("?")[0] ?? "");
-  } catch {
-    return;
-  }
-  if (!path.startsWith("/") || path.startsWith("//") || /[%\\\u0000-\u0020\u007f?#]/.test(path) || path.split("/").some((segment) => segment === "." || segment === "..") || /^\/(ds-harness-remote|__remote|connect)(\/|$)/i.test(path) || new URL(request2.path, publicUrl).searchParams.has("token") || !/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(request2.method)) return;
-  const headers = [];
-  for (const [name2, value] of request2.headers) {
-    const lower = name2.toLowerCase();
-    if (lower === "origin" && value !== publicUrl.origin) return;
-    if (lower === "sec-fetch-site" && value === "cross-site") return;
-    if (lower === "cookie" || lower === "authorization" || lower === "forwarded" || lower.startsWith("x-forwarded-")) continue;
-    headers.push([name2, value]);
-  }
-  if (cookie !== void 0) headers.push(["cookie", cookie]);
-  return { ...request2, headers };
-}
-function stripResponseHeaders(headers) {
-  return headers.filter(([name2, value]) => name2.toLowerCase() !== "set-cookie" && !(name2.toLowerCase() === "location" && /[?&]token=/i.test(value)));
 }
 
 // packages/plugin/src/dsh-web-host.ts
@@ -89839,16 +90127,32 @@ var TERMINAL_LOCAL_DS_BOT_CODES = /* @__PURE__ */ new Set([
   "METHOD_NOT_FOUND"
 ]);
 var PluginRouteBridge = class _PluginRouteBridge {
-  constructor(dispatch, logger2, observer, localDsBotCall, worktreeGuard) {
+  constructor(dispatch, logger2, observer, localDsBotCall, worktreeGuard, pluginHttp, botAllowed) {
     this.dispatch = dispatch;
     this.logger = logger2;
     this.observer = observer;
     this.localDsBotCall = localDsBotCall;
     this.worktreeGuard = worktreeGuard;
+    this.pluginHttp = pluginHttp;
+    this.botAllowed = botAllowed;
   }
   static DS_BOT_RPC_COOLDOWN_MS = 3e4;
   dsBotRpcRetryAt = 0;
   async call(input4, transferred = false) {
+    if (isPlainRecord3(input4) && input4.route === "plugin.http") {
+      const parsed = pluginHttpCallSchema.safeParse(input4);
+      if (!parsed.success || serializedBytes(input4) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError("INVALID_MESSAGE", "Invalid plugin HTTP request.");
+      if (!this.pluginHttp) throw new RpcError("METHOD_NOT_ALLOWED", "Plugin HTTP access unavailable.");
+      const signal2 = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS);
+      try {
+        const result2 = await this.pluginHttp(parsed.data.body, signal2);
+        if (serializedBytes(result2) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError("RESPONSE_TOO_LARGE", "Plugin response too large.");
+        return result2;
+      } catch (error62) {
+        if (error62 instanceof RpcError) throw error62;
+        throw new RpcError(signal2.aborted ? "TIMEOUT" : "INTERNAL_ERROR", "Plugin HTTP request failed.");
+      }
+    }
     let params;
     try {
       params = typeof input4 === "object" && input4 !== null && "route" in input4 ? input4.route === "api/session/uploadFileBinary" ? imageUploadCallSchema.parse(input4) : input4.route === "plugin/git-worktree/worktree" ? worktreeCallSchema.parse(input4) : callSchema.parse(input4) : callSchema.parse(input4);
@@ -89860,6 +90164,9 @@ var PluginRouteBridge = class _PluginRouteBridge {
     }
     if (serializedBytes(params) > (transferred && params.route === "api/session/uploadFileBinary" ? MAX_HARNESS_API_TRANSFER_BYTES : MAX_SECURE_MESSAGE_BYTES)) {
       throw new RpcError("INVALID_MESSAGE", `The plugin route call exceeds the ${MAX_SECURE_MESSAGE_BYTES}-byte remote limit.`);
+    }
+    if (params.route === "api/bot" && this.botAllowed && !this.botAllowed()) {
+      throw new RpcError("METHOD_NOT_ALLOWED", "DS Bot access is disabled.");
     }
     const dispatchBody = params.route === "api/bot" ? sanitizeBotRequestBody(params.body) : params.body;
     const startedAt = performance.now();
@@ -90117,6 +90424,14 @@ function buildHostAndRouteHandlers(context) {
   return [
     ["plugin.route", (payload, signal) => {
       const value = record4(payload);
+      if (value.route === "plugin.http") {
+        const parsed = pluginHttpCallSchema.safeParse({ route: value.route, body: value.body });
+        if (!parsed.success) throw new ClientModeError("INVALID_MESSAGE", "Invalid plugin HTTP request.");
+        if (typeof value.targetDeviceId !== "string" || context.activeRemote()?.target.deviceId !== value.targetDeviceId) {
+          throw new ClientModeError("REMOTE_NOT_CONNECTED", "The selected plugin Host changed.");
+        }
+        return context.pluginRoute(value.route, parsed.data.body, signal);
+      }
       if (typeof value.route !== "string" || !isAllowedPluginRoute(value.route)) {
         throw new ClientModeError("INVALID_MESSAGE", "A valid plugin route is required.");
       }
@@ -105689,6 +106004,9 @@ var ClientModeRuntime = class {
     const remote = this.connected;
     if (remote === void 0 || this.status().mode !== "remote") {
       throw new ClientModeError("REMOTE_NOT_CONNECTED", "No Remote Host is selected.", true);
+    }
+    if (route === "plugin.http" && this.status().backend !== "harness") {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Plugin HTTP requires a Harness workspace.");
     }
     if (route === "api/session/uploadFileBinary" && this.codexVirtual !== void 0) {
       const virtual = this.codexVirtual;
@@ -128678,6 +128996,10 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.development.set") return ok3(await this.changeProfile(() => this.setDevelopment(payload)));
       if (endpoint === "settings.appearance.set") return ok3(await this.changeProfile(() => this.setAppearance(payload)));
       if (endpoint === "settings.notifications.set") return ok3(await this.changeProfile(() => this.setNotifications(payload)));
+      if (endpoint === "plugin.route.resolve") {
+        const { key } = record12(payload);
+        return ok3(typeof key === "string" ? this.host?.pluginHttpOwner?.(key) ?? null : null);
+      }
       if (endpoint === "settings.get") return ok3(await this.settingsView());
       if (endpoint === "settings.configure") return ok3(await this.changeAuthorization(() => this.configure(payload)));
       if (endpoint === "settings.server.set") return ok3(await this.setServer(payload));
@@ -135628,7 +135950,7 @@ var PUBLIC_SCHEDULE_ERRORS = {
 };
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var HarnessRemoteBridge = class {
-  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds, hive, additionalAllowedEndpoints, remoteSettingsEntryId) {
+  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds, hive, additionalAllowedEndpoints, remoteSettingsEntryId, botAllowed) {
     this.gateway = gateway;
     this.publish = publish;
     this.logger = logger2;
@@ -135647,6 +135969,7 @@ var HarnessRemoteBridge = class {
     this.hive = hive;
     this.additionalAllowedEndpoints = additionalAllowedEndpoints;
     this.remoteSettingsEntryId = remoteSettingsEntryId;
+    this.botAllowed = botAllowed;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
   compactHistoryEnabled = false;
@@ -136132,6 +136455,7 @@ var HarnessRemoteBridge = class {
       controller.abort();
       throw error62;
     }
+    if (params.endpoint === "dsBot/feed" && this.botAllowed) source = this.authorizedBotFeed(source);
     if (params.endpoint === "$events") source = this.remoteEventsWithFallback(source, signal);
     if (params.endpoint === "terminal/watch") source = this.terminal.watch(params.payload, source);
     const historyFollow = params.endpoint === "session/follow";
@@ -136279,11 +136603,20 @@ var HarnessRemoteBridge = class {
     }
   }
   assertAllowed(endpoint) {
+    if ((endpoint === "dsBot/call" || endpoint === "dsBot/feed") && this.botAllowed && !this.botAllowed()) {
+      throw new RpcError("METHOD_NOT_ALLOWED", "DS Bot access is disabled.");
+    }
     if (!allowedEndpoints.has(endpoint) && !TERMINAL_CALLS.has(endpoint) && !TERMINAL_STREAMS.has(endpoint)) {
       throw new RpcError("METHOD_NOT_ALLOWED", "The requested Harness Remote endpoint is not allowed.");
     }
     if (endpoint === "$events" && !this.gateway.supportsCarrier) {
       throw new RpcError("FEATURE_NOT_SUPPORTED", "This Harness version does not support Remote event transport.");
+    }
+  }
+  async *authorizedBotFeed(source) {
+    for await (const frame of source) {
+      this.assertAllowed("dsBot/feed");
+      yield frame;
     }
   }
   async pump(streamId, source, signal, historyFollow = false, transferFrames = false, forwardedEvents = false, sessionId) {
@@ -139868,6 +140201,8 @@ var HostPluginRuntime = class {
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway;
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer);
       const uploadBridge = uploadDispatcher === void 0 ? void 0 : new PluginRouteBridge(uploadDispatcher, this.logger);
+      const catalog = this.rpcCatalog;
+      const botAllowed = () => this.remoteRpcAllowlist.allowsHttp("ds-bot", BOT_ENDPOINT);
       const harnessRemote = peerGateway?.supportsCarrier === true ? new HarnessRemoteBridge(
         peerGateway,
         attachEncodedPublish(
@@ -139901,7 +140236,8 @@ var HostPluginRuntime = class {
         this.readArchivedSessionIds,
         void 0,
         () => this.remoteRpcAllowlist,
-        remoteSettingsEntryId
+        remoteSettingsEntryId,
+        botAllowed
       ) : void 0;
       if (codex && harnessRemote && peerGateway) {
         const dsh = harnessSessionGeneration(this.harnessVersion) === "v3" ? { bridge: harnessRemote, gateway: peerGateway } : void 0;
@@ -139933,7 +140269,14 @@ var HostPluginRuntime = class {
         this.logger,
         (route, body, result) => this.attention.observeBotResponse(route, body, result),
         localDsBotCall,
-        (body, signal) => guardWorktreeRoute(peerGateway, body, signal)
+        (body, signal) => guardWorktreeRoute(peerGateway, body, signal),
+        catalog && ((body, signal) => catalog.dispatch(
+          body,
+          peerGateway?.peer,
+          () => this.remoteRpcAllowlist.allowsHttp(body.packageName, body.endpoint),
+          signal
+        )),
+        botAllowed
       );
       const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
         peerGateway,
@@ -140050,6 +140393,9 @@ var HostPluginRuntime = class {
   }
   setTerminalEnabled(enabled) {
     this.terminalEnabled = enabled;
+  }
+  pluginHttpOwner(endpoint) {
+    return this.rpcCatalog?.http(endpoint).get(endpoint);
   }
   remoteRpcPlugins() {
     return this.rpcCatalog?.list() ?? [];
@@ -140625,113 +140971,6 @@ async function waitForStartupGrace(startTask, graceMs) {
   }
 }
 
-// packages/plugin/src/plugin-route-dispatcher.ts
-var READ_ONLY_BOT_ENDPOINTS = /* @__PURE__ */ new Set([
-  "state",
-  "hello",
-  "models",
-  "efforts",
-  "providers",
-  "local-agents",
-  "folders",
-  "folder-list",
-  "schedules",
-  "usage",
-  "usage-summary",
-  "memory-view",
-  "memory-history",
-  "chat",
-  "room-chat",
-  "group-rows",
-  "room-progress",
-  "earlier",
-  "notices",
-  "avatar",
-  "avatar-library"
-]);
-function isReadOnlyBotRoute(route, body) {
-  if (route !== "api/bot" || typeof body !== "object" || body === null) return false;
-  const endpoint = body.endpoint;
-  return typeof endpoint === "string" && READ_ONLY_BOT_ENDPOINTS.has(endpoint);
-}
-function createPluginRouteDispatcher(readConnection, readPort, peer) {
-  let cookie;
-  return async (route, body, signal) => {
-    signal.throwIfAborted();
-    const connection = readConnection();
-    const handler = connection?.createSharedFetchHandler?.("/api");
-    const upload = route === "api/session/uploadFileBinary" ? body.payload : void 0;
-    const query = upload === void 0 ? "" : `?${new URLSearchParams({
-      sessionId: upload.sessionId,
-      ...upload.mediaType === void 0 ? {} : { mediaType: upload.mediaType },
-      ...upload.name === void 0 ? {} : { name: upload.name }
-    })}`;
-    const contentType2 = upload === void 0 ? "application/json" : "application/octet-stream";
-    const requestBody = upload === void 0 ? JSON.stringify(body ?? {}) : Buffer.from(upload.data, "base64");
-    let response;
-    if (handler !== void 0 && route !== "plugin/git-worktree/worktree") {
-      response = await withSignal(handler.fetch(new Request(`http://127.0.0.1/${route}${query}`, {
-        method: "POST",
-        headers: { "content-type": contentType2 },
-        body: requestBody,
-        signal
-      }), peer), signal);
-    } else {
-      const port = readPort();
-      if (connection?.authenticatedUrl === void 0 || typeof port !== "number") {
-        return { status: 503, json: { ok: false, error: { code: "gateway/unavailable", message: "The local plugin route carrier is unavailable." } } };
-      }
-      const origin = `http://127.0.0.1:${port}`;
-      const authenticateCookie = async () => {
-        const launch = await fetch(connection.authenticatedUrl(`${origin}/`), { redirect: "manual", signal });
-        await launch.body?.cancel();
-        const setCookie = typeof launch.headers.getSetCookie === "function" ? launch.headers.getSetCookie() : [];
-        return setCookie.map((item) => item.split(";", 1)[0]).join("; ") || void 0;
-      };
-      const postFallback = async () => fetch(`${origin}/${route}${query}`, {
-        method: "POST",
-        headers: { "content-type": contentType2, ...cookie === void 0 ? {} : { cookie } },
-        body: requestBody,
-        signal
-      });
-      if (cookie === void 0) {
-        cookie = await authenticateCookie();
-      }
-      response = await postFallback();
-      if (response.status === 401) {
-        cookie = void 0;
-        if (isReadOnlyBotRoute(route, body)) {
-          const refreshedCookie = await authenticateCookie();
-          if (refreshedCookie !== void 0) {
-            cookie = refreshedCookie;
-            await response.body?.cancel();
-            response = await postFallback();
-            if (response.status === 401) cookie = void 0;
-          }
-        }
-      }
-    }
-    const text = await response.text();
-    let json2 = null;
-    if (text !== "") {
-      try {
-        json2 = JSON.parse(text);
-      } catch {
-        json2 = text;
-      }
-    }
-    return { status: response.status, json: json2 };
-  };
-}
-function withSignal(pending, signal) {
-  return new Promise((resolve13, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    if (signal.aborted) onAbort();
-    void pending.then(resolve13, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
-}
-
 // packages/plugin/src/host-mention-text.ts
 function hasRemoteHostMention(text) {
   return /@.{1,128} \(Remote hostId="[A-Za-z0-9_-]{1,256}"\)/su.test(text);
@@ -141171,8 +141410,8 @@ var LocalPluginUpgrade = class {
    * official manager marks the installed bundle updatable.
    */
   start(version3) {
-    const refused = this.refusal(version3);
-    if (refused !== void 0) return Promise.resolve(refused);
+    const refused2 = this.refusal(version3);
+    if (refused2 !== void 0) return Promise.resolve(refused2);
     this.startFlight ??= this.execute(version3).finally(() => {
       this.startFlight = void 0;
     });
@@ -142017,6 +142256,7 @@ var pluginSettingsNamespace = "ds-harness-remote";
 var DEFAULT_ENTRY_ID = "ds-harness-remote";
 var INCLUDE_ENTRY_PREFIX = "include:";
 function apply(ctx, entry2 = void 0) {
+  ctx.inject(["webServer"], observeWebRoutes);
   const readConfig = () => readEntryConfig(entry2);
   const entryId = locateEntryId(ctx);
   ctx.inject(["settings"], (settingsContext) => {

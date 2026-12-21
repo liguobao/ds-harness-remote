@@ -1,0 +1,29 @@
+{
+  "name": "plugin-http",
+  "cases": [
+    {
+      "name": "plugin-fetch-json",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.route.call",
+        "params": {
+          "route": "plugin.http",
+          "body": { "packageName": "notes", "endpoint": "fetch POST /api/notes/list", "payload": {} }
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "plugin-web-read",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.route.call",
+        "params": {
+          "route": "plugin.http",
+          "body": { "packageName": "notes", "endpoint": "web GET /notes/summary" }
+        }
+      },
+      "expect": { "accepted": true }
+    }
+  ]
+}

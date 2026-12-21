@@ -308,6 +308,10 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.development.set') return ok(await this.changeProfile(() => this.setDevelopment(payload)))
       if (endpoint === 'settings.appearance.set') return ok(await this.changeProfile(() => this.setAppearance(payload)))
       if (endpoint === 'settings.notifications.set') return ok(await this.changeProfile(() => this.setNotifications(payload)))
+      if (endpoint === 'plugin.route.resolve') {
+        const { key } = record(payload)
+        return ok(typeof key === 'string' ? this.host?.pluginHttpOwner?.(key) ?? null : null)
+      }
       if (endpoint === 'settings.get') return ok(await this.settingsView())
       if (endpoint === 'settings.configure') return ok(await this.changeAuthorization(() => this.configure(payload)))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))

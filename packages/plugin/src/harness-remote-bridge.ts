@@ -465,6 +465,7 @@ export class HarnessRemoteBridge {
     private hive?: HiveHost,
     private readonly additionalAllowedEndpoints?: () => Pick<ReadonlySet<string>, 'has'>,
     private readonly remoteSettingsEntryId?: string,
+    private readonly botAllowed?: () => boolean,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
@@ -998,6 +999,7 @@ export class HarnessRemoteBridge {
       controller.abort()
       throw error
     }
+    if (params.endpoint === 'dsBot/feed' && this.botAllowed) source = this.authorizedBotFeed(source)
     if (params.endpoint === '$events') source = this.remoteEventsWithFallback(source, signal)
     if (params.endpoint === 'terminal/watch') source = this.terminal.watch(params.payload, source)
     const historyFollow = params.endpoint === 'session/follow'
@@ -1165,11 +1167,21 @@ export class HarnessRemoteBridge {
   }
 
   private assertAllowed(endpoint: string): void {
+    if ((endpoint === 'dsBot/call' || endpoint === 'dsBot/feed') && this.botAllowed && !this.botAllowed()) {
+      throw new RpcError('METHOD_NOT_ALLOWED', 'DS Bot access is disabled.')
+    }
     if (!allowedEndpoints.has(endpoint) && !TERMINAL_CALLS.has(endpoint) && !TERMINAL_STREAMS.has(endpoint)) {
       throw new RpcError('METHOD_NOT_ALLOWED', 'The requested Harness Remote endpoint is not allowed.')
     }
     if (endpoint === '$events' && !this.gateway.supportsCarrier) {
       throw new RpcError('FEATURE_NOT_SUPPORTED', 'This Harness version does not support Remote event transport.')
+    }
+  }
+
+  private async *authorizedBotFeed(source: AsyncIterable<unknown>): AsyncIterable<unknown> {
+    for await (const frame of source) {
+      this.assertAllowed('dsBot/feed')
+      yield frame
     }
   }
 

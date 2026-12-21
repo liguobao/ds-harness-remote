@@ -837,8 +837,20 @@ export interface TransportStats {
   bytesReceived?: number
 }
 
+/** Exact registration key, never a URL, prefix, query or caller-selected authority. */
+export const pluginHttpCallSchema = z.object({
+  route: z.literal('plugin.http'),
+  body: z.object({
+    packageName: z.string().min(1).max(214),
+    endpoint: z.string().max(256).regex(/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/),
+    payload: z.record(z.string(), z.unknown()).optional(),
+  }).strict(),
+}).strict().refine(({ body }) => body.endpoint.includes(' POST ') === (body.payload !== undefined))
+export type PluginHttpCall = z.infer<typeof pluginHttpCallSchema>
+
 /** Local plugin web route call tunneled inside the authenticated business channel. */
 export type PluginRouteCallParams =
+  | PluginHttpCall
   | { route: 'api/bot' | 'api/session/uploadFileBinary'; body: { endpoint: string; payload?: Record<string, unknown> | null } }
   | { route: 'plugin/git-worktree/worktree'; body: {
     workspaceId: string; repoPath: string; branch: string; cutout?: boolean; name?: string

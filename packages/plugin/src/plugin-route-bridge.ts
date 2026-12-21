@@ -1,4 +1,4 @@
-import { MAX_SECURE_MESSAGE_BYTES, MAX_HARNESS_API_TRANSFER_BYTES } from '@ds-harness-remote/protocol'
+import { pluginHttpCallSchema, type PluginHttpCall, MAX_SECURE_MESSAGE_BYTES, MAX_HARNESS_API_TRANSFER_BYTES } from '@ds-harness-remote/protocol'
 import type { PluginRouteCallParams, PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import type { SafeLogger } from './logging.js'
@@ -235,16 +235,32 @@ export class PluginRouteBridge {
     private readonly observer?: PluginRouteObserver,
     private readonly localDsBotCall?: LocalDsBotCall,
     private readonly worktreeGuard?: WorktreeRouteGuard,
+    private readonly pluginHttp?: (body: PluginHttpCall['body'], signal: AbortSignal) => Promise<PluginRouteCallResult>,
+    private readonly botAllowed?: () => boolean,
   ) {}
 
   async call(input: unknown, transferred = false): Promise<PluginRouteCallResult> {
-    let params: PluginRouteCallParams
+    if (isPlainRecord(input) && input.route === 'plugin.http') {
+      const parsed = pluginHttpCallSchema.safeParse(input)
+      if (!parsed.success || serializedBytes(input) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError('INVALID_MESSAGE', 'Invalid plugin HTTP request.')
+      if (!this.pluginHttp) throw new RpcError('METHOD_NOT_ALLOWED', 'Plugin HTTP access unavailable.')
+      const signal = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS)
+      try {
+        const result = await this.pluginHttp(parsed.data.body, signal)
+        if (serializedBytes(result) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError('RESPONSE_TOO_LARGE', 'Plugin response too large.')
+        return result
+      } catch (error) {
+        if (error instanceof RpcError) throw error
+        throw new RpcError(signal.aborted ? 'TIMEOUT' : 'INTERNAL_ERROR', 'Plugin HTTP request failed.')
+      }
+    }
+    let params: Exclude<PluginRouteCallParams, PluginHttpCall>
     try {
       params = (typeof input === 'object' && input !== null && 'route' in input
         ? input.route === 'api/session/uploadFileBinary' ? imageUploadCallSchema.parse(input)
           : input.route === 'plugin/git-worktree/worktree' ? worktreeCallSchema.parse(input)
             : callSchema.parse(input)
-        : callSchema.parse(input)) as PluginRouteCallParams
+        : callSchema.parse(input)) as Exclude<PluginRouteCallParams, PluginHttpCall>
     } catch (error) {
       if (error instanceof z.ZodError) {
         throw new RpcError('INVALID_MESSAGE', 'The plugin route call is invalid for the remote channel.')
@@ -253,6 +269,9 @@ export class PluginRouteBridge {
     }
     if (serializedBytes(params) > (transferred && params.route === 'api/session/uploadFileBinary' ? MAX_HARNESS_API_TRANSFER_BYTES : MAX_SECURE_MESSAGE_BYTES)) {
       throw new RpcError('INVALID_MESSAGE', `The plugin route call exceeds the ${MAX_SECURE_MESSAGE_BYTES}-byte remote limit.`)
+    }
+    if (params.route === 'api/bot' && this.botAllowed && !this.botAllowed()) {
+      throw new RpcError('METHOD_NOT_ALLOWED', 'DS Bot access is disabled.')
     }
     const dispatchBody = params.route === 'api/bot' ? sanitizeBotRequestBody(params.body) : params.body
     const startedAt = performance.now()

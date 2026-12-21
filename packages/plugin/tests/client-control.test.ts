@@ -244,6 +244,23 @@ describe('ClientControl', () => {
         },
       },
       {
+        name: 'binds registered HTTP calls to the selected Host and strips control metadata',
+        run: async () => {
+          const { context } = createMockContext({
+            activeRemote: vi.fn(() => ({ target: { deviceId: 'host-a' } }) as ConnectedRemote),
+          })
+          const control = new ClientControl(context)
+          const body = { packageName: 'notes', endpoint: 'fetch POST /api/notes/list', payload: {} }
+          const call = (targetDeviceId: string) => control.handleControl('plugin.route', {
+            route: 'plugin.http', targetDeviceId, body,
+          }, signal)
+          expect(await call('host-b')).toMatchObject({ ok: false, error: { details: { remoteCode: 'REMOTE_NOT_CONNECTED' } } })
+          expect(context.pluginRoute).not.toHaveBeenCalled()
+          expect(await call('host-a')).toMatchObject({ ok: true })
+          expect(context.pluginRoute).toHaveBeenCalledWith('plugin.http', body, signal)
+        },
+      },
+      {
         name: 'rejects uploadFileBinary when active remote device mismatches or is missing',
         run: async () => {
           const { context } = createMockContext({

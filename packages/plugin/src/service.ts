@@ -17,6 +17,7 @@ import { LoopbackHost } from './loopback-host.js'
 import { TerminalPolicy } from './terminal-policy.js'
 import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { ConnectionController } from './connection-controller.js'
+import { BOT_ENDPOINT } from './plugin-http-policy.js'
 import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
@@ -272,6 +273,8 @@ export class HostPluginRuntime {
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer)
       const uploadBridge = uploadDispatcher === undefined ? undefined : new PluginRouteBridge(uploadDispatcher, this.logger)
+      const catalog = this.rpcCatalog
+      const botAllowed = () => this.remoteRpcAllowlist.allowsHttp('ds-bot', BOT_ENDPOINT)
       const harnessRemote = peerGateway?.supportsCarrier === true
         ? new HarnessRemoteBridge(
             peerGateway,
@@ -307,6 +310,7 @@ export class HostPluginRuntime {
             undefined,
             () => this.remoteRpcAllowlist,
             remoteSettingsEntryId,
+            botAllowed,
           )
         : undefined
       if (codex && harnessRemote && peerGateway) {
@@ -341,6 +345,9 @@ export class HostPluginRuntime {
         (route, body, result) => this.attention.observeBotResponse(route, body, result),
         localDsBotCall,
         (body, signal) => guardWorktreeRoute(peerGateway, body, signal),
+        catalog && ((body, signal) => catalog.dispatch(body, peerGateway?.peer,
+          () => this.remoteRpcAllowlist.allowsHttp(body.packageName, body.endpoint), signal)),
+        botAllowed,
       )
       const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
           peerGateway,
@@ -424,6 +431,10 @@ export class HostPluginRuntime {
 
   setTerminalEnabled(enabled: boolean): void {
     this.terminalEnabled = enabled
+  }
+
+  pluginHttpOwner(endpoint: string): string | undefined {
+    return this.rpcCatalog?.http(endpoint).get(endpoint)
   }
 
   remoteRpcPlugins(): RemoteRpcPlugin[] {
