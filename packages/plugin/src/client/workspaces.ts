@@ -239,10 +239,6 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry.read())
 
-    // The connected-devices popover is fixed-positioned so the dialog's
-    // overflow clip can never cut off its last row. It opens on the side with
-    // more room in the viewport and scrolls when that side is shorter than
-    // the list.
     const updateConnectedPanelLayout = (): void => {
       const anchor = connectedCountRef.current
       const page = pageRef.current
@@ -550,8 +546,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const passwordVisible = !savingServer && !serverDirty && loginMethod === 'password' && (
       loginMethodManuallySelected.current || (!providersLoading && oauthProviders.length === 0)
     )
-
     const pairingTabAvailable = pairingAvailable && status?.hostAuthorizationAvailable === true
+    const singlePasswordOnly = !providersLoading && !pairingTabAvailable && oauthProviders.length === 0
     const loginTabs = [
       ...(pairingTabAvailable
         ? [{ id: 'dsh-remote-pairing-tab', disabled: busy || savingServer, select: () => selectLoginMethod('device_pairing') }]
@@ -1521,8 +1517,6 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const serverUnavailable = discoveryUnavailable || (status?.host?.online === false
       && status.host.reconnecting && (status.host.lastActiveAt !== undefined || status.host.error === 'CONNECTION_FAILED'))
     const listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === undefined ? devices : [connectingHost]
-    // The chooser already shows its own one-line hint above the list; the
-    // header subtitle would repeat the same instruction.
     const showHeaderDescription = !(needsAuthorization === false && selectedHost === undefined && connectingHost === undefined)
     const computerIcon = React.createElement('svg', {
       className: 'dshRemoteComputerIcon',
@@ -1666,7 +1660,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           }, t('openLocalWorkspaces')) : null,
           React.createElement(React.Fragment, null,
             needsAuthorization === undefined && busy ? loginLoading(React, t('checkingConnection')) : null,
-            needsAuthorization ? React.createElement('section', { className: 'dshRemoteEnable' },
+            needsAuthorization ? React.createElement('section', { className: `dshRemoteEnable${singlePasswordOnly ? ' isSinglePassword' : ''}` },
               React.createElement('div', { className: 'dshRemoteLoginHeading' },
                 React.createElement('a', {
                   href: 'https://github.com/liguobao/ds-harness-remote',
@@ -1674,7 +1668,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                 },
                   React.createElement('strong', { className: 'dshRemoteLoginTitle' }, t('signInClient')),
                   React.createElement('span', null, t('signInClientDescription')))),
-              providersLoading && !pairingTabAvailable ? null : React.createElement('div', { className: 'dshRemoteLoginTabs', role: 'tablist' },
+              (providersLoading && !pairingTabAvailable) || singlePasswordOnly ? null : React.createElement('div', { className: 'dshRemoteLoginTabs', role: 'tablist' },
                 pairingTabAvailable ? React.createElement('button', {
                   type: 'button', role: 'tab', id: 'dsh-remote-pairing-tab',
                   'aria-selected': loginMethod === 'device_pairing', 'aria-controls': 'dsh-remote-pairing-panel',
@@ -1711,8 +1705,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     onComplete: () => refreshRemote() }))
                 : providersLoading ? null : passwordVisible
                 ? React.createElement('div', {
-                  className: 'dshRemoteClientLogin', role: 'tabpanel', id: 'dsh-remote-password-panel',
-                  'aria-labelledby': 'dsh-remote-password-tab',
+                  className: 'dshRemoteClientLogin', id: 'dsh-remote-password-panel',
+                  role: singlePasswordOnly ? undefined : 'tabpanel',
+                  'aria-labelledby': singlePasswordOnly ? undefined : 'dsh-remote-password-tab',
                 },
                   clientVerification.pending
                     ? React.createElement(React.Fragment, null,

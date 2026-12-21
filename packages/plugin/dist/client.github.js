@@ -7843,7 +7843,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         }, `+ ${t("addCustomAcp")}`) : null
       );
       if (props.view === "summary") return React.createElement("span", null, t("pluginDescription"));
-      let orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), loginTabs = [
+      let orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), singlePasswordOnly = !providersLoading && !pairingAvailable && oauthProviders.length === 0, loginTabs = [
         ...pairingAvailable ? [{ id: "dsh-remote-settings-device-pairing-tab", disabled: busy, select: () => selectLoginMethod("device_pairing") }] : [],
         ...orderedQrProviders.map((provider) => ({
           id: `dsh-remote-settings-oauth:${provider.id}-tab`,
@@ -7871,9 +7871,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         "div",
         {
           id: "dsh-remote-inline-signin",
-          className: "dshRemoteInlineSignIn"
+          className: `dshRemoteInlineSignIn${singlePasswordOnly ? " isSinglePassword" : ""}`
         },
-        providersLoading && !pairingAvailable ? null : React.createElement(
+        providersLoading && !pairingAvailable || singlePasswordOnly ? null : React.createElement(
           "div",
           { className: "dshRemoteLoginTabs", role: "tablist", "aria-label": t("signInAccount") },
           pairingAvailable ? React.createElement("button", {
@@ -7929,9 +7929,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             "div",
             {
               className: "dshRemoteClientLogin",
-              role: "tabpanel",
               id: "dsh-remote-settings-password-panel",
-              "aria-labelledby": "dsh-remote-settings-password-tab"
+              role: singlePasswordOnly ? void 0 : "tabpanel",
+              "aria-labelledby": singlePasswordOnly ? void 0 : "dsh-remote-settings-password-tab"
             },
             verification.pending ? React.createElement(
               React.Fragment,
@@ -8598,7 +8598,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       --model-share-inset: 16px;
       --model-share-border: 1px;
       --model-share-action: 32px;
-      --model-share-end: calc(var(--model-share-inset) + var(--model-share-border) + var(--model-share-action));
     }
     .dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
@@ -8644,9 +8643,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading {
       display: grid;
-      /* Align the number field with the right edge of the display names. */
-      grid-template-columns: minmax(0, 1fr) auto var(--model-share-end);
-      column-gap: 8px;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      column-gap: 12px;
     }
     .dshRemoteModelShareHeading>.dshRemoteAcpSummaryMeta { justify-self: end; }
     .dshRemoteModelShareControls {
@@ -8852,11 +8850,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         flex-wrap: wrap;
         justify-content: flex-start;
         gap: 8px;
-        padding-inline-end: calc(var(--model-share-end) + 8px);
+        padding-inline-end: 0;
       }
     }
     @container (max-width: 420px) {
-      .dshRemoteModelShareControls { padding-inline-end: calc(var(--model-share-inset) + var(--model-share-border)); }
+      .dshRemoteModelShareControls { padding-inline-end: 0; }
       .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) auto; }
       .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 1; grid-row: 2; }
       .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 2; grid-row: 1 / 3; }
@@ -9117,7 +9115,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemotePairing .dshRemoteError { white-space:pre-line; }
     `,
       `
-      /* PR #990 review pass: compact host list, toolbar, connected menu, login and pairing alignment. */
       .dshRemoteHosts { --dsh-remote-status-ok: color-mix(in srgb, var(--dsw-alias-state-success-primary) 58%, var(--dsw-alias-label-primary)); }
       .dshRemoteHostToolbar {
         display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px;
@@ -9143,14 +9140,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
 
       .dshRemoteHostList {
         max-height:320px; padding-block:0; border:0; border-top:1px solid var(--dsw-alias-border-l2); border-radius:0;
-        background:transparent; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable;
+        background:transparent; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:auto;
       }
       .dshRemoteHostList.isCollapsed { max-height:none; overflow-y:visible; }
       .dshRemoteHostList>p { margin:12px 4px; }
       .dshRemoteHostList>button {
         width:100%; min-height:58px; flex:0 0 auto; box-sizing:border-box;
         display:flex; align-items:center; justify-content:space-between; gap:16px;
-        padding:10px 20px 10px 4px; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); border-radius:0;
+        padding:10px 4px; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); border-radius:0;
         background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
@@ -9195,6 +9192,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) {
         justify-content:flex-start; align-items:stretch; min-height:360px; padding-block:18px 12px; text-align:start;
       }
+      .dshRemoteEnable.isSinglePassword>.dshRemoteLoginContent,
+      .dshRemoteInlineSignIn.isSinglePassword>.dshRemoteLoginContent { min-height:0; padding-block:10px 6px; }
       .dshRemoteClientLogin>input[autocomplete=one-time-code]+button {
         background:var(--dsw-alias-label-primary); border:0; color:var(--dsw-alias-bg-layer-1);
       }
@@ -9894,7 +9893,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, [open, loginMethod, qrSession, savingServer, serverDirty]);
       let selectLoginMethod = (method) => {
         loginMethodManuallySelected.current = !0, method !== loginMethod && (qrFlowRun.current += 1, setLoginMethod(method), setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setError(void 0));
-      }, orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), pairingTabAvailable = pairingAvailable && status?.hostAuthorizationAvailable === !0, loginTabs = [
+      }, orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), pairingTabAvailable = pairingAvailable && status?.hostAuthorizationAvailable === !0, singlePasswordOnly = !providersLoading && !pairingTabAvailable && oauthProviders.length === 0, loginTabs = [
         ...pairingTabAvailable ? [{ id: "dsh-remote-pairing-tab", disabled: busy || savingServer, select: () => selectLoginMethod("device_pairing") }] : [],
         ...orderedQrProviders.map((provider) => ({
           id: `dsh-remote-oauth:${provider.id}-tab`,
@@ -10464,7 +10463,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               needsAuthorization === void 0 && busy ? loginLoading(React, t("checkingConnection")) : null,
               needsAuthorization ? React.createElement(
                 "section",
-                { className: "dshRemoteEnable" },
+                { className: `dshRemoteEnable${singlePasswordOnly ? " isSinglePassword" : ""}` },
                 React.createElement(
                   "div",
                   { className: "dshRemoteLoginHeading" },
@@ -10479,7 +10478,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     React.createElement("span", null, t("signInClientDescription"))
                   )
                 ),
-                providersLoading && !pairingTabAvailable ? null : React.createElement(
+                providersLoading && !pairingTabAvailable || singlePasswordOnly ? null : React.createElement(
                   "div",
                   { className: "dshRemoteLoginTabs", role: "tablist" },
                   pairingTabAvailable ? React.createElement("button", {
@@ -10540,9 +10539,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     "div",
                     {
                       className: "dshRemoteClientLogin",
-                      role: "tabpanel",
                       id: "dsh-remote-password-panel",
-                      "aria-labelledby": "dsh-remote-password-tab"
+                      role: singlePasswordOnly ? void 0 : "tabpanel",
+                      "aria-labelledby": singlePasswordOnly ? void 0 : "dsh-remote-password-tab"
                     },
                     clientVerification.pending ? React.createElement(
                       React.Fragment,

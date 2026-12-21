@@ -240,7 +240,6 @@ export function installStyle(clientModuleId: string): () => void {
       --model-share-inset: 16px;
       --model-share-border: 1px;
       --model-share-action: 32px;
-      --model-share-end: calc(var(--model-share-inset) + var(--model-share-border) + var(--model-share-action));
     }
     .dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
@@ -286,9 +285,8 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading {
       display: grid;
-      /* Align the number field with the right edge of the display names. */
-      grid-template-columns: minmax(0, 1fr) auto var(--model-share-end);
-      column-gap: 8px;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      column-gap: 12px;
     }
     .dshRemoteModelShareHeading>.dshRemoteAcpSummaryMeta { justify-self: end; }
     .dshRemoteModelShareControls {
@@ -494,11 +492,11 @@ export function installStyle(clientModuleId: string): () => void {
         flex-wrap: wrap;
         justify-content: flex-start;
         gap: 8px;
-        padding-inline-end: calc(var(--model-share-end) + 8px);
+        padding-inline-end: 0;
       }
     }
     @container (max-width: 420px) {
-      .dshRemoteModelShareControls { padding-inline-end: calc(var(--model-share-inset) + var(--model-share-border)); }
+      .dshRemoteModelShareControls { padding-inline-end: 0; }
       .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) auto; }
       .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 1; grid-row: 2; }
       .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 2; grid-row: 1 / 3; }
@@ -759,7 +757,6 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemotePairing .dshRemoteError { white-space:pre-line; }
     `,
     `
-      /* PR #990 review pass: compact host list, toolbar, connected menu, login and pairing alignment. */
       .dshRemoteHosts { --dsh-remote-status-ok: color-mix(in srgb, var(--dsw-alias-state-success-primary) 58%, var(--dsw-alias-label-primary)); }
       .dshRemoteHostToolbar {
         display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px;
@@ -785,14 +782,14 @@ export function installStyle(clientModuleId: string): () => void {
 
       .dshRemoteHostList {
         max-height:320px; padding-block:0; border:0; border-top:1px solid var(--dsw-alias-border-l2); border-radius:0;
-        background:transparent; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable;
+        background:transparent; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:auto;
       }
       .dshRemoteHostList.isCollapsed { max-height:none; overflow-y:visible; }
       .dshRemoteHostList>p { margin:12px 4px; }
       .dshRemoteHostList>button {
         width:100%; min-height:58px; flex:0 0 auto; box-sizing:border-box;
         display:flex; align-items:center; justify-content:space-between; gap:16px;
-        padding:10px 20px 10px 4px; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); border-radius:0;
+        padding:10px 4px; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); border-radius:0;
         background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
@@ -837,6 +834,8 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) {
         justify-content:flex-start; align-items:stretch; min-height:360px; padding-block:18px 12px; text-align:start;
       }
+      .dshRemoteEnable.isSinglePassword>.dshRemoteLoginContent,
+      .dshRemoteInlineSignIn.isSinglePassword>.dshRemoteLoginContent { min-height:0; padding-block:10px 6px; }
       .dshRemoteClientLogin>input[autocomplete=one-time-code]+button {
         background:var(--dsw-alias-label-primary); border:0; color:var(--dsw-alias-bg-layer-1);
       }

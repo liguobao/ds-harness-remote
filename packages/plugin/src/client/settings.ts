@@ -1423,6 +1423,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const passwordVisible = !savingServer && !serverDirty && loginMethod === 'password' && (
       loginMethodManuallySelected.current || (!providersLoading && oauthProviders.length === 0)
     )
+    const singlePasswordOnly = !providersLoading && !pairingAvailable && oauthProviders.length === 0
 
     const loginTabs = [
       ...(pairingAvailable
@@ -1452,9 +1453,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
 
     const inlineSignIn = !signInOpen || association !== undefined ? null : React.createElement('div', {
       id: 'dsh-remote-inline-signin',
-      className: 'dshRemoteInlineSignIn',
+      className: `dshRemoteInlineSignIn${singlePasswordOnly ? ' isSinglePassword' : ''}`,
     },
-      providersLoading && !pairingAvailable ? null : React.createElement('div', { className: 'dshRemoteLoginTabs', role: 'tablist', 'aria-label': t('signInAccount') },
+      (providersLoading && !pairingAvailable) || singlePasswordOnly ? null : React.createElement('div', { className: 'dshRemoteLoginTabs', role: 'tablist', 'aria-label': t('signInAccount') },
         pairingAvailable ? React.createElement('button', {
           type: 'button', role: 'tab', id: 'dsh-remote-settings-device-pairing-tab',
           'aria-selected': loginMethod === 'device_pairing', 'aria-controls': 'dsh-remote-settings-device-pairing-panel',
@@ -1488,8 +1489,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           React.createElement(HostPairingPanel, { key: settingsView?.config.serverUrl ?? '', control: props.control, serverUrl: settingsView?.config.serverUrl ?? '', disabled: busy || !writable || serverDirty, t, onComplete: async () => { const view = await props.control<PluginSettingsView>('settings.get'); applyView(view); setSignInOpen(false); props.onSignIn?.() } }))
         : providersLoading ? null : passwordVisible
         ? React.createElement('div', {
-          className: 'dshRemoteClientLogin', role: 'tabpanel', id: 'dsh-remote-settings-password-panel',
-          'aria-labelledby': 'dsh-remote-settings-password-tab',
+          className: 'dshRemoteClientLogin', id: 'dsh-remote-settings-password-panel',
+          role: singlePasswordOnly ? undefined : 'tabpanel',
+          'aria-labelledby': singlePasswordOnly ? undefined : 'dsh-remote-settings-password-tab',
         },
           verification.pending
             ? React.createElement(React.Fragment, null,
