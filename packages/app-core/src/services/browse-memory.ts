@@ -43,9 +43,16 @@ export const browseScope = (state: {config?: ServerConfig; selectedDevice?: Remo
 export const hostListScope = (config?: { readonly baseUrl?: string | undefined; readonly account?: string | undefined } | undefined): string =>
   config?.baseUrl && config?.account ? JSON.stringify([config.baseUrl, config.account]) : ''
 export const browseKey = (scope: string, id: string): string => JSON.stringify([scope, id])
+type PendingFlush = {
+  epoch: number
+  promise: Promise<void>
+  resolve: () => void
+}
+
 let key: Uint8Array | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
-let writes = Promise.resolve()
+let activeWrite: Promise<void> | undefined
+let pendingFlush: PendingFlush | undefined
 let epoch = 0
 const file = (fs: typeof import('expo-file-system/legacy')) => `${fs.documentDirectory}remote-browse.enc`
 const keyName = 'dshremote.browse-key.v1'
@@ -405,22 +412,86 @@ function snapshot(): Snapshot {
     last: state.last,
   }
 }
-export function flushBrowseMemory(): Promise<void> {
-  if (timer !== undefined) {clearTimeout(timer); timer = undefined}
-  if (!useBrowseMemory.getState().ready || key === undefined) return writes
-  const data = snapshot(), captured = epoch, secret = key
-  writes = writes.catch(() => undefined).then(async () => {
-    if (captured !== epoch) return
-    const encoded = new TextEncoder().encode(JSON.stringify(data))
-    const encrypted = JSON.stringify(encryptFrame(secret, encoded, aad))
+function clearPendingTimer(): void {
+  if (timer !== undefined) {
+    clearTimeout(timer)
+    timer = undefined
+  }
+}
+
+function cancelPendingFlush(): void {
+  if (pendingFlush === undefined) return
+  const stale = pendingFlush
+  pendingFlush = undefined
+  stale.resolve()
+}
+
+function createPendingFlush(captured: number): PendingFlush {
+  let resolve: () => void = () => undefined
+  const promise = new Promise<void>(done => {
+    resolve = done
+  })
+  return { epoch: captured, promise, resolve }
+}
+
+function encryptCurrentSnapshot(secret: Uint8Array): string {
+  const encoded = new TextEncoder().encode(JSON.stringify(snapshot()))
+  return JSON.stringify(encryptFrame(secret, encoded, aad))
+}
+
+async function writeLatestSnapshot(captured: number, secret: Uint8Array): Promise<void> {
+  try {
     const FileSystem = await filesystem()
-    await FileSystem.writeAsStringAsync(`${file(FileSystem)}.tmp`, encrypted)
-    await FileSystem.moveAsync({from: `${file(FileSystem)}.tmp`, to: file(FileSystem)})
-  }).catch(() => {useBrowseMemory.setState({error: strings.comfort.cacheSaveFailed})})
-  return writes
+    if (captured !== epoch) return
+    clearPendingTimer()
+    let encrypted: string | undefined = encryptCurrentSnapshot(secret)
+    const target = file(FileSystem)
+    const tmp = `${target}.tmp`
+    await FileSystem.writeAsStringAsync(tmp, encrypted)
+    encrypted = undefined
+    if (captured !== epoch) return
+    await FileSystem.moveAsync({ from: tmp, to: target })
+  } catch {
+    if (captured === epoch) {
+      useBrowseMemory.setState({ error: strings.comfort.cacheSaveFailed })
+    }
+  }
+}
+
+function drainWrites(): void {
+  if (activeWrite !== undefined) return
+  activeWrite = (async () => {
+    await Promise.resolve()
+    try {
+      while (pendingFlush !== undefined) {
+        const next = pendingFlush
+        pendingFlush = undefined
+        try {
+          if (next.epoch === epoch && key !== undefined && useBrowseMemory.getState().ready) {
+            await writeLatestSnapshot(next.epoch, key)
+          }
+        } finally {
+          next.resolve()
+        }
+      }
+    } finally {
+      activeWrite = undefined
+    }
+  })()
+}
+
+export function flushBrowseMemory(): Promise<void> {
+  clearPendingTimer()
+  if (!useBrowseMemory.getState().ready || key === undefined) {
+    return activeWrite ?? Promise.resolve()
+  }
+  pendingFlush ??= createPendingFlush(epoch)
+  const wait = pendingFlush.promise
+  drainWrites()
+  return wait
 }
 function schedule() {
-  if (timer !== undefined) clearTimeout(timer)
+  clearPendingTimer()
   timer = setTimeout(() => {void flushBrowseMemory()}, 600)
 }
 let hydration: Promise<void> | undefined
@@ -603,9 +674,12 @@ export function browsePreference(patch: Partial<Pick<Snapshot, 'resume' | 'autoC
 }
 export async function clearBrowseMemory(): Promise<void> {
   ++epoch
-  if (timer !== undefined) {clearTimeout(timer); timer = undefined}
-  await writes
+  clearPendingTimer()
+  cancelPendingFlush()
   useBrowseMemory.setState({...empty(), error: undefined})
+  while (activeWrite !== undefined) {
+    await activeWrite
+  }
   await flushBrowseMemory()
 }
 

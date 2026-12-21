@@ -3,12 +3,42 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { RemoteSession, WorkspaceView } from '../src/types'
 
-const {files, keys} = vi.hoisted(() => ({files: new Map<string, string>(), keys: new Map<string, string>()}))
+const {files, keys, fsHooks, cryptoHooks} = vi.hoisted(() => ({
+  files: new Map<string, string>(),
+  keys: new Map<string, string>(),
+  fsHooks: {
+    writeCount: 0,
+    moveCount: 0,
+    onWrite: undefined as ((path: string, value: string) => Promise<void> | void) | undefined,
+    onMove: undefined as ((args: {from: string; to: string}) => Promise<void> | void) | undefined,
+  },
+  cryptoHooks: {
+    encryptCount: 0,
+  },
+}))
+vi.mock('@ds-harness-remote/crypto', async importOriginal => {
+  const actual = await importOriginal<typeof import('@ds-harness-remote/crypto')>()
+  return {
+    ...actual,
+    encryptFrame: (...args: Parameters<typeof actual.encryptFrame>) => {
+      cryptoHooks.encryptCount += 1
+      return actual.encryptFrame(...args)
+    },
+  }
+})
 vi.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///app/', getInfoAsync: async (p: string) => ({exists: files.has(p)}),
   readAsStringAsync: async (p: string) => files.get(p),
-  writeAsStringAsync: async (p: string, value: string) => {files.set(p, value)},
-  moveAsync: async ({from, to}: {from: string; to: string}) => {files.set(to, files.get(from)!); files.delete(from)},
+  writeAsStringAsync: async (p: string, value: string) => {
+    fsHooks.writeCount += 1
+    await fsHooks.onWrite?.(p, value)
+    files.set(p, value)
+  },
+  moveAsync: async ({from, to}: {from: string; to: string}) => {
+    fsHooks.moveCount += 1
+    await fsHooks.onMove?.({from, to})
+    files.set(to, files.get(from)!); files.delete(from)
+  },
 }))
 vi.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
@@ -19,8 +49,17 @@ vi.mock('expo-crypto', () => ({getRandomBytes: (n: number) => globalThis.crypto.
 const load = async () => {vi.resetModules(); const memory = await import('../src/services/browse-memory'); await memory.hydrateBrowseMemory(); return memory}
 const session = (updatedAt: number): RemoteSession => ({sessionId:'codex:s',nativeId:'s',backend:'codex',running:true,blank:false,updatedAt,
   projections:{values:{permissions:{currentValue:'danger-full-access'},remoteStatusKnown:true}}})
-beforeEach(() => {vi.useFakeTimers(); files.clear(); keys.clear()})
-afterEach(() => {vi.clearAllTimers(); vi.useRealTimers()})
+const resetMocks = () => {
+  files.clear()
+  keys.clear()
+  fsHooks.writeCount = 0
+  fsHooks.moveCount = 0
+  fsHooks.onWrite = undefined
+  fsHooks.onMove = undefined
+  cryptoHooks.encryptCount = 0
+}
+beforeEach(() => {vi.useFakeTimers(); resetMocks()})
+afterEach(() => {vi.clearAllTimers(); vi.useRealTimers(); resetMocks()})
 
 it('restores encrypted scoped drafts and sanitized message snapshots without raw image bytes or execution authority', async () => {
   const a = await load()
@@ -360,4 +399,270 @@ it('excludes approval items and handles from message snapshots and legacy hydrat
 
   const c = await load()
   expect(c.getCachedSessionMessages(scope, 's-approval')?.map(item => item.kind)).toEqual(['message', 'tool'])
+})
+
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+it('coalesces concurrent slow-disk flushes to at most one in-flight and one latest pending write while preserving waiter semantics', async () => {
+  await runScenarios([
+    {
+      name: 'coalesces S2..S25 into a single follow-up write while S1 is blocked on slow disk and starts a third pass for S26',
+      run: async () => {
+        const a = await load()
+        const scope = 'scope-slow'
+        const writeGates = [deferred(), deferred(), deferred()]
+        const writeStarted = [deferred(), deferred(), deferred()]
+        let callIndex = 0
+        fsHooks.onWrite = async () => {
+          const idx = callIndex++
+          writeStarted[idx]?.resolve()
+          await writeGates[idx]?.promise
+        }
+
+        a.updateBrowseEntry(scope, 's', { draft: 'S1' })
+        let p1Done = false
+        const p1 = a.flushBrowseMemory().then(() => { p1Done = true })
+        await writeStarted[0]!.promise
+        expect(cryptoHooks.encryptCount).toBe(1)
+        expect(fsHooks.writeCount).toBe(1)
+
+        // Burst of 24 updates while S1 is in flight must not serialize, encrypt, or queue extra snapshots.
+        const pendingWaiters: Promise<void>[] = []
+        let pendingResolvedCount = 0
+        for (let i = 2; i <= 25; i++) {
+          a.updateBrowseEntry(scope, 's', { draft: `S${i}` })
+          pendingWaiters.push(a.flushBrowseMemory().then(() => { pendingResolvedCount += 1 }))
+        }
+        expect(cryptoHooks.encryptCount).toBe(1)
+        expect(fsHooks.writeCount).toBe(1)
+        expect(p1Done).toBe(false)
+        expect(pendingResolvedCount).toBe(0)
+
+        // Complete S1: p1 resolves, and a single coalesced pass for S25 starts.
+        writeGates[0]!.resolve()
+        await p1
+        await writeStarted[1]!.promise
+        expect(p1Done).toBe(true)
+        expect(pendingResolvedCount).toBe(0)
+        expect(cryptoHooks.encryptCount).toBe(2)
+        expect(fsHooks.writeCount).toBe(2)
+
+        // A new update arriving after pass 2 has started must wait for pass 3.
+        a.updateBrowseEntry(scope, 's', { draft: 'S26' })
+        let p26Done = false
+        const p26 = a.flushBrowseMemory().then(() => { p26Done = true })
+
+        writeGates[1]!.resolve()
+        await Promise.all(pendingWaiters)
+        expect(pendingResolvedCount).toBe(24)
+        expect(p26Done).toBe(false)
+
+        await writeStarted[2]!.promise
+        writeGates[2]!.resolve()
+        await p26
+        expect(p26Done).toBe(true)
+        expect(cryptoHooks.encryptCount).toBe(3)
+        expect(fsHooks.writeCount).toBe(3)
+        expect(fsHooks.moveCount).toBe(3)
+
+        const restored = await load()
+        expect(restored.useBrowseMemory.getState().entries[restored.browseKey(scope, 's')]?.draft).toBe('S26')
+      },
+    },
+    {
+      name: 'coalesces synchronous same-tick flushes into one write and cancels redundant debounce timers',
+      run: async () => {
+        const a = await load()
+        const scope = 'scope-sync'
+        a.updateBrowseEntry(scope, 's', { draft: 'T1' })
+        const p1 = a.flushBrowseMemory()
+        a.updateBrowseEntry(scope, 's', { draft: 'T2' })
+        const p2 = a.flushBrowseMemory()
+        a.updateBrowseEntry(scope, 's', { draft: 'T3' })
+        const p3 = a.flushBrowseMemory()
+        await Promise.all([p1, p2, p3])
+        expect(cryptoHooks.encryptCount).toBe(1)
+        expect(fsHooks.writeCount).toBe(1)
+        expect(fsHooks.moveCount).toBe(1)
+
+        // Debounced updates arriving during a slow write are absorbed by the follow-up pass without extra timer flushes.
+        const gate1 = deferred()
+        const started1 = deferred()
+        const move3Done = deferred()
+        let first = true
+        fsHooks.onWrite = async () => {
+          if (!first) return
+          first = false
+          started1.resolve()
+          await gate1.promise
+        }
+        fsHooks.onMove = () => {
+          if (fsHooks.moveCount === 3) move3Done.resolve()
+        }
+        a.updateBrowseEntry(scope, 's', { draft: 'D1' })
+        vi.advanceTimersByTime(600)
+        await started1.promise
+        expect(fsHooks.writeCount).toBe(2)
+
+        a.updateBrowseEntry(scope, 's', { draft: 'D2' })
+        vi.advanceTimersByTime(600)
+        a.updateBrowseEntry(scope, 's', { draft: 'D3' })
+        vi.advanceTimersByTime(600)
+        // Update whose 600ms debounce timer has not fired yet before pass 2 starts.
+        a.updateBrowseEntry(scope, 's', { draft: 'D4' })
+
+        gate1.resolve()
+        await move3Done.promise
+        expect(fsHooks.writeCount).toBe(3)
+        expect(fsHooks.moveCount).toBe(3)
+        vi.advanceTimersByTime(2000)
+        await Promise.resolve()
+        expect(fsHooks.writeCount).toBe(3)
+
+        const restored = await load()
+        expect(restored.useBrowseMemory.getState().entries[restored.browseKey(scope, 's')]?.draft).toBe('D4')
+      },
+    },
+    {
+      name: 'recovers after an in-flight disk error and persists the coalesced latest state',
+      run: async () => {
+        const a = await load()
+        const scope = 'scope-err'
+        const gate1 = deferred()
+        const started1 = deferred()
+        let attempt = 0
+        fsHooks.onWrite = async () => {
+          attempt += 1
+          if (attempt === 1) {
+            started1.resolve()
+            await gate1.promise
+            throw new Error('simulated slow disk failure')
+          }
+        }
+
+        a.updateBrowseEntry(scope, 's', { draft: 'fail-1' })
+        const p1 = a.flushBrowseMemory()
+        await started1.promise
+
+        a.updateBrowseEntry(scope, 's', { draft: 'dropped-2' })
+        const p2 = a.flushBrowseMemory()
+        a.updateBrowseEntry(scope, 's', { draft: 'recovered-3' })
+        const p3 = a.flushBrowseMemory()
+
+        gate1.resolve()
+        await Promise.all([p1, p2, p3])
+        expect(a.useBrowseMemory.getState().error).toBeTruthy()
+        expect(fsHooks.writeCount).toBe(2)
+        expect(fsHooks.moveCount).toBe(1)
+
+        const restored = await load()
+        expect(restored.useBrowseMemory.getState().entries[restored.browseKey(scope, 's')]?.draft).toBe('recovered-3')
+      },
+    },
+  ], resetMocks)
+})
+
+it('isolates account switches and clearBrowseMemory during slow in-flight and pending writes', async () => {
+  await runScenarios([
+    {
+      name: 'cancels pending old-account writes, prevents in-flight move overwrite, and isolates the next account',
+      run: async () => {
+        const a = await load()
+        const scopeA = a.browseScope({
+          config: { baseUrl: 'https://example.com', account: 'alice@example.com' },
+          selectedDevice: { deviceId: 'host-a', identityKey: 'key-a' },
+        } as never)
+        const scopeB = a.browseScope({
+          config: { baseUrl: 'https://example.com', account: 'bob@example.com' },
+          selectedDevice: { deviceId: 'host-b', identityKey: 'key-b' },
+        } as never)
+
+        const gate1 = deferred()
+        const started1 = deferred()
+        let first = true
+        fsHooks.onWrite = async () => {
+          if (!first) return
+          first = false
+          started1.resolve()
+          await gate1.promise
+        }
+
+        a.updateBrowseEntry(scopeA, 's', { draft: 'alice-1' })
+        const p1 = a.flushBrowseMemory()
+        await started1.promise
+
+        // Queue pending Account A updates while alice-1 is stuck on slow disk.
+        a.updateBrowseEntry(scopeA, 's', { draft: 'alice-2' })
+        const p2 = a.flushBrowseMemory()
+        a.updateBrowseEntry(scopeA, 's', { draft: 'alice-3' })
+        const p3 = a.flushBrowseMemory()
+        expect(cryptoHooks.encryptCount).toBe(1)
+
+        // Sign out / switch account before alice-1 finishes writing.
+        const clearing = a.clearBrowseMemory()
+        expect(a.useBrowseMemory.getState().entries).toEqual({})
+
+        // Release alice-1: its stale moveAsync must be skipped, alice-2/alice-3 must never encrypt/write,
+        // and clearBrowseMemory persists an empty snapshot cleanly.
+        gate1.resolve()
+        await Promise.all([p1, p2, p3, clearing])
+        expect(cryptoHooks.encryptCount).toBe(2) // alice-1 + empty clear snapshot
+        expect(fsHooks.writeCount).toBe(2)
+        expect(fsHooks.moveCount).toBe(1) // only the empty clear snapshot moved into place
+        expect(a.useBrowseMemory.getState().error).toBeUndefined()
+
+        const afterClear = await load()
+        expect(afterClear.useBrowseMemory.getState().entries).toEqual({})
+
+        // Account B writes independently after switch without any Account A leakage.
+        afterClear.updateBrowseEntry(scopeB, 's', { draft: 'bob-1' })
+        await afterClear.flushBrowseMemory()
+        const restoredB = await load()
+        expect(restoredB.useBrowseMemory.getState().entries[restoredB.browseKey(scopeA, 's')]).toBeUndefined()
+        expect(restoredB.useBrowseMemory.getState().entries[restoredB.browseKey(scopeB, 's')]?.draft).toBe('bob-1')
+      },
+    },
+    {
+      name: 'suppresses stale-epoch write errors when clearBrowseMemory supersedes a failing write',
+      run: async () => {
+        const a = await load()
+        const scopeA = a.browseScope({
+          config: { baseUrl: 'https://example.com', account: 'alice@example.com' },
+          selectedDevice: { deviceId: 'host-a', identityKey: 'key-a' },
+        } as never)
+        const gate1 = deferred()
+        const started1 = deferred()
+        let attempt = 0
+        fsHooks.onWrite = async () => {
+          attempt += 1
+          if (attempt === 1) {
+            started1.resolve()
+            await gate1.promise
+            throw new Error('stale account disk write failed')
+          }
+        }
+
+        a.updateBrowseEntry(scopeA, 's', { draft: 'alice-fail' })
+        const p1 = a.flushBrowseMemory()
+        await started1.promise
+
+        const clearing = a.clearBrowseMemory()
+        gate1.resolve()
+        await Promise.all([p1, clearing])
+        expect(a.useBrowseMemory.getState().error).toBeUndefined()
+        expect(a.useBrowseMemory.getState().entries).toEqual({})
+
+        const restored = await load()
+        expect(restored.useBrowseMemory.getState().entries).toEqual({})
+      },
+    },
+  ], resetMocks)
 })
