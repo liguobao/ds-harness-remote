@@ -45,6 +45,7 @@ const EXPECTED_LOCALES = [
   'values-fr',
   'values-de',
   'values-ru',
+  'values-pt',
   'values-uk',
 ] as const
 

@@ -57,7 +57,7 @@ Harness `0.1.1-rc.2` ApiProxy-only Hosts are no longer supported; capability dis
   after it is tapped; the app renders the same-origin `scanUrl` locally, polls the one-time QR
   session and then registers this Android device with the returned account token. Large screens
   use a larger code; browser OAuth and email/password sign-in remain available.
-- Show the interface in English, Simplified Chinese, Traditional Chinese, Japanese, Spanish, German, French, Russian, or Ukrainian. Follow Android's current locale by default and persist an explicit in-app language choice across launches. Language settings initially show System default, 简体中文, and English; tap “More ...” to expand all languages. A selected additional language keeps the full list visible.
+- Show the interface in English, Simplified Chinese, Traditional Chinese, Japanese, Spanish, German, French, Russian, Ukrainian, or Brazilian Portuguese. Follow Android's current locale by default and persist an explicit in-app language choice across launches. Language settings initially show System default, 简体中文, and English; tap “More ...” to expand all languages. A selected additional language keeps the full list visible.
 - Show the installed app/build version and the complete open-source repository and latest-release
   addresses in Settings; both addresses open in the system browser.
 - Open saved prompts directly from **Prompts** beside the composer's `+` button. Tap a

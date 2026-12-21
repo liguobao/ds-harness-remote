@@ -122,7 +122,7 @@ export const remoteHostVisibilityCatalogs: Record<AppLanguage, RemoteHostVisibil
     hideOffline: 'Ocultar neste telefone',
     unhideOffline: 'Mostrar novamente',
     hiddenSection: (count: number) => `Hosts offline ocultos (${count})`,
-    hiddenHint: 'Ocultar afeta apenas este telefone e é limpo automaticamente quando o host fica online. Para remover um dispositivo da sua conta, use o console da Web.',
+    hiddenHint: 'O host fica oculto apenas neste telefone e volta a aparecer automaticamente quando fica online. Para remover um dispositivo da sua conta, use o console da Web.',
     allHiddenTitle: 'Hosts offline estão ocultos',
     allHiddenManageBody: 'Abra "Gerenciar hosts remotos" abaixo para mostrá-los novamente.',
     allHiddenSectionBody: 'Mostre os hosts ocultos novamente na seção abaixo.',

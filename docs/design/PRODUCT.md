@@ -16,7 +16,7 @@ Desktop 复用 Harness 原生 UI；Android 提供适合移动端的工作区、�
 - Harness 官方会话、文字/图片 Prompt、历史、模型、权限与审批。
 - 可选 CodeX App Server 和 Cursor / AGY / Pi / OpenCode / Claude / Hermes ACP 后端，通过独立数据面展示其会话。
 - 后端支持范围内的只读工作区文件与交互终端；明确授权的本机开发服务预览。
-- Android 工作区收藏、最近会话快捷入口、跟随系统及英、简中、繁中、日、西、德、法、俄、乌克兰语与浅色/深色主题。
+- Android 工作区收藏、最近会话快捷入口、跟随系统及英、简中、繁中、日、西、德、法、俄、乌克兰语、巴西葡萄牙语与浅色/深色主题。
 - 终端授权通过独立 CLI 提供；dsh-TUI Host 使用同版本独立 `ds-harness-remote-tui` 组合包，见[安装说明](../../packages/tui/README.md)。
 - 后端设置保存后热更新，工作区可用性由实际就绪状态决定。
 
