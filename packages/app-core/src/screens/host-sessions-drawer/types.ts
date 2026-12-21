@@ -98,6 +98,7 @@ export interface RenameTarget {
 }
 
 export interface HostSessionsDrawerBodyProps {
+  visible: boolean
   inline: boolean
   hasBottomInset: boolean
   errorBannerVisible: boolean

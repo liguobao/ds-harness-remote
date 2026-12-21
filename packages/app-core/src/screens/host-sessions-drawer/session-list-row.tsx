@@ -3,9 +3,8 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
-import { hexToRgba, spacing } from '../../ui/theme'
+import { hexToRgba, mixHexColors, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
-import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { OfficialMenuIcons } from '../../ui/official-menu-icons'
 import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
@@ -28,6 +27,7 @@ const RunningRing = memo(function RunningRing({
         duration: 850,
         easing: Easing.linear,
         useNativeDriver: true,
+        isInteraction: false,
       }),
     )
     loop.start()
@@ -67,6 +67,7 @@ export interface SessionListRowProps {
   isFirstInCard: boolean
   isLastInCard: boolean
   attentionStatus?: AttentionStatus
+  animateRunning: boolean
   scheme: Parameters<typeof attentionStatusVisual>[2]
   isPinned: boolean
   isArchived: boolean
@@ -99,6 +100,7 @@ export const SessionListRow = memo(function SessionListRow({
   isFirstInCard,
   isLastInCard,
   attentionStatus,
+  animateRunning,
   scheme,
   isPinned,
   isArchived,
@@ -119,7 +121,6 @@ export const SessionListRow = memo(function SessionListRow({
   onMorePress,
 }: SessionListRowProps) {
   const { highContrast } = useTheme()
-  const reduceMotion = useReduceMotion()
   const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
   const isUrgent = attentionStatus === 'waiting_approval' || attentionStatus === 'failed_unread'
   const titleStyle = StyleSheet.flatten([
@@ -153,7 +154,7 @@ export const SessionListRow = memo(function SessionListRow({
         outlinedGroup && isLastInCard && styles.groupedSessionBottom,
         isLastInCard && styles.sessionRowCardBottom,
         depth > 0 && { paddingLeft: spacing.lg + spacing.xs + depth * 14 },
-        isUrgent && !isSelected && !isDragging && status && { backgroundColor: hexToRgba(status.bg, scheme === 'dark' ? 0.55 : 0.65) },
+        isUrgent && !isSelected && !isDragging && status && { backgroundColor: mixHexColors(status.bg, colors.card, scheme === 'dark' ? 0.55 : 0.65) },
         isSelected && styles.sessionRowSelected,
         pressed && styles.pressedBg,
         isDragging && styles.sessionRowDragging,
@@ -173,7 +174,7 @@ export const SessionListRow = memo(function SessionListRow({
               },
             ]}
           >
-            {attentionStatus === 'running' && !reduceMotion
+            {animateRunning
               ? <RunningRing color={status.fg} style={styles.statusSpinnerRing} />
               : <status.Icon size={12} color={status.fg} strokeWidth={2.4} />}
           </View>

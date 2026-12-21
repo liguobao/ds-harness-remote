@@ -98,6 +98,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
 
   const body = (
     <HostSessionsDrawerBody
+      visible={visible}
       inline={inline}
       hasBottomInset={insets.bottom > 0}
       errorBannerVisible={errorBannerVisible && visible}
