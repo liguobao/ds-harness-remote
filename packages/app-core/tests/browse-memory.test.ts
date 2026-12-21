@@ -608,12 +608,12 @@ it('isolates account switches and clearBrowseMemory during slow in-flight and pe
 
         // Sign out / switch account before alice-1 finishes writing.
         const clearing = a.clearBrowseMemory()
-        expect(a.useBrowseMemory.getState().entries).toEqual({})
 
         // Release alice-1: its stale moveAsync must be skipped, alice-2/alice-3 must never encrypt/write,
         // and clearBrowseMemory persists an empty snapshot cleanly.
         gate1.resolve()
         await Promise.all([p1, p2, p3, clearing])
+        expect(a.useBrowseMemory.getState().entries).toEqual({})
         expect(cryptoHooks.encryptCount).toBe(2) // alice-1 + empty clear snapshot
         expect(fsHooks.writeCount).toBe(2)
         expect(fsHooks.moveCount).toBe(1) // only the empty clear snapshot moved into place
@@ -661,6 +661,48 @@ it('isolates account switches and clearBrowseMemory during slow in-flight and pe
         expect(a.useBrowseMemory.getState().entries).toEqual({})
 
         const restored = await load()
+        expect(restored.useBrowseMemory.getState().entries).toEqual({})
+      },
+    },
+    {
+      name: 'discards late old-account updateBrowseEntry calls arriving while clearBrowseMemory awaits a slow write',
+      run: async () => {
+        const a = await load()
+        const scopeA = a.browseScope({
+          config: { baseUrl: 'https://example.com', account: 'alice@example.com' },
+          selectedDevice: { deviceId: 'host-a', identityKey: 'key-a' },
+        } as never)
+        const gate1 = deferred()
+        const started1 = deferred()
+        let first = true
+        fsHooks.onWrite = async () => {
+          if (!first) return
+          first = false
+          started1.resolve()
+          await gate1.promise
+        }
+
+        a.updateBrowseEntry(scopeA, 's', { draft: 'alice-in-flight' })
+        const p1 = a.flushBrowseMemory()
+        await started1.promise
+
+        const clearing = a.clearBrowseMemory()
+
+        // Simulate a late async callback from the old account restoring a draft while clear awaits disk I/O.
+        a.updateBrowseEntry(scopeA, 's', { draft: 'alice-late-callback' })
+
+        gate1.resolve()
+        await Promise.all([p1, clearing])
+        expect(a.useBrowseMemory.getState().entries).toEqual({})
+
+        // Ensure the late updateBrowseEntry debounce timer was also cancelled by clearBrowseMemory's flush.
+        const writesAfterClear = fsHooks.writeCount
+        vi.advanceTimersByTime(2000)
+        await Promise.resolve()
+        expect(fsHooks.writeCount).toBe(writesAfterClear)
+
+        const restored = await load()
+        expect(restored.useBrowseMemory.getState().entries[restored.browseKey(scopeA, 's')]).toBeUndefined()
         expect(restored.useBrowseMemory.getState().entries).toEqual({})
       },
     },

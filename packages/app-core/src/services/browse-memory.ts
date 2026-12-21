@@ -656,10 +656,10 @@ export async function clearBrowseMemory(): Promise<void> {
   ++epoch
   clearPendingTimer()
   cancelPendingFlush()
-  useBrowseMemory.setState({...empty(), error: undefined})
   while (activeWrite !== undefined) {
     await activeWrite
   }
+  useBrowseMemory.setState({...empty(), error: undefined})
   await flushBrowseMemory()
 }
 
