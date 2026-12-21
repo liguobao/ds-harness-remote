@@ -89,6 +89,8 @@ describe('werift RTC backend', () => {
       name: string
       platform: NodeJS.Platform
       glibcVersion?: string
+      excludeNetwork?: boolean
+      reportThrows?: boolean
       electron?: boolean
       backendEnv?: string
       helperAvailable?: boolean
@@ -125,6 +127,7 @@ describe('werift RTC backend', () => {
         name: 'pure Node Linux glibc opts in to native-inprocess',
         platform: 'linux',
         glibcVersion: '2.39',
+        excludeNetwork: true,
         backendEnv: 'native-inprocess',
         expected: { backend: 'native', helperCalls: 0, nativeCalls: 1, weriftCalls: 0 },
       },
@@ -145,6 +148,12 @@ describe('werift RTC backend', () => {
         name: 'werift override disables external and in-process native on non-musl',
         platform: 'darwin',
         backendEnv: 'werift',
+        expected: { backend: 'werift', helperCalls: 0, nativeCalls: 0, weriftCalls: 1 },
+      },
+      {
+        name: 'Linux restores report settings and uses werift when the glibc probe throws',
+        platform: 'linux',
+        reportThrows: true,
         expected: { backend: 'werift', helperCalls: 0, nativeCalls: 0, weriftCalls: 1 },
       },
       {
@@ -171,9 +180,17 @@ describe('werift RTC backend', () => {
         else delete process.env.ELECTRON_RUN_AS_NODE
 
         const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue(scenario.platform)
-        const report = vi.spyOn(process.report, 'getReport').mockReturnValue({
-          header: scenario.glibcVersion === undefined ? {} : { glibcVersionRuntime: scenario.glibcVersion },
-        } as ReturnType<typeof process.report.getReport>)
+        const networkSettings: boolean[] = []
+        const reporter = {
+          ...process.report,
+          excludeNetwork: scenario.excludeNetwork ?? false,
+          getReport() {
+            networkSettings.push(this.excludeNetwork)
+            if (scenario.reportThrows) throw new Error('diagnostics unavailable')
+            return { header: { glibcVersionRuntime: scenario.glibcVersion } } as ReturnType<typeof process.report.getReport>
+          },
+        }
+        const report = vi.spyOn(process, 'report', 'get').mockReturnValue(reporter)
 
         const helperCreate = vi.fn(() => new CapturingHelperPeerConnection() as unknown as RtcPeerConnection)
         const helperLoad = vi.fn(async () => (scenario.helperAvailable ?? true) ? { create: helperCreate } : undefined)
@@ -194,6 +211,8 @@ describe('werift RTC backend', () => {
           const warn = vi.fn()
           const logger = new SafeLogger({ warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() })
           const factory = await loadFreshFactory({ preferredHostIpv4Candidates: [], interfaces: {}, logger })
+          expect(networkSettings).toEqual(scenario.platform === 'linux' ? [true] : [])
+          expect(reporter.excludeNetwork).toBe(scenario.excludeNetwork ?? false)
           expect(factory).toBeDefined()
           const peer = factory!.create({ iceServers: [] })
           expect(helperLoad).toHaveBeenCalledTimes(scenario.expected.helperCalls)

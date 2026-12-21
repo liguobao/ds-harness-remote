@@ -187,9 +187,19 @@ export function shouldUseWeriftForLinuxLibc(platform: NodeJS.Platform, glibcVers
 function linuxGlibcVersion(): string | undefined {
   if (process.platform !== 'linux') return undefined
   try {
-    const report = process.report.getReport() as { header?: { glibcVersionRuntime?: unknown } }
-    const version = report.header?.glibcVersionRuntime
-    return typeof version === 'string' ? version : undefined
+    const reporter = process.report
+    // Resolving active sockets in a diagnostic report can block the control
+    // handshake for seconds. Only the libc header is needed here.
+    if (!('excludeNetwork' in reporter) || typeof reporter.excludeNetwork !== 'boolean') return undefined
+    const previous = reporter.excludeNetwork
+    try {
+      reporter.excludeNetwork = true
+      const report = reporter.getReport() as { header?: { glibcVersionRuntime?: unknown } }
+      const version = report.header?.glibcVersionRuntime
+      return typeof version === 'string' ? version : undefined
+    } finally {
+      reporter.excludeNetwork = previous
+    }
   } catch { return undefined }
 }
 

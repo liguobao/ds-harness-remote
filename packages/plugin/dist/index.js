@@ -96677,9 +96677,17 @@ function shouldUseWeriftForLinuxLibc(platform3, glibcVersion) {
 function linuxGlibcVersion() {
   if (process.platform !== "linux") return void 0;
   try {
-    const report = process.report.getReport();
-    const version3 = report.header?.glibcVersionRuntime;
-    return typeof version3 === "string" ? version3 : void 0;
+    const reporter = process.report;
+    if (!("excludeNetwork" in reporter) || typeof reporter.excludeNetwork !== "boolean") return void 0;
+    const previous = reporter.excludeNetwork;
+    try {
+      reporter.excludeNetwork = true;
+      const report = reporter.getReport();
+      const version3 = report.header?.glibcVersionRuntime;
+      return typeof version3 === "string" ? version3 : void 0;
+    } finally {
+      reporter.excludeNetwork = previous;
+    }
   } catch {
     return void 0;
   }
