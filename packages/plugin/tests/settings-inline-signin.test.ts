@@ -798,7 +798,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
     // Wait for poll completion -> triggers settings.get which will fail -> shows retry button
     const { el: retryBtn } = await waitForElement(
       render,
-      (n: any) => n.props?.className?.includes('dshRemoteReconnect') && n.children?.[0] === 'retryLoginProviders',
+      (n: any) => n.props?.className?.includes('dshRemoteReconnect') && n.children?.[0] === 'reloadSettings',
       4000
     )
     expect(startCalls).toBe(1)
