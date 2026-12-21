@@ -48,6 +48,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let activeWrite: Promise<void> | undefined
 let pendingFlush: { promise: Promise<void>; resolve: () => void } | undefined
 let epoch = 0
+let clearing = 0
 const file = (fs: typeof import('expo-file-system/legacy')) => `${fs.documentDirectory}remote-browse.enc`
 const keyName = 'dshremote.browse-key.v1'
 const aad = 'dsh-remote-private-browse-v1'
@@ -438,7 +439,7 @@ async function writeLatestSnapshot(captured: number, secret: Uint8Array): Promis
   }
 }
 
-export function flushBrowseMemory(): Promise<void> {
+function enqueueFlush(): Promise<void> {
   clearPendingTimer()
   const secret = key
   if (!useBrowseMemory.getState().ready || secret === undefined) {
@@ -451,6 +452,7 @@ export function flushBrowseMemory(): Promise<void> {
   }
   const wait = pendingFlush.promise
   if (activeWrite === undefined) {
+    const startedEpoch = epoch
     activeWrite = (async () => {
       await Promise.resolve()
       try {
@@ -458,7 +460,9 @@ export function flushBrowseMemory(): Promise<void> {
           const next = pendingFlush
           pendingFlush = undefined
           try {
-            await writeLatestSnapshot(epoch, secret)
+            if (startedEpoch === epoch) {
+              await writeLatestSnapshot(startedEpoch, secret)
+            }
           } finally {
             next.resolve()
           }
@@ -469,6 +473,14 @@ export function flushBrowseMemory(): Promise<void> {
     })()
   }
   return wait
+}
+
+export function flushBrowseMemory(): Promise<void> {
+  if (clearing > 0) {
+    clearPendingTimer()
+    return activeWrite ?? Promise.resolve()
+  }
+  return enqueueFlush()
 }
 function schedule() {
   clearPendingTimer()
@@ -654,13 +666,18 @@ export function browsePreference(patch: Partial<Pick<Snapshot, 'resume' | 'autoC
 }
 export async function clearBrowseMemory(): Promise<void> {
   ++epoch
+  ++clearing
   clearPendingTimer()
   cancelPendingFlush()
-  while (activeWrite !== undefined) {
-    await activeWrite
+  try {
+    while (activeWrite !== undefined) {
+      await activeWrite
+    }
+    useBrowseMemory.setState({...empty(), error: undefined})
+  } finally {
+    --clearing
   }
-  useBrowseMemory.setState({...empty(), error: undefined})
-  await flushBrowseMemory()
+  await enqueueFlush()
 }
 
 /** Local display preference, isolated by server, account, device and pinned identity. */

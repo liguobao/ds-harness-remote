@@ -665,7 +665,7 @@ it('isolates account switches and clearBrowseMemory during slow in-flight and pe
       },
     },
     {
-      name: 'discards late old-account updateBrowseEntry calls arriving while clearBrowseMemory awaits a slow write',
+      name: 'discards late old-account updateBrowseEntry and flushBrowseMemory calls arriving while clearBrowseMemory awaits a slow write',
       run: async () => {
         const a = await load()
         const scopeA = a.browseScope({
@@ -688,18 +688,26 @@ it('isolates account switches and clearBrowseMemory during slow in-flight and pe
 
         const clearing = a.clearBrowseMemory()
 
-        // Simulate a late async callback from the old account restoring a draft while clear awaits disk I/O.
+        // Simulate a late old-account callback restoring a draft, its 600ms debounce timer firing,
+        // and an immediate background/unmount flush while clearBrowseMemory is still awaiting disk I/O.
         a.updateBrowseEntry(scopeA, 's', { draft: 'alice-late-callback' })
+        vi.advanceTimersByTime(600)
+        const lateFlush = a.flushBrowseMemory()
+        expect(cryptoHooks.encryptCount).toBe(1)
 
         gate1.resolve()
-        await Promise.all([p1, clearing])
+        await Promise.all([p1, lateFlush, clearing])
         expect(a.useBrowseMemory.getState().entries).toEqual({})
+        // Only the already-in-flight alice write and the final empty snapshot were encrypted/written,
+        // and only the empty snapshot was ever moved onto remote-browse.enc.
+        expect(cryptoHooks.encryptCount).toBe(2)
+        expect(fsHooks.writeCount).toBe(2)
+        expect(fsHooks.moveCount).toBe(1)
 
-        // Ensure the late updateBrowseEntry debounce timer was also cancelled by clearBrowseMemory's flush.
-        const writesAfterClear = fsHooks.writeCount
+        // Ensure no late debounce timer triggers any follow-up write after clear completes.
         vi.advanceTimersByTime(2000)
         await Promise.resolve()
-        expect(fsHooks.writeCount).toBe(writesAfterClear)
+        expect(fsHooks.writeCount).toBe(2)
 
         const restored = await load()
         expect(restored.useBrowseMemory.getState().entries[restored.browseKey(scopeA, 's')]).toBeUndefined()
