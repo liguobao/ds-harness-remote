@@ -119,6 +119,7 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
         role: 'note',
         tabIndex: 0,
         title: t('remotePluginScopeHint', { name: status.target?.name ?? t('host') }),
+        'data-scope-hint': t('remotePluginScopeHint', { name: status.target?.name ?? t('host') }),
         'aria-label': `${t('remoteModeLabel', { name: status.target?.name ?? t('host') })}. ${t('remotePluginScopeHint', { name: status.target?.name ?? t('host') })}`,
       }, t('remoteModeLabel', { name: status.target?.name ?? t('host') })),
       status.clientAuthRequired ? React.createElement('button', {
