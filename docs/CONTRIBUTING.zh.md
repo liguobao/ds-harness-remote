@@ -155,7 +155,7 @@ node scripts/verify-packed-webrtc.mjs
 
 | 模块 | 路径 | 语言数与校验方式 |
 | --- | --- | --- |
-| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 9 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 8 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/with-remote-foreground-service.js`。 |
+| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 10 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 9 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/with-remote-foreground-service.js`。 |
 | Host 插件注入 UI | `packages/plugin/src/client-locale.ts` | 4 种语言（`en`、`zh`、`ru`、`uk`），由 TypeScript 编译期校验键完整性。 |
 | 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。由 `scripts/check-repository-contracts.mjs`（`repository-contracts.yml` 与 `ci.yml`）强制校验两处目录文件集合与字节完全一致。 |
 | HarmonyOS 客户端 | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 种语言（中/英），由 `node apps/harmony/scripts/check-i18n.mjs` 强制校验。 |

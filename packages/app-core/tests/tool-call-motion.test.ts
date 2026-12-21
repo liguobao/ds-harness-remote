@@ -12,6 +12,7 @@ import {
   type ToolLifecycleState,
 } from '../src/ui/motion'
 import ukUA from '../src/locales/uk-UA'
+import ptBR from '../src/locales/pt-BR'
 import { applyLanguagePreference, getActiveLanguage, strings } from '../src/locales/i18n'
 import {
   computeToolGroupProgress,
@@ -76,6 +77,23 @@ describe('tool-call 5-phase lifecycle motion and reduced-motion contracts', () =
     expect(ukUA.chatProcess.failedCount(3)).toBe('3 помилки')
     expect(ukUA.chatProcess.failedCount(5)).toBe('5 помилок')
     expect(ukUA.chatProcess.failedCount(12)).toBe('12 помилок')
+  })
+
+  it('pt-BR pluralizes tool counts and resolves Portuguese system locales', () => {
+    expect(ptBR.time.locale).toBe('pt-BR')
+    expect(ptBR.chatProcess.toolCallCount(1)).toBe('1 chamada de ferramenta')
+    expect(ptBR.chatProcess.toolCallCount(2)).toBe('2 chamadas de ferramenta')
+    expect(ptBR.chatProcess.failedCount(1)).toBe('1 falha')
+    expect(ptBR.chatProcess.failedCount(3)).toBe('3 falhas')
+    const previous = getActiveLanguage()
+    try {
+      expect(applyLanguagePreference('system', ['pt-BR'])).toBe('pt-BR')
+      expect(applyLanguagePreference('system', ['pt-PT'])).toBe('pt-BR')
+      expect(applyLanguagePreference('system', ['pt'])).toBe('pt-BR')
+      expect(applyLanguagePreference('pt-BR', ['en-US'])).toBe('pt-BR')
+    } finally {
+      applyLanguagePreference(previous)
+    }
   })
 
   it('animates entrance only for live running/pending items when reduced motion is off', () => {
