@@ -65708,6 +65708,15 @@ var workspaceDownloadDescriptorSchema = external_exports.object({
   chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
   office: workspaceOfficeMetadataSchema.strict().optional()
 }).strict();
+function compactPageBoundary(value, beforeSeq, events) {
+  if (value === void 0)
+    return {};
+  const seq = external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(value);
+  if (beforeSeq !== void 0 && seq >= beforeSeq || events?.some((row) => row.event.seq >= 0 && row.event.seq < seq)) {
+    throw new Error("Invalid compact history boundary");
+  }
+  return { compactOldestSeq: seq };
+}
 var historyConfigureSchema = external_exports.union([
   external_exports.object({ compact: external_exports.boolean() }).strict(),
   external_exports.object({ compact: external_exports.literal(true), filterTools: external_exports.literal(true) }).strict()
@@ -82447,6 +82456,7 @@ var AgentAcpClient = class {
       ...contextUsage ? { contextUsage } : {},
       ...running !== void 0 ? { running } : {},
       ...hasMore !== void 0 ? { hasMore } : {},
+      ...compactPageBoundary(result.compactOldestSeq, options?.beforeSeq),
       ...oldestSeq !== void 0 ? { oldestSeq } : {}
     };
   }
