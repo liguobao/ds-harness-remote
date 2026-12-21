@@ -16,7 +16,10 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **外观与触感** · 现在有 13 套强调色可选，包括 Plum。高对比度可跟随系统或手动开关，改善选中文字、输入焦点、代码和终端的可读性。新增触感反馈开关，Android 同时遵循系统振动设置，减少页面切换时的振动。
 - **聊天界面** · 移除对话顶部的毛玻璃遮罩，修复工具调用折叠后仍露出一行文字的问题。Harness 时间线的进度条新增扫光动画。Android 侧栏可显示更长的名称。
 - **任务进度与审批** · 待处理收件箱里，运行中和已完成的任务更容易区分。中途打开会话也能看到模型重试进度，失败详情可长按复制。iOS 将待审批卡片移出滚动列表，避免自动滚动时点不中。
-- **滚动与连接** · Android 切换会话或聊天区域高度变化时，底部跟随和上翻阅读位置更稳定。两端都改进了切换网络后的连接恢复，限制后台重试，并在条件允许时从中继恢复直连。
+- **Codex 消息顺序** · 修复提问有时排在回复后面的问题。即使中途插话、发送回执迟到或重新加载历史记录，提问也会显示在对应回复之前。
+- **阅读位置** · Android 切换会话或聊天区域高度变化时，底部跟随和上翻阅读位置更稳定。
+- **断线恢复** · Android 在后台断线后会分散重连时间，最多尝试三次。iOS 回到前台时会检查连接。两端在网络恢复后都会错开重连时间，条件允许时从中继切回直连。
+- **会话恢复** · 重新连上 Host 后，如果读取历史消息或恢复订阅遇到临时故障，应用会沿用当前连接，最多再试两次。已发送的消息和审批操作不会重复提交。
 
 ### 鸿蒙
 
@@ -34,7 +37,8 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **Host 与登录** · 无界面 Host 可以在保留设备身份的情况下重新授权。扫码配对完成后，设置页会立即刷新登录状态。修复并发登录导致新凭据失效、退出后旧登录请求又恢复授权的问题。
 - **桌面体验** · 启动时减少重复的状态查询。桌面新增任务通知，跳转失败时仍保留未读状态。Windows 启动通过 npm 安装的原生 Codex 时不再弹出终端窗口。
 - **第三方插件授权** · 在 Host 的 Remote 设置中按插件查看和授权已核实的 RPC 方法。插件新增方法后需要再次授权。手动白名单移至「高级设置」，并附有[只读示例插件](https://github.com/liguobao/ds-harness-remote/tree/main/examples/dsh-rpc-demo)。修复编辑白名单时可能重新启用已停用授权的问题。
-- **蜂窝模式设置** · 成员名称和主机名分两行显示，右侧的权限菜单会随窗口变窄。本机 Agent 可切换权限，其他主机的成员只读。若无法确认能恢复原权限，系统会停用「全部放行」。并发保存设置时，各项改动不会再互相覆盖。
+- **网关切换** · 断线后，Host 首次自动重连缓存中的原网关时，等待 WebSocket 升级的时间从 30 秒缩短到 10 秒。收到网关改派通知后，Host 和桌面客户端会重新查询网关地址。
+- **蜂窝模式设置** · 在 Remote 设置中展开「蜂窝模式」，可以查看各群的成员数量。成员名、主机名和权限模式显示在同一行。本机 Agent 可切换权限，其他主机的成员只读。若无法确认能恢复原权限，系统会停用「全部放行」。并发保存设置时，各项改动不会再互相覆盖。
 - **DSH Go 蜂巢（实验性）** · 支持单聊、群聊、分派任务和恢复 Codex、ACP 会话。修复跨模型提供商和旧版 Antigravity 历史遗漏。移除成员或删除群会保留后端原始会话。建群期间删除该群，不再误报创建成功。
 - **蜂巢群发** · DSH Go 可分阶段加载 Agent 列表。在同一台 Host 上，Harness 加载技能目录后，DSH 和 Codex 仍可继续接收下一轮群发。
 - **蜂巢任务** · 回复出错、被截断或成员中途移除时，任务可重新分派。停止任务后，迟到的回复不会写入后续对话。旧请求超时也不会中断同一成员的新任务。
@@ -55,7 +59,10 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **Appearance and haptics** · Choose from 13 accent palettes, including Plum. High contrast can follow the system or be set manually and improves text selection, focus indicators, code and terminal colors. Haptics have a separate switch. Android respects system vibration settings and vibrates less during navigation.
 - **Chat layout** · Removed the blur at the top of chats and fixed a stray line of text below collapsed tool calls. Harness Timeline progress bars now animate, and the Android sidebar shows more of long names.
 - **Tasks and approvals** · Running and completed tasks are easier to distinguish in the inbox. Model retries are visible even if you open a chat mid-run. Long-press error details to copy them. On iOS, approval cards sit outside the scrolling list so automatic scrolling no longer interferes with taps.
-- **Scrolling and connections** · Android keeps your place more reliably when switching chats or resizing the message list. Both platforms recover more reliably after network changes, limit background retries and switch from relay to a direct connection when possible.
+- **Codex message order** · Questions now stay above their replies, even when you steer an ongoing turn, a send acknowledgment arrives late or the app reloads chat history.
+- **Reading position** · Android keeps your place more reliably when switching chats or resizing the message list.
+- **Reconnecting** · After a disconnect, Android spreads out up to three background retries. iOS checks the connection when you return to the app. Both platforms stagger reconnects when the network returns and switch from relay to a direct connection when possible.
+- **Restoring chats** · If loading history or restoring a subscription temporarily fails after a reconnect, the app tries up to two more times on the same connection. It never resends messages or approval decisions during recovery.
 
 ### HarmonyOS
 
@@ -73,7 +80,8 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **Hosts and sign-in** · Reauthorize a headless Host without replacing its identity. Settings refresh as soon as QR pairing completes. Concurrent logins no longer invalidate fresh credentials, and a pending login cannot sign you back in after you sign out.
 - **Desktop** · Startup makes fewer duplicate status requests. Task notifications stay unread if navigation fails. On Windows, starting the native Codex binary installed via npm no longer opens a terminal window.
 - **Third-party plugin permissions** · Review and authorize verified RPC methods by plugin in the Host’s Remote settings. New methods require fresh approval. The manual allowlist is under Advanced settings. A [read-only sample plugin](https://github.com/liguobao/ds-harness-remote/tree/main/examples/dsh-rpc-demo) is available. Editing the allowlist no longer reactivates disabled grants.
-- **Hive settings** · Each member’s name appears above their Host, with a compact permissions menu that fits narrow windows. You can change permissions for local agents. Members on other Hosts are read-only. Hive disables approval bypass if it cannot restore the previous mode. Concurrent settings changes no longer overwrite one another.
+- **Gateway changes** · On the first automatic reconnect to the same cached gateway, the Host now waits 10 seconds instead of 30 for the WebSocket upgrade. Hosts and desktop clients look up a new gateway when the server redirects them.
+- **Hive settings** · Expand Hive in Remote settings to see each group’s member count. Each row shows the member, Host and permission mode. You can change permissions for local agents. Members on other Hosts are read-only. Hive disables approval bypass if it cannot restore the previous mode. Concurrent settings changes no longer overwrite one another.
 - **DSH Go Hive (experimental)** · Chat with individual agents or groups, assign tasks and resume Codex and ACP sessions. History now includes other Codex providers and older Antigravity sessions. Removing a member or deleting a group preserves the original backend sessions. Deleting a group during setup no longer produces a false success message.
 - **Hive broadcasts** · Hosts now accept DSH Go’s requests to load the agent list in stages. On the same Host, DSH and Codex can both receive the next broadcast after Harness loads the skill catalog.
 - **Hive tasks** · Reassign tasks after errors, truncated replies or member removal. Late replies to stopped tasks stay out of later conversations. An earlier request timing out no longer interrupts the same member’s next task.
@@ -82,9 +90,13 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 
 ## 跨主机蜂巢 / Hive across Hosts
 
-**蜂巢跨主机协作** · 两台 Remote Host 开启蜂巢后，在已配对手机上打开「和其他设备互通」即可跨主机群发、点名或派单。访客自动匹配本机工作区，无需额外配置。仅在设备互信时开启互通。
+**蜂巢跨主机协作** · 在两台 Remote Host 的设置中启用「蜂窝模式」，再在已配对手机的 DSH Go 中打开「和其他设备互通」，即可跨主机群发、点名或派单。访客会自动匹配本机工作区。仅在设备互信时开启互通。
 
-**Hive across Hosts** · Enable Hive on both Remote Hosts and turn on cross-device sharing on the paired phone. Guests automatically select a local workspace to respond to broadcasts, mentions and task assignments. Only enable sharing between trusted devices.
+**跨主机派单** · 把席位临时切到其他主机再切回来，仍可给该成员分派之前创建的待办。访客退回任务后，群主也可以将它重新分派给另一台主机上的成员。
+
+**Hive across Hosts** · Enable Hive on both Remote Hosts and turn on cross-device sharing in DSH Go on the paired phone. You can broadcast, mention members and assign tasks across Hosts. Guests automatically select a local workspace. Only enable sharing between trusted devices.
+
+**Task reassignment** · After moving a seat to another Host and back, you can still assign it existing tasks. When a guest returns a task, the group owner can reassign it to a member on another Host.
 
 ## 升级说明 / Upgrade notes
 
