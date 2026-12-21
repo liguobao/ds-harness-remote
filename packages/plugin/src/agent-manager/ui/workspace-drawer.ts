@@ -29,6 +29,8 @@ export type WorkspaceDrawerProps = {
   onClose: () => void
   onCopy: (id: string, value: string) => void
   onQuotePath: (path: string) => void
+  onStartResize?: (event: MouseEvent) => void
+  onResetResize?: () => void
 }
 
 function formatBytes(bytes?: number): string {
@@ -348,6 +350,10 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
 
       if (selectedFile) {
         const diffLines = (gitDiff && !gitDiff.isBinary && gitDiff.diff ? parseDiffLines(gitDiff.diff, true) : undefined) ?? []
+        const badge = statusBadgeOf(selectedFile.status)
+        const fileAdd = selectedFile.additions ?? gitDiff?.additions
+        const fileDel = selectedFile.deletions ?? gitDiff?.deletions
+        const hasFileStats = !gitDiff?.isBinary && ((fileAdd !== undefined && fileAdd !== null && fileAdd > 0) || (fileDel !== undefined && fileDel !== null && fileDel > 0))
         const copyId = `drawer-git-path:${selectedFile.path}`
         return h('div', { className: 'agDrawerBody' },
           h('div', { className: 'agDrawerSubBar' },
@@ -356,7 +362,11 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
               className: 'agBtn isGhost isSm',
               onClick: () => { setSelectedFile(null); setGitDiff(null); setDiffError(null) },
             }, icons.chevronLeft(12), t('agentDrawerBack')),
+            h('span', { className: `agGitBadge ${badge.cls}` }, badge.code),
             h('span', { className: 'agDrawerPath', title: selectedFile.path }, selectedFile.path),
+            hasFileStats ? h('span', { className: 'agDiffStat' },
+              fileAdd !== undefined && fileAdd !== null && fileAdd > 0 ? h('span', { className: 'agDiffAdd' }, `+${fileAdd}`) : null,
+              fileDel !== undefined && fileDel !== null && fileDel > 0 ? h('span', { className: 'agDiffDel' }, `-${fileDel}`) : null) : null,
             h('button', {
               type: 'button',
               className: 'agIconBtn isSm',
@@ -380,6 +390,10 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
             gitDiff?.truncated ? h('div', { className: 'agDrawerNote' }, t('agentGitTruncated')) : null))
       }
 
+      const totalFiles = changesView === 'turns' ? (activeTurn?.totalFiles ?? files.length) : (gitStatus?.totalFiles ?? files.length)
+      const totalAdd = changesView === 'turns' ? (activeTurn?.totalAdditions ?? 0) : (gitStatus?.totalAdditions ?? 0)
+      const totalDel = changesView === 'turns' ? (activeTurn?.totalDeletions ?? 0) : (gitStatus?.totalDeletions ?? 0)
+
       return h('div', { className: 'agDrawerBody' },
         h('div', { className: 'agDrawerControls' },
           h('div', { className: 'agSegGroup' },
@@ -401,6 +415,10 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
                 className: 'agSegBtn' + (scope === s ? ' isActive' : ''),
                 onClick: () => { setScope(s); setSelectedFile(null) },
               }, t(s === 'all' ? 'agentGitScopeAll' : s === 'staged' ? 'agentGitScopeStaged' : 'agentGitScopeUnstaged')))) : null,
+          files.length > 0 ? h('span', { className: 'agDrawerSummary' },
+            h('span', null, String(totalFiles)),
+            totalAdd > 0 ? h('span', { className: 'agDiffAdd' }, `+${totalAdd}`) : null,
+            totalDel > 0 ? h('span', { className: 'agDiffDel' }, `-${totalDel}`) : null) : null,
           gitStatus?.branch ? h('span', { className: 'agGitBranch', title: gitStatus.headShortSha ?? '' },
             icons.gitBranch(11),
             gitStatus.branch,
@@ -458,6 +476,8 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
               },
             }, icons.chevronLeft(12), t('agentDrawerBack')),
             h('span', { className: 'agDrawerPath', title: openFilePath }, openFilePath),
+            lang ? h('span', { className: 'agDrawerMetaTag' }, lang) : null,
+            fileContent ? h('span', { className: 'agDrawerMetaTag' }, `${fileContent.lines}${fileContent.eof ? '' : '+'} L`) : null,
             h('button', {
               type: 'button',
               className: 'agIconBtn isSm',
@@ -557,6 +577,14 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
     }
 
     return h('aside', { className: 'agDrawer', 'aria-label': t(mode === 'changes' ? 'agentGitChanges' : 'agentFilesTitle') },
+      props.onStartResize ? h('div', {
+        className: 'agDrawerResizeHandle',
+        role: 'separator',
+        'aria-orientation': 'vertical',
+        title: t('agentResizeResources'),
+        onMouseDown: props.onStartResize,
+        onDoubleClick: props.onResetResize,
+      }) : null,
       h('div', { className: 'agDrawerHead' },
         h('div', { className: 'agDrawerTabs' },
           h('button', {

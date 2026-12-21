@@ -10,13 +10,17 @@ import { createInteractions, type InteractionsProps } from './ui/interactions.js
 import { createModals, type ModalsProps } from './ui/modals.js'
 import { createPopover } from './ui/popover.js'
 import {
+  clampDrawerWidth,
   clampSidebarWidth,
+  DRAWER_WIDTH_DEFAULT,
   readBoolStorage,
+  readDrawerWidth,
   readSendKeyMode,
   readSidebarWidth,
   SIDEBAR_COLLAPSED_KEY,
   SIDEBAR_WIDTH_DEFAULT,
   writeBoolStorage,
+  writeDrawerWidth,
   writeSendKeyMode,
   writeSidebarWidth,
   type AddWorkspaceState,
@@ -65,6 +69,8 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     const [sidebarCollapsed, setSidebarCollapsed] = React.useState<boolean>(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY))
     const [sidebarWidth, setSidebarWidth] = React.useState<number>(() => readSidebarWidth())
     const [sidebarResizing, setSidebarResizing] = React.useState(false)
+    const [drawerWidth, setDrawerWidth] = React.useState<number>(() => readDrawerWidth())
+    const [drawerResizing, setDrawerResizing] = React.useState(false)
     const [sendKeyMode, setSendKeyMode] = React.useState<SendKeyMode>(() => readSendKeyMode())
     const [addWs, setAddWs] = React.useState<AddWorkspaceState | null>(null)
     const [renameDlg, setRenameDlg] = React.useState<RenameModalState | null>(null)
@@ -76,6 +82,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     const baseTitleRef = React.useRef<string | null>(null)
     const dirReqRef = React.useRef(0)
     const sidebarResizeCleanupRef = React.useRef<(() => void) | null>(null)
+    const drawerResizeCleanupRef = React.useRef<(() => void) | null>(null)
     const composerTextareaRef = React.useRef<HTMLTextAreaElement | null>(null)
     const autoExpanded = React.useRef(false)
 
@@ -200,6 +207,8 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
       return () => {
         sidebarResizeCleanupRef.current?.()
         sidebarResizeCleanupRef.current = null
+        drawerResizeCleanupRef.current?.()
+        drawerResizeCleanupRef.current = null
       }
     }, [])
 
@@ -388,6 +397,41 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     const resetSidebarResize = () => {
       setSidebarWidth(SIDEBAR_WIDTH_DEFAULT)
       writeSidebarWidth(SIDEBAR_WIDTH_DEFAULT)
+    }
+
+    const startDrawerResize = (event: MouseEvent) => {
+      event.preventDefault()
+      drawerResizeCleanupRef.current?.()
+      const startX = event.clientX
+      const renderedW = (event.currentTarget as HTMLElement | null)?.parentElement?.getBoundingClientRect().width
+      const startW = renderedW && renderedW > 0 ? renderedW : drawerWidth
+      let latestW = startW
+      setDrawerResizing(true)
+      const onMove = (moveEvent: MouseEvent) => {
+        // Left-edge handle: dragging left (smaller clientX) widens the right drawer.
+        latestW = clampDrawerWidth(startW + (startX - moveEvent.clientX))
+        setDrawerWidth(latestW)
+      }
+      const cleanup = () => {
+        document.removeEventListener('mousemove', onMove)
+        document.removeEventListener('mouseup', onUp)
+        window.removeEventListener('blur', onUp)
+        if (drawerResizeCleanupRef.current === cleanup) drawerResizeCleanupRef.current = null
+      }
+      const onUp = () => {
+        cleanup()
+        setDrawerResizing(false)
+        writeDrawerWidth(latestW)
+      }
+      drawerResizeCleanupRef.current = cleanup
+      document.addEventListener('mousemove', onMove)
+      document.addEventListener('mouseup', onUp)
+      window.addEventListener('blur', onUp)
+    }
+
+    const resetDrawerResize = () => {
+      setDrawerWidth(DRAWER_WIDTH_DEFAULT)
+      writeDrawerWidth(DRAWER_WIDTH_DEFAULT)
     }
 
     const copyText = (id: string, value: string) => {
@@ -621,6 +665,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     const requiresNativeCua = !!active?.interactions?.some(item => item.requiresNative)
     const allJobs = [...m.watch.jobs.values()]
     const firstPriorityJob = allJobs.find(j => !j.offline && j.status === 'needs_user_input') ?? allJobs[0]
+    const hasUrgentJob = !!firstPriorityJob && firstPriorityJob.status === 'needs_user_input' && !firstPriorityJob.offline
     const activeHostLabel = active ? hostLabel(active.target.hostId) : ''
     const activeWsLabel = active ? workspaceLabel(active.target) : ''
     const activeFullMeta = active
@@ -652,19 +697,19 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
 
     const mainBody = !active
       ? h('div', { className: 'agEmptyStage' },
-        h('div', { style: { color: 'var(--ag-dim)', marginBottom: 4 } }, icons.terminal(28)),
+        h('div', { className: 'agEmptyEmblem' }, icons.terminal(26)),
         h('h2', null, t('agents')),
         h('p', null, t('agentSelect')),
         allJobs.length > 0 ? h('p', { style: { fontSize: 11.5, color: 'var(--ag-dim)' } }, t('agentRestore')) : null,
         h('div', { className: 'agEmptyActions' },
-          h('button', { type: 'button', className: 'agBtn', onClick: () => setCmdKOpen(true) }, icons.search(13), t('agentCmdKTrigger'), h('kbd', { className: 'agKbd' }, '⌘K')),
+          h('button', { type: 'button', className: hasUrgentJob ? 'agBtn' : 'agBtn isPrimary', onClick: () => setCmdKOpen(true) }, icons.search(13), t('agentCmdKTrigger'), h('kbd', { className: 'agKbd' }, '⌘K')),
           h('button', { type: 'button', className: 'agBtn', onClick: () => void m.refreshAll() }, icons.refresh(13), t('refreshRemoteShort')),
           h('button', { type: 'button', className: 'agBtn', onClick: remote }, icons.settings(13), t('agentRemoteShort')),
           firstPriorityJob ? h('button', {
             type: 'button',
-            className: firstPriorityJob.status === 'needs_user_input' && !firstPriorityJob.offline ? 'agBtn isPrimary' : 'agBtn',
+            className: hasUrgentJob ? 'agBtn isPrimary' : 'agBtn',
             onClick: () => openTarget(firstPriorityJob.target, m.tabs.get(keyOf(firstPriorityJob.target))?.title ?? firstPriorityJob.target.sessionId),
-          }, firstPriorityJob.status === 'needs_user_input' && !firstPriorityJob.offline ? t('agentHandle') : t('agentInbox')) : null))
+          }, hasUrgentJob ? t('agentHandle') : t('agentInbox')) : null))
       : !active.target.sessionId
         ? h(WorkspaceHome, {
           model: m,
@@ -679,7 +724,6 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
             workspaceLabel: activeWsLabel,
             sendKeyMode,
             isHero: true,
-            onToggleSendKeyMode: toggleSendKeyMode,
             onRequestConfirm: wrapConfirm,
             onRequestInterrupt: meta => requestInterrupt(active, meta),
             textareaRef: composerTextareaRef,
@@ -689,7 +733,10 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
           onActionError: msg => setTabActionError(keyOf(active.target), msg),
         } satisfies WorkspaceHomeProps)
-        : h('div', { className: 'agBodySplit' + (drawerMode ? ' hasDrawer' : '') },
+        : h('div', {
+          className: 'agBodySplit' + (drawerMode ? ' hasDrawer' : '') + (drawerResizing ? ' isDrawerResizing' : ''),
+          style: drawerMode ? ({ '--drawer-w': `${drawerWidth}px` } as Record<string, string>) : undefined,
+        },
           h('div', { className: 'agBodyMain' },
             h(Timeline, {
               model: m,
@@ -733,7 +780,6 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
                 onRequestNative: (meta, isNeeds) => requestNativeOpen(active.target, meta, isNeeds),
                 onRequestConfirm: wrapConfirm,
               } satisfies InteractionsProps),
-              onToggleSendKeyMode: toggleSendKeyMode,
               onRequestConfirm: wrapConfirm,
               onRequestInterrupt: meta => requestInterrupt(active, meta),
               textareaRef: composerTextareaRef,
@@ -747,6 +793,8 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
             onClose: () => setDrawerMode(null),
             onCopy: copyText,
             onQuotePath: quotePathIntoComposer,
+            onStartResize: startDrawerResize,
+            onResetResize: resetDrawerResize,
           } satisfies WorkspaceDrawerProps) : null)
 
     return h('div', { className: 'dshAgents' },
@@ -806,6 +854,13 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           onToggleDrawer: mode => setDrawerMode(prev => prev === mode ? null : mode),
           onExpandSidebar: expandSidebar,
           onOpenMobileDrawer: () => setMobileDrawer(true),
+          onOpenWorkspaceHome: () => {
+            if (!active) return
+            openTarget({ hostId: active.target.hostId, backend: active.target.backend, workspaceId: active.target.workspaceId }, t('agentNew'))
+          },
+          onCloseTab: () => {
+            if (active && !active.busy && !uncertain(active.receipt)) m.closeTab(active)
+          },
           onCopy: copyText,
           onRequestNative: (meta, isNeeds) => { if (active) requestNativeOpen(active.target, meta, isNeeds) },
           onRequestInterrupt: meta => requestInterrupt(active, meta),

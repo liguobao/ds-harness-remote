@@ -59,7 +59,7 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
         const st = tab.interactionStates?.[item.id]
         const locked = st?.phase === 'submitting' || st?.phase === 'unknown' || m.loading.has('native')
         if (item.requiresNative) {
-          return h('div', { key: item.id, className: 'agInteractionCard', role: 'alert' },
+          return h('div', { key: item.id, className: 'agInteractionCard isApproval', role: 'alert' },
             h('div', { className: 'agInteractionHead' },
               h('span', { className: 'agInteractionTitle' },
                 icons.alert(13),
@@ -86,7 +86,7 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
               void m.holdQuestionTimeout(tab, item.id)
             }
           }
-          return h('div', { key: item.id, className: 'agInteractionCard', role: 'region', 'aria-label': t('agentQuestionAsked') },
+          return h('div', { key: item.id, className: 'agInteractionCard isQuestion', role: 'region', 'aria-label': t('agentQuestionAsked') },
             h('div', { className: 'agInteractionHead' },
               h('span', { className: 'agInteractionTitle' }, t('agentQuestionAsked')),
               remaining !== undefined ? h('span', {
@@ -159,7 +159,7 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
                 onClick: () => void m.reconcileInteraction(tab, item.id),
               }, t('agentRefreshCheck')) : null))
         }
-        return h('div', { key: item.id, className: 'agInteractionCard', role: 'region', 'aria-label': t('agentApprovalAsked') },
+        return h('div', { key: item.id, className: 'agInteractionCard isApproval', role: 'region', 'aria-label': t('agentApprovalAsked') },
           h('div', { className: 'agInteractionHead' },
             h('span', { className: 'agInteractionTitle' }, icons.alert(13), t('agentApprovalAsked')),
             item.toolName ? h('span', { className: 'agToolLabel' }, item.toolName) : null),

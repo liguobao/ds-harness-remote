@@ -15,7 +15,7 @@ export function createTabBar(React: ClientReact, t: Translate, icons: IconSet) {
 
   return function TabBar(props: TabBarProps) {
     const { model: m } = props
-    if (m.tabs.size === 0) return null
+    if (m.tabs.size <= 1) return null
 
     const entries = [...m.tabs.entries()]
     return h('div', { className: 'agTabBar', role: 'tablist', 'aria-label': t('agentTabs') },

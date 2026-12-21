@@ -22,6 +22,8 @@ export type HeaderProps = {
   onToggleDrawer: (mode: 'changes' | 'files') => void
   onExpandSidebar: () => void
   onOpenMobileDrawer: () => void
+  onOpenWorkspaceHome: () => void
+  onCloseTab: () => void
   onCopy: (id: string, value: string) => void
   onRequestNative: (meta: string, isNeeds: boolean) => void
   onRequestInterrupt: (meta: string) => void
@@ -209,6 +211,14 @@ export function createHeader(
           onSelect: () => props.onRequestArchive(fullMeta),
         })
       }
+      menuOptions.push({
+        id: 'close-tab',
+        label: t('agentTabClose'),
+        icon: icons.close(12),
+        disabled: tab.busy || uncertain(tab.receipt),
+        separatorBefore: true,
+        onSelect: props.onCloseTab,
+      })
     } else {
       menuOptions.push(
         {
@@ -235,7 +245,17 @@ export function createHeader(
           onSelect: () => props.onRequestDeleteWorkspace(fullMeta),
         })
       }
+      menuOptions.push({
+        id: 'close-tab',
+        label: t('agentTabClose'),
+        icon: icons.close(12),
+        disabled: tab.busy || uncertain(tab.receipt),
+        separatorBefore: true,
+        onSelect: props.onCloseTab,
+      })
     }
+
+    const compactBreadcrumb = `${props.hostLabel} / ${props.workspaceLabel}`
 
     return h('header', { className: 'agHeader' },
       h('div', { className: 'agHeaderLeft' },
@@ -246,7 +266,15 @@ export function createHeader(
           'aria-label': t('agentResources'),
           onClick: props.onOpenMobileDrawer,
         }, icons.panelLeftOpen(14)),
-        h('span', { className: 'agCrumb', title: breadcrumb }, breadcrumb),
+        sessionId
+          ? h('button', {
+            type: 'button',
+            className: 'agCrumbBtn',
+            title: breadcrumb,
+            onClick: props.onOpenWorkspaceHome,
+          }, compactBreadcrumb)
+          : h('span', { className: 'agCrumb', title: breadcrumb }, compactBreadcrumb),
+        backend !== 'harness' ? h('span', { className: 'agHeaderBackend' }, backend) : null,
         sessionId ? h(React.Fragment, null,
           h('span', { className: 'agCrumbSep' }, '/'),
           editing
@@ -309,23 +337,7 @@ export function createHeader(
             'aria-label': t('agentTurnOutline'),
             'aria-pressed': props.outlineOpen,
             onClick: props.onToggleOutline,
-          }, icons.listOutline(13)),
-          h('button', {
-            type: 'button',
-            className: 'agIconBtn' + (props.drawerMode === 'changes' ? ' isActive' : ''),
-            title: t('agentGitChanges'),
-            'aria-label': t('agentGitChanges'),
-            'aria-pressed': props.drawerMode === 'changes',
-            onClick: () => props.onToggleDrawer('changes'),
-          }, icons.gitBranch(13)),
-          h('button', {
-            type: 'button',
-            className: 'agIconBtn' + (props.drawerMode === 'files' ? ' isActive' : ''),
-            title: t('agentFilesTitle'),
-            'aria-label': t('agentFilesTitle'),
-            'aria-pressed': props.drawerMode === 'files',
-            onClick: () => props.onToggleDrawer('files'),
-          }, icons.folderTree(13))) : null,
+          }, icons.listOutline(13))) : null,
         sessionId
           ? h('button', {
             type: 'button',
@@ -359,6 +371,25 @@ export function createHeader(
             }
           },
         }, icons.refresh(13)),
+        sessionId ? h(React.Fragment, null,
+          h('span', { className: 'agHeaderSep', 'aria-hidden': 'true' }),
+          h('div', { className: 'agHeaderInspector', role: 'group', 'aria-label': `${t('agentGitChanges')} / ${t('agentFilesTitle')}` },
+            h('button', {
+              type: 'button',
+              className: 'agHeaderToolBtn' + (props.drawerMode === 'changes' ? ' isActive' : ''),
+              title: t('agentGitChanges'),
+              'aria-label': t('agentGitChanges'),
+              'aria-pressed': props.drawerMode === 'changes',
+              onClick: () => props.onToggleDrawer('changes'),
+            }, icons.gitBranch(13), h('span', { className: 'agHeaderToolLabel' }, t('agentGitChanges'))),
+            h('button', {
+              type: 'button',
+              className: 'agHeaderToolBtn' + (props.drawerMode === 'files' ? ' isActive' : ''),
+              title: t('agentFilesTitle'),
+              'aria-label': t('agentFilesTitle'),
+              'aria-pressed': props.drawerMode === 'files',
+              onClick: () => props.onToggleDrawer('files'),
+            }, icons.folderTree(13), h('span', { className: 'agHeaderToolLabel' }, t('agentFilesTitle'))))) : null,
         h(PopoverMenu, {
           trigger: icons.more(14),
           triggerClassName: 'agIconBtn',

@@ -14120,7 +14120,7 @@ ${text}` : text);
 
   // packages/plugin/src/agent-manager/ui/shared.ts
   init_page_globals();
-  var SIDEBAR_COLLAPSED_KEY = "dsh-remote:agents:tree-collapsed", SIDEBAR_WIDTH_KEY = "dsh-remote:agents:tree-width", SEND_KEY_MODE_KEY = "dsh-remote:agents:send-key";
+  var SIDEBAR_COLLAPSED_KEY = "dsh-remote:agents:tree-collapsed", SIDEBAR_WIDTH_KEY = "dsh-remote:agents:tree-width", DRAWER_WIDTH_KEY = "dsh-remote:agents:drawer-width", SEND_KEY_MODE_KEY = "dsh-remote:agents:send-key";
   function isDangerousPermission(value) {
     let lower = value.toLowerCase();
     return lower === "danger-full-access" || lower.includes("danger") || lower.includes("full-access") || lower.includes("yolo") || lower.includes("bypass");
@@ -14169,6 +14169,23 @@ ${text}` : text);
   function writeSidebarWidth(width) {
     try {
       page.localStorage?.setItem(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width)));
+    } catch {
+    }
+  }
+  function clampDrawerWidth(value) {
+    return Math.max(300, Math.min(720, Math.round(value)));
+  }
+  function readDrawerWidth() {
+    try {
+      let raw = Number(page.localStorage?.getItem(DRAWER_WIDTH_KEY));
+      return Number.isFinite(raw) && raw > 0 ? clampDrawerWidth(raw) : 440;
+    } catch {
+      return 440;
+    }
+  }
+  function writeDrawerWidth(width) {
+    try {
+      page.localStorage?.setItem(DRAWER_WIDTH_KEY, String(clampDrawerWidth(width)));
     } catch {
     }
   }
@@ -14801,11 +14818,11 @@ ${text}` : text);
             h("span", { className: "agAcDesc" }, item.kind === "directory" ? "dir" : "file")
           ))
         ) : null,
-        h(
+        !sessionId && !isHero ? h(
           "div",
           { className: "agComposerTarget" },
           h("span", { className: "agComposerTargetText" }, t("agentSendTarget", { target: breadcrumb }))
-        ),
+        ) : null,
         uploads.length > 0 ? h(
           "div",
           { className: "agUploadStrip" },
@@ -14916,18 +14933,19 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
               trigger: h(
                 React.Fragment,
                 null,
-                h("span", { className: "agPillBtnLabel" }, activeEfforts.length === 0 && activeEffortName ? `${activeModelName} \xB7 ${activeEffortName}` : activeModelName),
+                h("span", { className: "agPillBtnLabel" }, activeModelName),
+                activeEffortName ? h("span", { className: "agPillBtnMeta" }, activeEffortName) : null,
                 icons.chevronDown(10)
               ),
               triggerClassName: "agPillBtn",
-              triggerTitle: t("agentModel"),
+              triggerTitle: activeEffortName ? `${t("agentModel")} \xB7 ${activeModelName} \xB7 ${activeEffortName}` : t("agentModel"),
               disabled: modelBusy || modelGroups.length === 0,
               placement: "up",
               align: "left",
               searchable: !0,
               searchPlaceholder: t("agentSearchModels"),
               emptyText: t("agentCmdKNoResults"),
-              minWidth: 260,
+              minWidth: 268,
               options: allModels.map((item) => ({
                 id: `${item.provider}\0${item.option.id}`,
                 label: item.option.name,
@@ -14945,18 +14963,27 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
               })),
               footer: activeEfforts.length > 0 ? h(
                 "div",
-                { className: "agEffortSeg" },
-                ...activeEfforts.map((eff) => h("button", {
-                  key: eff.id,
-                  type: "button",
-                  className: "agEffortBtn" + (currentEffortId === eff.id ? " isSelected" : ""),
-                  disabled: modelBusy,
-                  onClick: () => void m.selectModel(tab, {
-                    provider: currentModel.provider,
-                    model: currentModel.model,
-                    reasoningEffort: eff.id
-                  })
-                }, eff.name))
+                { className: "agEffortBox" },
+                h("div", { className: "agEffortLabel" }, t("agentThinkingEffort")),
+                h(
+                  "div",
+                  { className: "agEffortSeg", role: "group", "aria-label": t("agentThinkingEffort") },
+                  ...activeEfforts.map((eff) => h("button", {
+                    key: eff.id,
+                    type: "button",
+                    className: "agEffortBtn" + (currentEffortId === eff.id ? " isSelected" : ""),
+                    title: eff.description,
+                    "aria-pressed": currentEffortId === eff.id,
+                    disabled: modelBusy,
+                    onClick: () => {
+                      eff.id !== currentEffortId && m.selectModel(tab, {
+                        provider: currentModel.provider,
+                        model: currentModel.model,
+                        reasoningEffort: eff.id
+                      });
+                    }
+                  }, eff.name))
+                )
               ) : null
             }) : sessionId && tab.modelsLoading ? h("button", {
               type: "button",
@@ -14968,33 +14995,6 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
               title: t("refreshRemoteShort"),
               onClick: () => void m.loadModels(tab)
             }, icons.refresh(11), h("span", { className: "agPillBtnLabel" }, t("agentModel"))) : null,
-            sessionId && currentModel && activeEfforts.length > 0 ? h(PopoverMenu, {
-              trigger: h(
-                React.Fragment,
-                null,
-                h("span", { className: "agPillBtnLabel" }, activeEffortName || t("agentThinkingEffort")),
-                icons.chevronDown(10)
-              ),
-              triggerClassName: "agPillBtn",
-              triggerTitle: t("agentThinkingEffort"),
-              disabled: modelBusy,
-              placement: "up",
-              align: "left",
-              minWidth: 170,
-              options: activeEfforts.map((eff) => ({
-                id: eff.id,
-                label: eff.name,
-                description: eff.description,
-                selected: currentEffortId === eff.id,
-                onSelect: () => {
-                  eff.id !== currentEffortId && m.selectModel(tab, {
-                    provider: currentModel.provider,
-                    model: currentModel.model,
-                    reasoningEffort: eff.id
-                  });
-                }
-              }))
-            }) : null,
             sessionId && permState && permOptions.length > 0 ? h(PopoverMenu, {
               trigger: h(
                 React.Fragment,
@@ -15091,13 +15091,6 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
             "div",
             { className: "agComposerRight" },
             renderContextRing(),
-            h("button", {
-              type: "button",
-              className: "agSendKeyBtn",
-              title: t(sendKeyMode === "enter" ? "agentSendKeyEnter" : "agentSendKeyModEnter"),
-              "aria-label": t("agentCmdKToggleSendKey"),
-              onClick: props.onToggleSendKeyMode
-            }, sendKeyMode === "enter" ? "\u21B5" : "\u2318\u21B5"),
             sessionId && (status === "running" || status === "needs_user_input") ? h("button", {
               type: "button",
               className: "agSendBtn isStop",
@@ -15236,7 +15229,7 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
           tabKeyRef.current === originKey && (setSaving(!1), setEditing(!1)), props.onRenameError(originKey, t("agentActionFailed"));
         });
       }, stateDotClass = status === "running" ? "isRunning" : status === "needs_user_input" ? "isNeeds" : status === "failed" ? "isFailed" : status === "unavailable" ? "isUnavailable" : "isIdle", menuOptions = [];
-      return sessionId ? (caps.rename && menuOptions.push({
+      sessionId ? (caps.rename && menuOptions.push({
         id: "rename",
         label: t("agentRenameSession"),
         icon: icons.edit(12),
@@ -15295,6 +15288,13 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
         danger: !0,
         disabled: tab.busy || uncertain(tab.receipt) || m.mutating.has(`archive:${tabKey}`),
         onSelect: () => props.onRequestArchive(fullMeta)
+      }), menuOptions.push({
+        id: "close-tab",
+        label: t("agentTabClose"),
+        icon: icons.close(12),
+        disabled: tab.busy || uncertain(tab.receipt),
+        separatorBefore: !0,
+        onSelect: props.onCloseTab
       })) : (menuOptions.push(
         {
           id: "copy-host",
@@ -15316,7 +15316,16 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
         separatorBefore: !0,
         disabled: m.mutating.has(`ws:del:${tabKey}`),
         onSelect: () => props.onRequestDeleteWorkspace(fullMeta)
-      })), h(
+      }), menuOptions.push({
+        id: "close-tab",
+        label: t("agentTabClose"),
+        icon: icons.close(12),
+        disabled: tab.busy || uncertain(tab.receipt),
+        separatorBefore: !0,
+        onSelect: props.onCloseTab
+      }));
+      let compactBreadcrumb = `${props.hostLabel} / ${props.workspaceLabel}`;
+      return h(
         "header",
         { className: "agHeader" },
         h(
@@ -15329,7 +15338,13 @@ ${t("agentUploadFileHint", { fileLimit: formatByteLimit(uploadLimits.fileMaxByte
             "aria-label": t("agentResources"),
             onClick: props.onOpenMobileDrawer
           }, icons.panelLeftOpen(14)),
-          h("span", { className: "agCrumb", title: breadcrumb }, breadcrumb),
+          sessionId ? h("button", {
+            type: "button",
+            className: "agCrumbBtn",
+            title: breadcrumb,
+            onClick: props.onOpenWorkspaceHome
+          }, compactBreadcrumb) : h("span", { className: "agCrumb", title: breadcrumb }, compactBreadcrumb),
+          backend !== "harness" ? h("span", { className: "agHeaderBackend" }, backend) : null,
           sessionId ? h(
             React.Fragment,
             null,
@@ -15390,23 +15405,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
               "aria-label": t("agentTurnOutline"),
               "aria-pressed": props.outlineOpen,
               onClick: props.onToggleOutline
-            }, icons.listOutline(13)),
-            h("button", {
-              type: "button",
-              className: "agIconBtn" + (props.drawerMode === "changes" ? " isActive" : ""),
-              title: t("agentGitChanges"),
-              "aria-label": t("agentGitChanges"),
-              "aria-pressed": props.drawerMode === "changes",
-              onClick: () => props.onToggleDrawer("changes")
-            }, icons.gitBranch(13)),
-            h("button", {
-              type: "button",
-              className: "agIconBtn" + (props.drawerMode === "files" ? " isActive" : ""),
-              title: t("agentFilesTitle"),
-              "aria-label": t("agentFilesTitle"),
-              "aria-pressed": props.drawerMode === "files",
-              onClick: () => props.onToggleDrawer("files")
-            }, icons.folderTree(13))
+            }, icons.listOutline(13))
           ) : null,
           sessionId ? h("button", {
             type: "button",
@@ -15433,6 +15432,31 @@ ${t("agentRenameInlineHint")}` : tab.title,
               m.open(tab.target, tab.title), tab.target.sessionId && (m.loadModels(tab), m.loadControls(tab), m.loadInteractions(tab));
             }
           }, icons.refresh(13)),
+          sessionId ? h(
+            React.Fragment,
+            null,
+            h("span", { className: "agHeaderSep", "aria-hidden": "true" }),
+            h(
+              "div",
+              { className: "agHeaderInspector", role: "group", "aria-label": `${t("agentGitChanges")} / ${t("agentFilesTitle")}` },
+              h("button", {
+                type: "button",
+                className: "agHeaderToolBtn" + (props.drawerMode === "changes" ? " isActive" : ""),
+                title: t("agentGitChanges"),
+                "aria-label": t("agentGitChanges"),
+                "aria-pressed": props.drawerMode === "changes",
+                onClick: () => props.onToggleDrawer("changes")
+              }, icons.gitBranch(13), h("span", { className: "agHeaderToolLabel" }, t("agentGitChanges"))),
+              h("button", {
+                type: "button",
+                className: "agHeaderToolBtn" + (props.drawerMode === "files" ? " isActive" : ""),
+                title: t("agentFilesTitle"),
+                "aria-label": t("agentFilesTitle"),
+                "aria-pressed": props.drawerMode === "files",
+                onClick: () => props.onToggleDrawer("files")
+              }, icons.folderTree(13), h("span", { className: "agHeaderToolLabel" }, t("agentFilesTitle")))
+            )
+          ) : null,
           h(PopoverMenu, {
             trigger: icons.more(14),
             triggerClassName: "agIconBtn",
@@ -15692,7 +15716,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
           if (item.requiresNative)
             return h(
               "div",
-              { key: item.id, className: "agInteractionCard", role: "alert" },
+              { key: item.id, className: "agInteractionCard isApproval", role: "alert" },
               h(
                 "div",
                 { className: "agInteractionHead" },
@@ -15722,7 +15746,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
             };
             return h(
               "div",
-              { key: item.id, className: "agInteractionCard", role: "region", "aria-label": t("agentQuestionAsked") },
+              { key: item.id, className: "agInteractionCard isQuestion", role: "region", "aria-label": t("agentQuestionAsked") },
               h(
                 "div",
                 { className: "agInteractionHead" },
@@ -15811,7 +15835,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
           }
           return h(
             "div",
-            { key: item.id, className: "agInteractionCard", role: "region", "aria-label": t("agentApprovalAsked") },
+            { key: item.id, className: "agInteractionCard isApproval", role: "region", "aria-label": t("agentApprovalAsked") },
             h(
               "div",
               { className: "agInteractionHead" },
@@ -16735,11 +16759,11 @@ ${t("agentRenameInlineHint")}` : tab.title,
   container-type: inline-size;
   position: relative;
   overflow: hidden;
-  --ag-surface-1: var(--dsw-alias-bg-layer-1, Canvas);
-  --ag-surface-2: var(--dsw-alias-bg-layer-2, color-mix(in srgb, Canvas 96%, CanvasText 4%));
-  --ag-surface-3: var(--dsw-alias-bg-layer-3, color-mix(in srgb, Canvas 92%, CanvasText 8%));
+  --ag-surface-1: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base, Canvas));
+  --ag-surface-2: var(--dsw-alias-bg-layer-2, color-mix(in srgb, Canvas 96.5%, CanvasText 3.5%));
+  --ag-surface-3: var(--dsw-alias-bg-layer-3, color-mix(in srgb, Canvas 92.5%, CanvasText 7.5%));
   --ag-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 5%, transparent));
-  --ag-active: color-mix(in srgb, currentColor 8%, transparent);
+  --ag-active: color-mix(in srgb, currentColor 7.5%, transparent);
   --ag-border: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 11%, transparent));
   --ag-border-soft: var(--dsw-alias-border-l3, color-mix(in srgb, currentColor 6.5%, transparent));
   --ag-rule: 1px solid var(--ag-border);
@@ -16749,18 +16773,36 @@ ${t("agentRenameInlineHint")}` : tab.title,
   --ag-dim: var(--dsw-alias-label-tertiary, color-mix(in srgb, currentColor 44%, transparent));
   --ag-brand: var(--dsw-alias-brand-primary, #365fdb);
   --ag-ok: var(--dsw-alias-state-success-primary, #1f9d55);
-  --ag-warn: var(--dsw-alias-state-warn-primary, #d9822b);
-  --ag-danger: var(--dsw-alias-state-danger-primary, #c43f39);
-  --ag-font: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif);
-  --ag-mono: var(--ds-font-family-code, 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, monospace);
-  --ag-shadow-pop: 0 10px 30px color-mix(in srgb, #000 18%, transparent), 0 1px 3px color-mix(in srgb, #000 10%, transparent);
-  --ag-shadow-modal: 0 24px 64px color-mix(in srgb, #000 32%, transparent);
+  --ag-warn: var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-warn-label, #d9822b)));
+  --ag-danger: var(--dsw-alias-state-error-primary, var(--dsw-alias-state-danger-primary, #c43f39));
+  --ag-action-bg: var(--ag-ink);
+  --ag-action-fg: var(--ag-surface-1);
+  --ag-font: var(--dsh-font-family-text, var(--dsw-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif));
+  --ag-mono: var(--dsh-font-family-code, var(--ds-font-family-code, 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, monospace));
+  --ag-shadow-card: 0 1px 2px color-mix(in srgb, #000 5%, transparent);
+  --ag-shadow-composer: 0 4px 18px color-mix(in srgb, #000 6%, transparent), 0 1px 3px color-mix(in srgb, #000 4%, transparent);
+  --ag-shadow-pop: 0 12px 32px color-mix(in srgb, #000 14%, transparent), 0 2px 6px color-mix(in srgb, #000 7%, transparent);
+  --ag-shadow-modal: 0 24px 64px color-mix(in srgb, #000 28%, transparent);
   --ag-col-max: 780px;
   font-family: var(--ag-font);
   font-size: 13px;
   line-height: 1.5;
   color: var(--ag-ink);
   background: var(--ag-surface-1);
+}
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents {
+  --ag-shadow-card: 0 1px 3px color-mix(in srgb, #000 32%, transparent);
+  --ag-shadow-composer: 0 6px 24px color-mix(in srgb, #000 34%, transparent), 0 1px 3px color-mix(in srgb, #000 22%, transparent);
+  --ag-shadow-pop: 0 14px 36px color-mix(in srgb, #000 46%, transparent), 0 2px 6px color-mix(in srgb, #000 28%, transparent);
+  --ag-shadow-modal: 0 28px 72px color-mix(in srgb, #000 58%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-ds-theme-source="light"]) .dshAgents {
+    --ag-shadow-card: 0 1px 3px color-mix(in srgb, #000 32%, transparent);
+    --ag-shadow-composer: 0 6px 24px color-mix(in srgb, #000 34%, transparent), 0 1px 3px color-mix(in srgb, #000 22%, transparent);
+    --ag-shadow-pop: 0 14px 36px color-mix(in srgb, #000 46%, transparent), 0 2px 6px color-mix(in srgb, #000 28%, transparent);
+    --ag-shadow-modal: 0 28px 72px color-mix(in srgb, #000 58%, transparent);
+  }
 }
 .dshAgents *, .dshAgents *::before, .dshAgents *::after { box-sizing: border-box; }
 .dshAgents * { scrollbar-width: thin; }
@@ -16960,6 +17002,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   gap: 6px;
 }
 .dshAgents .agInboxRow {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
@@ -16968,12 +17011,23 @@ ${t("agentRenameInlineHint")}` : tab.title,
   border-radius: 7px;
   font-size: 12px;
   color: var(--ag-ink);
-  transition: background .1s ease;
+  transition: background .1s ease, box-shadow .1s ease;
 }
 .dshAgents .agInboxRow:hover { background: var(--ag-hover); }
-.dshAgents .agInboxRow.isSelected { background: var(--ag-active); font-weight: 500; }
-.dshAgents .agInboxRow.isNeeds { background: color-mix(in srgb, var(--ag-warn) 9%, transparent); }
-.dshAgents .agInboxRow.isNeeds:hover { background: color-mix(in srgb, var(--ag-warn) 14%, transparent); }
+.dshAgents .agInboxRow.isSelected { background: var(--ag-surface-1); font-weight: 500; box-shadow: 0 1px 2px color-mix(in srgb, #000 6%, transparent), inset 0 0 0 1px var(--ag-border-soft); }
+.dshAgents .agInboxRow.isNeeds { background: color-mix(in srgb, var(--ag-warn) 5.5%, transparent); }
+.dshAgents .agInboxRow.isNeeds::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--ag-warn);
+}
+.dshAgents .agInboxRow.isNeeds:hover { background: color-mix(in srgb, var(--ag-warn) 9.5%, transparent); }
+.dshAgents .agInboxRow.isNeeds.isSelected { background: var(--ag-surface-1); }
 .dshAgents .agInboxMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dshAgents .agInboxTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.3; }
 .dshAgents .agInboxMeta { font-size: 10.5px; color: var(--ag-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -17025,7 +17079,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   min-width: 0;
 }
 .dshAgents .agWsRow:hover, .dshAgents .agFavRow:hover { background: var(--ag-hover); }
-.dshAgents .agWsRow.isSelected, .dshAgents .agFavRow.isSelected { background: var(--ag-active); }
+.dshAgents .agWsRow.isSelected, .dshAgents .agFavRow.isSelected { background: var(--ag-surface-1); box-shadow: 0 1px 2px color-mix(in srgb, #000 5%, transparent), inset 0 0 0 1px var(--ag-border-soft); }
 .dshAgents .agWsExpandBtn {
   width: 20px;
   height: 26px;
@@ -17056,11 +17110,13 @@ ${t("agentRenameInlineHint")}` : tab.title,
 }
 .dshAgents .agBackendTag {
   font-family: var(--ag-mono);
-  font-size: 10px;
+  font-size: 9.5px;
+  line-height: 15px;
   color: var(--ag-dim);
-  padding: 0 4px;
+  padding: 0 4.5px;
   border-radius: 4px;
-  background: color-mix(in srgb, currentColor 4.5%, transparent);
+  border: var(--ag-rule-soft);
+  background: color-mix(in srgb, currentColor 2.5%, transparent);
   white-space: nowrap;
   flex: 0 0 auto;
 }
@@ -17082,7 +17138,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   min-width: 0;
 }
 .dshAgents .agThreadRow:hover { background: var(--ag-hover); }
-.dshAgents .agThreadRow.isSelected { background: var(--ag-active); }
+.dshAgents .agThreadRow.isSelected { background: var(--ag-surface-1); box-shadow: 0 1px 2px color-mix(in srgb, #000 5%, transparent), inset 0 0 0 1px var(--ag-border-soft); }
 .dshAgents .agThreadBtn {
   flex: 1;
   min-width: 0;
@@ -17198,17 +17254,17 @@ ${t("agentRenameInlineHint")}` : tab.title,
   flex-shrink: 0;
   background: var(--ag-surface-1);
   position: relative;
-  z-index: 6;
+  z-index: 23;
 }
 .dshAgents .agHeaderLeft {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
   flex: 1;
 }
 .dshAgents .agHeaderMobileToggle { display: none; }
-.dshAgents .agCrumb {
+.dshAgents .agCrumb, .dshAgents .agCrumbBtn {
   font-size: 12px;
   color: var(--ag-dim);
   white-space: nowrap;
@@ -17216,8 +17272,27 @@ ${t("agentRenameInlineHint")}` : tab.title,
   text-overflow: ellipsis;
   max-width: 42%;
   flex: 0 1 auto;
+  border-radius: 5px;
+  padding: 2px 5px;
 }
-.dshAgents .agCrumbSep { color: var(--ag-dim); opacity: 0.55; flex: 0 0 auto; }
+.dshAgents .agCrumbBtn {
+  margin-left: -5px;
+  transition: background .1s ease, color .1s ease;
+}
+.dshAgents .agCrumbBtn:hover { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agHeaderBackend {
+  font-family: var(--ag-mono);
+  font-size: 9.5px;
+  line-height: 15px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: var(--ag-rule-soft);
+  color: var(--ag-dim);
+  background: color-mix(in srgb, currentColor 2.5%, transparent);
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.dshAgents .agCrumbSep { color: var(--ag-dim); opacity: 0.45; flex: 0 0 auto; }
 .dshAgents .agHeaderTitle {
   font-size: 13px;
   font-weight: 600;
@@ -17227,7 +17302,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   white-space: nowrap;
   min-width: 0;
   max-width: 46%;
-  padding: 2px 4px;
+  padding: 2px 5px;
   border-radius: 5px;
 }
 .dshAgents .agHeaderTitle.isEditable { cursor: text; }
@@ -17257,9 +17332,47 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agHeaderRight {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex: 0 0 auto;
 }
+.dshAgents .agHeaderSep {
+  width: 1px;
+  height: 16px;
+  background: var(--ag-border);
+  margin: 0 5px;
+  flex: 0 0 auto;
+}
+.dshAgents .agHeaderInspector {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 1px;
+  border-radius: 8px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  margin-right: 4px;
+  flex: 0 0 auto;
+}
+.dshAgents .agHeaderToolBtn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ag-muted);
+  white-space: nowrap;
+  transition: background .12s ease, color .12s ease, box-shadow .12s ease;
+}
+.dshAgents .agHeaderToolBtn:hover:not(:disabled) { color: var(--ag-ink); background: var(--ag-hover); }
+.dshAgents .agHeaderToolBtn.isActive {
+  color: var(--ag-ink);
+  background: var(--ag-surface-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 8%, transparent);
+}
+.dshAgents .agHeaderToolLabel { white-space: nowrap; }
 .dshAgents .agInlineAlert {
   max-width: var(--ag-col-max);
   width: calc(100% - 36px);
@@ -17282,7 +17395,17 @@ ${t("agentRenameInlineHint")}` : tab.title,
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 20px 24px 28px;
+  padding: 20px 24px 36px;
+}
+.dshAgents .agScrollFade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 26px;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(180deg, transparent 0%, var(--ag-surface-1) 100%);
 }
 .dshAgents .agColumn {
   width: 100%;
@@ -17290,14 +17413,14 @@ ${t("agentRenameInlineHint")}` : tab.title,
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 .dshAgents .agColumn > * { flex-shrink: 0; }
 .dshAgents .agEarlierWrap { display: flex; justify-content: center; padding-bottom: 4px; }
 .dshAgents .agJumpBottom {
   position: absolute;
   right: 24px;
-  bottom: 12px;
+  bottom: 14px;
   z-index: 5;
   height: 30px;
   padding: 0 12px;
@@ -17314,32 +17437,34 @@ ${t("agentRenameInlineHint")}` : tab.title,
 }
 .dshAgents .agJumpBottom:hover { background: var(--ag-surface-2); }
 
-/* User Prompt Bubble (right-aligned, matching RN app) */
+/* User Prompt Card (left-axis editorial style matching Claude Code / Codex / AGY) */
 .dshAgents .agPromptWrap {
-  align-self: flex-end;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  max-width: min(84%, 620px);
+  align-items: flex-start;
+  gap: 5px;
+  max-width: 100%;
   min-width: 0;
 }
+.dshAgents .agPromptWrap:not(:first-child) { margin-top: 14px; }
 .dshAgents .agPrompt {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
   max-width: 100%;
-  padding: 9px 14px;
-  border-radius: 14px 4px 14px 14px;
-  background: color-mix(in srgb, var(--ag-brand) 10%, var(--ag-surface-2));
-  border: 1px solid color-mix(in srgb, var(--ag-brand) 18%, var(--ag-border));
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--ag-surface-2);
+  border: var(--ag-rule-soft);
 }
 .dshAgents .agPrompt.isMediaOnly {
   padding: 0;
   background: transparent;
   border: 0;
 }
-.dshAgents .agPrompt .agImgGallery { justify-content: flex-end; }
+.dshAgents .agPrompt .agImgGallery { justify-content: flex-start; }
 .dshAgents .agPromptText {
   margin: 0;
   white-space: pre-wrap;
@@ -17347,8 +17472,8 @@ ${t("agentRenameInlineHint")}` : tab.title,
   user-select: text;
   text-align: start;
   font-family: var(--ag-font);
-  font-size: 13.5px;
-  line-height: 1.58;
+  font-size: 14px;
+  line-height: 1.6;
   color: var(--ag-ink);
 }
 .dshAgents .agPromptText.isClamped {
@@ -17358,7 +17483,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   mask-image: linear-gradient(180deg, #000 72%, transparent 100%);
 }
 .dshAgents .agPromptToggle {
-  align-self: flex-end;
+  align-self: flex-start;
   font-size: 11px;
   font-weight: 500;
   color: var(--ag-muted);
@@ -17369,15 +17494,15 @@ ${t("agentRenameInlineHint")}` : tab.title,
   font-size: 11px;
   color: var(--ag-dim);
   max-width: 100%;
-  align-self: flex-end;
-  text-align: end;
+  align-self: flex-start;
+  text-align: start;
 }
 .dshAgents .agReminderTag > summary {
   cursor: pointer;
   list-style: none;
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 5px;
   padding: 1px 0;
   user-select: none;
@@ -17403,13 +17528,28 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agProse {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  font-size: 13.5px;
-  line-height: 1.66;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.68;
   color: var(--ag-ink);
   user-select: text;
   overflow-wrap: anywhere;
-  padding: 1px 2px;
+  padding: 2px 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dshAgents .agProse.isStreaming > p:last-child::after,
+  .dshAgents .agProse.isStreaming > ul:last-child > li:last-child::after,
+  .dshAgents .agProse.isStreaming > ol:last-child > li:last-child::after {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 14px;
+    margin-left: 3px;
+    vertical-align: -2px;
+    border-radius: 2px;
+    background: var(--ag-brand);
+    animation: dshAgCursor 0.9s steps(2, start) infinite;
+  }
 }
 .dshAgents .agProse p { margin: 0; }
 .dshAgents .agProse h1, .dshAgents .agProse h2, .dshAgents .agProse h3, .dshAgents .agProse h4 {
@@ -17550,7 +17690,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agToolSummary {
   font-family: var(--ag-mono);
   font-size: 11.5px;
-  color: var(--ag-dim);
+  color: var(--ag-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -17586,6 +17726,12 @@ ${t("agentRenameInlineHint")}` : tab.title,
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+}
+.dshAgents .agToolPreHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .dshAgents .agToolPreLabel {
   font-size: 10px;
@@ -17639,6 +17785,10 @@ ${t("agentRenameInlineHint")}` : tab.title,
   user-select: none;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+}
+.dshAgents .agDiffGutter:nth-child(2) {
+  border-right: var(--ag-rule-soft);
+  margin-right: 2px;
 }
 .dshAgents .agDiffSign { text-align: center; user-select: none; font-weight: 600; }
 .dshAgents .agDiffRow.isAdd .agDiffSign { color: var(--ag-ok); }
@@ -17737,6 +17887,16 @@ ${t("agentRenameInlineHint")}` : tab.title,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .dshAgents .agLiveRow:not(.isRetrying) .agLiveLabel {
+    background: linear-gradient(90deg, var(--ag-muted) 0%, var(--ag-muted) 35%, var(--ag-ink) 50%, var(--ag-muted) 65%, var(--ag-muted) 100%);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: dshAgShimmer 2.1s linear infinite;
+  }
+}
 .dshAgents .agLiveTime {
   font-family: var(--ag-mono);
   font-size: 11px;
@@ -17796,13 +17956,23 @@ ${t("agentRenameInlineHint")}` : tab.title,
   overflow-y: auto;
 }
 .dshAgents .agInteractionCard {
-  padding: 11px 13px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--ag-warn) 40%, transparent);
-  background: color-mix(in srgb, var(--ag-warn) 6.5%, var(--ag-surface-1));
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-1);
+  box-shadow: var(--ag-shadow-card);
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.dshAgents .agInteractionCard.isApproval {
+  border-left: 3px solid var(--ag-warn);
+}
+.dshAgents .agInteractionCard.isQuestion {
+  border-left: 3px solid var(--ag-brand);
+}
+.dshAgents .agInteractionCard.isQuestion .agInteractionTitle {
+  color: var(--ag-ink);
 }
 .dshAgents .agInteractionHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .dshAgents .agQuestionCountdown {
@@ -18040,19 +18210,35 @@ ${t("agentRenameInlineHint")}` : tab.title,
 /* Unified Floating Composer */
 .dshAgents .agComposer {
   position: relative;
-  border-radius: 13px;
+  border-radius: 16px;
   border: var(--ag-rule);
-  background: var(--ag-surface-2);
-  padding: 9px 11px 8px;
+  background: var(--ag-surface-1);
+  box-shadow: var(--ag-shadow-composer);
+  padding: 11px 13px 9px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   transition: border-color .14s ease, background .14s ease, box-shadow .14s ease;
 }
-.dshAgents .agComposer:focus-within {
-  background: var(--ag-surface-1);
-  border-color: color-mix(in srgb, var(--ag-brand) 48%, transparent);
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ag-brand) 10%, transparent);
+.dshAgents .agComposer:focus-within:not(.isDragOver) {
+  border-color: color-mix(in srgb, var(--ag-ink) 26%, transparent);
+  box-shadow: 0 6px 24px color-mix(in srgb, #000 9%, transparent), 0 0 0 1px color-mix(in srgb, var(--ag-ink) 8%, transparent);
+}
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agComposer {
+  background: var(--ag-surface-2);
+}
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agComposer:focus-within:not(.isDragOver) {
+  border-color: color-mix(in srgb, var(--ag-ink) 28%, transparent);
+  box-shadow: 0 8px 28px color-mix(in srgb, #000 42%, transparent), 0 0 0 1px color-mix(in srgb, var(--ag-ink) 10%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agComposer {
+    background: var(--ag-surface-2);
+  }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agComposer:focus-within:not(.isDragOver) {
+    border-color: color-mix(in srgb, var(--ag-ink) 28%, transparent);
+    box-shadow: 0 8px 28px color-mix(in srgb, #000 42%, transparent), 0 0 0 1px color-mix(in srgb, var(--ag-ink) 10%, transparent);
+  }
 }
 .dshAgents .agComposerTarget {
   display: flex;
@@ -18110,16 +18296,16 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agPillBtn:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
 .dshAgents .agPillBtn.isOpen { background: var(--ag-active); color: var(--ag-ink); }
 .dshAgents .agPillBtn.isDanger { color: var(--ag-warn); border-color: color-mix(in srgb, var(--ag-warn) 36%, transparent); background: color-mix(in srgb, var(--ag-warn) 8%, transparent); }
-.dshAgents .agPillBtnLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dshAgents .agSendKeyBtn {
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 5px;
+.dshAgents .agPillBtnLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dshAgents .agPillBtnMeta {
   font-size: 10.5px;
   color: var(--ag-dim);
+  padding: 0 4.5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  flex: 0 0 auto;
   white-space: nowrap;
 }
-.dshAgents .agSendKeyBtn:hover { color: var(--ag-muted); background: var(--ag-hover); }
 .dshAgents .agContextRingBtn {
   height: 26px;
   padding: 0 6px;
@@ -18135,21 +18321,24 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agContextRingBtn.isWarn { color: var(--ag-warn); }
 .dshAgents .agContextRingBtn.isDanger { color: var(--ag-danger); }
 .dshAgents .agSendBtn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--ag-brand);
-  color: #fff;
+  background: var(--ag-action-bg);
+  color: var(--ag-action-fg);
   flex: 0 0 auto;
-  transition: background .12s ease, opacity .12s ease;
+  transition: background .12s ease, color .12s ease, transform .1s ease;
 }
-.dshAgents .agSendBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-brand) 88%, #000); }
+.dshAgents .agSendBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-action-bg) 84%, var(--ag-action-fg)); }
 .dshAgents .agSendBtn.isStop { background: color-mix(in srgb, var(--ag-danger) 14%, transparent); color: var(--ag-danger); border: 1px solid color-mix(in srgb, var(--ag-danger) 32%, transparent); }
 .dshAgents .agSendBtn.isStop:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-danger) 22%, transparent); }
-.dshAgents .agSendBtn.isQueue { background: var(--ag-brand); color: #fff; }
+.dshAgents .agSendBtn.isQueue { background: var(--ag-action-bg); color: var(--ag-action-fg); }
+.dshAgents .agSendBtn:disabled,
+.dshAgents .agSendBtn.isQueue:disabled { background: var(--ag-surface-3); color: var(--ag-dim); opacity: 1; }
+.dshAgents .agSendBtn.isStop:disabled { opacity: 0.42; }
 .dshAgents .agComposer.isDragOver {
   border-color: var(--ag-brand);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-brand) 22%, transparent);
@@ -18277,12 +18466,13 @@ ${t("agentRenameInlineHint")}` : tab.title,
   max-width: 320px;
   background: var(--ag-surface-1);
   border: var(--ag-rule);
-  border-radius: 10px;
+  border-radius: 11px;
   box-shadow: var(--ag-shadow-pop);
   padding: 4px;
   display: flex;
   flex-direction: column;
   gap: 1px;
+  animation: dshAgPopIn .12s ease-out;
 }
 .dshAgents .agPopover.isUp { bottom: calc(100% + 6px); }
 .dshAgents .agPopover.isDown { top: calc(100% + 6px); }
@@ -18317,22 +18507,38 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agPopItemBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dshAgents .agPopItemDesc { font-size: 10.5px; color: var(--ag-dim); line-height: 1.35; }
 .dshAgents .agPopCheck { width: 14px; display: inline-flex; justify-content: center; padding-top: 2px; color: var(--ag-brand); flex: 0 0 auto; }
+.dshAgents .agEffortBox {
+  margin-top: 4px;
+  padding: 6px 4px 2px;
+  border-top: var(--ag-rule-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dshAgents .agEffortLabel {
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--ag-dim);
+}
 .dshAgents .agEffortSeg {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
-  margin-top: 4px;
   border-radius: 7px;
   background: var(--ag-surface-2);
-  border-top: var(--ag-rule-soft);
 }
 .dshAgents .agEffortBtn {
-  flex: 1;
+  flex: 1 1 auto;
   text-align: center;
-  padding: 4px 6px;
+  padding: 4px 7px;
   border-radius: 5px;
   font-size: 11px;
   color: var(--ag-muted);
+  white-space: nowrap;
 }
 .dshAgents .agEffortBtn:hover:not(:disabled) { color: var(--ag-ink); }
 .dshAgents .agEffortBtn.isSelected { background: var(--ag-surface-1); color: var(--ag-ink); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, #000 10%, transparent); }
@@ -18340,8 +18546,20 @@ ${t("agentRenameInlineHint")}` : tab.title,
 /* Workspace Home / Empty Hero */
 .dshAgents .agHomeScroll { flex: 1; min-height: 0; overflow-y: auto; padding: 36px 24px 28px; display: flex; flex-direction: column; }
 .dshAgents .agHomeInner { width: 100%; max-width: var(--ag-col-max); margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
-.dshAgents .agHomeHero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding-top: 12px; }
-.dshAgents .agHomeTitle { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.dshAgents .agHomeHero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 9px; padding-top: 16px; }
+.dshAgents .agHomeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  font-size: 11.5px;
+  color: var(--ag-muted);
+}
+.dshAgents .agHomeBadgeSep { color: var(--ag-dim); }
+.dshAgents .agHomeTitle { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.025em; }
 .dshAgents .agHomeMeta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ag-dim); flex-wrap: wrap; justify-content: center; }
 .dshAgents .agHomeHeroActions { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
 .dshAgents .agRecentSection { display: flex; flex-direction: column; gap: 8px; }
@@ -18415,6 +18633,19 @@ ${t("agentRenameInlineHint")}` : tab.title,
   align-items: center;
   gap: 10px;
 }
+.dshAgents .agEmptyEmblem {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  color: var(--ag-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+  box-shadow: var(--ag-shadow-card);
+}
 .dshAgents .agEmptyStage h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
 .dshAgents .agEmptyStage p { margin: 0; font-size: 12.5px; color: var(--ag-muted); line-height: 1.55; }
 .dshAgents .agEmptyActions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
@@ -18424,8 +18655,9 @@ ${t("agentRenameInlineHint")}` : tab.title,
   position: absolute;
   inset: 0;
   z-index: 60;
-  background: color-mix(in srgb, #000 42%, transparent);
-  backdrop-filter: blur(2px);
+  background: color-mix(in srgb, #000 38%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -18437,11 +18669,12 @@ ${t("agentRenameInlineHint")}` : tab.title,
   max-height: 70vh;
   display: flex;
   flex-direction: column;
-  border-radius: 13px;
+  border-radius: 14px;
   border: var(--ag-rule);
   background: var(--ag-surface-1);
   box-shadow: var(--ag-shadow-modal);
   overflow: hidden;
+  animation: dshAgPopIn .14s ease-out;
 }
 .dshAgents .agPaletteHead {
   display: flex;
@@ -18474,7 +18707,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   width: min(460px, 100%);
   max-height: calc(100% - 32px);
   overflow-y: auto;
-  border-radius: 13px;
+  border-radius: 14px;
   border: var(--ag-rule);
   background: var(--ag-surface-1);
   box-shadow: var(--ag-shadow-modal);
@@ -18482,6 +18715,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   display: flex;
   flex-direction: column;
   gap: 11px;
+  animation: dshAgPopIn .14s ease-out;
 }
 .dshAgents .agModal.isWarning { border-top: 2.5px solid var(--ag-warn); }
 .dshAgents .agModal.isDanger { border-top: 2.5px solid var(--ag-danger); }
@@ -18617,6 +18851,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   color: var(--ag-ink);
   font-weight: 500;
   border-color: var(--ag-border-soft);
+  box-shadow: inset 0 -1.5px 0 var(--ag-brand);
 }
 .dshAgents .agTabIcon { display: inline-flex; color: var(--ag-dim); flex: 0 0 auto; }
 .dshAgents .agTabLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
@@ -18628,10 +18863,11 @@ ${t("agentRenameInlineHint")}` : tab.title,
   align-items: center;
   justify-content: center;
   color: var(--ag-dim);
-  opacity: 0.65;
+  opacity: 0;
   flex: 0 0 auto;
+  transition: opacity .1s ease, background .1s ease, color .1s ease;
 }
-.dshAgents .agTab:hover .agTabClose, .dshAgents .agTab.isActive .agTabClose { opacity: 1; }
+.dshAgents .agTab:hover .agTabClose, .dshAgents .agTab.isActive .agTabClose, .dshAgents .agTab:focus-within .agTabClose { opacity: 1; }
 .dshAgents .agTabClose:hover { background: var(--ag-active); color: var(--ag-ink); }
 
 .dshAgents .agTok.isComment { color: #1a7f37; font-style: italic; }
@@ -18639,14 +18875,24 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agTok.isKeyword { color: #7c3aed; font-weight: 500; }
 .dshAgents .agTok.isNumber { color: #1d4ed8; }
 .dshAgents .agTok.isType { color: #0e7490; }
+.dshAgents .agTok.isFunction { color: #4338ca; }
 .dshAgents .agTok.isProperty { color: #1e40af; }
+.dshAgents .agTok.isOperator { color: var(--ag-muted); }
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isComment { color: #4ade80; }
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isString { color: #f87171; }
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isKeyword { color: #c084fc; }
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isNumber { color: #60a5fa; }
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isType { color: #2dd4bf; }
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isFunction { color: #a5b4fc; }
+body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isProperty { color: #93c5fd; }
 @media (prefers-color-scheme: dark) {
-  .dshAgents .agTok.isComment { color: #4ade80; }
-  .dshAgents .agTok.isString { color: #f87171; }
-  .dshAgents .agTok.isKeyword { color: #c084fc; }
-  .dshAgents .agTok.isNumber { color: #60a5fa; }
-  .dshAgents .agTok.isType { color: #2dd4bf; }
-  .dshAgents .agTok.isProperty { color: #93c5fd; }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agTok.isComment { color: #4ade80; }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agTok.isString { color: #f87171; }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agTok.isKeyword { color: #c084fc; }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agTok.isNumber { color: #60a5fa; }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agTok.isType { color: #2dd4bf; }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agTok.isFunction { color: #a5b4fc; }
+  :root:not([data-ds-theme-source="light"]) .dshAgents .agTok.isProperty { color: #93c5fd; }
 }
 
 .dshAgents .agMsgActions {
@@ -18654,7 +18900,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  margin-top: 4px;
+  margin-top: 2px;
   opacity: 0;
   transition: opacity .12s ease;
 }
@@ -18662,7 +18908,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agProse:focus-within .agMsgActions,
 .dshAgents .agPromptWrap:hover .agMsgActions,
 .dshAgents .agPromptWrap:focus-within .agMsgActions { opacity: 1; }
-.dshAgents .agPromptWrap .agMsgActions { justify-content: flex-end; }
+.dshAgents .agPromptWrap .agMsgActions { justify-content: flex-start; }
 .dshAgents .agMsgActionBtn {
   display: inline-flex;
   align-items: center;
@@ -18765,8 +19011,9 @@ ${t("agentRenameInlineHint")}` : tab.title,
   position: relative;
 }
 .dshAgents .agBodySplit.hasDrawer {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 40%);
+  grid-template-columns: minmax(0, 1fr) clamp(280px, var(--drawer-w, 440px), 58%);
 }
+.dshAgents .agBodySplit.isDrawerResizing { user-select: none; }
 .dshAgents .agBodyMain {
   min-width: 0;
   min-height: 0;
@@ -18775,12 +19022,60 @@ ${t("agentRenameInlineHint")}` : tab.title,
   position: relative;
 }
 .dshAgents .agDrawer {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   border-left: var(--ag-rule-soft);
   background: var(--ag-surface-1);
+}
+.dshAgents .agDrawerResizeHandle {
+  position: absolute;
+  top: 0;
+  left: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 12;
+  touch-action: none;
+}
+.dshAgents .agDrawerResizeHandle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background .12s ease;
+}
+.dshAgents .agDrawerResizeHandle:hover::after,
+.dshAgents .agBodySplit.isDrawerResizing .agDrawerResizeHandle::after { background: color-mix(in srgb, var(--ag-brand) 60%, transparent); }
+.dshAgents .agDrawerSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--ag-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  color: var(--ag-muted);
+  flex: 0 0 auto;
+}
+.dshAgents .agDrawerMetaTag {
+  font-family: var(--ag-mono);
+  font-size: 10px;
+  color: var(--ag-dim);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .dshAgents .agDrawerHead {
   display: flex;
@@ -19005,13 +19300,22 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agBtn.isSm { height: 24px; padding: 0 7px; font-size: 11.5px; }
 
 @keyframes dshAgPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes dshAgCursor { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes dshAgShimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@keyframes dshAgPopIn {
+  from { opacity: 0; transform: translateY(3px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 @media (hover: none) {
   .dshAgents .agRowHoverAction,
   .dshAgents .agRecentActions,
-  .dshAgents .agMsgActions { opacity: 1; }
+  .dshAgents .agMsgActions,
+  .dshAgents .agTabClose { opacity: 1; }
 }
 @media (forced-colors: active) {
   .dshAgents .agDot { border: 1px solid CanvasText; }
+  .dshAgents .agScrollFade { display: none; }
+  .dshAgents .agComposer:focus-within { outline: 2px solid Highlight; outline-offset: 0; }
   .dshAgents .agBtn.isPrimary,
   .dshAgents .agBtn.isWarning,
   .dshAgents .agBtn.isDanger,
@@ -19021,8 +19325,11 @@ ${t("agentRenameInlineHint")}` : tab.title,
   .dshAgents .agQueueHeadBtn { border: 1px solid ButtonText; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dshAgents .agDot.isRunning { animation: none; }
-  .dshAgents * { transition: none !important; }
+  .dshAgents *, .dshAgents *::before, .dshAgents *::after { animation: none !important; transition: none !important; }
+}
+@container (max-width: 1080px) {
+  .dshAgents .agHeaderToolLabel { display: none; }
+  .dshAgents .agHeaderToolBtn { padding: 0 6px; }
 }
 @container (max-width: 820px) {
   .dshAgents .agShell, .dshAgents .agShell.isSidebarCollapsed { grid-template-columns: minmax(0, 1fr); }
@@ -19033,6 +19340,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
     z-index: 22;
     border-left: none;
   }
+  .dshAgents .agDrawerResizeHandle { display: none; }
   .dshAgents .agSidebar { display: none; }
   .dshAgents .agSidebar.isDrawer {
     display: flex;
@@ -19045,16 +19353,16 @@ ${t("agentRenameInlineHint")}` : tab.title,
   .dshAgents .agDrawerScrim {
     position: absolute;
     inset: 0;
-    z-index: 20;
+    z-index: 24;
     background: color-mix(in srgb, #000 32%, transparent);
   }
   .dshAgents .agResizeHandle { display: none; }
   .dshAgents .agHeaderMobileToggle { display: inline-flex; }
-  .dshAgents .agScroll { padding: 14px 14px 24px; }
+  .dshAgents .agScroll { padding: 14px 14px 32px; }
   .dshAgents .agDock { padding: 0 14px 12px; }
   .dshAgents .agHomeScroll { padding: 24px 14px 20px; }
   .dshAgents .agSearchBar { flex: 1 1 100%; }
-  .dshAgents .agCrumb { max-width: 30%; }
+  .dshAgents .agCrumb, .dshAgents .agCrumbBtn { max-width: 30%; margin-left: 0; }
 }
 `;
 
@@ -19064,7 +19372,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
     let h = React.createElement;
     return function(props) {
       let { model: m } = props;
-      if (m.tabs.size === 0) return null;
+      if (m.tabs.size <= 1) return null;
       let entries = [...m.tabs.entries()];
       return h(
         "div",
@@ -20800,7 +21108,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
   function createTimeline(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), caps = sessionCapabilities(tab.target.backend), [stepToggles, setStepToggles] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), [searchQuery, setSearchQuery] = React.useState(""), [searchIdx, setSearchIdx] = React.useState(0), searchInputRef = React.useRef(null), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
+      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), caps = sessionCapabilities(tab.target.backend), [stepToggles, setStepToggles] = React.useState({}), [openTools, setOpenTools] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), [searchQuery, setSearchQuery] = React.useState(""), [searchIdx, setSearchIdx] = React.useState(0), searchInputRef = React.useRef(null), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
       React.useEffect(() => {
         !tab.reading && loadingOlder && setLoadingOlder(!1);
       }, [tab.reading, loadingOlder]), React.useEffect(() => {
@@ -21077,9 +21385,9 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         );
       }, renderItem = (item, idx) => {
         if (item.kind === "turn") {
-          if (item.phase === "start") return null;
-          let label = item.failed ? `${t("agentTurnFailed")}${item.reason ? " \xB7 " + item.reason : ""}` : t("agentTurnDone");
-          return h("div", { key: `t-${item.seq}-${item.phase}-${idx}`, "data-timeline-seq": item.seq, className: "agTurnDivider" + (item.failed ? " isFailed" : "") }, label);
+          if (item.phase === "start" || !item.failed) return null;
+          let label = `${t("agentTurnFailed")}${item.reason ? " \xB7 " + item.reason : ""}`;
+          return h("div", { key: `t-${item.seq}-${item.phase}-${idx}`, "data-timeline-seq": item.seq, className: "agTurnDivider isFailed" }, label);
         }
         if (item.kind === "context")
           return h(
@@ -21150,7 +21458,12 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           let isStreamingItem = !!tab.liveDelta && item.seq > (historyRecords?.at(-1)?.seq ?? 0);
           return h(
             "div",
-            { key: `a-${item.seq}-${idx}`, "data-timeline-seq": item.seq, "data-timeline-key": `${item.kind}:${item.seq}`, className: "agProse" + hitCls(item.kind, item.seq) },
+            {
+              key: `a-${item.seq}-${idx}`,
+              "data-timeline-seq": item.seq,
+              "data-timeline-key": `${item.kind}:${item.seq}`,
+              className: "agProse" + (isStreamingItem ? " isStreaming" : "") + hitCls(item.kind, item.seq)
+            },
             ...renderMarkdown(item.text, `${tabKey}-a-${item.seq}-${idx}`),
             renderImages(item.imageRefs, item.images, `${tabKey}-a-${item.seq}-${idx}`),
             item.truncated ? h("span", { className: "agTruncNote" }, "\u2026") : null,
@@ -21158,7 +21471,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           );
         }
         if (item.kind === "tool") {
-          let dotCls = item.status === "failed" ? "isFailed" : item.status === "running" ? "isRunning" : "isIdle", toolKind = classifyToolKind(item.name), label = shortToolLabel(item.name), stats = item.diffLines ? countDiffStats(item.diffLines) : void 0, hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0);
+          let dotCls = item.status === "failed" ? "isFailed" : item.status === "running" ? "isRunning" : "isIdle", toolKind = classifyToolKind(item.name), label = shortToolLabel(item.name), stats = item.diffLines ? countDiffStats(item.diffLines) : void 0, hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0), toolKey = `${tabKey}:tool:${item.seq}:${item.callId ?? idx}`, isToolOpen = !!openTools[toolKey], outCopyId = `tool-out:${tabKey}:${item.seq}:${item.callId ?? idx}`, trimmedArgs = item.argsText ? item.argsText.trim() : "", highlightedArgs = isToolOpen && (trimmedArgs.startsWith("{") || trimmedArgs.startsWith("[")) ? renderHighlightedCode(React, item.argsText, "json", `${toolKey}-args`) : void 0;
           return h(
             "details",
             {
@@ -21166,7 +21479,12 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
               "data-timeline-seq": item.seq,
               "data-timeline-key": `${item.kind}:${item.seq}`,
               className: "agTool" + (item.status === "failed" ? " isFailed" : "") + hitCls(item.kind, item.seq),
-              onToggle: (event) => event.stopPropagation()
+              open: isToolOpen,
+              onToggle: (event) => {
+                if (event.stopPropagation(), event.target !== event.currentTarget) return;
+                let nextOpen = event.currentTarget.open;
+                setOpenTools((prev) => prev[toolKey] === nextOpen ? prev : { ...prev, [toolKey]: nextOpen });
+              }
             },
             h(
               "summary",
@@ -21187,7 +21505,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
               ) : null,
               h("span", { className: "agToolChevron" }, icons.chevronRight(11))
             ),
-            h(
+            isToolOpen ? h(
               "div",
               { className: "agToolDetail" },
               item.diffLines ? renderDiff(item.diffLines, `${tabKey}-td-${item.seq}-${idx}`) : null,
@@ -21195,15 +21513,29 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
                 React.Fragment,
                 null,
                 h("span", { className: "agToolPreLabel" }, t("agentToolArgs")),
-                h("pre", { className: "agToolPre" }, item.argsText)
+                h("pre", { className: "agToolPre" }, ...highlightedArgs ?? [item.argsText])
               ) : null,
               item.outputText ? h(
                 React.Fragment,
                 null,
-                h("span", { className: "agToolPreLabel" }, t("agentToolOutput")),
+                h(
+                  "div",
+                  { className: "agToolPreHead" },
+                  h("span", { className: "agToolPreLabel" }, t("agentToolOutput")),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "agCodeCopy",
+                      onClick: () => props.onCopy(outCopyId, item.outputText)
+                    },
+                    props.copiedKey === outCopyId ? icons.check(11) : icons.copy(11),
+                    props.copiedKey === outCopyId ? t("agentCopied") : t("agentCopy")
+                  )
+                ),
                 h("pre", { className: "agToolPre" }, item.outputText, item.truncated ? "\u2026" : "")
               ) : null
-            )
+            ) : null
           );
         }
         return item.kind === "approval" ? h(
@@ -21364,6 +21696,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
               tab.reading && tab.history && !loadingOlder ? h("div", { className: "agSidebarEmpty", style: { textAlign: "center" } }, t("agentWaiting")) : null
             )
           ),
+          h("div", { className: "agScrollFade", "aria-hidden": "true" }),
           showScrollBottom ? h("button", {
             type: "button",
             className: "agJumpBottom",
@@ -21525,7 +21858,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       ), renderChangesBody = () => {
         let turns = gitTurns?.turns ?? [], activeTurn = changesView === "turns" ? turns.find((tn) => tn.turnId === activeTurnId) : void 0, files = changesView === "turns" ? activeTurn?.files ?? [] : gitStatus?.files ?? [], truncated = changesView === "turns" ? !!activeTurn?.truncated : !!gitStatus?.truncated;
         if (selectedFile) {
-          let diffLines = (gitDiff && !gitDiff.isBinary && gitDiff.diff ? parseDiffLines(gitDiff.diff, !0) : void 0) ?? [], copyId = `drawer-git-path:${selectedFile.path}`;
+          let diffLines = (gitDiff && !gitDiff.isBinary && gitDiff.diff ? parseDiffLines(gitDiff.diff, !0) : void 0) ?? [], badge = statusBadgeOf(selectedFile.status), fileAdd = selectedFile.additions ?? gitDiff?.additions, fileDel = selectedFile.deletions ?? gitDiff?.deletions, hasFileStats = !gitDiff?.isBinary && (fileAdd != null && fileAdd > 0 || fileDel != null && fileDel > 0), copyId = `drawer-git-path:${selectedFile.path}`;
           return h(
             "div",
             { className: "agDrawerBody" },
@@ -21539,7 +21872,14 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
                   setSelectedFile(null), setGitDiff(null), setDiffError(null);
                 }
               }, icons.chevronLeft(12), t("agentDrawerBack")),
+              h("span", { className: `agGitBadge ${badge.cls}` }, badge.code),
               h("span", { className: "agDrawerPath", title: selectedFile.path }, selectedFile.path),
+              hasFileStats ? h(
+                "span",
+                { className: "agDiffStat" },
+                fileAdd != null && fileAdd > 0 ? h("span", { className: "agDiffAdd" }, `+${fileAdd}`) : null,
+                fileDel != null && fileDel > 0 ? h("span", { className: "agDiffDel" }, `-${fileDel}`) : null
+              ) : null,
               h("button", {
                 type: "button",
                 className: "agIconBtn isSm",
@@ -21563,6 +21903,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
             )
           );
         }
+        let totalFiles = changesView === "turns" ? activeTurn?.totalFiles ?? files.length : gitStatus?.totalFiles ?? files.length, totalAdd = changesView === "turns" ? activeTurn?.totalAdditions ?? 0 : gitStatus?.totalAdditions ?? 0, totalDel = changesView === "turns" ? activeTurn?.totalDeletions ?? 0 : gitStatus?.totalDeletions ?? 0;
         return h(
           "div",
           { className: "agDrawerBody" },
@@ -21598,6 +21939,13 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
                   setScope(s), setSelectedFile(null);
                 }
               }, t(s === "all" ? "agentGitScopeAll" : s === "staged" ? "agentGitScopeStaged" : "agentGitScopeUnstaged")))
+            ) : null,
+            files.length > 0 ? h(
+              "span",
+              { className: "agDrawerSummary" },
+              h("span", null, String(totalFiles)),
+              totalAdd > 0 ? h("span", { className: "agDiffAdd" }, `+${totalAdd}`) : null,
+              totalDel > 0 ? h("span", { className: "agDiffDel" }, `-${totalDel}`) : null
             ) : null,
             gitStatus?.branch ? h(
               "span",
@@ -21666,6 +22014,8 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
                 }
               }, icons.chevronLeft(12), t("agentDrawerBack")),
               h("span", { className: "agDrawerPath", title: openFilePath }, openFilePath),
+              lang ? h("span", { className: "agDrawerMetaTag" }, lang) : null,
+              fileContent ? h("span", { className: "agDrawerMetaTag" }, `${fileContent.lines}${fileContent.eof ? "" : "+"} L`) : null,
               h("button", {
                 type: "button",
                 className: "agIconBtn isSm",
@@ -21790,6 +22140,14 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       return h(
         "aside",
         { className: "agDrawer", "aria-label": t(mode === "changes" ? "agentGitChanges" : "agentFilesTitle") },
+        props.onStartResize ? h("div", {
+          className: "agDrawerResizeHandle",
+          role: "separator",
+          "aria-orientation": "vertical",
+          title: t("agentResizeResources"),
+          onMouseDown: props.onStartResize,
+          onDoubleClick: props.onResetResize
+        }) : null,
         h(
           "div",
           { className: "agDrawerHead" },
@@ -21854,12 +22212,17 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           h(
             "div",
             { className: "agHomeHero" },
+            h(
+              "div",
+              { className: "agHomeBadge" },
+              h("span", null, props.hostLabel),
+              h("span", { className: "agHomeBadgeSep", "aria-hidden": "true" }, "\xB7"),
+              h("span", { className: "agBackendTag" }, backend)
+            ),
             h("h1", { className: "agHomeTitle" }, props.workspaceLabel),
             h(
               "div",
               { className: "agHomeMeta" },
-              h("span", null, props.hostLabel),
-              h("span", { className: "agBackendTag" }, backend),
               h("span", { style: { fontFamily: "var(--ag-mono)", fontSize: 11 } }, shortId(workspaceId))
             ),
             h(
@@ -22168,7 +22531,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
   function agentPage(React, t, remote) {
     let h = React.createElement, icons = createIcons(React), PopoverMenu = createPopover(React, icons), Sidebar = createSidebar(React, t, icons, PopoverMenu), TabBar = createTabBar(React, t, icons), Header = createHeader(React, t, icons, PopoverMenu), Timeline = createTimeline(React, t, icons), WorkspaceDrawer = createWorkspaceDrawer(React, t, icons), Interactions = createInteractions(React, t, icons), Composer = createComposer(React, t, icons, PopoverMenu), WorkspaceHome = createWorkspaceHome(React, t, icons), CommandPalette = createCommandPalette(React, t, icons), Modals = createModals(React, t, icons, PopoverMenu);
     return function({ model: m }) {
-      let version = React.useSyncExternalStore(m.subscribe, m.snapshot), [mobileDrawer, setMobileDrawer] = React.useState(!1), [cmdKOpen, setCmdKOpen] = React.useState(!1), [confirm, setConfirm] = React.useState(null), [copiedKey, setCopiedKey] = React.useState(""), [expandedHosts, setExpandedHosts] = React.useState(() => /* @__PURE__ */ new Set()), [expandedWorkspaces, setExpandedWorkspaces] = React.useState(() => /* @__PURE__ */ new Set()), [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY)), [sidebarWidth, setSidebarWidth] = React.useState(() => readSidebarWidth()), [sidebarResizing, setSidebarResizing] = React.useState(!1), [sendKeyMode, setSendKeyMode] = React.useState(() => readSendKeyMode()), [addWs, setAddWs] = React.useState(null), [renameDlg, setRenameDlg] = React.useState(null), [lightbox, setLightbox] = React.useState(null), [actionErrors, setActionErrors] = React.useState({}), [searchOpen, setSearchOpen] = React.useState(!1), [outlineOpen, setOutlineOpen] = React.useState(!1), [drawerMode, setDrawerMode] = React.useState(null), baseTitleRef = React.useRef(null), dirReqRef = React.useRef(0), sidebarResizeCleanupRef = React.useRef(null), composerTextareaRef = React.useRef(null), autoExpanded = React.useRef(!1), setTabActionError = React.useCallback((tabKey, msg) => {
+      let version = React.useSyncExternalStore(m.subscribe, m.snapshot), [mobileDrawer, setMobileDrawer] = React.useState(!1), [cmdKOpen, setCmdKOpen] = React.useState(!1), [confirm, setConfirm] = React.useState(null), [copiedKey, setCopiedKey] = React.useState(""), [expandedHosts, setExpandedHosts] = React.useState(() => /* @__PURE__ */ new Set()), [expandedWorkspaces, setExpandedWorkspaces] = React.useState(() => /* @__PURE__ */ new Set()), [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY)), [sidebarWidth, setSidebarWidth] = React.useState(() => readSidebarWidth()), [sidebarResizing, setSidebarResizing] = React.useState(!1), [drawerWidth, setDrawerWidth] = React.useState(() => readDrawerWidth()), [drawerResizing, setDrawerResizing] = React.useState(!1), [sendKeyMode, setSendKeyMode] = React.useState(() => readSendKeyMode()), [addWs, setAddWs] = React.useState(null), [renameDlg, setRenameDlg] = React.useState(null), [lightbox, setLightbox] = React.useState(null), [actionErrors, setActionErrors] = React.useState({}), [searchOpen, setSearchOpen] = React.useState(!1), [outlineOpen, setOutlineOpen] = React.useState(!1), [drawerMode, setDrawerMode] = React.useState(null), baseTitleRef = React.useRef(null), dirReqRef = React.useRef(0), sidebarResizeCleanupRef = React.useRef(null), drawerResizeCleanupRef = React.useRef(null), composerTextareaRef = React.useRef(null), autoExpanded = React.useRef(!1), setTabActionError = React.useCallback((tabKey, msg) => {
         setActionErrors((prev) => {
           if (!msg) {
             if (!(tabKey in prev)) return prev;
@@ -22221,7 +22584,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         let firstOnline = m.hosts.find((row) => row.online);
         firstOnline && (autoExpanded.current = !0, setExpandedHosts(/* @__PURE__ */ new Set([firstOnline.hostId])), m.expand(firstOnline.hostId));
       }, [m, m.hosts, version]), React.useEffect(() => () => {
-        sidebarResizeCleanupRef.current?.(), sidebarResizeCleanupRef.current = null;
+        sidebarResizeCleanupRef.current?.(), sidebarResizeCleanupRef.current = null, drawerResizeCleanupRef.current?.(), drawerResizeCleanupRef.current = null;
       }, []);
       let toggleSidebar = React.useCallback(() => {
         setSidebarCollapsed((prev) => {
@@ -22321,6 +22684,20 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         sidebarResizeCleanupRef.current = cleanup, pageDocument.addEventListener("mousemove", onMove), pageDocument.addEventListener("mouseup", onUp), page.addEventListener("blur", onUp);
       }, resetSidebarResize = () => {
         setSidebarWidth(264), writeSidebarWidth(264);
+      }, startDrawerResize = (event) => {
+        event.preventDefault(), drawerResizeCleanupRef.current?.();
+        let startX = event.clientX, renderedW = event.currentTarget?.parentElement?.getBoundingClientRect().width, startW = renderedW && renderedW > 0 ? renderedW : drawerWidth, latestW = startW;
+        setDrawerResizing(!0);
+        let onMove = (moveEvent) => {
+          latestW = clampDrawerWidth(startW + (startX - moveEvent.clientX)), setDrawerWidth(latestW);
+        }, cleanup = () => {
+          pageDocument.removeEventListener("mousemove", onMove), pageDocument.removeEventListener("mouseup", onUp), page.removeEventListener("blur", onUp), drawerResizeCleanupRef.current === cleanup && (drawerResizeCleanupRef.current = null);
+        }, onUp = () => {
+          cleanup(), setDrawerResizing(!1), writeDrawerWidth(latestW);
+        };
+        drawerResizeCleanupRef.current = cleanup, pageDocument.addEventListener("mousemove", onMove), pageDocument.addEventListener("mouseup", onUp), page.addEventListener("blur", onUp);
+      }, resetDrawerResize = () => {
+        setDrawerWidth(440), writeDrawerWidth(440);
       }, copyText = (id, value) => {
         navigator.clipboard?.writeText(value).then(() => {
           setCopiedKey(id), setTimeout(() => setCopiedKey((cur) => cur === id ? "" : cur), 1400);
@@ -22510,7 +22887,7 @@ ${t("agentLeave")}` : baseBody;
             onSelect: remote
           }
         ), items;
-      }, requiresNativeCua = !!active?.interactions?.some((item) => item.requiresNative), allJobs = [...m.watch.jobs.values()], firstPriorityJob = allJobs.find((j) => !j.offline && j.status === "needs_user_input") ?? allJobs[0], activeHostLabel = active ? hostLabel(active.target.hostId) : "", activeWsLabel = active ? workspaceLabel(active.target) : "", activeFullMeta = active ? [`${activeHostLabel} \xB7 ${active.target.backend} \xB7 ${activeWsLabel}`, active.target.sessionId ? active.title : t("agentNew"), active.target.hostId, active.target.workspaceId, active.target.sessionId].filter(Boolean).join(`
+      }, requiresNativeCua = !!active?.interactions?.some((item) => item.requiresNative), allJobs = [...m.watch.jobs.values()], firstPriorityJob = allJobs.find((j) => !j.offline && j.status === "needs_user_input") ?? allJobs[0], hasUrgentJob = !!firstPriorityJob && firstPriorityJob.status === "needs_user_input" && !firstPriorityJob.offline, activeHostLabel = active ? hostLabel(active.target.hostId) : "", activeWsLabel = active ? workspaceLabel(active.target) : "", activeFullMeta = active ? [`${activeHostLabel} \xB7 ${active.target.backend} \xB7 ${activeWsLabel}`, active.target.sessionId ? active.title : t("agentNew"), active.target.hostId, active.target.workspaceId, active.target.sessionId].filter(Boolean).join(`
 `) : "", quoteIntoComposer = (rawText) => {
         if (!active) return;
         let fullTrimmed = rawText.trim();
@@ -22530,7 +22907,10 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
         active.draft = active.draft ? /\s$/.test(active.draft) ? `${active.draft}${token}` : `${active.draft} ${token}` : token, m.emit(), requestAnimationFrame(() => composerTextareaRef.current?.focus());
       }, mainBody = active ? active.target.sessionId ? h(
         "div",
-        { className: "agBodySplit" + (drawerMode ? " hasDrawer" : "") },
+        {
+          className: "agBodySplit" + (drawerMode ? " hasDrawer" : "") + (drawerResizing ? " isDrawerResizing" : ""),
+          style: drawerMode ? { "--drawer-w": `${drawerWidth}px` } : void 0
+        },
         h(
           "div",
           { className: "agBodyMain" },
@@ -22575,7 +22955,6 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
               onRequestNative: (meta, isNeeds) => requestNativeOpen(active.target, meta, isNeeds),
               onRequestConfirm: wrapConfirm
             }),
-            onToggleSendKeyMode: toggleSendKeyMode,
             onRequestConfirm: wrapConfirm,
             onRequestInterrupt: (meta) => requestInterrupt(active, meta),
             textareaRef: composerTextareaRef
@@ -22589,7 +22968,9 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
           onChangeMode: setDrawerMode,
           onClose: () => setDrawerMode(null),
           onCopy: copyText,
-          onQuotePath: quotePathIntoComposer
+          onQuotePath: quotePathIntoComposer,
+          onStartResize: startDrawerResize,
+          onResetResize: resetDrawerResize
         }) : null
       ) : h(WorkspaceHome, {
         model: m,
@@ -22604,7 +22985,6 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
           workspaceLabel: activeWsLabel,
           sendKeyMode,
           isHero: !0,
-          onToggleSendKeyMode: toggleSendKeyMode,
           onRequestConfirm: wrapConfirm,
           onRequestInterrupt: (meta) => requestInterrupt(active, meta),
           textareaRef: composerTextareaRef
@@ -22616,21 +22996,21 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
       }) : h(
         "div",
         { className: "agEmptyStage" },
-        h("div", { style: { color: "var(--ag-dim)", marginBottom: 4 } }, icons.terminal(28)),
+        h("div", { className: "agEmptyEmblem" }, icons.terminal(26)),
         h("h2", null, t("agents")),
         h("p", null, t("agentSelect")),
         allJobs.length > 0 ? h("p", { style: { fontSize: 11.5, color: "var(--ag-dim)" } }, t("agentRestore")) : null,
         h(
           "div",
           { className: "agEmptyActions" },
-          h("button", { type: "button", className: "agBtn", onClick: () => setCmdKOpen(!0) }, icons.search(13), t("agentCmdKTrigger"), h("kbd", { className: "agKbd" }, "\u2318K")),
+          h("button", { type: "button", className: hasUrgentJob ? "agBtn" : "agBtn isPrimary", onClick: () => setCmdKOpen(!0) }, icons.search(13), t("agentCmdKTrigger"), h("kbd", { className: "agKbd" }, "\u2318K")),
           h("button", { type: "button", className: "agBtn", onClick: () => void m.refreshAll() }, icons.refresh(13), t("refreshRemoteShort")),
           h("button", { type: "button", className: "agBtn", onClick: remote }, icons.settings(13), t("agentRemoteShort")),
           firstPriorityJob ? h("button", {
             type: "button",
-            className: firstPriorityJob.status === "needs_user_input" && !firstPriorityJob.offline ? "agBtn isPrimary" : "agBtn",
+            className: hasUrgentJob ? "agBtn isPrimary" : "agBtn",
             onClick: () => openTarget(firstPriorityJob.target, m.tabs.get(keyOf(firstPriorityJob.target))?.title ?? firstPriorityJob.target.sessionId)
-          }, firstPriorityJob.status === "needs_user_input" && !firstPriorityJob.offline ? t("agentHandle") : t("agentInbox")) : null
+          }, t(hasUrgentJob ? "agentHandle" : "agentInbox")) : null
         )
       );
       return h(
@@ -22694,6 +23074,12 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
               onToggleDrawer: (mode) => setDrawerMode((prev) => prev === mode ? null : mode),
               onExpandSidebar: expandSidebar,
               onOpenMobileDrawer: () => setMobileDrawer(!0),
+              onOpenWorkspaceHome: () => {
+                active && openTarget({ hostId: active.target.hostId, backend: active.target.backend, workspaceId: active.target.workspaceId }, t("agentNew"));
+              },
+              onCloseTab: () => {
+                active && !active.busy && !uncertain(active.receipt) && m.closeTab(active);
+              },
               onCopy: copyText,
               onRequestNative: (meta, isNeeds) => {
                 active && requestNativeOpen(active.target, meta, isNeeds);

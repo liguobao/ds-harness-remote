@@ -23,7 +23,18 @@ import {
   parseTokenUsage,
   shortToolLabel,
 } from '../src/agent-manager/events.js'
-import { filterCommandPaletteItems, sortThreadsForSidebar, type CommandPaletteItem } from '../src/agent-manager/ui/shared.js'
+import {
+  clampDrawerWidth,
+  DRAWER_WIDTH_DEFAULT,
+  DRAWER_WIDTH_KEY,
+  DRAWER_WIDTH_MAX,
+  DRAWER_WIDTH_MIN,
+  filterCommandPaletteItems,
+  readDrawerWidth,
+  sortThreadsForSidebar,
+  writeDrawerWidth,
+  type CommandPaletteItem,
+} from '../src/agent-manager/ui/shared.js'
 import { parseTeXToMathML } from '../src/agent-manager/math.js'
 import { parseMermaidDiagram } from '../src/agent-manager/mermaid.js'
 import { inferLangFromPath, tokenizeCode } from '../src/agent-manager/syntax.js'
@@ -5157,5 +5168,62 @@ describe('Phase 4 agent workbench modules', () => {
     m.closeTab(t3)
     expect(m.selected).toBe(keyOf(t1.target))
     m.close()
+  })
+
+  it('P5: drawer width helpers clamp, validate, and tolerate failing storage', () => {
+    expect(clampDrawerWidth(120)).toBe(DRAWER_WIDTH_MIN)
+    expect(clampDrawerWidth(999)).toBe(DRAWER_WIDTH_MAX)
+    expect(clampDrawerWidth(455.6)).toBe(456)
+
+    const prevWindow = (globalThis as { window?: unknown }).window
+    try {
+      const store = new Map<string, string>()
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: {
+          localStorage: {
+            getItem: (k: string) => store.get(k) ?? null,
+            setItem: (k: string, v: string) => { store.set(k, v) },
+          },
+        },
+      })
+
+      expect(readDrawerWidth()).toBe(DRAWER_WIDTH_DEFAULT)
+      store.set(DRAWER_WIDTH_KEY, 'not-a-number')
+      expect(readDrawerWidth()).toBe(DRAWER_WIDTH_DEFAULT)
+      store.set(DRAWER_WIDTH_KEY, '-10')
+      expect(readDrawerWidth()).toBe(DRAWER_WIDTH_DEFAULT)
+      store.set(DRAWER_WIDTH_KEY, '0')
+      expect(readDrawerWidth()).toBe(DRAWER_WIDTH_DEFAULT)
+      store.set(DRAWER_WIDTH_KEY, '120')
+      expect(readDrawerWidth()).toBe(DRAWER_WIDTH_MIN)
+      store.set(DRAWER_WIDTH_KEY, '1200')
+      expect(readDrawerWidth()).toBe(DRAWER_WIDTH_MAX)
+
+      writeDrawerWidth(512.4)
+      expect(store.get(DRAWER_WIDTH_KEY)).toBe('512')
+      expect(readDrawerWidth()).toBe(512)
+      writeDrawerWidth(20)
+      expect(store.get(DRAWER_WIDTH_KEY)).toBe(String(DRAWER_WIDTH_MIN))
+      writeDrawerWidth(5000)
+      expect(store.get(DRAWER_WIDTH_KEY)).toBe(String(DRAWER_WIDTH_MAX))
+
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: {
+          localStorage: {
+            getItem: () => { throw new Error('denied') },
+            setItem: () => { throw new Error('quota') },
+          },
+        },
+      })
+      expect(readDrawerWidth()).toBe(DRAWER_WIDTH_DEFAULT)
+      expect(() => writeDrawerWidth(480)).not.toThrow()
+    } finally {
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window
+      else Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: prevWindow })
+    }
   })
 })

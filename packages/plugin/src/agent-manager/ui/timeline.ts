@@ -58,6 +58,7 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
     const tabKey = keyOf(tab.target)
     const caps = sessionCapabilities(tab.target.backend)
     const [stepToggles, setStepToggles] = React.useState<Record<string, boolean>>({})
+    const [openTools, setOpenTools] = React.useState<Record<string, boolean>>({})
     const [expandedPrompts, setExpandedPrompts] = React.useState<Record<string, boolean>>({})
     const [mermaidSource, setMermaidSource] = React.useState<Record<string, boolean>>({})
     const [showScrollBottom, setShowScrollBottom] = React.useState(false)
@@ -439,9 +440,9 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
 
     const renderItem = (item: TimelineItem, idx: number) => {
       if (item.kind === 'turn') {
-        if (item.phase === 'start') return null
-        const label = item.failed ? `${t('agentTurnFailed')}${item.reason ? ' · ' + item.reason : ''}` : t('agentTurnDone')
-        return h('div', { key: `t-${item.seq}-${item.phase}-${idx}`, 'data-timeline-seq': item.seq, className: 'agTurnDivider' + (item.failed ? ' isFailed' : '') }, label)
+        if (item.phase === 'start' || !item.failed) return null
+        const label = `${t('agentTurnFailed')}${item.reason ? ' · ' + item.reason : ''}`
+        return h('div', { key: `t-${item.seq}-${item.phase}-${idx}`, 'data-timeline-seq': item.seq, className: 'agTurnDivider isFailed' }, label)
       }
       if (item.kind === 'context') {
         return h('details', {
@@ -499,7 +500,12 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
       }
       if (item.kind === 'assistant') {
         const isStreamingItem = !!tab.liveDelta && item.seq > (historyRecords?.at(-1)?.seq ?? 0)
-        return h('div', { key: `a-${item.seq}-${idx}`, 'data-timeline-seq': item.seq, 'data-timeline-key': `${item.kind}:${item.seq}`, className: 'agProse' + hitCls(item.kind, item.seq) },
+        return h('div', {
+          key: `a-${item.seq}-${idx}`,
+          'data-timeline-seq': item.seq,
+          'data-timeline-key': `${item.kind}:${item.seq}`,
+          className: 'agProse' + (isStreamingItem ? ' isStreaming' : '') + hitCls(item.kind, item.seq),
+        },
           ...renderMarkdown(item.text, `${tabKey}-a-${item.seq}-${idx}`),
           renderImages(item.imageRefs, item.images, `${tabKey}-a-${item.seq}-${idx}`),
           item.truncated ? h('span', { className: 'agTruncNote' }, '…') : null,
@@ -511,12 +517,24 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
         const label = shortToolLabel(item.name)
         const stats = item.diffLines ? countDiffStats(item.diffLines) : undefined
         const hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0)
+        const toolKey = `${tabKey}:tool:${item.seq}:${item.callId ?? idx}`
+        const isToolOpen = !!openTools[toolKey]
+        const outCopyId = `tool-out:${tabKey}:${item.seq}:${item.callId ?? idx}`
+        const trimmedArgs = item.argsText ? item.argsText.trim() : ''
+        const isJsonArgs = isToolOpen && (trimmedArgs.startsWith('{') || trimmedArgs.startsWith('['))
+        const highlightedArgs = isJsonArgs ? renderHighlightedCode(React, item.argsText, 'json', `${toolKey}-args`) : undefined
         return h('details', {
           key: `tool-${item.seq}-${item.callId ?? idx}`,
           'data-timeline-seq': item.seq,
           'data-timeline-key': `${item.kind}:${item.seq}`,
           className: 'agTool' + (item.status === 'failed' ? ' isFailed' : '') + hitCls(item.kind, item.seq),
-          onToggle: (event: Event) => event.stopPropagation(),
+          open: isToolOpen,
+          onToggle: (event: Event) => {
+            event.stopPropagation()
+            if (event.target !== event.currentTarget) return
+            const nextOpen = (event.currentTarget as HTMLDetailsElement).open
+            setOpenTools(prev => prev[toolKey] === nextOpen ? prev : { ...prev, [toolKey]: nextOpen })
+          },
         },
         h('summary', { title: item.name },
           h('span', { className: `agDot ${dotCls}` }),
@@ -528,14 +546,22 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
             stats.additions > 0 ? h('span', { className: 'agDiffAdd' }, `+${stats.additions}`) : null,
             stats.deletions > 0 ? h('span', { className: 'agDiffDel' }, `-${stats.deletions}`) : null) : null,
           h('span', { className: 'agToolChevron' }, icons.chevronRight(11))),
-        h('div', { className: 'agToolDetail' },
+        isToolOpen ? h('div', { className: 'agToolDetail' },
           item.diffLines ? renderDiff(item.diffLines, `${tabKey}-td-${item.seq}-${idx}`) : null,
           item.argsText ? h(React.Fragment, null,
             h('span', { className: 'agToolPreLabel' }, t('agentToolArgs')),
-            h('pre', { className: 'agToolPre' }, item.argsText)) : null,
+            h('pre', { className: 'agToolPre' }, ...(highlightedArgs ?? [item.argsText]))) : null,
           item.outputText ? h(React.Fragment, null,
-            h('span', { className: 'agToolPreLabel' }, t('agentToolOutput')),
-            h('pre', { className: 'agToolPre' }, item.outputText, item.truncated ? '…' : '')) : null))
+            h('div', { className: 'agToolPreHead' },
+              h('span', { className: 'agToolPreLabel' }, t('agentToolOutput')),
+              h('button', {
+                type: 'button',
+                className: 'agCodeCopy',
+                onClick: () => props.onCopy(outCopyId, item.outputText),
+              },
+              props.copiedKey === outCopyId ? icons.check(11) : icons.copy(11),
+              props.copiedKey === outCopyId ? t('agentCopied') : t('agentCopy'))),
+            h('pre', { className: 'agToolPre' }, item.outputText, item.truncated ? '…' : '')) : null) : null)
       }
       if (item.kind === 'approval') {
         return h('div', { key: `ap-${item.seq}-${idx}`, className: 'agApprovalInline' },
@@ -679,6 +705,7 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
           tab.reading && tab.history && !loadingOlder
             ? h('div', { className: 'agSidebarEmpty', style: { textAlign: 'center' } }, t('agentWaiting'))
             : null)),
+        h('div', { className: 'agScrollFade', 'aria-hidden': 'true' }),
         showScrollBottom ? h('button', {
           type: 'button',
           className: 'agJumpBottom',

@@ -37,7 +37,6 @@ export type ComposerProps = {
   sendKeyMode: SendKeyMode
   isHero?: boolean
   dockCards?: unknown
-  onToggleSendKeyMode: () => void
   onRequestConfirm: (dialog: ConfirmDialog) => void
   onRequestInterrupt: (meta: string) => void
   textareaRef?: { current: HTMLTextAreaElement | null }
@@ -446,8 +445,8 @@ export function createComposer(
               },
               h('span', { className: 'agAcMain' }, item.path),
               h('span', { className: 'agAcDesc' }, item.kind === 'directory' ? 'dir' : 'file')))) : null,
-      h('div', { className: 'agComposerTarget' },
-        h('span', { className: 'agComposerTargetText' }, t('agentSendTarget', { target: breadcrumb }))),
+      (!sessionId && !isHero) ? h('div', { className: 'agComposerTarget' },
+        h('span', { className: 'agComposerTargetText' }, t('agentSendTarget', { target: breadcrumb }))) : null,
       uploads.length > 0 ? h('div', { className: 'agUploadStrip' },
         ...uploads.map(u => h('div', {
           key: u.id,
@@ -573,17 +572,18 @@ export function createComposer(
           }, icons.paperclip(13)) : null,
           sessionId && currentModel ? h(PopoverMenu, {
             trigger: h(React.Fragment, null,
-              h('span', { className: 'agPillBtnLabel' }, activeEfforts.length === 0 && activeEffortName ? `${activeModelName} · ${activeEffortName}` : activeModelName),
+              h('span', { className: 'agPillBtnLabel' }, activeModelName),
+              activeEffortName ? h('span', { className: 'agPillBtnMeta' }, activeEffortName) : null,
               icons.chevronDown(10)),
             triggerClassName: 'agPillBtn',
-            triggerTitle: t('agentModel'),
+            triggerTitle: activeEffortName ? `${t('agentModel')} · ${activeModelName} · ${activeEffortName}` : t('agentModel'),
             disabled: modelBusy || modelGroups.length === 0,
             placement: 'up',
             align: 'left',
             searchable: true,
             searchPlaceholder: t('agentSearchModels'),
             emptyText: t('agentCmdKNoResults'),
-            minWidth: 260,
+            minWidth: 268,
             options: allModels.map(item => ({
               id: `${item.provider}\0${item.option.id}`,
               label: item.option.name,
@@ -599,18 +599,26 @@ export function createComposer(
                 })
               },
             })),
-            footer: activeEfforts.length > 0 ? h('div', { className: 'agEffortSeg' },
-              ...activeEfforts.map(eff => h('button', {
-                key: eff.id,
-                type: 'button',
-                className: 'agEffortBtn' + (currentEffortId === eff.id ? ' isSelected' : ''),
-                disabled: modelBusy,
-                onClick: () => void m.selectModel(tab, {
-                  provider: currentModel.provider,
-                  model: currentModel.model,
-                  reasoningEffort: eff.id,
-                }),
-              }, eff.name))) : null,
+            footer: activeEfforts.length > 0 ? h('div', { className: 'agEffortBox' },
+              h('div', { className: 'agEffortLabel' }, t('agentThinkingEffort')),
+              h('div', { className: 'agEffortSeg', role: 'group', 'aria-label': t('agentThinkingEffort') },
+                ...activeEfforts.map(eff => h('button', {
+                  key: eff.id,
+                  type: 'button',
+                  className: 'agEffortBtn' + (currentEffortId === eff.id ? ' isSelected' : ''),
+                  title: eff.description,
+                  'aria-pressed': currentEffortId === eff.id,
+                  disabled: modelBusy,
+                  onClick: () => {
+                    if (eff.id !== currentEffortId) {
+                      void m.selectModel(tab, {
+                        provider: currentModel.provider,
+                        model: currentModel.model,
+                        reasoningEffort: eff.id,
+                      })
+                    }
+                  },
+                }, eff.name)))) : null,
           }) : sessionId && tab.modelsLoading ? h('button', {
             type: 'button',
             className: 'agPillBtn',
@@ -622,32 +630,6 @@ export function createComposer(
               title: t('refreshRemoteShort'),
               onClick: () => void m.loadModels(tab),
             }, icons.refresh(11), h('span', { className: 'agPillBtnLabel' }, t('agentModel'))) : null,
-          sessionId && currentModel && activeEfforts.length > 0 ? h(PopoverMenu, {
-            trigger: h(React.Fragment, null,
-              h('span', { className: 'agPillBtnLabel' }, activeEffortName || t('agentThinkingEffort')),
-              icons.chevronDown(10)),
-            triggerClassName: 'agPillBtn',
-            triggerTitle: t('agentThinkingEffort'),
-            disabled: modelBusy,
-            placement: 'up',
-            align: 'left',
-            minWidth: 170,
-            options: activeEfforts.map(eff => ({
-              id: eff.id,
-              label: eff.name,
-              description: eff.description,
-              selected: currentEffortId === eff.id,
-              onSelect: () => {
-                if (eff.id !== currentEffortId) {
-                  void m.selectModel(tab, {
-                    provider: currentModel.provider,
-                    model: currentModel.model,
-                    reasoningEffort: eff.id,
-                  })
-                }
-              },
-            })),
-          }) : null,
           sessionId && permState && permOptions.length > 0 ? h(PopoverMenu, {
             trigger: h(React.Fragment, null,
               isDangerousPermission(permCurrent) ? icons.alert(11) : icons.shield(11),
@@ -729,13 +711,6 @@ export function createComposer(
           tab.controlError ? h('span', { style: { fontSize: 11, color: 'var(--ag-danger)' } }, controlErrorLabelOf(t, tab.controlError)) : null),
         h('div', { className: 'agComposerRight' },
           renderContextRing(),
-          h('button', {
-            type: 'button',
-            className: 'agSendKeyBtn',
-            title: t(sendKeyMode === 'enter' ? 'agentSendKeyEnter' : 'agentSendKeyModEnter'),
-            'aria-label': t('agentCmdKToggleSendKey'),
-            onClick: props.onToggleSendKeyMode,
-          }, sendKeyMode === 'enter' ? '↵' : '⌘↵'),
           sessionId && (status === 'running' || status === 'needs_user_input') ? h('button', {
             type: 'button',
             className: 'agSendBtn isStop',

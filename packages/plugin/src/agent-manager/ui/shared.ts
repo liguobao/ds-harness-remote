@@ -4,10 +4,14 @@ import type { State } from '../watch.js'
 
 export const SIDEBAR_COLLAPSED_KEY = 'dsh-remote:agents:tree-collapsed'
 export const SIDEBAR_WIDTH_KEY = 'dsh-remote:agents:tree-width'
+export const DRAWER_WIDTH_KEY = 'dsh-remote:agents:drawer-width'
 export const SEND_KEY_MODE_KEY = 'dsh-remote:agents:send-key'
 export const SIDEBAR_WIDTH_DEFAULT = 264
 export const SIDEBAR_WIDTH_MIN = 220
 export const SIDEBAR_WIDTH_MAX = 380
+export const DRAWER_WIDTH_DEFAULT = 440
+export const DRAWER_WIDTH_MIN = 300
+export const DRAWER_WIDTH_MAX = 720
 
 export const SIDEBAR_THREADS_INITIAL = 6
 export const SIDEBAR_THREADS_STEP = 10
@@ -131,6 +135,27 @@ export function readSidebarWidth(): number {
 export function writeSidebarWidth(width: number): void {
   try {
     window.localStorage?.setItem(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width)))
+  } catch {
+    /* Optional */
+  }
+}
+
+export function clampDrawerWidth(value: number): number {
+  return Math.max(DRAWER_WIDTH_MIN, Math.min(DRAWER_WIDTH_MAX, Math.round(value)))
+}
+
+export function readDrawerWidth(): number {
+  try {
+    const raw = Number(window.localStorage?.getItem(DRAWER_WIDTH_KEY))
+    return Number.isFinite(raw) && raw > 0 ? clampDrawerWidth(raw) : DRAWER_WIDTH_DEFAULT
+  } catch {
+    return DRAWER_WIDTH_DEFAULT
+  }
+}
+
+export function writeDrawerWidth(width: number): void {
+  try {
+    window.localStorage?.setItem(DRAWER_WIDTH_KEY, String(clampDrawerWidth(width)))
   } catch {
     /* Optional */
   }
