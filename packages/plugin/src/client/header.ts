@@ -136,7 +136,8 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
         linked: networkOnline, expiresAt: network?.recoveryExpiresAt, t,
       }),
       renderHostReference(),
-      React.createElement('button', { type: 'button', className: 'dshRemoteHeaderExitLink', disabled: busy, onClick: () => void exit() }, t('exitRemote')),
+      React.createElement('button', { type: 'button', className: 'dshRemoteHeaderExitLink', disabled: busy, onClick: () => void exit() },
+        t(status.mode === 'remote' ? 'exitRemote' : 'disconnectRemote')),
       !routeOpen || !networkOnline ? null : renderBodyPortal(portal, React.createElement('div', {
         className: 'dshRemoteRouteBackdrop',
         role: 'presentation',
