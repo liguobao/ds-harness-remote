@@ -72,10 +72,9 @@ Work efficiently:
 - Keep an ambiguous check bounded: retry at most twice. If it is still unclear, record the
   matching failed or unverified value and finish cleanup rather than looping.
 - For PERMISSION, a request already in flight before networking was disabled can still finish
-  after it is restored. That does not prove access survived. Toggle once, wait up to 15 seconds
-  for a newly started request to fail, restore networking, and wait up to 60 seconds for a new
-  request to succeed. That is sufficient; do not clear the app process or repeat the full
-  toggle cycle more than once.
+  after it is restored. That does not prove access survived. After toggling, check a newly
+  started request with a bounded wait (up to 60 seconds). If the observation is ambiguous,
+  retry once with a fresh attempt rather than looping indefinitely.
 - Use the live Network details panel for LAN evidence: its Connection method must show
   Direct LAN and its Candidate path must be a matching local pair (for example private →
   private). The Settings diagnostics transport field or an older Connection log entry is not
