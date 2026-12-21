@@ -1558,6 +1558,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             disabled: busy,
             onClick: () => void openLocalWorkspaces(),
           }, React.createElement('span', { 'aria-hidden': true }, '⌂'), t('openLocalWorkspaces')) : null,
+          status?.mode === 'remote' ? React.createElement('p', {
+            className: 'dshRemoteNotice',
+            role: 'note',
+          }, t('remotePluginScopeHint', { name: status.target?.name ?? t('host') })) : null,
           React.createElement(React.Fragment, null,
             needsAuthorization === undefined && busy
               ? React.createElement('p', null, t('checkingConnection')) : null,

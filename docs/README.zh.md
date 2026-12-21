@@ -255,6 +255,10 @@ CodeX/ACP 保留独立数据面，Desktop 内存投影统一使用 Typert。
 
 目前是 TestFlight 内测，未公开上架，入口见 [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20)。
 
+**远程模式下侧边栏插件为什么和直接打开 Host 不一样？**
+
+Harness 界面和侧边栏插件由你打开 Harness 的本机加载。切换到远端 Host 后，标准的 Harness 工作区、会话和插件 API 调用会转发到该 Host，但不会加载 Host 上的插件前端。要像「最近活动」这样的侧边栏插件在远程连接时显示，需要在本机也启用它；它的标准 Harness 读写会作用于远端 Host，而自定义本机 HTTP 路由或桌面操作仍留在本机。只在本机运行的入口仍会显示，因为它们确实作用于本机。
+
 **和 frp、内网穿透或远程桌面有什么不同？**
 
 通用端口映射使用Server TCP转发流量，流量需要从Server经过一道，受限于Server端的带宽瓶颈。

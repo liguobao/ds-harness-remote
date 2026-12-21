@@ -252,6 +252,10 @@ It configures a systemd system service, so the Host, Agent tools and remote term
 
 It is in TestFlight beta today and not publicly released; see [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20).
 
+**Why do sidebar plugins differ in Remote mode?**
+
+The Harness interface and its sidebar plugins load from the device where you opened Harness. Switching to a remote Host redirects standard Harness workspace, session, and plugin API calls to that Host, but it does not load the Host's plugin frontends. To use a sidebar plugin such as recent activity while connected remotely, enable it on this device too; its standard Harness reads and writes then target the remote Host, while custom local HTTP routes or desktop actions stay local. Local-only entries remain visible because they still act on this device.
+
 **How is this different from frp, a tunnel, or remote desktop?**
 
 Conventional server-based TCP port forwarding routes traffic through a Server, making its bandwidth a potential bottleneck.
