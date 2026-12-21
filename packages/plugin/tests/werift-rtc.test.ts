@@ -30,6 +30,7 @@ import {
   loadNodeRtcFactory,
   loadWeriftFactory,
   orderIceServersForWerift,
+  collectProbeableStunUrls,
   resolveWeriftStunIceServers,
   shouldAdvertiseCandidate,
   wrapLocalCandidateFilterFactory,
@@ -1361,5 +1362,35 @@ describe('werift STUN reachability fallback (#1116)', () => {
     raw.iceGatheringState = 'complete'
     raw.onicegatheringstatechange?.()
     expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('excludes IPv6 STUN literals from probing so werift keeps its IPv4 path', () => {
+    expect(collectProbeableStunUrls([{
+      urls: [
+        'stun:stun.example.test:3478',
+        'stun:[2001:db8::1]:3478',
+        'stun:203.0.113.1:3478',
+      ],
+    }])).toEqual(['stun:stun.example.test:3478', 'stun:203.0.113.1:3478'])
+  })
+
+  it('cancels pending STUN probes and skips peer creation when closed early', async () => {
+    const first = await startUdpStunTestServer(false)
+    const second = await startUdpStunTestServer(false)
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    try {
+      const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection }, {
+        interfaces: { en7: [ipv4('192.168.50.10')] },
+        stunProbeTimeoutMs: 200,
+      })
+      const pc = factory.create({ iceServers: [{ urls: [first.url, second.url] }] })
+      pc.close()
+      await sleep(350)
+      expect(CapturingWeriftPeerConnection.instances).toHaveLength(0)
+    } finally {
+      first.close()
+      second.close()
+    }
   })
 })

@@ -96939,17 +96939,8 @@ var DeferredFallbackDataChannel = class {
   }
 };
 var DeferredFallbackPeerConnection = class {
-  onconnectionstatechange = null;
-  oniceconnectionstatechange = null;
-  onicegatheringstatechange = null;
-  onicecandidate = null;
-  ondatachannel = null;
-  real;
-  closed = false;
-  failed = false;
-  channels = [];
-  ready;
-  constructor(realPromise) {
+  constructor(realPromise, onClose) {
+    this.onClose = onClose;
     this.ready = realPromise.then((real) => {
       if (real === void 0) {
         if (!this.closed) this.markFailed();
@@ -96975,6 +96966,16 @@ var DeferredFallbackPeerConnection = class {
     });
     void this.ready.catch(() => void 0);
   }
+  onconnectionstatechange = null;
+  oniceconnectionstatechange = null;
+  onicegatheringstatechange = null;
+  onicecandidate = null;
+  ondatachannel = null;
+  real;
+  closed = false;
+  failed = false;
+  channels = [];
+  ready;
   get connectionState() {
     return this.failed ? "failed" : this.closed ? "closed" : this.real?.connectionState ?? "new";
   }
@@ -97022,6 +97023,7 @@ var DeferredFallbackPeerConnection = class {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.onClose?.();
     for (const entry2 of this.channels) entry2.wrapper.close();
     this.real?.close();
   }
@@ -97047,11 +97049,13 @@ function buildWeriftFactory(werift, options = {}) {
       if (collectProbeableStunUrls(orderedIceServers).length <= 1) {
         return buildWeriftPeerConnection(werift, orderedIceServers, configuration, options);
       }
+      const controller = new AbortController();
       const resolved = resolveWeriftStunIceServers(orderedIceServers, {
         timeoutMs: options.stunProbeTimeoutMs,
-        logger: options.logger
-      }).then((iceServers) => buildWeriftPeerConnection(werift, iceServers, configuration, options));
-      return new DeferredFallbackPeerConnection(resolved);
+        logger: options.logger,
+        signal: controller.signal
+      }).then((iceServers) => controller.signal.aborted ? void 0 : buildWeriftPeerConnection(werift, iceServers, configuration, options));
+      return new DeferredFallbackPeerConnection(resolved, () => controller.abort());
     }
   };
 }
@@ -97222,7 +97226,8 @@ function collectProbeableStunUrls(iceServers) {
     const list2 = Array.isArray(server.urls) ? server.urls : [server.urls];
     for (const url2 of list2) {
       const trimmed = url2.trim();
-      if (seen.has(trimmed) || parseStunServerUrl(trimmed) === void 0) continue;
+      const parsed = parseStunServerUrl(trimmed);
+      if (seen.has(trimmed) || parsed === void 0 || parsed.ipv6) continue;
       seen.add(trimmed);
       urls.push(trimmed);
     }
@@ -97232,7 +97237,8 @@ function collectProbeableStunUrls(iceServers) {
 async function resolveWeriftStunIceServers(iceServers, options = {}) {
   const stunUrls = collectProbeableStunUrls(iceServers);
   if (stunUrls.length <= 1) return [...iceServers];
-  const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS);
+  const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal);
+  if (options.signal?.aborted) return [...iceServers];
   if (reachable === void 0) {
     options.logger?.warn("no configured STUN server responded; keeping configured order", { stunUrls });
     return [...iceServers];
@@ -97258,19 +97264,24 @@ function prioritizeStunUrl(iceServers, targetUrl) {
   }
   return result;
 }
-function firstReachableStunUrl(urls, timeoutMs) {
-  const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0);
+function firstReachableStunUrl(urls, timeoutMs, signal) {
+  if (signal?.aborted) return Promise.resolve(void 0);
+  const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0 && !entry2.address.ipv6);
   if (candidates.length === 0) return Promise.resolve(void 0);
   return new Promise((resolve13) => {
     let pending = candidates.length;
     let settled = false;
     const cancels = [];
+    let onAbort;
     const settle2 = (url2) => {
       if (settled) return;
       settled = true;
+      if (onAbort !== void 0) signal?.removeEventListener("abort", onAbort);
       for (const cancel of cancels) cancel();
       resolve13(url2);
     };
+    onAbort = () => settle2(void 0);
+    signal?.addEventListener("abort", onAbort, { once: true });
     for (const { url: url2, address: address2 } of candidates) {
       cancels.push(startStunProbe(address2, timeoutMs, (reachable) => {
         if (settled) return;
@@ -97281,7 +97292,7 @@ function firstReachableStunUrl(urls, timeoutMs) {
   });
 }
 function startStunProbe(address2, timeoutMs, onResult) {
-  const socket = createSocket4(address2.ipv6 ? "udp6" : "udp4");
+  const socket = createSocket4("udp4");
   const transactionId = randomBytes12(12);
   const request2 = Buffer.alloc(20);
   request2.writeUInt16BE(STUN_BINDING_REQUEST, 0);
