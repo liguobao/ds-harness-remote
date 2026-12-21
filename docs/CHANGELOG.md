@@ -10,7 +10,7 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 
 - **DSH Go 蜂巢（实验性）** · 在手机上把不同电脑的 DSH、Codex 和 ACP 成员拉进同一个群，群发消息、点名或转派任务。仅在互信设备间开启互通。
 - **移动端会话** · Android 和 iOS 可选中多段回复追问、复制整轮正文、从指定消息分叉，支持外接键盘按 Enter 发送。运行 `/compact` 时仍可发送普通消息。
-- **DS-Bot 与任务** · Android 和 iOS 的 Bot 单聊可逐条选择插话或排队，支持折叠队列、一键回到最新消息。聊天页显示模型重试进度，通知显示 Codex 子代理任务名。
+- **DS-Bot 与任务** · Host 默认允许已授权设备使用 DS-Bot，可在「第三方插件授权」中关闭。Android 和 iOS 的 Bot 单聊可逐条选择插话或排队，支持折叠队列、一键回到最新消息。聊天页显示模型重试进度，通知显示 Codex 子代理任务名。
 - **移动端界面与文件** · 新增 Plum 配色、高对比度和触感反馈开关。工作区视频可在应用内播放，重播和保存时复用已下载的文件。Android 上翻长对话时更稳定，iOS 审批卡片不再随消息滚动。
 - **鸿蒙** · 新增 DS-Bot 单聊和群聊，支持引用追问、拍照、Markdown 表格和轨迹搜索。普通会话可调整发送队列，失败消息可逐条重试或丢弃。
 - **Codex 与 ACP** · 新增 GitHub Copilot CLI 文本对话。Antigravity 支持恢复和分叉会话。移动端 Codex 支持长截图和父子会话跳转，修复历史缺失和提问排在回复之后的问题。
@@ -23,7 +23,7 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 
 - **DSH Go Hive (experimental)** · Group DSH, Codex and ACP agents from different computers on your phone. Broadcast, mention members or reassign tasks. Enable cross-device sharing only between trusted devices.
 - **Mobile chats** · On Android and iOS, quote several passages, copy a full reply, fork from a message or press Enter on a hardware keyboard to send. Keep chatting during `/compact`.
-- **DS-Bot and tasks** · In DS-Bot direct chats on Android and iOS, steer or queue each message, collapse the queue or jump to the latest reply. Chats show model retries. Notifications name Codex subagent tasks.
+- **DS-Bot and tasks** · Authorized devices can use DS-Bot by default. Turn it off under Third-party plugin access on the Host. In DS-Bot direct chats on Android and iOS, steer or queue each message, collapse the queue or jump to the latest reply. Chats show model retries. Notifications name Codex subagent tasks.
 - **Mobile interface and files** · Added Plum, high contrast, a haptics switch and in-app video playback. Replay or save videos without downloading them again. Android better preserves your place in long chats. On iOS, approval cards stay put as messages scroll.
 - **HarmonyOS** · Added DS-Bot direct and group chats, quoted replies, camera capture, Markdown tables and activity search. Manage queued messages and retry or discard individual failures in regular chats.
 - **Codex and ACP** · Chat with GitHub Copilot CLI and resume or fork Antigravity sessions. Mobile Codex supports long screenshots and switching between parent and subagent sessions. Fixed missing history and questions appearing below replies.

@@ -838,7 +838,7 @@ unary 调用与 `deviceHub/presence` stream 订阅；不开放 `deviceHub/*` 的
 的设备目录判断，结果原样返回。DSH 0.3 以 `subagents/interruptByUser`（参数 `childSessionId`）取代
 `subagents/interruptByParent`，两者都在白名单内，旧 Host 继续使用旧名。
 
-Host 本机开启 `ds-bot` 插件授权后，Harness Remote 固定白名单允许 DS Bot 插件的 `dsBot/call` unary 调用与 `dsBot/feed` stream 订阅；
+Host 默认开启 DS Bot 的固定接口，可在本机「第三方插件授权」中关闭（`dsBotEnabled: false`）。开启时，Harness Remote 固定白名单允许 DS Bot 插件的 `dsBot/call` unary 调用与 `dsBot/feed` stream 订阅；
 不开放 `dsBot/*` 命名空间的其他方法，且严格区分 unary 与 stream（通过 `harness.remote.call`
 调用 `dsBot/feed` 或通过 `harness.remote.stream.open` 打开 `dsBot/call` 均以 `METHOD_NOT_ALLOWED`
 拒绝）。Host 必须启用 `ds-bot` 插件，原生 Gateway 的不可用或插件自身边界拒绝结果原样返回；
@@ -977,7 +977,7 @@ Host 未注入本机路由服务时不得宣告 `plugin.route.v1`，此时 `plug
 
 按包授权的 HTTP 调用仍使用 `plugin.route.call`。参数为 `{ route: "plugin.http", body: { packageName, endpoint, payload? } }`。例如 `fetch POST /api/notes/list` 的 `payload` 必须是 JSON 对象，`web GET /notes/summary` 不带 `payload`。Host 必须同时匹配本机授权快照和当前 Loader 包、载体、HTTP 方法与精确路径。查询串、前缀匹配、重定向、自定义请求头、流式请求、跨源地址以及内置保留接口均不开放。路径为 2 至 12 段，键最长 256 字符。响应为有界 `{ status, json }`，不透传响应头或错误正文。旧 Host 拒绝未知路由，不重放请求。
 
-浏览器通过本机 `plugin.route.resolve` 确认该路径由本机同名插件注册，再将请求绑定当前选中的 Harness Host。插件授权仅在 Host 本机设置，Client 的注册记录不能代替 Host 授权。DS Bot 需单独命中 `ds-bot` 包的 `fetch POST /api/bot` 授权，始终经过原有专用操作校验与脱敏，不接受通用 HTTP 转发。
+浏览器通过本机 `plugin.route.resolve` 确认该路径由本机同名插件注册，再将请求绑定当前选中的 Harness Host。插件授权仅在 Host 本机设置，Client 的注册记录不能代替 Host 授权。DS Bot 的固定接口不占用附加授权额度，须实时确认 `fetch POST /api/bot` 归属 `ds-bot` 包，始终经过原有专用操作校验与脱敏，不接受通用 HTTP 转发。
 
 DS Bot 浏览器兼容入口在 Client bundle 注册时安装，仅拦截同源 `POST api/bot`（含文档代理前缀）。
 每次请求先通过本机控制接口读取当前 authority；控制 HTTP 请求必须使用官方

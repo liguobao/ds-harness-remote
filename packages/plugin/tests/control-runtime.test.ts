@@ -193,9 +193,9 @@ describe('PluginControlRuntime settings setup', () => {
     expect(setRemoteRpcAllowlist).not.toHaveBeenCalled()
     expect(await save(['usageMonitor/getSettings'])).toMatchObject({ ok: true })
     expect(settings.get()).toMatchObject({ terminal: { enabled: false }, remoteRpcAllowlist: ['usageMonitor/getSettings'] })
-    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'])
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'], [], true)
     expect(await save([])).toMatchObject({ ok: true })
-    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith([])
+    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith([], [], true)
   })
 
   it('persists the Host-local additional RPC allowlist and forwards it to the Host runtime', async () => {
@@ -213,7 +213,7 @@ describe('PluginControlRuntime settings setup', () => {
       ok: true,
       value: { config: { remoteRpcAllowlist: ['usageMonitor/getSettings'] } },
     })
-    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'])
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'], [], true)
     expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
     expect(await handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: ['settings/update'] }, signal())).toMatchObject({
       ok: false,
@@ -224,6 +224,30 @@ describe('PluginControlRuntime settings setup', () => {
       error: { details: { remoteCode: 'INVALID_MESSAGE' } },
     })
     expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
+  })
+
+  it('keeps DS Bot enabled for old profiles and persists an explicit opt-out independently of additional grants', async () => {
+    const bot = { packageName: 'ds-bot', endpoints: ['fetch POST /api/bot'] }
+    const notes = { packageName: 'notes', endpoints: ['notes/list'] }
+    const settings = settingsBinding({ remoteRpcPluginGrants: [notes] })
+    const setRemoteRpcAllowlist = vi.fn()
+    const host = { remoteRpcPlugins: () => [bot, notes], setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+    const directory = await temporaryDirectory()
+    const start = () => register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined, host))
+    let handler = start()
+    const toggle = (enabled: boolean) => handler('settings.remoteRpcPlugin.set', { ...bot, enabled }, signal())
+    expect(await handler('settings.get', {}, signal())).toMatchObject({ value: { config: { dsBotEnabled: true } } })
+    vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
+    expect(await toggle(false)).toMatchObject({ ok: false })
+    expect(setRemoteRpcAllowlist).not.toHaveBeenCalled()
+    expect(await toggle(false)).toMatchObject({ ok: true })
+    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith([], [notes], false)
+    expect(await handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: ['legacy/read'] }, signal())).toMatchObject({ ok: true })
+    handler = start()
+    expect(await handler('settings.get', {}, signal())).toMatchObject({ value: { config: { dsBotEnabled: false } } })
+    expect(await toggle(true)).toMatchObject({ ok: true })
+    expect(settings.get()).toMatchObject({ dsBotEnabled: true, remoteRpcPluginGrants: [notes] })
+    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith(['legacy/read'], [notes], true)
   })
 
   it('stores RPC, Fetch and WebServer together and refuses a partial or stale snapshot', async () => {
@@ -257,7 +281,7 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await toggle(true)).toMatchObject({ ok: false })
     expect(setRemoteRpcAllowlist).not.toHaveBeenCalled()
     expect(await toggle(true)).toMatchObject({ ok: true })
-    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['legacy/read'], [other, plugin])
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['legacy/read'], [other, plugin], true)
     expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['legacy/read'], remoteRpcPluginGrants: [other, plugin] })
     const saveManual = (remoteRpcAllowlist: string[]) => handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist }, signal())
     expect(await saveManual(['usage/getUsage'])).toMatchObject({ ok: false })
@@ -267,7 +291,7 @@ describe('PluginControlRuntime settings setup', () => {
     live = []
     expect(await toggle(true, [])).toMatchObject({ ok: false })
     expect(await toggle(false, [])).toMatchObject({ ok: true })
-    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith(['legacy/other'], [other])
+    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith(['legacy/other'], [other], true)
     live = [plugin]
     expect(await saveManual(['usage/getBalance', 'legacy/other'])).toMatchObject({ ok: true })
     expect(await toggle(false)).toMatchObject({ ok: true })
@@ -298,7 +322,7 @@ describe('PluginControlRuntime settings setup', () => {
       const config = { remoteRpcAllowlist: expected, remoteRpcPluginGrants: approved }
       expect(result).toMatchObject({ ok: true, value: { config } })
       expect(settings.get()).toMatchObject(config)
-      expect(setRemoteRpcAllowlist.mock.calls).toEqual([enabled ? [expected, approved] : [expected]])
+      expect(setRemoteRpcAllowlist.mock.calls).toEqual([[expected, approved, true]])
     } })))
   })
 
@@ -396,7 +420,7 @@ describe('PluginControlRuntime settings setup', () => {
     }
     expect(setHiveEnabled.mock.calls).toEqual([[false]])
     expect(setTerminalEnabled.mock.calls).toEqual([[true]])
-    expect(setRemoteRpcAllowlist.mock.calls).toEqual([[[]]])
+    expect(setRemoteRpcAllowlist.mock.calls).toEqual([[[], [], true]])
     expect(resolveConfig(settings.get())).toMatchObject(expected)
     expect(switchServer).toHaveBeenCalledWith(expect.objectContaining(expected))
   })

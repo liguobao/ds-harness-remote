@@ -1827,7 +1827,7 @@ If a code was sent, recover the original submission without changing it.`,
     remoteToolsSaved: "Remote Tools setting saved.",
     remoteRpcAllowlist: "Additional plugin RPC endpoints",
     remoteRpcPlugins: "Third-party plugin access",
-    remoteRpcPluginHint: "One switch per plugin covers its listed RPC and HTTP endpoints. Review new endpoints after upgrades.",
+    remoteRpcPluginHint: "Only built-in DS Bot operations are enabled by default. Review new RPC and HTTP endpoints after upgrades.",
     remoteRpcEmpty: "No eligible interfaces found. Check that the plugin is enabled locally and refresh after restarting.",
     remoteRpcAdvanced: "Advanced settings",
     remoteRpcManual: "Manual RPC allowlist",
@@ -2340,7 +2340,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsSaved: "Remote Tools \u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     remoteRpcAllowlist: "\u7B2C\u4E09\u65B9\u63D2\u4EF6 RPC \u767D\u540D\u5355",
     remoteRpcPlugins: "\u7B2C\u4E09\u65B9\u63D2\u4EF6\u6388\u6743",
-    remoteRpcPluginHint: "\u6309\u63D2\u4EF6\u6388\u6743\uFF0C\u5DF2\u8BA4\u8BC1\u7684\u8BBE\u5907\u53EF\u8C03\u7528\u8BE5\u63D2\u4EF6\u5217\u51FA\u7684 RPC \u548C HTTP \u63A5\u53E3\u3002\u5347\u7EA7\u540E\u65B0\u589E\u63A5\u53E3\u9700\u518D\u6B21\u786E\u8BA4\u3002",
+    remoteRpcPluginHint: "\u9ED8\u8BA4\u53EA\u5F00\u653E DS Bot \u7684\u5185\u7F6E\u64CD\u4F5C\u3002\u5176\u4ED6\u63D2\u4EF6\u548C\u5347\u7EA7\u540E\u65B0\u589E\u7684 RPC\u3001HTTP \u63A5\u53E3\u9700\u624B\u52A8\u6388\u6743\u3002",
     remoteRpcEmpty: "\u672A\u53D1\u73B0\u53EF\u6388\u6743\u7684\u63D2\u4EF6\u63A5\u53E3\u3002\u8BF7\u786E\u8BA4\u63D2\u4EF6\u5DF2\u5728\u672C\u673A\u542F\u7528\uFF0C\u5E76\u5728\u91CD\u542F\u540E\u5237\u65B0\u3002",
     remoteRpcAdvanced: "\u9AD8\u7EA7\u8BBE\u7F6E",
     remoteRpcManual: "\u624B\u52A8\u914D\u7F6E RPC \u767D\u540D\u5355",
@@ -2853,7 +2853,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Tools \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430.",
     remoteRpcAllowlist: "\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 RPC-\u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432",
     remoteRpcPlugins: "\u0414\u043E\u0441\u0442\u0443\u043F \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0445 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432",
-    remoteRpcPluginHint: "\u041E\u0434\u0438\u043D \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0430\u0442\u0435\u043B\u044C \u0434\u043B\u044F \u0432\u0441\u0435\u0445 \u0443\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u0445 RPC \u0438 HTTP-\u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u043E\u0432 \u043F\u043B\u0430\u0433\u0438\u043D\u0430. \u041F\u043E\u0441\u043B\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043D\u043E\u0432\u044B\u0435 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u044B.",
+    remoteRpcPluginHint: "\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0432\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0435 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438 DS Bot. \u041F\u043E\u0441\u043B\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043D\u043E\u0432\u044B\u0435 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u044B RPC \u0438 HTTP.",
     remoteRpcEmpty: "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0435 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u044B \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B. \u0412\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u043F\u043B\u0430\u0433\u0438\u043D \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u0438 \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0430.",
     remoteRpcAdvanced: "\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
     remoteRpcManual: "\u0421\u043F\u0438\u0441\u043E\u043A \u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043D\u043D\u044B\u0445 RPC \u0432\u0440\u0443\u0447\u043D\u0443\u044E",
@@ -3366,7 +3366,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F Remote Tools \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     remoteRpcAllowlist: "\u0414\u043E\u0434\u0430\u0442\u043A\u043E\u0432\u0456 RPC-\u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432",
     remoteRpcPlugins: "\u0414\u043E\u0441\u0442\u0443\u043F \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0456\u0445 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432",
-    remoteRpcPluginHint: "\u041E\u0434\u0438\u043D \u043F\u0435\u0440\u0435\u043C\u0438\u043A\u0430\u0447 \u0434\u043B\u044F \u0432\u0441\u0456\u0445 \u043F\u0435\u0440\u0435\u043B\u0456\u0447\u0435\u043D\u0438\u0445 RPC \u0442\u0430 HTTP-\u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0456\u0432 \u043F\u043B\u0430\u0433\u0456\u043D\u0430. \u041F\u0456\u0441\u043B\u044F \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u044C\u0442\u0435 \u043D\u043E\u0432\u0456 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0438.",
+    remoteRpcPluginHint: "\u0417\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u043B\u0438\u0448\u0435 \u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0456 \u043E\u043F\u0435\u0440\u0430\u0446\u0456\u0457 DS Bot. \u041F\u0456\u0441\u043B\u044F \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u043D\u043E\u0432\u0456 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0438 RPC \u0442\u0430 HTTP.",
     remoteRpcEmpty: "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0445 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0456\u0432 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u0423\u0432\u0456\u043C\u043A\u043D\u0456\u0442\u044C \u043F\u043B\u0430\u0433\u0456\u043D \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u0439 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A \u043F\u0456\u0441\u043B\u044F \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0443.",
     remoteRpcAdvanced: "\u0420\u043E\u0437\u0448\u0438\u0440\u0435\u043D\u0456 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F",
     remoteRpcManual: "\u0421\u043F\u0438\u0441\u043E\u043A \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0438\u0445 RPC \u0432\u0440\u0443\u0447\u043D\u0443",
@@ -5407,8 +5407,131 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/settings.ts
   var import_qrcode2 = __toESM(require_browser(), 1);
 
+  // packages/plugin/src/plugin-http-policy.ts
+  init_page_globals();
+
+  // packages/plugin/src/remote-rpc-allowlist.ts
+  init_page_globals();
+
+  // packages/plugin/src/typert-gateway-contract.ts
+  init_page_globals();
+  var LOCAL_ONLY_NAMESPACES = /* @__PURE__ */ new Set(["dynamicCordisRunner"]);
+
   // packages/plugin/src/remote-rpc-limits.ts
   init_page_globals();
+
+  // packages/plugin/src/remote-rpc-allowlist.ts
+  var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
+    ...Array.from(LOCAL_ONLY_NAMESPACES, (name) => name.toLowerCase()),
+    "$events",
+    "account",
+    "acp",
+    "actioncards",
+    "agent",
+    "agentbackends",
+    "agentpresets",
+    "agentteams",
+    "appcast",
+    "approval",
+    "approvals",
+    "browser",
+    "claudecodemods",
+    "codex",
+    "commandfeedback",
+    "commands",
+    "computer",
+    "computeruse",
+    "configeditor",
+    "connectoraccounts",
+    "cordis",
+    "cottranslation",
+    "credentials",
+    "cuaaccess",
+    "deepseekaccount",
+    "desktop",
+    "desktopfiles",
+    "devicehub",
+    "directorypicker",
+    "ds-harness-remote",
+    "ds-remote",
+    "dsbot",
+    "dsh-remote",
+    "dynamiccordis",
+    "filepicker",
+    "filereferences",
+    "files",
+    "filesystem",
+    "fileuploads",
+    "fs",
+    "gateway",
+    "goals",
+    "harness",
+    "hive",
+    "host",
+    "job",
+    "llm",
+    "loopback",
+    "mcpmanager",
+    "messagefeedback",
+    "models",
+    "native",
+    "officekit",
+    "officetopdf",
+    "permission",
+    "permissionpresets",
+    "permissions",
+    "plugin",
+    "plugininventory",
+    "pluginmanager",
+    "pluginmarket",
+    "pluginrecommendations",
+    "pluginregistryprobe",
+    "plugins",
+    "process",
+    "productanalytics",
+    "remote",
+    "remoteaccess",
+    "remotedesktop",
+    "remoteimages",
+    "remoteuploads",
+    "schedule",
+    "session",
+    "sessionautoresume",
+    "sessionfeedback",
+    "sessionreferenceresolver",
+    "sessionreferences",
+    "sessionstatus",
+    "settings",
+    "shell",
+    "skills",
+    "speech",
+    "subagent",
+    "subagents",
+    "subprocess",
+    "terminal",
+    "toolresults",
+    "transfer",
+    "userapproval",
+    "userquestions",
+    "web",
+    "webserver",
+    "workspace",
+    "workspacefiles"
+  ]);
+
+  // packages/plugin/src/plugin-http-policy.ts
+  var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
+  function validHttpEndpoint(key) {
+    if (key === BOT_ENDPOINT) return !0;
+    if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return !1;
+    let [kind, method, path] = key.split(" ");
+    if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return !1;
+    if (path.startsWith("/dsh-market/")) return method === "GET" && marketReads.has(path);
+    let segments = path.slice(1).split("/");
+    (segments[0] === "api" || segments[0] === "plugin") && segments.shift();
+    let ns = segments[0].toLowerCase();
+    return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
+  }
 
   // packages/plugin/src/sidebar-entry.ts
   init_page_globals();
@@ -5883,7 +6006,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       for (let grant of grants)
         plugins.some((item) => item.packageName === grant.packageName) || plugins.push({ packageName: grant.packageName, endpoints: [] });
       let rpcCount = remoteRpcAllowlist.length + grants.reduce((count, grant) => count + grant.endpoints.length, 0), enabledPlugins = 0, rpcPluginRows = plugins.map((plugin) => {
-        let { packageName, endpoints } = plugin, grant = grants.find((item) => item.packageName === packageName), allowed = endpoints.filter((endpoint) => grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint)), pending = endpoints.filter((endpoint) => !allowed.includes(endpoint)), inactive = grant?.endpoints.filter((endpoint) => !endpoints.includes(endpoint)) ?? [], enabled = grant !== void 0 || allowed.length > 0, visible = enabled ? allowed : endpoints, counts = /* @__PURE__ */ new Map();
+        let { packageName, endpoints } = plugin, grant = grants.find((item) => item.packageName === packageName), allowed = endpoints.filter((endpoint) => endpoint === BOT_ENDPOINT && packageName === "ds-bot" && settingsView?.config.dsBotEnabled === !0 || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint)), pending = endpoints.filter((endpoint) => !allowed.includes(endpoint)), inactive = grant?.endpoints.filter((endpoint) => !endpoints.includes(endpoint)) ?? [], enabled = grant !== void 0 || allowed.length > 0, visible = enabled ? allowed : endpoints, counts = /* @__PURE__ */ new Map();
         for (let key of visible) {
           let kind = key.startsWith("fetch ") ? "Fetch" : key.startsWith("web ") ? "WebServer" : "RPC";
           counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -10031,131 +10154,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
 
   // packages/plugin/src/plugin-route-client.ts
   init_page_globals();
-
-  // packages/plugin/src/plugin-http-policy.ts
-  init_page_globals();
-
-  // packages/plugin/src/remote-rpc-allowlist.ts
-  init_page_globals();
-
-  // packages/plugin/src/typert-gateway-contract.ts
-  init_page_globals();
-  var LOCAL_ONLY_NAMESPACES = /* @__PURE__ */ new Set(["dynamicCordisRunner"]);
-
-  // packages/plugin/src/remote-rpc-allowlist.ts
-  var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
-    ...Array.from(LOCAL_ONLY_NAMESPACES, (name) => name.toLowerCase()),
-    "$events",
-    "account",
-    "acp",
-    "actioncards",
-    "agent",
-    "agentbackends",
-    "agentpresets",
-    "agentteams",
-    "appcast",
-    "approval",
-    "approvals",
-    "browser",
-    "claudecodemods",
-    "codex",
-    "commandfeedback",
-    "commands",
-    "computer",
-    "computeruse",
-    "configeditor",
-    "connectoraccounts",
-    "cordis",
-    "cottranslation",
-    "credentials",
-    "cuaaccess",
-    "deepseekaccount",
-    "desktop",
-    "desktopfiles",
-    "devicehub",
-    "directorypicker",
-    "ds-harness-remote",
-    "ds-remote",
-    "dsbot",
-    "dsh-remote",
-    "dynamiccordis",
-    "filepicker",
-    "filereferences",
-    "files",
-    "filesystem",
-    "fileuploads",
-    "fs",
-    "gateway",
-    "goals",
-    "harness",
-    "hive",
-    "host",
-    "job",
-    "llm",
-    "loopback",
-    "mcpmanager",
-    "messagefeedback",
-    "models",
-    "native",
-    "officekit",
-    "officetopdf",
-    "permission",
-    "permissionpresets",
-    "permissions",
-    "plugin",
-    "plugininventory",
-    "pluginmanager",
-    "pluginmarket",
-    "pluginrecommendations",
-    "pluginregistryprobe",
-    "plugins",
-    "process",
-    "productanalytics",
-    "remote",
-    "remoteaccess",
-    "remotedesktop",
-    "remoteimages",
-    "remoteuploads",
-    "schedule",
-    "session",
-    "sessionautoresume",
-    "sessionfeedback",
-    "sessionreferenceresolver",
-    "sessionreferences",
-    "sessionstatus",
-    "settings",
-    "shell",
-    "skills",
-    "speech",
-    "subagent",
-    "subagents",
-    "subprocess",
-    "terminal",
-    "toolresults",
-    "transfer",
-    "userapproval",
-    "userquestions",
-    "web",
-    "webserver",
-    "workspace",
-    "workspacefiles"
-  ]);
-
-  // packages/plugin/src/plugin-http-policy.ts
-  var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
-  function validHttpEndpoint(key) {
-    if (key === BOT_ENDPOINT) return !0;
-    if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return !1;
-    let [kind, method, path] = key.split(" ");
-    if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return !1;
-    if (path.startsWith("/dsh-market/")) return method === "GET" && marketReads.has(path);
-    let segments = path.slice(1).split("/");
-    (segments[0] === "api" || segments[0] === "plugin") && segments.shift();
-    let ns = segments[0].toLowerCase();
-    return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
-  }
-
-  // packages/plugin/src/plugin-route-client.ts
   var PluginRouteFailure = class extends Error2 {
     constructor(code, message, details = {}) {
       super(message);

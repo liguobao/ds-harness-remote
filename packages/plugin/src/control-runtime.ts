@@ -40,6 +40,7 @@ import {
 import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
 import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
+import { additionalPluginGrants } from './remote-rpc-plugins.js'
 
 /** Everything the settings page needs for one view. */
 export interface ModelShareView {
@@ -763,6 +764,7 @@ export class PluginControlRuntime {
     // manual list must not revive grants suppressed by a conflict or the cap.
     const effective = resolveConfig({ ...current, remoteRpcAllowlist: storedRemoteRpcAllowlist(current.remoteRpcAllowlist) })
     let grants = effective.remoteRpcPluginGrants ?? []
+    let dsBotEnabled = effective.dsBotEnabled
     let allowlist: string[]
     if (toggle) {
       const { packageName, enabled, endpoints } = value
@@ -774,7 +776,8 @@ export class PluginControlRuntime {
         throw new ClientModeError('RPC_PLUGIN_CHANGED', 'Plugin methods changed. Refresh the settings before granting access.')
       }
       grants = grants.filter(grant => grant.packageName !== packageName)
-      if (enabled && live) grants.push(live)
+      if (packageName === 'ds-bot') dsBotEnabled = enabled
+      if (enabled && live) grants.push(...additionalPluginGrants(live))
       // The switch takes over matching manual entries. Switching off must not
       // leave a second, less restrictive grant for the same endpoint.
       allowlist = effective.remoteRpcAllowlist.filter(endpoint => !listed.includes(endpoint))
@@ -788,15 +791,14 @@ export class PluginControlRuntime {
         throw new ClientModeError('INVALID_MESSAGE', 'Invalid additional RPC endpoint.')
       }
     }
-    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants })
+    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants, dsBotEnabled })
     if (next.remoteRpcPluginGrants?.length !== grants.length) {
       throw new ClientModeError('RPC_PLUGIN_CONFLICT', 'Duplicate or excessive RPC permissions.')
     }
     await this.settings.replace(editableConfig(next))
     // Read back the committed snapshot. Never activate an uncommitted request.
     const saved = resolveConfig(this.settings.get())
-    if (saved.remoteRpcPluginGrants?.length) this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants)
-    else this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist)
+    this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants, saved.dsBotEnabled)
     return this.refreshSettingsView()
   }
 
@@ -1472,6 +1474,7 @@ function editableConfig(config: ResolvedConfig): Config {
     httpServerAllowlist: config.httpServerAllowlist,
     remoteRpcAllowlist: config.remoteRpcAllowlist,
     remoteRpcPluginGrants: config.remoteRpcPluginGrants,
+    dsBotEnabled: config.dsBotEnabled,
     terminal: config.terminal,
     hive: config.hive,
     remoteTools: config.remoteTools,

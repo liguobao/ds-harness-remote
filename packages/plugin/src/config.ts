@@ -24,6 +24,8 @@ export interface Config {
   /** Host-local additional Harness unary RPC endpoints exposed to Remote peers (exact `<namespace>/<method>`). */
   remoteRpcAllowlist?: string[]
   remoteRpcPluginGrants?: RemoteRpcPlugin[]
+  /** Built-in DS Bot operations are available unless the Host explicitly opts out. */
+  dsBotEnabled?: boolean
   deviceName?: string
   terminal?: { enabled?: boolean }
   hive?: { enabled?: boolean }
@@ -105,6 +107,7 @@ export interface ResolvedConfig {
   httpServerAllowlist: string[]
   remoteRpcAllowlist: string[]
   remoteRpcPluginGrants?: RemoteRpcPlugin[]
+  dsBotEnabled?: boolean
   deviceName: string
   forceRelay: boolean
   detachedApprovalGraceSec?: number
@@ -151,6 +154,7 @@ export const entryConfigSchema: s<Config> = s.object({
   serverUrl: s.string(),
   httpServerAllowlist: s.array(s.string()),
   remoteRpcPluginGrants: s.transform(s.any(), storedRemoteRpcPlugins, true),
+  dsBotEnabled: s.boolean(),
   remoteRpcAllowlist: s.transform(s.any(), storedRemoteRpcAllowlist, true),
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
@@ -216,6 +220,7 @@ const configSchema = z.object({
   serverUrl: z.string().url().optional(),
   httpServerAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   remoteRpcPluginGrants: z.unknown().transform(storedRemoteRpcPlugins).optional(),
+  dsBotEnabled: z.boolean().optional(),
   remoteRpcAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
@@ -278,6 +283,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     httpServerAllowlist,
     remoteRpcAllowlist,
     remoteRpcPluginGrants,
+    dsBotEnabled: parsed.dsBotEnabled ?? true,
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },

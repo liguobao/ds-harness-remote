@@ -25,6 +25,49 @@ class TestWebServer extends Service {
 }
 
 describe('package-scoped plugin HTTP', () => {
+  it('defaults only the verified DS Bot route on and rechecks ownership and opt-out on a live bridge', async () => {
+    const ctx = new Context()
+    const options = { name: 'ds-bot', disabled: false }
+    ctx.provide('loader', { locate: () => 'bot', resolve: () => ({ options }) })
+    new ConnectionAuthentication(ctx)
+    const connection = new HostConnectionService(ctx, [])
+    const fetch = vi.fn(async () => Response.json({ ok: true }))
+    const fiber = ctx.plugin((c: Context) => {
+      for (const path of ['/api/bot', '/api/notes/list']) {
+        c.effect(() => c.get('connection')!.fetch.register({ path, methods: ['POST'], requestBody: 'buffered', fetch }), path)
+      }
+    })
+    try {
+      await fiber.await()
+      const catalog = new RemoteRpcCatalog(ctx)
+      const key = 'fetch POST /api/bot'
+      let policy = new RemoteRpcPolicy([], [], catalog)
+      const dispatch = vi.fn(async () => ({ status: 200, json: { ok: true, value: { bots: [] } } }))
+      const bridge = new PluginRouteBridge(dispatch, undefined, undefined, undefined, undefined,
+        (body, signal) => catalog.dispatch(body, connection.browserPeer,
+          () => policy.allowsHttp(body.packageName, body.endpoint), signal),
+        () => policy.allowsHttp('ds-bot', key))
+      const state = () => bridge.call({ route: 'api/bot', body: { endpoint: 'state' } })
+      const denied = { code: 'METHOD_NOT_ALLOWED' }
+      expect((await state()).status).toBe(200)
+      expect(policy.allowsHttp('ds-bot', endpoint)).toBe(false)
+      expect(policy.allowsHttp('other', key)).toBe(false)
+      await expect(bridge.call({ route: 'plugin.http', body: { packageName: 'ds-bot', endpoint: key, payload: {} } }))
+        .rejects.toMatchObject(denied)
+      expect(fetch).not.toHaveBeenCalled()
+      policy = new RemoteRpcPolicy([], [{ packageName: 'ds-bot', endpoints: [key] }], catalog, false)
+      await expect(state()).rejects.toMatchObject(denied)
+      policy = new RemoteRpcPolicy([], [], catalog, true)
+      expect((await state()).status).toBe(200)
+      options.name = 'replacement'
+      await expect(state()).rejects.toMatchObject(denied)
+      options.name = 'ds-bot'
+      await fiber.dispose()
+      await expect(state()).rejects.toMatchObject(denied)
+      expect(dispatch).toHaveBeenCalledTimes(2)
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('uses the active Cordis owner and rechecks the approved snapshot on an existing bridge', async () => {
     const ctx = new Context()
     const options = { name: packageName, disabled: false }

@@ -10,6 +10,7 @@ import QRCode from 'qrcode'
 import type { LocalizedMessage, Translate } from '../client-locale.js'
 import type { OAuthProviderInfo } from '../server-api.js'
 import type { RemoteRpcPlugin } from '../remote-rpc-plugins.js'
+import { BOT_ENDPOINT } from '../plugin-http-policy.js'
 import { MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS } from '../remote-rpc-limits.js'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from '../sidebar-entry.js'
 import type { StatusFeed } from '../status-stream.js'
@@ -890,7 +891,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const rpcPluginRows = plugins.map(plugin => {
       const { packageName, endpoints } = plugin
       const grant = grants.find(item => item.packageName === packageName)
-      const allowed = endpoints.filter(endpoint => grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint))
+      const allowed = endpoints.filter(endpoint =>
+        (endpoint === BOT_ENDPOINT && packageName === 'ds-bot' && settingsView?.config.dsBotEnabled === true)
+        || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint))
       const pending = endpoints.filter(endpoint => !allowed.includes(endpoint))
       const inactive = grant?.endpoints.filter(endpoint => !endpoints.includes(endpoint)) ?? []
       const enabled = grant !== undefined || allowed.length > 0
