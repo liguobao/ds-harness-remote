@@ -150,6 +150,8 @@ async function handleProjectCreate(
 
 // --- History and Directory handlers ---
 
+const CODEX_HISTORY_PAGE_BYTES = 512 * 1024
+
 async function handleSessionHistory(
   ctx: CodexRpcContext,
   connectionId: string,
@@ -171,6 +173,7 @@ async function handleSessionHistory(
     page = paginateCodexNativeHistory(
       projectCodexNativeHistory(thread, `codex:${threadId}`),
       {
+        maxBytes: CODEX_HISTORY_PAGE_BYTES,
         beforeSeq: optionalInteger(params.beforeSeq),
         throughSeq: optionalInteger(params.throughSeq),
         maxMessages: optionalInteger(params.maxMessages),

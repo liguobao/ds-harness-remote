@@ -122,11 +122,14 @@ export async function readCodexSession(
   return { thread, session }
 }
 
+export const CODEX_INITIAL_HISTORY_SIZE = 32
+export const CODEX_HISTORY_PAGE_SIZE = 120
+
 export async function readCodexHistoryPage(
   client: CodexRemoteClient,
   threadId: string,
   beforeSeq?: number,
-  maxMessages = 60,
+  maxMessages = CODEX_HISTORY_PAGE_SIZE,
   signal?: AbortSignal,
 ): Promise<SessionHistoryPage & { permissionPreset?: CodexPermissionPreset; goalActive?: boolean }> {
   const params = {

@@ -1,6 +1,6 @@
 import type { CodexTimelineState } from '@ds-harness-remote/client-core'
 import { browseKey, browseScope, saveSessionMessagesSnapshot } from '../services/browse-memory'
-import { codexThreadId, readCodexHistoryPage } from '../services/codex'
+import { CODEX_INITIAL_HISTORY_SIZE, codexThreadId, readCodexHistoryPage } from '../services/codex'
 import type { ChatItem, HistoryEntry, RemoteSession } from '../types'
 import { foldHistory, settleTurnItems } from './event-reducer'
 import { isTerminalLocalMessage, mergeHistoryAndLive, oldestSeq, reuseUnchangedChatItems } from './message-helpers'
@@ -116,7 +116,7 @@ export async function reconcileActiveCodexSession(
   const threadId = codexThreadId(target)
   let history: Awaited<ReturnType<typeof readCodexHistoryPage>>
   try {
-    history = await readCodexHistoryPage(runtime.connection.requireCodex(), threadId, undefined, 16)
+    history = await readCodexHistoryPage(runtime.connection.requireCodex(), threadId, undefined, CODEX_INITIAL_HISTORY_SIZE)
   } catch {
     return
   }

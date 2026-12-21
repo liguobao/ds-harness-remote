@@ -26,7 +26,8 @@ type Options = {
 
 const MAINTAIN_VISIBLE_POSITION = { minIndexForVisible: 0 } as const
 export const TAIL_WINDOW_SIZE = 2
-export const TAIL_EXPAND_STEP = 4
+export const TAIL_EXPAND_STEP = 8
+const MANUAL_EXPAND_STEP = 16
 const MAX_ANCHORED_ROWS = 2 * TAIL_EXPAND_STEP
 const DEFAULT_WINDOW_SIZE = 3
 const MAX_WINDOW_SIZE = 9
@@ -162,6 +163,7 @@ export function useChatScroll({
     filledRows?: number
     anchorEnabled: boolean
     coldPending: boolean
+    manualPage?: boolean
   }>(() => {
     const tailLimit = initialLimitForCurrent
     const firstKey = tailLimit !== undefined && visibleSections.length > tailLimit
@@ -187,8 +189,9 @@ export function useChatScroll({
   // rows. Leave them outside the slice until a gesture or short-tail fill.
   const keepHead = inserted > 0 && pinToBottomRef.current && !historyLoadingOlder
   const stagePage = inserted > 0 && (keepHead || !windowState.anchorEnabled)
+  const pageStep = windowState.manualPage ? MANUAL_EXPAND_STEP : TAIL_EXPAND_STEP
   const pageLimit = stagePage ? visibleSections.length - inserted
-    : inserted > TAIL_EXPAND_STEP ? visibleSections.length - inserted + TAIL_EXPAND_STEP : undefined
+    : inserted > pageStep ? visibleSections.length - inserted + pageStep : undefined
   const rawTailLimit = deriveFreshWindow
     ? initialLimitForCurrent
     : pageLimit ?? windowState.tailLimit
@@ -496,11 +499,16 @@ export function useChatScroll({
 
   useLayoutEffect(() => {
     committedHead.current = visibleSections[0]?.key
+    // Consume the tap on the first prepend, or clear it on failure/empty
+    // completion so a later automatic fetch uses the smaller batch again.
+    if (windowState.manualPage && (inserted > 0 || !historyLoadingOlder)) {
+      setWindowState(prev => ({ ...prev, manualPage: false }))
+    }
     if (pageLimit === undefined) return
     const firstKey = visibleSections[visibleSections.length - pageLimit]?.key
     setWindowState(prev => ({ ...prev, tailLimit: pageLimit, firstKey, anchorEnabled: !keepHead }))
-    if (stagePage && !keepHead) expandTailWindow(false, TAIL_EXPAND_STEP, true)
-  }, [visibleSections, pageLimit, stagePage, keepHead, expandTailWindow])
+    if (stagePage && !keepHead) expandTailWindow(false, pageStep, true)
+  }, [visibleSections, pageLimit, pageStep, stagePage, keepHead, expandTailWindow, windowState.manualPage, inserted, historyLoadingOlder])
 
   // Following the latest turn is suspended once the user scrolls away, so the
   // floating button is the only way back without a manual fling. It follows
@@ -681,6 +689,7 @@ export function useChatScroll({
             windowSize: prev.key === activeKey ? prev.windowSize : undefined,
             tailLimit: prev.key === activeKey ? prev.tailLimit : undefined,
             firstKey: prev.key === activeKey ? prev.firstKey : undefined,
+            manualPage: prev.key === activeKey && prev.manualPage,
             anchorEnabled: true,
             coldPending: prev.key === activeKey ? prev.coldPending : false,
           },
@@ -1158,10 +1167,16 @@ export function useChatScroll({
 
   // At offset zero Android may emit no further upward scroll events. A tap
   // must reveal the next local batch even after the last server page arrived.
-  const revealOlderSections = useCallback(() => {
+  const showOlder = useCallback((requestPage: () => Promise<void>) => {
+    if (historyLoadingOlderRef.current) return
     beginReadingHistory()
     restoringPosition.current = false
-    expandTailWindow()
+    if (isTailSlicedRef.current) {
+      expandTailWindow(false, MANUAL_EXPAND_STEP)
+      return
+    }
+    if (Platform.OS === 'android') setWindowState(prev => ({ ...prev, manualPage: true }))
+    void requestPage()
   }, [beginReadingHistory, expandTailWindow])
 
   const scrollToSectionKey = useCallback((sectionKey: string) => {
@@ -1285,7 +1300,7 @@ export function useChatScroll({
   }, [cancelPendingScroll])
   return {
     listRef, readingListKey, initialContentOffset, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
-    revealOlderSections: isTailSliced ? revealOlderSections : undefined,
+    hasHiddenSections: isTailSliced, showOlder,
     jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll, onListLayout, onListContentSizeChange, onListScroll,
     onListDragEnd, onListMomentumEnd, onScrollBeginDrag, onMomentumScrollBegin,
   }

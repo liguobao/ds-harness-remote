@@ -12,6 +12,8 @@ import { createCodexTimelineState, projectCodexThread } from '@ds-harness-remote
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
 import {
+  CODEX_HISTORY_PAGE_SIZE,
+  CODEX_INITIAL_HISTORY_SIZE,
   codexPermissionPresetFromResponse,
   codexSession,
   codexGoalFrame,
@@ -63,7 +65,7 @@ function isHistoryPrompt(item: ChatItem): boolean {
   return item.kind === 'message' && item.role === 'user' && !item.id.startsWith('local:')
 }
 
-// The fast Codex tail counts tool results and reasoning against its 16 rows.
+// The fast Codex tail counts tool results and reasoning against its message limit.
 // Prefetch recent conversation within the existing three-page background budget.
 function needsCodexContext(state: AppState, id: string): boolean {
   if (state.selectedSession?.backend !== 'codex' || !state.historyHasMore) return false
@@ -885,7 +887,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               const goalBeforeRefresh = runtime.activeCodexTimeline?.session.goalActive
               let refreshed: Awaited<ReturnType<typeof readCodexHistoryPage>>
               try {
-                refreshed = await readCodexHistoryPage(client, threadId, undefined, 16, readAbort.signal)
+                refreshed = await readCodexHistoryPage(client, threadId, undefined, CODEX_INITIAL_HISTORY_SIZE, readAbort.signal)
               } catch (error) {
                 if (runtime.activeCodexStream === stream) {
                   runtime.activeCodexStream = undefined
@@ -928,7 +930,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             if (!activeCheck()) return false
             const [read, history] = await Promise.all([
               readCodexSession(client, threadId, readAbort.signal),
-              readCodexHistoryPage(client, threadId, undefined, 16, readAbort.signal),
+              readCodexHistoryPage(client, threadId, undefined, CODEX_INITIAL_HISTORY_SIZE, readAbort.signal),
             ])
             if (!activeCheck()) return false
             applyCodexSnapshot(read, history)
@@ -2452,7 +2454,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             continue
           }
           const page = session.backend === 'codex'
-            ? await readCodexHistoryPage(runtime.connection.requireCodex(), codexThreadId(session), beforeSeq, 60, runtime.sessionReadAbort?.signal)
+            ? await readCodexHistoryPage(runtime.connection.requireCodex(), codexThreadId(session), beforeSeq, CODEX_HISTORY_PAGE_SIZE, runtime.sessionReadAbort?.signal)
             : await runtime.connection.requireProxy().sessionHistory(id, beforeSeq, 60, isSubagentSession(session) ? session.parentSessionId : undefined)
           if (!current() || get().oldestLoadedSeq !== beforeSeq) return
           if (filling && !canFillTurn(get(), id)) {

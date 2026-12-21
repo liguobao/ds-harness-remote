@@ -2834,6 +2834,37 @@ describe('CodexRemoteDomain', () => {
     }
   }, 15000)
 
+  it('pages Codex replies at 512 KiB without dropping the boundary message', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const original = app.call.bind(app)
+    const items = Array.from({ length: 3 }, (_, index) => ({
+      id: `a-${index}`, type: 'agentMessage', text: 'x'.repeat(180 * 1024), status: 'completed',
+    }))
+    vi.spyOn(app, 'call').mockImplementation(async (method, params) => method === 'thread/turns/list'
+      ? { data: [{ id: 'turn', status: 'completed', itemsView: 'full', items }], nextCursor: null }
+      : original(method, params))
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    try {
+      await domain.start()
+      const read = async (beforeSeq?: number) => await domain.call('observer', {
+        method: 'dsh/sessionHistory', params: { threadId: 'allowed-thread', maxMessages: 120, beforeSeq },
+      }) as { records: Array<{ event: { seq: number; type: string } }>; hasMore: boolean }
+      const page = await read()
+      expect(page.hasMore).toBe(true)
+      const bytes = Buffer.byteLength(JSON.stringify(page))
+      expect(bytes).toBeGreaterThan(256 * 1024)
+      expect(bytes).toBeLessThanOrEqual(512 * 1024)
+      const firstSeq = page.records[0]!.event.seq
+      const older = await read(firstSeq)
+      expect(older.hasMore).toBe(false)
+      expect(older.records.at(-1)!.event.seq).toBe(firstSeq - 1)
+      expect([...older.records, ...page.records].filter(row => row.event.type === 'assistant/message')).toHaveLength(3)
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('bounds >4 MiB dsh/sessionHistory responses below MAX_SECURE_MESSAGE_BYTES and fails closed with non-retryable RESPONSE_TOO_LARGE on un-compactable envelopes', async () => {
     const { root } = await directories()
     const hugeText = 'r'.repeat(4 * 1024 * 1024 + 64 * 1024)

@@ -369,7 +369,7 @@ describe('chat scroll follow intent', () => {
     refreshed.onListScroll(scrollEvent(110))
     test.read()
     flushRafs()
-    expect(test.read().displaySections).toHaveLength(previous.length + 4)
+    expect(test.read().displaySections).toHaveLength(previous.length + 8)
   })
 
   it('restores the final Android drag offset against the same measured window during a switch', () => {
@@ -412,15 +412,15 @@ describe('chat scroll follow intent', () => {
   it.each(['android', 'ios'] as const)('falls back to the visible anchor for a changed or unsupported window on %s', platform => {
     const test = setup('other', platform)
     const entries = useBrowseMemory.getState().entries
-    const sections = chatSections(makeMessages('changed', 12))
+    const sections = chatSections(makeMessages('changed', 20))
     entries['scope:changed'] = { position: {
       atBottom: false, offset: 900, key: sections[10]!.key,
       windowStartKey: sections[platform === 'android' ? 0 : 9]!.key,
     } }
     try {
-      const restored = test.switchSession('changed')
+      const restored = test.switchSession('changed', 20)
       flushScroll(test.render)
-      expect(restored.displaySections).toHaveLength(12)
+      expect(restored.displaySections).toHaveLength(20)
       expect(restored.listRef.current?.scrollToIndex).toHaveBeenCalledWith({ index: 10, animated: false, viewPosition: 0 })
       expect(test.scrollToOffset).not.toHaveBeenCalledWith({ offset: 900, animated: false })
     } finally {
@@ -533,15 +533,15 @@ describe('chat scroll follow intent', () => {
     test.state.onListScroll(scrollEvent(110))
     expect(test.loadOlder).toHaveBeenCalledTimes(1)
     test.setHistoryLoadingOlder(true)
-    const page = test.prependPage(9)
-    expect(page.displaySections).toHaveLength(6)
+    const page = test.prependPage(19)
+    expect(page.displaySections).toHaveLength(10)
     expect(page.displaySections.slice(-2)).toEqual(previous)
     expect(page.initialNumToRender).toBeGreaterThanOrEqual(page.displaySections.length)
     page.onListDragEnd(scrollEvent(80))
     flushScroll(test.render)
     expect(test.read().displaySections).toEqual(page.displaySections)
     expect(test.read().initialNumToRender).toBe(2)
-    for (const count of [10, 11]) {
+    for (const count of [18, 21]) {
       const current = test.read()
       current.onScrollBeginDrag(scrollEvent(900))
       current.onListScroll(scrollEvent(150))
@@ -557,16 +557,34 @@ describe('chat scroll follow intent', () => {
     expect(test.scrollCalls()).toBe(0)
   })
 
+  it('applies the larger tap batch to a remote Android page but drops it after a failed request', () => {
+    const test = setup('manual-page', 'android', 2)
+    test.state.showOlder(test.loadOlder)
+    test.setHistoryLoadingOlder(true)
+    const page = test.prependPage(26)
+    expect(page.displaySections).toHaveLength(18)
+    expect(page.hasHiddenSections).toBe(true)
+    expect(test.loadOlder).toHaveBeenCalledTimes(1)
+
+    const next = test.switchSession('failed-page', 2)
+    next.showOlder(test.loadOlder)
+    test.setHistoryLoadingOlder(true)
+    test.setHistoryLoadingOlder(false)
+    test.setHistoryLoadingOlder(true)
+    expect(test.prependPage(26).displaySections).toHaveLength(10)
+  })
+
   it('reveals the rest of a large Android page on taps at offset zero without another drag or fetch', () => {
     const test = setup('page-tap', 'android', 2)
     test.clearScrollCalls()
     test.state.onListScroll(scrollEvent(0))
     test.setHistoryLoadingOlder(true)
-    let current = test.prependPage(22)
-    expect(current.displaySections).toHaveLength(6)
-    for (const count of [10, 14, 18, 22, 24]) {
+    let current = test.prependPage(43)
+    expect(current.displaySections).toHaveLength(10)
+    for (const count of [26, 42, 45]) {
       const previous = current.displaySections
-      current.revealOlderSections!()
+      expect(current.hasHiddenSections).toBe(true)
+      current.showOlder(test.loadOlder)
       const anchored = test.read()
       expect(anchored.maintainVisibleContentPosition).toBeDefined()
       expect(anchored.displaySections).toEqual(previous)
@@ -575,7 +593,7 @@ describe('chat scroll follow intent', () => {
       expect(current.displaySections).toHaveLength(count)
       expect(current.displaySections.slice(-previous.length)).toEqual(previous)
     }
-    expect(current.revealOlderSections).toBeUndefined()
+    expect(current.hasHiddenSections).toBe(false)
     expect(test.loadOlder).not.toHaveBeenCalled()
     expect(test.scrollCalls()).toBe(0)
   })

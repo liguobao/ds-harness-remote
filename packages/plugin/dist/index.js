@@ -116454,6 +116454,7 @@ async function handleProjectCreate(ctx, _connectionId, params, assertCurrent) {
     idempotencyKey: params.idempotencyKey
   }));
 }
+var CODEX_HISTORY_PAGE_BYTES = 512 * 1024;
 async function handleSessionHistory(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   const latestHistory = params.beforeSeq === void 0 && params.throughSeq === void 0;
@@ -116469,6 +116470,7 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
     page = paginateCodexNativeHistory(
       projectCodexNativeHistory(thread, `codex:${threadId}`),
       {
+        maxBytes: CODEX_HISTORY_PAGE_BYTES,
         beforeSeq: optionalInteger3(params.beforeSeq),
         throughSeq: optionalInteger3(params.throughSeq),
         maxMessages: optionalInteger3(params.maxMessages),

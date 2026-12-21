@@ -1299,14 +1299,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
 
   const { listRef, readingListKey, initialContentOffset, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent, jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll,
     onListLayout, onListContentSizeChange, onListScroll, onListDragEnd, onListMomentumEnd,
-    onScrollBeginDrag, onMomentumScrollBegin, revealOlderSections } = useChatScroll({
+    onScrollBeginDrag, onMomentumScrollBegin, hasHiddenSections, showOlder } = useChatScroll({
     session, messages, visibleMessages, visibleSections: chunkedSections, memoryScope, memoryKey,
     panelOpen, searchActive, historyLoadingOlder, busy, setTrajectory,
     loadOlder: historyHasMore && connection.phase === 'connected' ? loadOlderHistory : undefined,
     drawerOpenRef, cancelScrollRef, onDrawerClosedRef,
   })
 
-  const showCompleteTurn = historyTurnIncomplete && !revealOlderSections
+  const showCompleteTurn = historyTurnIncomplete && !hasHiddenSections
   const normalizedSearchQuery = searchActive ? normalizeSearchQuery(debouncedSearchQuery) : ''
   const indexSearch = useMemo(
     () => normalizedSearchQuery ? createChatSearchIndexer(normalizedSearchQuery, parseMarkdownBlocks) : undefined,
@@ -2716,7 +2716,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               stopping={stopping}
             />
           ) : undefined}
-          ListHeaderComponent={revealOlderSections || historyHasMore ? (
+          ListHeaderComponent={hasHiddenSections || historyHasMore ? (
             <View>
               {/* Preserve the header height through automatic history loads.
                   Replacing the buttons with a smaller spinner moves every row. */}
@@ -2731,8 +2731,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
                     <Text style={styles.olderText}>{strings.chat.completeTurn}</Text>
                   </Pressable>
                 )}
-                <Pressable accessibilityRole="button" onPress={revealOlderSections ?? (() => void loadOlderHistory())} style={styles.olderButton}>
-                  <Text style={styles.olderText}>{showCompleteTurn ? strings.chat.olderPage : strings.chat.older}</Text>
+                <Pressable accessibilityRole="button" onPress={() => showOlder(loadOlderHistory)} style={styles.olderButton}>
+                  <Text style={styles.olderText}>{showCompleteTurn && session.backend !== 'codex' ? strings.chat.olderPage : strings.chat.older}</Text>
                 </Pressable>
               </View>
               {historyLoadingOlder && (
