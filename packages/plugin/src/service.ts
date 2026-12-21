@@ -154,7 +154,7 @@ export class HostPluginRuntime {
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
-    this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog)
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled)
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController())
     this.readArchivedSessionIds = () => (
       readArchivedSessionIdsSafe(readArchivedSessionIds)
@@ -441,10 +441,11 @@ export class HostPluginRuntime {
     return this.rpcCatalog?.list() ?? []
   }
 
-  setRemoteRpcAllowlist(endpoints: readonly string[], grants: RemoteRpcPlugin[] = []): void {
+  setRemoteRpcAllowlist(endpoints: readonly string[], grants: RemoteRpcPlugin[] = [], dsBotEnabled = this.config.dsBotEnabled): void {
     this.config.remoteRpcAllowlist = [...endpoints]
     this.config.remoteRpcPluginGrants = grants
-    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog)
+    this.config.dsBotEnabled = dsBotEnabled
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog, dsBotEnabled)
   }
 
   setLoopbackPorts(ports: readonly number[]): void {

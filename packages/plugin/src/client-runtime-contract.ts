@@ -163,7 +163,7 @@ export interface HostAuthorizationControl {
   setLoopbackPorts?(ports: readonly number[]): void
   pluginHttpOwner?(endpoint: string): string | undefined
   remoteRpcPlugins?(): import('./remote-rpc-plugins.js').RemoteRpcPlugin[]
-  setRemoteRpcAllowlist?(endpoints: readonly string[], grants?: ResolvedConfig['remoteRpcPluginGrants']): void
+  setRemoteRpcAllowlist?(endpoints: readonly string[], grants?: ResolvedConfig['remoteRpcPluginGrants'], dsBotEnabled?: boolean): void
   pairingControl?(action: 'start' | 'status' | 'confirm' | 'cancel', input: { sessionId?: string; verificationCode?: string }): Promise<import('./pairing-contract.js').HostPairingView | undefined>
   hostStatus(): {
     deviceId?: string

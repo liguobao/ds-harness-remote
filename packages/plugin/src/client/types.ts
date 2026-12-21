@@ -230,6 +230,7 @@ interface PluginSettings {
   remoteTools?: { enabled?: boolean }
   remoteRpcAllowlist?: string[]
   remoteRpcPluginGrants?: import('../remote-rpc-plugins.js').RemoteRpcPlugin[]
+  dsBotEnabled?: boolean
   notifications?: { enabled?: boolean }
   forceRelay?: boolean
   logLevel?: 'debug' | 'info' | 'warn' | 'error'

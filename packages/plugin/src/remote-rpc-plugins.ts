@@ -1,6 +1,6 @@
 import type { PluginHttpCall } from '@ds-harness-remote/protocol'
 import { dispatchHttp, httpOwners } from './plugin-http.js'
-import { validHttpEndpoint } from './plugin-http-policy.js'
+import { BOT_ENDPOINT, validHttpEndpoint } from './plugin-http-policy.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { isValidAdditionalRemoteRpcEndpoint, MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, RESERVED_REMOTE_RPC_NAMESPACES } from './remote-rpc-allowlist.js'
@@ -26,7 +26,15 @@ const pluginGrants = z.array(z.object({
 
 export function storedRemoteRpcPlugins(input: unknown): RemoteRpcPlugin[] {
   const result = pluginGrants.safeParse(input)
-  return result.success ? result.data : []
+  if (!result.success) return []
+  // Older snapshots can include the fixed Bot route. Keep any additional
+  // permissions, but never count the built-in route against the manual limit.
+  return result.data.flatMap(additionalPluginGrants)
+}
+
+export function additionalPluginGrants(plugin: RemoteRpcPlugin): RemoteRpcPlugin[] {
+  const endpoints = plugin.endpoints.filter(key => key !== BOT_ENDPOINT)
+  return endpoints.length ? [{ packageName: plugin.packageName, endpoints }] : []
 }
 
 interface Descriptor {
@@ -138,6 +146,7 @@ export class RemoteRpcPolicy {
     manual: readonly string[],
     grants: readonly RemoteRpcPlugin[] = [],
     private readonly catalog?: RemoteRpcCatalog,
+    private readonly dsBotEnabled = true,
   ) {
     for (const endpoint of manual) this.owners.set(endpoint, null)
     for (const grant of grants) {
@@ -148,7 +157,10 @@ export class RemoteRpcPolicy {
   get size(): number { return this.owners.size }
 
   allowsHttp(name: string, endpoint: string): boolean {
-    return this.owners.get(endpoint) === name && this.catalog?.http(endpoint).get(endpoint) === name
+    const allowed = endpoint === BOT_ENDPOINT
+      ? this.dsBotEnabled && name === 'ds-bot'
+      : this.owners.get(endpoint) === name
+    return allowed && this.catalog?.http(endpoint).get(endpoint) === name
   }
 
   has(endpoint: string): boolean {

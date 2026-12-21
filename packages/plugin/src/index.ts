@@ -720,12 +720,12 @@ async function activate(
       try {
         current = resolveConfig(settingsBinding?.get() ?? readConfig())
       } catch {
-        runtime?.setRemoteRpcAllowlist?.([])
+        runtime?.setRemoteRpcAllowlist?.([], [], false)
         return
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false
       liveModelShareEnabled = current.modelShare.enabled
-      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants)
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants, current.dsBotEnabled)
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare()
         return

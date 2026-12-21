@@ -156,6 +156,19 @@ describe('plugin config', () => {
     expect(entryConfigSchema({ remoteRpcAllowlist: ['usageMonitor/getUsage'] }).remoteRpcAllowlist).toEqual(['usageMonitor/getUsage'])
   })
 
+  it('keeps fixed DS Bot access separate from the additional endpoint budget across profile upgrades', () => {
+    expect(resolveConfig(entryConfigSchema({}), {}).dsBotEnabled).toBe(true)
+    const manual = Array.from({ length: 63 }, (_, i) => 'notes/m' + i)
+    const config = resolveConfig(entryConfigSchema({
+      dsBotEnabled: false,
+      remoteRpcAllowlist: manual,
+      remoteRpcPluginGrants: [{ packageName: 'ds-bot', endpoints: ['fetch POST /api/bot', 'notes/read'] }],
+    }), {})
+    expect(config.dsBotEnabled).toBe(false)
+    expect(config.remoteRpcAllowlist).toEqual(manual)
+    expect(config.remoteRpcPluginGrants).toEqual([{ packageName: 'ds-bot', endpoints: ['notes/read'] }])
+  })
+
   it('normalizes Host-local additional RPC endpoints and rejects reserved namespaces', () => {
     expect(resolveConfig({}, {}).remoteRpcAllowlist).toEqual([])
     expect(resolveConfig({
