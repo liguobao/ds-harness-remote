@@ -1674,7 +1674,7 @@ Minimum version required to store current data is: ` + bestVersion + `.
 
   // packages/plugin/src/control-route.ts
   init_page_globals();
-  var CONTROL_RPC_PREFIX = "/ds-harness-remote", STATUS_STREAM_ENDPOINT = "status.events";
+  var CONTROL_RPC_PREFIX = "/ds-harness-remote", STATUS_STREAM_ENDPOINT = "status.events", AGENT_STREAM_ENDPOINT = "agents.stream";
   var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
 
   // packages/plugin/src/remote-upload-client.ts
@@ -1780,6 +1780,231 @@ Minimum version required to store current data is: ` + bestVersion + `.
   // packages/plugin/src/client-locale.ts
   init_page_globals();
   var localeNamespace = "ds-harness-remote", en = {
+    agents: "Remote agents",
+    agentResources: "Workspaces",
+    agentWatch: "Watching",
+    agentFollow: "Watch",
+    agentRemove: "Unwatch",
+    agentAlias: "Favorite name",
+    agentSelect: "Select a workspace to start or open a session.",
+    agentNew: "New session",
+    agentExisting: "Open existing session",
+    agentCreate: "Create and send",
+    agentSend: "Send",
+    agentQueue: "Queue message",
+    agentQueueTitle: "Queued \xB7 {count}",
+    agentQueuePlaceholder: "Add a follow-up to the queue\u2026",
+    agentQueueSteer: "Send now",
+    agentQueueEdit: "Edit queued message",
+    agentQueueRemove: "Remove from queue",
+    agentQueuePaused: "Paused",
+    agentQueueResume: "Resume",
+    agentQueueClear: "Clear",
+    agentQueueEditHarnessHint: "Saving re-queues this message at the end.",
+    agentQueueUnconfirmed: "Unconfirmed",
+    agentQueueSending: "Sending\u2026",
+    agentQueueActionFailed: "Queue action failed.",
+    agentOpen: "Open native session",
+    agentInterrupt: "Interrupt",
+    agentWarn: "Interrupt this session? Existing edits and queued messages may remain.",
+    agentMore: "Load more",
+    agentEarlier: "Earlier messages",
+    agentReview: "Check receipt and history",
+    agentUnknown: "Unconfirmed. Check history before any new action.",
+    agentChecked: "I checked the remote state. Clear this draft and start a new action?",
+    agentReset: "After manual review",
+    agentUnread: "New reply",
+    agentUnavailable: "Temporarily unavailable",
+    agentRunning: "Running",
+    agentIdle: "Idle",
+    agentNeeds: "Needs your input",
+    agentFailed: "Execution failed",
+    agentPending: "Awaiting confirmation",
+    agentAccepted: "Accepted",
+    agentRejected: "Rejected",
+    agentEmpty: "No sessions",
+    agentDraft: "Message for this target",
+    agentRestore: "Restored watches. Check history for any unconfirmed actions.",
+    agentHandle: "Review in session",
+    agentBusy: "This agent is busy. Wait for it to become idle.",
+    agentPreflight: "Nothing was sent. Check the target and your Remote access.",
+    agentLeave: "Opening the native session reloads the window. Drafts and unconfirmed receipts will be lost. Continue?",
+    agentYou: "You",
+    agentAssistant: "Assistant",
+    agentLogin: "Sign in to Remote to manage sessions.",
+    agentWaiting: "Reading session\u2026",
+    agentNoHosts: "No other hosts found. Open Remote to pair a device.",
+    agentOnlineCount: "{count} online",
+    agentWatchCount: "{count} watched",
+    agentNeedsCount: "{count} need input",
+    agentOffline: "Offline",
+    agentGroupNeeds: "Needs your input",
+    agentGroupRunning: "Running",
+    agentGroupUnread: "To review",
+    agentGroupIdle: "Idle / Ready",
+    agentGroupOffline: "Unavailable",
+    agentFavoriteRemove: "Remove favorite",
+    agentFavorites: "Favorites",
+    agentAddFavorite: "Add favorite",
+    agentConfirmCancel: "Cancel",
+    agentConfirmRun: "Confirm",
+    agentShortcutsHint: "Ctrl / Cmd + Enter to review & send",
+    agentThinking: "Thinking",
+    agentReminder: "System reminder",
+    agentContext: "Context",
+    agentToolArgs: "Arguments",
+    agentToolOutput: "Output",
+    agentToolRunning: "Running",
+    agentModel: "Model",
+    agentThinkingEffort: "Thinking",
+    agentModelsLoading: "Loading models\u2026",
+    agentModelSwitchFailed: "Failed to switch model",
+    agentPermission: "Permission",
+    agentMode: "Mode",
+    agentPreset: "Preset",
+    agentPermReadOnly: "Read only",
+    agentPermWorkspaceWrite: "Workspace write",
+    agentPermFullAccess: "Full access",
+    agentPermConfirmTitle: "Switch to full access permission?",
+    agentPermConfirmBody: "Subsequent tool calls and commands in this session may run without interactive approval. Continue?",
+    agentCodexPermConfirmBody: "Full access disables the Codex workspace sandbox and one-time approval prompts for subsequent turns in this session. Continue?",
+    agentAddWorkspace: "Add workspace",
+    agentDeleteWorkspace: "Remove workspace",
+    agentDeleteWorkspaceConfirm: "Remove this workspace from the list? Files on disk will NOT be deleted.",
+    agentRenameSession: "Rename",
+    agentRenamePlaceholder: "New session title",
+    agentPinSession: "Pin",
+    agentUnpinSession: "Unpin",
+    agentArchiveSession: "Archive",
+    agentArchiveConfirm: "Archive this session? It will be hidden from the active workspace list.",
+    agentForkSession: "Fork",
+    agentRemoteSearch: "Remote search",
+    agentRemoteSearchEmpty: "No matching remote sessions.",
+    agentSelectDirectory: "Select directory",
+    agentParentDir: "Parent folder",
+    agentDirPathPlaceholder: "/path/to/project",
+    agentWorkspaceTitlePlaceholder: "Optional workspace name",
+    agentActionFailed: "Operation failed.",
+    agentContextPill: "Ctx {percent}%",
+    agentContextTooltip: "Context usage: {used} / {size}",
+    agentContextHighHint: "Context is high \u2014 click to insert /compact",
+    agentTodoProgress: "{done}/{total}",
+    agentTodoAllDone: "All tasks completed",
+    agentPreviewImage: "Load image",
+    agentImageLoading: "Loading image\u2026",
+    agentImageLoadFailed: "Image unavailable",
+    agentImageLightbox: "Image preview",
+    agentCompactRunning: "Compacting context\u2026",
+    agentCompactSucceeded: "Context compacted",
+    agentCompactFailed: "Compaction failed",
+    agentCompactCancelled: "Compaction cancelled",
+    agentCompactUnconfirmed: "Compaction status is unconfirmed \u2014 do not auto-retry. Check session status first.",
+    agentCompactCheckStatus: "Check status",
+    agentCompactDismiss: "Dismiss",
+    agentCompactConfirmTitle: "Compact context",
+    agentCompactConfirmBody: "Run /compact on this remote Harness session to summarize earlier context.",
+    agentAttachImage: "Attach image",
+    agentUploadHint: "Images up to {fileLimit} ({msgLimit} total; Relay/TURN 20 MiB, Member 100 MiB)",
+    agentUploadUploading: "Uploading\u2026",
+    agentUploadFailed: "Upload failed",
+    agentUploadTooLarge: "Image exceeds the {limit} transfer limit",
+    agentUploadMaxFiles: "At most {count} images per message",
+    agentUploadUnsupported: "Only PNG, JPEG, WebP, and GIF images are supported",
+    agentUploadUnknown: "Upload result is unknown \u2014 auto-reupload disabled. Check or remove before continuing.",
+    agentRemoveAttachment: "Remove attachment",
+    agentSlashCommands: "Commands",
+    agentFileReferences: "Workspace files",
+    agentFileRefLoading: "Searching files\u2026",
+    agentFileRefEmpty: "No matching files",
+    agentControlSwitchFailed: "Failed to switch setting",
+    agentPresetLocked: "Preset cannot be changed after the session has started",
+    agentPresetBroken: "This preset is unavailable or broken",
+    agentPresetNotFound: "Preset not found on Host",
+    agentPresetUnavailable: "Presets are unavailable on this Host",
+    agentControlBusy: "Wait for the current reply to finish before switching",
+    agentPermissionRejected: "Host rejected the permission change",
+    agentModeUnavailable: "Mode switching is unavailable for this backend",
+    agentCmdKPlaceholder: "Search sessions, workspaces, or commands\u2026",
+    agentCmdKTrigger: "Search or switch\u2026",
+    agentCmdKNoResults: "No matching items",
+    agentCmdKGroupAttention: "Active & attention",
+    agentCmdKGroupFavorites: "Favorites",
+    agentCmdKGroupSessions: "Sessions",
+    agentCmdKGroupWorkspaces: "Workspaces",
+    agentCmdKGroupCommands: "Commands",
+    agentCmdKNewSession: "New session in workspace",
+    agentCmdKRefreshAll: "Refresh all hosts",
+    agentCmdKToggleSidebar: "Toggle sidebar",
+    agentCmdKCompact: "Compact context (/compact)",
+    agentCmdKToggleSendKey: "Toggle send shortcut",
+    agentCmdKOpenNative: "Open native session",
+    agentCmdKOpenRemote: "Remote settings",
+    agentInbox: "Inbox",
+    agentInboxCalm: "All watched calm",
+    agentSendKeyEnter: "Enter to send",
+    agentSendKeyModEnter: "\u2318/Ctrl+Enter to send",
+    agentSendTarget: "Target: {target}",
+    agentPromptPlaceholder: "Message agent, / commands, @ files\u2026",
+    agentNewThreadPlaceholder: "Start a session in {workspace}\u2026",
+    agentMoreActions: "More actions",
+    agentRenameInlineHint: "Double-click to rename",
+    agentShowFullPrompt: "Show more",
+    agentCollapsePrompt: "Show less",
+    agentSearchModels: "Filter models\u2026",
+    agentThought: "Thought",
+    agentLiveWorking: "Working\u2026",
+    agentCopyIdHost: "Copy Host ID",
+    agentCopyIdWorkspace: "Copy Workspace ID",
+    agentCopyIdSession: "Copy Session ID",
+    agentRecentSessions: "Recent sessions",
+    agentThreadsLoading: "Loading\u2026",
+    agentStop: "Stop",
+    agentClearSearch: "Clear",
+    agentAttentionCount: "{count} active",
+    agentStepsDoneShort: "Done \xB7 {summary}",
+    agentStepsLiveShort: "Working \xB7 {summary}",
+    agentCollapseResources: "Collapse workspaces panel",
+    agentExpandResources: "Expand workspaces panel",
+    agentResizeResources: "Drag to resize (double-click to reset)",
+    agentToolDone: "Done",
+    agentToolFailed: "Failed",
+    agentApprovalAsked: "Approval requested",
+    agentApprovalDecided: "Approval decided",
+    agentAllowOnce: "Allow once",
+    agentRejectOnce: "Reject",
+    agentCancelAction: "Cancel",
+    agentAnswerSubmit: "Submit answer",
+    agentQuestionPlaceholder: "Custom answer (optional)",
+    agentInteractionNativeOnly: "This authorization requires handling in the native desktop session.",
+    agentInteractionUnknown: "Submission result could not be confirmed. Refresh to check the remote session before acting again.",
+    agentInteractionExpired: "This request was already handled elsewhere or expired.",
+    agentInteractionRejected: "Host rejected the interaction response.",
+    agentQuestionAsked: "Question",
+    agentRefreshCheck: "Refresh & check",
+    agentTurnDone: "Turn finished",
+    agentTurnFailed: "Turn failed",
+    agentCopy: "Copy",
+    agentCopied: "Copied",
+    agentWatchHint: "Open a session and click Watch to track progress and receive alerts while working locally.",
+    agentBlankSession: "Blank",
+    agentImagePlaceholder: "[Image]",
+    agentRemoteShort: "Remote",
+    agentCodexReadOnly: "Codex sessions are read-only in the workbench. You can view history here or open the native view to reply.",
+    agentShowMore: "Show more",
+    agentShowLess: "Show less",
+    agentShowingCount: "Showing {shown} of {total}",
+    agentFilterSessions: "Filter sessions\u2026",
+    agentStepsWorking: "Working \xB7 {summary}",
+    agentStepsCompleted: "Process \xB7 {summary}",
+    agentStepTools: "{count} tool(s)",
+    agentStepThoughts: "{count} thought(s)",
+    agentStepOther: "{count} other",
+    agentStepFailed: "{count} failed",
+    agentCollapseWatch: "Collapse watching panel",
+    agentExpandWatch: "Expand watching panel",
+    agentJumpNativeConfirm: "This will leave the Remote Agents workbench and reload the main window to open the native session. Continue?",
+    agentJumpCodexConfirm: "Codex sessions are read-only in this workbench. Opening this session will reload the main window into the native Codex view so you can reply. Continue?",
+    agentScrollBottom: "Jump to latest",
     downloadRemoteOriginal: "Download remote original",
     downloadRemoteOriginalFailed: "Could not download the remote original.",
     uploadTooLarge: "The file exceeds the current upload limit of {size}.",
@@ -2292,6 +2517,231 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareClearDraft: "Clear form",
     modelShareBorrowStatusHostDisabled: "This device is not sharing models. Ask its owner to enable remote control and model sharing, and add a shared model. Then refresh here."
   }, zh = {
+    agents: "\u8FDC\u7AEF Agent",
+    agentResources: "\u5DE5\u4F5C\u533A",
+    agentWatch: "\u5173\u6CE8\u5217\u8868",
+    agentFollow: "\u5173\u6CE8",
+    agentRemove: "\u53D6\u6D88\u5173\u6CE8",
+    agentAlias: "\u6536\u85CF\u522B\u540D",
+    agentSelect: "\u9009\u62E9\u5DE5\u4F5C\u533A\uFF0C\u65B0\u5EFA\u6216\u6253\u5F00\u5DF2\u6709\u4F1A\u8BDD\u3002",
+    agentNew: "\u65B0\u4F1A\u8BDD",
+    agentExisting: "\u6253\u5F00\u5DF2\u6709\u4F1A\u8BDD",
+    agentCreate: "\u65B0\u5EFA\u5E76\u53D1\u9001",
+    agentSend: "\u53D1\u9001",
+    agentQueue: "\u6392\u961F\u53D1\u9001",
+    agentQueueTitle: "\u5F85\u53D1\u9001\u961F\u5217 \xB7 {count}",
+    agentQueuePlaceholder: "\u7EE7\u7EED\u8F93\u5165\u4EE5\u52A0\u5165\u5F85\u53D1\u9001\u961F\u5217\u2026",
+    agentQueueSteer: "\u63D2\u961F",
+    agentQueueEdit: "\u4FEE\u6539",
+    agentQueueRemove: "\u5220\u9664",
+    agentQueuePaused: "\u5DF2\u6682\u505C",
+    agentQueueResume: "\u7EE7\u7EED",
+    agentQueueClear: "\u6E05\u7A7A",
+    agentQueueEditHarnessHint: "\u4FDD\u5B58\u540E\u5C06\u91CD\u65B0\u6392\u81F3\u961F\u5C3E\u3002",
+    agentQueueUnconfirmed: "\u5F85\u786E\u8BA4",
+    agentQueueSending: "\u53D1\u9001\u4E2D\u2026",
+    agentQueueActionFailed: "\u961F\u5217\u64CD\u4F5C\u5931\u8D25\u3002",
+    agentOpen: "\u6253\u5F00\u539F\u751F\u4F1A\u8BDD",
+    agentInterrupt: "\u4E2D\u65AD",
+    agentWarn: "\u4E2D\u65AD\u6B64\u4F1A\u8BDD\uFF1F\u5DF2\u6709\u4FEE\u6539\u548C\u6392\u961F\u6D88\u606F\u4ECD\u53EF\u80FD\u4FDD\u7559\u3002",
+    agentMore: "\u52A0\u8F7D\u66F4\u591A",
+    agentEarlier: "\u52A0\u8F7D\u66F4\u65E9\u8BB0\u5F55",
+    agentReview: "\u6838\u5BF9\u56DE\u6267\u4E0E\u5386\u53F2",
+    agentUnknown: "\u7ED3\u679C\u672A\u786E\u8BA4\uFF0C\u8BF7\u5148\u6838\u5BF9\u4F1A\u8BDD\u5386\u53F2\u3002",
+    agentChecked: "\u5DF2\u6838\u5BF9\u8FDC\u7AEF\u72B6\u6001\uFF0C\u6E05\u7A7A\u672C\u6B21\u8349\u7A3F\u5E76\u5F00\u59CB\u65B0\u64CD\u4F5C\uFF1F",
+    agentReset: "\u5DF2\u4EBA\u5DE5\u6838\u5BF9",
+    agentUnread: "\u5F85\u67E5\u770B",
+    agentUnavailable: "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6",
+    agentRunning: "\u6267\u884C\u4E2D",
+    agentIdle: "\u7A7A\u95F2",
+    agentNeeds: "\u5F85\u6211\u5904\u7406",
+    agentFailed: "\u6267\u884C\u5931\u8D25",
+    agentPending: "\u7B49\u5F85\u786E\u8BA4",
+    agentAccepted: "\u5DF2\u63A5\u6536",
+    agentRejected: "\u5DF2\u62D2\u7EDD",
+    agentEmpty: "\u6682\u65E0\u4F1A\u8BDD",
+    agentDraft: "\u7ED9\u5F53\u524D\u76EE\u6807\u7684\u6307\u4EE4",
+    agentRestore: "\u5DF2\u6062\u590D\u5173\u6CE8\uFF0C\u8BF7\u6838\u5BF9\u4E0A\u6B21\u672A\u786E\u8BA4\u64CD\u4F5C\u7684\u5386\u53F2\u3002",
+    agentHandle: "\u53BB\u5904\u7406",
+    agentBusy: "\u8BE5 Agent \u6B63\u5FD9\uFF0C\u8BF7\u7B49\u5230\u7A7A\u95F2\u540E\u518D\u53D1\u9001\u3002",
+    agentPreflight: "\u672A\u6D3E\u53D1\uFF0C\u8BF7\u68C0\u67E5\u76EE\u6807\u548C Remote \u6388\u6743\u3002",
+    agentLeave: "\u6253\u5F00\u539F\u751F\u4F1A\u8BDD\u5C06\u91CD\u65B0\u52A0\u8F7D\u7A97\u53E3\uFF0C\u8349\u7A3F\u548C\u672A\u786E\u8BA4\u7684\u56DE\u6267\u4F1A\u4E22\u5931\u3002\u7EE7\u7EED\u6253\u5F00\uFF1F",
+    agentYou: "\u4F60",
+    agentAssistant: "\u52A9\u624B",
+    agentLogin: "\u8BF7\u5148\u767B\u5F55 Remote\uFF0C\u518D\u7BA1\u7406\u8FDC\u7AEF\u4F1A\u8BDD\u3002",
+    agentWaiting: "\u6B63\u5728\u8BFB\u53D6\u4F1A\u8BDD\u2026",
+    agentNoHosts: "\u672A\u627E\u5230\u5176\u4ED6\u4E3B\u673A\uFF0C\u8BF7\u6253\u5F00 Remote \u914D\u5BF9\u8BBE\u5907\u3002",
+    agentOnlineCount: "{count} \u53F0\u5728\u7EBF",
+    agentWatchCount: "{count} \u4E2A\u5173\u6CE8",
+    agentNeedsCount: "{count} \u5F85\u5904\u7406",
+    agentOffline: "\u79BB\u7EBF",
+    agentGroupNeeds: "\u5F85\u6211\u5904\u7406",
+    agentGroupRunning: "\u6267\u884C\u4E2D",
+    agentGroupUnread: "\u5F85\u67E5\u770B",
+    agentGroupIdle: "\u7A7A\u95F2",
+    agentGroupOffline: "\u8FDE\u63A5\u5F02\u5E38",
+    agentFavoriteRemove: "\u53D6\u6D88\u6536\u85CF",
+    agentFavorites: "\u6536\u85CF",
+    agentAddFavorite: "\u6536\u85CF",
+    agentConfirmCancel: "\u53D6\u6D88",
+    agentConfirmRun: "\u786E\u8BA4",
+    agentShortcutsHint: "Ctrl / Cmd + Enter \u9884\u89C8\u5E76\u53D1\u9001",
+    agentThinking: "\u601D\u8003\u8FC7\u7A0B",
+    agentReminder: "\u7CFB\u7EDF\u63D0\u9192",
+    agentContext: "\u6CE8\u5165\u4E0A\u4E0B\u6587",
+    agentToolArgs: "\u53C2\u6570",
+    agentToolOutput: "\u8F93\u51FA",
+    agentToolRunning: "\u8FD0\u884C\u4E2D",
+    agentModel: "\u6A21\u578B",
+    agentThinkingEffort: "\u601D\u8003\u5F3A\u5EA6",
+    agentModelsLoading: "\u52A0\u8F7D\u6A21\u578B\u2026",
+    agentModelSwitchFailed: "\u5207\u6362\u6A21\u578B\u5931\u8D25",
+    agentPermission: "\u6743\u9650\u6A21\u5F0F",
+    agentMode: "Mode",
+    agentPreset: "Preset",
+    agentPermReadOnly: "\u53EA\u8BFB",
+    agentPermWorkspaceWrite: "\u5DE5\u4F5C\u533A\u5199\u5165",
+    agentPermFullAccess: "\u5B8C\u5168\u653E\u884C",
+    agentPermConfirmTitle: "\u5207\u6362\u5230\u5B8C\u5168\u653E\u884C\u6743\u9650\uFF1F",
+    agentPermConfirmBody: "\u5207\u6362\u540E\uFF0C\u6B64\u4F1A\u8BDD\u540E\u7EED\u7684\u5DE5\u5177\u8C03\u7528\u4E0E\u547D\u4EE4\u53EF\u80FD\u4E0D\u518D\u9010\u6B21\u8BF7\u6C42\u5BA1\u6279\u3002\u786E\u5B9A\u7EE7\u7EED\uFF1F",
+    agentCodexPermConfirmBody: "\u5207\u6362\u4E3A\u5B8C\u5168\u8BBF\u95EE\u540E\uFF0C\u6B64 Codex \u4F1A\u8BDD\u540E\u7EED\u56DE\u5408\u5C06\u5173\u95ED\u5DE5\u4F5C\u533A\u6C99\u7BB1\u5E76\u8DF3\u8FC7\u9010\u6B21\u5BA1\u6279\u63D0\u793A\u3002\u786E\u5B9A\u7EE7\u7EED\uFF1F",
+    agentAddWorkspace: "\u6DFB\u52A0\u5DE5\u4F5C\u533A",
+    agentDeleteWorkspace: "\u79FB\u9664\u5DE5\u4F5C\u533A",
+    agentDeleteWorkspaceConfirm: "\u786E\u5B9A\u4ECE\u5217\u8868\u4E2D\u79FB\u9664\u6B64\u5DE5\u4F5C\u533A\uFF1F\u78C1\u76D8\u4E0A\u7684\u6587\u4EF6\u4E0D\u4F1A\u88AB\u5220\u9664\u3002",
+    agentRenameSession: "\u91CD\u547D\u540D",
+    agentRenamePlaceholder: "\u8F93\u5165\u65B0\u7684\u4F1A\u8BDD\u6807\u9898",
+    agentPinSession: "\u7F6E\u9876",
+    agentUnpinSession: "\u53D6\u6D88\u7F6E\u9876",
+    agentArchiveSession: "\u5F52\u6863",
+    agentArchiveConfirm: "\u786E\u5B9A\u5F52\u6863\u6B64\u4F1A\u8BDD\uFF1F\u5F52\u6863\u540E\u5C06\u4ECE\u5F53\u524D\u5DE5\u4F5C\u533A\u5217\u8868\u9690\u85CF\u3002",
+    agentForkSession: "\u5206\u53C9",
+    agentRemoteSearch: "\u8FDC\u7AEF\u641C\u7D22",
+    agentRemoteSearchEmpty: "\u672A\u627E\u5230\u5339\u914D\u7684\u8FDC\u7AEF\u4F1A\u8BDD\u3002",
+    agentSelectDirectory: "\u9009\u62E9\u76EE\u5F55",
+    agentParentDir: "\u4E0A\u7EA7\u76EE\u5F55",
+    agentDirPathPlaceholder: "/\u9879\u76EE\u76EE\u5F55\u8DEF\u5F84",
+    agentWorkspaceTitlePlaceholder: "\u53EF\u9009\u5DE5\u4F5C\u533A\u540D\u79F0",
+    agentActionFailed: "\u64CD\u4F5C\u5931\u8D25\u3002",
+    agentContextPill: "\u4E0A\u4E0B\u6587 {percent}%",
+    agentContextTooltip: "\u4E0A\u4E0B\u6587\u5360\u7528\uFF1A{used} / {size}",
+    agentContextHighHint: "\u4E0A\u4E0B\u6587\u5360\u7528\u8F83\u9AD8\uFF0C\u70B9\u51FB\u586B\u5165 /compact",
+    agentTodoProgress: "{done}/{total}",
+    agentTodoAllDone: "\u5168\u90E8\u4EFB\u52A1\u5DF2\u5B8C\u6210",
+    agentPreviewImage: "\u52A0\u8F7D\u56FE\u7247",
+    agentImageLoading: "\u56FE\u7247\u52A0\u8F7D\u4E2D\u2026",
+    agentImageLoadFailed: "\u56FE\u7247\u65E0\u6CD5\u52A0\u8F7D",
+    agentImageLightbox: "\u56FE\u7247\u9884\u89C8",
+    agentCompactRunning: "\u6B63\u5728\u538B\u7F29\u4E0A\u4E0B\u6587\u2026",
+    agentCompactSucceeded: "\u4E0A\u4E0B\u6587\u538B\u7F29\u5B8C\u6210",
+    agentCompactFailed: "\u4E0A\u4E0B\u6587\u538B\u7F29\u5931\u8D25",
+    agentCompactCancelled: "\u4E0A\u4E0B\u6587\u538B\u7F29\u5DF2\u53D6\u6D88",
+    agentCompactUnconfirmed: "\u4E0A\u4E0B\u6587\u538B\u7F29\u7ED3\u679C\u672A\u786E\u8BA4\u2014\u2014\u5DF2\u7981\u6B62\u81EA\u52A8\u91CD\u8BD5\uFF0C\u8BF7\u5148\u6838\u5BF9\u4F1A\u8BDD\u72B6\u6001\u3002",
+    agentCompactCheckStatus: "\u6838\u5BF9\u72B6\u6001",
+    agentCompactDismiss: "\u5173\u95ED\u63D0\u793A",
+    agentCompactConfirmTitle: "\u538B\u7F29\u4E0A\u4E0B\u6587",
+    agentCompactConfirmBody: "\u5728\u8FDC\u7AEF Harness \u4F1A\u8BDD\u4E2D\u6267\u884C /compact \u4EE5\u538B\u7F29\u8F83\u65E9\u7684\u4E0A\u4E0B\u6587\u3002",
+    agentAttachImage: "\u6DFB\u52A0\u56FE\u7247",
+    agentUploadHint: "\u56FE\u7247\u5355\u5F20\u4E0A\u9650 {fileLimit}\uFF08\u5355\u6761 {msgLimit}\uFF1BRelay/TURN 20 MiB\uFF0C\u4F1A\u5458 100 MiB\uFF09",
+    agentUploadUploading: "\u4E0A\u4F20\u4E2D\u2026",
+    agentUploadFailed: "\u4E0A\u4F20\u5931\u8D25",
+    agentUploadTooLarge: "\u56FE\u7247\u8D85\u8FC7 {limit} \u4F20\u8F93\u4E0A\u9650",
+    agentUploadMaxFiles: "\u6BCF\u6761\u6D88\u606F\u6700\u591A\u9644\u52A0 {count} \u5F20\u56FE\u7247",
+    agentUploadUnsupported: "\u4EC5\u652F\u6301 PNG\u3001JPEG\u3001WebP\u3001GIF \u56FE\u7247",
+    agentUploadUnknown: "\u4E0A\u4F20\u7ED3\u679C\u672A\u77E5\u2014\u2014\u5DF2\u7981\u6B62\u81EA\u52A8\u91CD\u4F20\uFF0C\u8BF7\u5148\u6838\u5BF9\u6216\u79FB\u9664\u540E\u518D\u7EE7\u7EED\u3002",
+    agentRemoveAttachment: "\u79FB\u9664\u9644\u4EF6",
+    agentSlashCommands: "\u659C\u6760\u547D\u4EE4",
+    agentFileReferences: "\u5DE5\u4F5C\u533A\u6587\u4EF6",
+    agentFileRefLoading: "\u641C\u7D22\u6587\u4EF6\u4E2D\u2026",
+    agentFileRefEmpty: "\u6CA1\u6709\u5339\u914D\u7684\u6587\u4EF6",
+    agentControlSwitchFailed: "\u5207\u6362\u8BBE\u7F6E\u5931\u8D25",
+    agentPresetLocked: "\u4F1A\u8BDD\u5DF2\u5F00\u59CB\uFF0C\u65E0\u6CD5\u518D\u5207\u6362 Preset",
+    agentPresetBroken: "\u8BE5 Preset \u4E0D\u53EF\u7528\u6216\u914D\u7F6E\u635F\u574F",
+    agentPresetNotFound: "\u8FDC\u7AEF\u4E3B\u673A\u672A\u627E\u5230\u8BE5 Preset",
+    agentPresetUnavailable: "\u5F53\u524D\u8FDC\u7AEF\u4E3B\u673A\u4E0D\u652F\u6301 Preset",
+    agentControlBusy: "\u8BF7\u7B49\u5F85\u5F53\u524D\u56DE\u590D\u7ED3\u675F\u540E\u518D\u5207\u6362",
+    agentPermissionRejected: "\u8FDC\u7AEF\u4E3B\u673A\u62D2\u7EDD\u4E86\u6B64\u6B21\u6743\u9650\u53D8\u66F4",
+    agentModeUnavailable: "\u5F53\u524D\u540E\u7AEF\u4E0D\u652F\u6301 Mode \u5207\u6362",
+    agentCmdKPlaceholder: "\u641C\u7D22\u4F1A\u8BDD\u3001\u5DE5\u4F5C\u533A\u6216\u547D\u4EE4\u2026",
+    agentCmdKTrigger: "\u641C\u7D22\u6216\u5207\u6362\u2026",
+    agentCmdKNoResults: "\u65E0\u5339\u914D\u7ED3\u679C",
+    agentCmdKGroupAttention: "\u5F85\u5904\u7406\u4E0E\u8FDB\u884C\u4E2D",
+    agentCmdKGroupFavorites: "\u6536\u85CF",
+    agentCmdKGroupSessions: "\u4F1A\u8BDD",
+    agentCmdKGroupWorkspaces: "\u5DE5\u4F5C\u533A",
+    agentCmdKGroupCommands: "\u547D\u4EE4",
+    agentCmdKNewSession: "\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u65B0\u5EFA\u4F1A\u8BDD",
+    agentCmdKRefreshAll: "\u5237\u65B0\u6240\u6709\u4E3B\u673A",
+    agentCmdKToggleSidebar: "\u5C55\u5F00 / \u6536\u8D77\u4FA7\u680F",
+    agentCmdKCompact: "\u538B\u7F29\u4E0A\u4E0B\u6587 (/compact)",
+    agentCmdKToggleSendKey: "\u5207\u6362\u53D1\u9001\u5FEB\u6377\u952E",
+    agentCmdKOpenNative: "\u6253\u5F00\u539F\u751F\u4F1A\u8BDD",
+    agentCmdKOpenRemote: "Remote \u8BBE\u7F6E",
+    agentInbox: "\u6536\u4EF6\u7BB1",
+    agentInboxCalm: "\u5173\u6CE8\u4F1A\u8BDD\u5747\u5DF2\u5C31\u7EEA",
+    agentSendKeyEnter: "Enter \u53D1\u9001",
+    agentSendKeyModEnter: "\u2318/Ctrl+Enter \u53D1\u9001",
+    agentSendTarget: "\u76EE\u6807\uFF1A{target}",
+    agentPromptPlaceholder: "\u53D1\u9001\u6307\u4EE4\uFF0C/ \u547D\u4EE4\uFF0C@ \u6587\u4EF6\u2026",
+    agentNewThreadPlaceholder: "\u5728 {workspace} \u5F00\u59CB\u65B0\u4F1A\u8BDD\u2026",
+    agentMoreActions: "\u66F4\u591A\u64CD\u4F5C",
+    agentRenameInlineHint: "\u53CC\u51FB\u91CD\u547D\u540D",
+    agentShowFullPrompt: "\u5C55\u5F00\u5168\u6587",
+    agentCollapsePrompt: "\u6536\u8D77",
+    agentSearchModels: "\u7B5B\u9009\u6A21\u578B\u2026",
+    agentThought: "\u601D\u8003",
+    agentLiveWorking: "\u6267\u884C\u4E2D\u2026",
+    agentCopyIdHost: "\u590D\u5236 Host ID",
+    agentCopyIdWorkspace: "\u590D\u5236 Workspace ID",
+    agentCopyIdSession: "\u590D\u5236 Session ID",
+    agentRecentSessions: "\u6700\u8FD1\u4F1A\u8BDD",
+    agentThreadsLoading: "\u52A0\u8F7D\u4E2D\u2026",
+    agentStop: "\u505C\u6B62",
+    agentClearSearch: "\u6E05\u9664",
+    agentAttentionCount: "{count} \u4E2A\u6D3B\u8DC3",
+    agentStepsDoneShort: "\u5DF2\u5B8C\u6210 \xB7 {summary}",
+    agentStepsLiveShort: "\u8FDB\u884C\u4E2D \xB7 {summary}",
+    agentCollapseResources: "\u6298\u53E0\u5DE5\u4F5C\u533A\u5217\u8868",
+    agentExpandResources: "\u5C55\u5F00\u5DE5\u4F5C\u533A\u5217\u8868",
+    agentResizeResources: "\u62D6\u52A8\u8C03\u6574\u5BBD\u5EA6\uFF08\u53CC\u51FB\u91CD\u7F6E\uFF09",
+    agentToolDone: "\u5B8C\u6210",
+    agentToolFailed: "\u5931\u8D25",
+    agentApprovalAsked: "\u8BF7\u6C42\u5BA1\u6279 / \u56DE\u7B54",
+    agentApprovalDecided: "\u5BA1\u6279\u5DF2\u5904\u7406",
+    agentAllowOnce: "\u5141\u8BB8\u4E00\u6B21",
+    agentRejectOnce: "\u62D2\u7EDD",
+    agentCancelAction: "\u53D6\u6D88",
+    agentAnswerSubmit: "\u63D0\u4EA4\u56DE\u7B54",
+    agentQuestionPlaceholder: "\u81EA\u5B9A\u4E49\u56DE\u7B54\uFF08\u53EF\u9009\uFF09",
+    agentInteractionNativeOnly: "\u6B64\u9879\u6388\u6743\u6D89\u53CA\u672C\u673A\u7CFB\u7EDF\u6743\u9650\uFF0C\u9700\u8981\u5728\u539F\u751F\u684C\u9762\u4F1A\u8BDD\u4E2D\u5904\u7406\u3002",
+    agentInteractionUnknown: "\u63D0\u4EA4\u7ED3\u679C\u672A\u77E5\uFF0C\u4E3A\u9632\u91CD\u590D\u63D0\u4EA4\u5DF2\u51BB\u7ED3\u64CD\u4F5C\uFF0C\u8BF7\u5148\u5237\u65B0\u6838\u5BF9\u8FDC\u7AEF\u72B6\u6001\u3002",
+    agentInteractionExpired: "\u8BE5\u8BF7\u6C42\u5DF2\u5728\u5176\u4ED6\u7AEF\u5904\u7406\u6216\u5DF2\u8FC7\u671F\u3002",
+    agentInteractionRejected: "\u8FDC\u7AEF\u4E3B\u673A\u62D2\u7EDD\u4E86\u6B64\u6B21\u54CD\u5E94\u3002",
+    agentQuestionAsked: "\u7B49\u5F85\u56DE\u7B54",
+    agentRefreshCheck: "\u5237\u65B0\u6838\u5BF9",
+    agentTurnDone: "\u672C\u8F6E\u7ED3\u675F",
+    agentTurnFailed: "\u672C\u8F6E\u5931\u8D25",
+    agentCopy: "\u590D\u5236",
+    agentCopied: "\u5DF2\u590D\u5236",
+    agentWatchHint: "\u6253\u5F00\u4F1A\u8BDD\u5E76\u70B9\u51FB\u300C\u5173\u6CE8\u300D\uFF0C\u5207\u56DE\u672C\u5730\u5199\u4EE3\u7801\u65F6\u4ECD\u4F1A\u6301\u7EED\u8FFD\u8E2A\u72B6\u6001\u5E76\u63D0\u9192\u3002",
+    agentBlankSession: "\u7A7A\u767D",
+    agentImagePlaceholder: "[\u56FE\u7247]",
+    agentRemoteShort: "Remote",
+    agentCodexReadOnly: "Codex \u4F1A\u8BDD\u5728\u5DE5\u4F5C\u53F0\u5185\u6682\u4E3A\u53EA\u8BFB\uFF0C\u53EF\u76F4\u63A5\u67E5\u770B\u5386\u53F2\u8BB0\u5F55\uFF0C\u6216\u70B9\u51FB\u201C\u6253\u5F00\u539F\u751F\u4F1A\u8BDD\u201D\u8FDB\u884C\u56DE\u590D\u3002",
+    agentShowMore: "\u663E\u793A\u66F4\u591A",
+    agentShowLess: "\u6536\u8D77",
+    agentShowingCount: "\u5DF2\u663E\u793A {shown} / {total}",
+    agentFilterSessions: "\u7B5B\u9009\u4F1A\u8BDD\u2026",
+    agentStepsWorking: "\u6267\u884C\u4E2D \xB7 {summary}",
+    agentStepsCompleted: "\u5DF2\u6298\u53E0\u4E2D\u95F4\u6B65\u9AA4 \xB7 {summary}",
+    agentStepTools: "{count} \u6B21\u5DE5\u5177\u8C03\u7528",
+    agentStepThoughts: "{count} \u6BB5\u601D\u8003",
+    agentStepOther: "{count} \u9879\u5176\u4ED6",
+    agentStepFailed: "{count} \u9879\u5931\u8D25",
+    agentCollapseWatch: "\u6298\u53E0\u5173\u6CE8\u5217\u8868",
+    agentExpandWatch: "\u5C55\u5F00\u5173\u6CE8\u5217\u8868",
+    agentJumpNativeConfirm: "\u5373\u5C06\u79BB\u5F00\u8FDC\u7AEF Agent \u5DE5\u4F5C\u53F0\u5E76\u91CD\u65B0\u52A0\u8F7D\u4E3B\u7A97\u53E3\u4EE5\u6253\u5F00\u539F\u751F\u4F1A\u8BDD\u3002\u662F\u5426\u7EE7\u7EED\uFF1F",
+    agentJumpCodexConfirm: "Codex \u4F1A\u8BDD\u5728\u5F53\u524D\u5DE5\u4F5C\u53F0\u5185\u6682\u4E3A\u53EA\u8BFB\u3002\u6253\u5F00\u6B64\u4F1A\u8BDD\u5C06\u91CD\u65B0\u52A0\u8F7D\u4E3B\u7A97\u53E3\u5E76\u8DF3\u8F6C\u81F3\u539F\u751F Codex \u754C\u9762\u4EE5\u4FBF\u56DE\u590D\u3002\u662F\u5426\u7EE7\u7EED\uFF1F",
+    agentScrollBottom: "\u56DE\u5230\u5E95\u90E8",
     downloadRemoteOriginal: "\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6",
     downloadRemoteOriginalFailed: "\u65E0\u6CD5\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6\u3002",
     uploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002",
@@ -2804,6 +3254,231 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareClearDraft: "\u6E05\u7A7A\u8868\u5355",
     modelShareBorrowStatusHostDisabled: "\u8FDC\u7A0B\u4E3B\u673A\u5F53\u524D\u672A\u5171\u4EAB\u6A21\u578B\u3002\u8BF7\u5728\u5BF9\u7AEF\u4E3B\u673A\u542F\u7528\u6B64\u529F\u80FD\u5E76\u6DFB\u52A0\u6A21\u578B\uFF0C\u7136\u540E\u5728\u6B64\u5237\u65B0\u3002"
   }, ru = {
+    agents: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0430\u0433\u0435\u043D\u0442\u044B",
+    agentResources: "\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    agentWatch: "\u041E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u043D\u0438\u0435",
+    agentFollow: "\u0421\u043B\u0435\u0434\u0438\u0442\u044C",
+    agentRemove: "\u041D\u0435 \u0441\u043B\u0435\u0434\u0438\u0442\u044C",
+    agentAlias: "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0432 \u0438\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u043C",
+    agentSelect: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0440\u0430\u0431\u043E\u0447\u0443\u044E \u043E\u0431\u043B\u0430\u0441\u0442\u044C \u0438 \u0441\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0435\u0430\u043D\u0441.",
+    agentNew: "\u041D\u043E\u0432\u044B\u0439 \u0441\u0435\u0430\u043D\u0441",
+    agentExisting: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0441\u0435\u0430\u043D\u0441",
+    agentCreate: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438 \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C",
+    agentSend: "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C",
+    agentQueue: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u044C",
+    agentQueueTitle: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \xB7 {count}",
+    agentQueuePlaceholder: "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u044C\u2026",
+    agentQueueSteer: "\u0421\u0435\u0439\u0447\u0430\u0441",
+    agentQueueEdit: "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435",
+    agentQueueRemove: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
+    agentQueuePaused: "\u041F\u0430\u0443\u0437\u0430",
+    agentQueueResume: "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C",
+    agentQueueClear: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
+    agentQueueEditHarnessHint: "\u041F\u043E\u0441\u043B\u0435 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u043A\u043E\u043D\u0435\u0446 \u043E\u0447\u0435\u0440\u0435\u0434\u0438.",
+    agentQueueUnconfirmed: "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E",
+    agentQueueSending: "\u041E\u0442\u043F\u0440\u0430\u0432\u043A\u0430\u2026",
+    agentQueueActionFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0441 \u043E\u0447\u0435\u0440\u0435\u0434\u044C\u044E.",
+    agentOpen: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C \u043E\u043A\u043D\u0435",
+    agentInterrupt: "\u041F\u0440\u0435\u0440\u0432\u0430\u0442\u044C",
+    agentWarn: "\u041F\u0440\u0435\u0440\u0432\u0430\u0442\u044C \u0441\u0435\u0430\u043D\u0441? \u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0438 \u043E\u0447\u0435\u0440\u0435\u0434\u044C \u043C\u043E\u0433\u0443\u0442 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C\u0441\u044F.",
+    agentMore: "\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0435\u0449\u0451",
+    agentEarlier: "\u0420\u0430\u043D\u043D\u0438\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F",
+    agentReview: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043A\u0432\u0438\u0442\u0430\u043D\u0446\u0438\u044E \u0438 \u0438\u0441\u0442\u043E\u0440\u0438\u044E",
+    agentUnknown: "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0438\u0441\u0442\u043E\u0440\u0438\u044E.",
+    agentChecked: "\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E. \u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u0447\u0435\u0440\u043D\u043E\u0432\u0438\u043A \u0438 \u043D\u0430\u0447\u0430\u0442\u044C \u0437\u0430\u043D\u043E\u0432\u043E?",
+    agentReset: "\u041F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E \u0432\u0440\u0443\u0447\u043D\u0443\u044E",
+    agentUnread: "\u041D\u043E\u0432\u044B\u0439 \u043E\u0442\u0432\u0435\u0442",
+    agentUnavailable: "\u0412\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E",
+    agentRunning: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F",
+    agentIdle: "\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435",
+    agentNeeds: "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u043E\u0442\u0432\u0435\u0442",
+    agentFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F",
+    agentPending: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442\u0441\u044F \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435",
+    agentAccepted: "\u041F\u0440\u0438\u043D\u044F\u0442\u043E",
+    agentRejected: "\u041E\u0442\u043A\u043B\u043E\u043D\u0435\u043D\u043E",
+    agentEmpty: "\u041D\u0435\u0442 \u0441\u0435\u0430\u043D\u0441\u043E\u0432",
+    agentDraft: "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u0434\u043B\u044F \u044D\u0442\u043E\u0439 \u0446\u0435\u043B\u0438",
+    agentRestore: "\u041E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u043D\u0438\u0435 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0438\u0441\u0442\u043E\u0440\u0438\u044E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.",
+    agentHandle: "\u041F\u0435\u0440\u0435\u0439\u0442\u0438 \u043A \u0437\u0430\u043F\u0440\u043E\u0441\u0443",
+    agentBusy: "\u0410\u0433\u0435\u043D\u0442 \u0437\u0430\u043D\u044F\u0442. \u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u0440\u0430\u0431\u043E\u0442\u044B.",
+    agentPreflight: "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0446\u0435\u043B\u044C \u0438 \u0434\u043E\u0441\u0442\u0443\u043F \u043A Remote.",
+    agentLeave: "\u041E\u043A\u043D\u043E \u043F\u0435\u0440\u0435\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0441\u044F. \u0427\u0435\u0440\u043D\u043E\u0432\u0438\u043A\u0438 \u0438 \u043D\u0435\u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D\u043D\u044B\u0435 \u043A\u0432\u0438\u0442\u0430\u043D\u0446\u0438\u0438 \u0431\u0443\u0434\u0443\u0442 \u043F\u043E\u0442\u0435\u0440\u044F\u043D\u044B. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?",
+    agentYou: "\u0412\u044B",
+    agentAssistant: "\u0410\u0441\u0441\u0438\u0441\u0442\u0435\u043D\u0442",
+    agentLogin: "\u0412\u043E\u0439\u0434\u0438\u0442\u0435 \u0432 Remote \u0434\u043B\u044F \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F \u0441\u0435\u0430\u043D\u0441\u0430\u043C\u0438.",
+    agentWaiting: "\u0427\u0442\u0435\u043D\u0438\u0435 \u0441\u0435\u0430\u043D\u0441\u0430\u2026",
+    agentNoHosts: "\u0414\u0440\u0443\u0433\u0438\u0435 \u0445\u043E\u0441\u0442\u044B \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B. \u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 Remote \u0434\u043B\u044F \u0441\u043E\u043F\u0440\u044F\u0436\u0435\u043D\u0438\u044F.",
+    agentOnlineCount: "\u0412 \u0441\u0435\u0442\u0438: {count}",
+    agentWatchCount: "\u041E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044F: {count}",
+    agentNeedsCount: "\u0416\u0434\u0443\u0442 \u0432\u0432\u043E\u0434\u0430: {count}",
+    agentOffline: "\u041D\u0435 \u0432 \u0441\u0435\u0442\u0438",
+    agentGroupNeeds: "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435",
+    agentGroupRunning: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F",
+    agentGroupUnread: "\u041A \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0443",
+    agentGroupIdle: "\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435",
+    agentGroupOffline: "\u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E",
+    agentFavoriteRemove: "\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437 \u0438\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0433\u043E",
+    agentFavorites: "\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435",
+    agentAddFavorite: "\u0412 \u0438\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435",
+    agentConfirmCancel: "\u041E\u0442\u043C\u0435\u043D\u0430",
+    agentConfirmRun: "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C",
+    agentShortcutsHint: "Ctrl / Cmd + Enter \u2014 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u0438 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0430",
+    agentThinking: "\u0420\u0430\u0437\u043C\u044B\u0448\u043B\u0435\u043D\u0438\u0435",
+    agentReminder: "\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u043E\u0435 \u043D\u0430\u043F\u043E\u043C\u0438\u043D\u0430\u043D\u0438\u0435",
+    agentContext: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+    agentToolArgs: "\u0410\u0440\u0433\u0443\u043C\u0435\u043D\u0442\u044B",
+    agentToolOutput: "\u0412\u044B\u0432\u043E\u0434",
+    agentToolRunning: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F",
+    agentModel: "\u041C\u043E\u0434\u0435\u043B\u044C",
+    agentThinkingEffort: "\u0423\u0440\u043E\u0432\u0435\u043D\u044C \u0440\u0430\u0437\u043C\u044B\u0448\u043B\u0435\u043D\u0438\u0439",
+    agentModelsLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043C\u043E\u0434\u0435\u043B\u0435\u0439\u2026",
+    agentModelSwitchFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043C\u0435\u043D\u0438\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u044C",
+    agentPermission: "\u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u044F",
+    agentMode: "\u0420\u0435\u0436\u0438\u043C",
+    agentPreset: "\u041F\u0440\u0435\u0441\u0435\u0442",
+    agentPermReadOnly: "\u0422\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435",
+    agentPermWorkspaceWrite: "\u0417\u0430\u043F\u0438\u0441\u044C \u0432 \u0440\u0430\u0431\u043E\u0447\u0443\u044E \u043E\u0431\u043B\u0430\u0441\u0442\u044C",
+    agentPermFullAccess: "\u041F\u043E\u043B\u043D\u044B\u0439 \u0434\u043E\u0441\u0442\u0443\u043F",
+    agentPermConfirmTitle: "\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043D\u0430 \u043F\u043E\u043B\u043D\u044B\u0439 \u0434\u043E\u0441\u0442\u0443\u043F?",
+    agentPermConfirmBody: "\u041F\u043E\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 \u0432\u044B\u0437\u043E\u0432\u044B \u0438\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u0432 \u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0432 \u044D\u0442\u043E\u0439 \u0441\u0435\u0441\u0441\u0438\u0438 \u043C\u043E\u0433\u0443\u0442 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0442\u044C\u0441\u044F \u0431\u0435\u0437 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?",
+    agentCodexPermConfirmBody: "\u041F\u043E\u043B\u043D\u044B\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u043E\u0442\u043A\u043B\u044E\u0447\u0430\u0435\u0442 \u043F\u0435\u0441\u043E\u0447\u043D\u0438\u0446\u0443 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Codex \u0438 \u0440\u0430\u0437\u043E\u0432\u044B\u0435 \u0437\u0430\u043F\u0440\u043E\u0441\u044B \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u0434\u043B\u044F \u043F\u043E\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0445 \u0445\u043E\u0434\u043E\u0432 \u044D\u0442\u043E\u0439 \u0441\u0435\u0441\u0441\u0438\u0438. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?",
+    agentAddWorkspace: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u0440\u043E\u0435\u043A\u0442",
+    agentDeleteWorkspace: "\u0423\u0431\u0440\u0430\u0442\u044C \u043F\u0440\u043E\u0435\u043A\u0442",
+    agentDeleteWorkspaceConfirm: "\u0423\u0431\u0440\u0430\u0442\u044C \u044D\u0442\u043E\u0442 \u043F\u0440\u043E\u0435\u043A\u0442 \u0438\u0437 \u0441\u043F\u0438\u0441\u043A\u0430? \u0424\u0430\u0439\u043B\u044B \u043D\u0430 \u0434\u0438\u0441\u043A\u0435 \u041D\u0415 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B.",
+    agentRenameSession: "\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C",
+    agentRenamePlaceholder: "\u041D\u043E\u0432\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0441\u0435\u0441\u0441\u0438\u0438",
+    agentPinSession: "\u0417\u0430\u043A\u0440\u0435\u043F\u0438\u0442\u044C",
+    agentUnpinSession: "\u041E\u0442\u043A\u0440\u0435\u043F\u0438\u0442\u044C",
+    agentArchiveSession: "\u0410\u0440\u0445\u0438\u0432\u0438\u0440\u043E\u0432\u0430\u0442\u044C",
+    agentArchiveConfirm: "\u0410\u0440\u0445\u0438\u0432\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u044D\u0442\u0443 \u0441\u0435\u0441\u0441\u0438\u044E? \u041E\u043D\u0430 \u0438\u0441\u0447\u0435\u0437\u043D\u0435\u0442 \u0438\u0437 \u0441\u043F\u0438\u0441\u043A\u0430 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445.",
+    agentForkSession: "\u0424\u043E\u0440\u043A",
+    agentRemoteSearch: "\u041F\u043E\u0438\u0441\u043A \u043D\u0430 \u0445\u043E\u0441\u0442\u0435",
+    agentRemoteSearchEmpty: "\u041F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u0441\u0435\u0441\u0441\u0438\u0438 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B.",
+    agentSelectDirectory: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043A\u0430\u0442\u0430\u043B\u043E\u0433",
+    agentParentDir: "\u041D\u0430 \u0443\u0440\u043E\u0432\u0435\u043D\u044C \u0432\u044B\u0448\u0435",
+    agentDirPathPlaceholder: "/\u043F\u0443\u0442\u044C/\u043A/\u043F\u0440\u043E\u0435\u043A\u0442\u0443",
+    agentWorkspaceTitlePlaceholder: "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)",
+    agentActionFailed: "\u041E\u043F\u0435\u0440\u0430\u0446\u0438\u044F \u043D\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430.",
+    agentContextPill: "\u041A\u043E\u043D\u0442. {percent}%",
+    agentContextTooltip: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442: {used} / {size}",
+    agentContextHighHint: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043F\u043E\u0447\u0442\u0438 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D \u2014 \u043D\u0430\u0436\u043C\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u044C /compact",
+    agentTodoProgress: "{done}/{total}",
+    agentTodoAllDone: "\u0412\u0441\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u044B",
+    agentPreviewImage: "\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
+    agentImageLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
+    agentImageLoadFailed: "\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E",
+    agentImageLightbox: "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F",
+    agentCompactRunning: "\u0421\u0436\u0430\u0442\u0438\u0435 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0430\u2026",
+    agentCompactSucceeded: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0436\u0430\u0442",
+    agentCompactFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u0436\u0430\u0442\u0438\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0430",
+    agentCompactCancelled: "\u0421\u0436\u0430\u0442\u0438\u0435 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0430 \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u043E",
+    agentCompactUnconfirmed: "\u0421\u0442\u0430\u0442\u0443\u0441 \u0441\u0436\u0430\u0442\u0438\u044F \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D \u2014 \u0430\u0432\u0442\u043E\u043F\u043E\u0432\u0442\u043E\u0440 \u043E\u0442\u043A\u043B\u044E\u0447\u0451\u043D. \u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u0435\u0441\u0441\u0438\u044E.",
+    agentCompactCheckStatus: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441",
+    agentCompactDismiss: "\u0421\u043A\u0440\u044B\u0442\u044C",
+    agentCompactConfirmTitle: "\u0421\u0436\u0430\u0442\u044C \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+    agentCompactConfirmBody: "\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C /compact \u0432 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0439 \u0441\u0435\u0441\u0441\u0438\u0438 Harness \u0434\u043B\u044F \u0441\u0436\u0430\u0442\u0438\u044F \u0440\u0430\u043D\u043D\u0435\u0433\u043E \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0430.",
+    agentAttachImage: "\u041F\u0440\u0438\u043A\u0440\u0435\u043F\u0438\u0442\u044C \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
+    agentUploadHint: "\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0432\u0441\u0435\u0433\u043E; Relay/TURN 20 MiB, \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
+    agentUploadUploading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
+    agentUploadFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438",
+    agentUploadTooLarge: "\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u043B\u0438\u043C\u0438\u0442 {limit}",
+    agentUploadMaxFiles: "\u041D\u0435 \u0431\u043E\u043B\u0435\u0435 {count} \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0439 \u0432 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0438",
+    agentUploadUnsupported: "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E PNG, JPEG, WebP \u0438 GIF",
+    agentUploadUnknown: "\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D \u2014 \u0430\u0432\u0442\u043E\u043F\u043E\u0432\u0442\u043E\u0440 \u043E\u0442\u043A\u043B\u044E\u0447\u0451\u043D. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0438\u043B\u0438 \u0443\u0434\u0430\u043B\u0438\u0442\u0435 \u043F\u0435\u0440\u0435\u0434 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435\u043C.",
+    agentRemoveAttachment: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0432\u043B\u043E\u0436\u0435\u043D\u0438\u0435",
+    agentSlashCommands: "\u041A\u043E\u043C\u0430\u043D\u0434\u044B",
+    agentFileReferences: "\u0424\u0430\u0439\u043B\u044B \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    agentFileRefLoading: "\u041F\u043E\u0438\u0441\u043A \u0444\u0430\u0439\u043B\u043E\u0432\u2026",
+    agentFileRefEmpty: "\u0424\u0430\u0439\u043B\u044B \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B",
+    agentControlSwitchFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0443",
+    agentPresetLocked: "\u041F\u0440\u0435\u0441\u0435\u0442 \u043D\u0435\u043B\u044C\u0437\u044F \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435 \u043D\u0430\u0447\u0430\u043B\u0430 \u0441\u0435\u0441\u0441\u0438\u0438",
+    agentPresetBroken: "\u042D\u0442\u043E\u0442 \u043F\u0440\u0435\u0441\u0435\u0442 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0438\u043B\u0438 \u043F\u043E\u0432\u0440\u0435\u0436\u0434\u0451\u043D",
+    agentPresetNotFound: "\u041F\u0440\u0435\u0441\u0435\u0442 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D \u043D\u0430 \u0445\u043E\u0441\u0442\u0435",
+    agentPresetUnavailable: "\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u043D\u0430 \u044D\u0442\u043E\u043C \u0445\u043E\u0441\u0442\u0435",
+    agentControlBusy: "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u043E\u0442\u0432\u0435\u0442\u0430 \u043F\u0435\u0440\u0435\u0434 \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u043C",
+    agentPermissionRejected: "\u0425\u043E\u0441\u0442 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0439",
+    agentModeUnavailable: "\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0440\u0435\u0436\u0438\u043C\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0431\u044D\u043A\u0435\u043D\u0434\u0430",
+    agentCmdKPlaceholder: "\u041F\u043E\u0438\u0441\u043A \u0441\u0435\u0441\u0441\u0438\u0439, \u0440\u0430\u0431\u043E\u0447\u0438\u0445 \u043E\u0431\u043B\u0430\u0441\u0442\u0435\u0439 \u0438\u043B\u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u2026",
+    agentCmdKTrigger: "\u041F\u043E\u0438\u0441\u043A \u0438 \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u2026",
+    agentCmdKNoResults: "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E",
+    agentCmdKGroupAttention: "\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0438 \u0442\u0440\u0435\u0431\u0443\u044E\u0442 \u0432\u043D\u0438\u043C\u0430\u043D\u0438\u044F",
+    agentCmdKGroupFavorites: "\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435",
+    agentCmdKGroupSessions: "\u0421\u0435\u0441\u0441\u0438\u0438",
+    agentCmdKGroupWorkspaces: "\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    agentCmdKGroupCommands: "\u041A\u043E\u043C\u0430\u043D\u0434\u044B",
+    agentCmdKNewSession: "\u041D\u043E\u0432\u0430\u044F \u0441\u0435\u0441\u0441\u0438\u044F \u0432 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    agentCmdKRefreshAll: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0432\u0441\u0435 \u0445\u043E\u0441\u0442\u044B",
+    agentCmdKToggleSidebar: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C / \u0441\u043A\u0440\u044B\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u0443\u044E \u043F\u0430\u043D\u0435\u043B\u044C",
+    agentCmdKCompact: "\u0421\u0436\u0430\u0442\u044C \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 (/compact)",
+    agentCmdKToggleSendKey: "\u0421\u043C\u0435\u043D\u0438\u0442\u044C \u043A\u043B\u0430\u0432\u0438\u0448\u0443 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0438",
+    agentCmdKOpenNative: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043D\u0430\u0442\u0438\u0432\u043D\u0443\u044E \u0441\u0435\u0441\u0441\u0438\u044E",
+    agentCmdKOpenRemote: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 Remote",
+    agentInbox: "\u0412\u0445\u043E\u0434\u044F\u0449\u0438\u0435",
+    agentInboxCalm: "\u0412\u0441\u0435 \u043E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u0435\u043C\u044B\u0435 \u0441\u043F\u043E\u043A\u043E\u0439\u043D\u044B",
+    agentSendKeyEnter: "Enter \u2014 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0430",
+    agentSendKeyModEnter: "\u2318/Ctrl+Enter \u2014 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0430",
+    agentSendTarget: "\u0426\u0435\u043B\u044C: {target}",
+    agentPromptPlaceholder: "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435, / \u043A\u043E\u043C\u0430\u043D\u0434\u044B, @ \u0444\u0430\u0439\u043B\u044B\u2026",
+    agentNewThreadPlaceholder: "\u041D\u043E\u0432\u0430\u044F \u0441\u0435\u0441\u0441\u0438\u044F \u0432 {workspace}\u2026",
+    agentMoreActions: "\u0415\u0449\u0451 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F",
+    agentRenameInlineHint: "\u0414\u0432\u043E\u0439\u043D\u043E\u0439 \u043A\u043B\u0438\u043A \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u043D\u0438\u044F",
+    agentShowFullPrompt: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E",
+    agentCollapsePrompt: "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C",
+    agentSearchModels: "\u0424\u0438\u043B\u044C\u0442\u0440 \u043C\u043E\u0434\u0435\u043B\u0435\u0439\u2026",
+    agentThought: "\u041C\u044B\u0441\u043B\u044C",
+    agentLiveWorking: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F\u2026",
+    agentCopyIdHost: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C Host ID",
+    agentCopyIdWorkspace: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C Workspace ID",
+    agentCopyIdSession: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C Session ID",
+    agentRecentSessions: "\u041D\u0435\u0434\u0430\u0432\u043D\u0438\u0435 \u0441\u0435\u0441\u0441\u0438\u0438",
+    agentThreadsLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
+    agentStop: "\u0421\u0442\u043E\u043F",
+    agentClearSearch: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
+    agentAttentionCount: "{count} \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445",
+    agentStepsDoneShort: "\u0413\u043E\u0442\u043E\u0432\u043E \xB7 {summary}",
+    agentStepsLiveShort: "\u0412 \u0440\u0430\u0431\u043E\u0442\u0435 \xB7 {summary}",
+    agentCollapseResources: "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    agentExpandResources: "\u0420\u0430\u0437\u0432\u0435\u0440\u043D\u0443\u0442\u044C \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    agentResizeResources: "\u041F\u043E\u0442\u044F\u043D\u0438\u0442\u0435 \u0434\u043B\u044F \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0448\u0438\u0440\u0438\u043D\u044B (\u0434\u0432\u043E\u0439\u043D\u043E\u0439 \u043A\u043B\u0438\u043A \u2014 \u0441\u0431\u0440\u043E\u0441)",
+    agentToolDone: "\u0413\u043E\u0442\u043E\u0432\u043E",
+    agentToolFailed: "\u041E\u0448\u0438\u0431\u043A\u0430",
+    agentApprovalAsked: "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435",
+    agentApprovalDecided: "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u0430\u043D\u043E",
+    agentAllowOnce: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u043E\u0434\u0438\u043D \u0440\u0430\u0437",
+    agentRejectOnce: "\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C",
+    agentCancelAction: "\u041E\u0442\u043C\u0435\u043D\u0430",
+    agentAnswerSubmit: "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u043E\u0442\u0432\u0435\u0442",
+    agentQuestionPlaceholder: "\u0421\u0432\u043E\u0439 \u043E\u0442\u0432\u0435\u0442 (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)",
+    agentInteractionNativeOnly: "\u042D\u0442\u043E \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u0442\u0440\u0435\u0431\u0443\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u0432 \u043D\u0430\u0442\u0438\u0432\u043D\u043E\u0439 \u0441\u0435\u0441\u0441\u0438\u0438.",
+    agentInteractionUnknown: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0443. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0441\u0435\u0441\u0441\u0438\u0438 \u043F\u0435\u0440\u0435\u0434 \u043F\u043E\u0432\u0442\u043E\u0440\u043D\u044B\u043C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435\u043C.",
+    agentInteractionExpired: "\u042D\u0442\u043E\u0442 \u0437\u0430\u043F\u0440\u043E\u0441 \u0443\u0436\u0435 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u0430\u043D \u043D\u0430 \u0434\u0440\u0443\u0433\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435 \u0438\u043B\u0438 \u0438\u0441\u0442\u0451\u043A.",
+    agentInteractionRejected: "\u0425\u043E\u0441\u0442 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u043E\u0442\u0432\u0435\u0442.",
+    agentQuestionAsked: "\u0412\u043E\u043F\u0440\u043E\u0441",
+    agentRefreshCheck: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C",
+    agentTurnDone: "\u0425\u043E\u0434 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D",
+    agentTurnFailed: "\u0425\u043E\u0434 \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439",
+    agentCopy: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C",
+    agentCopied: "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E",
+    agentWatchHint: "\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0435\u0441\u0441\u0438\u044E \u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u0442\u044C\xBB, \u0447\u0442\u043E\u0431\u044B \u0441\u043B\u0435\u0434\u0438\u0442\u044C \u0437\u0430 \u0441\u0442\u0430\u0442\u0443\u0441\u043E\u043C \u0438 \u043F\u043E\u043B\u0443\u0447\u0430\u0442\u044C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F.",
+    agentBlankSession: "\u041F\u0443\u0441\u0442\u0430\u044F",
+    agentImagePlaceholder: "[\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435]",
+    agentRemoteShort: "Remote",
+    agentCodexReadOnly: "\u0421\u0435\u0441\u0441\u0438\u0438 Codex \u0432 \u043F\u0430\u043D\u0435\u043B\u0438 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F: \u0438\u0441\u0442\u043E\u0440\u0438\u044E \u043C\u043E\u0436\u043D\u043E \u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C \u0437\u0434\u0435\u0441\u044C, \u0430 \u043E\u0442\u0432\u0435\u0442\u0438\u0442\u044C \u2014 \u0432 \u043D\u0430\u0442\u0438\u0432\u043D\u043E\u043C \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0435.",
+    agentShowMore: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451",
+    agentShowLess: "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C",
+    agentShowingCount: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E {shown} \u0438\u0437 {total}",
+    agentFilterSessions: "\u0424\u0438\u043B\u044C\u0442\u0440 \u0441\u0435\u0430\u043D\u0441\u043E\u0432\u2026",
+    agentStepsWorking: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 {summary}",
+    agentStepsCompleted: "\u041F\u0440\u043E\u043C\u0435\u0436\u0443\u0442\u043E\u0447\u043D\u044B\u0435 \u0448\u0430\u0433\u0438 \xB7 {summary}",
+    agentStepTools: "\u0438\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u0432: {count}",
+    agentStepThoughts: "\u0440\u0430\u0437\u043C\u044B\u0448\u043B\u0435\u043D\u0438\u0439: {count}",
+    agentStepOther: "\u043F\u0440\u043E\u0447\u0435\u0435: {count}",
+    agentStepFailed: "\u043E\u0448\u0438\u0431\u043E\u043A: {count}",
+    agentCollapseWatch: "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C \u043E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u043D\u0438\u0435",
+    agentExpandWatch: "\u0420\u0430\u0437\u0432\u0435\u0440\u043D\u0443\u0442\u044C \u043E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u043D\u0438\u0435",
+    agentJumpNativeConfirm: "\u041E\u0442\u043A\u0440\u043E\u0435\u0442\u0441\u044F \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0441\u0435\u0430\u043D\u0441 \u0441 \u043F\u0435\u0440\u0435\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u043E\u0439 \u043E\u043A\u043D\u0430; \u0432\u044B \u043F\u043E\u043A\u0438\u043D\u0435\u0442\u0435 \u043F\u0430\u043D\u0435\u043B\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0430\u0433\u0435\u043D\u0442\u043E\u0432. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?",
+    agentJumpCodexConfirm: "\u0421\u0435\u0430\u043D\u0441\u044B Codex \u0432 \u044D\u0442\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F. \u041E\u0442\u043A\u0440\u044B\u0442\u0438\u0435 \u043F\u0435\u0440\u0435\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442 \u043E\u043A\u043D\u043E \u0438 \u043F\u0435\u0440\u0435\u0439\u0434\u0451\u0442 \u0432 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441 Codex \u0434\u043B\u044F \u043E\u0442\u0432\u0435\u0442\u0430. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?",
+    agentScrollBottom: "\u041A \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u043C",
     downloadRemoteOriginal: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B \u0441 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}).",
@@ -3316,6 +3991,231 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareClearDraft: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u0444\u043E\u0440\u043C\u0443",
     modelShareBorrowStatusHostDisabled: "\u0423\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E \u043D\u0435 \u0434\u0435\u043B\u0438\u0442\u0441\u044F \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438. \u041F\u043E\u043F\u0440\u043E\u0441\u0438\u0442\u0435 \u0432\u043B\u0430\u0434\u0435\u043B\u044C\u0446\u0430 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0438 \u043E\u0431\u0449\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u043A \u043C\u043E\u0434\u0435\u043B\u044F\u043C, \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u044C, \u0437\u0430\u0442\u0435\u043C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A."
   }, uk = {
+    agents: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456 \u0430\u0433\u0435\u043D\u0442\u0438",
+    agentResources: "\u0420\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+    agentWatch: "\u0412\u0456\u0434\u0441\u0442\u0435\u0436\u0435\u043D\u043D\u044F",
+    agentFollow: "\u0421\u0442\u0435\u0436\u0438\u0442\u0438",
+    agentRemove: "\u041D\u0435 \u0441\u0442\u0435\u0436\u0438\u0442\u0438",
+    agentAlias: "\u041D\u0430\u0437\u0432\u0430 \u0432 \u043E\u0431\u0440\u0430\u043D\u043E\u043C\u0443",
+    agentSelect: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0440\u043E\u0431\u043E\u0447\u0443 \u043E\u0431\u043B\u0430\u0441\u0442\u044C \u0456 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0441\u0435\u0430\u043D\u0441.",
+    agentNew: "\u041D\u043E\u0432\u0438\u0439 \u0441\u0435\u0430\u043D\u0441",
+    agentExisting: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u0435\u0430\u043D\u0441",
+    agentCreate: "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0439 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438",
+    agentSend: "\u041D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438",
+    agentQueue: "\u0423 \u0447\u0435\u0440\u0433\u0443",
+    agentQueueTitle: "\u0423 \u0447\u0435\u0440\u0437\u0456 \xB7 {count}",
+    agentQueuePlaceholder: "\u0414\u043E\u0434\u0430\u0439\u0442\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u043E \u0447\u0435\u0440\u0433\u0438\u2026",
+    agentQueueSteer: "\u0417\u0430\u0440\u0430\u0437",
+    agentQueueEdit: "\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+    agentQueueRemove: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0437 \u0447\u0435\u0440\u0433\u0438",
+    agentQueuePaused: "\u041F\u0430\u0443\u0437\u0430",
+    agentQueueResume: "\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438",
+    agentQueueClear: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438",
+    agentQueueEditHarnessHint: "\u041F\u0456\u0441\u043B\u044F \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043D\u044F \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u0440\u0430\u043F\u0438\u0442\u044C \u0443 \u043A\u0456\u043D\u0435\u0446\u044C \u0447\u0435\u0440\u0433\u0438.",
+    agentQueueUnconfirmed: "\u041D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E",
+    agentQueueSending: "\u041D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F\u2026",
+    agentQueueActionFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0438\u043A\u043E\u043D\u0430\u0442\u0438 \u0434\u0456\u044E \u0437 \u0447\u0435\u0440\u0433\u043E\u044E.",
+    agentOpen: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0432 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C\u0443 \u0432\u0456\u043A\u043D\u0456",
+    agentInterrupt: "\u041F\u0435\u0440\u0435\u0440\u0432\u0430\u0442\u0438",
+    agentWarn: "\u041F\u0435\u0440\u0435\u0440\u0432\u0430\u0442\u0438 \u0441\u0435\u0430\u043D\u0441? \u0417\u043C\u0456\u043D\u0438 \u0439 \u0447\u0435\u0440\u0433\u0430 \u043C\u043E\u0436\u0443\u0442\u044C \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438\u0441\u044F.",
+    agentMore: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0449\u0435",
+    agentEarlier: "\u0420\u0430\u043D\u0456\u0448\u0456 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+    agentReview: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u043A\u0432\u0438\u0442\u0430\u043D\u0446\u0456\u044E \u0439 \u0456\u0441\u0442\u043E\u0440\u0456\u044E",
+    agentUnknown: "\u041D\u0435\u043C\u0430\u0454 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0456\u0441\u0442\u043E\u0440\u0456\u044E.",
+    agentChecked: "\u0421\u0442\u0430\u043D \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E. \u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0439 \u043F\u043E\u0447\u0430\u0442\u0438 \u0437\u0430\u043D\u043E\u0432\u043E?",
+    agentReset: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u0432\u0440\u0443\u0447\u043D\u0443",
+    agentUnread: "\u041D\u043E\u0432\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C",
+    agentUnavailable: "\u0422\u0438\u043C\u0447\u0430\u0441\u043E\u0432\u043E \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E",
+    agentRunning: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F",
+    agentIdle: "\u041E\u0447\u0456\u043A\u0443\u0432\u0430\u043D\u043D\u044F",
+    agentNeeds: "\u041F\u043E\u0442\u0440\u0456\u0431\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C",
+    agentFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043D\u044F",
+    agentPending: "\u041E\u0447\u0456\u043A\u0443\u0454\u0442\u044C\u0441\u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    agentAccepted: "\u041F\u0440\u0438\u0439\u043D\u044F\u0442\u043E",
+    agentRejected: "\u0412\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043E",
+    agentEmpty: "\u041D\u0435\u043C\u0430\u0454 \u0441\u0435\u0430\u043D\u0441\u0456\u0432",
+    agentDraft: "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u043B\u044F \u0446\u0456\u0454\u0457 \u0446\u0456\u043B\u0456",
+    agentRestore: "\u0412\u0456\u0434\u0441\u0442\u0435\u0436\u0435\u043D\u043D\u044F \u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043E. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0456\u0441\u0442\u043E\u0440\u0456\u044E \u043E\u043F\u0435\u0440\u0430\u0446\u0456\u0439.",
+    agentHandle: "\u041F\u0435\u0440\u0435\u0439\u0442\u0438 \u0434\u043E \u0437\u0430\u043F\u0438\u0442\u0443",
+    agentBusy: "\u0410\u0433\u0435\u043D\u0442 \u0437\u0430\u0439\u043D\u044F\u0442\u0438\u0439. \u0414\u043E\u0447\u0435\u043A\u0430\u0439\u0442\u0435\u0441\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F \u0440\u043E\u0431\u043E\u0442\u0438.",
+    agentPreflight: "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0446\u0456\u043B\u044C \u0456 \u0434\u043E\u0441\u0442\u0443\u043F \u0434\u043E Remote.",
+    agentLeave: "\u0412\u0456\u043A\u043D\u043E \u043F\u0435\u0440\u0435\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u044C\u0441\u044F. \u0427\u0435\u0440\u043D\u0435\u0442\u043A\u0438 \u0442\u0430 \u043D\u0435\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u0456 \u043A\u0432\u0438\u0442\u0430\u043D\u0446\u0456\u0457 \u0431\u0443\u0434\u0435 \u0432\u0442\u0440\u0430\u0447\u0435\u043D\u043E. \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438?",
+    agentYou: "\u0412\u0438",
+    agentAssistant: "\u0410\u0441\u0438\u0441\u0442\u0435\u043D\u0442",
+    agentLogin: "\u0423\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0443 Remote \u0434\u043B\u044F \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0441\u0435\u0430\u043D\u0441\u0430\u043C\u0438.",
+    agentWaiting: "\u0427\u0438\u0442\u0430\u043D\u043D\u044F \u0441\u0435\u0430\u043D\u0441\u0443\u2026",
+    agentNoHosts: "\u0406\u043D\u0448\u0438\u0445 \u0445\u043E\u0441\u0442\u0456\u0432 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 Remote \u0434\u043B\u044F \u0441\u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043D\u044F.",
+    agentOnlineCount: "\u0423 \u043C\u0435\u0440\u0435\u0436\u0456: {count}",
+    agentWatchCount: "\u0412\u0456\u0434\u0441\u0442\u0435\u0436\u0443\u0454\u0442\u044C\u0441\u044F: {count}",
+    agentNeedsCount: "\u0427\u0435\u043A\u0430\u044E\u0442\u044C \u0432\u0432\u043E\u0434\u0443: {count}",
+    agentOffline: "\u041F\u043E\u0437\u0430 \u043C\u0435\u0440\u0435\u0436\u0435\u044E",
+    agentGroupNeeds: "\u041F\u043E\u0442\u0440\u0435\u0431\u0443\u0454 \u0434\u0456\u0457",
+    agentGroupRunning: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F",
+    agentGroupUnread: "\u0414\u043E \u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0443",
+    agentGroupIdle: "\u041E\u0447\u0456\u043A\u0443\u0432\u0430\u043D\u043D\u044F",
+    agentGroupOffline: "\u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E",
+    agentFavoriteRemove: "\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u0437 \u043E\u0431\u0440\u0430\u043D\u043E\u0433\u043E",
+    agentFavorites: "\u041E\u0431\u0440\u0430\u043D\u0435",
+    agentAddFavorite: "\u0414\u043E \u043E\u0431\u0440\u0430\u043D\u043E\u0433\u043E",
+    agentConfirmCancel: "\u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438",
+    agentConfirmRun: "\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438",
+    agentShortcutsHint: "Ctrl / Cmd + Enter \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 \u0442\u0430 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F",
+    agentThinking: "\u041C\u0456\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F",
+    agentReminder: "\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u0435 \u043D\u0430\u0433\u0430\u0434\u0443\u0432\u0430\u043D\u043D\u044F",
+    agentContext: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+    agentToolArgs: "\u0410\u0440\u0433\u0443\u043C\u0435\u043D\u0442\u0438",
+    agentToolOutput: "\u0412\u0438\u0432\u0456\u0434",
+    agentToolRunning: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F",
+    agentModel: "\u041C\u043E\u0434\u0435\u043B\u044C",
+    agentThinkingEffort: "\u0420\u0456\u0432\u0435\u043D\u044C \u043C\u0456\u0440\u043A\u0443\u0432\u0430\u043D\u044C",
+    agentModelsLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439\u2026",
+    agentModelSwitchFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u043C\u043E\u0434\u0435\u043B\u044C",
+    agentPermission: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438",
+    agentMode: "\u0420\u0435\u0436\u0438\u043C",
+    agentPreset: "\u041F\u0440\u0435\u0441\u0435\u0442",
+    agentPermReadOnly: "\u041B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F",
+    agentPermWorkspaceWrite: "\u0417\u0430\u043F\u0438\u0441 \u0443 \u0440\u043E\u0431\u043E\u0447\u0443 \u043E\u0431\u043B\u0430\u0441\u0442\u044C",
+    agentPermFullAccess: "\u041F\u043E\u0432\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F",
+    agentPermConfirmTitle: "\u041F\u0435\u0440\u0435\u043C\u043A\u043D\u0443\u0442\u0438 \u043D\u0430 \u043F\u043E\u0432\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F?",
+    agentPermConfirmBody: "\u041F\u043E\u0434\u0430\u043B\u044C\u0448\u0456 \u0432\u0438\u043A\u043B\u0438\u043A\u0438 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0456\u0432 \u0456 \u043A\u043E\u043C\u0430\u043D\u0434\u0438 \u0432 \u0446\u0456\u0439 \u0441\u0435\u0441\u0456\u0457 \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0431\u0435\u0437 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F. \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438?",
+    agentCodexPermConfirmBody: "\u041F\u043E\u0432\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0432\u0438\u043C\u0438\u043A\u0430\u0454 \u043F\u0456\u0441\u043E\u0447\u043D\u0438\u0446\u044E \u0440\u043E\u0431\u043E\u0447\u043E\u0457 \u043E\u0431\u043B\u0430\u0441\u0442\u0456 Codex \u0456 \u0440\u0430\u0437\u043E\u0432\u0456 \u0437\u0430\u043F\u0438\u0442\u0438 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0434\u043B\u044F \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0445 \u0445\u043E\u0434\u0456\u0432 \u0446\u0456\u0454\u0457 \u0441\u0435\u0441\u0456\u0457. \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438?",
+    agentAddWorkspace: "\u0414\u043E\u0434\u0430\u0442\u0438 \u043F\u0440\u043E\u0454\u043A\u0442",
+    agentDeleteWorkspace: "\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u043F\u0440\u043E\u0454\u043A\u0442",
+    agentDeleteWorkspaceConfirm: "\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u0446\u0435\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443? \u0424\u0430\u0439\u043B\u0438 \u043D\u0430 \u0434\u0438\u0441\u043A\u0443 \u041D\u0415 \u0431\u0443\u0434\u0443\u0442\u044C \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u0456.",
+    agentRenameSession: "\u041F\u0435\u0440\u0435\u0439\u043C\u0435\u043D\u0443\u0432\u0430\u0442\u0438",
+    agentRenamePlaceholder: "\u041D\u043E\u0432\u0430 \u043D\u0430\u0437\u0432\u0430 \u0441\u0435\u0441\u0456\u0457",
+    agentPinSession: "\u0417\u0430\u043A\u0440\u0456\u043F\u0438\u0442\u0438",
+    agentUnpinSession: "\u0412\u0456\u0434\u043A\u0440\u0456\u043F\u0438\u0442\u0438",
+    agentArchiveSession: "\u0410\u0440\u0445\u0456\u0432\u0443\u0432\u0430\u0442\u0438",
+    agentArchiveConfirm: "\u0410\u0440\u0445\u0456\u0432\u0443\u0432\u0430\u0442\u0438 \u0446\u044E \u0441\u0435\u0441\u0456\u044E? \u0412\u043E\u043D\u0430 \u0437\u043D\u0438\u043A\u043D\u0435 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443 \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445.",
+    agentForkSession: "\u0424\u043E\u0440\u043A",
+    agentRemoteSearch: "\u041F\u043E\u0448\u0443\u043A \u043D\u0430 \u0445\u043E\u0441\u0442\u0456",
+    agentRemoteSearchEmpty: "\u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u043D\u0438\u0445 \u0441\u0435\u0441\u0456\u0439 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.",
+    agentSelectDirectory: "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u043A\u0430\u0442\u0430\u043B\u043E\u0433",
+    agentParentDir: "\u041D\u0430 \u0440\u0456\u0432\u0435\u043D\u044C \u0432\u0438\u0449\u0435",
+    agentDirPathPlaceholder: "/\u0448\u043B\u044F\u0445/\u0434\u043E/\u043F\u0440\u043E\u0454\u043A\u0442\u0443",
+    agentWorkspaceTitlePlaceholder: "\u041D\u0430\u0437\u0432\u0430 (\u043D\u0435\u043E\u0431\u043E\u0432\u2019\u044F\u0437\u043A\u043E\u0432\u043E)",
+    agentActionFailed: "\u041E\u043F\u0435\u0440\u0430\u0446\u0456\u044F \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u0430.",
+    agentContextPill: "\u041A\u043E\u043D\u0442. {percent}%",
+    agentContextTooltip: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442: {used} / {size}",
+    agentContextHighHint: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043C\u0430\u0439\u0436\u0435 \u0437\u0430\u043F\u043E\u0432\u043D\u0435\u043D\u043E \u2014 \u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u0438 /compact",
+    agentTodoProgress: "{done}/{total}",
+    agentTodoAllDone: "\u0423\u0441\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E",
+    agentPreviewImage: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F",
+    agentImageLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u2026",
+    agentImageLoadFailed: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0435",
+    agentImageLightbox: "\u041F\u0435\u0440\u0435\u0433\u043B\u044F\u0434 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F",
+    agentCompactRunning: "\u0421\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443\u2026",
+    agentCompactSucceeded: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0442\u0438\u0441\u043D\u0443\u0442\u043E",
+    agentCompactFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443",
+    agentCompactCancelled: "\u0421\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443 \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E",
+    agentCompactUnconfirmed: "\u0421\u0442\u0430\u0442\u0443\u0441 \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u2014 \u0430\u0432\u0442\u043E\u043F\u043E\u0432\u0442\u043E\u0440 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E. \u0421\u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0441\u0435\u0441\u0456\u044E.",
+    agentCompactCheckStatus: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u0441\u0442\u0430\u0442\u0443\u0441",
+    agentCompactDismiss: "\u0421\u0445\u043E\u0432\u0430\u0442\u0438",
+    agentCompactConfirmTitle: "\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+    agentCompactConfirmBody: "\u0412\u0438\u043A\u043E\u043D\u0430\u0442\u0438 /compact \u0443 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456\u0439 \u0441\u0435\u0441\u0456\u0457 Harness \u0434\u043B\u044F \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u0440\u0430\u043D\u043D\u044C\u043E\u0433\u043E \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443.",
+    agentAttachImage: "\u0414\u043E\u0434\u0430\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F",
+    agentUploadHint: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0443\u0441\u044C\u043E\u0433\u043E; Relay/TURN 20 MiB, \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
+    agentUploadUploading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u2026",
+    agentUploadFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F",
+    agentUploadTooLarge: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043B\u0456\u043C\u0456\u0442 {limit}",
+    agentUploadMaxFiles: "\u041D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 {count} \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u044C \u0443 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u0456",
+    agentUploadUnsupported: "\u041F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 PNG, JPEG, WebP \u0442\u0430 GIF",
+    agentUploadUnknown: "\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u2014 \u0430\u0432\u0442\u043E\u043F\u043E\u0432\u0442\u043E\u0440 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0430\u0431\u043E \u0432\u0438\u0434\u0430\u043B\u0456\u0442\u044C \u043F\u0435\u0440\u0435\u0434 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0435\u043D\u043D\u044F\u043C.",
+    agentRemoveAttachment: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0432\u043A\u043B\u0430\u0434\u0435\u043D\u043D\u044F",
+    agentSlashCommands: "\u041A\u043E\u043C\u0430\u043D\u0434\u0438",
+    agentFileReferences: "\u0424\u0430\u0439\u043B\u0438 \u0440\u043E\u0431\u043E\u0447\u043E\u0457 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+    agentFileRefLoading: "\u041F\u043E\u0448\u0443\u043A \u0444\u0430\u0439\u043B\u0456\u0432\u2026",
+    agentFileRefEmpty: "\u0424\u0430\u0439\u043B\u0438 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E",
+    agentControlSwitchFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F",
+    agentPresetLocked: "\u041F\u0440\u0435\u0441\u0435\u0442 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430 \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u043F\u0456\u0441\u043B\u044F \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0441\u0435\u0441\u0456\u0457",
+    agentPresetBroken: "\u0426\u0435\u0439 \u043F\u0440\u0435\u0441\u0435\u0442 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0430\u0431\u043E \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439",
+    agentPresetNotFound: "\u041F\u0440\u0435\u0441\u0435\u0442 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u0430 \u0445\u043E\u0441\u0442\u0456",
+    agentPresetUnavailable: "\u041F\u0440\u0435\u0441\u0435\u0442\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u0445\u043E\u0441\u0442\u0456",
+    agentControlBusy: "\u0414\u043E\u0447\u0435\u043A\u0430\u0439\u0442\u0435\u0441\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u043E\u0447\u043D\u043E\u0457 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u043F\u0435\u0440\u0435\u0434 \u043F\u0435\u0440\u0435\u043C\u0438\u043A\u0430\u043D\u043D\u044F\u043C",
+    agentPermissionRejected: "\u0425\u043E\u0441\u0442 \u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0432 \u0437\u043C\u0456\u043D\u0443 \u0434\u043E\u0437\u0432\u043E\u043B\u0456\u0432",
+    agentModeUnavailable: "\u041F\u0435\u0440\u0435\u043C\u0438\u043A\u0430\u043D\u043D\u044F \u0440\u0435\u0436\u0438\u043C\u0443 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0435 \u0434\u043B\u044F \u0446\u044C\u043E\u0433\u043E \u0431\u0435\u043A\u0435\u043D\u0434\u0443",
+    agentCmdKPlaceholder: "\u041F\u043E\u0448\u0443\u043A \u0441\u0435\u0441\u0456\u0439, \u0440\u043E\u0431\u043E\u0447\u0438\u0445 \u043E\u0431\u043B\u0430\u0441\u0442\u0435\u0439 \u0430\u0431\u043E \u043A\u043E\u043C\u0430\u043D\u0434\u2026",
+    agentCmdKTrigger: "\u041F\u043E\u0448\u0443\u043A \u0456 \u043F\u0435\u0440\u0435\u0445\u0456\u0434\u2026",
+    agentCmdKNoResults: "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E",
+    agentCmdKGroupAttention: "\u0410\u043A\u0442\u0438\u0432\u043D\u0456 \u0442\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u044E\u0442\u044C \u0443\u0432\u0430\u0433\u0438",
+    agentCmdKGroupFavorites: "\u0412\u0438\u0431\u0440\u0430\u043D\u0435",
+    agentCmdKGroupSessions: "\u0421\u0435\u0441\u0456\u0457",
+    agentCmdKGroupWorkspaces: "\u0420\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+    agentCmdKGroupCommands: "\u041A\u043E\u043C\u0430\u043D\u0434\u0438",
+    agentCmdKNewSession: "\u041D\u043E\u0432\u0430 \u0441\u0435\u0441\u0456\u044F \u0432 \u0440\u043E\u0431\u043E\u0447\u0456\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+    agentCmdKRefreshAll: "\u041E\u043D\u043E\u0432\u0438\u0442\u0438 \u0432\u0441\u0456 \u0445\u043E\u0441\u0442\u0438",
+    agentCmdKToggleSidebar: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 / \u0441\u0445\u043E\u0432\u0430\u0442\u0438 \u0431\u0456\u0447\u043D\u0443 \u043F\u0430\u043D\u0435\u043B\u044C",
+    agentCmdKCompact: "\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 (/compact)",
+    agentCmdKToggleSendKey: "\u0417\u043C\u0456\u043D\u0438\u0442\u0438 \u043A\u043B\u0430\u0432\u0456\u0448\u0443 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F",
+    agentCmdKOpenNative: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u043D\u0430\u0442\u0438\u0432\u043D\u0443 \u0441\u0435\u0441\u0456\u044E",
+    agentCmdKOpenRemote: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F Remote",
+    agentInbox: "\u0412\u0445\u0456\u0434\u043D\u0456",
+    agentInboxCalm: "\u0423\u0441\u0456 \u0432\u0456\u0434\u0441\u0442\u0435\u0436\u0443\u0432\u0430\u043D\u0456 \u0441\u043F\u043E\u043A\u0456\u0439\u043D\u0456",
+    agentSendKeyEnter: "Enter \u2014 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F",
+    agentSendKeyModEnter: "\u2318/Ctrl+Enter \u2014 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F",
+    agentSendTarget: "\u0426\u0456\u043B\u044C: {target}",
+    agentPromptPlaceholder: "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F, / \u043A\u043E\u043C\u0430\u043D\u0434\u0438, @ \u0444\u0430\u0439\u043B\u0438\u2026",
+    agentNewThreadPlaceholder: "\u041D\u043E\u0432\u0430 \u0441\u0435\u0441\u0456\u044F \u0432 {workspace}\u2026",
+    agentMoreActions: "\u0429\u0435 \u0434\u0456\u0457",
+    agentRenameInlineHint: "\u041F\u043E\u0434\u0432\u0456\u0439\u043D\u0438\u0439 \u043A\u043B\u0456\u043A \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0439\u043C\u0435\u043D\u0443\u0432\u0430\u043D\u043D\u044F",
+    agentShowFullPrompt: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E",
+    agentCollapsePrompt: "\u0417\u0433\u043E\u0440\u043D\u0443\u0442\u0438",
+    agentSearchModels: "\u0424\u0456\u043B\u044C\u0442\u0440 \u043C\u043E\u0434\u0435\u043B\u0435\u0439\u2026",
+    agentThought: "\u0414\u0443\u043C\u043A\u0430",
+    agentLiveWorking: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F\u2026",
+    agentCopyIdHost: "\u041A\u043E\u043F\u0456\u044E\u0432\u0430\u0442\u0438 Host ID",
+    agentCopyIdWorkspace: "\u041A\u043E\u043F\u0456\u044E\u0432\u0430\u0442\u0438 Workspace ID",
+    agentCopyIdSession: "\u041A\u043E\u043F\u0456\u044E\u0432\u0430\u0442\u0438 Session ID",
+    agentRecentSessions: "\u041D\u0435\u0449\u043E\u0434\u0430\u0432\u043D\u0456 \u0441\u0435\u0441\u0456\u0457",
+    agentThreadsLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u2026",
+    agentStop: "\u0421\u0442\u043E\u043F",
+    agentClearSearch: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438",
+    agentAttentionCount: "{count} \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445",
+    agentStepsDoneShort: "\u0413\u043E\u0442\u043E\u0432\u043E \xB7 {summary}",
+    agentStepsLiveShort: "\u0412 \u0440\u043E\u0431\u043E\u0442\u0456 \xB7 {summary}",
+    agentCollapseResources: "\u0417\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+    agentExpandResources: "\u0420\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+    agentResizeResources: "\u041F\u043E\u0442\u044F\u0433\u043D\u0456\u0442\u044C \u0434\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u0448\u0438\u0440\u0438\u043D\u0438 (\u043F\u043E\u0434\u0432\u0456\u0439\u043D\u0438\u0439 \u043A\u043B\u0456\u043A \u2014 \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F)",
+    agentToolDone: "\u0413\u043E\u0442\u043E\u0432\u043E",
+    agentToolFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430",
+    agentApprovalAsked: "\u041F\u043E\u0442\u0440\u0456\u0431\u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    agentApprovalDecided: "\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043E\u0431\u0440\u043E\u0431\u043B\u0435\u043D\u043E",
+    agentAllowOnce: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043E\u0434\u0438\u043D \u0440\u0430\u0437",
+    agentRejectOnce: "\u0412\u0456\u0434\u0445\u0438\u043B\u0438\u0442\u0438",
+    agentCancelAction: "\u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438",
+    agentAnswerSubmit: "\u041D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C",
+    agentQuestionPlaceholder: "\u0412\u043B\u0430\u0441\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C (\u043D\u0435\u043E\u0431\u043E\u0432'\u044F\u0437\u043A\u043E\u0432\u043E)",
+    agentInteractionNativeOnly: "\u0426\u0435\u0439 \u0434\u043E\u0437\u0432\u0456\u043B \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438 \u0432 \u043D\u0430\u0442\u0438\u0432\u043D\u0456\u0439 \u0441\u0435\u0441\u0456\u0457.",
+    agentInteractionUnknown: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0456 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0441\u0442\u0430\u043D \u0441\u0435\u0441\u0456\u0457 \u043F\u0435\u0440\u0435\u0434 \u043F\u043E\u0432\u0442\u043E\u0440\u043D\u043E\u044E \u0434\u0456\u0454\u044E.",
+    agentInteractionExpired: "\u0426\u0435\u0439 \u0437\u0430\u043F\u0438\u0442 \u0443\u0436\u0435 \u043E\u0431\u0440\u043E\u0431\u043B\u0435\u043D\u043E \u043D\u0430 \u0456\u043D\u0448\u043E\u043C\u0443 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457 \u0430\u0431\u043E \u0439\u043E\u0433\u043E \u0442\u0435\u0440\u043C\u0456\u043D \u043C\u0438\u043D\u0443\u0432.",
+    agentInteractionRejected: "\u0425\u043E\u0441\u0442 \u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0432 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C.",
+    agentQuestionAsked: "\u041F\u0438\u0442\u0430\u043D\u043D\u044F",
+    agentRefreshCheck: "\u041E\u043D\u043E\u0432\u0438\u0442\u0438 \u0439 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438",
+    agentTurnDone: "\u0425\u0456\u0434 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E",
+    agentTurnFailed: "\u0425\u0456\u0434 \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E",
+    agentCopy: "\u041A\u043E\u043F\u0456\u044E\u0432\u0430\u0442\u0438",
+    agentCopied: "\u0421\u043A\u043E\u043F\u0456\u0439\u043E\u0432\u0430\u043D\u043E",
+    agentWatchHint: "\u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0441\u0435\u0441\u0456\u044E \u0442\u0430 \u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \xAB\u0421\u0442\u0435\u0436\u0438\u0442\u0438\xBB, \u0449\u043E\u0431 \u0432\u0456\u0434\u0441\u0442\u0435\u0436\u0443\u0432\u0430\u0442\u0438 \u0441\u0442\u0430\u0442\u0443\u0441 \u0456 \u043E\u0442\u0440\u0438\u043C\u0443\u0432\u0430\u0442\u0438 \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F.",
+    agentBlankSession: "\u041F\u043E\u0440\u043E\u0436\u043D\u044F",
+    agentImagePlaceholder: "[\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F]",
+    agentRemoteShort: "Remote",
+    agentCodexReadOnly: "\u0421\u0435\u0441\u0456\u0457 Codex \u0443 \u043F\u0430\u043D\u0435\u043B\u0456 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0447\u0438\u0442\u0430\u043D\u043D\u044F: \u0456\u0441\u0442\u043E\u0440\u0456\u044E \u043C\u043E\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0430\u0442\u0438 \u0442\u0443\u0442, \u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0442\u0438 \u2014 \u0443 \u043D\u0430\u0442\u0438\u0432\u043D\u043E\u043C\u0443 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0456.",
+    agentShowMore: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0449\u0435",
+    agentShowLess: "\u0417\u0433\u043E\u0440\u043D\u0443\u0442\u0438",
+    agentShowingCount: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E {shown} \u0437 {total}",
+    agentFilterSessions: "\u0424\u0456\u043B\u044C\u0442\u0440 \u0441\u0435\u0430\u043D\u0441\u0456\u0432\u2026",
+    agentStepsWorking: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F \xB7 {summary}",
+    agentStepsCompleted: "\u041F\u0440\u043E\u043C\u0456\u0436\u043D\u0456 \u043A\u0440\u043E\u043A\u0438 \xB7 {summary}",
+    agentStepTools: "\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0456\u0432: {count}",
+    agentStepThoughts: "\u043C\u0456\u0440\u043A\u0443\u0432\u0430\u043D\u044C: {count}",
+    agentStepOther: "\u0456\u043D\u0448\u0435: {count}",
+    agentStepFailed: "\u043F\u043E\u043C\u0438\u043B\u043E\u043A: {count}",
+    agentCollapseWatch: "\u0417\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0432\u0456\u0434\u0441\u0442\u0435\u0436\u0435\u043D\u043D\u044F",
+    agentExpandWatch: "\u0420\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0432\u0456\u0434\u0441\u0442\u0435\u0436\u0435\u043D\u043D\u044F",
+    agentJumpNativeConfirm: "\u0412\u0456\u0434\u043A\u0440\u0438\u0454\u0442\u044C\u0441\u044F \u043E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0441\u0435\u0430\u043D\u0441 \u0456\u0437 \u043F\u0435\u0440\u0435\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u043C \u0432\u0456\u043A\u043D\u0430; \u0432\u0438 \u043F\u043E\u043A\u0438\u043D\u0435\u0442\u0435 \u043F\u0430\u043D\u0435\u043B\u044C \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0445 \u0430\u0433\u0435\u043D\u0442\u0456\u0432. \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438?",
+    agentJumpCodexConfirm: "\u0421\u0435\u0430\u043D\u0441\u0438 Codex \u043D\u0430 \u0446\u0456\u0439 \u043F\u0430\u043D\u0435\u043B\u0456 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0447\u0438\u0442\u0430\u043D\u043D\u044F. \u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0442\u044F \u043F\u0435\u0440\u0435\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u044C \u0432\u0456\u043A\u043D\u043E \u0442\u0430 \u043F\u0435\u0440\u0435\u0439\u0434\u0435 \u0432 \u043E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441 Codex \u0434\u043B\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456. \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438?",
+    agentScrollBottom: "\u0414\u043E \u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0445",
     downloadRemoteOriginal: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u0456\u0437 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}).",
@@ -4380,7 +5280,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   init_page_globals();
   var pendingWorkspaceSelectionKey = "dsh-remote:pending-workspace-selection";
   function mergePendingWorkspaceSelection(host, stored) {
-    return host === void 0 ? stored : stored === void 0 || host.targetDeviceId !== stored.targetDeviceId || host.workspaceId !== stored.workspaceId || host.backend !== void 0 && stored.backend !== void 0 && host.backend !== stored.backend || typeof stored.sessionId != "string" || stored.sessionId.length === 0 ? host : {
+    return host === void 0 ? stored : host.exact || stored === void 0 || host.targetDeviceId !== stored.targetDeviceId || host.workspaceId !== stored.workspaceId || host.backend !== void 0 && stored.backend !== void 0 && host.backend !== stored.backend || typeof stored.sessionId != "string" || stored.sessionId.length === 0 ? host : {
       ...host,
       sessionId: stored.sessionId,
       ...stored.notification ? { notification: stored.notification } : {},
@@ -4405,6 +5305,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function workspacesReady(snapshot) {
     return snapshot.baselinesReady === !0 || snapshot.phase === "ready";
+  }
+  function exactSessionReady(pending, scope, status, workspaces, sessions) {
+    let current = status.workspaceSelection;
+    return !!scope && status.agentScope === scope && status.mode === "remote" && status.connected === !0 && status.target?.deviceId === pending.targetDeviceId && status.backend === pending.backend && current?.exact === !0 && current.targetDeviceId === pending.targetDeviceId && current.backend === pending.backend && current.workspaceId === pending.workspaceId && !!pending.sessionId && current.sessionId === pending.sessionId && sessions.includes(pending.sessionId) && workspacesReady(workspaces) && workspaces.items.find((w) => w.workspaceId === pending.workspaceId)?.sessionIds?.includes(pending.sessionId) === !0;
   }
 
   // packages/plugin/src/client/host-mention.ts
@@ -8946,6 +9850,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             React.createElement(
               "div",
               { className: "dshRemotePageActions" },
+              props.openAgents ? React.createElement("button", {
+                type: "button",
+                className: "dshRemotePageBack",
+                onClick: () => {
+                  setOpen(!1), props.openAgents?.();
+                }
+              }, t("agents")) : null,
               selectedHost === void 0 ? null : React.createElement("button", {
                 type: "button",
                 className: "dshRemotePageBack",
@@ -10138,6 +11049,915 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return RemoteWorkspaceAction;
   }
 
+  // packages/plugin/src/agent-manager/stream.ts
+  init_page_globals();
+
+  // packages/plugin/src/agent-manager/events.ts
+  init_page_globals();
+  var PRESERVED_USER_SOURCES = /* @__PURE__ */ new Set(["user", "user-question-reply", "bot", "schedule"]), SYSTEM_REMINDER_RE = /<system-reminder>([\s\S]*?)<\/system-reminder>/gi, UNCLOSED_REMINDER_RE = /<system-reminder>([\s\S]*)$/i, MAX_SUMMARY = 120;
+  function asRecord(value) {
+    return value !== null && typeof value == "object" && !Array.isArray(value) ? value : void 0;
+  }
+  function parseEnvelope(json) {
+    try {
+      let parsed = JSON.parse(json), outer = asRecord(parsed), event = asRecord(outer?.event) ?? outer;
+      if (!event) return;
+      let viewOuter = asRecord(outer?.view), viewInner = asRecord(viewOuter?.view), viewDescription = viewOuter?.for === "call" && (typeof viewInner?.description == "string" && normalizeSummaryText(viewInner.description) || typeof viewInner?.title == "string" && normalizeSummaryText(viewInner.title)) || void 0;
+      return { event, viewDescription };
+    } catch {
+      return;
+    }
+  }
+  function normalizeSummaryText(input) {
+    let cleaned = input.replace(/\s+/g, " ").trim(), chars = Array.from(cleaned);
+    return chars.length <= MAX_SUMMARY ? cleaned : `${chars.slice(0, MAX_SUMMARY - 1).join("").trimEnd()}\u2026`;
+  }
+  function parseArgsObject(args) {
+    let direct = asRecord(args);
+    if (direct) return direct;
+    if (typeof args == "string")
+      try {
+        return asRecord(JSON.parse(args));
+      } catch {
+        return;
+      }
+  }
+  function commandDescription(input) {
+    let fields = parseArgsObject(input);
+    if (fields)
+      for (let key of [
+        "description",
+        // Harness Bash, Kimi Bash, Claude Code Bash.
+        "toolSummary",
+        // Native Antigravity (AGY) run_command, alongside CommandLine.
+        "ToolSummary",
+        "tool_summary"
+        // Compatibility aliases.
+      ]) {
+        let value = fields[key];
+        if (typeof value != "string") continue;
+        let text = normalizeSummaryText(value);
+        if (text !== "") return text;
+      }
+  }
+  function extractReminders(input) {
+    let reminders = [], text = input.replace(SYSTEM_REMINDER_RE, (_match, body) => {
+      let trimmed = body.trim();
+      return trimmed && reminders.push(trimmed), "";
+    }), unclosed = text.match(UNCLOSED_REMINDER_RE);
+    if (unclosed) {
+      let trimmed = unclosed[1]?.trim();
+      trimmed && reminders.push(trimmed), text = text.slice(0, unclosed.index);
+    }
+    return { text: text.trim(), reminders };
+  }
+  function formatJsonValue(value) {
+    if (value == null) return "";
+    if (typeof value == "string") {
+      let trimmed = value.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("["))
+        try {
+          let parsed = JSON.parse(trimmed);
+          if (parsed !== null && typeof parsed == "object") return JSON.stringify(parsed, null, 2);
+        } catch {
+        }
+      return value;
+    }
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch {
+      return String(value);
+    }
+  }
+  var SUMMARY_KEYS = [
+    "title",
+    "description",
+    "toolSummary",
+    "ToolSummary",
+    "tool_summary",
+    "objective",
+    "task",
+    "task_name",
+    "TaskName",
+    "name",
+    "question",
+    "questions",
+    "prompt",
+    "message",
+    "command",
+    "cmd",
+    "CommandLine",
+    "queries",
+    "query",
+    "Query",
+    "pattern",
+    "Pattern",
+    "url",
+    "Url",
+    "uri",
+    "file_path",
+    "path",
+    "Path",
+    "target",
+    "TargetFile",
+    "AbsolutePath",
+    "DirectoryPath",
+    "SearchPath",
+    "action",
+    "status"
+  ];
+  function summarizeArgs(name, args, viewDescription) {
+    let obj = parseArgsObject(args);
+    if (obj) {
+      if ((name === "todo_write" || name.endsWith("todo_write")) && Array.isArray(obj.todos)) {
+        let valid = obj.todos.filter((t) => typeof t == "object" && t !== null), done = valid.filter((t) => t.status === "completed").length, active = valid.find((t) => t.status === "in_progress")?.content;
+        return active ? `${done}/${valid.length} \xB7 ${normalizeSummaryText(active)}` : `${done}/${valid.length}`;
+      }
+      let description = commandDescription(obj) ?? (viewDescription ? normalizeSummaryText(viewDescription) : void 0);
+      if (description) return description;
+      for (let key of SUMMARY_KEYS) {
+        let detail = obj[key];
+        if (key === "questions" && Array.isArray(detail))
+          for (let question of detail) {
+            let qText = asRecord(question)?.question;
+            if (typeof qText == "string") {
+              let text = normalizeSummaryText(qText);
+              if (text) return text;
+            }
+          }
+        else if (typeof detail == "string") {
+          let text = normalizeSummaryText(detail);
+          if (text) return text;
+        } else if (Array.isArray(detail) && detail.every((item) => typeof item == "string")) {
+          let text = normalizeSummaryText(detail.join(", "));
+          if (text) return text;
+        }
+      }
+      for (let [key, val] of Object.entries(obj))
+        if (typeof val == "string") {
+          let text = normalizeSummaryText(val);
+          if (text) return normalizeSummaryText(`${key}: ${text}`);
+        }
+      return "";
+    }
+    return viewDescription ? normalizeSummaryText(viewDescription) : typeof args == "string" ? normalizeSummaryText(args) : "";
+  }
+  function extractToolOutputText(data) {
+    let isError = data.isError === !0 || data.status === "failed", parts = [], content = asRecord(data.message)?.content ?? data.content, collectBlocks = (value) => {
+      if (typeof value == "string") {
+        value && parts.push(value);
+        return;
+      }
+      if (Array.isArray(value))
+        for (let rawBlock of value) {
+          let block = asRecord(rawBlock);
+          if (block)
+            if (block.isError === !0 && (isError = !0), typeof block.text == "string" && block.text) parts.push(block.text);
+            else if (block.type === "tool-result")
+              collectBlocks(block.content ?? block.result ?? block.output);
+            else if (block.type === "diff") {
+              let path = typeof block.path == "string" ? block.path : "", oldText = typeof block.oldText == "string" ? block.oldText.replace(/\r\n/g, `
+`).slice(0, 4e3) : "", newText = typeof block.newText == "string" ? block.newText.replace(/\r\n/g, `
+`).slice(0, 4e3) : "", lines = [path ? `diff ${path}` : "diff"];
+              if (oldText) for (let l of oldText.split(`
+`)) lines.push(`- ${l}`);
+              if (newText) for (let l of newText.split(`
+`)) lines.push(`+ ${l}`);
+              parts.push(lines.join(`
+`));
+            } else block.type === "image" && parts.push("[Image]");
+        }
+    };
+    collectBlocks(content), !parts.length && data.result !== void 0 && parts.push(formatJsonValue(data.result)), !parts.length && data.output !== void 0 && parts.push(formatJsonValue(data.output));
+    let rawOutput = asRecord(data.rawOutput);
+    !parts.length && rawOutput && (rawOutput.content !== void 0 ? collectBlocks(rawOutput.content) : parts.push(formatJsonValue(rawOutput)));
+    let meta = asRecord(data._meta), terminalOutput = asRecord(meta?.terminal_output);
+    return !parts.length && typeof terminalOutput?.data == "string" && terminalOutput.data && parts.push(terminalOutput.data), { text: parts.join(`
+`).trim(), isError };
+  }
+  function callIdOf(data) {
+    let msg = asRecord(data.message), source = asRecord(msg?.source);
+    if (typeof source?.callId == "string" && source.callId) return source.callId;
+    if (Array.isArray(msg?.content))
+      for (let item of msg.content) {
+        let b = asRecord(item);
+        if (typeof b?.toolCallId == "string" && b.toolCallId) return b.toolCallId;
+      }
+    if (typeof data.callId == "string" && data.callId) return data.callId;
+    if (typeof data.toolCallId == "string" && data.toolCallId) return data.toolCallId;
+    if (typeof data.id == "string" && data.id) return data.id;
+  }
+  function extractFallbackText(json) {
+    let matches = [...json.matchAll(/"text"\s*:\s*"((?:\\.|[^"\\])*)"/g)];
+    if (!matches.length) return;
+    let pieces = [];
+    for (let m of matches)
+      try {
+        pieces.push(JSON.parse(`"${m[1]}"`));
+      } catch {
+      }
+    return pieces.join(`
+`).trim() || void 0;
+  }
+  function hasVisibleAssistantReply(row) {
+    if (row.type !== "assistant/message") return !1;
+    let env = parseEnvelope(row.json);
+    if (!env) return row.truncated && extractFallbackText(row.json) !== void 0;
+    let data = asRecord(env.event.data), content = asRecord(data?.message)?.content ?? data?.content;
+    return typeof content == "string" ? content.trim().length > 0 : Array.isArray(content) ? content.some((item) => {
+      let b = asRecord(item);
+      return b?.type === "text" && typeof b.text == "string" && b.text.trim().length > 0;
+    }) : !1;
+  }
+  function buildTimeline(records) {
+    let items = [], toolByCallId = /* @__PURE__ */ new Map(), pushTool = (tool) => {
+      items.push(tool), tool.callId && toolByCallId.set(tool.callId, tool);
+    };
+    for (let row of records) {
+      if (row.type === "todo/write") continue;
+      let env = parseEnvelope(row.json);
+      if (!env) {
+        if (row.type === "assistant/message" || row.type === "user/message") {
+          let extracted = extractFallbackText(row.json);
+          if (extracted) {
+            if (row.type === "user/message") {
+              let { text, reminders } = extractReminders(extracted);
+              (text || reminders.length) && items.push({ kind: "user", seq: row.seq, text, reminders, images: 0, truncated: row.truncated });
+            } else
+              items.push({ kind: "assistant", seq: row.seq, text: extracted, images: 0, truncated: row.truncated });
+            continue;
+          }
+        }
+        items.push({ kind: "other", seq: row.seq, type: row.type, raw: row.json, truncated: row.truncated });
+        continue;
+      }
+      let { event, viewDescription } = env, data = asRecord(event.data) ?? {};
+      if (row.type === "turn/start") {
+        items.push({ kind: "turn", seq: row.seq, phase: "start" });
+        continue;
+      }
+      if (row.type === "turn/end") {
+        let reasonRaw = data.reason, reasonObj = asRecord(reasonRaw), reason = typeof reasonRaw == "string" ? reasonRaw : typeof reasonObj?.kind == "string" ? reasonObj.kind : void 0, failed = reason === "error" || reason === "failed";
+        items.push({ kind: "turn", seq: row.seq, phase: "end", reason, failed });
+        continue;
+      }
+      if (row.type === "approval/asked" || row.type === "approval/decided") {
+        let label = typeof data.toolName == "string" ? data.toolName : typeof data.name == "string" ? data.name : typeof data.decision == "string" ? data.decision : row.type;
+        items.push({ kind: "approval", seq: row.seq, phase: row.type === "approval/asked" ? "asked" : "decided", label });
+        continue;
+      }
+      if (row.type === "tool/call") {
+        let callId = callIdOf(data), name = typeof data.toolName == "string" && data.toolName || typeof data.name == "string" && data.name || "tool", rawArgs = data.arguments ?? data.args ?? data.input, status = data.status === "failed" ? "failed" : data.status === "finished" ? "done" : "running";
+        name === "ask_user_question" && items.push({ kind: "approval", seq: row.seq, phase: "asked", label: "ask_user_question" }), pushTool({
+          kind: "tool",
+          seq: row.seq,
+          callId,
+          name,
+          summary: summarizeArgs(name, rawArgs, viewDescription),
+          argsText: formatJsonValue(rawArgs),
+          outputText: "",
+          diffLines: extractEditToolDiff(name, rawArgs),
+          status,
+          truncated: row.truncated
+        });
+        continue;
+      }
+      if (row.type === "tool/result") {
+        let callId = callIdOf(data), { text, isError } = extractToolOutputText(data), existing = callId ? toolByCallId.get(callId) : void 0;
+        if (existing)
+          text && (existing.outputText = existing.outputText ? `${existing.outputText}
+${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiffLines(text)), existing.status = isError ? "failed" : "done", row.truncated && (existing.truncated = !0);
+        else {
+          let name = typeof data.toolName == "string" && data.toolName || typeof data.name == "string" && data.name || "tool";
+          pushTool({
+            kind: "tool",
+            seq: row.seq,
+            callId,
+            name,
+            summary: callId ?? "",
+            argsText: "",
+            outputText: text,
+            diffLines: text ? parseDiffLines(text) : void 0,
+            status: isError ? "failed" : "done",
+            truncated: row.truncated
+          });
+        }
+        continue;
+      }
+      if (row.type === "user/message") {
+        let msg = asRecord(data.message), source = asRecord(data.source) ?? asRecord(msg?.source), sourceKind = typeof source?.kind == "string" ? source.kind : void 0, content = msg?.content ?? data.content, texts = [], imageRefs = [], images = 0;
+        if (typeof content == "string") texts.push(content);
+        else if (Array.isArray(content))
+          for (let item of content) {
+            let b = asRecord(item);
+            if (b) {
+              if (typeof b.text == "string") texts.push(b.text);
+              else if (b.type === "image") {
+                images++;
+                let ref = extractImageRef(b);
+                ref && imageRefs.push(ref);
+              }
+            }
+          }
+        let rawText = texts.join(`
+`).trim();
+        if (sourceKind && !PRESERVED_USER_SOURCES.has(sourceKind)) {
+          (rawText || row.truncated) && items.push({ kind: "context", seq: row.seq, sourceKind, text: rawText || row.json, truncated: row.truncated });
+          continue;
+        }
+        let { text, reminders } = extractReminders(rawText);
+        (text || reminders.length || images > 0) && items.push({
+          kind: "user",
+          seq: row.seq,
+          text,
+          reminders,
+          images,
+          ...imageRefs.length ? { imageRefs } : {},
+          truncated: row.truncated
+        });
+        continue;
+      }
+      if (row.type === "assistant/message") {
+        let content = asRecord(data.message)?.content ?? data.content, reasonings = [], texts = [], imageRefs = [], images = 0, inlineCalls = [];
+        if (typeof content == "string")
+          content.trim() && texts.push(content);
+        else if (Array.isArray(content))
+          for (let item of content) {
+            let b = asRecord(item);
+            if (b) {
+              if ((b.type === "reasoning" || b.type === "thinking") && typeof b.text == "string" && b.text.trim())
+                reasonings.push(b.text.trim());
+              else if (b.type === "text" && typeof b.text == "string" && b.text.trim())
+                texts.push(b.text);
+              else if (b.type === "image") {
+                images++;
+                let ref = extractImageRef(b);
+                ref && imageRefs.push(ref);
+              } else if (b.type === "tool-call" || b.type === "tool_use") {
+                let callId = typeof b.toolCallId == "string" ? b.toolCallId : typeof b.id == "string" ? b.id : void 0, name = typeof b.toolName == "string" && b.toolName || typeof b.name == "string" && b.name || "tool";
+                inlineCalls.push({ callId, name, args: b.arguments ?? b.args ?? b.input });
+              }
+            }
+          }
+        reasonings.length && items.push({ kind: "reasoning", seq: row.seq, text: reasonings.join(`
+
+`), truncated: row.truncated });
+        let joinedText = texts.join(`
+
+`).trim();
+        (joinedText || images > 0) && items.push({
+          kind: "assistant",
+          seq: row.seq,
+          text: joinedText,
+          images,
+          ...imageRefs.length ? { imageRefs } : {},
+          truncated: row.truncated
+        });
+        for (let call of inlineCalls)
+          call.callId && toolByCallId.has(call.callId) || pushTool({
+            kind: "tool",
+            seq: row.seq,
+            callId: call.callId,
+            name: call.name,
+            summary: summarizeArgs(call.name, call.args),
+            argsText: formatJsonValue(call.args),
+            outputText: "",
+            diffLines: extractEditToolDiff(call.name, call.args),
+            status: "running",
+            truncated: row.truncated
+          });
+        if (!reasonings.length && !joinedText && images === 0 && !inlineCalls.length && row.truncated) {
+          let extracted = extractFallbackText(row.json);
+          extracted ? items.push({ kind: "assistant", seq: row.seq, text: extracted, images: 0, truncated: !0 }) : items.push({ kind: "other", seq: row.seq, type: row.type, raw: row.json, truncated: !0 });
+        }
+        continue;
+      }
+      items.push({ kind: "other", seq: row.seq, type: row.type, raw: row.json, truncated: row.truncated });
+    }
+    return items;
+  }
+  function groupTimeline(items, options) {
+    let result = [], segment = [], flush = (completed) => {
+      if (!segment.length) return;
+      let current = segment;
+      segment = [];
+      let lastAskedIdx = (() => {
+        let lastAsked = -1, lastDecided = -1;
+        for (let i = 0; i < current.length; i++) {
+          let it = current[i];
+          it.kind === "approval" && (it.phase === "asked" ? lastAsked = i : lastDecided = i);
+        }
+        return lastAsked > lastDecided ? lastAsked : -1;
+      })(), pendingApprovals = [], working = [];
+      for (let i = 0; i < current.length; i++) {
+        let it = current[i];
+        !completed && lastAskedIdx !== -1 && i === lastAskedIdx ? pendingApprovals.push(it) : working.push(it);
+      }
+      let splitIdx = working.length;
+      for (; splitIdx > 0 && working[splitIdx - 1].kind === "assistant"; )
+        splitIdx--;
+      let processItems = working.slice(0, splitIdx), finalReplies = working.slice(splitIdx);
+      if (processItems.length > 0) {
+        let toolCount = 0, failedToolCount = 0, reasoningCount = 0, otherCount = 0;
+        for (let it of processItems)
+          it.kind === "tool" ? (toolCount++, it.status === "failed" && failedToolCount++) : it.kind === "reasoning" ? reasoningCount++ : otherCount++;
+        result.push({
+          kind: "steps",
+          id: `steps-${processItems[0].seq}`,
+          firstSeq: processItems[0].seq,
+          lastSeq: processItems.at(-1).seq,
+          completed,
+          items: processItems,
+          toolCount,
+          failedToolCount,
+          reasoningCount,
+          otherCount
+        });
+      }
+      result.push(...finalReplies), result.push(...pendingApprovals);
+    };
+    for (let item of items)
+      if (!(!options.showRaw && (item.kind === "other" || item.kind === "turn" && item.phase === "start"))) {
+        if (item.kind === "user") {
+          flush(!0), result.push(item);
+          continue;
+        }
+        if (item.kind === "turn" && item.phase === "end") {
+          flush(!0), (item.failed || options.showRaw) && result.push(item);
+          continue;
+        }
+        segment.push(item);
+      }
+    return flush(!options.isRunning), result;
+  }
+  function isEscapedAt(text, index) {
+    let backslashes = 0;
+    for (let j = index - 1; j >= 0 && text[j] === "\\"; j -= 1) backslashes += 1;
+    return (backslashes & 1) === 1;
+  }
+  function splitTableRow(line) {
+    let trimmed = line.trim();
+    trimmed.startsWith("|") && (trimmed = trimmed.slice(1)), trimmed.endsWith("|") && !isEscapedAt(trimmed, trimmed.length - 1) && (trimmed = trimmed.slice(0, -1));
+    let cells = [], cur = "";
+    for (let i = 0; i < trimmed.length; i += 1) {
+      let ch = trimmed[i];
+      if (ch === "\\" && i + 1 < trimmed.length && (trimmed[i + 1] === "|" || trimmed[i + 1] === "\\")) {
+        cur += trimmed[i + 1], i += 1;
+        continue;
+      }
+      if (ch === "|") {
+        cells.push(cur.trim()), cur = "";
+        continue;
+      }
+      cur += ch;
+    }
+    return cells.push(cur.trim()), cells;
+  }
+  function parseTableSeparator(line, expectedCols) {
+    if (!line.includes("|") && expectedCols > 1) return;
+    let cells = splitTableRow(line);
+    if (cells.length !== expectedCols || expectedCols === 0) return;
+    let alignments = [];
+    for (let cell of cells) {
+      if (!/^:?-+:?$/.test(cell)) return;
+      let left = cell.startsWith(":"), right = cell.endsWith(":");
+      alignments.push(left && right ? "center" : right ? "right" : left ? "left" : null);
+    }
+    return alignments;
+  }
+  var MAX_DIFF_LINES = 400, DIFF_TOOL_RE = /(?:^|[_:./])(?:edit_file|edit|replace_file_content|multi_replace_file_content|str_replace|patch_file|apply_patch|patch)$/i;
+  function extractImageRef(block) {
+    let att = asRecord(block.attachment), rawId = typeof att?.attachmentId == "string" ? att.attachmentId : typeof block.attachmentId == "string" ? block.attachmentId : void 0;
+    if (!rawId || rawId.length > 256 || /[\r\n\0]/u.test(rawId)) return;
+    let mediaType = typeof att?.mediaType == "string" ? att.mediaType : typeof block.mediaType == "string" ? block.mediaType : void 0, bytes = typeof att?.bytes == "number" && Number.isSafeInteger(att.bytes) && att.bytes > 0 ? att.bytes : void 0, width = typeof att?.width == "number" && Number.isSafeInteger(att.width) && att.width > 0 ? att.width : void 0, height = typeof att?.height == "number" && Number.isSafeInteger(att.height) && att.height > 0 ? att.height : void 0;
+    return {
+      attachmentId: rawId,
+      ...mediaType ? { mediaType } : {},
+      ...bytes !== void 0 ? { bytes } : {},
+      ...width !== void 0 ? { width } : {},
+      ...height !== void 0 ? { height } : {}
+    };
+  }
+  function parseDiffLines(text, force = !1) {
+    let rawLines = text.replace(/\r\n/g, `
+`).split(`
+`);
+    if (rawLines.length > 1 && rawLines.at(-1) === "" && rawLines.pop(), !force) {
+      let hasHunk = rawLines.some((l) => /^@@ -\d+/.test(l)), hasGitDiff = rawLines.some((l) => l.startsWith("diff --git ")), hasPairHeaders = rawLines.some((l) => l.startsWith("--- ")) && rawLines.some((l) => l.startsWith("+++ ")), hasSimpleDiff = rawLines.some((l) => l.startsWith("diff ")) && rawLines.some((l) => l.startsWith("+ ") || l.startsWith("- "));
+      if (!hasHunk && !hasGitDiff && !hasPairHeaders && !hasSimpleDiff) return;
+    }
+    let isMetaHeader = (line) => line.startsWith("diff ") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("Binary files ") || line.startsWith("new file mode ") || line.startsWith("deleted file mode ") || line.startsWith("old mode ") || line.startsWith("new mode ") || line.startsWith("similarity index ") || line.startsWith("dissimilarity index ") || line.startsWith("rename from ") || line.startsWith("rename to ") || line.startsWith("copy from ") || line.startsWith("copy to "), out = [], oldNum, newNum, remainingOld = 0, remainingNew = 0, inHunk = () => remainingOld > 0 || remainingNew > 0;
+    for (let line of rawLines.slice(0, MAX_DIFF_LINES))
+      if (!inHunk() && isMetaHeader(line))
+        oldNum = void 0, newNum = void 0, remainingOld = 0, remainingNew = 0, out.push({ kind: "meta", text: line });
+      else if (line.startsWith("@@")) {
+        let hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+        hunk ? (oldNum = Number(hunk[1]), remainingOld = hunk[2] !== void 0 ? Number(hunk[2]) : 1, newNum = Number(hunk[3]), remainingNew = hunk[4] !== void 0 ? Number(hunk[4]) : 1) : (oldNum = void 0, newNum = void 0, remainingOld = 0, remainingNew = 0), out.push({ kind: "hunk", text: line });
+      } else if (line.startsWith("\\ "))
+        out.push({ kind: "meta", text: line });
+      else if (line.startsWith("+")) {
+        remainingNew > 0 && (remainingNew -= 1);
+        let num = newNum !== void 0 ? newNum++ : void 0;
+        inHunk() || (oldNum = void 0, newNum = void 0), out.push({ kind: "add", text: line, ...num !== void 0 ? { newLine: num } : {} });
+      } else if (line.startsWith("-")) {
+        remainingOld > 0 && (remainingOld -= 1);
+        let num = oldNum !== void 0 ? oldNum++ : void 0;
+        inHunk() || (oldNum = void 0, newNum = void 0), out.push({ kind: "del", text: line, ...num !== void 0 ? { oldLine: num } : {} });
+      } else if (!inHunk())
+        oldNum = void 0, newNum = void 0, out.push({ kind: "context", text: line });
+      else {
+        remainingOld > 0 && (remainingOld -= 1), remainingNew > 0 && (remainingNew -= 1);
+        let lineOld = oldNum !== void 0 ? oldNum++ : void 0, lineNew = newNum !== void 0 ? newNum++ : void 0;
+        inHunk() || (oldNum = void 0, newNum = void 0), out.push({
+          kind: "context",
+          text: line,
+          ...lineOld !== void 0 ? { oldLine: lineOld } : {},
+          ...lineNew !== void 0 ? { newLine: lineNew } : {}
+        });
+      }
+    return out.length ? out : void 0;
+  }
+  function countDiffStats(lines) {
+    if (!lines || !lines.length) return { additions: 0, deletions: 0 };
+    let additions = 0, deletions = 0;
+    for (let line of lines)
+      line.kind === "add" ? additions += 1 : line.kind === "del" && (deletions += 1);
+    return { additions, deletions };
+  }
+  function truncateCodePoints(input, max) {
+    let chars = Array.from(input);
+    return chars.length > max ? `${chars.slice(0, max - 1).join("")}\u2026` : input;
+  }
+  function classifyToolKind(name) {
+    let lower = name.toLowerCase(), tail = lower.split(/[.:/]/).pop() ?? lower;
+    return lower.startsWith("mcp__") || lower.startsWith("mcp_") ? "mcp" : /(?:^|_)(?:todo_write|todowrite|todo_read|todoread|update_steps|checklist)(?:$|_)/.test(tail) ? "todo" : /(?:^|_)(?:bash|shell|exec|run_command|execute_command|command|terminal|sh)$/.test(tail) ? "bash" : /(?:^|_)(?:read_file|view_file|read|cat|open_file|get_file|read_resource)$/.test(tail) ? "read" : /(?:^|_)(?:edit_file|edit|replace_file_content|multi_replace_file_content|str_replace|patch_file|apply_patch|patch)$/.test(tail) ? "edit" : /(?:^|_)(?:write_file|write|create_file|save_file|new_file)$/.test(tail) ? "write" : /(?:^|_)(?:grep|grep_search|search|find|find_by_name|glob|rg|ripgrep|list_dir|list_files|list_resources|ls)$/.test(tail) ? "search" : /(?:^|_)(?:web_search|search_web|web_fetch|fetch_url|fetch|browse|http|curl)$/.test(tail) ? "web" : /(?:^|_)(?:task|subagent|invoke_subagent|agent|spawn|delegate|workflow)$/.test(tail) ? "task" : "other";
+  }
+  function shortToolLabel(name) {
+    switch (classifyToolKind(name)) {
+      case "read":
+        return "Read";
+      case "edit":
+        return "Edit";
+      case "write":
+        return "Write";
+      case "bash":
+        return "Bash";
+      case "search":
+        return "Search";
+      case "web":
+        return "Web";
+      case "todo":
+        return "Todo";
+      case "task":
+        return "Task";
+      case "mcp":
+        return truncateCodePoints(name.replace(/^mcp__?/i, ""), 24);
+      default:
+        return truncateCodePoints(name.split(/[.:/]/).pop() ?? name, 22);
+    }
+  }
+  function extractEditToolDiff(name, args) {
+    if (!DIFF_TOOL_RE.test(name)) return;
+    let obj = parseArgsObject(args);
+    if (!obj) return;
+    let out = [], oldNum = 1, newNum = 1, pushPair = (oldVal, newVal, label) => {
+      if (!(typeof oldVal != "string" && typeof newVal != "string") && !(out.length >= MAX_DIFF_LINES - 1)) {
+        if (label && (out.push({ kind: "hunk", text: label }), oldNum = 1, newNum = 1), typeof oldVal == "string" && oldVal !== "")
+          for (let line of oldVal.replace(/\r\n/g, `
+`).split(`
+`)) {
+            if (out.length >= MAX_DIFF_LINES) break;
+            out.push({ kind: "del", text: `-${line}`, oldLine: oldNum++ });
+          }
+        if (typeof newVal == "string" && newVal !== "")
+          for (let line of newVal.replace(/\r\n/g, `
+`).split(`
+`)) {
+            if (out.length >= MAX_DIFF_LINES) break;
+            out.push({ kind: "add", text: `+${line}`, newLine: newNum++ });
+          }
+      }
+    }, path = typeof obj.Path == "string" ? obj.Path : typeof obj.path == "string" ? obj.path : typeof obj.file_path == "string" ? obj.file_path : typeof obj.TargetFile == "string" ? obj.TargetFile : void 0;
+    path && out.push({ kind: "meta", text: path });
+    let edits = Array.isArray(obj.Edits) ? obj.Edits : Array.isArray(obj.ReplacementChunks) ? obj.ReplacementChunks : void 0;
+    return edits && edits.length > 0 ? edits.forEach((raw, idx) => {
+      let e = asRecord(raw);
+      e && pushPair(e.Target ?? e.TargetContent ?? e.old_string ?? e.oldText, e.Replacement ?? e.ReplacementContent ?? e.new_string ?? e.newText, edits.length > 1 ? `@@ edit ${idx + 1} @@` : void 0);
+    }) : pushPair(obj.Target ?? obj.TargetContent ?? obj.old_string ?? obj.oldText, obj.Replacement ?? obj.ReplacementContent ?? obj.new_string ?? obj.newText), out.some((l) => l.kind === "add" || l.kind === "del") ? out : void 0;
+  }
+  function parseMarkdownBlocks(input) {
+    let lines = input.replace(/\r\n/g, `
+`).split(`
+`), blocks = [], i = 0;
+    for (; i < lines.length; ) {
+      let line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      let fence = line.match(/^```([A-Za-z0-9_+-]*)\s*$/);
+      if (fence) {
+        let buf2 = [];
+        for (i++; i < lines.length && !lines[i].startsWith("```"); )
+          buf2.push(lines[i]), i++;
+        i < lines.length && i++, blocks.push({ type: "code", lang: fence[1] ?? "", code: buf2.join(`
+`) });
+        continue;
+      }
+      let heading = line.match(/^(#{1,4})\s+(.+)$/);
+      if (heading) {
+        blocks.push({ type: "heading", level: heading[1].length, text: heading[2] }), i++;
+        continue;
+      }
+      if (line.includes("|") && i + 1 < lines.length) {
+        let headers = splitTableRow(line), alignments = parseTableSeparator(lines[i + 1], headers.length);
+        if (alignments) {
+          let rows = [];
+          for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes("|"); ) {
+            let cells = splitTableRow(lines[i]), normalized = headers.map((_h, idx) => cells[idx] ?? "");
+            rows.push(normalized), i++;
+          }
+          blocks.push({ type: "table", headers, alignments, rows });
+          continue;
+        }
+      }
+      if (line.startsWith("> ")) {
+        let buf2 = [];
+        for (; i < lines.length && lines[i].startsWith(">"); )
+          buf2.push(lines[i].replace(/^>\s?/, "")), i++;
+        blocks.push({ type: "quote", text: buf2.join(`
+`) });
+        continue;
+      }
+      let ul = line.match(/^\s*[-*+]\s+(.+)$/), ol = line.match(/^\s*\d+\.\s+(.+)$/);
+      if (ul || ol) {
+        let ordered = !!ol, items = [], re = ordered ? /^\s*\d+\.\s+(.+)$/ : /^\s*[-*+]\s+(.+)$/;
+        for (; i < lines.length; ) {
+          let m = lines[i].match(re);
+          if (!m) break;
+          items.push(m[1]), i++;
+        }
+        blocks.push({ type: "list", ordered, items });
+        continue;
+      }
+      let buf = [];
+      for (; i < lines.length; ) {
+        let cur = lines[i];
+        if (!cur.trim() || cur.startsWith("```") || /^(#{1,4})\s+/.test(cur) || cur.startsWith("> ") || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur) || cur.includes("|") && i + 1 < lines.length && parseTableSeparator(lines[i + 1], splitTableRow(cur).length)) break;
+        buf.push(cur), i++;
+      }
+      buf.length && blocks.push({ type: "paragraph", text: buf.join(`
+`) });
+    }
+    return blocks;
+  }
+  var INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^\s)]+)\)|\*[^*\n]+\*)/g;
+  function parseInlineMarkdown(text) {
+    let tokens = [], last = 0;
+    for (let match of text.matchAll(INLINE_RE)) {
+      let start = match.index ?? 0;
+      start > last && tokens.push({ type: "text", value: text.slice(last, start) });
+      let raw = match[0];
+      if (raw.startsWith("`") && raw.endsWith("`"))
+        tokens.push({ type: "code", value: raw.slice(1, -1) });
+      else if (raw.startsWith("**") && raw.endsWith("**"))
+        tokens.push({ type: "bold", value: raw.slice(2, -2) });
+      else if (raw.startsWith("[") && match[2]) {
+        let labelEnd = raw.indexOf("](");
+        tokens.push({ type: "link", label: raw.slice(1, labelEnd), href: match[2] });
+      } else raw.startsWith("*") && raw.endsWith("*") ? tokens.push({ type: "italic", value: raw.slice(1, -1) }) : tokens.push({ type: "text", value: raw });
+      last = start + raw.length;
+    }
+    return last < text.length && tokens.push({ type: "text", value: text.slice(last) }), tokens;
+  }
+  var safeNonNeg = (value) => typeof value == "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+  function parseContextPressure(value) {
+    let obj = asRecord(value);
+    if (!obj) return;
+    let acpUsed = safeNonNeg(obj.used ?? obj.contextUsed), acpSize = safeNonNeg(obj.size ?? obj.contextSize);
+    if (acpUsed !== void 0 && acpSize !== void 0 && acpSize > 0)
+      return { used: acpUsed, size: acpSize, ratio: Math.min(1, Math.max(0, acpUsed / acpSize)) };
+    let harnessSize = safeNonNeg(obj.contextWindow);
+    if (harnessSize === void 0 || harnessSize <= 0) return;
+    let harnessUsed = safeNonNeg(obj.projectedTokens) ?? safeNonNeg(obj.pressureTokens);
+    if (harnessUsed !== void 0)
+      return { used: harnessUsed, size: harnessSize, ratio: Math.min(1, Math.max(0, harnessUsed / harnessSize)) };
+  }
+  function parseTokenUsage(value) {
+    let obj = asRecord(value);
+    if (!obj) return;
+    let uncached = safeNonNeg(obj.uncachedInputTokens), output = safeNonNeg(obj.outputTokens);
+    if (uncached === void 0 || output === void 0) return;
+    let hasCacheRead = Object.hasOwn(obj, "cacheReadTokens") && obj.cacheReadTokens !== void 0, hasCacheWrite = Object.hasOwn(obj, "cacheWriteTokens") && obj.cacheWriteTokens !== void 0, cacheRead = hasCacheRead ? safeNonNeg(obj.cacheReadTokens) : void 0, cacheWrite = hasCacheWrite ? safeNonNeg(obj.cacheWriteTokens) : void 0;
+    if (hasCacheRead && cacheRead === void 0 || hasCacheWrite && cacheWrite === void 0) return;
+    let inputTokens = uncached + (cacheRead ?? 0) + (cacheWrite ?? 0);
+    if (Number.isSafeInteger(inputTokens))
+      return {
+        inputTokens,
+        outputTokens: output,
+        ...cacheRead === void 0 ? {} : { cacheReadTokens: cacheRead },
+        ...cacheWrite === void 0 ? {} : { cacheWriteTokens: cacheWrite }
+      };
+  }
+  function cacheHitRate(usage) {
+    if (!(usage.cacheReadTokens === void 0 || usage.inputTokens <= 0))
+      return Math.min(1, Math.max(0, usage.cacheReadTokens / usage.inputTokens));
+  }
+  function formatTokenCount(tokens) {
+    return !Number.isFinite(tokens) || tokens < 0 ? "0" : tokens >= 1e6 ? `${(tokens / 1e6).toFixed(1)}M` : tokens >= 1e4 ? `${Math.round(tokens / 1e3)}k` : tokens >= 1e3 ? `${(tokens / 1e3).toFixed(1)}k` : String(Math.round(tokens));
+  }
+  function normalizeTodoItems(raw) {
+    if (!Array.isArray(raw)) return;
+    let items = [];
+    for (let entry of raw.slice(0, 100)) {
+      let obj = asRecord(entry);
+      if (!obj) continue;
+      let content = (typeof obj.content == "string" ? obj.content : typeof obj.step == "string" ? obj.step : typeof obj.task == "string" ? obj.task : typeof obj.title == "string" ? obj.title : void 0)?.trim();
+      if (!content) continue;
+      let rawStatus = typeof obj.status == "string" ? obj.status : "pending", status = rawStatus === "completed" || rawStatus === "done" ? "completed" : rawStatus === "in_progress" || rawStatus === "inProgress" ? "in_progress" : "pending";
+      items.push({ content: content.slice(0, 300), status });
+    }
+    return items;
+  }
+  function isTodoToolName(name) {
+    return typeof name != "string" ? !1 : name === "todo_write" || name === "TodoWrite" || name.endsWith("todo_write") || name.endsWith("TodoWrite");
+  }
+  function extractLatestTodos(records) {
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      let row = records[i];
+      if (row.type !== "todo/write" && row.type !== "tool/call" && row.type !== "assistant/message") continue;
+      let env = parseEnvelope(row.json);
+      if (!env) {
+        if (row.type === "todo/write" && row.truncated) return [];
+        continue;
+      }
+      let data = asRecord(env.event.data);
+      if (!data) continue;
+      if (row.type === "todo/write") {
+        let todos = normalizeTodoItems(data.todos);
+        if (todos !== void 0) return todos;
+        continue;
+      }
+      if (row.type === "tool/call") {
+        let name = data.toolName ?? data.name;
+        if (!isTodoToolName(name)) continue;
+        let args = parseArgsObject(data.arguments ?? data.args ?? data.input), todos = normalizeTodoItems(args?.todos);
+        if (todos !== void 0) return todos;
+        continue;
+      }
+      let content = asRecord(data.message)?.content ?? data.content;
+      if (Array.isArray(content))
+        for (let j = content.length - 1; j >= 0; j -= 1) {
+          let block = asRecord(content[j]);
+          if (!block || block.type !== "tool-call" && block.type !== "tool_use" || !isTodoToolName(block.toolName ?? block.name)) continue;
+          let args = parseArgsObject(block.arguments ?? block.args ?? block.input), todos = normalizeTodoItems(args?.todos);
+          if (todos !== void 0) return todos;
+        }
+    }
+    return [];
+  }
+  function extractSlashQuery(draft) {
+    let match = /^\/([a-zA-Z0-9_-]*)$/.exec(draft);
+    return match ? match[1].toLowerCase() : null;
+  }
+  function extractMentionQuery(draft, caret) {
+    let end = Math.max(0, Math.min(draft.length, Math.floor(caret))), i = end, scanned = 0;
+    for (; i > 0 && scanned < 128; ) {
+      let ch = draft[i - 1];
+      if (/\s/.test(ch) || /[\u0000-\u001f\u007f]/.test(ch)) break;
+      if (i -= 1, scanned += 1, ch === "@") {
+        if (i > 0 && !/\s/.test(draft[i - 1])) return null;
+        let query = draft.slice(i + 1, end);
+        return /["'\u0000-\u001f\u007f]/.test(query) ? null : { start: i, end, query };
+      }
+    }
+    return null;
+  }
+  function formatByteLimit(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+    let mib = 1024 * 1024;
+    if (bytes >= mib) {
+      let val = bytes / mib;
+      return `${Number.isInteger(val) ? val : val.toFixed(1)} MiB`;
+    }
+    return bytes >= 1024 ? `${Math.round(bytes / 1024)} KiB` : `${Math.round(bytes)} B`;
+  }
+
+  // packages/plugin/src/agent-manager/stream.ts
+  var AGENT_HISTORY_OLDER_MESSAGES = 100;
+  var MAX_STREAM_RECORDS = 1200;
+  var MAX_LIVE_DELTA_CHARS = 128 * 1024, MAX_QUEUE_ITEM_TEXT_CHARS = 64 * 1024;
+  function isCuaConsentQuestion(questions) {
+    return questions.some((q) => q?.id === "cua-app-access" || q?.id === "cua-system-input");
+  }
+  var VALID_STATES = /* @__PURE__ */ new Set(["running", "failed", "idle", "needs_user_input", "unknown", "unavailable"]);
+  function asRecord2(value) {
+    return value !== null && typeof value == "object" && !Array.isArray(value) ? value : {};
+  }
+  function mergeStreamRecord(existing, incoming, maxRecords = MAX_STREAM_RECORDS) {
+    let index = existing.findIndex((row) => row.seq === incoming.seq), next;
+    return index >= 0 ? (next = existing.slice(), next[index] = incoming) : next = [...existing, incoming].sort((a, b) => a.seq - b.seq), next.length > maxRecords ? next.slice(next.length - maxRecords) : next;
+  }
+  function applyLiveDelta(current, frame) {
+    if (frame.reset) return;
+    let prevText = current?.text ?? "", prevReasoning = current?.reasoning ?? "", text = typeof frame.textDelta == "string" && frame.textDelta ? (prevText + frame.textDelta).slice(0, MAX_LIVE_DELTA_CHARS) : prevText, reasoning = typeof frame.reasoningDelta == "string" && frame.reasoningDelta ? (prevReasoning + frame.reasoningDelta).slice(0, MAX_LIVE_DELTA_CHARS) : prevReasoning;
+    if (!(!text && !reasoning))
+      return { text, reasoning };
+  }
+  function isHistoryLine(value) {
+    let row = asRecord2(value);
+    return typeof row.seq == "number" && Number.isSafeInteger(row.seq) && row.seq >= 0 && typeof row.type == "string" && typeof row.json == "string" && typeof row.truncated == "boolean";
+  }
+  function isCursor(value) {
+    if (value === null) return !0;
+    let obj = asRecord2(value);
+    return typeof obj.throughSeq == "number" && Number.isSafeInteger(obj.throughSeq) && obj.throughSeq >= 0 && typeof obj.beforeSeq == "number" && Number.isSafeInteger(obj.beforeSeq) && obj.beforeSeq >= 0;
+  }
+  function isQuestionField(value) {
+    let obj = asRecord2(value);
+    if (typeof obj.id != "string" || !obj.id || typeof obj.question != "string" || obj.header !== void 0 && typeof obj.header != "string" || obj.multiSelect !== void 0 && typeof obj.multiSelect != "boolean") return !1;
+    if (obj.options !== void 0) {
+      if (!Array.isArray(obj.options)) return !1;
+      for (let opt of obj.options) {
+        let o = asRecord2(opt);
+        if (typeof o.label != "string" || o.description !== void 0 && typeof o.description != "string") return !1;
+      }
+    }
+    return !0;
+  }
+  function isPendingInteraction(value) {
+    let obj = asRecord2(value);
+    return !(typeof obj.id != "string" || !obj.id || obj.kind !== "approval" && obj.kind !== "question" || typeof obj.requestHandle != "string" || !obj.requestHandle || obj.toolName !== void 0 && typeof obj.toolName != "string" || obj.summary !== void 0 && typeof obj.summary != "string" || obj.argsText !== void 0 && typeof obj.argsText != "string" || obj.reason !== void 0 && typeof obj.reason != "string" || obj.requiresNative !== void 0 && typeof obj.requiresNative != "boolean" || obj.state !== void 0 && obj.state !== "open" && obj.state !== "continued" || obj.questions !== void 0 && (!Array.isArray(obj.questions) || !obj.questions.every(isQuestionField)));
+  }
+  function isQueuedPromptItem(value) {
+    let obj = asRecord2(value);
+    return !(typeof obj.id != "string" || !obj.id || typeof obj.text != "string" || obj.rpcId !== void 0 && typeof obj.rpcId != "string" || obj.attachmentCount !== void 0 && (typeof obj.attachmentCount != "number" || !Number.isSafeInteger(obj.attachmentCount) || obj.attachmentCount < 0) || obj.truncated !== void 0 && typeof obj.truncated != "boolean");
+  }
+  function isTokenUsageSummary(value) {
+    let obj = asRecord2(value), validNum = (v) => typeof v == "number" && Number.isSafeInteger(v) && v >= 0;
+    return !(!validNum(obj.inputTokens) || !validNum(obj.outputTokens) || obj.cacheReadTokens !== void 0 && !validNum(obj.cacheReadTokens) || obj.cacheWriteTokens !== void 0 && !validNum(obj.cacheWriteTokens));
+  }
+  function isFatalStreamError(error) {
+    return error !== null && typeof error == "object" && error.fatal === !0;
+  }
+  function parseAgentStreamFrame(line) {
+    let trimmed = line.trim();
+    if (!trimmed) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    let frame = asRecord2(parsed);
+    switch (frame.type) {
+      case "heartbeat":
+        return { type: "heartbeat" };
+      case "status":
+        return typeof frame.status == "string" && VALID_STATES.has(frame.status) ? { type: "status", status: frame.status } : void 0;
+      case "snapshot":
+        return typeof frame.status != "string" || !VALID_STATES.has(frame.status) || !Array.isArray(frame.records) || !frame.records.every(isHistoryLine) || !isCursor(frame.nextCursor) ? void 0 : { type: "snapshot", status: frame.status, records: frame.records, nextCursor: frame.nextCursor };
+      case "record":
+        return isHistoryLine(frame.record) ? { type: "record", record: frame.record } : void 0;
+      case "delta": {
+        let reset = frame.reset === !0, textDelta = typeof frame.textDelta == "string" ? frame.textDelta : void 0, reasoningDelta = typeof frame.reasoningDelta == "string" ? frame.reasoningDelta : void 0;
+        return !reset && textDelta === void 0 && reasoningDelta === void 0 ? void 0 : {
+          type: "delta",
+          ...reset ? { reset: !0 } : {},
+          ...textDelta !== void 0 ? { textDelta } : {},
+          ...reasoningDelta !== void 0 ? { reasoningDelta } : {}
+        };
+      }
+      case "projection":
+        return frame.key === "title" && typeof frame.value == "string" ? { type: "projection", key: "title", value: frame.value } : void 0;
+      case "interactions":
+        return Array.isArray(frame.items) && frame.items.every(isPendingInteraction) ? { type: "interactions", items: frame.items } : void 0;
+      case "queue":
+        return Array.isArray(frame.items) && frame.items.every(isQueuedPromptItem) ? { type: "queue", items: frame.items } : void 0;
+      case "usage": {
+        let hasPressure = Object.hasOwn(frame, "contextPressure"), contextPressure = frame.contextPressure === null ? null : hasPressure ? parseContextPressure(frame.contextPressure) : void 0;
+        if (hasPressure && frame.contextPressure !== void 0 && contextPressure === void 0) return;
+        let rawTu = frame.tokenUsage, tokenUsage;
+        return rawTu !== void 0 && (isTokenUsageSummary(rawTu) ? tokenUsage = {
+          inputTokens: rawTu.inputTokens,
+          outputTokens: rawTu.outputTokens,
+          ...rawTu.cacheReadTokens === void 0 ? {} : { cacheReadTokens: rawTu.cacheReadTokens },
+          ...rawTu.cacheWriteTokens === void 0 ? {} : { cacheWriteTokens: rawTu.cacheWriteTokens }
+        } : tokenUsage = parseTokenUsage(rawTu), tokenUsage === void 0) || contextPressure === void 0 && tokenUsage === void 0 ? void 0 : {
+          type: "usage",
+          ...contextPressure !== void 0 ? { contextPressure } : {},
+          ...tokenUsage !== void 0 ? { tokenUsage } : {}
+        };
+      }
+      case "todos": {
+        let items = normalizeTodoItems(frame.items);
+        return items === void 0 ? void 0 : { type: "todos", items };
+      }
+      default:
+        return;
+    }
+  }
+
   // packages/plugin/src/plugin-route-client.ts
   init_page_globals();
   var PluginRouteFailure = class extends Error2 {
@@ -10608,6 +12428,6997 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   init_page_globals();
   var hostcPageCookie = "__Host-dsh-remote-hostc-page=1";
 
+  // packages/plugin/src/agent-manager/install.ts
+  init_page_globals();
+
+  // packages/plugin/src/agent-manager/model.ts
+  init_page_globals();
+
+  // packages/plugin/src/agent-manager/watch.ts
+  init_page_globals();
+  var keyOf = (t) => JSON.stringify([t.hostId, t.backend, t.workspaceId, t.sessionId]), AgentWatch = class {
+    constructor(wait, changed) {
+      this.wait = wait;
+      this.changed = changed;
+    }
+    jobs = /* @__PURE__ */ new Map();
+    timer;
+    follow(target, refresh = !1) {
+      let key = keyOf(target), old = this.jobs.get(key);
+      old && !refresh || (old && this.retire(key), this.jobs.set(key, {
+        target,
+        status: old?.status ?? "unknown",
+        confirmed: old?.confirmed,
+        offline: old?.offline ?? !1,
+        due: 0,
+        delay: 0,
+        waiting: !1
+      }), this.schedule());
+    }
+    remove(target) {
+      this.retire(keyOf(target)), this.schedule();
+    }
+    /** Trigger a read-only refresh for idle/offline/settled targets without tearing down active long waits. */
+    refreshAll() {
+      let changed = !1;
+      for (let job of this.jobs.values())
+        job.batch || (job.due = 0, job.waiting = !1, changed = !0);
+      changed && this.schedule();
+    }
+    retire(key) {
+      let batch = this.jobs.get(key)?.batch;
+      this.jobs.delete(key), batch && ![...this.jobs.values()].some((job) => job.batch === batch) && batch.abort();
+    }
+    close() {
+      for (let job of this.jobs.values()) job.batch?.abort();
+      this.jobs.clear(), clearTimeout(this.timer);
+    }
+    schedule() {
+      clearTimeout(this.timer);
+      let due = Math.min(...Array.from(this.jobs.values(), (job) => job.due));
+      Number.isFinite(due) && (this.timer = setTimeout(() => this.tick(), Math.max(0, due - Date.now())));
+    }
+    tick() {
+      let groups = /* @__PURE__ */ new Map();
+      for (let job of this.jobs.values()) {
+        if (job.due > Date.now()) continue;
+        job.due = 1 / 0;
+        let key = JSON.stringify([job.target.hostId, job.waiting]), group = groups.get(key) ?? [];
+        group.push(job), groups.set(key, group);
+      }
+      for (let group of groups.values())
+        for (let i = 0; i < group.length; i += 8) this.sample(group.slice(i, i + 8));
+      this.schedule();
+    }
+    async sample(batch) {
+      let waiting = batch[0].waiting, controller = new AbortController();
+      for (let job of batch) job.batch = controller;
+      let result = await this.wait(batch.map((job) => job.target), waiting ? 3e4 : 0, controller.signal).catch(() => {
+      });
+      for (let job of batch) {
+        let key = keyOf(job.target);
+        if (this.jobs.get(key) !== job) continue;
+        job.batch = void 0;
+        let state = result?.sessions.find((row) => keyOf(row) === key)?.status, previous = job.status;
+        if (job.waiting = !1, waiting && state === "unknown") {
+          job.due = Date.now() + 1e3;
+          continue;
+        }
+        let wasOffline = job.offline;
+        job.offline = !state || state === "unavailable" || state === "unknown", job.offline ? job.delay = wasOffline && job.delay ? Math.min(6e4, job.delay * 2) : 5e3 : state && (job.status = state, job.confirmed = Date.now(), job.waiting = state === "running", job.delay = job.waiting ? 1e3 : 3e4), job.due = Date.now() + job.delay, this.changed(job, previous);
+      }
+      this.schedule();
+    }
+  }, AgentAlerts = class {
+    pending = /* @__PURE__ */ new Map();
+    add(target) {
+      this.pending.set(keyOf(target), target);
+    }
+    dismiss(target) {
+      this.pending.delete(keyOf(target));
+    }
+    clear() {
+      this.pending.clear();
+    }
+    first() {
+      return this.pending.values().next().value;
+    }
+    prune(watch, foreground, enabled) {
+      let before = this.pending.size;
+      for (let [key, target] of this.pending) {
+        let job = watch.jobs.get(key);
+        (!enabled || foreground === target.hostId || !job || job.offline || job.status !== "needs_user_input") && this.pending.delete(key);
+      }
+      return before !== this.pending.size;
+    }
+  };
+
+  // packages/plugin/src/agent-manager/model.ts
+  var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]), MAX_TAB_IMAGE_URLS = 40;
+  function sessionCapabilities(backend) {
+    return backend === "harness" ? { createWorkspace: !0, deleteWorkspace: !0, rename: !0, pin: !0, archive: !0, unarchive: !0, fork: !0, search: !0 } : backend === "codex" ? { createWorkspace: !1, deleteWorkspace: !1, rename: !0, pin: !1, archive: !0, unarchive: !1, fork: !0, search: !0 } : {
+      createWorkspace: !0,
+      deleteWorkspace: !0,
+      rename: !0,
+      pin: !0,
+      archive: backend === "opencode",
+      unarchive: !1,
+      fork: !0,
+      search: !0
+    };
+  }
+  var uncertain = (r) => r?.status === "pending" || r?.status === "unknown" || r?.status === "not_found";
+  function targetOf(t) {
+    let { hostId, backend, workspaceId, sessionId } = t;
+    if (![hostId, backend, workspaceId].every((v) => typeof v == "string" && v.length)) throw new Error2("Invalid target");
+    return { hostId, backend, workspaceId, ...sessionId ? { sessionId } : {} };
+  }
+  var AgentManager = class {
+    constructor(scope, control, notify, storage, openStream) {
+      this.scope = scope;
+      this.control = control;
+      this.notify = notify;
+      this.storage = storage;
+      this.openStream = openStream;
+      this.storageKey = "dsh-remote:agents:" + scope.split(".")[0], this.watch = new AgentWatch((targets, timeoutMs, signal) => this.call("wait", { targets, timeoutMs }, signal), (job, previous) => {
+        let { target, offline, status } = job;
+        if (!offline) {
+          let sent = this.dispatched.delete(keyOf(target));
+          status === "needs_user_input" && previous !== status && (previous !== "unknown" || sent) && this.notify(target), (status !== "running" || previous === "unknown" || this.viewing(keyOf(target))) && this.peek(target);
+          let tab = this.tabs.get(keyOf(target));
+          tab && (status === "failed" && tab.localQueue?.length ? tab.queuePaused = !0 : status === "idle" && this.maybeDrainQueue(tab));
+        }
+        this.emit();
+      });
+      try {
+        let saved = JSON.parse(storage?.getItem(this.storageKey) ?? "{}");
+        for (let row of Array.isArray(saved.favorites) ? saved.favorites : [])
+          try {
+            let item = row;
+            if (!item?.target || typeof item.alias != "string") continue;
+            let target = targetOf(item.target);
+            target.sessionId || this.favorites.set(keyOf(target), { target, alias: item.alias });
+          } catch {
+          }
+        for (let row of Array.isArray(saved.watching) ? saved.watching : [])
+          try {
+            let item = row;
+            item && typeof item.sessionId == "string" && item.sessionId && this.watch.follow({ ...targetOf(item), sessionId: item.sessionId });
+          } catch {
+          }
+      } catch {
+      }
+    }
+    watch;
+    tabs = /* @__PURE__ */ new Map();
+    favorites = /* @__PURE__ */ new Map();
+    unread = /* @__PURE__ */ new Set();
+    visible = !1;
+    dispatched = /* @__PURE__ */ new Set();
+    replies = /* @__PURE__ */ new Map();
+    storageKey;
+    disposed = !1;
+    lifetime = new AbortController();
+    peeks = /* @__PURE__ */ new Map();
+    compactionTimers = /* @__PURE__ */ new Map();
+    compactionPolls = /* @__PURE__ */ new Map();
+    streamId = 0;
+    streamKey;
+    streamAbort;
+    streamRetryTimer;
+    streamBackoffMs = 0;
+    version = 0;
+    listeners = /* @__PURE__ */ new Set();
+    snapshot = () => this.version;
+    subscribe = (fn) => (this.listeners.add(fn), () => {
+      this.listeners.delete(fn);
+    });
+    emit = () => {
+      this.version++;
+      for (let listener of this.listeners) listener();
+    };
+    selected;
+    hosts;
+    catalogs = /* @__PURE__ */ new Map();
+    lists = /* @__PURE__ */ new Map();
+    loading = /* @__PURE__ */ new Set();
+    errors = /* @__PURE__ */ new Set();
+    mutating = /* @__PURE__ */ new Set();
+    searchResults = /* @__PURE__ */ new Map();
+    searchSeq = /* @__PURE__ */ new Map();
+    close() {
+      this.disposed = !0, this.stopStream(), this.lifetime.abort(), this.peeks.clear();
+      for (let timer of this.compactionTimers.values()) clearTimeout(timer);
+      this.compactionTimers.clear(), this.compactionPolls.clear(), this.watch.close();
+      for (let tab of this.tabs.values())
+        tab.liveDelta = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, tab.localQueue?.forEach((item) => this.revokeUploadList(tab, item.uploads, !1)), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab);
+      this.tabs.clear(), this.dispatched.clear(), this.replies.clear(), this.unread.clear(), this.hosts = void 0, this.catalogs.clear(), this.lists.clear(), this.favorites.clear(), this.loading.clear(), this.errors.clear(), this.mutating.clear(), this.searchResults.clear(), this.searchSeq.clear(), this.selected = void 0, this.listeners.clear();
+    }
+    async call(route, args, signal) {
+      if (this.disposed) throw new Error2("Closed");
+      let active = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal, value = await this.control("agents." + route, { scope: this.scope, args }, active);
+      if (active.throwIfAborted(), this.disposed) throw new Error2("Closed");
+      return value;
+    }
+    save() {
+      if (!this.disposed) {
+        try {
+          this.storage?.setItem(this.storageKey, JSON.stringify({
+            favorites: [...this.favorites.values()],
+            watching: Array.from(this.watch.jobs.values(), (j) => targetOf(j.target))
+          }));
+        } catch {
+        }
+        this.emit();
+      }
+    }
+    favorite(target, alias) {
+      alias ? this.favorites.set(keyOf(target), { target: targetOf(target), alias }) : this.favorites.delete(keyOf(target)), this.save();
+    }
+    follow(target, enabled) {
+      this.disposed || (enabled ? this.watch.follow(target, !0) : (this.cancelPeek(keyOf(target)), this.watch.remove(target), this.unread.delete(keyOf(target)), this.dispatched.delete(keyOf(target)), this.replies.delete(keyOf(target))), this.save());
+    }
+    async load(id, run) {
+      if (!this.loading.has(id)) {
+        this.loading.add(id), this.errors.delete(id), this.emit();
+        try {
+          await run();
+        } catch {
+          this.disposed || this.errors.add(id);
+        } finally {
+          this.loading.delete(id), this.emit();
+        }
+      }
+    }
+    discover() {
+      return this.load("hosts", async () => {
+        this.hosts = await this.call("hosts", {});
+      });
+    }
+    refreshAll() {
+      this.watch.refreshAll();
+      for (let hostId of this.catalogs.keys()) this.expand(hostId);
+      return this.discover();
+    }
+    expand(hostId) {
+      return this.load(hostId, async () => {
+        let catalog = await this.call("workspaces", { hostId });
+        this.catalogs.set(hostId, { ...catalog, workspaces: catalog.workspaces.map((w) => ({ ...w, hostId })) });
+      });
+    }
+    list(target, offset = 0) {
+      let key = keyOf(target);
+      return this.load(key, async () => {
+        let page2 = await this.call("sessions", { ...targetOf(target), offset });
+        if (offset) {
+          let existing = this.lists.get(key)?.sessions ?? [], merged = /* @__PURE__ */ new Map();
+          for (let row of existing) merged.set(row.sessionId, row);
+          for (let row of page2.sessions) merged.set(row.sessionId, row);
+          page2.sessions = [...merged.values()];
+        }
+        this.lists.set(key, page2);
+      });
+    }
+    async runMutation(lockKey, work) {
+      if (!(this.disposed || this.mutating.has(lockKey))) {
+        this.mutating.add(lockKey), this.emit();
+        try {
+          return await work();
+        } finally {
+          this.mutating.delete(lockKey), this.disposed || this.emit();
+        }
+      }
+    }
+    listDirectory(hostId, backend, path) {
+      return this.call("listDirectory", {
+        hostId,
+        ...backend ? { backend } : {},
+        ...path ? { path } : {}
+      });
+    }
+    async createWorkspace(hostId, backend, path, title) {
+      if (sessionCapabilities(backend).createWorkspace)
+        return this.runMutation(`ws:create:${hostId}:${backend}`, async () => {
+          let created = await this.call(
+            "createWorkspace",
+            { hostId, backend, path, ...title?.trim() ? { title: title.trim() } : {} }
+          );
+          if (!this.disposed)
+            return await this.expand(hostId), { hostId: created.hostId, backend: created.backend, workspaceId: created.workspaceId };
+        });
+    }
+    async deleteWorkspace(target) {
+      if (!sessionCapabilities(target.backend).deleteWorkspace) return !1;
+      let wsKey = keyOf(target);
+      return await this.runMutation(`ws:del:${wsKey}`, async () => {
+        if (await this.call("deleteWorkspace", targetOf(target)), this.disposed) return !1;
+        this.favorites.delete(wsKey) && this.save(), this.lists.delete(wsKey), this.searchResults.delete(wsKey), this.searchSeq.delete(wsKey);
+        let wsTab = this.tabs.get(wsKey);
+        wsTab && !wsTab.busy && !uncertain(wsTab.receipt) && this.closeTab(wsTab);
+        let isChild = (t) => t.hostId === target.hostId && t.backend === target.backend && t.workspaceId === target.workspaceId;
+        for (let tab of [...this.tabs.values()])
+          isChild(tab.target) && !tab.busy && !uncertain(tab.receipt) && this.closeTab(tab);
+        for (let job of [...this.watch.jobs.values()])
+          isChild(job.target) && this.follow(job.target, !1);
+        return await this.expand(target.hostId), !0;
+      }) === !0;
+    }
+    async renameSession(target, title) {
+      let trimmed = title.trim();
+      if (!trimmed || !sessionCapabilities(target.backend).rename) return !1;
+      let key = keyOf(target);
+      return await this.runMutation(`rename:${key}`, async () => {
+        let confirmed = await this.call("renameSession", { ...targetOf(target), title: trimmed });
+        if (this.disposed) return !1;
+        let wsKey = keyOf({ hostId: target.hostId, backend: target.backend, workspaceId: target.workspaceId }), list = this.lists.get(wsKey);
+        list && this.lists.set(wsKey, {
+          ...list,
+          sessions: list.sessions.map((s) => s.sessionId === target.sessionId ? { ...s, title: confirmed.title } : s)
+        });
+        let tab = this.tabs.get(key);
+        tab && (tab.title = confirmed.title);
+        let search = this.searchResults.get(wsKey);
+        return search && this.searchResults.set(wsKey, {
+          ...search,
+          items: search.items.map((item) => item.sessionId === target.sessionId ? { ...item, title: confirmed.title } : item)
+        }), !0;
+      }) === !0;
+    }
+    async pinSession(target, pinned) {
+      if (!sessionCapabilities(target.backend).pin) return !1;
+      let key = keyOf(target);
+      return await this.runMutation(`pin:${key}`, async () => {
+        if (await this.call("pinSession", { ...targetOf(target), pinned }), this.disposed) return !1;
+        let wsKey = keyOf({ hostId: target.hostId, backend: target.backend, workspaceId: target.workspaceId }), list = this.lists.get(wsKey);
+        if (list) {
+          let updated = list.sessions.map((s) => s.sessionId === target.sessionId ? { ...s, pinned } : s);
+          updated.sort((a, b) => +(b.pinned === !0) - +(a.pinned === !0) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0)), this.lists.set(wsKey, { ...list, sessions: updated });
+        }
+        return !0;
+      }) === !0;
+    }
+    async archiveSession(target, archived) {
+      let caps = sessionCapabilities(target.backend);
+      if (archived ? !caps.archive : !caps.unarchive) return !1;
+      let key = keyOf(target);
+      return await this.runMutation(`archive:${key}`, async () => {
+        if (await this.call("archiveSession", { ...targetOf(target), archived }), this.disposed) return !1;
+        let wsTarget = { hostId: target.hostId, backend: target.backend, workspaceId: target.workspaceId }, wsKey = keyOf(wsTarget);
+        if (archived) {
+          let list = this.lists.get(wsKey);
+          list && this.lists.set(wsKey, { ...list, sessions: list.sessions.filter((s) => s.sessionId !== target.sessionId) });
+          let search = this.searchResults.get(wsKey);
+          search && this.searchResults.set(wsKey, { ...search, items: search.items.filter((s) => s.sessionId !== target.sessionId) }), this.watch.jobs.has(key) && this.follow(target, !1);
+          let tab = this.tabs.get(key);
+          tab && !tab.busy && !uncertain(tab.receipt) && this.closeTab(tab);
+        } else
+          await this.list(wsTarget);
+        return !0;
+      }) === !0;
+    }
+    async forkSession(target) {
+      if (!sessionCapabilities(target.backend).fork) return;
+      let key = keyOf(target);
+      return this.runMutation(`fork:${key}`, async () => {
+        let forked = await this.call("forkSession", targetOf(target));
+        if (this.disposed || !forked.sessionId) return;
+        let wsTarget = { hostId: target.hostId, backend: target.backend, workspaceId: target.workspaceId }, wsKey = keyOf(wsTarget), srcTitle = this.tabs.get(key)?.title ?? this.lists.get(wsKey)?.sessions.find((s) => s.sessionId === target.sessionId)?.title ?? target.sessionId, nextTab = this.open({ ...wsTarget, sessionId: forked.sessionId }, `${srcTitle} (fork)`);
+        return this.list(wsTarget), nextTab;
+      });
+    }
+    async searchSessions(target, query) {
+      let trimmed = query.trim(), wsKey = keyOf(target);
+      if (!trimmed) {
+        this.clearSearch(target);
+        return;
+      }
+      let seq = (this.searchSeq.get(wsKey) ?? 0) + 1;
+      this.searchSeq.set(wsKey, seq);
+      let prev = this.searchResults.get(wsKey);
+      this.searchResults.set(wsKey, { query: trimmed, items: prev?.query === trimmed ? prev.items : [], hasMore: !1, loading: !0 }), this.emit();
+      try {
+        let res = await this.call("searchSessions", { ...targetOf(target), query: trimmed });
+        if (this.disposed || this.searchSeq.get(wsKey) !== seq) return;
+        this.searchResults.set(wsKey, { query: trimmed, items: res.items ?? [], hasMore: res.hasMore === !0, loading: !1 });
+      } catch {
+        if (this.disposed || this.searchSeq.get(wsKey) !== seq) return;
+        this.searchResults.set(wsKey, { query: trimmed, items: [], hasMore: !1, loading: !1, error: !0 });
+      }
+      this.emit();
+    }
+    clearSearch(target) {
+      let wsKey = keyOf(target);
+      this.searchSeq.set(wsKey, (this.searchSeq.get(wsKey) ?? 0) + 1), this.searchResults.delete(wsKey) && this.emit();
+    }
+    closeTab(tab) {
+      let key = keyOf(tab.target);
+      if (!(tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab)) {
+        if (tab.reading?.abort(), this.cancelCompactionPoll(key), tab.liveDelta = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.interactionNotice = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, this.revokeLocalQueueUploads(tab, !0), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab, !0), this.tabs.delete(key), this.selected === key) {
+          this.selected = [...this.tabs.keys()].at(-1);
+          let next = this.tabs.get(this.selected ?? "");
+          next && this.open(next.target, next.title);
+        }
+        this.syncStream(), this.emit();
+      }
+    }
+    open(target, title) {
+      let key = keyOf(target), existing = this.tabs.get(key), tab = existing ?? { target: targetOf(target), title, draft: "", busy: !1, request: 0 };
+      return existing && title && title !== target.sessionId && existing.title === target.sessionId && (existing.title = title), this.tabs.set(key, tab), this.selected = key, target.sessionId ? (this.watch.jobs.has(key) && this.watch.follow({ ...tab.target, sessionId: target.sessionId }, !0), this.read(tab)) : this.list(tab.target), this.syncStream(), this.emit(), tab;
+    }
+    revokeTabImages(tab) {
+      if (tab.imageUrls) {
+        if (typeof URL < "u" && typeof URL.revokeObjectURL == "function")
+          for (let entry of tab.imageUrls.values())
+            entry.url && URL.revokeObjectURL(entry.url);
+        tab.imageUrls.clear(), tab.imageUrls = void 0;
+      }
+    }
+    revokeUploadList(tab, list, discardRemote = !1) {
+      if (list)
+        for (let entry of list)
+          entry.previewUrl && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(entry.previewUrl), discardRemote && entry.status === "ready" && entry.receiptId?.startsWith("staged:") && tab.target.sessionId && this.call("discardUpload", { ...tab.target, receiptId: entry.receiptId }).catch(() => {
+          });
+    }
+    revokeLocalQueueUploads(tab, discardRemote = !1) {
+      if (tab.localQueue)
+        for (let item of tab.localQueue) this.revokeUploadList(tab, item.uploads, discardRemote);
+    }
+    revokeTabUploads(tab, discardRemote = !1) {
+      this.revokeUploadList(tab, tab.uploads, discardRemote), tab.uploads = void 0;
+    }
+    cancelCompactionPoll(key) {
+      let timer = this.compactionTimers.get(key);
+      timer !== void 0 && (clearTimeout(timer), this.compactionTimers.delete(key)), this.compactionPolls.delete(key);
+    }
+    scheduleCompactionPoll(key, tab, opId, remoteOperationId) {
+      let count = (this.compactionPolls.get(key) ?? 0) + 1;
+      if (count > 20) {
+        this.compactionPolls.delete(key), tab.compaction = { operationId: opId, remoteOperationId, status: "unconfirmed" }, this.emit();
+        return;
+      }
+      this.compactionPolls.set(key, count);
+      let delays = [2e3, 5e3, 1e4, 15e3], delayMs = delays[Math.min(count - 1, delays.length - 1)], timer = setTimeout(() => {
+        this.compactionTimers.delete(key), !this.disposed && this.tabs.get(key) === tab && tab.compaction?.operationId === opId && this.checkCompaction(tab);
+      }, delayMs);
+      this.compactionTimers.set(key, timer);
+    }
+    async loadCommands(tab) {
+      let key = keyOf(tab.target);
+      if (!(this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab)) {
+        tab.commandsLoading = !0, tab.commandsError = !1, this.emit();
+        try {
+          let res = await this.call("commands", tab.target);
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          tab.commands = Array.isArray(res?.commands) ? res.commands : [], tab.supportsAsyncCompaction = res?.supportsAsyncCompaction === !0, tab.commandsError = !1;
+        } catch {
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          tab.commandsError = !0;
+        } finally {
+          !this.disposed && this.tabs.get(key) === tab && (tab.commandsLoading = !1, this.emit());
+        }
+      }
+    }
+    async compact(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || tab.target.backend !== "harness" || !tab.target.sessionId || this.loading.has("native") || tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab) return;
+      let cur = tab.compaction;
+      if (cur && (cur.status === "submitting" || cur.status === "accepted" || cur.status === "running" || cur.status === "unconfirmed"))
+        return;
+      let operationId = crypto.randomUUID();
+      this.cancelCompactionPoll(key), tab.compaction = { operationId, status: "submitting" }, this.emit();
+      try {
+        let res = await this.call("compact", { ...tab.target, operationId });
+        if (this.disposed || this.tabs.get(key) !== tab || tab.compaction?.operationId !== operationId) return;
+        let status = res?.status ?? "unconfirmed", remoteOperationId = typeof res?.remoteOperationId == "string" && res.remoteOperationId ? res.remoteOperationId : void 0;
+        tab.compaction = {
+          operationId,
+          ...remoteOperationId ? { remoteOperationId } : {},
+          status,
+          ...res?.message ? { message: res.message } : {}
+        }, status === "succeeded" ? (tab.draft.trim() === "/compact" && (tab.draft = ""), this.read(tab), this.loadControls(tab)) : (status === "accepted" || status === "running") && remoteOperationId && this.scheduleCompactionPoll(key, tab, operationId, remoteOperationId);
+      } catch {
+        if (this.disposed || this.tabs.get(key) !== tab || tab.compaction?.operationId !== operationId) return;
+        tab.compaction = { operationId, status: "unconfirmed" };
+      }
+      !this.disposed && this.tabs.get(key) === tab && this.emit();
+    }
+    async checkCompaction(tab) {
+      let key = keyOf(tab.target), cur = tab.compaction;
+      if (this.disposed || !tab.target.sessionId || !cur || cur.checking || this.tabs.get(key) !== tab) return;
+      let timer = this.compactionTimers.get(key);
+      timer !== void 0 && (clearTimeout(timer), this.compactionTimers.delete(key));
+      let opId = cur.operationId;
+      tab.compaction = { ...cur, checking: !0 }, this.emit();
+      try {
+        if (cur.remoteOperationId) {
+          let res = await this.call("compactStatus", { ...tab.target, remoteOperationId: cur.remoteOperationId });
+          if (this.disposed || this.tabs.get(key) !== tab || tab.compaction?.operationId !== opId) return;
+          let status = res?.status ?? "unconfirmed";
+          tab.compaction = {
+            operationId: opId,
+            remoteOperationId: cur.remoteOperationId,
+            status,
+            ...res?.message ? { message: res.message } : {}
+          }, status === "succeeded" ? (this.compactionPolls.delete(key), tab.draft.trim() === "/compact" && (tab.draft = ""), this.read(tab), this.loadControls(tab)) : status === "accepted" || status === "running" ? this.scheduleCompactionPoll(key, tab, opId, cur.remoteOperationId) : this.compactionPolls.delete(key);
+        } else {
+          if (await Promise.all([this.read(tab), this.loadControls(tab)]), this.disposed || this.tabs.get(key) !== tab || tab.compaction?.operationId !== opId) return;
+          tab.compaction = { ...cur, checking: !1 };
+        }
+      } catch {
+        if (this.disposed || this.tabs.get(key) !== tab || tab.compaction?.operationId !== opId) return;
+        this.compactionPolls.delete(key), tab.compaction = {
+          operationId: opId,
+          ...cur.remoteOperationId ? { remoteOperationId: cur.remoteOperationId } : {},
+          status: "unconfirmed"
+        };
+      }
+      !this.disposed && this.tabs.get(key) === tab && this.emit();
+    }
+    dismissCompaction(tab) {
+      let key = keyOf(tab.target), cur = tab.compaction;
+      this.disposed || this.tabs.get(key) !== tab || !cur || cur.status === "submitting" || cur.status === "accepted" || cur.status === "running" || (this.cancelCompactionPoll(key), tab.compaction = void 0, this.emit());
+    }
+    uploadLimitsFor(tab) {
+      if (tab.controls?.uploadLimits) return tab.controls.uploadLimits;
+      let isLarge = tab.target.backend === "harness" || tab.target.backend === "codex";
+      return {
+        maxFileBytes: (isLarge ? 20 : 8) * 1024 * 1024,
+        maxMessageBytes: (isLarge ? 100 : 32) * 1024 * 1024,
+        maxFiles: 4,
+        supported: !0
+      };
+    }
+    async uploadImage(tab, input) {
+      let revoke = (url) => {
+        url && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(url);
+      }, key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab)
+        return revoke(input.previewUrl), { ok: !1, reason: "UPLOAD_UNAVAILABLE" };
+      let existing = tab.uploads ?? [];
+      if (existing.some((u) => u.status === "unknown"))
+        return revoke(input.previewUrl), { ok: !1, reason: "UPLOAD_UNCONFIRMED" };
+      if (!ALLOWED_IMAGE_MIMES.has(input.mediaType))
+        return revoke(input.previewUrl), { ok: !1, reason: "UNSUPPORTED_MIME" };
+      let limits = this.uploadLimitsFor(tab), activeUploads = existing.filter((u) => u.status === "ready" || u.status === "uploading");
+      if (activeUploads.length >= limits.maxFiles)
+        return revoke(input.previewUrl), { ok: !1, reason: "UPLOAD_MAX_FILES" };
+      let totalBytes = activeUploads.reduce((sum, u) => sum + u.bytes, 0);
+      if (!Number.isFinite(input.bytes) || input.bytes <= 0 || input.bytes > limits.maxFileBytes || totalBytes + input.bytes > limits.maxMessageBytes)
+        return revoke(input.previewUrl), { ok: !1, reason: "UPLOAD_TOO_LARGE" };
+      let operationId = crypto.randomUUID(), id = operationId, entry = {
+        id,
+        operationId,
+        name: input.name,
+        mediaType: input.mediaType,
+        bytes: input.bytes,
+        ...input.previewUrl ? { previewUrl: input.previewUrl } : {},
+        status: "uploading"
+      };
+      tab.uploads = [...existing, entry], this.emit();
+      try {
+        let res = await this.call(
+          "uploadAttachment",
+          { ...tab.target, operationId, mediaType: input.mediaType, name: input.name, data: input.data }
+        );
+        return this.disposed || this.tabs.get(key) !== tab || !tab.uploads?.some((u) => u.id === id) ? (revoke(input.previewUrl), { ok: !1, reason: "CANCELLED" }) : res?.status === "accepted" && typeof res.receiptId == "string" && res.receiptId ? (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "ready", receiptId: res.receiptId } : u), this.emit(), { ok: !0 }) : res?.status === "rejected" ? (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "rejected", reason: res.reason } : u), this.emit(), { ok: !1, reason: res.reason ?? "UPLOAD_REJECTED" }) : (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "unknown" } : u), this.emit(), { ok: !1, reason: "UPLOAD_UNCONFIRMED" });
+      } catch {
+        return this.disposed || this.tabs.get(key) !== tab || !tab.uploads?.some((u) => u.id === id) ? (revoke(input.previewUrl), { ok: !1, reason: "CANCELLED" }) : (tab.uploads = tab.uploads.map((u) => u.id === id ? { ...u, status: "unknown" } : u), this.emit(), { ok: !1, reason: "UPLOAD_UNCONFIRMED" });
+      }
+    }
+    removeUpload(tab, id) {
+      let key = keyOf(tab.target);
+      if (this.disposed || this.tabs.get(key) !== tab || !tab.uploads) return;
+      let target = tab.uploads.find((u) => u.id === id);
+      if (!target || target.status === "uploading") return;
+      target.previewUrl && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(target.previewUrl), target.status === "ready" && target.receiptId?.startsWith("staged:") && tab.target.sessionId && this.call("discardUpload", { ...tab.target, receiptId: target.receiptId }).catch(() => {
+      });
+      let next = tab.uploads.filter((u) => u.id !== id);
+      tab.uploads = next.length ? next : void 0, this.emit();
+    }
+    async listFileReferences(tab, query, signal) {
+      let key = keyOf(tab.target);
+      if (this.disposed || tab.target.backend !== "harness" || !tab.target.sessionId || this.tabs.get(key) !== tab)
+        return [];
+      let res = await this.call("fileReferences", { ...tab.target, query }, signal);
+      return Array.isArray(res?.items) ? res.items : [];
+    }
+    async loadImageAttachment(tab, ref) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab) return;
+      tab.imageUrls ??= /* @__PURE__ */ new Map();
+      let existing = tab.imageUrls.get(ref.attachmentId);
+      if (!(existing?.loading || existing?.url)) {
+        tab.imageUrls.set(ref.attachmentId, { loading: !0 }), this.emit();
+        try {
+          let res = await this.call("attachment", {
+            ...tab.target,
+            attachmentId: ref.attachmentId,
+            ...ref.mediaType && ref.bytes && ALLOWED_IMAGE_MIMES.has(ref.mediaType) ? { attachment: ref } : {}
+          });
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          if (!ALLOWED_IMAGE_MIMES.has(res.mediaType) || typeof res.data != "string" || !res.data) {
+            tab.imageUrls?.set(ref.attachmentId, { error: !0 }), this.emit();
+            return;
+          }
+          if (typeof URL > "u" || typeof URL.createObjectURL != "function") {
+            tab.imageUrls?.set(ref.attachmentId, { error: !0 }), this.emit();
+            return;
+          }
+          let binary = atob(res.data), bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          let blob = new Blob([bytes], { type: res.mediaType }), url = URL.createObjectURL(blob);
+          if (tab.imageUrls ??= /* @__PURE__ */ new Map(), tab.imageUrls.size >= MAX_TAB_IMAGE_URLS) {
+            for (let [oldId, oldEntry] of tab.imageUrls)
+              if (!(oldId === ref.attachmentId || oldEntry.loading && !oldEntry.url)) {
+                oldEntry.url && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(oldEntry.url), tab.imageUrls.delete(oldId);
+                break;
+              }
+          }
+          tab.imageUrls.set(ref.attachmentId, { url });
+        } catch {
+          !this.disposed && this.tabs.get(key) === tab && tab.imageUrls?.set(ref.attachmentId, { error: !0 });
+        }
+        !this.disposed && this.tabs.get(key) === tab && this.emit();
+      }
+    }
+    async loadModels(tab) {
+      let key = keyOf(tab.target);
+      if (!(this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab)) {
+        tab.modelsLoading = !0, tab.modelsError = !1, this.emit();
+        try {
+          let models = await this.call("models", tab.target);
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          tab.models = models, tab.modelsError = !1, tab.modelError = void 0;
+        } catch {
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          tab.modelsError = !0;
+        } finally {
+          !this.disposed && this.tabs.get(key) === tab && (tab.modelsLoading = !1, this.emit());
+        }
+      }
+    }
+    async selectModel(tab, selection) {
+      let key = keyOf(tab.target);
+      if (!(this.disposed || !tab.target.sessionId || tab.selectingModel || this.loading.has("native") || this.tabs.get(key) !== tab)) {
+        tab.selectingModel = !0, tab.modelError = void 0, this.emit();
+        try {
+          let selected = await this.call("selectModel", {
+            ...tab.target,
+            provider: selection.provider,
+            model: selection.model,
+            ...selection.reasoningEffort === void 0 ? {} : { reasoningEffort: selection.reasoningEffort }
+          });
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          tab.models ? tab.models = { ...tab.models, current: selected } : tab.models = { current: selected, routable: !0, groups: [] }, this.loadModels(tab);
+        } catch (error) {
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          tab.modelError = error instanceof Error2 && error.message ? error.message.slice(0, 180) : "MODEL_SELECT_FAILED";
+        } finally {
+          !this.disposed && this.tabs.get(key) === tab && (tab.selectingModel = !1, this.emit());
+        }
+      }
+    }
+    async loadControls(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab) return;
+      let req = (tab.controlsRequest ?? 0) + 1;
+      tab.controlsRequest = req, tab.controlsLoading = !0, tab.controlsError = !1, this.emit();
+      try {
+        let controls = await this.call("controls", tab.target);
+        if (this.disposed || this.tabs.get(key) !== tab || tab.controlsRequest !== req) return;
+        tab.controls = controls, tab.controlsError = !1, controls.usage && (tab.usage = {
+          ...tab.usage,
+          ...controls.usage.contextPressure !== void 0 ? { contextPressure: controls.usage.contextPressure } : {},
+          ...controls.usage.tokenUsage !== void 0 ? { tokenUsage: controls.usage.tokenUsage } : {}
+        });
+      } catch {
+        if (this.disposed || this.tabs.get(key) !== tab || tab.controlsRequest !== req) return;
+        tab.controlsError = !0;
+      } finally {
+        !this.disposed && this.tabs.get(key) === tab && tab.controlsRequest === req && (tab.controlsLoading = !1, this.emit());
+      }
+    }
+    async selectControl(tab, route, payload, apply) {
+      let key = keyOf(tab.target);
+      if (!(this.disposed || !tab.target.sessionId || tab.busy || tab.selectingControl || this.loading.has("native") || this.tabs.get(key) !== tab)) {
+        tab.selectingControl = !0, tab.controlError = void 0, this.emit();
+        try {
+          let res = await this.call(route, { ...tab.target, ...payload });
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          res?.status === "accepted" && typeof res.value == "string" && res.value ? (apply(res.value), tab.controlError = void 0, this.loadControls(tab)) : res?.status === "rejected" ? tab.controlError = res.reason || "CONTROL_SELECT_FAILED" : tab.controlError = "CONTROL_SELECT_FAILED";
+        } catch {
+          if (this.disposed || this.tabs.get(key) !== tab) return;
+          tab.controlError = "CONTROL_SELECT_FAILED";
+        } finally {
+          !this.disposed && this.tabs.get(key) === tab && (tab.selectingControl = !1, this.emit());
+        }
+      }
+    }
+    selectPermission(tab, preset) {
+      return this.selectControl(tab, "selectPermission", { preset }, (value) => {
+        let prev = tab.controls?.permissions;
+        tab.controls = {
+          ...tab.controls,
+          permissions: { current: value, options: prev?.options ?? [] }
+        };
+      });
+    }
+    selectMode(tab, modeId) {
+      return tab.target.backend === "harness" || tab.target.backend === "codex" ? Promise.resolve() : this.selectControl(tab, "selectMode", { modeId }, (value) => {
+        let prev = tab.controls?.modes;
+        tab.controls = {
+          ...tab.controls,
+          modes: { current: value, options: prev?.options ?? [] }
+        };
+      });
+    }
+    selectPreset(tab, preset) {
+      return tab.target.backend !== "harness" ? Promise.resolve() : this.selectControl(tab, "selectPreset", { preset }, (value) => {
+        let prev = tab.controls?.presets;
+        tab.controls = {
+          ...tab.controls,
+          presets: { current: value, options: prev?.options ?? [] }
+        };
+      });
+    }
+    applyInteractions(tab, items) {
+      let ids = new Set(items.map((item) => item.id));
+      if (tab.interactions = items, tab.interactionStates) {
+        let nextStates = {};
+        for (let [id, st] of Object.entries(tab.interactionStates))
+          ids.has(id) && (nextStates[id] = st);
+        tab.interactionStates = Object.keys(nextStates).length ? nextStates : void 0;
+      }
+    }
+    async loadInteractions(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab) return !1;
+      let req = (tab.interactionsRequest ?? 0) + 1;
+      tab.interactionsRequest = req, tab.interactionsLoading = !0, this.emit();
+      try {
+        let res = await this.call("pendingInteractions", tab.target);
+        return this.disposed || this.tabs.get(key) !== tab || tab.interactionsRequest !== req || !Array.isArray(res?.items) ? !1 : (this.applyInteractions(tab, res.items), !0);
+      } catch {
+        return !1;
+      } finally {
+        !this.disposed && this.tabs.get(key) === tab && tab.interactionsRequest === req && (tab.interactionsLoading = !1, this.emit());
+      }
+    }
+    setInteractionState(tab, id, state) {
+      let next = { ...tab.interactionStates ?? {} };
+      state ? next[id] = state : delete next[id], tab.interactionStates = Object.keys(next).length ? next : void 0;
+    }
+    async submitInteraction(tab, id, route, payload) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.loading.has("native") || this.tabs.get(key) !== tab || tab.interactions?.find((entry) => entry.id === id)?.requiresNative) return;
+      let current = tab.interactionStates?.[id];
+      if (current?.phase === "submitting" || current?.phase === "unknown") return;
+      let operationId = crypto.randomUUID();
+      this.setInteractionState(tab, id, { phase: "submitting" }), this.emit();
+      try {
+        let res = await this.call(route, { ...tab.target, operationId, ...payload });
+        if (this.disposed || this.tabs.get(key) !== tab) return;
+        res?.status === "accepted" ? (tab.interactions = (tab.interactions ?? []).filter((entry) => entry.id !== id), this.setInteractionState(tab, id, void 0), tab.interactionNotice = void 0, this.loadInteractions(tab)) : res?.status === "expired" ? (tab.interactions = (tab.interactions ?? []).filter((entry) => entry.id !== id), this.setInteractionState(tab, id, void 0), tab.interactionNotice = "expired", this.loadInteractions(tab)) : res?.status === "rejected" ? this.setInteractionState(tab, id, { phase: "rejected", reason: res.reason }) : this.setInteractionState(tab, id, { phase: "unknown" });
+      } catch {
+        if (this.disposed || this.tabs.get(key) !== tab) return;
+        this.setInteractionState(tab, id, { phase: "unknown" });
+      }
+      !this.disposed && this.tabs.get(key) === tab && this.emit();
+    }
+    respondApproval(tab, requestHandle, decision) {
+      return this.submitInteraction(tab, requestHandle, "respondApproval", { requestHandle, decision });
+    }
+    answerQuestion(tab, requestId, answers) {
+      return tab.target.backend === "codex" || isCuaConsentQuestion(answers) ? Promise.resolve() : this.submitInteraction(tab, requestId, "answerQuestion", { requestId, answers });
+    }
+    async reconcileInteraction(tab, id) {
+      let key = keyOf(tab.target);
+      if (this.disposed || this.tabs.get(key) !== tab || !tab.target.sessionId) return;
+      let [ok] = await Promise.all([this.loadInteractions(tab), this.read(tab)]);
+      !ok || this.disposed || this.tabs.get(key) !== tab || tab.interactionStates?.[id]?.phase === "unknown" && tab.interactions?.some((entry) => entry.id === id) && (this.setInteractionState(tab, id, void 0), this.emit());
+    }
+    viewing(key) {
+      return this.visible && this.selected === key;
+    }
+    setVisible(visible) {
+      if (this.visible === visible || this.disposed) return;
+      this.visible = visible;
+      let tab = this.tabs.get(this.selected ?? "");
+      visible && tab?.target.sessionId && !tab.reading && this.read(tab), this.syncStream();
+    }
+    stopStream() {
+      this.streamId++, this.streamKey = void 0, this.streamRetryTimer !== void 0 && (clearTimeout(this.streamRetryTimer), this.streamRetryTimer = void 0), this.streamAbort && (this.streamAbort.abort(), this.streamAbort = void 0), this.streamBackoffMs = 0;
+    }
+    syncStream() {
+      let tab = this.visible && !this.disposed && this.openStream ? this.tabs.get(this.selected ?? "") : void 0, desiredKey = tab?.target.sessionId ? keyOf(tab.target) : void 0;
+      desiredKey === this.streamKey && (this.streamAbort || this.streamRetryTimer !== void 0) || (this.stopStream(), !(!desiredKey || !tab?.target.sessionId) && this.startStream(desiredKey, { ...tab.target, sessionId: tab.target.sessionId }));
+    }
+    startStream(key, target) {
+      if (this.disposed || !this.openStream || !this.visible) return;
+      let myId = ++this.streamId;
+      this.streamKey = key;
+      let controller = new AbortController();
+      this.streamAbort = controller;
+      let active = AbortSignal.any([controller.signal, this.lifetime.signal]), scheduleReconnect = () => {
+        this.disposed || this.streamId !== myId || this.streamKey !== key || !this.visible || (this.streamAbort = void 0, this.streamBackoffMs = this.streamBackoffMs ? Math.min(3e4, this.streamBackoffMs * 2) : 1e3, this.streamRetryTimer = setTimeout(() => {
+          this.streamRetryTimer = void 0, !this.disposed && this.streamId === myId && this.streamKey === key && this.visible && this.startStream(key, target);
+        }, this.streamBackoffMs));
+      };
+      this.openStream(
+        { scope: this.scope, args: target },
+        (frame) => this.handleStreamFrame(key, myId, frame),
+        active
+      ).then(scheduleReconnect, (error) => {
+        if (isFatalStreamError(error)) {
+          !this.disposed && this.streamId === myId && this.streamKey === key && (this.streamAbort = void 0);
+          return;
+        }
+        scheduleReconnect();
+      });
+    }
+    handleStreamFrame(key, id, frame) {
+      if (this.disposed || id !== this.streamId || this.streamKey !== key) return;
+      let tab = this.tabs.get(key);
+      if (tab && frame.type !== "heartbeat") {
+        if (this.streamBackoffMs = 0, frame.type === "snapshot") {
+          let nextPage = {
+            records: frame.records.slice(),
+            nextCursor: frame.nextCursor,
+            status: frame.status
+          }, first = nextPage.records[0]?.seq, old = tab.history;
+          if (old && first !== void 0 && nextPage.nextCursor && old.records.some((row) => row.seq === first) && (nextPage.records.unshift(...old.records.filter((row) => row.seq < first)), nextPage.nextCursor = old.nextCursor), nextPage.records.length > MAX_STREAM_RECORDS) {
+            nextPage.records = nextPage.records.slice(nextPage.records.length - MAX_STREAM_RECORDS);
+            let firstSeq = nextPage.records[0]?.seq, throughSeq = nextPage.nextCursor?.throughSeq ?? nextPage.records.at(-1)?.seq;
+            nextPage.nextCursor = firstSeq !== void 0 && firstSeq > 0 && throughSeq !== void 0 && throughSeq >= firstSeq ? { throughSeq, beforeSeq: firstSeq } : null;
+          }
+          tab.streamEpoch = (tab.streamEpoch ?? 0) + 1, tab.liveDelta = void 0, tab.history = nextPage, tab.error = !1, this.recordReply(key, nextPage);
+          let job = this.watch.jobs.get(key);
+          job && (job.status = frame.status, job.offline = !1, job.confirmed = Date.now()), frame.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0), this.emit(), frame.status === "idle" && this.maybeDrainQueue(tab);
+          return;
+        }
+        if (frame.type === "record") {
+          let base = tab.history ?? { records: [], nextCursor: null, status: "running" }, records = mergeStreamRecord(base.records, frame.record, MAX_STREAM_RECORDS), nextCursor = base.nextCursor;
+          if (base.records.length > 0 && records.length > 0 && records[0].seq > base.records[0].seq) {
+            let firstSeq = records[0].seq, throughSeq = nextCursor?.throughSeq ?? records.at(-1).seq;
+            nextCursor = firstSeq > 0 && throughSeq >= firstSeq ? { throughSeq, beforeSeq: firstSeq } : null;
+          }
+          (frame.record.type === "assistant/message" || frame.record.type === "turn/end") && (tab.liveDelta = void 0), tab.streamEpoch = (tab.streamEpoch ?? 0) + 1, tab.history = { ...base, records, nextCursor }, tab.error = !1, this.recordReply(key, tab.history), this.emit();
+          return;
+        }
+        if (frame.type === "delta") {
+          tab.liveDelta = applyLiveDelta(tab.liveDelta, frame), this.emit();
+          return;
+        }
+        if (frame.type === "status") {
+          tab.history && (tab.history = { ...tab.history, status: frame.status }), (frame.status === "idle" || frame.status === "failed") && (tab.liveDelta = void 0);
+          let job = this.watch.jobs.get(key);
+          job && (job.status = frame.status, job.offline = !1, job.confirmed = Date.now()), frame.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0), this.emit(), frame.status === "idle" && this.maybeDrainQueue(tab);
+          return;
+        }
+        if (frame.type === "projection" && frame.key === "title" && frame.value.trim()) {
+          tab.title = frame.value.trim(), this.emit();
+          return;
+        }
+        if (frame.type === "interactions") {
+          this.applyInteractions(tab, frame.items), this.emit(), frame.items.length === 0 && this.maybeDrainQueue(tab);
+          return;
+        }
+        if (frame.type === "queue") {
+          if (tab.serverQueue = frame.items.slice(), tab.queueBusy) {
+            let ids = new Set(frame.items.map((item) => item.id)), nextBusy = {};
+            for (let [busyId, op] of Object.entries(tab.queueBusy))
+              ids.has(busyId) && (nextBusy[busyId] = op);
+            tab.queueBusy = Object.keys(nextBusy).length ? nextBusy : void 0;
+          }
+          this.emit();
+          return;
+        }
+        if (frame.type === "usage") {
+          tab.usage = {
+            ...tab.usage,
+            ...frame.contextPressure !== void 0 ? { contextPressure: frame.contextPressure } : {},
+            ...frame.tokenUsage !== void 0 ? { tokenUsage: frame.tokenUsage } : {}
+          }, this.emit();
+          return;
+        }
+        frame.type === "todos" && (tab.todos = frame.items, this.emit());
+      }
+    }
+    cancelPeek(key) {
+      this.peeks.get(key)?.abort(), this.peeks.delete(key);
+    }
+    async peek(target) {
+      let key = keyOf(target), job = this.watch.jobs.get(key), tab = this.tabs.get(key), request = tab?.request;
+      if (!job || tab?.reading || this.peeks.has(key) || this.streamKey === key && this.streamAbort) return;
+      let pending = new AbortController();
+      this.peeks.set(key, pending);
+      try {
+        let page2 = await this.call("history", target, pending.signal);
+        if (this.watch.jobs.get(key) !== job || job.offline || this.tabs.get(key) !== tab || tab?.request !== request) return;
+        if (this.recordReply(key, page2), tab && this.viewing(key)) {
+          let first = page2.records[0]?.seq, old = tab.history;
+          old && first !== void 0 && page2.nextCursor && old.records.some((row) => row.seq === first) && (page2.records.unshift(...old.records.filter((row) => row.seq < first)), page2.nextCursor = old.nextCursor), tab.history = page2, tab.error = !1;
+        }
+        tab && page2.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0), this.emit(), tab && page2.status === "idle" && this.maybeDrainQueue(tab);
+      } catch {
+      } finally {
+        this.peeks.get(key) === pending && this.peeks.delete(key);
+      }
+    }
+    recordReply(key, page2) {
+      let seq = page2.records.filter(hasVisibleAssistantReply).at(-1)?.seq, previous = this.replies.get(key);
+      this.viewing(key) ? this.unread.delete(key) : seq !== void 0 && previous !== void 0 && seq > previous && this.unread.add(key), this.replies.set(key, Math.max(previous ?? -1, seq ?? -1));
+    }
+    async read(tab, older = !1) {
+      if (older && !tab.history?.nextCursor) return;
+      tab.reading?.abort();
+      let reader = new AbortController();
+      tab.reading = reader;
+      let request = ++tab.request, streamEpoch = tab.streamEpoch ?? 0, key = keyOf(tab.target);
+      this.cancelPeek(key), this.emit();
+      let current = () => this.tabs.get(key) === tab && request === tab.request, supersededByStream = () => !older && (tab.streamEpoch ?? 0) !== streamEpoch;
+      try {
+        let page2 = await this.call(
+          "history",
+          {
+            ...tab.target,
+            ...older ? { cursor: tab.history?.nextCursor, maxMessages: AGENT_HISTORY_OLDER_MESSAGES } : {}
+          },
+          reader.signal
+        );
+        if (!current() || supersededByStream()) return;
+        if (older && tab.history) {
+          let merged = /* @__PURE__ */ new Map();
+          for (let row of page2.records) merged.set(row.seq, row);
+          for (let row of tab.history.records) merged.set(row.seq, row);
+          page2.records = [...merged.values()].sort((a, b) => a.seq - b.seq), page2.status = tab.history.status;
+        } else
+          this.recordReply(key, page2);
+        tab.history = page2, tab.error = !1, page2.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0);
+      } catch {
+        current() && !supersededByStream() && (tab.error = !0);
+      } finally {
+        current() && (tab.reading = void 0);
+      }
+      this.emit(), current() && tab.history?.status === "idle" && this.maybeDrainQueue(tab);
+    }
+    get writing() {
+      return [...this.tabs.values()].some((tab) => tab.busy);
+    }
+    async native(target) {
+      this.disposed || this.writing || await this.load("native", async () => {
+        await this.call("open", targetOf(target)), page.location.reload();
+      });
+    }
+    async write(tab, route) {
+      let operationId = crypto.randomUUID(), readyUploads = route === "send" ? (tab.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId) : [];
+      tab.action = route, tab.receipt = { operationId, status: "pending" }, this.emit();
+      try {
+        let receipt = await this.call(route, {
+          ...tab.target,
+          operationId,
+          ...route === "send" ? {
+            message: tab.draft,
+            ...readyUploads.length > 0 ? { attachments: readyUploads.map((u) => ({ receiptId: u.receiptId })) } : {}
+          } : {}
+        });
+        tab.receipt = this.verifiedReceipt(tab, operationId, receipt);
+      } catch {
+        tab.receipt = { operationId, status: "unknown" };
+      }
+      return tab.receipt;
+    }
+    verifiedReceipt(tab, operationId, receipt) {
+      return receipt.operationId !== operationId || receipt.sessionId && tab.target.sessionId && receipt.sessionId !== tab.target.sessionId || tab.action === "create" && receipt.status === "accepted" && !receipt.sessionId ? { operationId, status: "unknown" } : receipt;
+    }
+    bind(tab, sessionId) {
+      let old = keyOf(tab.target), target = { ...tab.target, sessionId }, key = keyOf(target);
+      this.tabs.delete(old);
+      let bound = this.tabs.get(key) ?? tab;
+      return bound.target = target, bound === tab && (bound.title = sessionId), this.tabs.set(key, bound), this.selected === old && (this.selected = key), this.replies.set(key, this.replies.get(key) ?? -1), this.follow(target, !0), this.syncStream(), bound;
+    }
+    consumeSentUploads(tab) {
+      if (!tab.uploads) return;
+      let revoke = (url) => {
+        url && typeof URL < "u" && typeof URL.revokeObjectURL == "function" && URL.revokeObjectURL(url);
+      }, remaining = [];
+      for (let u of tab.uploads)
+        u.status === "ready" && u.receiptId ? revoke(u.previewUrl) : remaining.push(u);
+      tab.uploads = remaining.length ? remaining : void 0;
+    }
+    async reconcile(tab) {
+      if (!(this.disposed || this.loading.has("native") || tab.busy || !uncertain(tab.receipt) || !tab.receipt)) {
+        tab.busy = !0, this.emit();
+        try {
+          let { operationId } = tab.receipt, receipt = this.verifiedReceipt(tab, operationId, await this.call("receipt", { operationId }));
+          tab.receipt = receipt;
+          let queuedIdx = tab.localQueue?.findIndex((entry) => entry.operationId === operationId) ?? -1;
+          if (queuedIdx >= 0 && tab.localQueue) {
+            let queuedItem = tab.localQueue[queuedIdx];
+            if (receipt.status === "accepted") {
+              this.revokeUploadList(tab, queuedItem.uploads, !1);
+              let next = tab.localQueue.slice(0, queuedIdx).concat(tab.localQueue.slice(queuedIdx + 1));
+              tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1);
+            } else receipt.status === "rejected" && (queuedItem.unconfirmed = !1, queuedItem.error = receipt.reason || "SEND_FAILED");
+          } else receipt.status === "accepted" && tab.action === "send" && (tab.draft = "", this.consumeSentUploads(tab));
+          if (!tab.target.sessionId && receipt.status === "accepted" && receipt.sessionId && this.bind(tab, receipt.sessionId) !== tab)
+            return;
+          tab.target.sessionId ? await this.read(tab) : await this.list(tab.target);
+        } catch {
+          tab.error = !0;
+        } finally {
+          tab.busy = !1, this.emit();
+        }
+      }
+    }
+    resetReceipt(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || this.tabs.get(key) !== tab || tab.busy || !uncertain(tab.receipt) || !tab.receipt) return;
+      let { operationId } = tab.receipt, wasSend = tab.action === "send";
+      tab.receipt = void 0;
+      let queuedItem = tab.localQueue?.find((entry) => entry.operationId === operationId);
+      queuedItem ? (queuedItem.unconfirmed = !1, queuedItem.error = void 0) : (tab.draft = "", wasSend && this.consumeSentUploads(tab)), this.emit();
+    }
+    canSend(tab) {
+      let { target, history } = tab, uploads = tab.uploads ?? [], hasReadyUpload = uploads.some((u) => u.status === "ready" && u.receiptId), uploadBlocked = uploads.some((u) => u.status === "uploading" || u.status === "unknown"), compactBlocked = tab.compaction !== void 0 && (tab.compaction.status === "submitting" || tab.compaction.status === "accepted" || tab.compaction.status === "running" || tab.compaction.status === "unconfirmed");
+      if (this.disposed || this.loading.has("native") || tab.busy || tab.reading || uncertain(tab.receipt) || uploadBlocked || compactBlocked || this.tabs.get(keyOf(target)) !== tab) return !1;
+      if (!target.sessionId) return !!tab.draft.trim() && !this.errors.has(keyOf(target));
+      if (!tab.draft.trim() && !hasReadyUpload) return !1;
+      let job = this.watch.jobs.get(keyOf(target));
+      return !history || tab.error || job?.offline || job?.status === "needs_user_input" ? !1 : ["idle", "running", "failed"].includes(history.status);
+    }
+    setQueueBusy(tab, itemId, op) {
+      let next = { ...tab.queueBusy ?? {} };
+      op ? next[itemId] = op : delete next[itemId], tab.queueBusy = Object.keys(next).length ? next : void 0;
+    }
+    enqueueLocal(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || tab.target.backend === "harness" || this.tabs.get(key) !== tab)
+        return;
+      let readyUploads = (tab.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId);
+      if (!tab.draft.trim() && readyUploads.length === 0) return;
+      let item = {
+        id: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        text: tab.draft,
+        ...readyUploads.length > 0 ? { uploads: readyUploads } : {}
+      };
+      if (tab.draft = "", tab.uploads) {
+        let remaining = tab.uploads.filter((u) => !(u.status === "ready" && u.receiptId));
+        tab.uploads = remaining.length ? remaining : void 0;
+      }
+      return tab.localQueue = [...tab.localQueue ?? [], item], tab.queueError = void 0, this.emit(), item;
+    }
+    restoreTextToDraft(tab, text) {
+      text && (tab.draft = tab.draft.length > 0 ? `${tab.draft}
+
+${text}` : text);
+    }
+    async removeHarnessQueueItem(tab, itemId, busyOp) {
+      let key = keyOf(tab.target);
+      if (tab.queueBusy?.[itemId]) return "failed";
+      this.setQueueBusy(tab, itemId, busyOp), tab.queueError = void 0, this.emit();
+      try {
+        let res = await this.call("queueAction", {
+          ...tab.target,
+          itemId,
+          action: "remove"
+        });
+        return this.disposed || this.tabs.get(key) !== tab ? "failed" : res.status === "rejected" ? (tab.queueError = res.reason || "QUEUE_ACTION_FAILED", "failed") : (tab.serverQueue = (tab.serverQueue ?? []).filter((item) => item.id !== itemId), res.status);
+      } catch {
+        return !this.disposed && this.tabs.get(key) === tab && (tab.queueError = "QUEUE_ACTION_FAILED"), "failed";
+      } finally {
+        !this.disposed && this.tabs.get(key) === tab && busyOp === "remove" && (this.setQueueBusy(tab, itemId, void 0), this.emit());
+      }
+    }
+    async editQueueItem(tab, itemId, nextText) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab) return !1;
+      if (tab.target.backend === "harness") {
+        if (tab.busy || uncertain(tab.receipt) || this.loading.has("native")) return !1;
+        let targetItem = tab.serverQueue?.find((item2) => item2.id === itemId);
+        if (!targetItem || tab.queueBusy?.[itemId] || (targetItem.attachmentCount ?? 0) > 0 || targetItem.truncated || !nextText.trim()) return !1;
+        if (await this.removeHarnessQueueItem(tab, itemId, "edit") !== "accepted")
+          return !this.disposed && this.tabs.get(key) === tab && (this.setQueueBusy(tab, itemId, void 0), this.emit()), !1;
+        let sendOpId = crypto.randomUUID();
+        try {
+          let sent = this.verifiedReceipt(tab, sendOpId, await this.call("send", {
+            ...tab.target,
+            operationId: sendOpId,
+            message: nextText
+          }));
+          return this.disposed || this.tabs.get(key) !== tab ? !1 : sent.status !== "accepted" ? (uncertain(sent) && (tab.action = "send", tab.receipt = sent), this.restoreTextToDraft(tab, nextText), tab.queueError = sent.reason || "QUEUE_ACTION_FAILED", !1) : (this.read(tab), !0);
+        } catch {
+          return !this.disposed && this.tabs.get(key) === tab && (tab.action = "send", tab.receipt = { operationId: sendOpId, status: "unknown" }, this.restoreTextToDraft(tab, nextText), tab.queueError = "QUEUE_ACTION_FAILED"), !1;
+        } finally {
+          !this.disposed && this.tabs.get(key) === tab && (this.setQueueBusy(tab, itemId, void 0), this.emit());
+        }
+      }
+      let item = tab.localQueue?.find((entry) => entry.id === itemId);
+      return !item || item.sending || item.unconfirmed || !nextText.trim() && !(item.uploads && item.uploads.length > 0) ? !1 : (item.text = nextText, item.error = void 0, tab.queueError = void 0, this.emit(), !0);
+    }
+    async removeQueueItem(tab, itemId) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab) return !1;
+      if (tab.target.backend === "harness")
+        return await this.removeHarnessQueueItem(tab, itemId, "remove") !== "failed";
+      let list = tab.localQueue ?? [], idx = list.findIndex((entry) => entry.id === itemId);
+      if (idx < 0) return !1;
+      let item = list[idx];
+      if (item.sending) return !1;
+      this.revokeUploadList(tab, item.uploads, !0);
+      let next = list.slice(0, idx).concat(list.slice(idx + 1));
+      return tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1, tab.queueError = void 0), this.emit(), !0;
+    }
+    async steerQueueItem(tab, itemId) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab) return !1;
+      if (tab.target.backend === "harness") {
+        if (tab.queueBusy?.[itemId]) return !1;
+        this.setQueueBusy(tab, itemId, "steer"), tab.queueError = void 0, this.emit();
+        try {
+          let res = await this.call("queueAction", {
+            ...tab.target,
+            itemId,
+            action: "steer"
+          });
+          return this.disposed || this.tabs.get(key) !== tab ? !1 : res.status === "rejected" ? (tab.queueError = res.reason || "QUEUE_ACTION_FAILED", !1) : (tab.serverQueue = (tab.serverQueue ?? []).filter((item2) => item2.id !== itemId), this.read(tab), res.status === "accepted");
+        } catch {
+          return !this.disposed && this.tabs.get(key) === tab && (tab.queueError = "QUEUE_ACTION_FAILED"), !1;
+        } finally {
+          !this.disposed && this.tabs.get(key) === tab && (this.setQueueBusy(tab, itemId, void 0), this.emit());
+        }
+      }
+      if (tab.target.backend !== "codex" || tab.busy || uncertain(tab.receipt) || this.loading.has("native")) return !1;
+      let item = tab.localQueue?.find((entry) => entry.id === itemId);
+      if (!item || item.sending || item.unconfirmed) return !1;
+      let readyUploads = (item.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId);
+      item.sending = !0, item.error = void 0, tab.busy = !0, tab.action = "send", tab.receipt = { operationId: item.operationId, status: "pending" }, tab.queueError = void 0, this.emit();
+      try {
+        this.dispatched.add(key);
+        let receipt = this.verifiedReceipt(tab, item.operationId, await this.call("steer", {
+          ...tab.target,
+          operationId: item.operationId,
+          message: item.text,
+          ...readyUploads.length > 0 ? { attachments: readyUploads.map((u) => ({ receiptId: u.receiptId })) } : {}
+        }));
+        if (this.disposed || this.tabs.get(key) !== tab) return !1;
+        if (tab.receipt = receipt, receipt.status === "accepted") {
+          this.revokeUploadList(tab, item.uploads, !1);
+          let next = (tab.localQueue ?? []).filter((entry) => entry.id !== itemId);
+          return tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1), this.follow({ ...tab.target, sessionId: tab.target.sessionId }, !0), this.read(tab), !0;
+        }
+        return receipt.status === "rejected" ? (this.dispatched.delete(key), item.sending = !1, item.error = receipt.reason || "STEER_FAILED", tab.queueError = item.error, !1) : (item.sending = !1, item.unconfirmed = !0, tab.queuePaused = !0, !1);
+      } catch {
+        return !this.disposed && this.tabs.get(key) === tab && (item.sending = !1, item.unconfirmed = !0, tab.receipt = { operationId: item.operationId, status: "unknown" }, tab.queuePaused = !0), !1;
+      } finally {
+        !this.disposed && this.tabs.get(key) === tab && (tab.busy = !1, this.emit());
+      }
+    }
+    async popLastQueueToDraft(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab || tab.draft.length > 0 || tab.uploads && tab.uploads.length > 0 || tab.busy || uncertain(tab.receipt)) return !1;
+      if (tab.target.backend === "harness") {
+        let last = [...tab.serverQueue ?? []].reverse().find((item) => !(item.attachmentCount ?? 0) && !item.truncated && !tab.queueBusy?.[item.id]);
+        if (!last || await this.removeHarnessQueueItem(tab, last.id, "remove") !== "accepted" || this.disposed || this.tabs.get(key) !== tab) return !1;
+        if (tab.draft.length > 0 || tab.uploads && tab.uploads.length > 0) {
+          try {
+            let requeued = await this.call("send", {
+              ...tab.target,
+              operationId: crypto.randomUUID(),
+              message: last.text
+            });
+            requeued.status !== "accepted" && (this.restoreTextToDraft(tab, last.text), tab.queueError = requeued.reason || "QUEUE_ACTION_FAILED");
+          } catch {
+            this.restoreTextToDraft(tab, last.text), tab.queueError = "QUEUE_ACTION_FAILED";
+          }
+          return this.emit(), !1;
+        }
+        return tab.draft = last.text, this.emit(), !0;
+      }
+      let list = tab.localQueue ?? [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        let item = list[i];
+        if (item.sending || item.unconfirmed) continue;
+        let next = list.slice(0, i).concat(list.slice(i + 1));
+        return tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1), tab.draft = item.text, item.uploads && item.uploads.length > 0 && (tab.uploads = item.uploads), this.emit(), !0;
+      }
+      return !1;
+    }
+    resumeQueue(tab) {
+      let key = keyOf(tab.target);
+      if (!(this.disposed || tab.target.backend === "harness" || this.tabs.get(key) !== tab)) {
+        if (tab.queuePaused = !1, tab.queueError = void 0, tab.localQueue)
+          for (let item of tab.localQueue)
+            item.unconfirmed || (item.error = void 0);
+        this.emit(), this.maybeDrainQueue(tab);
+      }
+    }
+    clearQueue(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || tab.target.backend === "harness" || this.tabs.get(key) !== tab) return;
+      let list = tab.localQueue ?? [];
+      if (!list.length) return;
+      let remaining = [];
+      for (let item of list)
+        item.sending || item.unconfirmed ? remaining.push(item) : this.revokeUploadList(tab, item.uploads, !0);
+      tab.localQueue = remaining.length > 0 ? remaining : void 0, tab.localQueue || (tab.queuePaused = !1, tab.queueError = void 0), this.emit();
+    }
+    async maybeDrainQueue(tab) {
+      let key = keyOf(tab.target);
+      if (this.disposed || this.tabs.get(key) !== tab || !tab.target.sessionId || tab.target.backend === "harness" || tab.queuePaused || tab.busy || uncertain(tab.receipt) || this.loading.has("native") || !tab.localQueue || tab.localQueue.length === 0 || tab.interactions && tab.interactions.length > 0) return;
+      let job = this.watch.jobs.get(key);
+      if (tab.history?.status !== "idle" || job?.offline || job?.status === "needs_user_input") return;
+      let item = tab.localQueue[0];
+      if (item.sending || item.unconfirmed) return;
+      let readyUploads = (item.uploads ?? []).filter((u) => u.status === "ready" && u.receiptId);
+      item.sending = !0, item.error = void 0, tab.busy = !0, tab.action = "send", tab.receipt = { operationId: item.operationId, status: "pending" }, tab.queueError = void 0, this.emit();
+      try {
+        this.dispatched.add(key);
+        let receipt = this.verifiedReceipt(tab, item.operationId, await this.call("send", {
+          ...tab.target,
+          operationId: item.operationId,
+          message: item.text,
+          ...readyUploads.length > 0 ? { attachments: readyUploads.map((u) => ({ receiptId: u.receiptId })) } : {}
+        }));
+        if (this.disposed || this.tabs.get(key) !== tab) return;
+        if (tab.receipt = receipt, receipt.status === "accepted") {
+          this.revokeUploadList(tab, item.uploads, !1);
+          let next = (tab.localQueue ?? []).filter((entry) => entry.id !== item.id);
+          tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1), tab.history && (tab.history = { ...tab.history, status: "running" }), this.follow({ ...tab.target, sessionId: tab.target.sessionId }, !0), this.read(tab);
+        } else receipt.status === "rejected" ? (this.dispatched.delete(key), item.sending = !1, receipt.reason !== "CODEX_SESSION_BUSY" && receipt.reason !== "ACP_SESSION_BUSY" && (item.error = receipt.reason || "SEND_FAILED", tab.queueError = item.error, tab.queuePaused = !0)) : (item.sending = !1, item.unconfirmed = !0, tab.queuePaused = !0);
+      } catch {
+        !this.disposed && this.tabs.get(key) === tab && (item.sending = !1, item.unconfirmed = !0, tab.receipt = { operationId: item.operationId, status: "unknown" }, tab.queuePaused = !0);
+      } finally {
+        !this.disposed && this.tabs.get(key) === tab && (tab.busy = !1, this.emit());
+      }
+    }
+    async dispatch(tab, interrupt = !1) {
+      if (!(this.disposed || this.loading.has("native") || this.tabs.get(keyOf(tab.target)) !== tab || tab.busy || uncertain(tab.receipt)) && !(!interrupt && !this.canSend(tab)) && !(interrupt && !tab.target.sessionId)) {
+        if (interrupt && tab.target.backend !== "harness" && tab.localQueue && tab.localQueue.length > 0 && (tab.queuePaused = !0), !interrupt && tab.target.sessionId && tab.target.backend !== "harness") {
+          let key = keyOf(tab.target), effectiveStatus = tab.history?.status ?? this.watch.jobs.get(key)?.status;
+          if (effectiveStatus === "running" || tab.localQueue && tab.localQueue.length > 0) {
+            this.enqueueLocal(tab) && effectiveStatus === "idle" && !tab.queuePaused && tab.localQueue?.length === 1 && this.maybeDrainQueue(tab);
+            return;
+          }
+        }
+        tab.busy = !0;
+        try {
+          if (!tab.target.sessionId) {
+            let created = await this.write(tab, "create");
+            if (this.disposed || created.status !== "accepted" || !created.sessionId || this.bind(tab, created.sessionId) !== tab) return;
+          }
+          let key = keyOf(tab.target);
+          interrupt || this.dispatched.add(key);
+          let result = await this.write(tab, interrupt ? "interrupt" : "send");
+          if (this.disposed) return;
+          result.status === "rejected" && this.dispatched.delete(key), result.status === "accepted" && !interrupt && (tab.draft = "", this.consumeSentUploads(tab)), (!interrupt && result.status !== "rejected" || this.watch.jobs.has(keyOf(tab.target))) && this.follow({ ...tab.target, sessionId: tab.target.sessionId }, !0), await this.read(tab);
+        } finally {
+          tab.busy = !1, this.emit();
+        }
+      }
+    }
+  };
+
+  // packages/plugin/src/agent-manager/view.ts
+  init_page_globals();
+
+  // packages/plugin/src/agent-manager/ui/command-palette.ts
+  init_page_globals();
+
+  // packages/plugin/src/agent-manager/ui/shared.ts
+  init_page_globals();
+  var SIDEBAR_COLLAPSED_KEY = "dsh-remote:agents:tree-collapsed", SIDEBAR_WIDTH_KEY = "dsh-remote:agents:tree-width", SEND_KEY_MODE_KEY = "dsh-remote:agents:send-key";
+  function isDangerousPermission(value) {
+    let lower = value.toLowerCase();
+    return lower === "danger-full-access" || lower.includes("danger") || lower.includes("full-access") || lower.includes("yolo") || lower.includes("bypass");
+  }
+  function shortId(id) {
+    return id.length > 16 ? `${id.slice(0, 8)}\u2026${id.slice(-4)}` : id;
+  }
+  function formatUpdatedAt(ts) {
+    if (!ts || !Number.isFinite(ts)) return "";
+    let delta = Date.now() - ts;
+    return delta >= 0 && delta < 6e4 ? "<1m" : delta >= 0 && delta < 36e5 ? `${Math.floor(delta / 6e4)}m` : delta >= 0 && delta < 864e5 ? `${Math.floor(delta / 36e5)}h` : new Date(ts).toLocaleDateString();
+  }
+  function formatElapsed(seconds) {
+    let safe = Math.max(0, Math.floor(seconds)), m = Math.floor(safe / 60), s = safe % 60;
+    return m > 0 ? `${m}:${String(s).padStart(2, "0")}` : `${s}s`;
+  }
+  function firstLine(text, limit = 72) {
+    let line = text.split(`
+`).map((s) => s.trim()).find(Boolean) ?? "";
+    return line.length > limit ? `${line.slice(0, limit)}\u2026` : line;
+  }
+  function clampSidebarWidth(value) {
+    return Math.max(220, Math.min(380, Math.round(value)));
+  }
+  function readBoolStorage(key) {
+    try {
+      return page.localStorage?.getItem(key) === "1";
+    } catch {
+      return !1;
+    }
+  }
+  function writeBoolStorage(key, value) {
+    try {
+      page.localStorage?.setItem(key, value ? "1" : "0");
+    } catch {
+    }
+  }
+  function readSidebarWidth() {
+    try {
+      let raw = Number(page.localStorage?.getItem(SIDEBAR_WIDTH_KEY));
+      return Number.isFinite(raw) && raw > 0 ? clampSidebarWidth(raw) : 264;
+    } catch {
+      return 264;
+    }
+  }
+  function writeSidebarWidth(width) {
+    try {
+      page.localStorage?.setItem(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width)));
+    } catch {
+    }
+  }
+  function readSendKeyMode() {
+    try {
+      return page.localStorage?.getItem(SEND_KEY_MODE_KEY) === "mod-enter" ? "mod-enter" : "enter";
+    } catch {
+      return "enter";
+    }
+  }
+  function writeSendKeyMode(mode) {
+    try {
+      page.localStorage?.setItem(SEND_KEY_MODE_KEY, mode);
+    } catch {
+    }
+  }
+  function sortThreadsForSidebar(sessions) {
+    return [...sessions].sort((a, b) => {
+      let pinDiff = +(b.pinned === !0) - +(a.pinned === !0);
+      if (pinDiff !== 0) return pinDiff;
+      let runDiff = +(b.running === !0) - +(a.running === !0);
+      return runDiff !== 0 ? runDiff : (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+    });
+  }
+  function filterCommandPaletteItems(items, query) {
+    let q = query.trim().toLowerCase();
+    if (!q) return [...items];
+    let terms = q.split(/\s+/).filter(Boolean), scored = [];
+    return items.forEach((item, index) => {
+      let title = item.title.toLowerCase(), hay = `${title} ${(item.subtitle ?? "").toLowerCase()} ${(item.keywords ?? "").toLowerCase()}`;
+      if (!terms.every((term) => hay.includes(term))) return;
+      let score = 0;
+      title === q ? score += 100 : title.startsWith(q) ? score += 60 : title.includes(q) && (score += 30), item.group === "attention" ? score += 12 : item.group === "favorites" && (score += 8), scored.push({ item, score, index });
+    }), scored.sort((a, b) => b.score - a.score || a.index - b.index), scored.map((entry) => entry.item);
+  }
+  function stateLabelOf(t, state) {
+    switch (state) {
+      case "unknown":
+        return t("agentPending");
+      case "running":
+        return t("agentRunning");
+      case "idle":
+        return t("agentIdle");
+      case "failed":
+        return t("agentFailed");
+      case "needs_user_input":
+        return t("agentNeeds");
+      case "unavailable":
+        return t("agentUnavailable");
+    }
+  }
+  function permissionLabelOf(t, value, fallback) {
+    switch (value) {
+      case "read-only":
+        return t("agentPermReadOnly");
+      case "workspace-write":
+        return t("agentPermWorkspaceWrite");
+      case "danger-full-access":
+        return t("agentPermFullAccess");
+      default:
+        return fallback || value;
+    }
+  }
+  function controlErrorLabelOf(t, code) {
+    switch (code) {
+      case "PRESET_LOCKED":
+        return t("agentPresetLocked");
+      case "PRESET_BROKEN":
+        return t("agentPresetBroken");
+      case "PRESET_NOT_FOUND":
+        return t("agentPresetNotFound");
+      case "AGENT_PRESETS_UNAVAILABLE":
+        return t("agentPresetUnavailable");
+      case "PROMPT_IN_PROGRESS":
+        return t("agentControlBusy");
+      case "PERMISSION_REJECTED":
+        return t("agentPermissionRejected");
+      case "MODE_UNAVAILABLE":
+        return t("agentModeUnavailable");
+      default:
+        return t("agentControlSwitchFailed");
+    }
+  }
+
+  // packages/plugin/src/agent-manager/ui/command-palette.ts
+  var GROUP_ORDER = [
+    "attention",
+    "favorites",
+    "sessions",
+    "workspaces",
+    "commands"
+  ];
+  function createCommandPalette(React, t, icons) {
+    let h = React.createElement, groupLabel = (group) => {
+      switch (group) {
+        case "attention":
+          return t("agentCmdKGroupAttention");
+        case "favorites":
+          return t("agentCmdKGroupFavorites");
+        case "sessions":
+          return t("agentCmdKGroupSessions");
+        case "workspaces":
+          return t("agentCmdKGroupWorkspaces");
+        case "commands":
+          return t("agentCmdKGroupCommands");
+      }
+    };
+    return function(props) {
+      let [query, setQuery] = React.useState(""), [activeIdx, setActiveIdx] = React.useState(0), inputRef = React.useRef(null), listRef = React.useRef(null);
+      if (React.useEffect(() => {
+        props.open && (setQuery(""), setActiveIdx(0), requestAnimationFrame(() => inputRef.current?.focus()));
+      }, [props.open]), React.useEffect(() => {
+        if (!props.open || !listRef.current) return;
+        let activeEl = listRef.current.querySelector(".isActive");
+        activeEl && typeof activeEl.scrollIntoView == "function" && activeEl.scrollIntoView({ block: "nearest" });
+      }, [props.open, activeIdx]), !props.open) return null;
+      let filtered = filterCommandPaletteItems(props.items, query), ordered = [];
+      for (let group of GROUP_ORDER)
+        for (let item of filtered)
+          item.group === group && ordered.push(item);
+      let clampedIdx = ordered.length ? Math.min(activeIdx, ordered.length - 1) : 0, stateDot = (item) => item.group === "commands" ? icons.command(12) : item.group === "favorites" ? icons.star(11, !0) : item.group === "workspaces" ? icons.folder(12) : item.state === "needs_user_input" ? h("span", { className: "agDot isNeeds" }) : item.state === "failed" ? h("span", { className: "agDot isFailed" }) : item.state === "running" ? h("span", { className: "agDot isRunning" }) : item.state === "unavailable" ? h("span", { className: "agDot isUnavailable" }) : h("span", { className: "agDot isOffline" }), lastGroup;
+      return h(
+        "div",
+        {
+          className: "agBackdrop",
+          onMouseDown: (e) => {
+            e.target === e.currentTarget && props.onClose();
+          }
+        },
+        h(
+          "div",
+          {
+            className: "agPalette",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": t("agentCmdKTrigger")
+          },
+          h(
+            "div",
+            { className: "agPaletteHead" },
+            icons.search(14),
+            h("input", {
+              ref: inputRef,
+              type: "text",
+              className: "agPaletteInput",
+              placeholder: t("agentCmdKPlaceholder"),
+              value: query,
+              onChange: (e) => {
+                setQuery(e.target.value), setActiveIdx(0);
+              },
+              onKeyDown: (e) => {
+                if (!e.isComposing) {
+                  if (e.key === "Escape")
+                    e.preventDefault(), e.stopPropagation(), props.onClose();
+                  else if (e.key === "ArrowDown" && ordered.length > 0)
+                    e.preventDefault(), setActiveIdx((prev) => (prev + 1) % ordered.length);
+                  else if (e.key === "ArrowUp" && ordered.length > 0)
+                    e.preventDefault(), setActiveIdx((prev) => (prev - 1 + ordered.length) % ordered.length);
+                  else if (e.key === "Enter" && ordered.length > 0) {
+                    e.preventDefault();
+                    let chosen = ordered[clampedIdx];
+                    chosen && (props.onClose(), chosen.onSelect());
+                  }
+                }
+              }
+            }),
+            h("kbd", { className: "agKbd" }, "Esc")
+          ),
+          h(
+            "div",
+            { className: "agPaletteList", ref: listRef, role: "listbox" },
+            ordered.length === 0 ? h("div", { className: "agPaletteEmpty" }, t("agentCmdKNoResults")) : ordered.map((item, idx) => {
+              let showGroup = item.group !== lastGroup;
+              lastGroup = item.group;
+              let isActive = idx === clampedIdx;
+              return h(
+                React.Fragment,
+                { key: item.id },
+                showGroup ? h("div", { className: "agPaletteGroup" }, groupLabel(item.group)) : null,
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    role: "option",
+                    "aria-selected": isActive,
+                    className: "agPaletteRow" + (isActive ? " isActive" : ""),
+                    onMouseEnter: () => setActiveIdx(idx),
+                    onClick: () => {
+                      props.onClose(), item.onSelect();
+                    }
+                  },
+                  stateDot(item),
+                  h("span", { className: "agPaletteMain" }, item.title),
+                  item.subtitle ? h("span", { className: "agPaletteSub" }, item.subtitle) : null,
+                  item.shortcut ? h("kbd", { className: "agKbd" }, item.shortcut) : null
+                )
+              );
+            })
+          )
+        )
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/composer.ts
+  init_page_globals();
+
+  // packages/plugin/src/agent-manager/ui/queue-dock.ts
+  init_page_globals();
+  function createQueueDock(React, t, icons) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m, tab } = props, { backend, sessionId } = tab.target, tabKey = keyOf(tab.target), [editingId, setEditingId] = React.useState(null), [editText, setEditText] = React.useState(""), [savingEdit, setSavingEdit] = React.useState(!1), editRef = React.useRef(null), tabKeyRef = React.useRef(tabKey);
+      tabKeyRef.current = tabKey;
+      let editingIdRef = React.useRef(editingId);
+      editingIdRef.current = editingId;
+      let mountedRef = React.useRef(!0);
+      React.useEffect(() => (mountedRef.current = !0, () => {
+        mountedRef.current = !1;
+      }), []);
+      let isHarness = backend === "harness", canSteer = isHarness || backend === "codex", items = React.useMemo(() => sessionId ? isHarness ? (tab.serverQueue ?? []).map((item) => ({
+        id: item.id,
+        text: item.text,
+        attachmentCount: item.attachmentCount ?? 0,
+        truncated: item.truncated === !0,
+        sending: !1,
+        unconfirmed: !1,
+        busyOp: tab.queueBusy?.[item.id]
+      })) : (tab.localQueue ?? []).map((item) => ({
+        id: item.id,
+        text: item.text,
+        attachmentCount: item.uploads?.length ?? 0,
+        sending: !!item.sending,
+        unconfirmed: !!item.unconfirmed,
+        error: item.error
+      })) : [], [sessionId, isHarness, tab.serverQueue, tab.queueBusy, tab.localQueue]);
+      if (React.useEffect(() => {
+        setEditingId(null), setEditText(""), setSavingEdit(!1);
+      }, [tabKey]), React.useEffect(() => {
+        editingId && !items.some((item) => item.id === editingId) && (setEditingId(null), setEditText(""), setSavingEdit(!1));
+      }, [editingId, items]), React.useEffect(() => {
+        editingId && requestAnimationFrame(() => {
+          let el = editRef.current;
+          el && (el.focus(), el.setSelectionRange(el.value.length, el.value.length));
+        });
+      }, [editingId]), !sessionId || items.length === 0) return null;
+      let tabFrozen = tab.busy || uncertain(tab.receipt) || m.loading.has("native"), showPaused = !isHarness && !!tab.queuePaused, hasLocalClearable = !isHarness && items.some((item) => !item.sending), cancelEdit = () => {
+        setEditingId(null), setEditText(""), setSavingEdit(!1), props.onFocusComposer?.();
+      }, saveEdit = (item) => {
+        if (savingEdit) return;
+        let canSaveEmpty = !isHarness && item.attachmentCount > 0;
+        if (!editText.trim() && !canSaveEmpty) return;
+        let originKey = tabKey, originId = item.id;
+        setSavingEdit(!0), m.editQueueItem(tab, item.id, editText).then((ok) => {
+          !mountedRef.current || tabKeyRef.current !== originKey || editingIdRef.current !== originId || (setSavingEdit(!1), ok && (setEditingId(null), setEditText(""), props.onFocusComposer?.()));
+        }, () => {
+          !mountedRef.current || tabKeyRef.current !== originKey || editingIdRef.current !== originId || setSavingEdit(!1);
+        });
+      };
+      return h(
+        "div",
+        { className: "agQueueDock", role: "region", "aria-label": t("agentQueueTitle", { count: items.length }) },
+        h(
+          "div",
+          { className: "agQueueHead" },
+          h(
+            "div",
+            { className: "agQueueTitleWrap" },
+            h("span", { className: "agQueueTitle" }, t("agentQueueTitle", { count: items.length })),
+            showPaused ? h("span", { className: "agQueuePausedBadge" }, t("agentQueuePaused")) : null
+          ),
+          isHarness ? null : h(
+            "div",
+            { className: "agQueueHeadActions" },
+            showPaused ? h("button", {
+              type: "button",
+              className: "agQueueHeadBtn isPrimary",
+              disabled: tabFrozen,
+              onClick: () => m.resumeQueue(tab)
+            }, t("agentQueueResume")) : null,
+            hasLocalClearable ? h("button", {
+              type: "button",
+              className: "agQueueHeadBtn",
+              onClick: () => m.clearQueue(tab)
+            }, t("agentQueueClear")) : null
+          )
+        ),
+        tab.queueError ? h("div", { className: "agQueueRowError", role: "alert" }, t("agentQueueActionFailed"), ` \xB7 ${tab.queueError}`) : null,
+        h(
+          "div",
+          { className: "agQueueList" },
+          ...items.map((item, idx) => {
+            let isEditing = editingId === item.id, itemBusy = item.sending || !!item.busyOp || isEditing && savingEdit, editDisabled = itemBusy || item.unconfirmed || isHarness && (tabFrozen || item.attachmentCount > 0 || !!item.truncated), steerDisabled = itemBusy || item.unconfirmed || !isHarness && tabFrozen, removeDisabled = itemBusy, displayPreview = item.text.replace(/\s+/gu, " ").trim() || (item.attachmentCount > 0 ? `[${item.attachmentCount}]` : "\u2026");
+            return isEditing ? h(
+              "div",
+              { key: item.id, className: "agQueueRow isEditing" },
+              h("span", { className: "agQueueIndex" }, String(idx + 1)),
+              h(
+                "div",
+                { className: "agQueueEditBox" },
+                h("textarea", {
+                  ref: editRef,
+                  rows: 2,
+                  maxLength: 65536,
+                  className: "agQueueEditInput",
+                  "aria-label": t("agentQueueEdit"),
+                  value: editText,
+                  disabled: savingEdit,
+                  onChange: (e) => setEditText(e.target.value),
+                  onKeyDown: (e) => {
+                    e.isComposing || (e.key === "Escape" ? (e.preventDefault(), e.stopPropagation(), cancelEdit()) : e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && (e.preventDefault(), saveEdit(item)));
+                  }
+                }),
+                isHarness && items.length > 1 ? h("div", { className: "agQueueEditHint" }, t("agentQueueEditHarnessHint")) : null
+              ),
+              h(
+                "div",
+                { className: "agQueueActions" },
+                h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm",
+                  title: t("save"),
+                  "aria-label": t("save"),
+                  disabled: savingEdit || !editText.trim() && !(item.attachmentCount > 0 && !isHarness),
+                  onClick: () => saveEdit(item)
+                }, icons.check(12)),
+                h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm",
+                  title: t("close"),
+                  "aria-label": t("close"),
+                  disabled: savingEdit,
+                  onClick: cancelEdit
+                }, icons.close(11))
+              )
+            ) : h(
+              "div",
+              {
+                key: item.id,
+                className: "agQueueRow" + (item.unconfirmed ? " isUnconfirmed" : item.error ? " isErr" : "")
+              },
+              h("span", { className: "agQueueIndex" }, String(idx + 1)),
+              h("span", { className: "agQueueText", title: item.text || void 0 }, displayPreview),
+              item.attachmentCount > 0 ? h("span", { className: "agQueueMeta" }, icons.paperclip(10), String(item.attachmentCount)) : null,
+              item.sending ? h("span", { className: "agQueueMeta isActive" }, t("agentQueueSending")) : item.unconfirmed ? h("span", { className: "agQueueMeta isWarn" }, t("agentQueueUnconfirmed")) : item.error ? h("span", { className: "agQueueMeta isErr", title: item.error }, "!") : null,
+              h(
+                "div",
+                { className: "agQueueActions" },
+                canSteer ? h("button", {
+                  type: "button",
+                  className: "agQueueSteerBtn",
+                  title: t("agentQueueSteer"),
+                  "aria-label": t("agentQueueSteer"),
+                  disabled: steerDisabled,
+                  onClick: () => void m.steerQueueItem(tab, item.id)
+                }, icons.send(10), h("span", null, t("agentQueueSteer"))) : null,
+                h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm",
+                  title: t("agentQueueEdit"),
+                  "aria-label": t("agentQueueEdit"),
+                  disabled: editDisabled,
+                  onClick: () => {
+                    setEditingId(item.id), setEditText(item.text);
+                  }
+                }, icons.edit(11)),
+                h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm",
+                  title: t("agentQueueRemove"),
+                  "aria-label": t("agentQueueRemove"),
+                  disabled: removeDisabled,
+                  onClick: () => void m.removeQueueItem(tab, item.id)
+                }, icons.close(11))
+              )
+            );
+          })
+        )
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/composer.ts
+  var ALLOWED_IMAGE_MIMES2 = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]), RING_RADIUS = 6, RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+  function createComposer(React, t, icons, PopoverMenu) {
+    let h = React.createElement, QueueDock = createQueueDock(React, t, icons);
+    return function(props) {
+      let { model: m, tab, status, sendKeyMode, isHero = !1 } = props, { target, receipt } = tab, { hostId, backend, workspaceId, sessionId } = target, key = keyOf(target), [caret, setCaret] = React.useState(tab.draft.length), [acIndex, setAcIndex] = React.useState(0), [acDismissed, setAcDismissed] = React.useState(""), [fileRefs, setFileRefs] = React.useState(null), [uploadErrors, setUploadErrors] = React.useState({}), fileRefSeqRef = React.useRef(0), localTextareaRef = React.useRef(null), textareaRef = props.textareaRef ?? localTextareaRef, fileInputRef = React.useRef(null), mentionMatch = sessionId && backend === "harness" ? extractMentionQuery(tab.draft, Math.min(caret, tab.draft.length)) : null, mentionQuery = mentionMatch?.query ?? null, draftLenRef = React.useRef(tab.draft.length);
+      draftLenRef.current = tab.draft.length, React.useEffect(() => {
+        setCaret(draftLenRef.current), setAcIndex(0), setAcDismissed("");
+      }, [key]), React.useEffect(() => {
+        let el = textareaRef.current;
+        if (!el) return;
+        el.style.height = "auto";
+        let minH = isHero ? 68 : 44;
+        el.style.height = `${Math.max(minH, Math.min(240, el.scrollHeight))}px`;
+      }, [tab.draft, isHero, key, textareaRef]), React.useEffect(() => {
+        if (!sessionId || backend !== "harness" || mentionQuery === null) {
+          setFileRefs((prev) => prev && null);
+          return;
+        }
+        let seq = ++fileRefSeqRef.current, ac = new AbortController();
+        setFileRefs({ tabKey: key, query: mentionQuery, items: [], loading: !0 });
+        let timer = setTimeout(() => {
+          m.listFileReferences(tab, mentionQuery, ac.signal).then((items) => {
+            fileRefSeqRef.current !== seq || ac.signal.aborted || setFileRefs({ tabKey: key, query: mentionQuery, items, loading: !1 });
+          }, () => {
+            fileRefSeqRef.current !== seq || ac.signal.aborted || setFileRefs({ tabKey: key, query: mentionQuery, items: [], loading: !1, error: !0 });
+          });
+        }, 200);
+        return () => {
+          clearTimeout(timer), ac.abort();
+        };
+      }, [m, tab, sessionId, backend, key, mentionQuery]);
+      let historyRecords = tab.history?.records, fallbackTodos = React.useMemo(
+        () => sessionId && historyRecords ? extractLatestTodos(historyRecords) : [],
+        [sessionId, historyRecords]
+      ), setTabUploadError = (msg) => {
+        setUploadErrors((prev) => {
+          if (!msg) {
+            if (!(key in prev)) return prev;
+            let next = { ...prev };
+            return delete next[key], next;
+          }
+          return { ...prev, [key]: msg };
+        });
+      }, handleImageFiles = (files) => {
+        if (!sessionId || !files.length) return;
+        setTabUploadError(void 0);
+        let limits = tab.controls?.uploadLimits ?? {
+          maxFileBytes: (backend === "harness" || backend === "codex" ? 20 : 8) * 1024 * 1024,
+          maxMessageBytes: (backend === "harness" || backend === "codex" ? 100 : 32) * 1024 * 1024,
+          maxFiles: 4,
+          supported: !0
+        };
+        if (!limits.supported) {
+          setTabUploadError(t("agentUploadFailed"));
+          return;
+        }
+        let activeExisting = (tab.uploads ?? []).filter((u) => u.status === "ready" || u.status === "uploading"), usedSlots = activeExisting.length, usedBytes = activeExisting.reduce((sum, u) => sum + u.bytes, 0);
+        for (let file of files) {
+          if (!ALLOWED_IMAGE_MIMES2.has(file.type)) {
+            setTabUploadError(t("agentUploadUnsupported"));
+            continue;
+          }
+          if (usedSlots >= limits.maxFiles) {
+            setTabUploadError(t("agentUploadMaxFiles", { count: limits.maxFiles }));
+            break;
+          }
+          if (file.size <= 0 || file.size > limits.maxFileBytes || usedBytes + file.size > limits.maxMessageBytes) {
+            setTabUploadError(t("agentUploadTooLarge", { limit: formatByteLimit(limits.maxFileBytes) }));
+            continue;
+          }
+          usedSlots += 1, usedBytes += file.size, (async () => {
+            let buf = await file.arrayBuffer(), bytes = new Uint8Array(buf), binary = "";
+            for (let i = 0; i < bytes.length; i += 32768)
+              binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+            let data = btoa(binary), previewUrl = typeof URL < "u" && typeof URL.createObjectURL == "function" ? URL.createObjectURL(file) : void 0, res = await m.uploadImage(tab, {
+              name: (file.name || "image.png").replace(/[\r\n\0/\\:]/gu, "_").slice(0, 200),
+              mediaType: file.type,
+              bytes: file.size,
+              data,
+              previewUrl
+            });
+            if (!res.ok && res.reason) {
+              if (res.reason === "CANCELLED" || m.tabs.get(key) !== tab) return;
+              let msg = res.reason === "UPLOAD_TOO_LARGE" ? t("agentUploadTooLarge", { limit: formatByteLimit(limits.maxFileBytes) }) : res.reason === "UPLOAD_MAX_FILES" ? t("agentUploadMaxFiles", { count: limits.maxFiles }) : res.reason === "UNSUPPORTED_MIME" ? t("agentUploadUnsupported") : res.reason === "UPLOAD_UNCONFIRMED" ? t("agentUploadUnknown") : t("agentUploadFailed");
+              setTabUploadError(msg);
+            }
+          })().catch(() => {
+            m.tabs.get(key) === tab && setTabUploadError(t("agentUploadFailed"));
+          });
+        }
+      }, frozen = tab.busy || uncertain(receipt) || m.loading.has("native"), breadcrumb = `${props.hostLabel} \xB7 ${backend} \xB7 ${props.workspaceLabel}`, fullMeta = [breadcrumb, sessionId ? tab.title : t("agentNew"), hostId, workspaceId, sessionId].filter(Boolean).join(`
+`), uploads = tab.uploads ?? [], hasUnknownUpload = uploads.some((u) => u.status === "unknown"), hasActiveUpload = uploads.some((u) => u.status === "ready" || u.status === "uploading" || u.status === "unknown"), compactState = tab.compaction, compactBusy = compactState !== void 0 && (compactState.status === "submitting" || compactState.status === "accepted" || compactState.status === "running"), compactUnconfirmed = compactState?.status === "unconfirmed", uploadLimits = tab.controls?.uploadLimits ?? {
+        maxFileBytes: (backend === "harness" || backend === "codex" ? 20 : 8) * 1024 * 1024,
+        maxMessageBytes: (backend === "harness" || backend === "codex" ? 100 : 32) * 1024 * 1024,
+        maxFiles: 4,
+        supported: !0
+      }, slashQuery = sessionId ? extractSlashQuery(tab.draft) : null, slashCandidates = slashQuery !== null ? (tab.commands ?? (backend === "harness" ? [{ name: "compact", description: "Compact conversation context" }] : [])).filter((cmd) => cmd.name.toLowerCase().startsWith(slashQuery)) : [], mentionOpen = mentionMatch !== null && acDismissed !== `m:${key}:${mentionMatch.query}` && fileRefs !== null && fileRefs.tabKey === key && fileRefs.query === mentionMatch.query, slashOpen = slashQuery !== null && acDismissed !== `s:${key}:${tab.draft}` && slashCandidates.length > 0 && !mentionOpen, applySlashCommand = (cmd) => {
+        let nextDraft = cmd.name === "compact" && !cmd.hint ? "/compact" : `/${cmd.name} `;
+        tab.draft = nextDraft, setCaret(nextDraft.length), setAcIndex(0), setAcDismissed(`s:${key}:${nextDraft}`), m.emit(), textareaRef.current?.focus();
+      }, applyMention = (item) => {
+        if (!mentionMatch) return;
+        let token = /\s/.test(item.path) ? `@"${item.path}" ` : `@${item.path} `, nextDraft = tab.draft.slice(0, mentionMatch.start) + token + tab.draft.slice(mentionMatch.end), nextCaret = mentionMatch.start + token.length;
+        tab.draft = nextDraft, setCaret(nextCaret), setAcIndex(0), setAcDismissed(`m:${key}:${mentionMatch.query}`), m.emit();
+        let el = textareaRef.current;
+        el && (el.focus(), requestAnimationFrame(() => {
+          pageDocument.activeElement === el && el.setSelectionRange(nextCaret, nextCaret);
+        }));
+      }, triggerCompactConfirm = () => {
+        compactBusy || compactUnconfirmed || frozen || backend !== "harness" || !sessionId || props.onRequestConfirm({
+          kind: "compact",
+          title: t("agentCompactConfirmTitle"),
+          meta: fullMeta,
+          body: t("agentCompactConfirmBody"),
+          confirmLabel: "/compact",
+          tone: "primary",
+          tabKey: key,
+          onConfirm: () => {
+            m.compact(tab);
+          }
+        });
+      }, triggerSend = () => {
+        if (backend === "harness" && sessionId && tab.draft.trim() === "/compact" && !hasActiveUpload) {
+          triggerCompactConfirm();
+          return;
+        }
+        m.canSend(tab) && m.dispatch(tab);
+      }, modelState = tab.models, currentModel = modelState?.current, modelGroups = modelState?.groups ?? [], allModels = [];
+      for (let group of modelGroups)
+        for (let option of group.models) allModels.push({ provider: group.id, providerName: group.name, option });
+      let activeModelEntry = currentModel ? allModels.find((item) => item.provider === currentModel.provider && item.option.id === currentModel.model) : void 0, activeEfforts = activeModelEntry?.option.reasoning?.efforts ?? [], activeModelName = activeModelEntry?.option.name ?? currentModel?.model ?? "", currentEffortId = currentModel?.reasoningEffort ?? activeModelEntry?.option.reasoning?.defaultEffort, activeEffortName = currentEffortId ? activeEfforts.find((e) => e.id === currentEffortId)?.name ?? currentEffortId : "", modelBusy = !!tab.selectingModel || tab.busy || uncertain(receipt) || m.loading.has("native"), controlState = tab.controls, permState = controlState?.permissions, permOptions = (permState?.options ?? []).filter((opt) => opt.value !== "custom"), permCurrent = permState?.current ?? "", permCurrentOpt = permOptions.find((opt) => opt.value === permCurrent), permLabel = permCurrent ? permissionLabelOf(t, permCurrent, permCurrentOpt?.name) : "", modeState = backend !== "harness" ? controlState?.modes : void 0, modeOptions = modeState?.options ?? [], modeCurrent = modeState?.current ?? "", modeCurrentOpt = modeOptions.find((opt) => opt.id === modeCurrent), presetState = backend === "harness" ? controlState?.presets : void 0, presetOptions = presetState?.options ?? [], presetCurrent = presetState?.current ?? presetOptions.find((opt) => opt.isDefault)?.id ?? "", presetCurrentOpt = presetOptions.find((opt) => opt.id === presetCurrent), controlBusy = !!tab.selectingControl || tab.busy || uncertain(receipt) || m.loading.has("native"), cp = tab.usage?.contextPressure, tu = tab.usage?.tokenUsage, cpRatio = cp ? Math.min(1, Math.max(0, cp.ratio)) : void 0, cpPct = cpRatio !== void 0 ? Math.round(cpRatio * 100) : void 0, cpWarn = cpRatio !== void 0 && cpRatio >= 0.8, cpDanger = cpRatio !== void 0 && cpRatio >= 0.92, canClickCompact = backend === "harness" && !!sessionId && cpWarn && !frozen && !compactBusy && !compactUnconfirmed, renderContextRing = () => {
+        if (!sessionId || !cp && !tu) return null;
+        let tipParts = [];
+        if (cp && tipParts.push(t("agentContextTooltip", { used: formatTokenCount(cp.used), size: formatTokenCount(cp.size) })), tu) {
+          let hit = cacheHitRate(tu);
+          tipParts.push(`In ${formatTokenCount(tu.inputTokens)} \xB7 Out ${formatTokenCount(tu.outputTokens)}${hit !== void 0 ? ` \xB7 Cache ${Math.round(hit * 100)}%` : ""}`);
+        }
+        canClickCompact && tipParts.push(t("agentContextHighHint"));
+        let strokeColor = cpDanger ? "var(--ag-danger)" : cpWarn ? "var(--ag-warn)" : "var(--ag-brand)", ringSvg = cpRatio !== void 0 ? h(
+          "svg",
+          {
+            width: 15,
+            height: 15,
+            viewBox: "0 0 16 16",
+            "aria-hidden": "true",
+            style: { transform: "rotate(-90deg)", flex: "0 0 auto" }
+          },
+          h("circle", {
+            cx: 8,
+            cy: 8,
+            r: RING_RADIUS,
+            fill: "none",
+            stroke: "var(--ag-border)",
+            strokeWidth: 2
+          }),
+          h("circle", {
+            cx: 8,
+            cy: 8,
+            r: RING_RADIUS,
+            fill: "none",
+            stroke: strokeColor,
+            strokeWidth: 2,
+            strokeLinecap: "round",
+            strokeDasharray: RING_CIRCUMFERENCE,
+            strokeDashoffset: RING_CIRCUMFERENCE * (1 - cpRatio)
+          })
+        ) : null, labelText = cpPct !== void 0 ? `${cpPct}%` : formatTokenCount((tu?.inputTokens ?? 0) + (tu?.outputTokens ?? 0)), cls = "agContextRingBtn" + (cpDanger ? " isDanger" : cpWarn ? " isWarn" : "");
+        return canClickCompact ? h("button", {
+          type: "button",
+          className: cls,
+          title: tipParts.join(`
+`),
+          "aria-label": t("agentContextPill", { percent: cpPct ?? 0 }),
+          onClick: triggerCompactConfirm
+        }, ringSvg, h("span", null, labelText)) : h("span", { className: cls, title: tipParts.join(`
+`), style: { cursor: "default" } }, ringSvg, h("span", null, labelText));
+      }, isQueueSend = !!sessionId && (status === "running" || backend !== "harness" && (tab.localQueue?.length ?? 0) > 0), sendBox = h(
+        "div",
+        { className: "agComposer" },
+        slashOpen ? h(
+          "div",
+          { className: "agAutocomplete", role: "listbox", "aria-label": t("agentSlashCommands") },
+          h("div", { className: "agAcHead" }, t("agentSlashCommands")),
+          ...slashCandidates.map((cmd, idx) => h(
+            "button",
+            {
+              key: cmd.name,
+              type: "button",
+              role: "option",
+              "aria-selected": idx === acIndex % slashCandidates.length,
+              className: "agAcItem" + (idx === acIndex % slashCandidates.length ? " isSelected" : ""),
+              onMouseDown: (e) => {
+                e.preventDefault(), applySlashCommand(cmd);
+              }
+            },
+            h("span", { className: "agAcMain" }, `/${cmd.name}${cmd.hint ? ` ${cmd.hint}` : ""}`),
+            cmd.description ? h("span", { className: "agAcDesc" }, cmd.description) : null
+          ))
+        ) : null,
+        mentionOpen && fileRefs ? h(
+          "div",
+          { className: "agAutocomplete", role: "listbox", "aria-label": t("agentFileReferences") },
+          h("div", { className: "agAcHead" }, t("agentFileReferences")),
+          fileRefs.loading ? h("div", { className: "agSidebarEmpty", style: { padding: "6px 8px" } }, t("agentFileRefLoading")) : fileRefs.error ? h("div", { className: "agSidebarError", style: { padding: "6px 8px" } }, t("agentUnavailable")) : fileRefs.items.length === 0 ? h("div", { className: "agSidebarEmpty", style: { padding: "6px 8px" } }, t("agentFileRefEmpty")) : fileRefs.items.map((item, idx) => h(
+            "button",
+            {
+              key: item.path,
+              type: "button",
+              role: "option",
+              "aria-selected": idx === acIndex % fileRefs.items.length,
+              className: "agAcItem" + (idx === acIndex % fileRefs.items.length ? " isSelected" : ""),
+              onMouseDown: (e) => {
+                e.preventDefault(), applyMention(item);
+              }
+            },
+            h("span", { className: "agAcMain" }, item.path),
+            h("span", { className: "agAcDesc" }, item.kind === "directory" ? "dir" : "file")
+          ))
+        ) : null,
+        h(
+          "div",
+          { className: "agComposerTarget" },
+          h("span", { className: "agComposerTargetText" }, t("agentSendTarget", { target: breadcrumb }))
+        ),
+        uploads.length > 0 ? h(
+          "div",
+          { className: "agUploadStrip" },
+          ...uploads.map((u) => h(
+            "div",
+            {
+              key: u.id,
+              className: "agUploadChip" + (u.status === "unknown" ? " isUnknown" : u.status === "rejected" ? " isErr" : "")
+            },
+            u.previewUrl ? h("img", { className: "agUploadThumb", src: u.previewUrl, alt: u.name }) : null,
+            h("span", { className: "agUploadName" }, u.status === "uploading" ? t("agentUploadUploading") : u.name),
+            u.status !== "uploading" ? h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              "aria-label": t("agentRemoveAttachment"),
+              onClick: () => {
+                m.removeUpload(tab, u.id), setTabUploadError(void 0);
+              }
+            }, icons.close(10)) : null
+          ))
+        ) : null,
+        hasUnknownUpload ? h("div", { className: "agUploadNote isWarn" }, t("agentUploadUnknown")) : uploadErrors[key] ? h("div", { className: "agUploadNote isErr" }, uploadErrors[key]) : null,
+        h("textarea", {
+          ref: textareaRef,
+          rows: isHero ? 3 : 2,
+          maxLength: 65536,
+          placeholder: sessionId ? t(status === "running" ? "agentQueuePlaceholder" : "agentPromptPlaceholder") : t("agentNewThreadPlaceholder", { workspace: props.workspaceLabel }),
+          value: tab.draft,
+          disabled: frozen,
+          onChange: (e) => {
+            let el = e.target;
+            tab.draft = el.value, setCaret(el.selectionStart ?? el.value.length), setAcIndex(0), setAcDismissed(""), m.emit();
+          },
+          onSelect: (e) => {
+            let el = e.target;
+            setCaret(el.selectionStart ?? el.value.length);
+          },
+          onPaste: (e) => {
+            if (!sessionId || frozen || hasUnknownUpload || !uploadLimits.supported) return;
+            let items = Array.from(e.clipboardData?.items ?? []), files = [];
+            for (let item of items)
+              if (item.kind === "file" && item.type.startsWith("image/")) {
+                let file = item.getAsFile();
+                file && files.push(file);
+              }
+            files.length > 0 && (e.preventDefault(), handleImageFiles(files));
+          },
+          onKeyDown: (e) => {
+            if (!e.isComposing) {
+              if (slashOpen && slashCandidates.length > 0 || mentionOpen && fileRefs && fileRefs.items.length > 0) {
+                let count = slashOpen ? slashCandidates.length : fileRefs.items.length;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault(), setAcIndex((prev) => (prev + 1) % count);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault(), setAcIndex((prev) => (prev - 1 + count) % count);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault(), e.stopPropagation(), setAcDismissed(slashOpen ? `s:${key}:${tab.draft}` : `m:${key}:${mentionMatch.query}`);
+                  return;
+                }
+                if ((e.key === "Enter" || e.key === "Tab") && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                  e.preventDefault(), slashOpen ? applySlashCommand(slashCandidates[acIndex % slashCandidates.length]) : applyMention(fileRefs.items[acIndex % fileRefs.items.length]);
+                  return;
+                }
+              }
+              if (e.key === "ArrowUp" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && sessionId && tab.draft.length === 0 && uploads.length === 0 && !frozen && (backend === "harness" ? (tab.serverQueue ?? []).some((item) => !(item.attachmentCount ?? 0) && !item.truncated && !tab.queueBusy?.[item.id]) : (tab.localQueue ?? []).some((item) => !item.sending && !item.unconfirmed))) {
+                e.preventDefault(), m.popLastQueueToDraft(tab).then((popped) => {
+                  popped && requestAnimationFrame(() => textareaRef.current?.focus());
+                });
+                return;
+              }
+              sendKeyMode === "enter" ? e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && (e.preventDefault(), triggerSend()) : (e.metaKey || e.ctrlKey) && e.key === "Enter" && (e.preventDefault(), triggerSend());
+            }
+          }
+        }),
+        h("input", {
+          ref: fileInputRef,
+          type: "file",
+          accept: "image/png,image/jpeg,image/webp,image/gif",
+          multiple: !0,
+          style: { display: "none" },
+          onChange: (e) => {
+            let input = e.target, picked = Array.from(input.files ?? []);
+            input.value = "", !frozen && !hasUnknownUpload && picked.length > 0 && handleImageFiles(picked);
+          }
+        }),
+        h(
+          "div",
+          { className: "agComposerBar" },
+          h(
+            "div",
+            { className: "agComposerLeft" },
+            sessionId && uploadLimits.supported ? h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              style: { width: 26, height: 26 },
+              title: `${t("agentAttachImage")}
+${t("agentUploadHint", { fileLimit: formatByteLimit(uploadLimits.maxFileBytes), msgLimit: formatByteLimit(uploadLimits.maxMessageBytes) })}`,
+              "aria-label": t("agentAttachImage"),
+              disabled: frozen || hasUnknownUpload,
+              onClick: () => fileInputRef.current?.click()
+            }, icons.paperclip(13)) : null,
+            sessionId && currentModel ? h(PopoverMenu, {
+              trigger: h(
+                React.Fragment,
+                null,
+                h("span", { className: "agPillBtnLabel" }, activeEfforts.length === 0 && activeEffortName ? `${activeModelName} \xB7 ${activeEffortName}` : activeModelName),
+                icons.chevronDown(10)
+              ),
+              triggerClassName: "agPillBtn",
+              triggerTitle: t("agentModel"),
+              disabled: modelBusy || modelGroups.length === 0,
+              placement: "up",
+              align: "left",
+              searchable: !0,
+              searchPlaceholder: t("agentSearchModels"),
+              emptyText: t("agentCmdKNoResults"),
+              minWidth: 260,
+              options: allModels.map((item) => ({
+                id: `${item.provider}\0${item.option.id}`,
+                label: item.option.name,
+                group: modelGroups.length > 1 ? item.providerName : void 0,
+                description: item.option.description,
+                selected: item.provider === currentModel.provider && item.option.id === currentModel.model,
+                onSelect: () => {
+                  let isSame = item.provider === currentModel.provider && item.option.id === currentModel.model;
+                  m.selectModel(tab, {
+                    provider: item.provider,
+                    model: item.option.id,
+                    ...isSame && currentEffortId ? { reasoningEffort: currentEffortId } : {}
+                  });
+                }
+              })),
+              footer: activeEfforts.length > 0 ? h(
+                "div",
+                { className: "agEffortSeg" },
+                ...activeEfforts.map((eff) => h("button", {
+                  key: eff.id,
+                  type: "button",
+                  className: "agEffortBtn" + (currentEffortId === eff.id ? " isSelected" : ""),
+                  disabled: modelBusy,
+                  onClick: () => void m.selectModel(tab, {
+                    provider: currentModel.provider,
+                    model: currentModel.model,
+                    reasoningEffort: eff.id
+                  })
+                }, eff.name))
+              ) : null
+            }) : sessionId && tab.modelsLoading ? h("button", {
+              type: "button",
+              className: "agPillBtn",
+              disabled: !0
+            }, h("span", { className: "agPillBtnLabel" }, t("agentModelsLoading"))) : sessionId && tab.modelsError ? h("button", {
+              type: "button",
+              className: "agPillBtn",
+              title: t("refreshRemoteShort"),
+              onClick: () => void m.loadModels(tab)
+            }, icons.refresh(11), h("span", { className: "agPillBtnLabel" }, t("agentModel"))) : null,
+            sessionId && currentModel && activeEfforts.length > 0 ? h(PopoverMenu, {
+              trigger: h(
+                React.Fragment,
+                null,
+                h("span", { className: "agPillBtnLabel" }, activeEffortName || t("agentThinkingEffort")),
+                icons.chevronDown(10)
+              ),
+              triggerClassName: "agPillBtn",
+              triggerTitle: t("agentThinkingEffort"),
+              disabled: modelBusy,
+              placement: "up",
+              align: "left",
+              minWidth: 170,
+              options: activeEfforts.map((eff) => ({
+                id: eff.id,
+                label: eff.name,
+                description: eff.description,
+                selected: currentEffortId === eff.id,
+                onSelect: () => {
+                  eff.id !== currentEffortId && m.selectModel(tab, {
+                    provider: currentModel.provider,
+                    model: currentModel.model,
+                    reasoningEffort: eff.id
+                  });
+                }
+              }))
+            }) : null,
+            sessionId && permState && permOptions.length > 0 ? h(PopoverMenu, {
+              trigger: h(
+                React.Fragment,
+                null,
+                isDangerousPermission(permCurrent) ? icons.alert(11) : icons.shield(11),
+                h("span", { className: "agPillBtnLabel" }, permLabel || t("agentPermission")),
+                icons.chevronDown(10)
+              ),
+              triggerClassName: "agPillBtn" + (isDangerousPermission(permCurrent) ? " isDanger" : ""),
+              triggerTitle: t("agentPermission"),
+              disabled: controlBusy,
+              placement: "up",
+              align: "left",
+              minWidth: 230,
+              options: permOptions.map((opt) => ({
+                id: opt.value,
+                label: permissionLabelOf(t, opt.value, opt.name),
+                description: opt.description,
+                selected: opt.value === permCurrent,
+                warn: isDangerousPermission(opt.value),
+                onSelect: () => {
+                  if (opt.value !== permCurrent) {
+                    if (isDangerousPermission(opt.value)) {
+                      props.onRequestConfirm({
+                        kind: "permission",
+                        title: t("agentPermConfirmTitle"),
+                        meta: fullMeta,
+                        body: t(backend === "codex" ? "agentCodexPermConfirmBody" : "agentPermConfirmBody"),
+                        confirmLabel: t("agentConfirmRun"),
+                        tone: "warning",
+                        tabKey: key,
+                        onConfirm: () => {
+                          m.selectPermission(tab, opt.value);
+                        }
+                      });
+                      return;
+                    }
+                    m.selectPermission(tab, opt.value);
+                  }
+                }
+              }))
+            }) : null,
+            sessionId && modeState && modeOptions.length > 0 ? h(PopoverMenu, {
+              trigger: h(
+                React.Fragment,
+                null,
+                h("span", { className: "agPillBtnLabel" }, modeCurrentOpt?.name ?? (modeCurrent || t("agentMode"))),
+                icons.chevronDown(10)
+              ),
+              triggerClassName: "agPillBtn",
+              triggerTitle: t("agentMode"),
+              disabled: controlBusy,
+              placement: "up",
+              align: "left",
+              minWidth: 210,
+              options: modeOptions.map((opt) => ({
+                id: opt.id,
+                label: opt.name,
+                description: opt.description,
+                selected: opt.id === modeCurrent,
+                onSelect: () => {
+                  opt.id !== modeCurrent && m.selectMode(tab, opt.id);
+                }
+              }))
+            }) : null,
+            sessionId && presetState && presetOptions.length > 0 ? h(PopoverMenu, {
+              trigger: h(
+                React.Fragment,
+                null,
+                h("span", { className: "agPillBtnLabel" }, presetCurrentOpt?.name ?? (presetCurrent || t("agentPreset"))),
+                icons.chevronDown(10)
+              ),
+              triggerClassName: "agPillBtn",
+              triggerTitle: t("agentPreset"),
+              disabled: controlBusy,
+              placement: "up",
+              align: "left",
+              minWidth: 220,
+              options: presetOptions.map((opt) => ({
+                id: opt.id,
+                label: opt.name,
+                description: opt.broken ?? opt.description,
+                disabled: opt.broken !== void 0,
+                selected: opt.id === presetCurrent,
+                onSelect: () => {
+                  opt.id !== presetCurrent && m.selectPreset(tab, opt.id);
+                }
+              }))
+            }) : null,
+            tab.modelError ? h("span", { style: { fontSize: 11, color: "var(--ag-danger)" }, title: tab.modelError }, t("agentModelSwitchFailed")) : null,
+            tab.controlError ? h("span", { style: { fontSize: 11, color: "var(--ag-danger)" } }, controlErrorLabelOf(t, tab.controlError)) : null
+          ),
+          h(
+            "div",
+            { className: "agComposerRight" },
+            renderContextRing(),
+            h("button", {
+              type: "button",
+              className: "agSendKeyBtn",
+              title: t(sendKeyMode === "enter" ? "agentSendKeyEnter" : "agentSendKeyModEnter"),
+              "aria-label": t("agentCmdKToggleSendKey"),
+              onClick: props.onToggleSendKeyMode
+            }, sendKeyMode === "enter" ? "\u21B5" : "\u2318\u21B5"),
+            sessionId && (status === "running" || status === "needs_user_input") ? h("button", {
+              type: "button",
+              className: "agSendBtn isStop",
+              title: t("agentStop"),
+              "aria-label": t("agentStop"),
+              disabled: frozen,
+              onClick: () => props.onRequestInterrupt(fullMeta)
+            }, icons.stop(11)) : null,
+            h("button", {
+              type: "button",
+              className: isQueueSend ? "agQueueBtn" : "agSendBtn",
+              title: t(sessionId ? isQueueSend ? "agentQueue" : "agentSend" : "agentCreate"),
+              "aria-label": t(sessionId ? isQueueSend ? "agentQueue" : "agentSend" : "agentCreate"),
+              disabled: !m.canSend(tab),
+              onClick: triggerSend
+            }, isQueueSend ? t("agentQueue") : icons.send(14))
+          )
+        )
+      );
+      if (isHero) return sendBox;
+      let todos = sessionId ? tab.todos ?? fallbackTodos : [];
+      return h(
+        "div",
+        { className: "agDock" },
+        h(
+          "div",
+          { className: "agDockInner" },
+          props.dockCards ?? null,
+          todos.length > 0 ? (() => {
+            let done = todos.filter((item) => item.status === "completed").length, activeTodo = todos.find((item) => item.status === "in_progress"), pct = Math.round(done / todos.length * 100), allDone = done === todos.length;
+            return h(
+              "details",
+              { className: "agTodoBar" },
+              h(
+                "summary",
+                null,
+                h(
+                  "span",
+                  { className: "agTodoTrack" },
+                  h("span", { className: "agTodoFill" + (allDone ? " isDone" : ""), style: { width: `${pct}%` } })
+                ),
+                h(
+                  "strong",
+                  { style: { fontSize: 11, fontVariantNumeric: "tabular-nums" } },
+                  t("agentTodoProgress", { done, total: todos.length })
+                ),
+                h(
+                  "span",
+                  { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 } },
+                  allDone ? t("agentTodoAllDone") : activeTodo?.content ?? todos.find((item) => item.status === "pending")?.content ?? ""
+                )
+              ),
+              h(
+                "div",
+                { className: "agTodoList" },
+                ...todos.map((item, idx) => h(
+                  "div",
+                  {
+                    key: `${idx}-${item.content.slice(0, 16)}`,
+                    className: "agTodoItem" + (item.status === "completed" ? " isDone" : item.status === "in_progress" ? " isActive" : "")
+                  },
+                  h(
+                    "span",
+                    { style: { width: 12, textAlign: "center", flexShrink: 0 } },
+                    item.status === "completed" ? "\u2713" : item.status === "in_progress" ? "\u25CF" : "\u25CB"
+                  ),
+                  h("span", null, item.content)
+                ))
+              )
+            );
+          })() : null,
+          sessionId ? h(QueueDock, {
+            model: m,
+            tab,
+            onFocusComposer: () => requestAnimationFrame(() => textareaRef.current?.focus())
+          }) : null,
+          sendBox
+        )
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/header.ts
+  init_page_globals();
+  function createHeader(React, t, icons, PopoverMenu) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m, tab, status } = props, [editing, setEditing] = React.useState(!1), [draftTitle, setDraftTitle] = React.useState(""), [saving, setSaving] = React.useState(!1), inputRef = React.useRef(null), settledRef = React.useRef(!1), tabKey = tab ? keyOf(tab.target) : "", tabKeyRef = React.useRef(tabKey);
+      if (tabKeyRef.current = tabKey, React.useEffect(() => {
+        settledRef.current = !0, setEditing(!1), setSaving(!1);
+      }, [tabKey]), React.useEffect(() => {
+        editing && requestAnimationFrame(() => {
+          inputRef.current?.focus(), inputRef.current?.select();
+        });
+      }, [editing]), !tab)
+        return h(
+          "header",
+          { className: "agHeader" },
+          h(
+            "div",
+            { className: "agHeaderLeft" },
+            h("button", {
+              type: "button",
+              className: "agIconBtn agHeaderMobileToggle",
+              title: t("agentResources"),
+              "aria-label": t("agentResources"),
+              onClick: props.onOpenMobileDrawer
+            }, icons.panelLeftOpen(14)),
+            props.sidebarCollapsed ? h("button", {
+              type: "button",
+              className: "agIconBtn",
+              title: t("agentExpandResources"),
+              "aria-label": t("agentExpandResources"),
+              onClick: props.onExpandSidebar
+            }, icons.panelLeftOpen(14)) : null,
+            h("span", { className: "agHeaderTitle" }, t("agents"))
+          )
+        );
+      let { hostId, backend, workspaceId, sessionId } = tab.target, caps = sessionCapabilities(backend), job = sessionId ? m.watch.jobs.get(tabKey) : void 0, isFav = !sessionId && m.favorites.has(tabKey), breadcrumb = `${props.hostLabel} / ${backend} / ${props.workspaceLabel}`, fullMeta = [breadcrumb, sessionId ? tab.title : t("agentNew"), hostId, workspaceId, sessionId].filter(Boolean).join(`
+`), startRename = () => {
+        !sessionId || !caps.rename || tab.busy || m.mutating.has(`rename:${tabKey}`) || (settledRef.current = !1, setDraftTitle(tab.title), setEditing(!0));
+      }, cancelRename = () => {
+        settledRef.current || (settledRef.current = !0, setEditing(!1));
+      }, commitRename = () => {
+        if (settledRef.current || saving) return;
+        settledRef.current = !0;
+        let next = draftTitle.trim();
+        if (!sessionId || !next || next === tab.title) {
+          setEditing(!1);
+          return;
+        }
+        let originKey = tabKey;
+        setSaving(!0), props.onRenameError(originKey, void 0), m.renameSession({ hostId, backend, workspaceId, sessionId }, next).then((ok) => {
+          tabKeyRef.current === originKey && (setSaving(!1), setEditing(!1)), ok || props.onRenameError(originKey, t("agentActionFailed"));
+        }, () => {
+          tabKeyRef.current === originKey && (setSaving(!1), setEditing(!1)), props.onRenameError(originKey, t("agentActionFailed"));
+        });
+      }, stateDotClass = status === "running" ? "isRunning" : status === "needs_user_input" ? "isNeeds" : status === "failed" ? "isFailed" : status === "unavailable" ? "isUnavailable" : "isIdle", menuOptions = [];
+      return sessionId ? (caps.rename && menuOptions.push({
+        id: "rename",
+        label: t("agentRenameSession"),
+        icon: icons.edit(12),
+        disabled: tab.busy || m.mutating.has(`rename:${tabKey}`),
+        onSelect: startRename
+      }), caps.fork && menuOptions.push({
+        id: "fork",
+        label: t("agentForkSession"),
+        icon: icons.fork(12),
+        disabled: tab.busy || m.mutating.has(`fork:${tabKey}`),
+        onSelect: () => {
+          let originKey = tabKey;
+          props.onRenameError(originKey, void 0), m.forkSession({ hostId, backend, workspaceId, sessionId }).then((next) => {
+            next || props.onRenameError(originKey, t("agentActionFailed"));
+          }, () => props.onRenameError(originKey, t("agentActionFailed")));
+        }
+      }), (status === "running" || status === "needs_user_input") && menuOptions.push({
+        id: "interrupt",
+        label: t("agentInterrupt"),
+        icon: icons.stop(11),
+        danger: !0,
+        disabled: tab.busy || uncertain(tab.receipt) || m.loading.has("native"),
+        onSelect: () => props.onRequestInterrupt(fullMeta)
+      }), menuOptions.push(
+        {
+          id: "copy-host",
+          label: t("agentCopyIdHost"),
+          icon: icons.copy(12),
+          separatorBefore: menuOptions.length > 0,
+          onSelect: () => props.onCopy(`hdr-host:${tabKey}`, hostId)
+        },
+        {
+          id: "copy-ws",
+          label: t("agentCopyIdWorkspace"),
+          icon: icons.copy(12),
+          onSelect: () => props.onCopy(`hdr-ws:${tabKey}`, workspaceId)
+        },
+        {
+          id: "copy-session",
+          label: t("agentCopyIdSession"),
+          icon: icons.copy(12),
+          onSelect: () => props.onCopy(`hdr-sess:${tabKey}`, sessionId)
+        },
+        {
+          id: "open-native",
+          label: t("agentOpen"),
+          icon: icons.external(12),
+          separatorBefore: !0,
+          disabled: m.writing || m.loading.has("native"),
+          onSelect: () => props.onRequestNative(fullMeta, status === "needs_user_input")
+        }
+      ), caps.archive && menuOptions.push({
+        id: "archive",
+        label: t("agentArchiveSession"),
+        icon: icons.archive(12),
+        danger: !0,
+        disabled: tab.busy || uncertain(tab.receipt) || m.mutating.has(`archive:${tabKey}`),
+        onSelect: () => props.onRequestArchive(fullMeta)
+      })) : (menuOptions.push(
+        {
+          id: "copy-host",
+          label: t("agentCopyIdHost"),
+          icon: icons.copy(12),
+          onSelect: () => props.onCopy(`hdr-host:${tabKey}`, hostId)
+        },
+        {
+          id: "copy-ws",
+          label: t("agentCopyIdWorkspace"),
+          icon: icons.copy(12),
+          onSelect: () => props.onCopy(`hdr-ws:${tabKey}`, workspaceId)
+        }
+      ), caps.deleteWorkspace && menuOptions.push({
+        id: "delete-ws",
+        label: t("agentDeleteWorkspace"),
+        icon: icons.trash(12),
+        danger: !0,
+        separatorBefore: !0,
+        disabled: m.mutating.has(`ws:del:${tabKey}`),
+        onSelect: () => props.onRequestDeleteWorkspace(fullMeta)
+      })), h(
+        "header",
+        { className: "agHeader" },
+        h(
+          "div",
+          { className: "agHeaderLeft" },
+          h("button", {
+            type: "button",
+            className: "agIconBtn agHeaderMobileToggle",
+            title: t("agentResources"),
+            "aria-label": t("agentResources"),
+            onClick: props.onOpenMobileDrawer
+          }, icons.panelLeftOpen(14)),
+          h("span", { className: "agCrumb", title: breadcrumb }, breadcrumb),
+          sessionId ? h(
+            React.Fragment,
+            null,
+            h("span", { className: "agCrumbSep" }, "/"),
+            editing ? h("input", {
+              ref: inputRef,
+              type: "text",
+              className: "agInlineRename",
+              maxLength: 256,
+              disabled: saving,
+              value: draftTitle,
+              onChange: (e) => setDraftTitle(e.target.value),
+              onBlur: commitRename,
+              onKeyDown: (e) => {
+                e.isComposing || (e.key === "Enter" ? (e.preventDefault(), commitRename()) : e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), cancelRename()));
+              }
+            }) : h("span", {
+              className: "agHeaderTitle" + (caps.rename ? " isEditable" : ""),
+              title: caps.rename ? `${tab.title}
+${t("agentRenameInlineHint")}` : tab.title,
+              onDoubleClick: startRename
+            }, tab.title),
+            status ? h(
+              "span",
+              {
+                className: "agHeaderState" + (status === "needs_user_input" ? " isNeeds" : status === "running" ? " isRunning" : status === "failed" || status === "unavailable" ? " isFailed" : "")
+              },
+              h("span", { className: `agDot ${stateDotClass}` }),
+              h("span", null, stateLabelOf(t, status))
+            ) : null
+          ) : null
+        ),
+        h(
+          "div",
+          { className: "agHeaderRight" },
+          sessionId && status === "needs_user_input" && props.requiresNativeCua ? h("button", {
+            type: "button",
+            className: "agBtn isPrimary",
+            style: { height: 26, padding: "0 9px", fontSize: 11.5 },
+            disabled: m.writing || m.loading.has("native"),
+            onClick: () => props.onRequestNative(fullMeta, !0)
+          }, icons.external(12), t("agentHandle")) : null,
+          sessionId ? h("button", {
+            type: "button",
+            className: "agIconBtn" + (job ? " isActive" : ""),
+            title: t(job ? "agentRemove" : "agentFollow"),
+            "aria-label": t(job ? "agentRemove" : "agentFollow"),
+            onClick: () => m.follow({ hostId, backend, workspaceId, sessionId }, !job)
+          }, icons.bell(13, !!job)) : h("button", {
+            type: "button",
+            className: "agIconBtn" + (isFav ? " isActive" : ""),
+            title: t(isFav ? "agentFavoriteRemove" : "agentAddFavorite"),
+            "aria-label": t(isFav ? "agentFavoriteRemove" : "agentAddFavorite"),
+            onClick: () => {
+              isFav ? m.favorite({ hostId, backend, workspaceId }) : m.favorite({ hostId, backend, workspaceId }, props.workspaceLabel);
+            }
+          }, icons.star(13, isFav)),
+          h("button", {
+            type: "button",
+            className: "agIconBtn",
+            title: t("refreshRemoteShort"),
+            "aria-label": t("refreshRemoteShort"),
+            disabled: tab.busy,
+            onClick: () => {
+              m.open(tab.target, tab.title), tab.target.sessionId && (m.loadModels(tab), m.loadControls(tab), m.loadInteractions(tab));
+            }
+          }, icons.refresh(13)),
+          h(PopoverMenu, {
+            trigger: icons.more(14),
+            triggerClassName: "agIconBtn",
+            triggerTitle: t("agentMoreActions"),
+            placement: "down",
+            align: "right",
+            minWidth: 196,
+            options: menuOptions
+          })
+        )
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/icons.ts
+  init_page_globals();
+  function createIcons(React) {
+    let h = React.createElement, svg = (paths, size = 14, viewBox = "0 0 24 24", extra) => h("svg", {
+      width: size,
+      height: size,
+      viewBox,
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.55,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      style: { flex: "0 0 auto" },
+      ...extra
+    }, ...paths.map((d, idx) => h("path", { key: idx, d })));
+    return {
+      refresh: (size = 14) => svg(["M21 12a9 9 0 1 1-2.64-6.36", "M21 3v6h-6"], size),
+      external: (size = 13) => svg(["M15 3h6v6", "M10 14L21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"], size),
+      send: (size = 13) => svg(["M12 19V5", "M5 12l7-7 7 7"], size),
+      stop: (size = 12) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "currentColor",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("rect", { x: 6, y: 6, width: 12, height: 12, rx: 2 })),
+      search: (size = 13) => svg(["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.35-4.35"], size),
+      plus: (size = 13) => svg(["M12 5v14", "M5 12h14"], size),
+      close: (size = 13) => svg(["M18 6L6 18", "M6 6l12 12"], size),
+      check: (size = 13) => svg(["M20 6L9 17l-5-5"], size),
+      copy: (size = 12) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.55,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("rect", { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })),
+      chevronRight: (size = 12) => svg(["M9 18l6-6-6-6"], size),
+      chevronDown: (size = 12) => svg(["M6 9l6 6 6-6"], size),
+      more: (size = 14) => h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: "0 0 24 24",
+          fill: "currentColor",
+          "aria-hidden": "true",
+          style: { flex: "0 0 auto" }
+        },
+        h("circle", { cx: 5, cy: 12, r: 1.5 }),
+        h("circle", { cx: 12, cy: 12, r: 1.5 }),
+        h("circle", { cx: 19, cy: 12, r: 1.5 })
+      ),
+      star: (size = 13, filled = !1) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: filled ? "currentColor" : "none",
+        stroke: "currentColor",
+        strokeWidth: 1.55,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("path", { d: "M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 6.91-1.01z" })),
+      bell: (size = 13, filled = !1) => h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: "0 0 24 24",
+          fill: filled ? "currentColor" : "none",
+          stroke: "currentColor",
+          strokeWidth: 1.55,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": "true",
+          style: { flex: "0 0 auto" }
+        },
+        h("path", { d: "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" }),
+        h("path", { d: "M13.73 21a2 2 0 0 1-3.46 0" })
+      ),
+      trash: (size = 13) => svg(["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"], size),
+      edit: (size = 12) => svg(["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], size),
+      pin: (size = 12) => svg(["M12 17v5", "M9 3h6l-1 7 3 3H7l3-3z"], size),
+      archive: (size = 12) => svg(["M21 8v13H3V8", "M1 3h22v5H1z", "M10 12h4"], size),
+      fork: (size = 12) => svg(["M6 3v12", "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M18 9a9 9 0 0 1-9 9"], size),
+      folder: (size = 13) => svg(["M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"], size),
+      paperclip: (size = 13) => svg(["M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"], size),
+      arrowDown: (size = 13) => svg(["M12 5v14", "M5 12l7 7 7-7"], size),
+      settings: (size = 13) => svg([
+        "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+        "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+      ], size),
+      panelLeftClose: (size = 14) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.55,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("rect", { x: 3, y: 3, width: 18, height: 18, rx: 3 }), h("path", { d: "M9 3v18" }), h("path", { d: "M15 9l-3 3 3 3" })),
+      panelLeftOpen: (size = 14) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.55,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("rect", { x: 3, y: 3, width: 18, height: 18, rx: 3 }), h("path", { d: "M9 3v18" }), h("path", { d: "M13 9l3 3-3 3" })),
+      alert: (size = 14) => svg(["M12 9v4", "M12 17h.01", "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"], size),
+      shield: (size = 12) => svg(["M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"], size),
+      lock: (size = 12) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.55,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("rect", { x: 3, y: 11, width: 18, height: 11, rx: 2 }), h("path", { d: "M7 11V7a5 5 0 0 1 10 0v4" })),
+      spark: (size = 12) => svg(["M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"], size),
+      terminal: (size = 14) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.55,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("rect", { x: 3, y: 4, width: 18, height: 15, rx: 3 }), h("path", { d: "M7.5 9.5l3 2.5-3 2.5m5 0h3.5" })),
+      command: (size = 12) => svg(["M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"], size),
+      slash: (size = 12) => svg(["M17 4L7 20"], size),
+      fileText: (size = 12) => svg(["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6", "M8 13h8", "M8 17h6"], size),
+      fileEdit: (size = 12) => svg(["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], size),
+      filePlus: (size = 12) => svg(["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6", "M12 18v-6", "M9 15h6"], size),
+      globe: (size = 12) => h("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.55,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": "true",
+        style: { flex: "0 0 auto" }
+      }, h("circle", { cx: 12, cy: 12, r: 10 }), h("path", { d: "M2 12h20" }), h("path", { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" })),
+      checklist: (size = 12) => svg(["M9 11l3 3L22 4", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"], size),
+      layers: (size = 12) => svg(["M12 2L2 7l10 5 10-5-10-5z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"], size),
+      plug: (size = 12) => svg(["M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"], size),
+      wrench: (size = 12) => svg(["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"], size),
+      toolIcon(kind, size = 12) {
+        switch (kind) {
+          case "read":
+            return this.fileText(size);
+          case "edit":
+            return this.fileEdit(size);
+          case "write":
+            return this.filePlus(size);
+          case "bash":
+            return this.terminal(size);
+          case "search":
+            return this.search(size);
+          case "web":
+            return this.globe(size);
+          case "todo":
+            return this.checklist(size);
+          case "task":
+            return this.layers(size);
+          case "mcp":
+            return this.plug(size);
+          default:
+            return this.wrench(size);
+        }
+      }
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/interactions.ts
+  init_page_globals();
+  function createInteractions(React, t, icons) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m, tab, fullMeta } = props, key = keyOf(tab.target), { receipt } = tab, compactState = tab.compaction, compactBusy = compactState !== void 0 && (compactState.status === "submitting" || compactState.status === "accepted" || compactState.status === "running"), compactUnconfirmed = compactState?.status === "unconfirmed", [questionDrafts, setQuestionDrafts] = React.useState({});
+      return (tab.interactions?.length ?? 0) > 0 || !!tab.interactionNotice || !!receipt || !!compactState ? h(
+        "div",
+        { className: "agDockCards" },
+        tab.interactionNotice === "expired" ? h(
+          "div",
+          { className: "agNoticeStrip", role: "status" },
+          h("span", { className: "agNoticeText" }, t("agentInteractionExpired")),
+          h("button", {
+            type: "button",
+            className: "agIconBtn isSm",
+            "aria-label": t("close"),
+            onClick: () => {
+              tab.interactionNotice = void 0, m.emit();
+            }
+          }, icons.close(11))
+        ) : null,
+        ...(tab.interactions ?? []).map((item) => {
+          let st = tab.interactionStates?.[item.id], locked = st?.phase === "submitting" || st?.phase === "unknown" || m.loading.has("native");
+          if (item.requiresNative)
+            return h(
+              "div",
+              { key: item.id, className: "agInteractionCard", role: "alert" },
+              h(
+                "div",
+                { className: "agInteractionHead" },
+                h(
+                  "span",
+                  { className: "agInteractionTitle" },
+                  icons.alert(13),
+                  t(item.kind === "question" ? "agentQuestionAsked" : "agentApprovalAsked")
+                ),
+                item.toolName ? h("span", { className: "agToolLabel" }, item.toolName) : null
+              ),
+              h("div", { className: "agInteractionWarn" }, t("agentInteractionNativeOnly")),
+              h(
+                "div",
+                { className: "agInteractionActions" },
+                h("button", {
+                  type: "button",
+                  className: "agBtn isPrimary",
+                  disabled: m.writing || m.loading.has("native"),
+                  onClick: () => props.onRequestNative(fullMeta, !0)
+                }, icons.external(12), t("agentHandle"))
+              )
+            );
+          if (item.kind === "question") {
+            let draftKey = `${key}:${item.id}`, draft = questionDrafts[draftKey] ?? { selected: {}, custom: {} }, questions = item.questions ?? [], hasAnswer = questions.some((q) => (draft.selected[q.id]?.length ?? 0) > 0 || !!draft.custom[q.id]?.trim());
+            return h(
+              "div",
+              { key: item.id, className: "agInteractionCard", role: "region", "aria-label": t("agentQuestionAsked") },
+              h(
+                "div",
+                { className: "agInteractionHead" },
+                h("span", { className: "agInteractionTitle" }, t("agentQuestionAsked"))
+              ),
+              ...questions.map((q) => {
+                let chosen = draft.selected[q.id] ?? [];
+                return h(
+                  "div",
+                  { key: q.id, className: "agQuestionField" },
+                  h("div", { className: "agQuestionLabel" }, q.header ? `${q.header} \xB7 ${q.question}` : q.question),
+                  q.options?.length ? h(
+                    "div",
+                    { className: "agQuestionOpts" },
+                    ...q.options.map((opt, idx) => {
+                      let isSel = chosen.includes(opt.label);
+                      return h(
+                        "button",
+                        {
+                          key: opt.label,
+                          type: "button",
+                          disabled: locked,
+                          "aria-pressed": isSel,
+                          className: "agQuestionOpt" + (isSel ? " isSelected" : ""),
+                          onClick: () => setQuestionDrafts((prev) => {
+                            let cur = prev[draftKey] ?? { selected: {}, custom: {} }, prevList = cur.selected[q.id] ?? [], nextList = q.multiSelect ? prevList.includes(opt.label) ? prevList.filter((v) => v !== opt.label) : [...prevList, opt.label] : [opt.label];
+                            return { ...prev, [draftKey]: { ...cur, selected: { ...cur.selected, [q.id]: nextList } } };
+                          })
+                        },
+                        h("span", { className: "agQuestionNum" }, String(idx + 1)),
+                        h(
+                          "span",
+                          null,
+                          h("span", null, opt.label),
+                          opt.description ? h("span", { className: "agQuestionDesc" }, opt.description) : null
+                        )
+                      );
+                    })
+                  ) : null,
+                  h("input", {
+                    type: "text",
+                    className: "agModalInput",
+                    disabled: locked,
+                    placeholder: t("agentQuestionPlaceholder"),
+                    value: draft.custom[q.id] ?? "",
+                    onChange: (e) => {
+                      let val = e.target.value;
+                      setQuestionDrafts((prev) => {
+                        let cur = prev[draftKey] ?? { selected: {}, custom: {} };
+                        return { ...prev, [draftKey]: { ...cur, custom: { ...cur.custom, [q.id]: val } } };
+                      });
+                    }
+                  })
+                );
+              }),
+              st?.phase === "unknown" ? h("div", { className: "agInteractionWarn" }, t("agentInteractionUnknown")) : null,
+              st?.phase === "rejected" ? h("div", { className: "agInteractionErr" }, t("agentInteractionRejected")) : null,
+              h(
+                "div",
+                { className: "agInteractionActions" },
+                h("button", {
+                  type: "button",
+                  className: "agBtn isPrimary",
+                  disabled: locked || !hasAnswer,
+                  onClick: () => {
+                    let answers = questions.map((q) => {
+                      let freeText = draft.custom[q.id]?.trim();
+                      return { id: q.id, selected: draft.selected[q.id] ?? [], ...freeText ? { custom: freeText } : {} };
+                    });
+                    m.answerQuestion(tab, item.id, answers);
+                  }
+                }, t("agentAnswerSubmit")),
+                st?.phase === "unknown" ? h("button", {
+                  type: "button",
+                  className: "agBtn",
+                  onClick: () => void m.reconcileInteraction(tab, item.id)
+                }, t("agentRefreshCheck")) : null
+              )
+            );
+          }
+          return h(
+            "div",
+            { key: item.id, className: "agInteractionCard", role: "region", "aria-label": t("agentApprovalAsked") },
+            h(
+              "div",
+              { className: "agInteractionHead" },
+              h("span", { className: "agInteractionTitle" }, icons.alert(13), t("agentApprovalAsked")),
+              item.toolName ? h("span", { className: "agToolLabel" }, item.toolName) : null
+            ),
+            item.summary ? h("div", { className: "agInteractionSummary" }, item.summary) : null,
+            item.reason ? h("div", { className: "agInteractionSummary", style: { color: "var(--ag-muted)" } }, item.reason) : null,
+            item.argsText ? h(
+              "details",
+              { className: "agTool" },
+              h("summary", null, h("span", { className: "agToolChevron" }, icons.chevronRight(11)), h("span", null, t("agentToolArgs"))),
+              h("pre", { className: "agToolPre", style: { marginTop: 4 } }, item.argsText)
+            ) : null,
+            st?.phase === "unknown" ? h("div", { className: "agInteractionWarn" }, t("agentInteractionUnknown")) : null,
+            st?.phase === "rejected" ? h("div", { className: "agInteractionErr" }, t("agentInteractionRejected")) : null,
+            h(
+              "div",
+              { className: "agInteractionActions" },
+              h("button", {
+                type: "button",
+                className: "agBtn isPrimary",
+                disabled: locked,
+                onClick: () => void m.respondApproval(tab, item.requestHandle, "allow-once")
+              }, t("agentAllowOnce")),
+              h("button", {
+                type: "button",
+                className: "agBtn isDangerSoft",
+                disabled: locked,
+                onClick: () => void m.respondApproval(tab, item.requestHandle, "reject-once")
+              }, t("agentRejectOnce")),
+              h("button", {
+                type: "button",
+                className: "agBtn isGhost",
+                disabled: locked,
+                onClick: () => void m.respondApproval(tab, item.requestHandle, "cancel")
+              }, t("agentCancelAction")),
+              st?.phase === "unknown" ? h("button", {
+                type: "button",
+                className: "agBtn",
+                onClick: () => void m.reconcileInteraction(tab, item.id)
+              }, t("agentRefreshCheck")) : null
+            )
+          );
+        }),
+        receipt ? h(
+          "div",
+          {
+            role: "status",
+            className: "agNoticeStrip" + (receipt.status === "accepted" ? " isOk" : receipt.status === "rejected" ? " isErr" : " isWarn")
+          },
+          h("strong", null, t(tab.action === "create" ? "agentNew" : tab.action === "interrupt" ? "agentInterrupt" : "agentSend")),
+          h(
+            "span",
+            { className: "agNoticeText" },
+            t(receipt.status === "accepted" ? "agentAccepted" : receipt.status === "rejected" ? "agentRejected" : receipt.status === "pending" ? "agentPending" : "agentUnknown"),
+            receipt.reason ? " \xB7 " + (receipt.reason === "ACP_SESSION_BUSY" || receipt.reason === "CODEX_SESSION_BUSY" ? t("agentBusy") : receipt.reason === "REMOTE_PREFLIGHT_FAILED" ? t("agentPreflight") : receipt.reason) : ""
+          ),
+          uncertain(receipt) ? h("button", {
+            type: "button",
+            className: "agBtn",
+            disabled: tab.busy,
+            onClick: () => void m.reconcile(tab)
+          }, t("agentReview")) : null,
+          uncertain(receipt) && !tab.busy ? h("button", {
+            type: "button",
+            className: "agBtn isDangerSoft",
+            onClick: () => props.onRequestConfirm({
+              kind: "reset",
+              title: t("agentReset"),
+              meta: fullMeta,
+              body: t("agentChecked"),
+              confirmLabel: t("agentConfirmRun"),
+              tone: "danger",
+              tabKey: key,
+              onConfirm: () => m.resetReceipt(tab)
+            })
+          }, t("agentReset")) : null
+        ) : null,
+        compactState ? h(
+          "div",
+          {
+            className: "agNoticeStrip" + (compactState.status === "succeeded" ? " isOk" : compactState.status === "failed" ? " isErr" : compactState.status === "unconfirmed" ? " isWarn" : compactBusy ? " isRunning" : "")
+          },
+          h(
+            "span",
+            { className: "agNoticeText" },
+            compactState.status === "succeeded" ? compactState.message || t("agentCompactSucceeded") : compactState.status === "failed" ? compactState.message || t("agentCompactFailed") : compactState.status === "cancelled" ? compactState.message || t("agentCompactCancelled") : compactState.status === "unconfirmed" ? t("agentCompactUnconfirmed") : compactState.status === "rejected" ? compactState.message || t("agentCompactFailed") : t("agentCompactRunning")
+          ),
+          compactBusy || compactUnconfirmed ? h("button", {
+            type: "button",
+            className: "agBtn",
+            disabled: !!compactState.checking,
+            onClick: () => void m.checkCompaction(tab)
+          }, t("agentCompactCheckStatus")) : null,
+          compactBusy ? null : h("button", {
+            type: "button",
+            className: "agBtn isGhost",
+            onClick: () => m.dismissCompaction(tab)
+          }, t("agentCompactDismiss"))
+        ) : null
+      ) : null;
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/modals.ts
+  init_page_globals();
+  function createModals(React, t, icons, PopoverMenu) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m, confirm, addWs, renameDlg, lightbox } = props;
+      return h(
+        React.Fragment,
+        null,
+        confirm ? (() => {
+          let confirmTab = confirm.tabKey ? m.tabs.get(confirm.tabKey) : void 0, confirmDisabled = confirm.kind === "compact" && (!confirmTab || confirmTab.busy || uncertain(confirmTab.receipt) || m.loading.has("native") || confirmTab.compaction !== void 0 && ["submitting", "accepted", "running", "unconfirmed"].includes(confirmTab.compaction.status)) || confirm.kind === "permission" && (!confirmTab || !!confirmTab.selectingControl || confirmTab.busy || m.loading.has("native")) || confirm.kind === "interrupt" && (!confirmTab || confirmTab.busy || uncertain(confirmTab.receipt) || m.loading.has("native")) || confirm.kind === "reset" && (!confirmTab || confirmTab.busy || !uncertain(confirmTab.receipt)) || confirm.kind === "native" && (m.writing || m.loading.has("native")) || confirm.kind === "archiveSession" && (confirmTab && (confirmTab.busy || uncertain(confirmTab.receipt)) || (confirm.tabKey ? m.mutating.has(`archive:${confirm.tabKey}`) : !1)) || confirm.kind === "deleteWorkspace" && (confirm.tabKey ? m.mutating.has(`ws:del:${confirm.tabKey}`) : !1), toneClass = confirm.tone === "danger" ? " isDanger" : confirm.tone === "warning" ? " isWarning" : "", btnClass = confirm.tone === "danger" ? "agBtn isDanger" : confirm.tone === "warning" ? "agBtn isWarning" : "agBtn isPrimary", confirmIcon = confirm.kind === "native" ? icons.external(15) : confirm.tone === "danger" || confirm.tone === "warning" ? icons.alert(15) : icons.send(14);
+          return h("div", {
+            className: "agBackdrop isCenter",
+            onMouseDown: (e) => {
+              e.target === e.currentTarget && props.onCloseConfirm();
+            }
+          }, h(
+            "div",
+            { className: "agModal" + toneClass, role: "dialog", "aria-modal": "true", "aria-label": confirm.title },
+            h("div", { className: "agModalHead" }, confirmIcon, h("h3", null, confirm.title)),
+            h("div", { className: "agModalMeta" }, confirm.meta),
+            confirm.body ? h("p", { className: "agModalBody" }, confirm.body) : null,
+            confirm.preview ? h("div", { className: "agModalMeta" }, confirm.preview) : null,
+            h(
+              "div",
+              { className: "agModalActions" },
+              h("button", { type: "button", className: "agBtn", onClick: props.onCloseConfirm }, t("agentConfirmCancel")),
+              h("button", { type: "button", className: btnClass, disabled: confirmDisabled, onClick: confirm.onConfirm }, confirm.confirmLabel)
+            )
+          ));
+        })() : null,
+        addWs ? h("div", {
+          className: "agBackdrop isCenter",
+          onMouseDown: (e) => {
+            e.target === e.currentTarget && !addWs.saving && props.onUpdateAddWs(() => null);
+          }
+        }, h(
+          "div",
+          { className: "agModal", role: "dialog", "aria-modal": "true", "aria-label": t("agentAddWorkspace") },
+          h("div", { className: "agModalHead" }, icons.folder(15), h("h3", null, t("agentAddWorkspace"))),
+          h("div", { className: "agModalMeta" }, `${addWs.hostLabel} \xB7 ${addWs.backend}`),
+          addWs.backends.length > 1 ? h(PopoverMenu, {
+            trigger: h(
+              React.Fragment,
+              null,
+              h("span", { className: "agPillBtnLabel" }, addWs.backend),
+              icons.chevronDown(11)
+            ),
+            triggerClassName: "agBtn",
+            triggerTitle: addWs.backend,
+            disabled: addWs.saving,
+            placement: "down",
+            align: "left",
+            minWidth: 160,
+            options: addWs.backends.map((b) => ({
+              id: b,
+              label: b,
+              selected: b === addWs.backend,
+              onSelect: () => {
+                props.onUpdateAddWs((prev) => prev && { ...prev, backend: b, path: "", listing: void 0, error: void 0 }), props.onLoadDir(addWs.hostId, b, void 0, !0);
+              }
+            }))
+          }) : null,
+          h("input", {
+            type: "text",
+            className: "agModalInput",
+            placeholder: t("agentDirPathPlaceholder"),
+            value: addWs.path,
+            disabled: addWs.saving,
+            autoFocus: !0,
+            onChange: (e) => {
+              let val = e.target.value;
+              props.onUpdateAddWs((prev) => prev && { ...prev, path: val });
+            },
+            onKeyDown: (e) => {
+              e.isComposing || e.key === "Enter" && addWs.path.trim() && (e.preventDefault(), props.onLoadDir(addWs.hostId, addWs.backend, addWs.path.trim()));
+            }
+          }),
+          addWs.backend !== "harness" ? h("input", {
+            type: "text",
+            className: "agModalInput",
+            placeholder: t("agentWorkspaceTitlePlaceholder"),
+            value: addWs.title,
+            maxLength: 256,
+            disabled: addWs.saving,
+            onChange: (e) => {
+              let val = e.target.value;
+              props.onUpdateAddWs((prev) => prev && { ...prev, title: val });
+            }
+          }) : null,
+          addWs.listing?.crumbs?.length ? h(
+            "div",
+            { className: "agDirCrumbs" },
+            ...addWs.listing.crumbs.map((c, idx) => h("button", {
+              key: `${c.path}-${idx}`,
+              type: "button",
+              className: "agDirCrumb",
+              disabled: addWs.loading || addWs.saving,
+              onClick: () => props.onLoadDir(addWs.hostId, addWs.backend, c.path, !0)
+            }, c.name || c.path))
+          ) : null,
+          h(
+            "div",
+            { className: "agDirList", "aria-label": t("agentSelectDirectory") },
+            addWs.loading ? h("div", { className: "agSidebarEmpty", style: { padding: 8 } }, t("agentWaiting")) : addWs.listing?.entries?.length ? addWs.listing.entries.map((entry) => h("button", {
+              key: entry.path,
+              type: "button",
+              className: "agDirEntry",
+              disabled: addWs.saving,
+              onClick: () => props.onLoadDir(addWs.hostId, addWs.backend, entry.path, !0)
+            }, icons.folder(12), h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.name))) : h("div", { className: "agSidebarEmpty", style: { padding: 8 } }, t("agentEmpty"))
+          ),
+          addWs.error ? h("div", { className: "agInteractionErr" }, addWs.error) : null,
+          h(
+            "div",
+            { className: "agModalActions" },
+            h("button", { type: "button", className: "agBtn", disabled: addWs.saving, onClick: () => props.onUpdateAddWs(() => null) }, t("agentConfirmCancel")),
+            h("button", {
+              type: "button",
+              className: "agBtn isPrimary",
+              disabled: addWs.saving || !addWs.path.trim(),
+              onClick: () => {
+                let dirPath = addWs.path.trim();
+                dirPath && (props.onUpdateAddWs((prev) => prev && { ...prev, saving: !0, error: void 0 }), m.createWorkspace(addWs.hostId, addWs.backend, dirPath, addWs.title.trim() || void 0).then((ws) => {
+                  ws ? (props.onUpdateAddWs(() => null), props.onOpenCreatedWorkspace(ws, addWs.title.trim() || dirPath)) : props.onUpdateAddWs((prev) => prev && { ...prev, saving: !1, error: t("agentActionFailed") });
+                }, () => {
+                  props.onUpdateAddWs((prev) => prev && { ...prev, saving: !1, error: t("agentActionFailed") });
+                }));
+              }
+            }, t("agentAddWorkspace"))
+          )
+        )) : null,
+        renameDlg ? (() => {
+          let submitRename = () => {
+            let nextTitle = renameDlg.title.trim();
+            if (!nextTitle || renameDlg.busy) return;
+            let target = {
+              hostId: renameDlg.hostId,
+              backend: renameDlg.backend,
+              workspaceId: renameDlg.workspaceId,
+              sessionId: renameDlg.sessionId
+            };
+            props.onUpdateRename((prev) => prev && { ...prev, busy: !0, error: void 0 }), m.renameSession(target, nextTitle).then((ok) => {
+              ok ? props.onUpdateRename(() => null) : props.onUpdateRename((prev) => prev && { ...prev, busy: !1, error: t("agentActionFailed") });
+            }, () => {
+              props.onUpdateRename((prev) => prev && { ...prev, busy: !1, error: t("agentActionFailed") });
+            });
+          };
+          return h("div", {
+            className: "agBackdrop isCenter",
+            onMouseDown: (e) => {
+              e.target === e.currentTarget && !renameDlg.busy && props.onUpdateRename(() => null);
+            }
+          }, h(
+            "div",
+            { className: "agModal", role: "dialog", "aria-modal": "true", "aria-label": t("agentRenameSession") },
+            h("div", { className: "agModalHead" }, icons.edit(14), h("h3", null, t("agentRenameSession"))),
+            h("input", {
+              type: "text",
+              className: "agModalInput",
+              placeholder: t("agentRenamePlaceholder"),
+              value: renameDlg.title,
+              maxLength: 256,
+              disabled: renameDlg.busy,
+              autoFocus: !0,
+              onFocus: (e) => e.target.select(),
+              onChange: (e) => {
+                let val = e.target.value;
+                props.onUpdateRename((prev) => prev && { ...prev, title: val });
+              },
+              onKeyDown: (e) => {
+                e.isComposing || e.key === "Enter" && (e.preventDefault(), submitRename());
+              }
+            }),
+            renameDlg.error ? h("div", { className: "agInteractionErr" }, renameDlg.error) : null,
+            h(
+              "div",
+              { className: "agModalActions" },
+              h("button", { type: "button", className: "agBtn", disabled: renameDlg.busy, onClick: () => props.onUpdateRename(() => null) }, t("agentConfirmCancel")),
+              h("button", {
+                type: "button",
+                className: "agBtn isPrimary",
+                disabled: renameDlg.busy || !renameDlg.title.trim(),
+                onClick: submitRename
+              }, t("agentRenameSession"))
+            )
+          ));
+        })() : null,
+        lightbox ? h("div", {
+          className: "agBackdrop isCenter",
+          onMouseDown: (e) => {
+            e.target === e.currentTarget && props.onCloseLightbox();
+          }
+        }, h(
+          "div",
+          { className: "agLightbox", role: "dialog", "aria-modal": "true", "aria-label": t("agentImageLightbox") },
+          h("img", { className: "agLightboxImg", src: lightbox.url, alt: lightbox.alt }),
+          h(
+            "div",
+            { className: "agModalActions" },
+            h("button", { type: "button", className: "agBtn", onClick: props.onCloseLightbox }, t("close"))
+          )
+        )) : null
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/popover.ts
+  init_page_globals();
+  function createPopover(React, icons) {
+    let h = React.createElement;
+    return function(props) {
+      let [open, setOpen] = React.useState(!1), [query, setQuery] = React.useState(""), [activeIdx, setActiveIdx] = React.useState(0), [fixedStyle, setFixedStyle] = React.useState(void 0), wrapRef = React.useRef(null), triggerRef = React.useRef(null), listRef = React.useRef(null), inputRef = React.useRef(null), onOpenChangeRef = React.useRef(props.onOpenChange);
+      onOpenChangeRef.current = props.onOpenChange;
+      let setOpenState = React.useCallback((next) => {
+        setOpen(next), next || (setQuery(""), setActiveIdx(0), setFixedStyle(void 0)), onOpenChangeRef.current?.(next);
+      }, []);
+      React.useEffect(() => {
+        props.disabled && open && setOpenState(!1);
+      }, [props.disabled, open, setOpenState]);
+      let updateFixedPosition = React.useCallback(() => {
+        if (!props.fixed || !triggerRef.current) return;
+        let rect = triggerRef.current.getBoundingClientRect(), menuW = Math.max(props.minWidth ?? 180, 160), estH = 260, openUp = props.placement === "up" || page.innerHeight - rect.bottom < estH && rect.top > estH, left = props.align === "right" ? rect.right - menuW : rect.left;
+        left = Math.max(8, Math.min(left, page.innerWidth - menuW - 8));
+        let style = {
+          position: "fixed",
+          left,
+          top: openUp ? "auto" : Math.min(rect.bottom + 4, page.innerHeight - 60),
+          bottom: openUp ? Math.max(8, page.innerHeight - rect.top + 4) : "auto",
+          right: "auto",
+          zIndex: 80
+        };
+        setFixedStyle(style);
+      }, [props.fixed, props.minWidth, props.placement, props.align]);
+      React.useEffect(() => {
+        if (!open) return;
+        props.fixed && updateFixedPosition();
+        let onDown = (event) => {
+          wrapRef.current && !wrapRef.current.contains(event.target) && setOpenState(!1);
+        }, onKey = (event) => {
+          event.key === "Escape" && !event.isComposing && (event.preventDefault(), event.stopPropagation(), setOpenState(!1));
+        }, onScrollOrResize = () => {
+          props.fixed && setOpenState(!1);
+        };
+        return pageDocument.addEventListener("mousedown", onDown), pageDocument.addEventListener("keydown", onKey, !0), props.fixed && (page.addEventListener("resize", onScrollOrResize), page.addEventListener("scroll", onScrollOrResize, !0)), () => {
+          pageDocument.removeEventListener("mousedown", onDown), pageDocument.removeEventListener("keydown", onKey, !0), props.fixed && (page.removeEventListener("resize", onScrollOrResize), page.removeEventListener("scroll", onScrollOrResize, !0));
+        };
+      }, [open, props.fixed, updateFixedPosition, setOpenState]), React.useEffect(() => {
+        open && props.searchable && requestAnimationFrame(() => inputRef.current?.focus());
+      }, [open, props.searchable]), React.useEffect(() => {
+        if (!open || !listRef.current) return;
+        let activeEl = listRef.current.querySelector(".isActive");
+        activeEl && typeof activeEl.scrollIntoView == "function" && activeEl.scrollIntoView({ block: "nearest" });
+      }, [open, activeIdx]);
+      let trimmed = query.trim().toLowerCase(), filtered = trimmed ? props.options.filter((opt) => opt.label.toLowerCase().includes(trimmed) || (opt.description ?? "").toLowerCase().includes(trimmed) || (opt.group ?? "").toLowerCase().includes(trimmed) || opt.id.toLowerCase().includes(trimmed)) : props.options, enabledIndices = filtered.map((opt, idx) => opt.disabled ? -1 : idx).filter((idx) => idx >= 0), handleKeyNav = (event, allowEnterSelect) => {
+        if (!(event.isComposing || !enabledIndices.length)) {
+          if (event.key === "ArrowDown")
+            event.preventDefault(), setActiveIdx((prev) => (prev + 1) % enabledIndices.length);
+          else if (event.key === "ArrowUp")
+            event.preventDefault(), setActiveIdx((prev) => (prev - 1 + enabledIndices.length) % enabledIndices.length);
+          else if (allowEnterSelect && event.key === "Enter") {
+            event.preventDefault();
+            let targetIdx = enabledIndices[activeIdx % enabledIndices.length], opt = targetIdx !== void 0 ? filtered[targetIdx] : void 0;
+            opt && !opt.disabled && (setOpenState(!1), opt.onSelect());
+          }
+        }
+      }, placement = props.placement ?? "down", align = props.align ?? "left", lastGroup;
+      return h(
+        "div",
+        { className: "agPopWrap", ref: wrapRef },
+        h("button", {
+          ref: triggerRef,
+          type: "button",
+          className: (props.triggerClassName ?? "agIconBtn") + (open ? " isOpen" : ""),
+          title: props.triggerTitle,
+          "aria-label": props.triggerAriaLabel ?? props.triggerTitle,
+          "aria-haspopup": "menu",
+          "aria-expanded": open,
+          disabled: props.disabled,
+          onClick: (event) => {
+            event.stopPropagation(), setOpenState(!open);
+          },
+          onKeyDown: (event) => {
+            open && (event.key === "ArrowDown" || event.key === "ArrowUp") && handleKeyNav(event, !1);
+          }
+        }, props.trigger),
+        open ? h(
+          "div",
+          {
+            className: `agPopover ${props.fixed ? "" : `${placement === "up" ? "isUp" : "isDown"} ${align === "right" ? "isRight" : "isLeft"}`}`,
+            role: "menu",
+            style: {
+              ...props.minWidth ? { minWidth: props.minWidth } : {},
+              ...fixedStyle ?? {}
+            },
+            onClick: (event) => event.stopPropagation(),
+            onKeyDown: (event) => {
+              event.target !== inputRef.current && handleKeyNav(event, !1);
+            }
+          },
+          props.searchable ? h("input", {
+            ref: inputRef,
+            type: "text",
+            className: "agPopSearch",
+            placeholder: props.searchPlaceholder ?? "",
+            value: query,
+            onChange: (event) => {
+              setQuery(event.target.value), setActiveIdx(0);
+            },
+            onKeyDown: (event) => handleKeyNav(event, !0)
+          }) : null,
+          h(
+            "div",
+            { className: "agPopList", ref: listRef },
+            filtered.length === 0 ? h("div", { className: "agSidebarEmpty", style: { padding: "10px 8px", textAlign: "center" } }, props.emptyText ?? "\u2014") : filtered.map((opt, idx) => {
+              let showGroup = !!opt.group && opt.group !== lastGroup;
+              lastGroup = opt.group;
+              let enabledPos = enabledIndices.indexOf(idx), isActive = enabledPos >= 0 && enabledPos === activeIdx % Math.max(1, enabledIndices.length);
+              return h(
+                React.Fragment,
+                { key: opt.id },
+                opt.separatorBefore ? h("div", { className: "agPopSep", role: "separator" }) : null,
+                showGroup ? h("div", { className: "agPopGroupLabel" }, opt.group) : null,
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    role: "menuitem",
+                    disabled: opt.disabled,
+                    className: "agPopItem" + (isActive && (props.searchable || activeIdx > 0) ? " isActive" : "") + (opt.selected ? " isSelected" : "") + (opt.danger ? " isDanger" : "") + (opt.warn ? " isWarn" : ""),
+                    onClick: () => {
+                      setOpenState(!1), opt.onSelect();
+                    }
+                  },
+                  opt.icon !== void 0 ? h("span", { className: "agPopCheck", style: { color: opt.danger ? "var(--ag-danger)" : opt.warn ? "var(--ag-warn)" : "var(--ag-muted)" } }, opt.icon) : opt.selected !== void 0 ? h("span", { className: "agPopCheck" }, opt.selected ? icons.check(12) : null) : null,
+                  h(
+                    "span",
+                    { className: "agPopItemBody" },
+                    h("span", null, opt.label),
+                    opt.description ? h("span", { className: "agPopItemDesc" }, opt.description) : null
+                  )
+                )
+              );
+            })
+          ),
+          props.footer ?? null
+        ) : null
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/sidebar.ts
+  init_page_globals();
+  function createSidebar(React, t, icons, PopoverMenu) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m } = props, [wsGroupVisible, setWsGroupVisible] = React.useState({}), [threadVisible, setThreadVisible] = React.useState({}), onlineCount = m.hosts?.filter((row) => row.online).length ?? 0, totalHosts = m.hosts?.length ?? 0, allJobs = [...m.watch.jobs.values()], priorityOf = (job) => job.offline ? 5 : job.status === "needs_user_input" ? 0 : job.status === "failed" ? 1 : job.status === "running" ? 2 : m.unread.has(keyOf(job.target)) ? 3 : 4, activeJobs = allJobs.filter((job) => !job.offline && (job.status === "needs_user_input" || job.status === "failed" || job.status === "running" || m.unread.has(keyOf(job.target)))).sort((a, b) => priorityOf(a) - priorityOf(b) || (b.confirmed ?? 0) - (a.confirmed ?? 0)), needsCount = allJobs.filter((j) => !j.offline && j.status === "needs_user_input").length, failedCount = allJobs.filter((j) => !j.offline && j.status === "failed").length, runningCount = allJobs.filter((j) => !j.offline && j.status === "running").length, unreadCount = allJobs.filter((j) => !j.offline && m.unread.has(keyOf(j.target))).length, resolveSessionTitle = (target) => {
+        let key = keyOf(target), tabTitle = m.tabs.get(key)?.title;
+        if (tabTitle && tabTitle !== target.sessionId) return tabTitle;
+        let wsKey = keyOf({ hostId: target.hostId, backend: target.backend, workspaceId: target.workspaceId });
+        return m.lists.get(wsKey)?.sessions.find((row) => row.sessionId === target.sessionId)?.title || tabTitle || target.sessionId || "";
+      };
+      if (props.collapsed && !props.mobileDrawerOpen)
+        return h(
+          "aside",
+          { className: "agSidebar isRail", "aria-label": t("agentResources") },
+          h("button", {
+            type: "button",
+            className: "agIconBtn",
+            title: t("agentExpandResources"),
+            "aria-label": t("agentExpandResources"),
+            onClick: props.onExpand
+          }, icons.panelLeftOpen(14)),
+          h("button", {
+            type: "button",
+            className: "agIconBtn",
+            title: `${t("agentCmdKTrigger")} (\u2318K)`,
+            "aria-label": t("agentCmdKTrigger"),
+            onClick: props.onOpenCmdK
+          }, icons.search(14)),
+          h(
+            "div",
+            { className: "agRailStack" },
+            needsCount > 0 ? h("button", {
+              type: "button",
+              className: "agRailBadge isWarn",
+              title: t("agentNeedsCount", { count: needsCount }),
+              onClick: props.onExpand
+            }, String(needsCount)) : null,
+            failedCount > 0 ? h("button", {
+              type: "button",
+              className: "agRailBadge isDanger",
+              title: `${t("agentFailed")}: ${failedCount}`,
+              onClick: props.onExpand
+            }, String(failedCount)) : null,
+            runningCount > 0 ? h("button", {
+              type: "button",
+              className: "agRailBadge isRunning",
+              title: `${t("agentGroupRunning")}: ${runningCount}`,
+              onClick: props.onExpand
+            }, String(runningCount)) : null,
+            unreadCount > 0 ? h("button", {
+              type: "button",
+              className: "agRailBadge isRunning",
+              title: `${t("agentUnread")}: ${unreadCount}`,
+              onClick: props.onExpand
+            }, String(unreadCount)) : null,
+            m.favorites.size > 0 ? h("button", {
+              type: "button",
+              className: "agRailBadge",
+              title: `${t("agentFavorites")}: ${m.favorites.size}`,
+              onClick: props.onExpand
+            }, `\u2605${m.favorites.size}`) : null
+          ),
+          h(
+            "div",
+            { style: { marginTop: "auto", display: "flex", flexDirection: "column", gap: 6, alignItems: "center" } },
+            h("button", {
+              type: "button",
+              className: "agIconBtn",
+              title: t("refreshRemoteShort"),
+              "aria-label": t("refreshRemoteShort"),
+              onClick: () => void m.refreshAll()
+            }, icons.refresh(13)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn",
+              title: t("remoteTitle"),
+              "aria-label": t("remoteTitle"),
+              onClick: props.onRemoteSettings
+            }, icons.settings(13))
+          )
+        );
+      let renderThreadDot = (threadKey, listRunning) => {
+        let job = m.watch.jobs.get(threadKey);
+        if (job && !job.offline) {
+          if (job.status === "needs_user_input") return h("span", { className: "agDot isNeeds" });
+          if (job.status === "failed") return h("span", { className: "agDot isFailed" });
+          if (job.status === "running") return h("span", { className: "agDot isRunning" });
+        }
+        return listRunning ? h("span", { className: "agDot isRunning" }) : m.unread.has(threadKey) ? h("span", { className: "agDot isUnread" }) : h("span", { className: "agDot", style: { opacity: 0.35 } });
+      }, renderWorkspaceBlock = (ws) => {
+        let wsKey = keyOf(ws), isExpanded = props.expandedWorkspaces.has(wsKey), list = m.lists.get(wsKey), listLoading = m.loading.has(wsKey), listError = m.errors.has(wsKey), caps = sessionCapabilities(ws.backend), isSelectedWs = m.selected === wsKey, wsTitle = props.workspaceLabel(ws), isFav = m.favorites.has(wsKey), threads = list ? sortThreadsForSidebar(list.sessions) : [], limit = threadVisible[wsKey] ?? 6, shownThreads = threads.slice(0, limit), hasMoreLocal = threads.length > limit, hasMoreRemote = list?.nextOffset != null;
+        return h(
+          "div",
+          { key: wsKey, className: "agWsBlock" },
+          h(
+            "div",
+            { className: "agWsRow" + (isSelectedWs ? " isSelected" : "") },
+            h("button", {
+              type: "button",
+              className: "agWsExpandBtn",
+              title: wsTitle,
+              "aria-expanded": isExpanded,
+              "aria-label": wsTitle,
+              onClick: (e) => {
+                e.stopPropagation(), props.onToggleWorkspace(ws);
+              }
+            }, h("span", { className: "agChevron" + (isExpanded ? " isOpen" : "") }, icons.chevronRight(11))),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "agWsMainBtn",
+                title: `${wsTitle} \xB7 ${ws.backend}`,
+                onClick: () => props.onOpenTarget(ws, t("agentNew"))
+              },
+              h("span", { className: "agWsTitle" }, wsTitle),
+              h("span", { className: "agBackendTag" }, ws.backend)
+            ),
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm agRowHoverAction",
+              title: t("agentNew"),
+              "aria-label": t("agentNew"),
+              onClick: (e) => {
+                e.stopPropagation(), props.onOpenTarget(ws, t("agentNew"));
+              }
+            }, icons.plus(12)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm agRowHoverAction" + (isFav ? " isActive" : ""),
+              title: t(isFav ? "agentFavoriteRemove" : "agentAddFavorite"),
+              "aria-label": t(isFav ? "agentFavoriteRemove" : "agentAddFavorite"),
+              onClick: (e) => {
+                e.stopPropagation(), isFav ? m.favorite(ws) : m.favorite(ws, wsTitle);
+              }
+            }, icons.star(11, isFav))
+          ),
+          isExpanded ? h(
+            "div",
+            { className: "agThreadsList" },
+            listLoading && !list ? h("div", { className: "agSidebarEmpty" }, t("agentThreadsLoading")) : null,
+            listError ? h(
+              "div",
+              { className: "agSidebarError", style: { display: "flex", alignItems: "center", gap: 6 } },
+              h("span", null, t("agentUnavailable")),
+              h("button", {
+                type: "button",
+                className: "agThreadPager",
+                style: { color: "var(--ag-muted)" },
+                onClick: () => void m.list(ws)
+              }, t("refreshRemoteShort"))
+            ) : null,
+            list && threads.length === 0 ? h("div", { className: "agSidebarEmpty" }, t("agentEmpty")) : null,
+            ...shownThreads.map((row) => {
+              let target = { hostId: ws.hostId, backend: ws.backend, workspaceId: ws.workspaceId, sessionId: row.sessionId }, rowKey = keyOf(target), rowTitle = row.title || row.sessionId, rowTab = m.tabs.get(rowKey), rowLocked = !!rowTab && (rowTab.busy || uncertain(rowTab.receipt)), menuOpts = [];
+              return caps.rename && menuOpts.push({
+                id: "rename",
+                label: t("agentRenameSession"),
+                icon: icons.edit(12),
+                disabled: rowLocked || m.mutating.has(`rename:${rowKey}`),
+                onSelect: () => props.onRequestRename(target, rowTitle)
+              }), caps.pin && menuOpts.push({
+                id: "pin",
+                label: t(row.pinned ? "agentUnpinSession" : "agentPinSession"),
+                icon: icons.pin(12),
+                disabled: m.mutating.has(`pin:${rowKey}`),
+                onSelect: () => {
+                  props.onActionError(rowKey, void 0), m.pinSession(target, !row.pinned).then((ok) => {
+                    ok || props.onActionError(rowKey, t("agentActionFailed"));
+                  }, () => props.onActionError(rowKey, t("agentActionFailed")));
+                }
+              }), caps.fork && menuOpts.push({
+                id: "fork",
+                label: t("agentForkSession"),
+                icon: icons.fork(12),
+                disabled: rowLocked || m.mutating.has(`fork:${rowKey}`),
+                onSelect: () => {
+                  props.onActionError(rowKey, void 0), m.forkSession(target).then((next) => {
+                    next || props.onActionError(rowKey, t("agentActionFailed"));
+                  }, () => props.onActionError(rowKey, t("agentActionFailed")));
+                }
+              }), caps.archive && menuOpts.push({
+                id: "archive",
+                label: t("agentArchiveSession"),
+                icon: icons.archive(12),
+                danger: !0,
+                disabled: rowLocked || m.mutating.has(`archive:${rowKey}`),
+                separatorBefore: menuOpts.length > 0,
+                onSelect: () => props.onRequestArchive(target, rowTitle)
+              }), h(
+                "div",
+                { key: row.sessionId, className: "agThreadRow" + (m.selected === rowKey ? " isSelected" : "") },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "agThreadBtn",
+                    title: rowTitle,
+                    onClick: () => props.onOpenTarget(target, rowTitle)
+                  },
+                  renderThreadDot(rowKey, row.running),
+                  h("span", { className: "agThreadTitle" }, rowTitle),
+                  row.updatedAt ? h("span", { className: "agThreadTime" }, formatUpdatedAt(row.updatedAt)) : null
+                ),
+                menuOpts.length > 0 ? h(
+                  "div",
+                  { className: "agRowHoverAction" },
+                  h(PopoverMenu, {
+                    trigger: icons.more(12),
+                    triggerClassName: "agIconBtn isSm",
+                    triggerTitle: t("agentMoreActions"),
+                    placement: "down",
+                    align: "right",
+                    fixed: !0,
+                    minWidth: 164,
+                    options: menuOpts
+                  })
+                ) : null
+              );
+            }),
+            hasMoreLocal || hasMoreRemote ? h("button", {
+              type: "button",
+              className: "agThreadPager",
+              disabled: listLoading,
+              onClick: () => {
+                let nextLimit = limit + 10;
+                setThreadVisible((prev) => ({ ...prev, [wsKey]: nextLimit })), !hasMoreLocal && hasMoreRemote && list?.nextOffset != null && m.list(ws, list.nextOffset);
+              }
+            }, hasMoreLocal ? `${t("agentShowMore")} (${threads.length - limit})` : t("agentMore")) : null
+          ) : null
+        );
+      };
+      return h(
+        "aside",
+        {
+          className: "agSidebar" + (props.mobileDrawerOpen ? " isDrawer" : ""),
+          "aria-label": t("agentResources")
+        },
+        h(
+          "div",
+          { className: "agSidebarTop" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "agCmdTrigger",
+              title: `${t("agentCmdKTrigger")} (\u2318K)`,
+              onClick: props.onOpenCmdK
+            },
+            icons.search(12),
+            h("span", { className: "agCmdTriggerText" }, t("agentCmdKTrigger")),
+            h("kbd", { className: "agKbd" }, "\u2318K")
+          ),
+          props.mobileDrawerOpen ? null : h("button", {
+            type: "button",
+            className: "agIconBtn isSm",
+            style: { width: 28, height: 28 },
+            title: t("agentCollapseResources"),
+            "aria-label": t("agentCollapseResources"),
+            onClick: props.onCollapse
+          }, icons.panelLeftClose(14))
+        ),
+        h(
+          "div",
+          { className: "agSidebarScroll" },
+          // Attention / Inbox section
+          h(
+            "div",
+            { className: "agNavSection" },
+            h("span", null, t("agentInbox")),
+            activeJobs.length > 0 ? h("span", {
+              className: "agNavBadge" + (needsCount > 0 ? " isWarn" : failedCount > 0 ? " isDanger" : runningCount > 0 ? " isRunning" : "")
+            }, String(activeJobs.length)) : null
+          ),
+          activeJobs.length === 0 ? h(
+            "div",
+            { className: "agCalmPill" },
+            h("span", { className: "agDot isIdle", style: { opacity: 0.65 } }),
+            h("span", null, t("agentInboxCalm"))
+          ) : activeJobs.map((job) => {
+            let jobKey = keyOf(job.target), title = resolveSessionTitle(job.target), isNeeds = job.status === "needs_user_input", dotCls = isNeeds ? "isNeeds" : job.status === "failed" ? "isFailed" : job.status === "running" ? "isRunning" : "isUnread";
+            return h(
+              "button",
+              {
+                key: jobKey,
+                type: "button",
+                className: "agInboxRow" + (m.selected === jobKey ? " isSelected" : "") + (isNeeds ? " isNeeds" : ""),
+                onClick: () => props.onOpenTarget(job.target, title),
+                title: `${title} \xB7 ${props.hostLabel(job.target.hostId)} \xB7 ${job.target.backend}`
+              },
+              h("span", { className: `agDot ${dotCls}` }),
+              h(
+                "div",
+                { className: "agInboxMain" },
+                h("span", { className: "agInboxTitle" }, title),
+                h("span", { className: "agInboxMeta" }, `${props.hostLabel(job.target.hostId)} \xB7 ${job.target.backend}`)
+              ),
+              job.confirmed ? h("span", { className: "agInboxTime" }, formatUpdatedAt(job.confirmed)) : null
+            );
+          }),
+          // Favorites
+          m.favorites.size > 0 ? h(
+            React.Fragment,
+            null,
+            h(
+              "div",
+              { className: "agNavSection" },
+              h("span", null, t("agentFavorites")),
+              h("span", { className: "agNavBadge" }, String(m.favorites.size))
+            ),
+            ...Array.from(m.favorites.values(), (fav) => {
+              let favKey = keyOf(fav.target);
+              return h(
+                "div",
+                { key: favKey, className: "agFavRow" + (m.selected === favKey ? " isSelected" : "") },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "agWsMainBtn",
+                    style: { paddingLeft: 8 },
+                    title: `${fav.alias} \xB7 ${props.hostLabel(fav.target.hostId)} \xB7 ${fav.target.backend}`,
+                    onClick: () => props.onOpenTarget(fav.target, t("agentNew"))
+                  },
+                  icons.star(11, !0),
+                  h("span", { className: "agWsTitle" }, fav.alias),
+                  h("span", { className: "agBackendTag" }, fav.target.backend)
+                ),
+                h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm agRowHoverAction",
+                  title: t("agentNew"),
+                  "aria-label": t("agentNew"),
+                  onClick: (e) => {
+                    e.stopPropagation(), props.onOpenTarget(fav.target, t("agentNew"));
+                  }
+                }, icons.plus(12)),
+                h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm agRowHoverAction",
+                  title: t("agentFavoriteRemove"),
+                  "aria-label": t("agentFavoriteRemove"),
+                  onClick: (e) => {
+                    e.stopPropagation(), m.favorite(fav.target);
+                  }
+                }, icons.close(11))
+              );
+            })
+          ) : null,
+          // Hosts -> Workspaces -> Threads
+          h(
+            "div",
+            { className: "agNavSection" },
+            h("span", null, t("agentResources")),
+            m.loading.has("hosts") ? h("span", null, "\u2026") : null
+          ),
+          m.errors.has("hosts") ? h("div", { className: "agSidebarError" }, t("agentUnavailable")) : null,
+          m.hosts?.length === 0 && !m.errors.has("hosts") ? h("div", { className: "agSidebarEmpty" }, t("agentNoHosts")) : null,
+          ...(m.hosts ?? []).map(({ hostId, online, name: label }) => {
+            let isOpen = props.expandedHosts.has(hostId), catalog = m.catalogs.get(hostId), hostLoading = m.loading.has(hostId), hostError = m.errors.has(hostId), allWs = catalog?.workspaces ?? [], visibleLimit = wsGroupVisible[hostId] ?? 10, shownWs = allWs.slice(0, visibleLimit), remainingWs = allWs.length - shownWs.length;
+            return h(
+              "div",
+              { key: hostId, className: "agHostBlock" },
+              h(
+                "div",
+                { className: "agHostRow" },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "agHostToggle",
+                    "aria-expanded": isOpen,
+                    onClick: () => props.onToggleHost(hostId, !isOpen)
+                  },
+                  h("span", { className: "agChevron" + (isOpen ? " isOpen" : "") }, icons.chevronRight(11)),
+                  h("span", { className: "agDot " + (online ? "isOnline" : "isOffline") }),
+                  h("span", { className: "agHostName" }, label),
+                  online ? null : h("span", { style: { fontSize: 10, color: "var(--ag-dim)", flexShrink: 0, whiteSpace: "nowrap" } }, t("agentOffline"))
+                ),
+                online ? h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm agRowHoverAction",
+                  title: t("agentAddWorkspace"),
+                  "aria-label": t("agentAddWorkspace"),
+                  onClick: (e) => {
+                    e.stopPropagation(), props.onOpenAddWorkspace(hostId, label);
+                  }
+                }, icons.plus(12)) : null
+              ),
+              isOpen ? h(
+                "div",
+                { className: "agHostChildren" },
+                hostLoading && !catalog ? h("div", { className: "agSidebarEmpty" }, t("agentThreadsLoading")) : null,
+                hostError || !online ? h("div", { className: "agSidebarError" }, t("agentUnavailable")) : null,
+                ...shownWs.map(renderWorkspaceBlock),
+                allWs.length > 10 ? h(
+                  "div",
+                  { style: { display: "flex", gap: 6, paddingLeft: 4 } },
+                  remainingWs > 0 ? h("button", {
+                    type: "button",
+                    className: "agThreadPager",
+                    onClick: () => setWsGroupVisible((prev) => ({ ...prev, [hostId]: visibleLimit + 10 }))
+                  }, `${t("agentShowMore")} (${remainingWs})`) : null,
+                  visibleLimit > 10 ? h("button", {
+                    type: "button",
+                    className: "agThreadPager",
+                    onClick: () => setWsGroupVisible((prev) => ({ ...prev, [hostId]: 10 }))
+                  }, t("agentShowLess")) : null
+                ) : null,
+                ...(catalog?.unavailable ?? []).map((row) => h("div", { key: row.backend, className: "agSidebarEmpty" }, `${row.backend} \xB7 ${t("agentUnavailable")}`))
+              ) : null
+            );
+          })
+        ),
+        h(
+          "div",
+          { className: "agSidebarFooter" },
+          h(
+            "span",
+            { className: "agHostStatusText" },
+            h("span", { className: "agDot " + (onlineCount > 0 ? "isOnline" : "isOffline") }),
+            h("span", null, m.hosts ? `${onlineCount}/${totalHosts}` : "\u2026")
+          ),
+          h(
+            "div",
+            { style: { display: "inline-flex", alignItems: "center", gap: 2 } },
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              title: t("refreshRemoteShort"),
+              "aria-label": t("refreshRemoteShort"),
+              onClick: () => void m.refreshAll()
+            }, icons.refresh(12)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              title: t("remoteTitle"),
+              "aria-label": t("remoteTitle"),
+              onClick: props.onRemoteSettings
+            }, icons.settings(12))
+          )
+        ),
+        props.mobileDrawerOpen ? null : h("div", {
+          className: "agResizeHandle",
+          role: "separator",
+          "aria-orientation": "vertical",
+          title: t("agentResizeResources"),
+          onMouseDown: props.onStartResize,
+          onDoubleClick: props.onResetResize
+        })
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/styles.ts
+  init_page_globals();
+  var agentStylesCss = `
+.dshAgents {
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  --ag-surface-1: var(--dsw-alias-bg-layer-1, Canvas);
+  --ag-surface-2: var(--dsw-alias-bg-layer-2, color-mix(in srgb, Canvas 96%, CanvasText 4%));
+  --ag-surface-3: var(--dsw-alias-bg-layer-3, color-mix(in srgb, Canvas 92%, CanvasText 8%));
+  --ag-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 5%, transparent));
+  --ag-active: color-mix(in srgb, currentColor 8%, transparent);
+  --ag-border: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 11%, transparent));
+  --ag-border-soft: var(--dsw-alias-border-l3, color-mix(in srgb, currentColor 6.5%, transparent));
+  --ag-rule: 1px solid var(--ag-border);
+  --ag-rule-soft: 1px solid var(--ag-border-soft);
+  --ag-ink: var(--dsw-alias-label-primary, CanvasText);
+  --ag-muted: var(--dsw-alias-label-secondary, color-mix(in srgb, currentColor 64%, transparent));
+  --ag-dim: var(--dsw-alias-label-tertiary, color-mix(in srgb, currentColor 44%, transparent));
+  --ag-brand: var(--dsw-alias-brand-primary, #365fdb);
+  --ag-ok: var(--dsw-alias-state-success-primary, #1f9d55);
+  --ag-warn: var(--dsw-alias-state-warn-primary, #d9822b);
+  --ag-danger: var(--dsw-alias-state-danger-primary, #c43f39);
+  --ag-font: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif);
+  --ag-mono: var(--ds-font-family-code, 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, monospace);
+  --ag-shadow-pop: 0 10px 30px color-mix(in srgb, #000 18%, transparent), 0 1px 3px color-mix(in srgb, #000 10%, transparent);
+  --ag-shadow-modal: 0 24px 64px color-mix(in srgb, #000 32%, transparent);
+  --ag-col-max: 780px;
+  font-family: var(--ag-font);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ag-ink);
+  background: var(--ag-surface-1);
+}
+.dshAgents *, .dshAgents *::before, .dshAgents *::after { box-sizing: border-box; }
+.dshAgents * { scrollbar-width: thin; }
+.dshAgents ::-webkit-scrollbar { width: 6px; height: 6px; }
+.dshAgents ::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 14%, transparent); border-radius: 999px; }
+.dshAgents ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, currentColor 24%, transparent); }
+.dshAgents ::-webkit-scrollbar-track { background: transparent; }
+.dshAgents button, .dshAgents input, .dshAgents textarea {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-align: start;
+}
+.dshAgents input::placeholder, .dshAgents textarea::placeholder { color: var(--ag-dim); opacity: 1; }
+.dshAgents input[type="search"] { -webkit-appearance: none; appearance: none; }
+.dshAgents input[type="search"]::-webkit-search-decoration,
+.dshAgents input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.dshAgents button { cursor: pointer; }
+.dshAgents button:disabled { opacity: 0.42; cursor: not-allowed; }
+.dshAgents button:focus-visible,
+.dshAgents input:focus-visible,
+.dshAgents textarea:focus-visible,
+.dshAgents summary:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ag-brand) 70%, transparent);
+  outline-offset: 1px;
+}
+
+/* Buttons */
+.dshAgents .agBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: var(--ag-rule);
+  background: var(--ag-surface-2);
+  color: var(--ag-ink);
+  transition: background .12s ease, border-color .12s ease, color .12s ease, opacity .12s ease;
+}
+.dshAgents .agBtn:hover:not(:disabled) { background: var(--ag-hover); border-color: color-mix(in srgb, currentColor 18%, transparent); }
+.dshAgents .agBtn.isPrimary { background: var(--ag-brand); border-color: transparent; color: #fff; }
+.dshAgents .agBtn.isPrimary:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-brand) 88%, #000); }
+.dshAgents .agBtn.isWarning { background: var(--ag-warn); border-color: transparent; color: #fff; }
+.dshAgents .agBtn.isWarning:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-warn) 88%, #000); }
+.dshAgents .agBtn.isDanger { background: var(--ag-danger); border-color: transparent; color: #fff; }
+.dshAgents .agBtn.isDanger:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-danger) 88%, #000); }
+.dshAgents .agBtn.isDangerSoft {
+  color: var(--ag-danger);
+  border-color: color-mix(in srgb, var(--ag-danger) 28%, transparent);
+  background: color-mix(in srgb, var(--ag-danger) 7%, transparent);
+}
+.dshAgents .agBtn.isDangerSoft:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-danger) 13%, transparent); }
+.dshAgents .agBtn.isGhost { border-color: transparent; background: transparent; color: var(--ag-muted); padding: 0 8px; }
+.dshAgents .agBtn.isGhost:hover:not(:disabled) { color: var(--ag-ink); background: var(--ag-hover); }
+.dshAgents .agIconBtn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ag-muted);
+  flex: 0 0 auto;
+  transition: background .12s ease, color .12s ease;
+}
+.dshAgents .agIconBtn:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agIconBtn.isActive { color: var(--ag-brand); background: color-mix(in srgb, var(--ag-brand) 10%, transparent); }
+.dshAgents .agIconBtn.isSm { width: 22px; height: 22px; border-radius: 5px; }
+
+/* Two-column layout */
+.dshAgents .agShell {
+  display: grid;
+  grid-template-columns: var(--sidebar-w, 264px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  transition: grid-template-columns .16s ease;
+}
+.dshAgents .agShell.isSidebarCollapsed { grid-template-columns: 48px minmax(0, 1fr); }
+.dshAgents .agShell.isResizing { transition: none; user-select: none; }
+
+/* Sidebar */
+.dshAgents .agSidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--ag-surface-2);
+  border-right: var(--ag-rule);
+  position: relative;
+  z-index: 4;
+}
+.dshAgents .agSidebar.isRail {
+  align-items: center;
+  padding: 10px 6px;
+  gap: 8px;
+}
+.dshAgents .agSidebarTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  flex-shrink: 0;
+}
+.dshAgents .agCmdTrigger {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ag-muted);
+  background: var(--ag-surface-1);
+  border: var(--ag-rule-soft);
+  transition: border-color .12s ease, color .12s ease, background .12s ease;
+}
+.dshAgents .agCmdTrigger:hover { color: var(--ag-ink); border-color: var(--ag-border); }
+.dshAgents .agCmdTriggerText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agKbd {
+  font-family: var(--ag-mono);
+  font-size: 10px;
+  line-height: 1;
+  padding: 2.5px 4.5px;
+  border-radius: 4px;
+  color: var(--ag-dim);
+  background: var(--ag-surface-2);
+  border: var(--ag-rule-soft);
+  flex: 0 0 auto;
+}
+.dshAgents .agSidebarScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dshAgents .agSidebarScroll > * { flex-shrink: 0; }
+.dshAgents .agNavSection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 8px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--ag-dim);
+}
+.dshAgents .agNavSection:first-child { padding-top: 2px; }
+.dshAgents .agNavBadge {
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ag-surface-3);
+  color: var(--ag-muted);
+}
+.dshAgents .agNavBadge.isWarn {
+  color: var(--ag-warn);
+  background: color-mix(in srgb, var(--ag-warn) 16%, transparent);
+}
+.dshAgents .agNavBadge.isRunning {
+  color: var(--ag-brand);
+  background: color-mix(in srgb, var(--ag-brand) 14%, transparent);
+}
+.dshAgents .agNavBadge.isDanger {
+  color: var(--ag-danger);
+  background: color-mix(in srgb, var(--ag-danger) 15%, transparent);
+}
+.dshAgents .agRailBadge.isDanger { color: var(--ag-danger); border-color: color-mix(in srgb, var(--ag-danger) 42%, transparent); background: color-mix(in srgb, var(--ag-danger) 11%, var(--ag-surface-1)); }
+.dshAgents .agCalmPill {
+  margin: 0 2px 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--ag-dim);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dshAgents .agInboxRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5.5px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--ag-ink);
+  transition: background .1s ease;
+}
+.dshAgents .agInboxRow:hover { background: var(--ag-hover); }
+.dshAgents .agInboxRow.isSelected { background: var(--ag-active); font-weight: 500; }
+.dshAgents .agInboxRow.isNeeds { background: color-mix(in srgb, var(--ag-warn) 9%, transparent); }
+.dshAgents .agInboxRow.isNeeds:hover { background: color-mix(in srgb, var(--ag-warn) 14%, transparent); }
+.dshAgents .agInboxMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dshAgents .agInboxTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.3; }
+.dshAgents .agInboxMeta { font-size: 10.5px; color: var(--ag-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agInboxTime { font-size: 10px; color: var(--ag-dim); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+
+.dshAgents .agHostBlock { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; }
+.dshAgents .agHostRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 2px;
+  border-radius: 7px;
+}
+.dshAgents .agHostRow:hover { background: var(--ag-hover); }
+.dshAgents .agHostToggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5.5px 6px 5.5px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ag-muted);
+}
+.dshAgents .agHostToggle:hover { color: var(--ag-ink); }
+.dshAgents .agHostName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agChevron { color: var(--ag-dim); display: inline-flex; transition: transform .12s ease; flex: 0 0 auto; }
+.dshAgents .agChevron.isOpen { transform: rotate(90deg); }
+.dshAgents .agRowHoverAction { opacity: 0; transition: opacity .1s ease; }
+.dshAgents .agRowHoverAction:has([aria-expanded="true"]),
+.dshAgents .agHostRow:hover .agRowHoverAction,
+.dshAgents .agHostRow:focus-within .agRowHoverAction,
+.dshAgents .agWsRow:hover .agRowHoverAction,
+.dshAgents .agWsRow:focus-within .agRowHoverAction,
+.dshAgents .agThreadRow:hover .agRowHoverAction,
+.dshAgents .agThreadRow:focus-within .agRowHoverAction,
+.dshAgents .agFavRow:hover .agRowHoverAction,
+.dshAgents .agFavRow:focus-within .agRowHoverAction { opacity: 1; }
+
+.dshAgents .agHostChildren { padding-left: 10px; display: flex; flex-direction: column; gap: 1px; }
+.dshAgents .agWsBlock { display: flex; flex-direction: column; }
+.dshAgents .agWsRow, .dshAgents .agFavRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  padding-right: 2px;
+  min-width: 0;
+}
+.dshAgents .agWsRow:hover, .dshAgents .agFavRow:hover { background: var(--ag-hover); }
+.dshAgents .agWsRow.isSelected, .dshAgents .agFavRow.isSelected { background: var(--ag-active); }
+.dshAgents .agWsExpandBtn {
+  width: 20px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ag-dim);
+  flex: 0 0 auto;
+  border-radius: 5px;
+}
+.dshAgents .agWsExpandBtn:hover { color: var(--ag-ink); }
+.dshAgents .agWsMainBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4.5px 4px;
+  font-size: 12px;
+  color: var(--ag-ink);
+}
+.dshAgents .agWsTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshAgents .agBackendTag {
+  font-family: var(--ag-mono);
+  font-size: 10px;
+  color: var(--ag-dim);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 4.5%, transparent);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.dshAgents .agThreadsList {
+  padding-left: 18px;
+  margin: 1px 0 4px;
+  border-left: 1px solid var(--ag-border-soft);
+  margin-left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dshAgents .agThreadRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  padding-right: 2px;
+  min-width: 0;
+}
+.dshAgents .agThreadRow:hover { background: var(--ag-hover); }
+.dshAgents .agThreadRow.isSelected { background: var(--ag-active); }
+.dshAgents .agThreadBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4.5px 6px;
+  font-size: 12px;
+  color: var(--ag-muted);
+}
+.dshAgents .agThreadRow:hover .agThreadBtn,
+.dshAgents .agThreadRow.isSelected .agThreadBtn { color: var(--ag-ink); }
+.dshAgents .agThreadRow.isSelected .agThreadBtn { font-weight: 500; }
+.dshAgents .agThreadTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agThreadTime { font-size: 10px; color: var(--ag-dim); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.dshAgents .agThreadPager {
+  padding: 3px 6px;
+  font-size: 11px;
+  color: var(--ag-dim);
+  border-radius: 5px;
+  width: fit-content;
+}
+.dshAgents .agThreadPager:hover { color: var(--ag-ink); background: var(--ag-hover); }
+.dshAgents .agSidebarEmpty { padding: 4px 8px; font-size: 11px; color: var(--ag-dim); }
+.dshAgents .agSidebarError { padding: 4px 8px; font-size: 11px; color: var(--ag-danger); }
+.dshAgents .agSidebarFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-top: var(--ag-rule-soft);
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ag-dim);
+}
+.dshAgents .agHostStatusText { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agRailStack { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.dshAgents .agRailBadge {
+  min-width: 26px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ag-surface-1);
+  border: var(--ag-rule-soft);
+  color: var(--ag-muted);
+}
+.dshAgents .agRailBadge.isWarn { color: var(--ag-warn); border-color: color-mix(in srgb, var(--ag-warn) 40%, transparent); background: color-mix(in srgb, var(--ag-warn) 12%, var(--ag-surface-1)); }
+.dshAgents .agRailBadge.isRunning { color: var(--ag-brand); border-color: color-mix(in srgb, var(--ag-brand) 36%, transparent); background: color-mix(in srgb, var(--ag-brand) 10%, var(--ag-surface-1)); }
+.dshAgents .agResizeHandle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 8;
+  touch-action: none;
+}
+.dshAgents .agResizeHandle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background .12s ease;
+}
+.dshAgents .agResizeHandle:hover::after,
+.dshAgents .agShell.isResizing .agResizeHandle::after { background: color-mix(in srgb, var(--ag-brand) 60%, transparent); }
+
+/* Status dots */
+.dshAgents .agDot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--ag-dim);
+}
+.dshAgents .agDot.isOnline, .dshAgents .agDot.isIdle { background: var(--ag-ok); }
+.dshAgents .agDot.isOffline { background: color-mix(in srgb, currentColor 22%, transparent); }
+.dshAgents .agDot.isRunning { background: var(--ag-brand); animation: dshAgPulse 1.3s ease-in-out infinite; }
+.dshAgents .agDot.isNeeds { background: var(--ag-warn); }
+.dshAgents .agDot.isFailed, .dshAgents .agDot.isUnavailable { background: var(--ag-danger); }
+.dshAgents .agDot.isUnread { background: var(--ag-brand); }
+
+/* Main Stage */
+.dshAgents .agMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ag-surface-1);
+  position: relative;
+}
+
+/* Single-row 44px Header */
+.dshAgents .agHeader {
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: var(--ag-rule-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  background: var(--ag-surface-1);
+  position: relative;
+  z-index: 6;
+}
+.dshAgents .agHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.dshAgents .agHeaderMobileToggle { display: none; }
+.dshAgents .agCrumb {
+  font-size: 12px;
+  color: var(--ag-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 42%;
+  flex: 0 1 auto;
+}
+.dshAgents .agCrumbSep { color: var(--ag-dim); opacity: 0.55; flex: 0 0 auto; }
+.dshAgents .agHeaderTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ag-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 46%;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.dshAgents .agHeaderTitle.isEditable { cursor: text; }
+.dshAgents .agHeaderTitle.isEditable:hover { background: var(--ag-hover); }
+.dshAgents .agInlineRename {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--ag-brand);
+  background: var(--ag-surface-1);
+  min-width: 140px;
+  max-width: 340px;
+}
+.dshAgents .agHeaderState {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--ag-dim);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.dshAgents .agHeaderState.isNeeds { color: var(--ag-warn); font-weight: 500; }
+.dshAgents .agHeaderState.isRunning { color: var(--ag-brand); }
+.dshAgents .agHeaderState.isFailed, .dshAgents .agHeaderState.isUnavailable { color: var(--ag-danger); }
+.dshAgents .agHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+.dshAgents .agInlineAlert {
+  max-width: var(--ag-col-max);
+  width: calc(100% - 36px);
+  margin: 6px auto 0;
+  font-size: 12px;
+  color: var(--ag-danger);
+  flex-shrink: 0;
+}
+
+/* Transcript Scroll Area */
+.dshAgents .agScrollWrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.dshAgents .agScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 20px 24px 28px;
+}
+.dshAgents .agColumn {
+  width: 100%;
+  max-width: var(--ag-col-max);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dshAgents .agColumn > * { flex-shrink: 0; }
+.dshAgents .agEarlierWrap { display: flex; justify-content: center; padding-bottom: 4px; }
+.dshAgents .agJumpBottom {
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  z-index: 5;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--ag-surface-1);
+  border: var(--ag-rule);
+  color: var(--ag-ink);
+  box-shadow: var(--ag-shadow-pop);
+}
+.dshAgents .agJumpBottom:hover { background: var(--ag-surface-2); }
+
+/* User Prompt Bubble (right-aligned, matching RN app) */
+.dshAgents .agPromptWrap {
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(84%, 620px);
+  min-width: 0;
+}
+.dshAgents .agPrompt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 14px 4px 14px 14px;
+  background: color-mix(in srgb, var(--ag-brand) 10%, var(--ag-surface-2));
+  border: 1px solid color-mix(in srgb, var(--ag-brand) 18%, var(--ag-border));
+}
+.dshAgents .agPrompt.isMediaOnly {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.dshAgents .agPrompt .agImgGallery { justify-content: flex-end; }
+.dshAgents .agPromptText {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  text-align: start;
+  font-family: var(--ag-font);
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--ag-ink);
+}
+.dshAgents .agPromptText.isClamped {
+  max-height: 220px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 72%, transparent 100%);
+}
+.dshAgents .agPromptToggle {
+  align-self: flex-end;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ag-muted);
+  padding: 1px 0;
+}
+.dshAgents .agPromptToggle:hover { color: var(--ag-ink); }
+.dshAgents .agReminderTag {
+  font-size: 11px;
+  color: var(--ag-dim);
+  max-width: 100%;
+  align-self: flex-end;
+  text-align: end;
+}
+.dshAgents .agReminderTag > summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  padding: 1px 0;
+  user-select: none;
+}
+.dshAgents .agReminderTag > summary::-webkit-details-marker { display: none; }
+.dshAgents .agReminderTag > summary:hover { color: var(--ag-muted); }
+.dshAgents .agReminderBody {
+  margin: 4px 0 0;
+  padding: 7px 10px;
+  border-left: 1.5px solid var(--ag-border);
+  text-align: start;
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+  color: var(--ag-muted);
+  user-select: text;
+}
+
+/* Assistant Prose (borderless, high-readability markdown) */
+.dshAgents .agProse {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13.5px;
+  line-height: 1.66;
+  color: var(--ag-ink);
+  user-select: text;
+  overflow-wrap: anywhere;
+  padding: 1px 2px;
+}
+.dshAgents .agProse p { margin: 0; }
+.dshAgents .agProse h1, .dshAgents .agProse h2, .dshAgents .agProse h3, .dshAgents .agProse h4 {
+  margin: 6px 0 1px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.012em;
+}
+.dshAgents .agProse h1 { font-size: 17px; }
+.dshAgents .agProse h2 { font-size: 15px; }
+.dshAgents .agProse h3, .dshAgents .agProse h4 { font-size: 13.5px; }
+.dshAgents .agProse ul, .dshAgents .agProse ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+.dshAgents .agProse blockquote {
+  margin: 0;
+  padding: 4px 12px;
+  border-left: 2px solid var(--ag-border);
+  color: var(--ag-muted);
+}
+.dshAgents .agProse code {
+  font-family: var(--ag-mono);
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ag-surface-2);
+  border: var(--ag-rule-soft);
+}
+.dshAgents .agProse a {
+  color: var(--ag-brand);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--ag-brand) 32%, transparent);
+}
+.dshAgents .agProse a:hover { border-bottom-color: var(--ag-brand); }
+.dshAgents .agTruncNote { font-size: 11px; color: var(--ag-warn); font-style: italic; }
+
+/* Code Block */
+.dshAgents .agCodeBlock {
+  border-radius: 8px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  overflow: hidden;
+}
+.dshAgents .agCodeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 8px 0 12px;
+  border-bottom: var(--ag-rule-soft);
+  font-family: var(--ag-mono);
+  font-size: 10.5px;
+  color: var(--ag-dim);
+}
+.dshAgents .agCodeCopy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--ag-font);
+  font-size: 11px;
+  color: var(--ag-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.dshAgents .agCodeCopy:hover { color: var(--ag-ink); background: var(--ag-hover); }
+.dshAgents .agCodeBlock pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--ag-mono);
+  font-size: 12px;
+  line-height: 1.56;
+  user-select: text;
+}
+.dshAgents .agCodeBlock pre code { padding: 0; border: 0; background: transparent; font-size: inherit; }
+
+/* GFM Table */
+.dshAgents .agTableWrap { overflow-x: auto; border: var(--ag-rule-soft); border-radius: 8px; }
+.dshAgents .agTable { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 1.45; }
+.dshAgents .agTable th, .dshAgents .agTable td {
+  padding: 6px 10px;
+  border-bottom: var(--ag-rule-soft);
+  text-align: start;
+  vertical-align: top;
+}
+.dshAgents .agTable tr:last-child td { border-bottom: 0; }
+.dshAgents .agTable th { background: var(--ag-surface-2); font-weight: 600; color: var(--ag-ink); }
+.dshAgents .agTable tbody tr:hover td { background: color-mix(in srgb, currentColor 2.2%, transparent); }
+
+/* Step Group (flat, no nested card box) */
+.dshAgents .agSteps > summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 7px;
+  margin-left: -7px;
+  max-width: calc(100% + 7px);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ag-muted);
+  user-select: none;
+  transition: background .1s ease, color .1s ease;
+}
+.dshAgents .agSteps > summary::-webkit-details-marker { display: none; }
+.dshAgents .agSteps > summary:hover { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agStepsBody {
+  margin: 4px 0 2px 5px;
+  padding-left: 12px;
+  border-left: 1.5px solid var(--ag-border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* Flat Single-line Tool Activity Row */
+.dshAgents .agTool { min-width: 0; }
+.dshAgents .agTool > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3.5px 7px;
+  margin-left: -7px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ag-muted);
+  user-select: none;
+  min-width: 0;
+  transition: background .1s ease, color .1s ease;
+}
+.dshAgents .agTool > summary::-webkit-details-marker { display: none; }
+.dshAgents .agTool > summary:hover { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agTool.isFailed > summary { color: var(--ag-danger); }
+.dshAgents .agToolLabel { font-weight: 500; color: var(--ag-ink); flex: 0 0 auto; font-size: 12px; }
+.dshAgents .agTool.isFailed .agToolLabel { color: var(--ag-danger); }
+.dshAgents .agToolSummary {
+  font-family: var(--ag-mono);
+  font-size: 11.5px;
+  color: var(--ag-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.dshAgents .agDiffStat {
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.dshAgents .agDiffAdd { color: var(--ag-ok); }
+.dshAgents .agDiffDel { color: var(--ag-danger); }
+.dshAgents .agToolChevron {
+  color: var(--ag-dim);
+  display: inline-flex;
+  transition: transform .12s ease;
+  flex: 0 0 auto;
+}
+.dshAgents .agTool[open] > summary .agToolChevron,
+.dshAgents .agSteps[open] > summary .agToolChevron,
+.dshAgents .agThought[open] > summary .agToolChevron { transform: rotate(90deg); }
+.dshAgents .agToolDetail {
+  margin: 4px 0 6px 6px;
+  padding-left: 12px;
+  border-left: 1.5px solid var(--ag-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.dshAgents .agToolPreLabel {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--ag-dim);
+}
+.dshAgents .agToolPre {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--ag-surface-2);
+  font-family: var(--ag-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 280px;
+  overflow: auto;
+  user-select: text;
+  color: var(--ag-ink);
+}
+
+/* Dual-column Line-Number Diff */
+.dshAgents .agDiff {
+  font-family: var(--ag-mono);
+  font-size: 11.5px;
+  line-height: 1.52;
+  border-radius: 7px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-1);
+  overflow: auto;
+  max-height: 360px;
+  user-select: text;
+}
+.dshAgents .agDiffInner { min-width: max-content; width: 100%; }
+.dshAgents .agDiffRow {
+  display: grid;
+  grid-template-columns: 46px 46px 18px minmax(0, 1fr);
+  width: 100%;
+}
+.dshAgents .agDiffRow.isAdd { background: color-mix(in srgb, var(--ag-ok) 12%, transparent); }
+.dshAgents .agDiffRow.isDel { background: color-mix(in srgb, var(--ag-danger) 12%, transparent); }
+.dshAgents .agDiffRow.isHunk { background: color-mix(in srgb, var(--ag-brand) 8%, transparent); color: var(--ag-muted); }
+.dshAgents .agDiffRow.isMeta { color: var(--ag-dim); background: var(--ag-surface-2); }
+.dshAgents .agDiffGutter {
+  padding: 0 6px 0 4px;
+  text-align: right;
+  color: var(--ag-dim);
+  user-select: none;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.dshAgents .agDiffSign { text-align: center; user-select: none; font-weight: 600; }
+.dshAgents .agDiffRow.isAdd .agDiffSign { color: var(--ag-ok); }
+.dshAgents .agDiffRow.isDel .agDiffSign { color: var(--ag-danger); }
+.dshAgents .agDiffRow.isFullRow { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.dshAgents .agDiffCode { padding-right: 12px; white-space: pre; }
+.dshAgents .agDiffFull { grid-column: 1 / -1; padding: 1px 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+
+/* Low-noise Thinking Row (no purple box) */
+.dshAgents .agThought > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2.5px 7px;
+  margin-left: -7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--ag-dim);
+  user-select: none;
+}
+.dshAgents .agThought > summary::-webkit-details-marker { display: none; }
+.dshAgents .agThought > summary:hover { color: var(--ag-muted); background: var(--ag-hover); }
+.dshAgents .agThoughtPreview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; font-style: italic; }
+.dshAgents .agThoughtBody {
+  margin: 4px 0 6px 6px;
+  padding: 2px 0 2px 12px;
+  border-left: 1.5px solid var(--ag-border-soft);
+  font-size: 12px;
+  line-height: 1.56;
+  color: var(--ag-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
+  user-select: text;
+}
+
+/* Context & Turn divider */
+.dshAgents .agContextRow > summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ag-dim);
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 5px;
+  user-select: none;
+}
+.dshAgents .agContextRow > summary::-webkit-details-marker { display: none; }
+.dshAgents .agContextRow > summary:hover { color: var(--ag-muted); background: var(--ag-hover); }
+.dshAgents .agTurnDivider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10.5px;
+  color: var(--ag-dim);
+  padding: 2px 0;
+}
+.dshAgents .agTurnDivider::before, .dshAgents .agTurnDivider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--ag-border-soft);
+}
+.dshAgents .agTurnDivider.isFailed { color: var(--ag-danger); }
+
+/* Live Activity Row */
+.dshAgents .agLiveRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ag-muted);
+  padding: 4px 0;
+  max-width: 100%;
+  min-width: 0;
+}
+.dshAgents .agLiveLabel {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshAgents .agLiveTime {
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  color: var(--ag-dim);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.dshAgents .agApprovalInline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border-left: 2px solid var(--ag-warn);
+  background: color-mix(in srgb, var(--ag-warn) 8%, transparent);
+  font-size: 12px;
+  color: var(--ag-warn);
+}
+
+/* Images */
+.dshAgents .agImgGallery { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.dshAgents .agImgCard {
+  padding: 0;
+  border-radius: 7px;
+  border: var(--ag-rule-soft);
+  overflow: hidden;
+  background: var(--ag-surface-2);
+  max-width: 160px;
+  max-height: 120px;
+  display: inline-flex;
+}
+.dshAgents .agImgThumb { display: block; max-width: 160px; max-height: 120px; object-fit: cover; }
+
+/* Docked Bottom Area (Interactions + Composer) */
+.dshAgents .agDock {
+  padding: 0 24px 14px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  position: relative;
+}
+.dshAgents .agDockInner {
+  width: 100%;
+  max-width: var(--ag-col-max);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.dshAgents .agDockCards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  max-height: 36vh;
+  overflow-y: auto;
+}
+.dshAgents .agInteractionCard {
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ag-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--ag-warn) 6.5%, var(--ag-surface-1));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dshAgents .agInteractionHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.dshAgents .agInteractionTitle { font-weight: 600; color: var(--ag-warn); display: inline-flex; align-items: center; gap: 5px; }
+.dshAgents .agInteractionSummary { font-size: 12.5px; color: var(--ag-ink); overflow-wrap: anywhere; }
+.dshAgents .agInteractionActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dshAgents .agInteractionWarn { font-size: 11.5px; color: var(--ag-warn); }
+.dshAgents .agInteractionErr { font-size: 11.5px; color: var(--ag-danger); }
+.dshAgents .agQuestionField { display: flex; flex-direction: column; gap: 5px; }
+.dshAgents .agQuestionLabel { font-size: 12.5px; font-weight: 500; color: var(--ag-ink); }
+.dshAgents .agQuestionOpts { display: flex; flex-wrap: wrap; gap: 6px; }
+.dshAgents .agQuestionOpt {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-1);
+  font-size: 12px;
+  color: var(--ag-ink);
+}
+.dshAgents .agQuestionOpt:hover:not(:disabled) { background: var(--ag-hover); }
+.dshAgents .agQuestionOpt.isSelected {
+  border-color: color-mix(in srgb, var(--ag-brand) 60%, transparent);
+  background: color-mix(in srgb, var(--ag-brand) 10%, var(--ag-surface-1));
+  color: var(--ag-brand);
+}
+.dshAgents .agQuestionNum {
+  font-family: var(--ag-mono);
+  font-size: 10px;
+  line-height: 16px;
+  min-width: 16px;
+  text-align: center;
+  border-radius: 4px;
+  background: var(--ag-surface-2);
+  color: var(--ag-dim);
+  flex: 0 0 auto;
+}
+.dshAgents .agQuestionOpt.isSelected .agQuestionNum { background: var(--ag-brand); color: #fff; }
+.dshAgents .agQuestionDesc { display: block; font-size: 11px; color: var(--ag-dim); }
+.dshAgents .agNoticeStrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-2);
+  font-size: 12px;
+  color: var(--ag-muted);
+}
+.dshAgents .agNoticeStrip.isOk { border-color: color-mix(in srgb, var(--ag-ok) 36%, transparent); color: var(--ag-ok); background: color-mix(in srgb, var(--ag-ok) 6%, var(--ag-surface-1)); }
+.dshAgents .agNoticeStrip.isWarn { border-color: color-mix(in srgb, var(--ag-warn) 42%, transparent); color: var(--ag-warn); background: color-mix(in srgb, var(--ag-warn) 7%, var(--ag-surface-1)); }
+.dshAgents .agNoticeStrip.isErr { border-color: color-mix(in srgb, var(--ag-danger) 40%, transparent); color: var(--ag-danger); background: color-mix(in srgb, var(--ag-danger) 6%, var(--ag-surface-1)); }
+.dshAgents .agNoticeStrip.isRunning { border-color: color-mix(in srgb, var(--ag-brand) 36%, transparent); color: var(--ag-brand); background: color-mix(in srgb, var(--ag-brand) 6%, var(--ag-surface-1)); }
+.dshAgents .agNoticeText { flex: 1; min-width: 120px; }
+
+/* Todo progress thin bar */
+.dshAgents .agTodoBar {
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+}
+.dshAgents .agTodoBar > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  color: var(--ag-muted);
+  user-select: none;
+}
+.dshAgents .agTodoBar > summary::-webkit-details-marker { display: none; }
+.dshAgents .agTodoTrack { width: 52px; height: 3.5px; border-radius: 999px; background: var(--ag-surface-3); overflow: hidden; flex: 0 0 auto; }
+.dshAgents .agTodoFill { height: 100%; background: var(--ag-brand); transition: width .2s ease; }
+.dshAgents .agTodoFill.isDone { background: var(--ag-ok); }
+.dshAgents .agTodoList { border-top: var(--ag-rule-soft); padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 3px; max-height: 150px; overflow-y: auto; }
+.dshAgents .agTodoItem { display: flex; align-items: baseline; gap: 7px; font-size: 12px; color: var(--ag-ink); }
+.dshAgents .agTodoItem.isDone { color: var(--ag-dim); text-decoration: line-through; }
+.dshAgents .agTodoItem.isActive { color: var(--ag-brand); font-weight: 500; }
+
+/* Queued Follow-ups Dock */
+.dshAgents .agQueueDock {
+  margin-bottom: 6px;
+  border-radius: 9px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  overflow: hidden;
+}
+.dshAgents .agQueueHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: var(--ag-rule-soft);
+  font-size: 11px;
+  color: var(--ag-muted);
+}
+.dshAgents .agQueueTitleWrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dshAgents .agQueueTitle { font-weight: 600; color: var(--ag-ink); font-variant-numeric: tabular-nums; }
+.dshAgents .agQueuePausedBadge {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ag-warn);
+  background: color-mix(in srgb, var(--ag-warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ag-warn) 34%, transparent);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.dshAgents .agQueueHeadActions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.dshAgents .agQueueHeadBtn {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ag-muted);
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-1);
+}
+.dshAgents .agQueueHeadBtn:hover:not(:disabled) { color: var(--ag-ink); background: var(--ag-hover); }
+.dshAgents .agQueueHeadBtn.isPrimary {
+  color: var(--ag-brand);
+  border-color: color-mix(in srgb, var(--ag-brand) 38%, transparent);
+  background: color-mix(in srgb, var(--ag-brand) 10%, var(--ag-surface-1));
+}
+.dshAgents .agQueueRowError {
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--ag-danger);
+  border-bottom: var(--ag-rule-soft);
+  background: color-mix(in srgb, var(--ag-danger) 6%, transparent);
+}
+.dshAgents .agQueueList { display: flex; flex-direction: column; max-height: 168px; overflow-y: auto; }
+.dshAgents .agQueueRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 5px 10px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ag-ink);
+}
+.dshAgents .agQueueRow + .agQueueRow { border-top: var(--ag-rule-soft); }
+.dshAgents .agQueueRow.isEditing { align-items: flex-start; padding-top: 6px; padding-bottom: 6px; }
+.dshAgents .agQueueRow.isUnconfirmed { background: color-mix(in srgb, var(--ag-warn) 6%, transparent); }
+.dshAgents .agQueueRow.isErr { background: color-mix(in srgb, var(--ag-danger) 6%, transparent); }
+.dshAgents .agQueueIndex {
+  min-width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ag-surface-3);
+  color: var(--ag-muted);
+  flex: 0 0 auto;
+}
+.dshAgents .agQueueText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agQueueMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--ag-dim);
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.dshAgents .agQueueMeta.isActive { color: var(--ag-brand); }
+.dshAgents .agQueueMeta.isWarn { color: var(--ag-warn); font-weight: 500; }
+.dshAgents .agQueueMeta.isErr { color: var(--ag-danger); font-weight: 600; }
+.dshAgents .agQueueActions { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+.dshAgents .agQueueSteerBtn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ag-ink);
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-1);
+}
+.dshAgents .agQueueSteerBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ag-brand) 10%, var(--ag-surface-1));
+  border-color: color-mix(in srgb, var(--ag-brand) 40%, transparent);
+  color: var(--ag-brand);
+}
+.dshAgents .agQueueSteerBtn:disabled { opacity: .45; cursor: not-allowed; }
+.dshAgents .agQueueEditBox { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dshAgents .agQueueEditInput {
+  width: 100%;
+  min-height: 40px;
+  max-height: 110px;
+  resize: vertical;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-1);
+  color: var(--ag-ink);
+  font-size: 12px;
+  line-height: 1.45;
+  outline: none;
+}
+.dshAgents .agQueueEditInput:focus {
+  border-color: color-mix(in srgb, var(--ag-brand) 52%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-brand) 10%, transparent);
+}
+.dshAgents .agQueueEditHint { font-size: 10.5px; color: var(--ag-dim); }
+
+/* Unified Floating Composer */
+.dshAgents .agComposer {
+  position: relative;
+  border-radius: 13px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-2);
+  padding: 9px 11px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color .14s ease, background .14s ease, box-shadow .14s ease;
+}
+.dshAgents .agComposer:focus-within {
+  background: var(--ag-surface-1);
+  border-color: color-mix(in srgb, var(--ag-brand) 48%, transparent);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ag-brand) 10%, transparent);
+}
+.dshAgents .agComposerTarget {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--ag-dim);
+  padding: 0 2px;
+}
+.dshAgents .agComposerTargetText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agComposer textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 240px;
+  resize: none;
+  overflow-y: auto;
+  padding: 1px 2px;
+  line-height: 1.54;
+  font-size: 13.5px;
+  color: var(--ag-ink);
+  outline: none;
+}
+.dshAgents .agComposer textarea:focus-visible { outline: none; }
+.dshAgents .agComposerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshAgents .agComposerLeft, .dshAgents .agComposerRight {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dshAgents .agPillBtn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ag-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  max-width: 220px;
+  white-space: nowrap;
+  transition: background .1s ease, color .1s ease, border-color .1s ease;
+}
+.dshAgents .agPillBtn:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agPillBtn.isOpen { background: var(--ag-active); color: var(--ag-ink); }
+.dshAgents .agPillBtn.isDanger { color: var(--ag-warn); border-color: color-mix(in srgb, var(--ag-warn) 36%, transparent); background: color-mix(in srgb, var(--ag-warn) 8%, transparent); }
+.dshAgents .agPillBtnLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agSendKeyBtn {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  color: var(--ag-dim);
+  white-space: nowrap;
+}
+.dshAgents .agSendKeyBtn:hover { color: var(--ag-muted); background: var(--ag-hover); }
+.dshAgents .agContextRingBtn {
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ag-muted);
+}
+.dshAgents button.agContextRingBtn:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agContextRingBtn.isWarn { color: var(--ag-warn); }
+.dshAgents .agContextRingBtn.isDanger { color: var(--ag-danger); }
+.dshAgents .agSendBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ag-brand);
+  color: #fff;
+  flex: 0 0 auto;
+  transition: background .12s ease, opacity .12s ease;
+}
+.dshAgents .agSendBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-brand) 88%, #000); }
+.dshAgents .agSendBtn.isStop { background: color-mix(in srgb, var(--ag-danger) 14%, transparent); color: var(--ag-danger); border: 1px solid color-mix(in srgb, var(--ag-danger) 32%, transparent); }
+.dshAgents .agSendBtn.isStop:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-danger) 22%, transparent); }
+.dshAgents .agQueueBtn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--ag-brand);
+  color: #fff;
+}
+.dshAgents .agQueueBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ag-brand) 88%, #000); }
+.dshAgents .agUploadStrip { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 2px; }
+.dshAgents .agUploadChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 3px;
+  border-radius: 7px;
+  border: var(--ag-rule-soft);
+  background: var(--ag-surface-1);
+  font-size: 11.5px;
+  max-width: 210px;
+}
+.dshAgents .agUploadChip.isUnknown { border-color: color-mix(in srgb, var(--ag-warn) 48%, transparent); }
+.dshAgents .agUploadChip.isErr { border-color: color-mix(in srgb, var(--ag-danger) 48%, transparent); }
+.dshAgents .agUploadThumb { width: 26px; height: 26px; border-radius: 4px; object-fit: cover; flex: 0 0 auto; }
+.dshAgents .agUploadName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.dshAgents .agUploadNote { font-size: 11px; color: var(--ag-dim); }
+.dshAgents .agUploadNote.isWarn { color: var(--ag-warn); }
+.dshAgents .agUploadNote.isErr { color: var(--ag-danger); }
+.dshAgents .agAutocomplete {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  background: var(--ag-surface-1);
+  border: var(--ag-rule);
+  border-radius: 10px;
+  box-shadow: var(--ag-shadow-pop);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dshAgents .agAcHead { padding: 4px 8px; font-size: 10px; font-weight: 600; color: var(--ag-dim); text-transform: uppercase; letter-spacing: .04em; }
+.dshAgents .agAcItem {
+  width: 100%;
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+.dshAgents .agAcItem.isSelected, .dshAgents .agAcItem:hover { background: var(--ag-active); color: var(--ag-ink); }
+.dshAgents .agAcMain { font-family: var(--ag-mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agAcDesc { font-size: 11px; color: var(--ag-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+
+/* Popover */
+.dshAgents .agPopWrap { position: relative; display: inline-flex; }
+.dshAgents .agPopover {
+  position: absolute;
+  z-index: 40;
+  min-width: 210px;
+  max-width: 320px;
+  background: var(--ag-surface-1);
+  border: var(--ag-rule);
+  border-radius: 10px;
+  box-shadow: var(--ag-shadow-pop);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dshAgents .agPopover.isUp { bottom: calc(100% + 6px); }
+.dshAgents .agPopover.isDown { top: calc(100% + 6px); }
+.dshAgents .agPopover.isLeft { left: 0; }
+.dshAgents .agPopover.isRight { right: 0; }
+.dshAgents .agPopSearch {
+  width: 100%;
+  padding: 6px 8px;
+  border-bottom: var(--ag-rule-soft);
+  margin-bottom: 3px;
+  font-size: 12px;
+  outline: none;
+}
+.dshAgents .agPopSearch:focus-visible { outline: none; }
+.dshAgents .agPopList { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.dshAgents .agPopGroupLabel { padding: 5px 8px 2px; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ag-dim); }
+.dshAgents .agPopSep { height: 1px; background: var(--ag-border-soft); margin: 3px 6px; }
+.dshAgents .agPopItem {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ag-ink);
+}
+.dshAgents .agPopItem:hover:not(:disabled), .dshAgents .agPopItem.isActive { background: var(--ag-hover); }
+.dshAgents .agPopItem.isSelected { font-weight: 500; }
+.dshAgents .agPopItem.isDanger { color: var(--ag-danger); }
+.dshAgents .agPopItem.isWarn { color: var(--ag-warn); }
+.dshAgents .agPopItemBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dshAgents .agPopItemDesc { font-size: 10.5px; color: var(--ag-dim); line-height: 1.35; }
+.dshAgents .agPopCheck { width: 14px; display: inline-flex; justify-content: center; padding-top: 2px; color: var(--ag-brand); flex: 0 0 auto; }
+.dshAgents .agEffortSeg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  margin-top: 4px;
+  border-radius: 7px;
+  background: var(--ag-surface-2);
+  border-top: var(--ag-rule-soft);
+}
+.dshAgents .agEffortBtn {
+  flex: 1;
+  text-align: center;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--ag-muted);
+}
+.dshAgents .agEffortBtn:hover:not(:disabled) { color: var(--ag-ink); }
+.dshAgents .agEffortBtn.isSelected { background: var(--ag-surface-1); color: var(--ag-ink); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, #000 10%, transparent); }
+
+/* Workspace Home / Empty Hero */
+.dshAgents .agHomeScroll { flex: 1; min-height: 0; overflow-y: auto; padding: 36px 24px 28px; display: flex; flex-direction: column; }
+.dshAgents .agHomeInner { width: 100%; max-width: var(--ag-col-max); margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.dshAgents .agHomeHero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding-top: 12px; }
+.dshAgents .agHomeTitle { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.dshAgents .agHomeMeta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ag-dim); flex-wrap: wrap; justify-content: center; }
+.dshAgents .agHomeHeroActions { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.dshAgents .agRecentSection { display: flex; flex-direction: column; gap: 8px; }
+.dshAgents .agRecentBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.dshAgents .agRecentLabel { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ag-dim); display: inline-flex; align-items: center; gap: 6px; }
+.dshAgents .agSearchBar { display: flex; align-items: center; gap: 6px; flex: 0 1 360px; min-width: 220px; }
+.dshAgents .agSearchWrap { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+.dshAgents .agSearchIcon { position: absolute; left: 9px; color: var(--ag-dim); pointer-events: none; display: inline-flex; }
+.dshAgents .agSearchInput {
+  width: 100%;
+  height: 28px;
+  padding: 0 26px 0 28px;
+  border-radius: 7px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-1);
+  font-size: 12px;
+  color: var(--ag-ink);
+  transition: border-color .12s ease, box-shadow .12s ease;
+}
+.dshAgents .agSearchInput:hover { border-color: color-mix(in srgb, currentColor 20%, transparent); }
+.dshAgents .agSearchInput:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ag-brand) 60%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-brand) 12%, transparent);
+}
+.dshAgents .agSearchClear {
+  position: absolute;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ag-dim);
+}
+.dshAgents .agSearchClear:hover { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agRecentList { border: var(--ag-rule-soft); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.dshAgents .agRecentRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 0;
+  border-bottom: var(--ag-rule-soft);
+  transition: background .1s ease;
+}
+.dshAgents .agRecentRow:last-child { border-bottom: 0; }
+.dshAgents .agRecentRow:hover { background: var(--ag-hover); }
+.dshAgents .agRecentMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+.dshAgents .agRecentTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dshAgents .agRecentMeta { font-size: 11px; color: var(--ag-dim); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; }
+.dshAgents .agRecentActions { display: inline-flex; align-items: center; gap: 2px; opacity: 0; transition: opacity .1s ease; }
+.dshAgents .agRecentRow:hover .agRecentActions, .dshAgents .agRecentRow:focus-within .agRecentActions { opacity: 1; }
+.dshAgents .agTag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--ag-surface-2); color: var(--ag-muted); border: var(--ag-rule-soft); }
+
+.dshAgents .agEmptyStage {
+  margin: auto;
+  text-align: center;
+  padding: 40px 24px;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.dshAgents .agEmptyStage h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.dshAgents .agEmptyStage p { margin: 0; font-size: 12.5px; color: var(--ag-muted); line-height: 1.55; }
+.dshAgents .agEmptyActions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+
+/* Command Palette & Modals */
+.dshAgents .agBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: color-mix(in srgb, #000 42%, transparent);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 18px 24px;
+}
+.dshAgents .agBackdrop.isCenter { align-items: center; padding: 20px; }
+.dshAgents .agPalette {
+  width: min(560px, 100%);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 13px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-1);
+  box-shadow: var(--ag-shadow-modal);
+  overflow: hidden;
+}
+.dshAgents .agPaletteHead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  border-bottom: var(--ag-rule-soft);
+  color: var(--ag-dim);
+}
+.dshAgents .agPaletteInput { flex: 1; min-width: 0; height: 22px; line-height: 22px; font-size: 13.5px; color: var(--ag-ink); outline: none; }
+.dshAgents .agPaletteInput:focus-visible { outline: none; }
+.dshAgents .agPaletteList { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 1px; }
+.dshAgents .agPaletteGroup { padding: 7px 8px 3px; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ag-dim); }
+.dshAgents .agPaletteRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--ag-ink);
+}
+.dshAgents .agPaletteRow.isActive, .dshAgents .agPaletteRow:hover { background: var(--ag-active); }
+.dshAgents .agPaletteMain { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dshAgents .agPaletteSub { font-size: 11px; color: var(--ag-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42%; }
+.dshAgents .agPaletteEmpty { padding: 28px 16px; text-align: center; font-size: 12px; color: var(--ag-dim); }
+
+.dshAgents .agModal {
+  width: min(460px, 100%);
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  border-radius: 13px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-1);
+  box-shadow: var(--ag-shadow-modal);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.dshAgents .agModal.isWarning { border-top: 2.5px solid var(--ag-warn); }
+.dshAgents .agModal.isDanger { border-top: 2.5px solid var(--ag-danger); }
+.dshAgents .agModalHead { display: flex; align-items: center; gap: 9px; }
+.dshAgents .agModalHead h3 { margin: 0; font-size: 14.5px; font-weight: 600; }
+.dshAgents .agModalMeta {
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  color: var(--ag-muted);
+  background: var(--ag-surface-2);
+  border: var(--ag-rule-soft);
+  border-radius: 7px;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dshAgents .agModalBody { margin: 0; font-size: 12.5px; color: var(--ag-muted); line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dshAgents .agModalInput {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: var(--ag-rule);
+  background: var(--ag-surface-2);
+  font-size: 12.5px;
+}
+.dshAgents .agModalActions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 4px; }
+.dshAgents .agDirList {
+  max-height: 210px;
+  overflow-y: auto;
+  border: var(--ag-rule-soft);
+  border-radius: 8px;
+  background: var(--ag-surface-2);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dshAgents .agDirEntry { width: 100%; padding: 5px 8px; border-radius: 5px; display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.dshAgents .agDirEntry:hover:not(:disabled) { background: var(--ag-hover); }
+.dshAgents .agDirCrumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+.dshAgents .agDirCrumb { padding: 2px 5px; border-radius: 4px; font-size: 11px; color: var(--ag-muted); }
+.dshAgents .agDirCrumb:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agLightbox {
+  max-width: 92vw;
+  max-height: 92vh;
+  background: var(--ag-surface-1);
+  border: var(--ag-rule);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--ag-shadow-modal);
+}
+.dshAgents .agLightboxImg { max-width: 88vw; max-height: 78vh; object-fit: contain; border-radius: 6px; }
+.dshAgents .agRemoteSearchBox {
+  border: var(--ag-rule);
+  border-radius: 10px;
+  background: var(--ag-surface-1);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.dshAgents .agRemoteSearchHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: var(--ag-surface-2);
+  border-bottom: var(--ag-rule-soft);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ag-muted);
+}
+.dshAgents .agRemoteSearchList { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; }
+.dshAgents .agRemoteSearchHit {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: var(--ag-rule-soft);
+  font-size: 12.5px;
+  color: var(--ag-ink);
+  transition: background .1s ease;
+}
+.dshAgents .agRemoteSearchHit:last-child { border-bottom: 0; }
+.dshAgents .agRemoteSearchHit:hover { background: var(--ag-hover); }
+.dshAgents .agRemoteSearchHitMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dshAgents .agRemoteSearchHitTitle { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ag-ink); }
+.dshAgents .agRemoteSearchSnippet { font-size: 11.5px; color: var(--ag-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.dshAgents .agRemoteSearchId { font-family: var(--ag-mono); font-size: 10.5px; color: var(--ag-dim); flex: 0 0 auto; white-space: nowrap; }
+.dshAgents .agRemoteSearchEmpty { padding: 12px; font-size: 12px; color: var(--ag-dim); }
+
+@keyframes dshAgPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (hover: none) {
+  .dshAgents .agRowHoverAction,
+  .dshAgents .agRecentActions { opacity: 1; }
+}
+@media (forced-colors: active) {
+  .dshAgents .agDot { border: 1px solid CanvasText; }
+  .dshAgents .agBtn.isPrimary,
+  .dshAgents .agBtn.isWarning,
+  .dshAgents .agBtn.isDanger,
+  .dshAgents .agSendBtn,
+  .dshAgents .agQueueBtn,
+  .dshAgents .agQueueSteerBtn,
+  .dshAgents .agQueueHeadBtn { border: 1px solid ButtonText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dshAgents .agDot.isRunning { animation: none; }
+  .dshAgents * { transition: none !important; }
+}
+@container (max-width: 820px) {
+  .dshAgents .agShell, .dshAgents .agShell.isSidebarCollapsed { grid-template-columns: minmax(0, 1fr); }
+  .dshAgents .agSidebar { display: none; }
+  .dshAgents .agSidebar.isDrawer {
+    display: flex;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(300px, 86%);
+    z-index: 25;
+    box-shadow: var(--ag-shadow-modal);
+  }
+  .dshAgents .agDrawerScrim {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: color-mix(in srgb, #000 32%, transparent);
+  }
+  .dshAgents .agResizeHandle { display: none; }
+  .dshAgents .agHeaderMobileToggle { display: inline-flex; }
+  .dshAgents .agScroll { padding: 14px 14px 24px; }
+  .dshAgents .agDock { padding: 0 14px 12px; }
+  .dshAgents .agHomeScroll { padding: 24px 14px 20px; }
+  .dshAgents .agSearchBar { flex: 1 1 100%; }
+  .dshAgents .agCrumb { max-width: 30%; }
+}
+`;
+
+  // packages/plugin/src/agent-manager/ui/timeline.ts
+  init_page_globals();
+  var LONG_PROMPT_LINES = 14, LONG_PROMPT_CHARS = 900;
+  function createTimeline(React, t, icons) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), [stepToggles, setStepToggles] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
+      React.useEffect(() => {
+        !tab.reading && loadingOlder && setLoadingOlder(!1);
+      }, [tab.reading, loadingOlder]), React.useEffect(() => {
+        if (!isLive) {
+          runStartRef.current = null, setElapsed({ key: tabKey, sec: 0 });
+          return;
+        }
+        let started = Date.now();
+        runStartRef.current = started, setElapsed({ key: tabKey, sec: 0 });
+        let timer = setInterval(() => {
+          runStartRef.current === started && setElapsed({ key: tabKey, sec: Math.floor((Date.now() - started) / 1e3) });
+        }, 1e3);
+        return () => {
+          clearInterval(timer);
+        };
+      }, [isLive, tabKey]);
+      let historyItems = React.useMemo(
+        () => historyRecords ? buildTimeline(historyRecords) : [],
+        [historyRecords]
+      ), timeline = React.useMemo(() => {
+        if (!tab.liveDelta || status === "needs_user_input") return historyItems;
+        let liveSeq = (historyRecords?.at(-1)?.seq ?? 0) + 1, next = [...historyItems];
+        return tab.liveDelta.reasoning && next.push({ kind: "reasoning", seq: liveSeq, text: tab.liveDelta.reasoning, truncated: !1 }), tab.liveDelta.text && next.push({ kind: "assistant", seq: liveSeq + 1, text: tab.liveDelta.text, images: 0, truncated: !1 }), next;
+      }, [historyItems, historyRecords, tab.liveDelta, status]), entries = React.useMemo(
+        () => timeline.length > 0 ? groupTimeline(timeline, { isRunning: isStepsActive, showRaw: !1 }) : [],
+        [timeline, isStepsActive]
+      ), liveActivityLabel = React.useMemo(() => {
+        if (!isLive) return "";
+        for (let i = timeline.length - 1; i >= 0; i--) {
+          let it = timeline[i];
+          if (it.kind === "user" || it.kind === "turn") break;
+          if (it.kind === "tool" && it.status === "running") {
+            let label = shortToolLabel(it.name);
+            return it.summary ? `${label} \xB7 ${it.summary}` : label;
+          }
+        }
+        return t("agentLiveWorking");
+      }, [isLive, timeline]);
+      React.useEffect(() => {
+        let box = scrollRef.current;
+        if (!box) return;
+        if (prevKeyRef.current !== tabKey) {
+          prevKeyRef.current = tabKey, stickyRef.current = !0, anchorRef.current = null, setShowScrollBottom(!1), box.scrollTop = box.scrollHeight;
+          return;
+        }
+        if (anchorRef.current) {
+          let { prevHeight, prevTop } = anchorRef.current;
+          box.scrollHeight > prevHeight && (box.scrollTop = box.scrollHeight - prevHeight + prevTop, anchorRef.current = null);
+          return;
+        }
+        latestSeq === void 0 && liveTick === 0 || stickyRef.current && (box.scrollTop = box.scrollHeight, setShowScrollBottom(!1));
+      }, [tabKey, firstSeq, latestSeq, latestJsonLen, liveTick, isLive]);
+      let handleLoadEarlier = () => {
+        let box = scrollRef.current;
+        stickyRef.current = !1, box && (anchorRef.current = { prevHeight: box.scrollHeight, prevTop: box.scrollTop }), setLoadingOlder(!0), m.read(tab, !0);
+      }, renderInline = (text, prefix) => parseInlineMarkdown(text).map((tok, idx) => {
+        let key = `${prefix}-${idx}`;
+        return tok.type === "code" ? h("code", { key }, tok.value) : tok.type === "bold" ? h("strong", { key }, tok.value) : tok.type === "italic" ? h("em", { key }, tok.value) : tok.type === "link" ? h("a", { key, href: tok.href, target: "_blank", rel: "noreferrer noopener" }, tok.label) : tok.value;
+      }), renderDiff = (lines, keyPrefix) => h(
+        "div",
+        { key: keyPrefix, className: "agDiff" },
+        h(
+          "div",
+          { className: "agDiffInner" },
+          ...lines.map((line, idx) => {
+            if (line.kind === "meta" || line.kind === "hunk")
+              return h("div", {
+                key: `${keyPrefix}-${idx}`,
+                className: "agDiffRow isFullRow " + (line.kind === "hunk" ? "isHunk" : "isMeta")
+              }, h("span", { className: "agDiffFull" }, line.text || " "));
+            let sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ", body = (line.kind === "add" ? line.text.startsWith("+") : line.kind === "del" ? line.text.startsWith("-") : line.text.startsWith(" ")) ? line.text.slice(1) : line.text;
+            return h(
+              "div",
+              {
+                key: `${keyPrefix}-${idx}`,
+                className: "agDiffRow" + (line.kind === "add" ? " isAdd" : line.kind === "del" ? " isDel" : "")
+              },
+              h("span", { className: "agDiffGutter" }, line.oldLine ?? ""),
+              h("span", { className: "agDiffGutter" }, line.newLine ?? ""),
+              h("span", { className: "agDiffSign" }, sign),
+              h("span", { className: "agDiffCode" }, body || " ")
+            );
+          })
+        )
+      ), renderImages = (refs, totalImages, keyPrefix) => {
+        let list = refs ?? [], unreferenced = Math.max(0, totalImages - list.length);
+        return !list.length && unreferenced === 0 ? null : h(
+          "div",
+          { key: `${keyPrefix}-imgs`, className: "agImgGallery" },
+          ...list.map((ref, idx) => {
+            let preview = tab.imageUrls?.get(ref.attachmentId);
+            return preview?.url ? h("button", {
+              key: `${keyPrefix}-img-${idx}`,
+              type: "button",
+              className: "agImgCard",
+              title: t("agentImageLightbox"),
+              onClick: () => props.onOpenLightbox({
+                tabKey,
+                attachmentId: ref.attachmentId,
+                url: preview.url,
+                alt: t("agentImageLightbox")
+              })
+            }, h("img", { className: "agImgThumb", src: preview.url, alt: t("agentImageLightbox") })) : h("button", {
+              key: `${keyPrefix}-img-${idx}`,
+              type: "button",
+              className: "agBtn",
+              disabled: !!preview?.loading,
+              onClick: () => void m.loadImageAttachment(tab, ref)
+            }, preview?.loading ? t("agentImageLoading") : preview?.error ? t("agentImageLoadFailed") : t("agentPreviewImage"));
+          }),
+          unreferenced > 0 ? h("span", {
+            key: `${keyPrefix}-unr`,
+            style: { fontSize: 11, color: "var(--ag-dim)", alignSelf: "center" }
+          }, `${t("agentImagePlaceholder")} \xD7${unreferenced}`) : null
+        );
+      }, renderMarkdown = (text, scopeKey) => parseMarkdownBlocks(text).map((block, idx) => {
+        let key = `${scopeKey}-md-${idx}`;
+        if (block.type === "code") {
+          let copyId = `code:${key}`, langLower = block.lang.toLowerCase(), diff = langLower === "diff" || langLower === "patch" ? parseDiffLines(block.code, !0) : void 0;
+          return h(
+            "div",
+            { key, className: "agCodeBlock" },
+            h(
+              "div",
+              { className: "agCodeHead" },
+              h("span", null, block.lang || "code"),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "agCodeCopy",
+                  onClick: () => props.onCopy(copyId, block.code)
+                },
+                props.copiedKey === copyId ? icons.check(11) : icons.copy(11),
+                props.copiedKey === copyId ? t("agentCopied") : t("agentCopy")
+              )
+            ),
+            diff ? renderDiff(diff, `${key}-diff`) : h("pre", null, h("code", null, block.code))
+          );
+        }
+        return block.type === "table" ? h(
+          "div",
+          { key, className: "agTableWrap" },
+          h(
+            "table",
+            { className: "agTable" },
+            h(
+              "thead",
+              null,
+              h("tr", null, ...block.headers.map((head, cIdx) => h("th", {
+                key: `${key}-h-${cIdx}`,
+                style: block.alignments[cIdx] ? { textAlign: block.alignments[cIdx] } : void 0
+              }, ...renderInline(head, `${key}-h-${cIdx}`))))
+            ),
+            h("tbody", null, ...block.rows.map((row, rIdx) => h("tr", { key: `${key}-r-${rIdx}` }, ...row.map((cell, cIdx) => h("td", {
+              key: `${key}-r-${rIdx}-c-${cIdx}`,
+              style: block.alignments[cIdx] ? { textAlign: block.alignments[cIdx] } : void 0
+            }, ...renderInline(cell, `${key}-r-${rIdx}-c-${cIdx}`))))))
+          )
+        ) : block.type === "heading" ? h(`h${Math.min(4, Math.max(1, block.level))}`, { key }, ...renderInline(block.text, key)) : block.type === "quote" ? h("blockquote", { key }, ...renderInline(block.text, key)) : block.type === "list" ? h(
+          block.ordered ? "ol" : "ul",
+          { key },
+          ...block.items.map((item, itemIdx) => h("li", { key: `${key}-${itemIdx}` }, ...renderInline(item, `${key}-${itemIdx}`)))
+        ) : h("p", { key }, ...renderInline(block.text, key));
+      }), renderItem = (item, idx) => {
+        if (item.kind === "turn") {
+          if (item.phase === "start") return null;
+          let label = item.failed ? `${t("agentTurnFailed")}${item.reason ? " \xB7 " + item.reason : ""}` : t("agentTurnDone");
+          return h("div", { key: `t-${item.seq}-${item.phase}-${idx}`, className: "agTurnDivider" + (item.failed ? " isFailed" : "") }, label);
+        }
+        if (item.kind === "context")
+          return h(
+            "details",
+            {
+              key: `ctx-${item.seq}-${idx}`,
+              className: "agContextRow",
+              onToggle: (event) => event.stopPropagation()
+            },
+            h("summary", null, `${t("agentContext")} \xB7 ${item.sourceKind}`, h("span", null, `(${item.text.length})`)),
+            h("pre", { className: "agToolPre" }, item.text, item.truncated ? "\u2026" : "")
+          );
+        if (item.kind === "user") {
+          let promptKey = `${tabKey}:p:${item.seq}`, isLong = (item.text ? item.text.split(`
+`).length : 0) > LONG_PROMPT_LINES || item.text.length > LONG_PROMPT_CHARS, isExpanded = !!expandedPrompts[promptKey], hasImages = (item.imageRefs?.length ?? 0) > 0 || item.images > 0, mediaOnly = !item.text && hasImages;
+          return h(
+            "div",
+            { key: `u-${item.seq}-${idx}`, className: "agPromptWrap" },
+            ...item.reminders.map((rem, rIdx) => h(
+              "details",
+              {
+                key: `rem-${rIdx}`,
+                className: "agReminderTag",
+                onToggle: (event) => event.stopPropagation()
+              },
+              h("summary", null, t("agentReminder"), h("span", { style: { opacity: 0.7 } }, firstLine(rem, 42))),
+              h("pre", { className: "agReminderBody" }, rem)
+            )),
+            item.text || hasImages ? h(
+              "div",
+              { className: "agPrompt" + (mediaOnly ? " isMediaOnly" : "") },
+              item.text ? h("pre", {
+                className: "agPromptText" + (isLong && !isExpanded ? " isClamped" : "")
+              }, item.text, item.truncated ? "\u2026" : "") : null,
+              isLong ? h("button", {
+                type: "button",
+                className: "agPromptToggle",
+                "aria-expanded": isExpanded,
+                onClick: () => setExpandedPrompts((prev) => ({ ...prev, [promptKey]: !isExpanded }))
+              }, t(isExpanded ? "agentCollapsePrompt" : "agentShowFullPrompt")) : null,
+              renderImages(item.imageRefs, item.images, `${tabKey}-u-${item.seq}`)
+            ) : null
+          );
+        }
+        if (item.kind === "reasoning")
+          return h(
+            "details",
+            {
+              key: `r-${item.seq}-${idx}`,
+              className: "agThought",
+              onToggle: (event) => event.stopPropagation()
+            },
+            h(
+              "summary",
+              null,
+              h("span", { className: "agToolChevron" }, icons.chevronRight(11)),
+              h("span", null, t("agentThought")),
+              h("span", { className: "agThoughtPreview" }, firstLine(item.text, 72))
+            ),
+            h("div", { className: "agThoughtBody" }, item.text, item.truncated ? "\u2026" : "")
+          );
+        if (item.kind === "assistant")
+          return h(
+            "div",
+            { key: `a-${item.seq}-${idx}`, className: "agProse" },
+            ...renderMarkdown(item.text, `${tabKey}-a-${item.seq}-${idx}`),
+            renderImages(item.imageRefs, item.images, `${tabKey}-a-${item.seq}-${idx}`),
+            item.truncated ? h("span", { className: "agTruncNote" }, "\u2026") : null
+          );
+        if (item.kind === "tool") {
+          let dotCls = item.status === "failed" ? "isFailed" : item.status === "running" ? "isRunning" : "isIdle", toolKind = classifyToolKind(item.name), label = shortToolLabel(item.name), stats = item.diffLines ? countDiffStats(item.diffLines) : void 0, hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0);
+          return h(
+            "details",
+            {
+              key: `tool-${item.seq}-${item.callId ?? idx}`,
+              className: "agTool" + (item.status === "failed" ? " isFailed" : ""),
+              onToggle: (event) => event.stopPropagation()
+            },
+            h(
+              "summary",
+              { title: item.name },
+              h("span", { className: `agDot ${dotCls}` }),
+              h(
+                "span",
+                { style: { color: item.status === "failed" ? "var(--ag-danger)" : "var(--ag-dim)", display: "inline-flex", flexShrink: 0 } },
+                icons.toolIcon(toolKind, 12)
+              ),
+              h("span", { className: "agToolLabel" }, label),
+              item.summary ? h("span", { className: "agToolSummary" }, item.summary) : null,
+              hasDiffStats ? h(
+                "span",
+                { className: "agDiffStat" },
+                stats.additions > 0 ? h("span", { className: "agDiffAdd" }, `+${stats.additions}`) : null,
+                stats.deletions > 0 ? h("span", { className: "agDiffDel" }, `-${stats.deletions}`) : null
+              ) : null,
+              h("span", { className: "agToolChevron" }, icons.chevronRight(11))
+            ),
+            h(
+              "div",
+              { className: "agToolDetail" },
+              item.diffLines ? renderDiff(item.diffLines, `${tabKey}-td-${item.seq}-${idx}`) : null,
+              item.argsText ? h(
+                React.Fragment,
+                null,
+                h("span", { className: "agToolPreLabel" }, t("agentToolArgs")),
+                h("pre", { className: "agToolPre" }, item.argsText)
+              ) : null,
+              item.outputText ? h(
+                React.Fragment,
+                null,
+                h("span", { className: "agToolPreLabel" }, t("agentToolOutput")),
+                h("pre", { className: "agToolPre" }, item.outputText, item.truncated ? "\u2026" : "")
+              ) : null
+            )
+          );
+        }
+        return item.kind === "approval" ? h(
+          "div",
+          { key: `ap-${item.seq}-${idx}`, className: "agApprovalInline" },
+          h("span", null, t(item.phase === "asked" ? "agentApprovalAsked" : "agentApprovalDecided")),
+          h("span", { style: { fontFamily: "var(--ag-mono)", fontSize: 11 } }, item.label)
+        ) : null;
+      }, renderEntry = (entry, idx) => {
+        if (entry.kind !== "steps") return renderItem(entry, idx);
+        let toggleKey = `${tabKey}:${entry.id}:${entry.completed ? "done" : "live"}`, isOpen = stepToggles[toggleKey] ?? !entry.completed, parts = [];
+        entry.toolCount && parts.push(t("agentStepTools", { count: entry.toolCount })), entry.reasoningCount && parts.push(t("agentStepThoughts", { count: entry.reasoningCount })), entry.otherCount && parts.push(t("agentStepOther", { count: entry.otherCount })), entry.failedToolCount && parts.push(t("agentStepFailed", { count: entry.failedToolCount }));
+        let dotCls = entry.completed ? entry.failedToolCount ? "isFailed" : "isIdle" : "isRunning";
+        return h(
+          "details",
+          {
+            key: `${entry.id}-${entry.completed ? "done" : "live"}`,
+            className: "agSteps",
+            open: isOpen,
+            onToggle: (event) => {
+              if (event.target !== event.currentTarget) return;
+              let nextOpen = event.currentTarget.open;
+              setStepToggles((prev) => prev[toggleKey] === nextOpen ? prev : { ...prev, [toggleKey]: nextOpen });
+            }
+          },
+          h(
+            "summary",
+            null,
+            h("span", { className: `agDot ${dotCls}` }),
+            h("span", null, t(entry.completed ? "agentStepsDoneShort" : "agentStepsLiveShort", { summary: parts.join(" \xB7 ") })),
+            h("span", { className: "agToolChevron" }, icons.chevronRight(11))
+          ),
+          h(
+            "div",
+            { className: "agStepsBody" },
+            ...entry.items.map((item, itemIdx) => renderItem(item, itemIdx))
+          )
+        );
+      }, shownElapsed = elapsed.key === tabKey ? elapsed.sec : 0;
+      return h(
+        React.Fragment,
+        null,
+        tab.error ? h("div", { role: "alert", className: "agInlineAlert" }, t("agentUnavailable")) : null,
+        props.actionError ? h("div", { role: "alert", className: "agInlineAlert" }, props.actionError) : null,
+        h(
+          "div",
+          { className: "agScrollWrap" },
+          h(
+            "div",
+            {
+              className: "agScroll",
+              key: tabKey,
+              ref: scrollRef,
+              onScroll: (event) => {
+                let box = event.currentTarget, nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+                stickyRef.current = nearBottom, setShowScrollBottom((cur) => cur === !nearBottom ? cur : !nearBottom);
+              }
+            },
+            h(
+              "div",
+              { className: "agColumn" },
+              tab.reading && !tab.history ? h("div", { className: "agSidebarEmpty", style: { textAlign: "center", padding: 16 } }, t("agentWaiting")) : null,
+              tab.history?.nextCursor ? h(
+                "div",
+                { className: "agEarlierWrap" },
+                h("button", {
+                  type: "button",
+                  className: "agBtn isGhost",
+                  disabled: !!tab.reading,
+                  onClick: handleLoadEarlier
+                }, loadingOlder && tab.reading ? t("agentWaiting") : t("agentEarlier"))
+              ) : null,
+              ...entries.map((entry, idx) => renderEntry(entry, idx)),
+              isLive ? h(
+                "div",
+                { className: "agLiveRow" },
+                h("span", { className: "agDot isRunning", "aria-hidden": "true" }),
+                h("span", { className: "agLiveLabel", role: "status", "aria-live": "polite" }, liveActivityLabel),
+                h("span", { className: "agLiveTime", "aria-hidden": "true" }, formatElapsed(shownElapsed))
+              ) : null,
+              tab.reading && tab.history && !loadingOlder ? h("div", { className: "agSidebarEmpty", style: { textAlign: "center" } }, t("agentWaiting")) : null
+            )
+          ),
+          showScrollBottom ? h("button", {
+            type: "button",
+            className: "agJumpBottom",
+            onClick: () => {
+              let box = scrollRef.current;
+              box && (box.scrollTop = box.scrollHeight), stickyRef.current = !0, setShowScrollBottom(!1);
+            }
+          }, icons.arrowDown(12), t("agentScrollBottom")) : null
+        )
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/ui/workspace-home.ts
+  init_page_globals();
+  function createWorkspaceHome(React, t, icons) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m, tab } = props, { hostId, backend, workspaceId } = tab.target, wsKey = keyOf(tab.target), caps = sessionCapabilities(backend), isFav = m.favorites.has(wsKey), list = m.lists.get(wsKey), searchState = m.searchResults.get(wsKey), [filter, setFilter] = React.useState(""), [visibleCount, setVisibleCount] = React.useState(10);
+      React.useEffect(() => {
+        setFilter(""), setVisibleCount(10);
+      }, [wsKey]);
+      let allSessions = list ? sortThreadsForSidebar(list.sessions) : [], q = filter.trim().toLowerCase(), filtered = q ? allSessions.filter((row) => (row.title ?? "").toLowerCase().includes(q) || row.sessionId.toLowerCase().includes(q) || (row.agentPreset ?? "").toLowerCase().includes(q)) : allSessions, shown = filtered.slice(0, visibleCount), hasRemoteMore = list?.nextOffset != null, canShowMore = filtered.length > visibleCount || hasRemoteMore, canShowLess = visibleCount > 10 && filtered.length > 10;
+      return h(
+        "div",
+        { className: "agHomeScroll" },
+        h(
+          "div",
+          { className: "agHomeInner" },
+          h(
+            "div",
+            { className: "agHomeHero" },
+            h("h1", { className: "agHomeTitle" }, props.workspaceLabel),
+            h(
+              "div",
+              { className: "agHomeMeta" },
+              h("span", null, props.hostLabel),
+              h("span", { className: "agBackendTag" }, backend),
+              h("span", { style: { fontFamily: "var(--ag-mono)", fontSize: 11 } }, shortId(workspaceId))
+            ),
+            h(
+              "div",
+              { className: "agHomeHeroActions" },
+              h("button", {
+                type: "button",
+                className: "agBtn isGhost",
+                onClick: () => {
+                  isFav ? m.favorite({ hostId, backend, workspaceId }) : m.favorite({ hostId, backend, workspaceId }, props.workspaceLabel);
+                }
+              }, icons.star(12, isFav), t(isFav ? "agentFavoriteRemove" : "agentAddFavorite"))
+            )
+          ),
+          props.heroComposer,
+          h(
+            "div",
+            { className: "agRecentSection" },
+            h(
+              "div",
+              { className: "agRecentBar" },
+              h(
+                "div",
+                { className: "agRecentLabel" },
+                h("span", null, t("agentRecentSessions")),
+                list ? h("span", { className: "agNavBadge" }, `${filtered.length}${hasRemoteMore ? "+" : ""}`) : null
+              ),
+              allSessions.length > 0 || caps.search ? h(
+                "div",
+                { className: "agSearchBar" },
+                h(
+                  "div",
+                  { className: "agSearchWrap" },
+                  h("span", { className: "agSearchIcon" }, icons.search(12)),
+                  h("input", {
+                    type: "search",
+                    className: "agSearchInput",
+                    placeholder: t("agentFilterSessions"),
+                    value: filter,
+                    onChange: (e) => {
+                      let val = e.target.value;
+                      setFilter(val), !val.trim() && searchState && m.clearSearch(tab.target);
+                    },
+                    onKeyDown: (e) => {
+                      e.isComposing || e.key === "Enter" && caps.search && filter.trim() && !searchState?.loading && (e.preventDefault(), m.searchSessions(tab.target, filter));
+                    }
+                  }),
+                  filter ? h("button", {
+                    type: "button",
+                    className: "agSearchClear",
+                    title: t("agentClearSearch"),
+                    "aria-label": t("agentClearSearch"),
+                    onClick: () => {
+                      setFilter(""), searchState && m.clearSearch(tab.target);
+                    }
+                  }, icons.close(11)) : null
+                ),
+                caps.search ? h("button", {
+                  type: "button",
+                  className: "agBtn",
+                  disabled: !filter.trim() || !!searchState?.loading,
+                  onClick: () => void m.searchSessions(tab.target, filter)
+                }, t("agentRemoteSearch")) : null
+              ) : null
+            ),
+            searchState ? h(
+              "div",
+              { className: "agRemoteSearchBox", role: "region", "aria-label": t("agentRemoteSearch") },
+              h(
+                "div",
+                { className: "agRemoteSearchHead" },
+                h("span", null, searchState.loading ? t("agentWaiting") : searchState.error ? t("agentActionFailed") : `${t("agentRemoteSearch")}: "${searchState.query}" (${searchState.items.length}${searchState.hasMore ? "+" : ""})`),
+                h("button", {
+                  type: "button",
+                  className: "agIconBtn isSm",
+                  title: t("agentClearSearch"),
+                  "aria-label": t("agentClearSearch"),
+                  onClick: () => m.clearSearch(tab.target)
+                }, icons.close(11))
+              ),
+              !searchState.loading && !searchState.error && searchState.items.length === 0 ? h("div", { className: "agRemoteSearchEmpty" }, t("agentRemoteSearchEmpty")) : searchState.items.length > 0 ? h(
+                "div",
+                { className: "agRemoteSearchList" },
+                ...searchState.items.map((hit) => h(
+                  "button",
+                  {
+                    key: `sr-${hit.sessionId}`,
+                    type: "button",
+                    className: "agRemoteSearchHit",
+                    onClick: () => props.onOpenSession({ ...tab.target, sessionId: hit.sessionId }, hit.title || hit.sessionId)
+                  },
+                  h(
+                    "div",
+                    { className: "agRemoteSearchHitMain" },
+                    h("span", { className: "agRemoteSearchHitTitle" }, hit.title || hit.sessionId),
+                    hit.snippet ? h("span", { className: "agRemoteSearchSnippet" }, hit.snippet) : null
+                  ),
+                  h("span", { className: "agRemoteSearchId" }, shortId(hit.sessionId))
+                ))
+              ) : null
+            ) : null,
+            m.loading.has(wsKey) && !list ? h("div", { className: "agSidebarEmpty" }, t("agentThreadsLoading")) : null,
+            m.errors.has(wsKey) ? h("div", { className: "agSidebarError" }, t("agentUnavailable")) : null,
+            list && filtered.length === 0 ? h("div", { className: "agSidebarEmpty", style: { padding: "12px 2px" } }, t("agentEmpty")) : null,
+            shown.length > 0 ? h(
+              "div",
+              { className: "agRecentList" },
+              ...shown.map((row) => {
+                let rowTarget = { hostId, backend, workspaceId, sessionId: row.sessionId }, rowKey = keyOf(rowTarget), rowTitle = row.title || row.sessionId, rowTab = m.tabs.get(rowKey), rowLocked = !!rowTab && (rowTab.busy || uncertain(rowTab.receipt));
+                return h(
+                  "div",
+                  { key: row.sessionId, className: "agRecentRow" },
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "agRecentMain",
+                      onClick: () => props.onOpenSession(rowTarget, rowTitle)
+                    },
+                    h("span", { className: "agDot " + (row.running ? "isRunning" : "isOffline") }),
+                    h("span", { className: "agRecentTitle" }, rowTitle),
+                    row.pinned ? h("span", { className: "agTag" }, t("agentPinSession")) : null,
+                    row.blank ? h("span", { className: "agTag" }, t("agentBlankSession")) : null,
+                    row.agentPreset ? h("span", { className: "agTag" }, row.agentPreset) : null,
+                    h(
+                      "span",
+                      { className: "agRecentMeta" },
+                      row.updatedAt ? h("span", null, formatUpdatedAt(row.updatedAt)) : null,
+                      h("span", { style: { fontFamily: "var(--ag-mono)", fontSize: 10.5 } }, shortId(row.sessionId))
+                    )
+                  ),
+                  h(
+                    "div",
+                    { className: "agRecentActions" },
+                    caps.rename ? h("button", {
+                      type: "button",
+                      className: "agIconBtn isSm",
+                      title: t("agentRenameSession"),
+                      "aria-label": t("agentRenameSession"),
+                      disabled: rowLocked || m.mutating.has(`rename:${rowKey}`),
+                      onClick: (e) => {
+                        e.stopPropagation(), props.onRequestRename(rowTarget, row.title || "");
+                      }
+                    }, icons.edit(12)) : null,
+                    caps.pin ? h("button", {
+                      type: "button",
+                      className: "agIconBtn isSm" + (row.pinned ? " isActive" : ""),
+                      title: t(row.pinned ? "agentUnpinSession" : "agentPinSession"),
+                      "aria-label": t(row.pinned ? "agentUnpinSession" : "agentPinSession"),
+                      disabled: m.mutating.has(`pin:${rowKey}`),
+                      onClick: (e) => {
+                        e.stopPropagation(), props.onActionError(void 0), m.pinSession(rowTarget, !row.pinned).then((ok) => {
+                          ok || props.onActionError(t("agentActionFailed"));
+                        }, () => props.onActionError(t("agentActionFailed")));
+                      }
+                    }, icons.pin(12)) : null,
+                    caps.fork ? h("button", {
+                      type: "button",
+                      className: "agIconBtn isSm",
+                      title: t("agentForkSession"),
+                      "aria-label": t("agentForkSession"),
+                      disabled: rowLocked || m.mutating.has(`fork:${rowKey}`),
+                      onClick: (e) => {
+                        e.stopPropagation(), props.onActionError(void 0), m.forkSession(rowTarget).then((next) => {
+                          next || props.onActionError(t("agentActionFailed"));
+                        }, () => props.onActionError(t("agentActionFailed")));
+                      }
+                    }, icons.fork(12)) : null,
+                    caps.archive ? h("button", {
+                      type: "button",
+                      className: "agIconBtn isSm",
+                      title: t("agentArchiveSession"),
+                      "aria-label": t("agentArchiveSession"),
+                      disabled: rowLocked || m.mutating.has(`archive:${rowKey}`),
+                      onClick: (e) => {
+                        e.stopPropagation(), props.onRequestArchive(rowTarget, rowTitle);
+                      }
+                    }, icons.archive(12)) : null
+                  )
+                );
+              })
+            ) : null,
+            canShowMore || canShowLess ? h(
+              "div",
+              { style: { display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 2 } },
+              h(
+                "span",
+                { style: { fontSize: 11, color: "var(--ag-dim)", fontVariantNumeric: "tabular-nums" } },
+                t("agentShowingCount", { shown: shown.length, total: `${filtered.length}${hasRemoteMore ? "+" : ""}` })
+              ),
+              h(
+                "div",
+                { style: { display: "inline-flex", gap: 6 } },
+                canShowLess ? h("button", {
+                  type: "button",
+                  className: "agBtn isGhost",
+                  onClick: () => setVisibleCount(10)
+                }, t("agentShowLess")) : null,
+                canShowMore ? h("button", {
+                  type: "button",
+                  className: "agBtn",
+                  disabled: m.loading.has(wsKey),
+                  onClick: () => {
+                    setVisibleCount((prev) => prev + 12), filtered.length <= visibleCount && hasRemoteMore && list?.nextOffset != null && m.list(tab.target, list.nextOffset);
+                  }
+                }, t("agentShowMore")) : null
+              )
+            ) : null
+          )
+        )
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/view.ts
+  function isEditableElement(target) {
+    let el = target;
+    if (!el || typeof el.tagName != "string") return !1;
+    let tag = el.tagName.toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+  }
+  function agentPage(React, t, remote) {
+    let h = React.createElement, icons = createIcons(React), PopoverMenu = createPopover(React, icons), Sidebar = createSidebar(React, t, icons, PopoverMenu), Header = createHeader(React, t, icons, PopoverMenu), Timeline = createTimeline(React, t, icons), Interactions = createInteractions(React, t, icons), Composer = createComposer(React, t, icons, PopoverMenu), WorkspaceHome = createWorkspaceHome(React, t, icons), CommandPalette = createCommandPalette(React, t, icons), Modals = createModals(React, t, icons, PopoverMenu);
+    return function({ model: m }) {
+      let version = React.useSyncExternalStore(m.subscribe, m.snapshot), [mobileDrawer, setMobileDrawer] = React.useState(!1), [cmdKOpen, setCmdKOpen] = React.useState(!1), [confirm, setConfirm] = React.useState(null), [copiedKey, setCopiedKey] = React.useState(""), [expandedHosts, setExpandedHosts] = React.useState(() => /* @__PURE__ */ new Set()), [expandedWorkspaces, setExpandedWorkspaces] = React.useState(() => /* @__PURE__ */ new Set()), [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY)), [sidebarWidth, setSidebarWidth] = React.useState(() => readSidebarWidth()), [sidebarResizing, setSidebarResizing] = React.useState(!1), [sendKeyMode, setSendKeyMode] = React.useState(() => readSendKeyMode()), [addWs, setAddWs] = React.useState(null), [renameDlg, setRenameDlg] = React.useState(null), [lightbox, setLightbox] = React.useState(null), [actionErrors, setActionErrors] = React.useState({}), dirReqRef = React.useRef(0), sidebarResizeCleanupRef = React.useRef(null), composerTextareaRef = React.useRef(null), autoExpanded = React.useRef(!1), setTabActionError = React.useCallback((tabKey, msg) => {
+        setActionErrors((prev) => {
+          if (!msg) {
+            if (!(tabKey in prev)) return prev;
+            let next = { ...prev };
+            return delete next[tabKey], next;
+          }
+          return { ...prev, [tabKey]: msg };
+        });
+      }, []), loadDirIntoModal = React.useCallback((hostId, backend, path, fillPath = !1) => {
+        let reqId = ++dirReqRef.current;
+        setAddWs((prev) => prev && prev.hostId === hostId ? { ...prev, loading: !0, error: void 0 } : prev), m.listDirectory(hostId, backend, path).then((listing) => {
+          dirReqRef.current === reqId && setAddWs((prev) => prev && prev.hostId === hostId ? { ...prev, loading: !1, listing, path: (fillPath || !prev.path) && listing.path || prev.path } : prev);
+        }, () => {
+          dirReqRef.current === reqId && setAddWs((prev) => prev && prev.hostId === hostId ? { ...prev, loading: !1, error: t("agentUnavailable") } : prev);
+        });
+      }, [m]), openAddWorkspace = (hostId, hostLabel2) => {
+        let catalog = m.catalogs.get(hostId), known = Array.from(new Set((catalog?.workspaces ?? []).map((w) => w.backend).filter((b) => sessionCapabilities(b).createWorkspace))), backends = known.length > 0 ? known : ["harness"], initialBackend = backends[0];
+        setAddWs({ hostId, hostLabel: hostLabel2, backends, backend: initialBackend, path: "", title: "", loading: !0, saving: !1 }), loadDirIntoModal(hostId, initialBackend);
+      }, active = m.tabs.get(m.selected ?? ""), activeSessionId = active?.target.sessionId, activeJob = active && activeSessionId ? m.watch.jobs.get(keyOf(active.target)) : void 0, activeStatus = activeJob?.offline ? "unavailable" : activeJob?.status === "unknown" ? active?.history?.status : activeJob?.status ?? active?.history?.status;
+      React.useEffect(() => {
+        !active || !activeSessionId || (!active.models && !active.modelsLoading && !active.modelsError && m.loadModels(active), !active.controls && !active.controlsLoading && !active.controlsError && m.loadControls(active), !active.commands && !active.commandsLoading && !active.commandsError && m.loadCommands(active), activeStatus === "needs_user_input" && !active.interactionsLoading && (!active.interactions || active.interactions.length === 0) && m.loadInteractions(active));
+      }, [m, active, activeSessionId, activeStatus]), React.useEffect(() => {
+        let update = () => m.setVisible(!pageDocument.hidden);
+        return update(), pageDocument.addEventListener("visibilitychange", update), m.discover(), () => {
+          pageDocument.removeEventListener("visibilitychange", update), m.setVisible(!1);
+        };
+      }, [m]), React.useEffect(() => {
+        if (autoExpanded.current || !m.hosts?.length) return;
+        let firstOnline = m.hosts.find((row) => row.online);
+        firstOnline && (autoExpanded.current = !0, setExpandedHosts(/* @__PURE__ */ new Set([firstOnline.hostId])), m.expand(firstOnline.hostId));
+      }, [m, m.hosts, version]), React.useEffect(() => () => {
+        sidebarResizeCleanupRef.current?.(), sidebarResizeCleanupRef.current = null;
+      }, []);
+      let toggleSidebar = React.useCallback(() => {
+        setSidebarCollapsed((prev) => {
+          let next = !prev;
+          return writeBoolStorage(SIDEBAR_COLLAPSED_KEY, next), next;
+        });
+      }, []), collapseSidebar = React.useCallback(() => {
+        setSidebarCollapsed(!0), writeBoolStorage(SIDEBAR_COLLAPSED_KEY, !0);
+      }, []), expandSidebar = React.useCallback(() => {
+        setSidebarCollapsed(!1), writeBoolStorage(SIDEBAR_COLLAPSED_KEY, !1);
+      }, []), toggleSendKeyMode = React.useCallback(() => {
+        setSendKeyMode((prev) => {
+          let next = prev === "enter" ? "mod-enter" : "enter";
+          return writeSendKeyMode(next), next;
+        });
+      }, []), openTarget = React.useCallback((target, title) => {
+        setMobileDrawer(!1), m.open(target, title);
+      }, [m]);
+      React.useEffect(() => {
+        let onKey = (event) => {
+          if (event.isComposing) return;
+          let mod = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey, keyLower = event.key.toLowerCase();
+          if (mod && keyLower === "k") {
+            event.preventDefault(), setCmdKOpen((prev) => !prev);
+            return;
+          }
+          if (mod && keyLower === "b" && !isEditableElement(event.target)) {
+            event.preventDefault(), toggleSidebar();
+            return;
+          }
+          if (mod && keyLower === "n" && !isEditableElement(event.target)) {
+            let cur = m.tabs.get(m.selected ?? "");
+            cur && (event.preventDefault(), openTarget({ hostId: cur.target.hostId, backend: cur.target.backend, workspaceId: cur.target.workspaceId }, t("agentNew")), requestAnimationFrame(() => composerTextareaRef.current?.focus()));
+            return;
+          }
+          event.key === "Escape" && (lightbox ? (event.preventDefault(), setLightbox(null)) : confirm ? (event.preventDefault(), setConfirm(null)) : cmdKOpen ? (event.preventDefault(), setCmdKOpen(!1)) : renameDlg && !renameDlg.busy ? (event.preventDefault(), setRenameDlg(null)) : addWs && !addWs.saving ? (event.preventDefault(), setAddWs(null)) : mobileDrawer && (event.preventDefault(), setMobileDrawer(!1)));
+        };
+        return pageDocument.addEventListener("keydown", onKey), () => pageDocument.removeEventListener("keydown", onKey);
+      }, [m, lightbox, confirm, cmdKOpen, renameDlg, addWs, mobileDrawer, toggleSidebar, openTarget]), React.useEffect(() => {
+        confirm?.tabKey && !m.tabs.has(confirm.tabKey) && setConfirm(null), lightbox && m.tabs.get(lightbox.tabKey)?.imageUrls?.get(lightbox.attachmentId)?.url !== lightbox.url && setLightbox(null);
+      }, [confirm, lightbox, m, version]);
+      let hostLabel = (id) => m.hosts?.find((row) => row.hostId === id)?.name || id, workspaceLabel = (target) => {
+        let { hostId, backend, workspaceId } = target;
+        return m.favorites.get(keyOf({ hostId, backend, workspaceId }))?.alias ?? m.catalogs.get(hostId)?.workspaces.find((w) => w.backend === backend && w.workspaceId === workspaceId)?.title ?? workspaceId;
+      }, wrapConfirm = (dialog) => {
+        let inner = dialog.onConfirm;
+        setConfirm({
+          ...dialog,
+          onConfirm: () => {
+            setConfirm(null), inner();
+          }
+        });
+      }, toggleHost = (hostId, open) => {
+        setExpandedHosts((prev) => {
+          let next = new Set(prev);
+          return open ? next.add(hostId) : next.delete(hostId), next;
+        });
+        let host = m.hosts?.find((row) => row.hostId === hostId);
+        open && host?.online && m.expand(hostId);
+      }, toggleWorkspace = (ws) => {
+        let wsKey = keyOf(ws), willOpen = !expandedWorkspaces.has(wsKey);
+        setExpandedWorkspaces((prev) => {
+          let next = new Set(prev);
+          return willOpen ? next.add(wsKey) : next.delete(wsKey), next;
+        }), willOpen && !m.lists.has(wsKey) && !m.loading.has(wsKey) && m.list(ws);
+      }, startSidebarResize = (event) => {
+        event.preventDefault(), sidebarResizeCleanupRef.current?.();
+        let startX = event.clientX, startW = sidebarWidth, latestW = startW;
+        setSidebarResizing(!0);
+        let onMove = (moveEvent) => {
+          latestW = clampSidebarWidth(startW + (moveEvent.clientX - startX)), setSidebarWidth(latestW);
+        }, cleanup = () => {
+          pageDocument.removeEventListener("mousemove", onMove), pageDocument.removeEventListener("mouseup", onUp), page.removeEventListener("blur", onUp), sidebarResizeCleanupRef.current === cleanup && (sidebarResizeCleanupRef.current = null);
+        }, onUp = () => {
+          cleanup(), setSidebarResizing(!1), writeSidebarWidth(latestW);
+        };
+        sidebarResizeCleanupRef.current = cleanup, pageDocument.addEventListener("mousemove", onMove), pageDocument.addEventListener("mouseup", onUp), page.addEventListener("blur", onUp);
+      }, resetSidebarResize = () => {
+        setSidebarWidth(264), writeSidebarWidth(264);
+      }, copyText = (id, value) => {
+        navigator.clipboard?.writeText(value).then(() => {
+          setCopiedKey(id), setTimeout(() => setCopiedKey((cur) => cur === id ? "" : cur), 1400);
+        }).catch(() => {
+        });
+      }, requestNativeOpen = (target, meta, isNeeds) => {
+        let unsaved = [...m.tabs.values()].some((item) => item.draft || (item.localQueue?.length ?? 0) > 0 || uncertain(item.receipt)), baseBody = t("agentJumpNativeConfirm"), body = unsaved ? `${baseBody}
+
+${t("agentLeave")}` : baseBody;
+        wrapConfirm({
+          kind: "native",
+          title: t(isNeeds ? "agentHandle" : "agentOpen"),
+          meta,
+          body,
+          confirmLabel: t("agentConfirmRun"),
+          tone: unsaved ? "warning" : "primary",
+          tabKey: keyOf(target),
+          onConfirm: () => void m.native(target)
+        });
+      }, requestArchiveSession = (target, title, meta) => {
+        let targetKey = keyOf(target);
+        wrapConfirm({
+          kind: "archiveSession",
+          title: t("agentArchiveSession"),
+          meta: meta || title,
+          body: t("agentArchiveConfirm"),
+          confirmLabel: t("agentArchiveSession"),
+          tone: "warning",
+          tabKey: targetKey,
+          onConfirm: () => {
+            setTabActionError(targetKey), m.archiveSession(target, !0).then((ok) => {
+              ok || setTabActionError(targetKey, t("agentActionFailed"));
+            }, () => setTabActionError(targetKey, t("agentActionFailed")));
+          }
+        });
+      }, requestInterrupt = (tab, meta) => {
+        if (!tab) return;
+        let key = keyOf(tab.target);
+        wrapConfirm({
+          kind: "interrupt",
+          title: t("agentInterrupt"),
+          meta,
+          body: t("agentWarn"),
+          confirmLabel: t("agentInterrupt"),
+          tone: "danger",
+          tabKey: key,
+          onConfirm: () => void m.dispatch(tab, !0)
+        });
+      }, buildPaletteItems = () => {
+        let items = [], seenKeys = /* @__PURE__ */ new Set();
+        for (let job of m.watch.jobs.values()) {
+          let key = keyOf(job.target);
+          seenKeys.add(key);
+          let isActive = !job.offline && (job.status === "needs_user_input" || job.status === "failed" || job.status === "running" || m.unread.has(key)), title = m.tabs.get(key)?.title || m.lists.get(keyOf({ hostId: job.target.hostId, backend: job.target.backend, workspaceId: job.target.workspaceId }))?.sessions.find((r) => r.sessionId === job.target.sessionId)?.title || job.target.sessionId;
+          items.push({
+            id: `job:${key}`,
+            group: isActive ? "attention" : "sessions",
+            title,
+            subtitle: `${hostLabel(job.target.hostId)} \xB7 ${job.target.backend}`,
+            keywords: `${workspaceLabel(job.target)} ${job.target.sessionId}`,
+            state: job.offline ? "unavailable" : job.status,
+            onSelect: () => openTarget(job.target, title)
+          });
+        }
+        for (let fav of m.favorites.values()) {
+          let key = keyOf(fav.target);
+          items.push({
+            id: `fav:${key}`,
+            group: "favorites",
+            title: fav.alias,
+            subtitle: `${hostLabel(fav.target.hostId)} \xB7 ${fav.target.backend}`,
+            keywords: `${fav.target.workspaceId} favorite`,
+            onSelect: () => openTarget(fav.target, t("agentNew"))
+          });
+        }
+        for (let [tabKey, tab] of m.tabs)
+          !tab.target.sessionId || seenKeys.has(tabKey) || (seenKeys.add(tabKey), items.push({
+            id: `tab:${tabKey}`,
+            group: "sessions",
+            title: tab.title,
+            subtitle: `${hostLabel(tab.target.hostId)} \xB7 ${tab.target.backend}`,
+            keywords: `${workspaceLabel(tab.target)} ${tab.target.sessionId}`,
+            state: tab.history?.status,
+            onSelect: () => openTarget(tab.target, tab.title)
+          }));
+        for (let [wsKey, list] of m.lists) {
+          let sample = m.catalogs.values(), ws;
+          for (let cat of sample) {
+            let hit = cat.workspaces.find((w) => keyOf(w) === wsKey);
+            if (hit) {
+              ws = hit;
+              break;
+            }
+          }
+          if (ws)
+            for (let row of list.sessions) {
+              let tTarget = { ...ws, sessionId: row.sessionId }, k = keyOf(tTarget);
+              if (seenKeys.has(k)) continue;
+              seenKeys.add(k);
+              let title = row.title || row.sessionId;
+              items.push({
+                id: `list:${k}`,
+                group: "sessions",
+                title,
+                subtitle: `${hostLabel(ws.hostId)} \xB7 ${ws.backend}`,
+                keywords: `${workspaceLabel(ws)} ${row.sessionId}`,
+                state: row.running ? "running" : "idle",
+                onSelect: () => openTarget(tTarget, title)
+              });
+            }
+        }
+        for (let catalog of m.catalogs.values())
+          for (let ws of catalog.workspaces) {
+            let wsKey = keyOf(ws);
+            items.push({
+              id: `ws:${wsKey}`,
+              group: "workspaces",
+              title: workspaceLabel(ws),
+              subtitle: `${hostLabel(ws.hostId)} \xB7 ${ws.backend}`,
+              keywords: `${ws.workspaceId} workspace`,
+              onSelect: () => openTarget(ws, t("agentNew"))
+            });
+          }
+        if (active && items.push({
+          id: "cmd:new",
+          group: "commands",
+          title: t("agentCmdKNewSession"),
+          subtitle: workspaceLabel(active.target),
+          shortcut: "\u2318N",
+          keywords: "new session thread",
+          onSelect: () => {
+            openTarget({ hostId: active.target.hostId, backend: active.target.backend, workspaceId: active.target.workspaceId }, t("agentNew")), requestAnimationFrame(() => composerTextareaRef.current?.focus());
+          }
+        }), active?.target.sessionId && active.target.backend === "harness") {
+          let key = keyOf(active.target), frozen = active.busy || uncertain(active.receipt) || m.loading.has("native"), compactBlocked = active.compaction !== void 0 && (active.compaction.status === "submitting" || active.compaction.status === "accepted" || active.compaction.status === "running" || active.compaction.status === "unconfirmed");
+          !frozen && !compactBlocked && items.push({
+            id: "cmd:compact",
+            group: "commands",
+            title: t("agentCmdKCompact"),
+            keywords: "compact summarize context",
+            onSelect: () => wrapConfirm({
+              kind: "compact",
+              title: t("agentCompactConfirmTitle"),
+              meta: activeFullMeta,
+              body: t("agentCompactConfirmBody"),
+              confirmLabel: "/compact",
+              tone: "primary",
+              tabKey: key,
+              onConfirm: () => void m.compact(active)
+            })
+          });
+        }
+        return active?.target.sessionId && !m.writing && !m.loading.has("native") && items.push({
+          id: "cmd:native",
+          group: "commands",
+          title: t("agentCmdKOpenNative"),
+          keywords: "native reload",
+          onSelect: () => requestNativeOpen(active.target, activeFullMeta, activeStatus === "needs_user_input")
+        }), items.push(
+          {
+            id: "cmd:refresh",
+            group: "commands",
+            title: t("agentCmdKRefreshAll"),
+            keywords: "refresh reload hosts",
+            onSelect: () => void m.refreshAll()
+          },
+          {
+            id: "cmd:sidebar",
+            group: "commands",
+            title: t("agentCmdKToggleSidebar"),
+            shortcut: "\u2318B",
+            keywords: "sidebar collapse expand",
+            onSelect: toggleSidebar
+          },
+          {
+            id: "cmd:sendkey",
+            group: "commands",
+            title: `${t("agentCmdKToggleSendKey")} (${sendKeyMode === "enter" ? "Enter" : "\u2318/Ctrl+Enter"})`,
+            keywords: "shortcut enter send key",
+            onSelect: toggleSendKeyMode
+          },
+          {
+            id: "cmd:remote",
+            group: "commands",
+            title: t("agentCmdKOpenRemote"),
+            keywords: "settings login pair remote",
+            onSelect: remote
+          }
+        ), items;
+      }, requiresNativeCua = !!active?.interactions?.some((item) => item.requiresNative), allJobs = [...m.watch.jobs.values()], firstPriorityJob = allJobs.find((j) => !j.offline && j.status === "needs_user_input") ?? allJobs[0], activeHostLabel = active ? hostLabel(active.target.hostId) : "", activeWsLabel = active ? workspaceLabel(active.target) : "", activeFullMeta = active ? [`${activeHostLabel} \xB7 ${active.target.backend} \xB7 ${activeWsLabel}`, active.target.sessionId ? active.title : t("agentNew"), active.target.hostId, active.target.workspaceId, active.target.sessionId].filter(Boolean).join(`
+`) : "", mainBody = active ? active.target.sessionId ? h(
+        React.Fragment,
+        null,
+        h(Timeline, {
+          model: m,
+          tab: active,
+          status: activeStatus,
+          copiedKey,
+          actionError: actionErrors[keyOf(active.target)],
+          onCopy: copyText,
+          onOpenLightbox: setLightbox
+        }),
+        h(Composer, {
+          model: m,
+          tab: active,
+          status: activeStatus,
+          hostLabel: activeHostLabel,
+          workspaceLabel: activeWsLabel,
+          sendKeyMode,
+          dockCards: h(Interactions, {
+            model: m,
+            tab: active,
+            fullMeta: activeFullMeta,
+            onRequestNative: (meta, isNeeds) => requestNativeOpen(active.target, meta, isNeeds),
+            onRequestConfirm: wrapConfirm
+          }),
+          onToggleSendKeyMode: toggleSendKeyMode,
+          onRequestConfirm: wrapConfirm,
+          onRequestInterrupt: (meta) => requestInterrupt(active, meta),
+          textareaRef: composerTextareaRef
+        })
+      ) : h(WorkspaceHome, {
+        model: m,
+        tab: active,
+        hostLabel: activeHostLabel,
+        workspaceLabel: activeWsLabel,
+        heroComposer: h(Composer, {
+          model: m,
+          tab: active,
+          status: activeStatus,
+          hostLabel: activeHostLabel,
+          workspaceLabel: activeWsLabel,
+          sendKeyMode,
+          isHero: !0,
+          onToggleSendKeyMode: toggleSendKeyMode,
+          onRequestConfirm: wrapConfirm,
+          onRequestInterrupt: (meta) => requestInterrupt(active, meta),
+          textareaRef: composerTextareaRef
+        }),
+        onOpenSession: openTarget,
+        onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: !1 }),
+        onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
+        onActionError: (msg) => setTabActionError(keyOf(active.target), msg)
+      }) : h(
+        "div",
+        { className: "agEmptyStage" },
+        h("div", { style: { color: "var(--ag-dim)", marginBottom: 4 } }, icons.terminal(28)),
+        h("h2", null, t("agents")),
+        h("p", null, t("agentSelect")),
+        allJobs.length > 0 ? h("p", { style: { fontSize: 11.5, color: "var(--ag-dim)" } }, t("agentRestore")) : null,
+        h(
+          "div",
+          { className: "agEmptyActions" },
+          h("button", { type: "button", className: "agBtn", onClick: () => setCmdKOpen(!0) }, icons.search(13), t("agentCmdKTrigger"), h("kbd", { className: "agKbd" }, "\u2318K")),
+          h("button", { type: "button", className: "agBtn", onClick: () => void m.refreshAll() }, icons.refresh(13), t("refreshRemoteShort")),
+          h("button", { type: "button", className: "agBtn", onClick: remote }, icons.settings(13), t("agentRemoteShort")),
+          firstPriorityJob ? h("button", {
+            type: "button",
+            className: firstPriorityJob.status === "needs_user_input" && !firstPriorityJob.offline ? "agBtn isPrimary" : "agBtn",
+            onClick: () => openTarget(firstPriorityJob.target, m.tabs.get(keyOf(firstPriorityJob.target))?.title ?? firstPriorityJob.target.sessionId)
+          }, firstPriorityJob.status === "needs_user_input" && !firstPriorityJob.offline ? t("agentHandle") : t("agentInbox")) : null
+        )
+      );
+      return h(
+        "div",
+        { className: "dshAgents" },
+        h("style", null, agentStylesCss),
+        h(
+          "div",
+          {
+            className: "agShell" + (sidebarCollapsed ? " isSidebarCollapsed" : "") + (sidebarResizing ? " isResizing" : ""),
+            style: { "--sidebar-w": `${sidebarWidth}px` }
+          },
+          mobileDrawer ? h("div", { className: "agDrawerScrim", onClick: () => setMobileDrawer(!1) }) : null,
+          h(Sidebar, {
+            model: m,
+            collapsed: sidebarCollapsed,
+            mobileDrawerOpen: mobileDrawer,
+            expandedHosts,
+            expandedWorkspaces,
+            onToggleHost: toggleHost,
+            onToggleWorkspace: toggleWorkspace,
+            onOpenTarget: openTarget,
+            onOpenCmdK: () => setCmdKOpen(!0),
+            onCollapse: collapseSidebar,
+            onExpand: expandSidebar,
+            onStartResize: startSidebarResize,
+            onResetResize: resetSidebarResize,
+            onOpenAddWorkspace: openAddWorkspace,
+            onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: !1 }),
+            onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
+            onActionError: (targetKey, msg) => setTabActionError(targetKey, msg),
+            onRemoteSettings: remote,
+            hostLabel,
+            workspaceLabel
+          }),
+          h(
+            "main",
+            { className: "agMain" },
+            h(Header, {
+              model: m,
+              tab: active,
+              status: activeStatus,
+              hostLabel: activeHostLabel,
+              workspaceLabel: activeWsLabel,
+              requiresNativeCua,
+              sidebarCollapsed,
+              onExpandSidebar: expandSidebar,
+              onOpenMobileDrawer: () => setMobileDrawer(!0),
+              onCopy: copyText,
+              onRequestNative: (meta, isNeeds) => {
+                active && requestNativeOpen(active.target, meta, isNeeds);
+              },
+              onRequestInterrupt: (meta) => requestInterrupt(active, meta),
+              onRequestArchive: (meta) => {
+                active?.target.sessionId && requestArchiveSession(
+                  { hostId: active.target.hostId, backend: active.target.backend, workspaceId: active.target.workspaceId, sessionId: active.target.sessionId },
+                  active.title,
+                  meta
+                );
+              },
+              onRequestDeleteWorkspace: (meta) => {
+                if (!active) return;
+                let key = keyOf(active.target);
+                wrapConfirm({
+                  kind: "deleteWorkspace",
+                  title: t("agentDeleteWorkspace"),
+                  meta,
+                  body: t("agentDeleteWorkspaceConfirm"),
+                  confirmLabel: t("agentDeleteWorkspace"),
+                  tone: "danger",
+                  tabKey: key,
+                  onConfirm: () => {
+                    setTabActionError(key), m.deleteWorkspace(active.target).then((ok) => {
+                      ok || setTabActionError(key, t("agentActionFailed"));
+                    }, () => setTabActionError(key, t("agentActionFailed")));
+                  }
+                });
+              },
+              onRenameError: (originKey, msg) => setTabActionError(originKey, msg)
+            }),
+            mainBody
+          )
+        ),
+        h(CommandPalette, {
+          open: cmdKOpen,
+          items: cmdKOpen ? buildPaletteItems() : [],
+          onClose: () => setCmdKOpen(!1)
+        }),
+        h(Modals, {
+          model: m,
+          confirm,
+          onCloseConfirm: () => setConfirm(null),
+          addWs,
+          onUpdateAddWs: (updater) => setAddWs(updater),
+          onLoadDir: loadDirIntoModal,
+          onOpenCreatedWorkspace: (ws, title) => openTarget(ws, title),
+          renameDlg,
+          onUpdateRename: (updater) => setRenameDlg(updater),
+          lightbox,
+          onCloseLightbox: () => setLightbox(null)
+        })
+      );
+    };
+  }
+
+  // packages/plugin/src/agent-manager/install.ts
+  var panel = "ds-harness-remote.agents";
+  function notifyingHost(status) {
+    return status?.mode === "remote" && status.connected && status.attention?.hostId === status.target?.deviceId ? status.target?.deviceId : void 0;
+  }
+  function installAgents(ctx, React, control, feed, t, preference, remote, openStream) {
+    let h = React.createElement, scope, model, overlay = !1, hasMainSlot = !1, alerts = new AgentAlerts(), revision = 0, listeners = /* @__PURE__ */ new Set(), publish = () => {
+      revision++;
+      for (let listener of listeners) listener();
+    }, subscribe = (fn) => (listeners.add(fn), () => {
+      listeners.delete(fn);
+    }), snapshot = () => revision, useManager = () => (React.useSyncExternalStore(subscribe, snapshot), model), alertsEnabled = (status) => status?.taskNotificationsEnabled !== !1 && preference.read(), show = () => {
+      if (hasMainSlot)
+        try {
+          let layout = ctx.get("layout");
+          if (layout?.selectPanel) {
+            layout.selectPanel(panel);
+            return;
+          }
+        } catch {
+        }
+      overlay = !0, publish();
+    };
+    ctx.effect(() => {
+      let stop, reset = () => {
+        stop?.(), model?.close(), model = void 0, scope = void 0, alerts.clear(), overlay = !1;
+      }, unsubscribe = feed.subscribe((status) => {
+        if (scope === status.agentScope) {
+          model && alerts.prune(model.watch, notifyingHost(status), alertsEnabled(status)) && publish();
+          return;
+        }
+        if (reset(), scope = status.agentScope, scope) {
+          let storage;
+          try {
+            storage = page.localStorage;
+          } catch {
+          }
+          model = new AgentManager(scope, control, (target) => {
+            let current = feed.getSnapshot();
+            notifyingHost(current) !== target.hostId && alertsEnabled(current) && alerts.add(target);
+          }, storage, openStream);
+          let active = model;
+          stop = active.subscribe(() => {
+            alerts.prune(active.watch, notifyingHost(feed.getSnapshot()), alertsEnabled(feed.getSnapshot())), publish();
+          });
+        }
+        publish();
+      }), unlisten = preference.subscribe(() => {
+        alerts.clear(), publish();
+      });
+      return () => {
+        unsubscribe(), unlisten(), reset(), listeners.clear();
+      };
+    }, "ds-harness-remote: agent watches");
+    let Page = agentPage(React, t, () => {
+      overlay = !1, publish(), remote();
+    });
+    function Main() {
+      let active = useManager();
+      return active ? h(Page, { key: scope, model: active }) : h("div", {
+        style: {
+          height: "100%",
+          display: "grid",
+          placeItems: "center",
+          padding: 24,
+          background: "var(--dsw-alias-bg-layer-1, Canvas)",
+          color: "var(--dsw-alias-label-primary, CanvasText)"
+        }
+      }, h(
+        "div",
+        {
+          style: {
+            maxWidth: 380,
+            textAlign: "center",
+            padding: "28px 24px",
+            borderRadius: 16,
+            border: "1px solid var(--dsw-alias-border-l2, #8883)",
+            background: "var(--dsw-alias-bg-layer-2, Canvas)",
+            display: "grid",
+            gap: 12,
+            justifyItems: "center"
+          }
+        },
+        h(
+          "svg",
+          { width: 32, height: 32, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, style: { opacity: 0.7 } },
+          h("rect", { x: 3, y: 4, width: 18, height: 14, rx: 3 }),
+          h("path", { d: "M8 9l3 2.5L8 14m5 0h3M12 18v3m-4 0h8" })
+        ),
+        h("strong", { style: { fontSize: 16 } }, t("agents")),
+        h("p", { style: { margin: 0, fontSize: 13, color: "var(--dsw-alias-label-secondary, #666)", lineHeight: 1.5 } }, t("agentLogin")),
+        h("button", {
+          type: "button",
+          onClick: () => {
+            overlay = !1, publish(), remote();
+          },
+          style: {
+            marginTop: 4,
+            padding: "8px 16px",
+            borderRadius: 8,
+            border: 0,
+            cursor: "pointer",
+            font: "inherit",
+            fontSize: 13,
+            fontWeight: 500,
+            background: "var(--dsw-alias-brand-primary, #365fdb)",
+            color: "#fff"
+          }
+        }, t("remoteTitle"))
+      ));
+    }
+    function Icon({ size }) {
+      let active = useManager(), count = active ? [...active.watch.jobs.values()].filter((j) => !j.offline && j.status === "needs_user_input").length : 0, badgeText = count > 99 ? "99+" : String(count);
+      return h(
+        "span",
+        {
+          title: count ? `${t("agents")} \xB7 ${t("agentNeedsCount", { count })}` : t("agents"),
+          style: { position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size }
+        },
+        h(
+          "svg",
+          { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" },
+          h("rect", { x: 3, y: 3, width: 18, height: 14, rx: 3 }),
+          h("path", { d: "M8 7l3 3-3 3m5 0h4M12 17v4m-5 0h10" })
+        ),
+        count ? h("span", {
+          "aria-label": t("agentNeedsCount", { count }),
+          style: {
+            position: "absolute",
+            top: -5,
+            right: -7,
+            minWidth: 15,
+            height: 15,
+            padding: "0 4px",
+            boxSizing: "border-box",
+            borderRadius: 999,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "var(--dsw-alias-state-danger-primary, #c43f39)",
+            color: "#fff",
+            border: "1.5px solid var(--dsw-alias-bg-layer-2, Canvas)",
+            fontSize: 10,
+            fontWeight: 700,
+            lineHeight: 1,
+            fontVariantNumeric: "tabular-nums"
+          }
+        }, badgeText) : null
+      );
+    }
+    function Overlay() {
+      let active = useManager(), isOpen = overlay;
+      if (React.useEffect(() => {
+        if (!isOpen) return;
+        let onKey = (event) => {
+          event.key === "Escape" && (event.preventDefault(), overlay = !1, publish());
+        };
+        return pageDocument.addEventListener("keydown", onKey), () => pageDocument.removeEventListener("keydown", onKey);
+      }, [isOpen]), overlay) return h("div", {
+        className: "dshRemoteBackdrop",
+        onMouseDown: (e) => {
+          e.target === e.currentTarget && (overlay = !1, publish());
+        }
+      }, h(
+        "div",
+        {
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": t("agents"),
+          style: {
+            width: "min(1280px, 95vw)",
+            height: "min(860px, 90vh)",
+            display: "flex",
+            flexDirection: "column",
+            borderRadius: 14,
+            overflow: "hidden",
+            border: "1px solid var(--dsw-alias-border-l2, #8883)",
+            background: "var(--dsw-alias-bg-layer-1, Canvas)",
+            boxShadow: "0 24px 64px rgba(0,0,0,.35)"
+          }
+        },
+        h("div", {
+          style: {
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            padding: "6px 10px",
+            borderBottom: "1px solid var(--dsw-alias-border-l2, #8883)",
+            background: "var(--dsw-alias-bg-layer-2, Canvas)"
+          }
+        }, h("button", {
+          type: "button",
+          "aria-label": t("close"),
+          onClick: () => {
+            overlay = !1, publish();
+          },
+          style: {
+            width: 28,
+            height: 28,
+            border: 0,
+            borderRadius: 7,
+            background: "transparent",
+            cursor: "pointer",
+            color: "var(--dsw-alias-label-secondary, #666)",
+            fontSize: 18,
+            lineHeight: 1
+          }
+        }, "\xD7")),
+        h("div", { style: { flex: 1, minHeight: 0 } }, h(Main, null))
+      ));
+      let item = alerts.first();
+      if (!active || !item) return null;
+      let label = active.tabs.get(keyOf(item))?.title || item.sessionId;
+      return h(
+        "div",
+        { className: "dshRemoteTaskNotice dshRemoteAgentNotice", role: "status" },
+        h("style", null, ":has(.dshRemoteTaskNotice:not(.dshRemoteAgentNotice)) .dshRemoteAgentNotice{bottom:124px}"),
+        h(
+          "strong",
+          { style: { display: "flex", alignItems: "center", gap: 6 } },
+          h("span", {
+            style: {
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              flex: "0 0 auto",
+              background: "var(--dsw-alias-state-warn-primary, #db8f2c)"
+            }
+          }),
+          t("agentNeeds")
+        ),
+        h("p", null, `${item.backend} \xB7 ${item.hostId} \xB7 ${label}`),
+        h(
+          "div",
+          null,
+          h("button", {
+            type: "button",
+            onClick: () => {
+              alerts.dismiss(item), publish();
+            }
+          }, t("taskNotifyDismiss")),
+          h("button", {
+            type: "button",
+            style: {
+              background: "var(--dsw-alias-brand-primary, #365fdb)",
+              color: "#fff",
+              borderColor: "transparent"
+            },
+            onClick: () => {
+              alerts.dismiss(item), active.open(item, item.sessionId), show();
+            }
+          }, t("taskNotifyOpen"))
+        )
+      );
+    }
+    return ctx.slots.inject("main", () => (hasMainSlot = !0, ctx.slots.register({ name: "main", key: panel, locale: localeNamespace }, Main))), ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({
+      name: "sidebar.panellist",
+      id: panel,
+      order: 20,
+      locale: localeNamespace,
+      label: () => t("agents")
+    }, Icon)), ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: panel }, Overlay)), show;
+  }
+
   // packages/plugin/src/client.ts
   var clientModuleId = "ds-harness-remote", controlRouteBackoffStepsMs = [1e3, 2e3, 5e3, 1e4, 3e4], isHostcTunnel = (() => {
     try {
@@ -10870,18 +19681,18 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         ctx.inject(["pluginNavigation"], (navigationContext) => {
           navigationContext.effect(() => (setPluginNavigationAvailable(!0), () => setPluginNavigationAvailable(!1)), "ds-harness-remote: plugin navigation presence");
         });
-        let controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, shareControlRead = coalesceControlReads(), sharedControlReadKey = (endpoint, payload) => {
-          if (!(endpoint !== "status" && endpoint !== "settings.get")) {
+        let controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, shareControlRead = coalesceControlReads(), sharedControlReadKey = (endpoint, payload, signal) => {
+          if (signal === void 0 && !(endpoint !== "status" && endpoint !== "settings.get")) {
             if (payload === void 0) return endpoint;
             if (!(typeof payload != "object" || payload === null || Array.isArray(payload)))
               return Object.keys(payload).length === 0 ? endpoint : void 0;
           }
-        }, control = (endpoint, payload = {}) => shareControlRead(sharedControlReadKey(endpoint, payload), async () => {
+        }, control = (endpoint, payload = {}, signal) => shareControlRead(sharedControlReadKey(endpoint, payload, signal), async () => {
           if (endpoint === "status" && (isHostcTunnel || Date.now() < controlRouteRetryAfter))
             return controlRouteUnavailableStatus();
           let result;
           try {
-            result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload), controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0;
+            result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload, signal), controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0;
           } catch (reason) {
             if (!isMissingControlRoute(reason)) throw reason;
             let delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)];
@@ -10912,25 +19723,37 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           let conversation = previewContext.get("uiConversation"), sidebar = previewContext.get("sidebarRight");
           typeof conversation?.binding != "function" || typeof sidebar?.openResource != "function" || previewContext.effect(() => installMessageFilePreview(statusFeed, conversation, sidebar), "ds-harness-remote: message file preview");
         }), ctx.effect(() => {
-          let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, opening = !1, reconcile = () => {
+          let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, selectionScope, opening = !1, reconcile = () => {
             if (disposed || opening || selection === void 0) return;
             let pending = selection, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
             if (!workspacesReady(workspaceSnapshot) || !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
             let sessionSnapshot = ctx.sessions.list.getSnapshot();
-            if (pending.sessionId !== void 0 && sessionSnapshot.phase !== "ready" && !sessionSnapshot.ids.includes(pending.sessionId)) return;
+            if (pending.sessionId !== void 0 && !sessionSnapshot.ids.includes(pending.sessionId) && (pending.exact || sessionSnapshot.phase !== "ready") || pending.exact && !workspaceSnapshot.items.some((w) => w.workspaceId === pending.workspaceId && pending.sessionId && w.sessionIds?.includes(pending.sessionId))) return;
             opening = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
             let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
             (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
-              disposed || (await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
-              })));
+              if (!disposed) {
+                if (pending.exact) {
+                  let latest = await control("status");
+                  if (disposed || !exactSessionReady(
+                    pending,
+                    selectionScope,
+                    latest,
+                    ctx.workspaces.list.getSnapshot(),
+                    ctx.sessions.list.getSnapshot().ids
+                  )) return;
+                }
+                await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
+                }));
+              }
             }).catch(() => {
               disposed || (notification ? (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), page.alert(t("taskNotifyOpenFailed"))) : console.warn("remote workspace selection failed"));
             });
           }, statusHandled = !1, unsubscribeStatus = statusFeed.subscribe((status) => {
             if (disposed || statusHandled || status.controlUnavailable === !0) return;
             statusHandled = !0;
-            let pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
-            status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
+            let pending = status.workspaceSelection?.exact ? status.workspaceSelection : mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
+            pending?.exact && (status.backend !== pending.backend || !pending.sessionId) || disposed || status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, selectionScope = status.agentScope, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
           });
           return () => {
             disposed = !0, unsubscribeStatus(), unsubscribeWorkspaces?.(), unsubscribeSessions?.();
@@ -11025,7 +19848,44 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             id: "ds-harness-remote-web-footer"
           }, WebFooter2));
         }
-        let nativeTitlebar = pageDocument.documentElement.hasAttribute("data-windows-titlebar") || pageDocument.documentElement.dataset.platform === "darwin", headerSlot = nativeTitlebar ? "shell.overlay" : "conversation.session.header.utilities";
+        let agentStreamSeq = 0, openAgents = isHostcTunnel ? void 0 : installAgents(ctx, React, control, statusFeed, t, taskNotifications, openRemote, isHostcTunnel || typeof originalPluginFetch != "function" || typeof pageDocument > "u" ? void 0 : async (payload, onFrame, signal) => {
+          let rpcId = `agents-stream-${++agentStreamSeq}`, response = await originalPluginFetch(
+            new URL(`${CONTROL_RPC_PREFIX.slice(1)}/${AGENT_STREAM_ENDPOINT}`, pageDocument.baseURI),
+            {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ type: "client-request", rpcId, method: AGENT_STREAM_ENDPOINT, payload }),
+              signal
+            }
+          );
+          if (!response.ok || !response.body) {
+            let fatal = response.status === 400 || response.status === 403 || response.status === 404;
+            throw Object.assign(new Error2(`Stream unavailable (${response.status})`), fatal ? { fatal: !0, status: response.status } : { status: response.status });
+          }
+          let reader = response.body.getReader(), decoder = new TextDecoder(), MAX_NDJSON_BUFFER_CHARS = 2 * 1024 * 1024, buffer = "";
+          try {
+            for (; !signal.aborted; ) {
+              let { value, done } = await reader.read();
+              if (done || signal.aborted) break;
+              buffer += decoder.decode(value, { stream: !0 });
+              let newline = buffer.indexOf(`
+`);
+              for (; newline >= 0; ) {
+                let line = buffer.slice(0, newline);
+                buffer = buffer.slice(newline + 1);
+                let frame = parseAgentStreamFrame(line);
+                frame && onFrame(frame), newline = buffer.indexOf(`
+`);
+              }
+              if (buffer.length > MAX_NDJSON_BUFFER_CHARS)
+                throw new Error2("Stream frame exceeded maximum line size");
+            }
+          } finally {
+            await reader.cancel().catch(() => {
+            });
+          }
+        }), nativeTitlebar = pageDocument.documentElement.hasAttribute("data-windows-titlebar") || pageDocument.documentElement.dataset.platform === "darwin", headerSlot = nativeTitlebar ? "shell.overlay" : "conversation.session.header.utilities";
         ctx.slots.inject(headerSlot, () => ctx.slots.register({
           name: headerSlot,
           id: "ds-harness-remote-global-context",
@@ -11044,6 +19904,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             control,
             statusFeed,
             subscribeOpen,
+            openAgents,
             openSettings: () => {
               ctx.get("pluginNavigation")?.openBundle?.("ds-harness-remote");
             },

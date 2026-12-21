@@ -5,7 +5,7 @@ import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, coalesceControlReads, unwrapControlResult } from './client/control-result.js'
-import { mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
+import { exactSessionReady, mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
@@ -28,7 +28,8 @@ import type {
   WorkspacesClientServiceLike,
 } from './client/types.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
-import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
+import { AGENT_STREAM_ENDPOINT, CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
+import { parseAgentStreamFrame, type AgentStreamOpener } from './agent-manager/stream.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.js'
 import type { StatusFeed } from './status-stream.js'
@@ -38,6 +39,8 @@ import { installMessageFilePreview, type MessageFileConversation, type MessageFi
 import { createLanWebProbe } from './client/lan-web.js'
 import { subscribeRemoteRecovery } from './client-recovery.js'
 import { hostcPageCookie } from './dsh-web-page.js'
+
+import { installAgents } from './agent-manager/install.js'
 
 declare global {
   interface Window {
@@ -331,7 +334,7 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx: {
-      connection: { rpc: { call(channel: string, endpoint: string, payload: unknown): Promise<ControlResult> }; reconnect?(): void }
+      connection: { rpc: { call(channel: string, endpoint: string, payload: unknown, signal?: AbortSignal): Promise<ControlResult> }; reconnect?(): void }
       effect(effect: () => (() => void), label: string): void
       inject(services: string[], callback: (ctx: {
         effect(effect: () => (() => void), label: string): void
@@ -428,22 +431,23 @@ window.__ModuleLoader__.load({
       let controlRouteRetryAfter = 0
       let controlRouteBackoffIndex = 0
       const shareControlRead = coalesceControlReads()
-      const sharedControlReadKey = (endpoint: string, payload: unknown): string | undefined => {
+      const sharedControlReadKey = (endpoint: string, payload: unknown, signal?: AbortSignal): string | undefined => {
+        if (signal !== undefined) return undefined
         if (endpoint !== 'status' && endpoint !== 'settings.get') return undefined
         if (payload === undefined) return endpoint
         if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
         return Object.keys(payload).length === 0 ? endpoint : undefined
       }
-      const control = <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
+      const control = <T,>(endpoint: string, payload: unknown = {}, signal?: AbortSignal): Promise<T> => {
         // Components that mount together read the same startup state; one
         // in-flight read serves all of them instead of repeating the RPC.
-        return shareControlRead(sharedControlReadKey(endpoint, payload), async (): Promise<T> => {
+        return shareControlRead(sharedControlReadKey(endpoint, payload, signal), async (): Promise<T> => {
           if (endpoint === 'status' && (isHostcTunnel || Date.now() < controlRouteRetryAfter)) {
             return controlRouteUnavailableStatus() as T
           }
           let result: ControlResult
           try {
-            result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload)
+            result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload, signal)
             controlRouteRetryAfter = 0
             controlRouteBackoffIndex = 0
           } catch (reason) {
@@ -493,6 +497,7 @@ window.__ModuleLoader__.load({
         let unsubscribeWorkspaces: (() => void) | undefined
         let unsubscribeSessions: (() => void) | undefined
         let selection: RemoteWorkspaceSelection | undefined
+        let selectionScope: string | undefined
         let opening = false
 
         const reconcile = (): void => {
@@ -502,9 +507,11 @@ window.__ModuleLoader__.load({
           if (!workspacesReady(workspaceSnapshot)
             || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
           const sessionSnapshot = ctx.sessions.list.getSnapshot()
-          if (pending.sessionId !== undefined && sessionSnapshot.phase !== 'ready'
-            && !sessionSnapshot.ids.includes(pending.sessionId)) return
+          if (pending.sessionId !== undefined && !sessionSnapshot.ids.includes(pending.sessionId)
+            && (pending.exact || sessionSnapshot.phase !== 'ready')) return
 
+          if (pending.exact && !workspaceSnapshot.items.some(w => w.workspaceId === pending.workspaceId
+            && pending.sessionId && w.sessionIds?.includes(pending.sessionId))) return
           opening = true
           unsubscribeWorkspaces?.()
           unsubscribeSessions?.()
@@ -524,6 +531,11 @@ window.__ModuleLoader__.load({
               : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
             if (disposed) return
+            if (pending.exact) {
+              const latest = await control<RemoteStatus>('status')
+              if (disposed || !exactSessionReady(pending, selectionScope, latest,
+                ctx.workspaces.list.getSnapshot(), ctx.sessions.list.getSnapshot().ids)) return
+            }
             await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation)
             if (disposed) return
             window.sessionStorage.removeItem(pendingWorkspaceSelectionKey)
@@ -542,10 +554,13 @@ window.__ModuleLoader__.load({
         const unsubscribeStatus = statusFeed.subscribe(status => {
           if (disposed || statusHandled || status.controlUnavailable === true) return
           statusHandled = true
-          const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
-          if (status.mode !== 'remote' || pending === undefined
+          const pending = status.workspaceSelection?.exact ? status.workspaceSelection
+            : mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
+          if (pending?.exact && (status.backend !== pending.backend || !pending.sessionId)) return
+          if (disposed || status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
           selection = pending
+          selectionScope = status.agentScope
           unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile)
           unsubscribeSessions = ctx.sessions.list.subscribe(reconcile)
           reconcile()
@@ -643,6 +658,51 @@ window.__ModuleLoader__.load({
           id: 'ds-harness-remote-web-footer',
         }, WebFooter))
       }
+      let agentStreamSeq = 0
+      const openAgentStream: AgentStreamOpener | undefined = isHostcTunnel || typeof originalPluginFetch !== 'function' || typeof document === 'undefined'
+        ? undefined
+        : async (payload, onFrame, signal) => {
+          const rpcId = `agents-stream-${++agentStreamSeq}`
+          const response = await originalPluginFetch(
+            new URL(`${CONTROL_RPC_PREFIX.slice(1)}/${AGENT_STREAM_ENDPOINT}`, document.baseURI),
+            {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ type: 'client-request', rpcId, method: AGENT_STREAM_ENDPOINT, payload }),
+              signal,
+            },
+          )
+          if (!response.ok || !response.body) {
+            const fatal = response.status === 400 || response.status === 403 || response.status === 404
+            throw Object.assign(new Error(`Stream unavailable (${response.status})`), fatal ? { fatal: true, status: response.status } : { status: response.status })
+          }
+          const reader = response.body.getReader()
+          const decoder = new TextDecoder()
+          const MAX_NDJSON_BUFFER_CHARS = 2 * 1024 * 1024
+          let buffer = ''
+          try {
+            while (!signal.aborted) {
+              const { value, done } = await reader.read()
+              if (done || signal.aborted) break
+              buffer += decoder.decode(value, { stream: true })
+              let newline = buffer.indexOf('\n')
+              while (newline >= 0) {
+                const line = buffer.slice(0, newline)
+                buffer = buffer.slice(newline + 1)
+                const frame = parseAgentStreamFrame(line)
+                if (frame) onFrame(frame)
+                newline = buffer.indexOf('\n')
+              }
+              if (buffer.length > MAX_NDJSON_BUFFER_CHARS) {
+                throw new Error('Stream frame exceeded maximum line size')
+              }
+            }
+          } finally {
+            await reader.cancel().catch(() => undefined)
+          }
+        }
+      const openAgents = isHostcTunnel ? undefined : installAgents(ctx, React, control, statusFeed, t, taskNotifications, openRemote, openAgentStream)
       const nativeTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
         || document.documentElement.dataset.platform === 'darwin'
       const headerSlot = nativeTitlebar ? 'shell.overlay' : 'conversation.session.header.utilities'
@@ -665,6 +725,7 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           subscribeOpen,
+          openAgents,
           openSettings: () => {
             ctx.get<{ openBundle?: (packageName: string) => void }>('pluginNavigation')?.openBundle?.('ds-harness-remote')
           },

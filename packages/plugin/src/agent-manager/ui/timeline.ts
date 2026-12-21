@@ -1,0 +1,456 @@
+import type { Translate } from '../../client-locale.js'
+import type { ClientReact } from '../../client/types.js'
+import {
+  buildTimeline,
+  classifyToolKind,
+  countDiffStats,
+  groupTimeline,
+  parseDiffLines,
+  parseInlineMarkdown,
+  parseMarkdownBlocks,
+  shortToolLabel,
+  type DiffRenderLine,
+  type ImageAttachmentRef,
+  type TimelineEntry,
+  type TimelineItem,
+} from '../events.js'
+import type { AgentManager, Tab } from '../model.js'
+import { keyOf, type State } from '../watch.js'
+import type { IconSet } from './icons.js'
+import { firstLine, formatElapsed } from './shared.js'
+
+const LONG_PROMPT_LINES = 14
+const LONG_PROMPT_CHARS = 900
+
+export type TimelineProps = {
+  model: AgentManager
+  tab: Tab
+  status?: State
+  copiedKey: string
+  actionError?: string
+  onCopy: (id: string, value: string) => void
+  onOpenLightbox: (payload: { tabKey: string; attachmentId: string; url: string; alt: string }) => void
+}
+
+export function createTimeline(React: ClientReact, t: Translate, icons: IconSet) {
+  const h = React.createElement
+
+  return function Timeline(props: TimelineProps) {
+    const { model: m, tab, status } = props
+    const tabKey = keyOf(tab.target)
+    const [stepToggles, setStepToggles] = React.useState<Record<string, boolean>>({})
+    const [expandedPrompts, setExpandedPrompts] = React.useState<Record<string, boolean>>({})
+    const [showScrollBottom, setShowScrollBottom] = React.useState(false)
+    const [elapsed, setElapsed] = React.useState<{ key: string; sec: number }>({ key: tabKey, sec: 0 })
+    const [loadingOlder, setLoadingOlder] = React.useState(false)
+    const scrollRef = React.useRef<HTMLDivElement | null>(null)
+    const stickyRef = React.useRef(true)
+    const prevKeyRef = React.useRef<string | undefined>(undefined)
+    const runStartRef = React.useRef<number | null>(null)
+    const anchorRef = React.useRef<{ prevHeight: number; prevTop: number } | null>(null)
+
+    const isLive = status === 'running' || (status !== 'needs_user_input' && !!tab.liveDelta)
+    const isStepsActive = isLive || status === 'needs_user_input'
+    const historyRecords = tab.history?.records
+    const firstSeq = historyRecords?.[0]?.seq
+    const latestSeq = historyRecords?.at(-1)?.seq
+    const latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0
+    const liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0)
+
+    // Clear loadingOlder when read finishes
+    React.useEffect(() => {
+      if (!tab.reading && loadingOlder) setLoadingOlder(false)
+    }, [tab.reading, loadingOlder])
+
+    // Live elapsed timer only while actively running; cleaned up on stop/unmount/tab switch
+    React.useEffect(() => {
+      if (!isLive) {
+        runStartRef.current = null
+        setElapsed({ key: tabKey, sec: 0 })
+        return
+      }
+      const started = Date.now()
+      runStartRef.current = started
+      setElapsed({ key: tabKey, sec: 0 })
+      const timer = setInterval(() => {
+        if (runStartRef.current === started) {
+          setElapsed({ key: tabKey, sec: Math.floor((Date.now() - started) / 1000) })
+        }
+      }, 1000)
+      return () => {
+        clearInterval(timer)
+      }
+    }, [isLive, tabKey])
+
+    // Memoize history parsing separately so streaming deltas don't re-parse the whole history
+    const historyItems = React.useMemo(
+      () => (historyRecords ? buildTimeline(historyRecords) : []),
+      [historyRecords],
+    )
+
+    const timeline = React.useMemo(() => {
+      if (!tab.liveDelta || status === 'needs_user_input') return historyItems
+      const liveSeq = (historyRecords?.at(-1)?.seq ?? 0) + 1
+      const next = [...historyItems]
+      if (tab.liveDelta.reasoning) {
+        next.push({ kind: 'reasoning', seq: liveSeq, text: tab.liveDelta.reasoning, truncated: false })
+      }
+      if (tab.liveDelta.text) {
+        next.push({ kind: 'assistant', seq: liveSeq + 1, text: tab.liveDelta.text, images: 0, truncated: false })
+      }
+      return next
+    }, [historyItems, historyRecords, tab.liveDelta, status])
+
+    const entries = React.useMemo(
+      () => (timeline.length > 0 ? groupTimeline(timeline, { isRunning: isStepsActive, showRaw: false }) : []),
+      [timeline, isStepsActive],
+    )
+
+    const liveActivityLabel = React.useMemo(() => {
+      if (!isLive) return ''
+      for (let i = timeline.length - 1; i >= 0; i--) {
+        const it = timeline[i]!
+        if (it.kind === 'user' || it.kind === 'turn') break
+        if (it.kind === 'tool' && it.status === 'running') {
+          const label = shortToolLabel(it.name)
+          return it.summary ? `${label} · ${it.summary}` : label
+        }
+      }
+      return t('agentLiveWorking')
+    }, [isLive, timeline])
+
+    // Combined scroll management: preserve anchor when older messages prepend; sticky-bottom otherwise
+    React.useEffect(() => {
+      const box = scrollRef.current
+      if (!box) return
+      const switched = prevKeyRef.current !== tabKey
+      if (switched) {
+        prevKeyRef.current = tabKey
+        stickyRef.current = true
+        anchorRef.current = null
+        setShowScrollBottom(false)
+        box.scrollTop = box.scrollHeight
+        return
+      }
+      if (anchorRef.current) {
+        const { prevHeight, prevTop } = anchorRef.current
+        if (box.scrollHeight > prevHeight) {
+          box.scrollTop = box.scrollHeight - prevHeight + prevTop
+          anchorRef.current = null
+        }
+        return
+      }
+      if (latestSeq === undefined && liveTick === 0) return
+      if (stickyRef.current) {
+        box.scrollTop = box.scrollHeight
+        setShowScrollBottom(false)
+      }
+    }, [tabKey, firstSeq, latestSeq, latestJsonLen, liveTick, isLive])
+
+    const handleLoadEarlier = () => {
+      const box = scrollRef.current
+      stickyRef.current = false
+      if (box) {
+        anchorRef.current = { prevHeight: box.scrollHeight, prevTop: box.scrollTop }
+      }
+      setLoadingOlder(true)
+      void m.read(tab, true)
+    }
+
+    const renderInline = (text: string, prefix: string): unknown[] =>
+      parseInlineMarkdown(text).map((tok, idx) => {
+        const key = `${prefix}-${idx}`
+        if (tok.type === 'code') return h('code', { key }, tok.value)
+        if (tok.type === 'bold') return h('strong', { key }, tok.value)
+        if (tok.type === 'italic') return h('em', { key }, tok.value)
+        if (tok.type === 'link') {
+          return h('a', { key, href: tok.href, target: '_blank', rel: 'noreferrer noopener' }, tok.label)
+        }
+        return tok.value
+      })
+
+    const renderDiff = (lines: DiffRenderLine[], keyPrefix: string) =>
+      h('div', { key: keyPrefix, className: 'agDiff' },
+        h('div', { className: 'agDiffInner' },
+          ...lines.map((line, idx) => {
+            if (line.kind === 'meta' || line.kind === 'hunk') {
+              return h('div', {
+                key: `${keyPrefix}-${idx}`,
+                className: 'agDiffRow isFullRow ' + (line.kind === 'hunk' ? 'isHunk' : 'isMeta'),
+              }, h('span', { className: 'agDiffFull' }, line.text || ' '))
+            }
+            const sign = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '
+            const hasUnifiedPrefix = line.kind === 'add'
+              ? line.text.startsWith('+')
+              : line.kind === 'del'
+                ? line.text.startsWith('-')
+                : line.text.startsWith(' ')
+            const body = hasUnifiedPrefix ? line.text.slice(1) : line.text
+            return h('div', {
+              key: `${keyPrefix}-${idx}`,
+              className: 'agDiffRow' + (line.kind === 'add' ? ' isAdd' : line.kind === 'del' ? ' isDel' : ''),
+            },
+            h('span', { className: 'agDiffGutter' }, line.oldLine ?? ''),
+            h('span', { className: 'agDiffGutter' }, line.newLine ?? ''),
+            h('span', { className: 'agDiffSign' }, sign),
+            h('span', { className: 'agDiffCode' }, body || ' '))
+          })))
+
+    const renderImages = (refs: ImageAttachmentRef[] | undefined, totalImages: number, keyPrefix: string) => {
+      const list = refs ?? []
+      const unreferenced = Math.max(0, totalImages - list.length)
+      if (!list.length && unreferenced === 0) return null
+      return h('div', { key: `${keyPrefix}-imgs`, className: 'agImgGallery' },
+        ...list.map((ref, idx) => {
+          const preview = tab.imageUrls?.get(ref.attachmentId)
+          if (preview?.url) {
+            return h('button', {
+              key: `${keyPrefix}-img-${idx}`,
+              type: 'button',
+              className: 'agImgCard',
+              title: t('agentImageLightbox'),
+              onClick: () => props.onOpenLightbox({
+                tabKey,
+                attachmentId: ref.attachmentId,
+                url: preview.url!,
+                alt: t('agentImageLightbox'),
+              }),
+            }, h('img', { className: 'agImgThumb', src: preview.url, alt: t('agentImageLightbox') }))
+          }
+          return h('button', {
+            key: `${keyPrefix}-img-${idx}`,
+            type: 'button',
+            className: 'agBtn',
+            disabled: !!preview?.loading,
+            onClick: () => void m.loadImageAttachment(tab, ref),
+          }, preview?.loading ? t('agentImageLoading') : preview?.error ? t('agentImageLoadFailed') : t('agentPreviewImage'))
+        }),
+        unreferenced > 0
+          ? h('span', {
+            key: `${keyPrefix}-unr`,
+            style: { fontSize: 11, color: 'var(--ag-dim)', alignSelf: 'center' },
+          }, `${t('agentImagePlaceholder')} ×${unreferenced}`)
+          : null)
+    }
+
+    const renderMarkdown = (text: string, scopeKey: string) =>
+      parseMarkdownBlocks(text).map((block, idx) => {
+        const key = `${scopeKey}-md-${idx}`
+        if (block.type === 'code') {
+          const copyId = `code:${key}`
+          const langLower = block.lang.toLowerCase()
+          const diff = langLower === 'diff' || langLower === 'patch' ? parseDiffLines(block.code, true) : undefined
+          return h('div', { key, className: 'agCodeBlock' },
+            h('div', { className: 'agCodeHead' },
+              h('span', null, block.lang || 'code'),
+              h('button', {
+                type: 'button',
+                className: 'agCodeCopy',
+                onClick: () => props.onCopy(copyId, block.code),
+              },
+              props.copiedKey === copyId ? icons.check(11) : icons.copy(11),
+              props.copiedKey === copyId ? t('agentCopied') : t('agentCopy'))),
+            diff ? renderDiff(diff, `${key}-diff`) : h('pre', null, h('code', null, block.code)))
+        }
+        if (block.type === 'table') {
+          return h('div', { key, className: 'agTableWrap' },
+            h('table', { className: 'agTable' },
+              h('thead', null,
+                h('tr', null, ...block.headers.map((head, cIdx) =>
+                  h('th', {
+                    key: `${key}-h-${cIdx}`,
+                    style: block.alignments[cIdx] ? { textAlign: block.alignments[cIdx]! } : undefined,
+                  }, ...renderInline(head, `${key}-h-${cIdx}`))))),
+              h('tbody', null, ...block.rows.map((row, rIdx) =>
+                h('tr', { key: `${key}-r-${rIdx}` }, ...row.map((cell, cIdx) =>
+                  h('td', {
+                    key: `${key}-r-${rIdx}-c-${cIdx}`,
+                    style: block.alignments[cIdx] ? { textAlign: block.alignments[cIdx]! } : undefined,
+                  }, ...renderInline(cell, `${key}-r-${rIdx}-c-${cIdx}`))))))))
+        }
+        if (block.type === 'heading') return h(`h${Math.min(4, Math.max(1, block.level))}`, { key }, ...renderInline(block.text, key))
+        if (block.type === 'quote') return h('blockquote', { key }, ...renderInline(block.text, key))
+        if (block.type === 'list') {
+          return h(block.ordered ? 'ol' : 'ul', { key },
+            ...block.items.map((item, itemIdx) => h('li', { key: `${key}-${itemIdx}` }, ...renderInline(item, `${key}-${itemIdx}`))))
+        }
+        return h('p', { key }, ...renderInline(block.text, key))
+      })
+
+    const renderItem = (item: TimelineItem, idx: number) => {
+      if (item.kind === 'turn') {
+        if (item.phase === 'start') return null
+        const label = item.failed ? `${t('agentTurnFailed')}${item.reason ? ' · ' + item.reason : ''}` : t('agentTurnDone')
+        return h('div', { key: `t-${item.seq}-${item.phase}-${idx}`, className: 'agTurnDivider' + (item.failed ? ' isFailed' : '') }, label)
+      }
+      if (item.kind === 'context') {
+        return h('details', {
+          key: `ctx-${item.seq}-${idx}`,
+          className: 'agContextRow',
+          onToggle: (event: Event) => event.stopPropagation(),
+        },
+        h('summary', null, `${t('agentContext')} · ${item.sourceKind}`, h('span', null, `(${item.text.length})`)),
+        h('pre', { className: 'agToolPre' }, item.text, item.truncated ? '…' : ''))
+      }
+      if (item.kind === 'user') {
+        const promptKey = `${tabKey}:p:${item.seq}`
+        const lineCount = item.text ? item.text.split('\n').length : 0
+        const isLong = lineCount > LONG_PROMPT_LINES || item.text.length > LONG_PROMPT_CHARS
+        const isExpanded = !!expandedPrompts[promptKey]
+        const hasImages = (item.imageRefs?.length ?? 0) > 0 || item.images > 0
+        const mediaOnly = !item.text && hasImages
+        return h('div', { key: `u-${item.seq}-${idx}`, className: 'agPromptWrap' },
+          ...item.reminders.map((rem, rIdx) =>
+            h('details', {
+              key: `rem-${rIdx}`,
+              className: 'agReminderTag',
+              onToggle: (event: Event) => event.stopPropagation(),
+            },
+            h('summary', null, t('agentReminder'), h('span', { style: { opacity: 0.7 } }, firstLine(rem, 42))),
+            h('pre', { className: 'agReminderBody' }, rem))),
+          (item.text || hasImages) ? h('div', { className: 'agPrompt' + (mediaOnly ? ' isMediaOnly' : '') },
+            item.text ? h('pre', {
+              className: 'agPromptText' + (isLong && !isExpanded ? ' isClamped' : ''),
+            }, item.text, item.truncated ? '…' : '') : null,
+            isLong ? h('button', {
+              type: 'button',
+              className: 'agPromptToggle',
+              'aria-expanded': isExpanded,
+              onClick: () => setExpandedPrompts(prev => ({ ...prev, [promptKey]: !isExpanded })),
+            }, t(isExpanded ? 'agentCollapsePrompt' : 'agentShowFullPrompt')) : null,
+            renderImages(item.imageRefs, item.images, `${tabKey}-u-${item.seq}`)) : null)
+      }
+      if (item.kind === 'reasoning') {
+        return h('details', {
+          key: `r-${item.seq}-${idx}`,
+          className: 'agThought',
+          onToggle: (event: Event) => event.stopPropagation(),
+        },
+        h('summary', null,
+          h('span', { className: 'agToolChevron' }, icons.chevronRight(11)),
+          h('span', null, t('agentThought')),
+          h('span', { className: 'agThoughtPreview' }, firstLine(item.text, 72))),
+        h('div', { className: 'agThoughtBody' }, item.text, item.truncated ? '…' : ''))
+      }
+      if (item.kind === 'assistant') {
+        return h('div', { key: `a-${item.seq}-${idx}`, className: 'agProse' },
+          ...renderMarkdown(item.text, `${tabKey}-a-${item.seq}-${idx}`),
+          renderImages(item.imageRefs, item.images, `${tabKey}-a-${item.seq}-${idx}`),
+          item.truncated ? h('span', { className: 'agTruncNote' }, '…') : null)
+      }
+      if (item.kind === 'tool') {
+        const dotCls = item.status === 'failed' ? 'isFailed' : item.status === 'running' ? 'isRunning' : 'isIdle'
+        const toolKind = classifyToolKind(item.name)
+        const label = shortToolLabel(item.name)
+        const stats = item.diffLines ? countDiffStats(item.diffLines) : undefined
+        const hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0)
+        return h('details', {
+          key: `tool-${item.seq}-${item.callId ?? idx}`,
+          className: 'agTool' + (item.status === 'failed' ? ' isFailed' : ''),
+          onToggle: (event: Event) => event.stopPropagation(),
+        },
+        h('summary', { title: item.name },
+          h('span', { className: `agDot ${dotCls}` }),
+          h('span', { style: { color: item.status === 'failed' ? 'var(--ag-danger)' : 'var(--ag-dim)', display: 'inline-flex', flexShrink: 0 } },
+            icons.toolIcon(toolKind, 12)),
+          h('span', { className: 'agToolLabel' }, label),
+          item.summary ? h('span', { className: 'agToolSummary' }, item.summary) : null,
+          hasDiffStats ? h('span', { className: 'agDiffStat' },
+            stats.additions > 0 ? h('span', { className: 'agDiffAdd' }, `+${stats.additions}`) : null,
+            stats.deletions > 0 ? h('span', { className: 'agDiffDel' }, `-${stats.deletions}`) : null) : null,
+          h('span', { className: 'agToolChevron' }, icons.chevronRight(11))),
+        h('div', { className: 'agToolDetail' },
+          item.diffLines ? renderDiff(item.diffLines, `${tabKey}-td-${item.seq}-${idx}`) : null,
+          item.argsText ? h(React.Fragment, null,
+            h('span', { className: 'agToolPreLabel' }, t('agentToolArgs')),
+            h('pre', { className: 'agToolPre' }, item.argsText)) : null,
+          item.outputText ? h(React.Fragment, null,
+            h('span', { className: 'agToolPreLabel' }, t('agentToolOutput')),
+            h('pre', { className: 'agToolPre' }, item.outputText, item.truncated ? '…' : '')) : null))
+      }
+      if (item.kind === 'approval') {
+        return h('div', { key: `ap-${item.seq}-${idx}`, className: 'agApprovalInline' },
+          h('span', null, t(item.phase === 'asked' ? 'agentApprovalAsked' : 'agentApprovalDecided')),
+          h('span', { style: { fontFamily: 'var(--ag-mono)', fontSize: 11 } }, item.label))
+      }
+      return null
+    }
+
+    const renderEntry = (entry: TimelineEntry, idx: number) => {
+      if (entry.kind !== 'steps') return renderItem(entry, idx)
+      const toggleKey = `${tabKey}:${entry.id}:${entry.completed ? 'done' : 'live'}`
+      const isOpen = stepToggles[toggleKey] ?? !entry.completed
+      const parts: string[] = []
+      if (entry.toolCount) parts.push(t('agentStepTools', { count: entry.toolCount }))
+      if (entry.reasoningCount) parts.push(t('agentStepThoughts', { count: entry.reasoningCount }))
+      if (entry.otherCount) parts.push(t('agentStepOther', { count: entry.otherCount }))
+      if (entry.failedToolCount) parts.push(t('agentStepFailed', { count: entry.failedToolCount }))
+      const dotCls = !entry.completed ? 'isRunning' : entry.failedToolCount ? 'isFailed' : 'isIdle'
+      return h('details', {
+        key: `${entry.id}-${entry.completed ? 'done' : 'live'}`,
+        className: 'agSteps',
+        open: isOpen,
+        onToggle: (event: Event) => {
+          if (event.target !== event.currentTarget) return
+          const nextOpen = (event.currentTarget as HTMLDetailsElement).open
+          setStepToggles(prev => prev[toggleKey] === nextOpen ? prev : { ...prev, [toggleKey]: nextOpen })
+        },
+      },
+      h('summary', null,
+        h('span', { className: `agDot ${dotCls}` }),
+        h('span', null, t(entry.completed ? 'agentStepsDoneShort' : 'agentStepsLiveShort', { summary: parts.join(' · ') })),
+        h('span', { className: 'agToolChevron' }, icons.chevronRight(11))),
+      h('div', { className: 'agStepsBody' },
+        ...entry.items.map((item, itemIdx) => renderItem(item, itemIdx))))
+    }
+
+    const shownElapsed = elapsed.key === tabKey ? elapsed.sec : 0
+
+    return h(React.Fragment, null,
+      tab.error ? h('div', { role: 'alert', className: 'agInlineAlert' }, t('agentUnavailable')) : null,
+      props.actionError ? h('div', { role: 'alert', className: 'agInlineAlert' }, props.actionError) : null,
+      h('div', { className: 'agScrollWrap' },
+        h('div', {
+          className: 'agScroll',
+          key: tabKey,
+          ref: scrollRef,
+          onScroll: (event: Event) => {
+            const box = event.currentTarget as HTMLDivElement
+            const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120
+            stickyRef.current = nearBottom
+            setShowScrollBottom(cur => cur === !nearBottom ? cur : !nearBottom)
+          },
+        },
+        h('div', { className: 'agColumn' },
+          tab.reading && !tab.history
+            ? h('div', { className: 'agSidebarEmpty', style: { textAlign: 'center', padding: 16 } }, t('agentWaiting'))
+            : null,
+          tab.history?.nextCursor
+            ? h('div', { className: 'agEarlierWrap' },
+              h('button', {
+                type: 'button',
+                className: 'agBtn isGhost',
+                disabled: !!tab.reading,
+                onClick: handleLoadEarlier,
+              }, loadingOlder && tab.reading ? t('agentWaiting') : t('agentEarlier')))
+            : null,
+          ...entries.map((entry, idx) => renderEntry(entry, idx)),
+          isLive ? h('div', { className: 'agLiveRow' },
+            h('span', { className: 'agDot isRunning', 'aria-hidden': 'true' }),
+            h('span', { className: 'agLiveLabel', role: 'status', 'aria-live': 'polite' }, liveActivityLabel),
+            h('span', { className: 'agLiveTime', 'aria-hidden': 'true' }, formatElapsed(shownElapsed))) : null,
+          tab.reading && tab.history && !loadingOlder
+            ? h('div', { className: 'agSidebarEmpty', style: { textAlign: 'center' } }, t('agentWaiting'))
+            : null)),
+        showScrollBottom ? h('button', {
+          type: 'button',
+          className: 'agJumpBottom',
+          onClick: () => {
+            const box = scrollRef.current
+            if (box) box.scrollTop = box.scrollHeight
+            stickyRef.current = true
+            setShowScrollBottom(false)
+          },
+        }, icons.arrowDown(12), t('agentScrollBottom')) : null))
+  }
+}

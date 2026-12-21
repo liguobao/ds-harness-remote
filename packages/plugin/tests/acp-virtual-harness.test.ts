@@ -2681,3 +2681,16 @@ it('preserves strictly monotonic seq across high-seq paginated hydration and liv
     await target.close()
   }
 })
+
+it('opens a verified older ACP session without creating a replacement on an empty first page', async () => {
+  const client = fakeAcp()
+  client.listSessions.mockResolvedValue([])
+  const virtual = new AcpVirtualHarness(client, { deviceId: 'host', name: 'host' }, 'claude')
+  try {
+    const id = acpCwdWorkspaceId('/example', 'claude')
+    expect(() => virtual.selectVerifiedSession(id, 'cursor:other')).toThrow()
+    expect(virtual.selectVerifiedSession(id, 'claude:older').sessionIds).toEqual(['claude:older'])
+    expect(await virtual.preferredSessionId()).toBe('claude:older')
+    expect(client.createSession).not.toHaveBeenCalled()
+  } finally { await virtual.close() }
+})

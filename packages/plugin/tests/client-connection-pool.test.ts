@@ -659,3 +659,234 @@ describe('Per-gateway parallelConnections detection, legacy fail-safe, and multi
     expect(stats().evictedCount).toBe(0)
   })
 })
+
+describe('desktop agent authority', () => {
+  it('rejects arbitrary tools, stale accounts, unsupported backends and malformed writes before dispatch', async () => {
+    let account = 'one'
+    const { runtime } = await createRuntime({ currentAuthorization: () => ({ method: 'account', account }) })
+    const run = vi.spyOn(runtime, 'runSessionTool').mockResolvedValue({ sessions: [] })
+    const scope = runtime.status().agentScope
+    expect(scope).toBeTypeOf('string')
+    const call = (endpoint: string, args: unknown) => runtime.handleControl(endpoint, { scope, args }, new AbortController().signal)
+    const target = { hostId: 'a', workspaceId: 'w', backend: 'harness' }
+    expect((await call('agents.sessions', target)).ok).toBe(true)
+    expect((await call('agents.remote_upload_file', target)).ok).toBe(false)
+    expect((await call('agents.sessions', { ...target, backend: 'codex' })).ok).toBe(false)
+    expect((await call('agents.create', { ...target, operationId: 'a'.repeat(16), preset: 'other' })).ok).toBe(false)
+    const invalid = await call('agents.send', { ...target, message: 'private' })
+    expect(invalid.ok).toBe(false)
+    expect(JSON.stringify(invalid)).not.toContain('private')
+    account = 'two'
+    expect((await call('agents.sessions', target)).ok).toBe(false)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(runtime.status().mode).toBe('local')
+  })
+})
+
+it('requires an exact available snapshot before promoting an agent session', async () => {
+  const { runtime } = await createRuntime({ currentAuthorization: () => ({ method: 'account', account: 'one' }) })
+  const args = { hostId: 'a', workspaceId: 'w', backend: 'harness', sessionId: 's' }
+  const scope = runtime.status().agentScope
+  const open = vi.spyOn(runtime, 'openAgentSession').mockResolvedValue(undefined)
+  const read = vi.spyOn(runtime, 'runSessionTool')
+  const select = () => runtime.handleControl('agents.open', { scope, args }, new AbortController().signal)
+  read.mockResolvedValueOnce({ sessions: [{ ...args, hostId: 'b', status: 'idle' }] })
+  expect((await select()).ok).toBe(false)
+  read.mockResolvedValueOnce({ sessions: [{ ...args, status: 'unavailable' }] })
+  expect((await select()).ok).toBe(false)
+  expect(open).not.toHaveBeenCalled()
+  read.mockResolvedValueOnce({ sessions: [{ ...args, status: 'needs_user_input' }] })
+  expect((await select()).ok).toBe(true)
+  expect(open).toHaveBeenCalledWith(args, expect.any(AbortSignal), expect.any(Function))
+})
+
+it('isolates manual receipts by login and rejects late replies after an account change', async () => {
+  let account = 'one'
+  const { runtime } = await createRuntime({ currentAuthorization: () => ({ method: 'account', account }) })
+  const operationId = 'id'.repeat(16)
+  const run = vi.spyOn(runtime, 'runSessionTool').mockImplementation(async (_, input) => ({
+    ...input as object, status: 'accepted',
+  }))
+  const call = (action: string, args: unknown) => runtime.handleControl('agents.' + action,
+    { scope: runtime.status().agentScope, args }, new AbortController().signal)
+  const result = await call('send', { operationId, hostId: 'a', backend: 'harness', workspaceId: 'w', sessionId: 's', message: 'private' })
+  expect(result).toEqual({ ok: true, value: { operationId, status: 'accepted', sessionId: 's' } })
+  await call('receipt', { operationId })
+  account = 'two'
+  await call('receipt', { operationId })
+  const ids = run.mock.calls.map(([, args]) => (args as { operationId: string }).operationId)
+  expect(ids[0]).toBe(ids[1])
+  expect(ids[0]).not.toBe(operationId)
+  expect(ids[2]).not.toBe(ids[0])
+  run.mockImplementationOnce(async () => { account = 'three'; return { sessions: [] } })
+  expect((await call('sessions', { hostId: 'a', backend: 'harness', workspaceId: 'w' })).ok).toBe(false)
+})
+
+it('keeps ACP read-only checks in the background and promotes only a verified session on the same peer', async () => {
+  const { runtime, state } = await createRuntime({ currentAuthorization: () => ({ method: 'account', account: 'one' }) })
+  const { remote, client } = makeFakeRemote('a')
+  Object.assign(remote.features, { claude: true, acpSessionTools: true })
+  const connect = vi.spyOn(state.connection, 'connect').mockResolvedValue(remote)
+  const requests: string[] = []
+  let authorized = false
+  Object.assign(client, {
+    onEvent: () => () => {},
+    rpc: async (endpoint: string, payload: { method: string; params: unknown }) => {
+      if (endpoint === 'harness.transport.describe') return {
+        capabilities: ['harness.remote.v1', 'agent.acp.claude.v1', 'agent.acp.session.tools.v1'],
+      }
+      requests.push(payload.method)
+      if (payload.method === 'dsh/workspaceList') return [{ path: '/project' }]
+      if (payload.method === 'dsh/sessionStatus') {
+        expect(payload.params).toEqual({ backend: 'claude', workspacePath: '/project', sessionId: 'older' })
+        if (authorized) return { status: 'needs_user_input' }
+      }
+      throw new Error('unavailable')
+    },
+  })
+  const args = { hostId: 'a', backend: 'claude', workspaceId: 'claude:cwd:%2Fproject', sessionId: 'claude:older' }
+  const call = (action: string, input: unknown) => runtime.handleControl('agents.' + action,
+    { args: input, scope: runtime.status().agentScope }, new AbortController().signal)
+  expect((await call('open', args)).ok).toBe(false)
+  expect(state.connected).toBeUndefined()
+  authorized = true
+  expect(await call('wait', { targets: [args], timeoutMs: 0 })).toMatchObject({
+    ok: true, value: { sessions: [{ ...args, status: 'needs_user_input' }] },
+  })
+  expect(runtime.status().mode).toBe('local')
+  expect(state.connected).toBeUndefined()
+  expect(await call('open', args)).toMatchObject({ ok: true })
+  expect(runtime.status()).toMatchObject({
+    mode: 'remote', backend: 'claude', target: { deviceId: 'a' },
+    workspaceSelection: { exact: true, backend: 'claude', workspaceId: args.workspaceId, sessionId: args.sessionId },
+  })
+  expect(connect).toHaveBeenCalledTimes(1)
+  expect(requests).toEqual(Array(3).fill(['dsh/workspaceList', 'dsh/sessionStatus']).flat())
+})
+
+it('refuses to promote an ACP or Codex session when account authority changes mid-flight', async () => {
+  let account = 'one'
+  const { runtime, state } = await createRuntime({ currentAuthorization: () => ({ method: 'account', account }) })
+  const { remote, client } = makeFakeRemote('a')
+  Object.assign(remote.features, { claude: true, codex: true, acpSessionTools: true })
+  vi.spyOn(state.connection, 'connect').mockResolvedValue(remote)
+  Object.assign(client, {
+    onEvent: () => () => {},
+    rpc: async (endpoint: string, payload: { method: string }) => {
+      if (endpoint === 'harness.transport.describe') return {
+        capabilities: ['harness.remote.v1', 'agent.acp.claude.v1', 'agent.acp.session.tools.v1', 'agent.codex.v1'],
+      }
+      if (payload.method === 'dsh/workspaceList') return [{ path: '/project' }]
+      if (payload.method === 'dsh/sessionStatus') {
+        account = 'two'
+        return { status: 'idle' }
+      }
+      throw new Error('unavailable')
+    },
+  })
+  const scope = runtime.status().agentScope
+  const result = await runtime.handleControl('agents.open', {
+    scope,
+    args: { hostId: 'a', backend: 'claude', workspaceId: 'claude:cwd:%2Fproject', sessionId: 'claude:s1' },
+  }, new AbortController().signal)
+  expect(result.ok).toBe(false)
+  expect(runtime.status().mode).toBe('local')
+  expect(runtime.status().workspaceSelection).toBeUndefined()
+  expect(state.connected).toBeUndefined()
+
+  account = 'one'
+  const codexScope = runtime.status().agentScope
+  const openCodex = vi.spyOn(runtime, 'openAgentCodexWorkspace').mockImplementation(async (_h, _w, _s, assertAuthority) => {
+    account = 'three'
+    assertAuthority?.()
+  })
+  const codexResult = await runtime.handleControl('agents.open', {
+    scope: codexScope,
+    args: { hostId: 'a', backend: 'codex', workspaceId: 'codex:w1' },
+  }, new AbortController().signal)
+  expect(openCodex).toHaveBeenCalledTimes(1)
+  expect(codexResult.ok).toBe(false)
+  expect(runtime.status().mode).toBe('local')
+})
+
+it('refuses to commit a Harness foreground switch when account authority changes during setMode', async () => {
+  let account = 'one'
+  const { runtime, state } = await createRuntime({ currentAuthorization: () => ({ method: 'account', account }) })
+  const { remote } = makeFakeRemote('a')
+  vi.spyOn(state.connection, 'connect').mockImplementation(async () => {
+    account = 'two'
+    return remote
+  })
+  const scope = runtime.status().agentScope
+  const args = { hostId: 'a', backend: 'harness', workspaceId: 'w', sessionId: 's' }
+  vi.spyOn(runtime, 'runSessionTool').mockResolvedValue({ sessions: [{ ...args, status: 'idle' }] })
+  const result = await runtime.handleControl('agents.open', { scope, args }, new AbortController().signal)
+  expect(result.ok).toBe(false)
+  expect(runtime.status().mode).toBe('local')
+  expect(runtime.status().workspaceSelection).toBeUndefined()
+  expect(state.connected).toBeUndefined()
+})
+
+it('restores agentScope after syncIdentityIfStarted reload and supports authorizations without account label', async () => {
+  let cached: { method: 'account' | 'owned_device'; account?: string } | undefined = { method: 'account', account: 'one' }
+  const loadStoredPolicy = vi.fn(async () => { cached = { method: 'owned_device' } })
+  const resetCachedCredentials = vi.fn(() => { cached = undefined })
+  const { runtime } = await createRuntime({
+    currentAuthorization: () => cached,
+    loadStoredPolicy,
+    resetCachedCredentials,
+  })
+  expect(runtime.status().agentScope).toBeTypeOf('string')
+  await runtime.syncIdentityIfStarted({ reload: true })
+  expect(resetCachedCredentials).toHaveBeenCalledTimes(1)
+  expect(loadStoredPolicy).toHaveBeenCalledTimes(2)
+  expect(runtime.status().agentScope).toBeTypeOf('string')
+})
+
+it('lists Codex sessions read-only without switching foreground and keeps Codex writes blocked', async () => {
+  const { runtime, state } = await createRuntime({ currentAuthorization: () => ({ method: 'account', account: 'one' }) })
+  const { remote, client } = makeFakeRemote('a')
+  Object.assign(remote.features, { codex: true })
+  vi.spyOn(state.connection, 'connect').mockResolvedValue(remote)
+  Object.assign(client, {
+    rpc: async (endpoint: string, payload: { method: string }) => {
+      if (endpoint === 'harness.transport.describe') return {
+        capabilities: ['harness.remote.v1', 'agent.codex.v1'],
+      }
+      if (payload.method === 'project/list') return {
+        data: [{ id: 'p1', name: 'Project', roots: [{ path: '/proj' }], position: 0, createdAt: 1, updatedAt: 1 }],
+      }
+      if (payload.method === 'thread/list') return {
+        data: [
+          { id: 't1', name: 'Older', cwd: '/proj', createdAt: 1, updatedAt: 100, status: { type: 'idle' } },
+          { id: 't2', preview: 'Newer', cwd: '/proj', createdAt: 2, updatedAt: 200, status: { type: 'active' } },
+        ],
+        nextCursor: null,
+      }
+      throw new Error(`unexpected ${payload.method}`)
+    },
+  })
+  const scope = runtime.status().agentScope
+  const args = { hostId: 'a', backend: 'codex', workspaceId: 'codex-workspace:project:p1' }
+  const listed = await runtime.handleControl('agents.sessions', { scope, args }, new AbortController().signal)
+  expect(listed).toMatchObject({
+    ok: true,
+    value: {
+      hostId: 'a',
+      backend: 'codex',
+      workspaceId: 'codex-workspace:project:p1',
+      nextOffset: null,
+      sessions: [
+        { sessionId: 'codex:t2', title: 'Newer', running: true, updatedAt: 200_000 },
+        { sessionId: 'codex:t1', title: 'Older', running: false, updatedAt: 100_000 },
+      ],
+    },
+  })
+  expect(runtime.status().mode).toBe('local')
+  expect(await runtime.handleControl('agents.create', {
+    scope, args: { ...args, operationId: 'a'.repeat(16) },
+  }, new AbortController().signal)).toMatchObject({ ok: true, value: { status: 'rejected' } })
+  expect((await runtime.handleControl('agents.create', {
+    scope, args: { ...args, operationId: 'b'.repeat(16), preset: 'default' },
+  }, new AbortController().signal)).ok).toBe(false)
+})
