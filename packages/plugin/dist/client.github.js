@@ -9235,11 +9235,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteBackdrop{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-mask-3);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:20px;-webkit-app-region:no-drag}",
       `@keyframes dshRemotePageIn { from { opacity:0;transform:translateY(6px) } to { opacity:1;transform:none } }
     @media(prefers-reduced-motion:reduce) { .dshRemotePage { animation:none } }
-    .dshRemotePageTitleRow { container-type:inline-size; }
-    .dshRemoteStarLink { flex:0 0 auto; max-width:100%; display:flex; align-items:center; min-height:34px }
-    .dshRemoteStarLink svg { display:none }
-    .dshRemotePageTitleRow>strong:has(+a) { flex-shrink:0; max-width:calc(100% - 44px); white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
+    .dshRemoteStarSlot { flex:auto; min-width:0; max-width:100%; container-type:inline-size; display:flex; align-items:center; min-height:34px }
+    .dshRemoteStarLink { flex:0 1 auto; min-width:0; max-width:100%; display:flex; align-items:center; min-height:34px }
+    .dshRemoteStarLink span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    .dshRemoteStarLink svg { display:none; flex:0 0 auto }
+    .dshRemotePageTitleRow>strong:has(+.dshRemoteStarSlot) { flex-shrink:0; max-width:calc(100% - 44px); white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
     @container (max-width:240px) {
+      .dshRemoteStarLink { margin-inline-start:auto }
       .dshRemoteStarLink span { display:none }
       .dshRemoteStarLink svg { display:block; margin-inline:8px }
     }
@@ -10369,20 +10371,24 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               { className: "dshRemotePageTitleRow" },
               React.createElement("strong", { title: selectedHost?.name ?? t("remoteTitle") }, selectedHost?.name ?? t("remoteTitle")),
               selectedHost === void 0 ? React.createElement(
-                "a",
-                {
-                  className: "dshRemoteStarLink",
-                  title: t("starProject"),
-                  "aria-label": t("starProject"),
-                  href: "https://github.com/liguobao/ds-harness-remote",
-                  target: "_blank",
-                  rel: "noreferrer"
-                },
-                React.createElement("span", null, t("starProject")),
+                "span",
+                { className: "dshRemoteStarSlot" },
                 React.createElement(
-                  "svg",
-                  { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": !0 },
-                  React.createElement("path", { d: "M8 1 10 5.5 15 6 11.3 9.4 12.3 14.4 8 12 3.7 14.4 4.7 9.4 1 6 6 5.5Z", stroke: "currentColor", strokeLinejoin: "round", fill: "none" })
+                  "a",
+                  {
+                    className: "dshRemoteStarLink",
+                    title: t("starProject"),
+                    "aria-label": t("starProject"),
+                    href: "https://github.com/liguobao/ds-harness-remote",
+                    target: "_blank",
+                    rel: "noreferrer"
+                  },
+                  React.createElement("span", null, t("starProject")),
+                  React.createElement(
+                    "svg",
+                    { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": !0 },
+                    React.createElement("path", { d: "M8 1 10 5.5 15 6 11.3 9.4 12.3 14.4 8 12 3.7 14.4 4.7 9.4 1 6 6 5.5Z", stroke: "currentColor", strokeLinejoin: "round", fill: "none" })
+                  )
                 )
               ) : null
             ),

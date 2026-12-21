@@ -876,11 +876,13 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteBackdrop{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-mask-3);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:20px;-webkit-app-region:no-drag}',
     `@keyframes dshRemotePageIn { from { opacity:0;transform:translateY(6px) } to { opacity:1;transform:none } }
     @media(prefers-reduced-motion:reduce) { .dshRemotePage { animation:none } }
-    .dshRemotePageTitleRow { container-type:inline-size; }
-    .dshRemoteStarLink { flex:0 0 auto; max-width:100%; display:flex; align-items:center; min-height:34px }
-    .dshRemoteStarLink svg { display:none }
-    .dshRemotePageTitleRow>strong:has(+a) { flex-shrink:0; max-width:calc(100% - 44px); white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
+    .dshRemoteStarSlot { flex:auto; min-width:0; max-width:100%; container-type:inline-size; display:flex; align-items:center; min-height:34px }
+    .dshRemoteStarLink { flex:0 1 auto; min-width:0; max-width:100%; display:flex; align-items:center; min-height:34px }
+    .dshRemoteStarLink span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    .dshRemoteStarLink svg { display:none; flex:0 0 auto }
+    .dshRemotePageTitleRow>strong:has(+.dshRemoteStarSlot) { flex-shrink:0; max-width:calc(100% - 44px); white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
     @container (max-width:240px) {
+      .dshRemoteStarLink { margin-inline-start:auto }
       .dshRemoteStarLink span { display:none }
       .dshRemoteStarLink svg { display:block; margin-inline:8px }
     }
