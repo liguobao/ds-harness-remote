@@ -255,6 +255,10 @@ CodeX/ACP 保留独立数据面，Desktop 内存投影统一使用 Typert。
 
 目前是 TestFlight 内测，未公开上架，入口见 [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20)。
 
+**Web 输入框可以改 Enter 发送键吗？**
+
+可以。在 **插件 → Remote 设置 → Web 输入框按键** 中选择 Enter 发送、Enter 换行（Ctrl/Cmd+Enter 发送）或 Ctrl/Cmd+Enter 换行。该设置保存在当前浏览器，只影响当前设备。
+
 **和 frp、内网穿透或远程桌面有什么不同？**
 
 通用端口映射使用Server TCP转发流量，流量需要从Server经过一道，受限于Server端的带宽瓶颈。
