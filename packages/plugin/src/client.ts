@@ -71,12 +71,16 @@ const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
   || (typeof document !== 'undefined'
     && typeof document.documentElement?.hasAttribute === 'function'
     && document.documentElement.hasAttribute('data-windows-titlebar'))
-let readyPluginSessions: (sessions: SessionsClientServiceLike) => void
-const pluginSessions = new Promise<SessionsClientServiceLike>(resolve => { readyPluginSessions = resolve })
+function pendingSessionCatalog() {
+  let ready!: (sessions: SessionsClientServiceLike) => void
+  const promise = new Promise<SessionsClientServiceLike>(resolve => { ready = resolve })
+  return { promise, ready }
+}
+let pluginSessions = pendingSessionCatalog()
 // HostC already proxies the Host's own bot API and blocks loopback control.
 const pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch === 'function' && typeof document !== 'undefined'
   ? createPluginRouteFetch(originalPluginFetch.bind(window), document.baseURI, {
-    beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
+    beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions.promise),
     isLanWeb: createLanWebProbe(originalPluginFetch.bind(window), window.location, { desktop: isDesktopShell }),
   })
   : undefined
@@ -131,9 +135,9 @@ window.__ModuleLoader__.load({
     const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal)
     const RemoteProgressView = createRemoteProgressView(React)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal)
-    const inject = [
-      'connection', 'slots', 'locale', 'workspaces', 'sessions',
-    ]
+    // Cordis tears down the entire plugin when a required service disappears.
+    // Keep both navigation controls alive while the workspace catalogs reload.
+    const inject = ['connection', 'slots', 'locale']
 
     function RemoteModeAction(props: {
       wide: boolean
@@ -338,8 +342,6 @@ window.__ModuleLoader__.load({
         get<T = unknown>(name: string): T | undefined
       }) => void): void
       get<T = unknown>(name: string): T | undefined
-      workspaces: WorkspacesClientServiceLike
-      sessions: SessionsClientServiceLike
       locale: {
         bind(namespace: string): Translate
         getLocale(): { active: 'zh' | 'en' }
@@ -352,7 +354,6 @@ window.__ModuleLoader__.load({
     }): void {
       if (window.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__) return
       window.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = true
-      readyPluginSessions(ctx.sessions)
       ctx.effect(() => () => { window.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = false }, 'ds-harness-remote: client singleton')
       ctx.effect(() => () => {
         if (pluginRouteFetch !== undefined && window.fetch === pluginRouteFetch) window.fetch = originalPluginFetch
@@ -488,7 +489,8 @@ window.__ModuleLoader__.load({
         if (typeof conversation?.binding !== 'function' || typeof sidebar?.openResource !== 'function') return
         previewContext.effect(() => installMessageFilePreview(statusFeed, conversation, sidebar), 'ds-harness-remote: message file preview')
       })
-      ctx.effect(() => {
+      let selectionConsumed = false
+      const resumeSelection = (workspaces: WorkspacesClientServiceLike, sessions: SessionsClientServiceLike) => {
         let disposed = false
         let unsubscribeWorkspaces: (() => void) | undefined
         let unsubscribeSessions: (() => void) | undefined
@@ -498,10 +500,10 @@ window.__ModuleLoader__.load({
         const reconcile = (): void => {
           if (disposed || opening || selection === undefined) return
           const pending = selection
-          const workspaceSnapshot = ctx.workspaces.list.getSnapshot()
+          const workspaceSnapshot = workspaces.list.getSnapshot()
           if (!workspacesReady(workspaceSnapshot)
             || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
-          const sessionSnapshot = ctx.sessions.list.getSnapshot()
+          const sessionSnapshot = sessions.list.getSnapshot()
           if (pending.sessionId !== undefined && sessionSnapshot.phase !== 'ready'
             && !sessionSnapshot.ids.includes(pending.sessionId)) return
 
@@ -515,7 +517,7 @@ window.__ModuleLoader__.load({
           const navigation = ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace')
           const connectWorkspace = (workspaceId: string): Promise<string> => navigation !== undefined
             ? navigation.connectWorkspace(workspaceId)
-            : ctx.workspaces.connectWorkspace(workspaceId)
+            : workspaces.connectWorkspace(workspaceId)
           const { notification, ...selectionToConsume } = pending
           const listed = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
           // A workspace default must never stand in for the notification target.
@@ -524,8 +526,9 @@ window.__ModuleLoader__.load({
               : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
             if (disposed) return
-            await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation)
+            await openListedSession(sessionId, workspaces, sessions, navigation)
             if (disposed) return
+            selectionConsumed = true
             window.sessionStorage.removeItem(pendingWorkspaceSelectionKey)
             await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control)
             await control('workspace.selection.consume', selectionToConsume).catch(() => undefined)
@@ -540,14 +543,14 @@ window.__ModuleLoader__.load({
 
         let statusHandled = false
         const unsubscribeStatus = statusFeed.subscribe(status => {
-          if (disposed || statusHandled || status.controlUnavailable === true) return
+          if (disposed || selectionConsumed || statusHandled || status.controlUnavailable === true) return
           statusHandled = true
           const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
           if (status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
           selection = pending
-          unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile)
-          unsubscribeSessions = ctx.sessions.list.subscribe(reconcile)
+          unsubscribeWorkspaces = workspaces.list.subscribe(reconcile)
+          unsubscribeSessions = sessions.list.subscribe(reconcile)
           reconcile()
         })
 
@@ -557,7 +560,7 @@ window.__ModuleLoader__.load({
           unsubscribeWorkspaces?.()
           unsubscribeSessions?.()
         }
-      }, 'ds-harness-remote: resume selected workspace')
+      }
       // Add Remote Hosts as an @ mention source through Harness' input-trigger
       // service. The source owns only discovery and target switching; it never
       // serializes a host into the prompt or writes session state.
@@ -594,17 +597,30 @@ window.__ModuleLoader__.load({
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
       ctx.effect(() => installHeaderOverlayClearance(), 'ds-harness-remote: titlebar overlay clearance')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
-      if (!isHostcTunnel) {
-        ctx.effect(() => installTaskNotifications({
+      ctx.inject(['sessions'], scope => {
+        const sessions = scope.get<SessionsClientServiceLike>('sessions')
+        if (!sessions) return
+        scope.effect(() => {
+          pluginSessions.ready(sessions)
+          return () => { pluginSessions = pendingSessionCatalog() }
+        }, 'ds-harness-remote: plugin session catalog')
+      })
+      ctx.inject(['workspaces', 'sessions'], scope => {
+        const workspaces = scope.get<WorkspacesClientServiceLike>('workspaces')
+        const sessions = scope.get<SessionsClientServiceLike>('sessions')
+        if (!sessions || !workspaces) return
+        scope.effect(() => resumeSelection(workspaces, sessions), 'ds-harness-remote: resume selected workspace')
+        if (isHostcTunnel) return
+        scope.effect(() => installTaskNotifications({
           statusFeed,
           control,
-          sessions: ctx.sessions,
-          workspaces: ctx.workspaces,
+          sessions,
+          workspaces,
           uiWorkspace: () => ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace'),
           preference: taskNotifications,
           t,
         }), 'ds-harness-remote: task notifications')
-      }
+      })
       if (isHostcTunnel) {
         const linkProps = { target: '_blank', rel: 'noopener noreferrer' }
         const dismissedKey = 'ds-harness-remote.web-footer.dismissed'

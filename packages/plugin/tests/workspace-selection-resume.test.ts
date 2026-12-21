@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { pendingWorkspaceSelectionKey } from '../src/client/navigation.js'
 
@@ -11,8 +12,9 @@ async function resumeSelection(input: {
   storedSelection: Record<string, unknown>
   backend?: string
   unavailableFirst?: boolean
+  reloadCatalogs?: boolean
 }): Promise<{ opened: string[]; connected: string[] }> {
-  let loaded: { factory: (require: (id: string) => unknown) => { apply: (ctx: unknown) => void } } | undefined
+  let loaded: { factory: (require: (id: string) => unknown) => { inject: string[]; apply: (ctx: unknown) => void } } | undefined
   const store = new Map<string, string>([
     [pendingWorkspaceSelectionKey, JSON.stringify(input.storedSelection)],
   ])
@@ -56,11 +58,13 @@ async function resumeSelection(input: {
     ...(input.backend === undefined ? {} : { backend: input.backend }),
     workspaceSelection: input.hostSelection,
   }
+  const streams: FakeEventSource[] = []
   class FakeEventSource {
     onmessage: ((event: { data: string }) => void) | null = null
     onerror = null
     readyState = 1
     constructor() {
+      streams.push(this)
       queueMicrotask(() => {
         if (input.unavailableFirst) {
           this.onmessage?.({
@@ -77,7 +81,7 @@ async function resumeSelection(input: {
         this.onmessage?.({ data: JSON.stringify(statusValue) })
       })
     }
-    close(): void {}
+    close(): void { this.readyState = 2 }
   }
   class FakeMutationObserver {
     observe(): void {}
@@ -104,8 +108,8 @@ async function resumeSelection(input: {
     if (id === 'react-dom') return {}
     return {}
   })
-  const cleanups: Array<() => void> = []
-  const ctx = {
+  const registrations: string[] = []
+  const services = {
     connection: {
       rpc: {
         call: vi.fn(async (_channel: string, endpoint: string) => {
@@ -119,12 +123,6 @@ async function resumeSelection(input: {
         }),
       },
     },
-    effect: (fn: () => (() => void) | void) => {
-      const cleanup = fn()
-      if (typeof cleanup === 'function') cleanups.push(cleanup)
-    },
-    inject: () => undefined,
-    get: () => undefined,
     workspaces: {
       list: {
         getSnapshot: () => ({ items: [{ workspaceId: String(input.hostSelection.workspaceId) }], baselinesReady: true }),
@@ -148,17 +146,41 @@ async function resumeSelection(input: {
       register: () => () => undefined,
     },
     slots: {
-      inject: () => undefined,
-      register: () => undefined,
+      inject: (_key: string, register: () => void) => register(),
+      register: (options: { name: string }) => { registrations.push(options.name) },
     },
   }
-  clientModule.apply(ctx)
+  const ctx = new Context()
+  ctx.provide('connection', services.connection)
+  ctx.provide('locale', services.locale)
+  ctx.provide('slots', services.slots)
+  const provideCatalogs = () => {
+    const dropSessions = ctx.provide('sessions', services.sessions)
+    const dropWorkspaces = ctx.provide('workspaces', services.workspaces)
+    return async () => { await Promise.all([dropSessions(), dropWorkspaces()]) }
+  }
+  if (!input.reloadCatalogs) provideCatalogs()
+  const fiber = ctx.plugin(clientModule)
   try {
+    await fiber.await()
     await flushMicrotasks()
+    if (input.reloadCatalogs) {
+      expect(registrations).toEqual(expect.arrayContaining(['sidebar.footer.action', 'conversation.session.header.utilities']))
+      expect(streams).toHaveLength(1)
+      expect(opened).toEqual([])
+      const drop = provideCatalogs()
+      await vi.waitFor(() => expect(opened).toEqual(['sess-target']))
+      await drop()
+      expect(streams[0]?.readyState).toBe(1)
+      provideCatalogs()
+      await flushMicrotasks()
+      expect(streams).toHaveLength(1)
+      expect(new Set(registrations).size).toBe(registrations.length)
+    }
     await vi.waitFor(() => { expect(opened.length + connected.length).toBeGreaterThan(0) })
     return { opened, connected }
   } finally {
-    for (const cleanup of cleanups) cleanup()
+    await fiber.dispose()
   }
 }
 
@@ -170,6 +192,18 @@ describe('workspace selection resume', () => {
 
   it('opens the stored notification session after a cross-workspace reload', async () => {
     await runScenarios([
+      {
+        name: 'keeps the controls and status stream alive across late catalog registration and replacement',
+        run: async () => {
+          const result = await resumeSelection({
+            hostSelection: { targetDeviceId: 'host-a', workspaceId: 'ws-2' },
+            storedSelection: { targetDeviceId: 'host-a', workspaceId: 'ws-2', sessionId: 'sess-target' },
+            reloadCatalogs: true,
+          })
+          expect(result.opened).toEqual(['sess-target'])
+          expect(result.connected).toEqual([])
+        },
+      },
       {
         name: 'harness host selection without sessionId keeps the stored target session',
         run: async () => {

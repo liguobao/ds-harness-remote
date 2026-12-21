@@ -10426,15 +10426,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     if (typeof data == "string")
       try {
         let parsed = JSON.parse(data);
-        return parsed === null || typeof parsed != "object" ? void 0 : parsed;
+        return parsed === null || typeof parsed != "object" || Array.isArray(parsed) ? void 0 : parsed;
       } catch {
         return;
       }
   }
   function createStatusFeed(options) {
-    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, publish = (next) => {
+    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, warned2 = !1, notify = (listener, value) => {
+      try {
+        listener(value);
+      } catch {
+        warned2 || console.warn("ds-harness-remote: a status listener failed"), warned2 = !0;
+      }
+    }, publish = (next) => {
       status = next;
-      for (let listener of [...listeners]) listener(next);
+      for (let listener of [...listeners]) notify(listener, next);
     }, teardown = () => {
       openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0), pollTimer !== void 0 && (clearInterval(pollTimer), pollTimer = void 0), source?.close(), source = void 0;
     }, poll = () => {
@@ -10457,16 +10463,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       openTimer = setTimeout(() => {
         received || fallbackToPolling("silent");
       }, openTimeoutMs), opened.onmessage = (event) => {
-        received = !0, openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0);
         let next = parseStatus(event.data);
-        next !== void 0 && publish(next);
+        next !== void 0 && (received = !0, openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0), publish(next));
       }, opened.onerror = () => {
         opened.readyState === 2 && fallbackToPolling("unavailable");
       };
     };
     return {
       getSnapshot: () => status,
-      subscribe: (listener) => (listeners.add(listener), status !== void 0 && listener(status), listeners.size === 1 && openStream(), () => {
+      subscribe: (listener) => (listeners.add(listener), status !== void 0 && notify(listener, status), listeners.size === 1 && openStream(), () => {
         listeners.delete(listener), listeners.size === 0 && teardown();
       }),
       close: () => {
@@ -10637,10 +10642,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     } catch {
       return !1;
     }
-  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar"), readyPluginSessions, pluginSessions = new Promise((resolve) => {
-    readyPluginSessions = resolve;
-  }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
-    beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
+  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar");
+  function pendingSessionCatalog() {
+    let ready;
+    return { promise: new Promise((resolve) => {
+      ready = resolve;
+    }), ready };
+  }
+  var pluginSessions = pendingSessionCatalog(), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
+    beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions.promise),
     isLanWeb: createLanWebProbe(originalPluginFetch.bind(page), page.location, { desktop: isDesktopShell })
   }) : void 0;
   pluginRouteFetch !== void 0 && (page.fetch = pluginRouteFetch);
@@ -10678,13 +10688,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }
         }, label);
       }
-      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = [
-        "connection",
-        "slots",
-        "locale",
-        "workspaces",
-        "sessions"
-      ];
+      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = ["connection", "slots", "locale"];
       function RemoteModeAction(props) {
         let { t } = props, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), hostVerification = useAccountVerification(React, status?.serverUrl), [busy, setBusy] = React.useState(!1), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), [error, setError] = React.useState(void 0), [supported, setSupported] = React.useState(!0), refresh = async () => {
           let [nextStatus, nextDevices] = await Promise.all([
@@ -10841,7 +10845,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
       function apply(ctx) {
         if (page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__) return;
-        page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = !0, readyPluginSessions(ctx.sessions), ctx.effect(() => () => {
+        page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = !0, ctx.effect(() => () => {
           page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = !1;
         }, "ds-harness-remote: client singleton"), ctx.effect(() => () => {
           pluginRouteFetch !== void 0 && page.fetch === pluginRouteFetch && (page.fetch = originalPluginFetch);
@@ -10933,32 +10937,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         }), ctx.inject(["uiConversation", "sidebarRight"], (previewContext) => {
           let conversation = previewContext.get("uiConversation"), sidebar = previewContext.get("sidebarRight");
           typeof conversation?.binding != "function" || typeof sidebar?.openResource != "function" || previewContext.effect(() => installMessageFilePreview(statusFeed, conversation, sidebar), "ds-harness-remote: message file preview");
-        }), ctx.effect(() => {
+        });
+        let selectionConsumed = !1, resumeSelection = (workspaces, sessions) => {
           let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, opening = !1, reconcile = () => {
             if (disposed || opening || selection === void 0) return;
-            let pending = selection, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
+            let pending = selection, workspaceSnapshot = workspaces.list.getSnapshot();
             if (!workspacesReady(workspaceSnapshot) || !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
-            let sessionSnapshot = ctx.sessions.list.getSnapshot();
+            let sessionSnapshot = sessions.list.getSnapshot();
             if (pending.sessionId !== void 0 && sessionSnapshot.phase !== "ready" && !sessionSnapshot.ids.includes(pending.sessionId)) return;
             opening = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
-            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
+            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
             (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
-              disposed || (await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
+              disposed || (await openListedSession(sessionId, workspaces, sessions, navigation), !disposed && (selectionConsumed = !0, page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
               })));
             }).catch(() => {
               disposed || (notification ? (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), page.alert(t("taskNotifyOpenFailed"))) : console.warn("remote workspace selection failed"));
             });
           }, statusHandled = !1, unsubscribeStatus = statusFeed.subscribe((status) => {
-            if (disposed || statusHandled || status.controlUnavailable === !0) return;
+            if (disposed || selectionConsumed || statusHandled || status.controlUnavailable === !0) return;
             statusHandled = !0;
             let pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
-            status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
+            status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = workspaces.list.subscribe(reconcile), unsubscribeSessions = sessions.list.subscribe(reconcile), reconcile());
           });
           return () => {
             disposed = !0, unsubscribeStatus(), unsubscribeWorkspaces?.(), unsubscribeSessions?.();
           };
-        }, "ds-harness-remote: resume selected workspace");
-        let RemoteMentionIcon = (props) => React.createElement(
+        }, RemoteMentionIcon = (props) => React.createElement(
           "svg",
           {
             width: props.size ?? 18,
@@ -10989,15 +10993,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               isHostcTunnel
             });
           }, "ds-harness-remote: host mention source");
-        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
-          statusFeed,
-          control,
-          sessions: ctx.sessions,
-          workspaces: ctx.workspaces,
-          uiWorkspace: () => ctx.get("uiWorkspace"),
-          preference: taskNotifications,
-          t
-        }), "ds-harness-remote: task notifications"), isHostcTunnel) {
+        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), ctx.inject(["sessions"], (scope) => {
+          let sessions = scope.get("sessions");
+          sessions && scope.effect(() => (pluginSessions.ready(sessions), () => {
+            pluginSessions = pendingSessionCatalog();
+          }), "ds-harness-remote: plugin session catalog");
+        }), ctx.inject(["workspaces", "sessions"], (scope) => {
+          let workspaces = scope.get("workspaces"), sessions = scope.get("sessions");
+          !sessions || !workspaces || (scope.effect(() => resumeSelection(workspaces, sessions), "ds-harness-remote: resume selected workspace"), !isHostcTunnel && scope.effect(() => installTaskNotifications({
+            statusFeed,
+            control,
+            sessions,
+            workspaces,
+            uiWorkspace: () => ctx.get("uiWorkspace"),
+            preference: taskNotifications,
+            t
+          }), "ds-harness-remote: task notifications"));
+        }), isHostcTunnel) {
           let WebFooter2 = function() {
             let [dismissed, setDismissed] = React.useState(() => {
               try {
