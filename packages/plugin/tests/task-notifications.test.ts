@@ -294,10 +294,31 @@ describe('installTaskNotifications', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps an in-app fallback and alerts for another short turn between status samples', async () => {
+  it('defaults to system notifications only and keeps failed opens unread', async () => {
+    await runScenarios((['granted', 'denied'] as const).map(permission => ({ name: permission, run: async () => {
+      const scene = createNoticeScene({ permission })
+      const open = vi.fn(async () => { throw new Error('gone') })
+      const stop = installTaskNotifications({ ...scene.options, sessions: { ...scene.options.sessions, open } })
+      try {
+        scene.emit(status(snapshot([]), { mode: 'local' }))
+        scene.emit(status(snapshot([completed]), { mode: 'local' }))
+        expect(scene.banners()).toHaveLength(0)
+        expect(scene.notices).toHaveLength(permission === 'granted' ? 1 : 0)
+        if (permission === 'granted') {
+          scene.notices[0]!.onclick!()
+          await new Promise(resolve => setImmediate(resolve))
+          expect(open).toHaveBeenCalledWith(completed.sessionId)
+          expect(scene.banners()).toHaveLength(0)
+        }
+        expect(scene.control).not.toHaveBeenCalled()
+      } finally { stop() }
+    } })))
+  })
+
+  it('keeps an opted-in fallback and alerts for another short turn between status samples', async () => {
     await runScenarios((['local', 'remote'] as const).map(mode => ({ name: mode, run: () => {
       const scene = createNoticeScene({ permission: 'granted' })
-      const stop = installTaskNotifications(scene.options)
+      const stop = installTaskNotifications({ ...scene.options, inAppBanners: true })
       const emit = (updatedAt: number, sessionTitle = completed.sessionTitle) => {
         scene.emit(status(snapshot([{ ...completed, updatedAt, sessionTitle }], 'host-a', updatedAt),
           { mode, connected: mode === 'remote' }))
@@ -322,7 +343,7 @@ describe('installTaskNotifications', () => {
 
   it('discards a pending notification permission result after the remote host disconnects', async () => {
     const scene = createNoticeScene({ permission: 'default' })
-    const stop = installTaskNotifications(scene.options)
+    const stop = installTaskNotifications({ ...scene.options, inAppBanners: true })
     scene.emit(status(snapshot([])))
     scene.emit(status(snapshot([completed])))
     expect(scene.banners()).toHaveLength(1)
@@ -338,7 +359,7 @@ describe('installTaskNotifications', () => {
 
   it('does not mount a banner after dispose while notification permission is still pending', async () => {
     const scene = createNoticeScene({ permission: 'default' })
-    const stop = installTaskNotifications(scene.options)
+    const stop = installTaskNotifications({ ...scene.options, inAppBanners: true })
     scene.emit(status(snapshot([])))
     scene.emit(status(snapshot([completed]), { connected: true }))
     await Promise.resolve()
@@ -355,7 +376,7 @@ describe('installTaskNotifications', () => {
     const target = { deviceId: 'host-a', name: 'Host A' }
     scene.control.mockImplementation(async (endpoint: string) =>
       endpoint === 'workspaces.list' ? [{ workspaceId: 'ws-1', path: '/repo' }] : {})
-    const stop = installTaskNotifications(scene.options)
+    const stop = installTaskNotifications({ ...scene.options, inAppBanners: true })
     scene.emit(status(snapshot([]), { target }))
     const current = status(snapshot([completed]), { target })
     scene.emit(current)
@@ -388,7 +409,7 @@ describe('installTaskNotifications', () => {
       const sessions = { list: { ...scene.options.sessions.list, getSnapshot: () => ({
         ids: mode === 'missing' ? [] : [completed.sessionId], phase: 'ready',
       }) }, open }
-      const stop = installTaskNotifications({ ...scene.options, sessions })
+      const stop = installTaskNotifications({ ...scene.options, sessions, inAppBanners: true })
       scene.emit(status(snapshot([]), { target }))
       scene.emit(status(snapshot([completed]), { target }))
       findButton(scene.banners()[0], 'taskNotifyOpen')!.click()

@@ -8069,6 +8069,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         !disposed && openedAt === generation && preference.read() && showBanner(item, !0);
       });
     }, showBanner = (item, failed = !1) => {
+      if (!options.inAppBanners) return;
       closeBanner(), hostId && (bannerKey = attentionAlertKey(hostId, item)), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
       let heading = pageDocument.createElement("strong");
       heading.textContent = item.sessionTitle;

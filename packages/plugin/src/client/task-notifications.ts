@@ -238,6 +238,8 @@ export function installTaskNotifications(options: {
   workspaces: WorkspacesClientServiceLike
   uiWorkspace?: () => UiWorkspaceClientServiceLike | undefined
   preference: TaskNotificationsPreference
+  /** Keep in-app banners off for this release, independently of system notifications. */
+  inAppBanners?: boolean
   t: Translate
 }): () => void {
   const { statusFeed, control, sessions, workspaces, preference, t } = options
@@ -281,9 +283,8 @@ export function installTaskNotifications(options: {
     })
   }
 
-  // Electron may grant Web Notification permission even when the OS hides
-  // alerts. Keep an independent in-app notice available in that case.
   const showBanner = (item: TaskNotificationItem, failed = false): void => {
+    if (!options.inAppBanners) return
     closeBanner()
     if (hostId) bannerKey = attentionAlertKey(hostId, item)
     banner = document.createElement('div')
@@ -339,7 +340,7 @@ export function installTaskNotifications(options: {
         openItem(item)
       }
     } catch {
-      // Permission requests and native delivery can both fail. The banner is already visible.
+      // Permission requests and native delivery can both fail. Leave the item unread.
     }
   }
 
