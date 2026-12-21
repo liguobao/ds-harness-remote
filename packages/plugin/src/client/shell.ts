@@ -433,52 +433,41 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteRpcActions { margin-inline-start: auto; justify-content: flex-end; }
     .dshRemoteRpcFooter button { margin-inline-start: auto; }`,
     // Align model sharing controls with the surrounding native settings rows.
-    `.dshRemoteModelShareSetting .dshRemoteAcpList {
+    `.dshRemoteModelShareSections {
+      container-type: inline-size;
+      --model-share-inset: 16px;
+      --model-share-border: 1px;
+      --model-share-action: 32px;
+      --model-share-end: calc(var(--model-share-inset) + var(--model-share-border) + var(--model-share-action));
+    }
+    .dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
       width: 100%;
-      margin-top: 12px;
-      padding: 0;
-      border: 0;
-      gap: 14px;
+      margin-top: 10px;
+      padding: 0 var(--model-share-inset);
+      border: var(--model-share-border) solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2));
+      border-radius: var(--dsw-radius-xl, 10px);
+      background: var(--dsw-alias-settings-card-fill, transparent);
     }
     .dshRemoteModelShareSetting .dshRemoteAcpRow {
-      padding: 0;
-      border: 0;
-      gap: 12px;
-    }
-    .dshRemoteModelShareSetting .dshRemoteModelShareCatalog {
-      box-sizing: border-box;
-      padding: 12px;
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 10px;
-      gap: 12px;
+      padding: 12px 0;
+      gap: 8px;
     }
     .dshRemoteModelShareSetting .dshRemoteAcpRowMain {
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 16px;
     }
-    .dshRemoteModelShareSetting .dshRemoteAcpRowInfo {
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px 12px;
-    }
     .dshRemoteModelShareSetting .dshRemoteAcpRowInfo>.dshRemoteAcpName { max-width: 100%; }
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
-      grid-template-columns: 140px 64px minmax(0, 1fr);
+      grid-template-columns: 140px minmax(64px, max-content) minmax(0, 1fr);
       gap: 12px;
     }
-    .dshRemoteModelShareSetting .dshRemoteBorrowList {
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 10px;
-      gap: 0;
+    .dshRemoteBorrowRow + .dshRemoteBorrowRow,
+    .dshRemoteModelShareRow + .dshRemoteModelShareRow {
+      border-top: .5px solid var(--dsw-alias-border-l2);
     }
-    .dshRemoteModelShareSetting .dshRemoteBorrowList>.dshRemoteBorrowRow { padding: 12px; }
-    .dshRemoteModelShareSetting .dshRemoteBorrowList>.dshRemoteBorrowRow+.dshRemoteBorrowRow {
-      border-top: 1px solid var(--dsw-alias-border-l2);
-    }
-    .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) 88px; }
     .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; }
     .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 2; display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
     .dshRemoteBorrowPresence>i { box-sizing: border-box; width: 8px; height: 8px; flex: 0 0 8px; border: 1.5px solid currentColor; border-radius: 50%; }
@@ -489,14 +478,17 @@ export function installStyle(clientModuleId: string): () => void {
 
     .dshRemoteAcpSetting>summary:focus-visible,
     .dshRemoteRpcAccess :is(textarea, button, summary, select):focus-visible,
-    .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
+    .dshRemoteModelShareSetting :is(.dshRemoteSwitch, button):focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 2px;
     }
     .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      /* Align the number field with the right edge of the display names. */
+      grid-template-columns: minmax(0, 1fr) auto var(--model-share-end);
+      column-gap: 8px;
     }
+    .dshRemoteModelShareHeading>.dshRemoteAcpSummaryMeta { justify-self: end; }
     .dshRemoteModelShareControls {
       display: inline-flex;
       align-items: center;
@@ -510,6 +502,7 @@ export function installStyle(clientModuleId: string): () => void {
       gap: 8px;
     }
     .dshRemoteModelShareSetting .dshRemoteModelShareConcurrency strong {
+      white-space: normal;
       color: var(--dsw-alias-label-secondary);
       font-size: 12px;
       font-weight: 400;
@@ -518,20 +511,24 @@ export function installStyle(clientModuleId: string): () => void {
       box-sizing: border-box;
       height: 32px;
       min-width: 0;
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 7px;
+      margin: 0;
+      padding: 0 10px;
+      border: .5px solid var(--dsw-alias-border-l4, var(--dsw-alias-border-l2));
+      border-radius: var(--dsw-radius-md, 7px);
       background: var(--dsw-alias-bg-layer-3);
       color: var(--dsw-alias-label-primary);
-      padding: 0 10px;
       font: inherit;
       font-size: 13px;
     }
+    .dshRemoteModelShareSetting :is(input[type=number], input[type=text], select):focus {
+      outline: none;
+      border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary));
+      box-shadow: inset 0 0 0 .5px var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary));
+    }
     .dshRemoteModelShareSetting .dshRemoteModelShareConcurrency input {
-      width: 52px;
-      height: 26px;
+      flex: none;
+      width: 64px;
       padding: 0 6px;
-      border-radius: 6px;
-      font-size: 12px;
       text-align: center;
     }
     .dshRemoteModelShareAdd {
@@ -612,13 +609,14 @@ export function installStyle(clientModuleId: string): () => void {
       pointer-events: none;
     }
     .dshRemoteModelShareAdd button {
+      box-sizing: border-box;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
       height: 32px;
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 7px;
+      border: .5px solid var(--dsw-alias-border-l2);
+      border-radius: var(--dsw-radius-md, 7px);
       background: transparent;
       color: var(--dsw-alias-label-primary);
       padding: 0 12px;
@@ -652,14 +650,17 @@ export function installStyle(clientModuleId: string): () => void {
       line-height: 1.4;
       overflow-wrap: anywhere;
     }
-    .dshRemoteModelShareList { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+    .dshRemoteModelShareList { padding: 0; margin: 0; list-style: none; }
     .dshRemoteModelShareRow {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(120px, 360px) 38px;
+      grid-template-columns: minmax(0, 1fr) min(45%, 360px) var(--model-share-action);
       align-items: center;
-      gap: 12px;
+      gap: 8px;
+      padding: 8px 0;
       font-size: 13px;
     }
+    .dshRemoteModelShareRow:first-child { padding-top: 0; }
+    .dshRemoteModelShareRow>.dshRemoteModelSharePicker { max-width: none; }
     .dshRemoteModelShareRow>span {
       min-width: 0;
       overflow: hidden;
@@ -668,9 +669,14 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteModelShareRow input { width: 100%; }
     .dshRemoteModelShareRow input::placeholder { color: var(--dsw-alias-label-tertiary); }
-    .dshRemoteModelShareRow .dshRemoteAcpRemoveBtn { width: 38px; padding: 0; font-size: 18px; }
-    @media(max-width: 560px) {
-      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) 64px 88px; gap: 8px; }
+    .dshRemoteModelShareRow .dshRemoteAcpRemoveBtn {
+      width: var(--model-share-action);
+      height: 32px;
+      padding: 0;
+      font-size: 18px;
+    }
+    @container (max-width: 660px) {
+      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: 36% minmax(0, 1fr) auto; gap: 8px; }
       .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo { display: contents; }
       .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; grid-row: 1; }
       .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 2; grid-row: 1; }
@@ -679,12 +685,26 @@ export function installStyle(clientModuleId: string): () => void {
 
       .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading { grid-template-columns: minmax(0, 1fr) auto; }
       .dshRemoteModelShareHeading>.dshRemoteAcpSummaryMeta { grid-column: 2; grid-row: 1; }
-      .dshRemoteModelShareControls { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; gap: 8px; }
-      .dshRemoteModelShareRow { grid-template-columns: minmax(0, 1fr) 38px; gap: 6px 8px; }
+      .dshRemoteModelShareConcurrency { flex: auto; justify-content: flex-end; }
+      .dshRemoteModelShareControls {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 8px;
+        padding-inline-end: calc(var(--model-share-end) + 8px);
+      }
+    }
+    @container (max-width: 420px) {
+      .dshRemoteModelShareControls { padding-inline-end: calc(var(--model-share-inset) + var(--model-share-border)); }
+      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) auto; }
+      .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 1; grid-row: 2; }
+      .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 2; grid-row: 1 / 3; }
+      .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-row: 3; }
+      .dshRemoteModelShareRow { grid-template-columns: minmax(0, 1fr) var(--model-share-action); gap: 6px 8px; }
       .dshRemoteModelShareRow>span, .dshRemoteModelShareRow>.dshRemoteModelSharePicker { grid-column: 1; }
-      .dshRemoteModelShareRow input { grid-column: 1; grid-row: 2; }
-      .dshRemoteModelShareRow button { grid-column: 2; grid-row: 1 / 3; }
-      .dshRemoteModelShareList { gap: 16px; }
+      .dshRemoteModelShareRow input { grid-column: 1 / -1; grid-row: 2; }
+      .dshRemoteModelShareRow button { grid-column: 2; grid-row: 1; }
     }`,
     '.dshRemoteCancelWorkspace{min-height:36px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 0;cursor:pointer}.dshRemoteCancelWorkspace:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteCancelWorkspace:disabled{opacity:.5;cursor:default}',
     '.dshRemoteConnectedMenu{position:relative;flex:0 0 auto;margin-right:4px}.dshRemoteConnectedCount{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:22px;border:0;border-radius:999px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 1px rgba(255,255,255,.04) inset;padding:0 10px;font:inherit;font-size:11px;font-weight:500;line-height:17px;white-space:nowrap;cursor:default}.dshRemoteConnectedCount.isOnline{color:var(--dsw-alias-state-success-primary)}.dshRemoteConnectedCount.isInteractive{cursor:pointer}.dshRemoteConnectedCount.isInteractive:hover{filter:brightness(1.08)}.dshRemoteConnectedCount:disabled{opacity:1;cursor:default}.dshRemoteConnectedCount:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteConnectedPanel{position:absolute;top:calc(100% + 8px);right:0;z-index:4;width:min(320px,calc(100vw - 48px));max-height:min(280px,40vh);overflow:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2);box-shadow:0 10px 28px rgba(0,0,0,.28);padding:10px 12px}.dshRemoteConnectedPanelTitle{display:block;margin:0 0 6px;color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}.dshRemoteClientList{display:flex;flex-direction:column}.dshRemoteClientRow{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteClientRow:last-child{border-bottom:0}.dshRemoteClientRow>span{min-width:0;display:flex;flex-direction:column;gap:2px}.dshRemoteClientRow strong{font-size:13px;font-weight:500}.dshRemoteClientRow small{color:var(--dsw-alias-label-secondary);font-size:11px}.dshRemoteClientOnline{display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-state-success-primary)!important}.dshRemoteClientOnline::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}',
