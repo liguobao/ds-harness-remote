@@ -91,6 +91,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     const applyView = (next: ModelShareView): void => {
       viewRef.current = next
       setView(next)
+      if (next.peers.length === 0) setBorrowingOpen(false)
       setConcurrencyDraft(undefined)
       setNameDrafts({})
     }
@@ -401,9 +402,14 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         .catch((reason: unknown) => setError(messageOf(reason, t)))
     }
 
+    const borrowingHeading = React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
+      React.createElement('strong', null, t('modelShareBorrowing')),
+      React.createElement('p', null, t('modelShareBorrowingHint')),
+    )
+
     // Borrowing: one row per known peer — a switch, and a refresh button so a
     // stale catalog no longer requires toggling the Host off and on again.
-    const borrowingRows = React.createElement('div', { className: 'dshRemoteAcpList dshRemoteBorrowList' },
+    const borrowingRows = view.peers.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList dshRemoteBorrowList' },
       ...view.peers.map(device => {
         const source = borrower.sources[device.deviceId]
         const status = borrowStatus(device.deviceId, source)
@@ -484,9 +490,6 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
             : null,
         )
       }),
-      view.peers.length === 0
-        ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareNoSources'))
-        : null,
     )
 
     const detailDevice = view.peers.find(device => device.deviceId === detailHostId)
@@ -527,21 +530,18 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         ),
         lendingRows,
       ),
-      React.createElement('details', {
-        className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting',
-        onToggle: (event: Event) => setBorrowingOpen((event.currentTarget as HTMLDetailsElement).open),
-      },
-        React.createElement('summary', null,
-          React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
-            React.createElement('strong', null, t('modelShareBorrowing')),
-            React.createElement('p', null, t('modelShareBorrowingHint')),
+      borrowingRows === null
+        ? React.createElement('div', { className: 'dshRemoteAuthorizationSetting' }, borrowingHeading)
+        : React.createElement('details', {
+          className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting',
+          onToggle: (event: Event) => setBorrowingOpen((event.currentTarget as HTMLDetailsElement).open),
+        },
+          React.createElement('summary', null,
+            borrowingHeading,
+            React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' }, Chevron(React)),
           ),
-          React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
-            Chevron(React),
-          ),
+          borrowingRows,
         ),
-        borrowingRows,
-      ),
       error !== undefined ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, error) : null,
     )
   }
