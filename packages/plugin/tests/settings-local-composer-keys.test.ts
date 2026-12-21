@@ -79,10 +79,18 @@ describe('local composer key setting without the Host control route (#783)', () 
       subscribe: () => () => {},
       publish: vi.fn(),
     }
+    let settingsAttempts = 0
     const control = vi.fn(async (endpoint: string) => {
-      if (endpoint === 'settings.get' || endpoint === 'status') {
-        throw new ControlRouteUnavailableError('control route unavailable')
+      if (endpoint === 'settings.get') {
+        settingsAttempts += 1
+        if (settingsAttempts === 1) throw new ControlRouteUnavailableError('control route unavailable')
+        return {
+          config: { serverUrl: 'https://example.test', terminal: { enabled: true }, sidebar: { entry: 'standard' } },
+          writable: true,
+          associations: {},
+        }
       }
+      if (endpoint === 'status') return undefined
       return {}
     })
     const Component = createRemotePluginOptions(React) as any
@@ -116,6 +124,15 @@ describe('local composer key setting without the Host control route (#783)', () 
       expect(nextSelect.props.value).toBe('enter-newline')
       expect(findElement(nextTree, node => node.props?.role === 'status'
         && node.children?.[0] === 'composerKeysSaved')).toBeTruthy()
+      expect(findElement(nextTree, node => node.props?.className === 'dshRemoteSettingsState'
+        && node.children?.[0] === 'remoteControlUnavailable')).toBeTruthy()
+
+      await new Promise(resolve => setTimeout(resolve, 1_150))
+      const recoveredTree = render()
+      expect(settingsAttempts).toBeGreaterThanOrEqual(2)
+      expect(findElement(recoveredTree, node => node.props?.className === 'dshRemoteSettingsState'
+        && node.children?.[0] === 'remoteControlUnavailable')).toBeFalsy()
+      expect(findElement(recoveredTree, node => node.props?.className === 'dshRemoteHostIdentity')).toBeTruthy()
     } finally {
       unmount()
     }

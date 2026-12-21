@@ -618,7 +618,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       if (next === composerKeyMode) return
       setComposerKeyMode(next)
       props.composerKeys?.publish(next)
-      setError(undefined)
+      setError(current => current instanceof ControlRouteUnavailableError ? current : undefined)
       setNotice({ key: 'composerKeysSaved' })
     }
 

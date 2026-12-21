@@ -5939,7 +5939,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         }
       }, setComposerKey = (value) => {
         let next = parseComposerKeyMode(value);
-        next !== composerKeyMode && (setComposerKeyMode(next), props.composerKeys?.publish(next), setError(void 0), setNotice({ key: "composerKeysSaved" }));
+        next !== composerKeyMode && (setComposerKeyMode(next), props.composerKeys?.publish(next), setError((current) => current instanceof ControlRouteUnavailableError ? current : void 0), setNotice({ key: "composerKeysSaved" }));
       }, setTaskNotificationAlerts = async (enabled) => {
         let previous = taskNotifications;
         setTaskNotifications(enabled), props.taskNotifications?.publish(enabled), setTaskNotificationsBusy(!0), setError(void 0), setNotice(void 0);
