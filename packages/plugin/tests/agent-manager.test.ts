@@ -26,6 +26,7 @@ import {
 import { filterCommandPaletteItems, sortThreadsForSidebar, type CommandPaletteItem } from '../src/agent-manager/ui/shared.js'
 import { parseTeXToMathML } from '../src/agent-manager/math.js'
 import { parseMermaidDiagram } from '../src/agent-manager/mermaid.js'
+import { inferLangFromPath, tokenizeCode } from '../src/agent-manager/syntax.js'
 import { AgentManager, formatWorkspaceFileRefs, sessionCapabilities, type AgentStreamFrame, type AgentStreamOpener, type Control } from '../src/agent-manager/model.js'
 import { agentControl, agentStream } from '../src/agent-manager/service.js'
 import {
@@ -706,6 +707,13 @@ describe('Model catalog and switching', () => {
       steerAgentCodexMessage: vi.fn(),
       uploadAgentWorkspaceFile: vi.fn(),
       holdAgentQuestionTimeout: vi.fn(),
+      listAgentArchivedSessions: vi.fn(),
+      getAgentGitStatus: vi.fn(),
+      getAgentGitDiff: vi.fn(),
+      getAgentGitTurns: vi.fn(),
+      listAgentWorkspaceFiles: vi.fn(),
+      readAgentWorkspaceFile: vi.fn(),
+      downloadAgentWorkspaceFile: vi.fn(),
     }
     const signal = new AbortController().signal
     const valid = { hostId: 'h1', backend: 'claude', workspaceId: 'ws1', sessionId: 's1' }
@@ -783,6 +791,13 @@ describe('Session controls (permission, mode, preset)', () => {
       steerAgentCodexMessage: vi.fn(),
       uploadAgentWorkspaceFile: vi.fn(),
       holdAgentQuestionTimeout: vi.fn(),
+      listAgentArchivedSessions: vi.fn(),
+      getAgentGitStatus: vi.fn(),
+      getAgentGitDiff: vi.fn(),
+      getAgentGitTurns: vi.fn(),
+      listAgentWorkspaceFiles: vi.fn(),
+      readAgentWorkspaceFile: vi.fn(),
+      downloadAgentWorkspaceFile: vi.fn(),
     }
     const signal = new AbortController().signal
     const acp = { hostId: 'h1', backend: 'claude', workspaceId: 'ws1', sessionId: 's1' }
@@ -1793,6 +1808,13 @@ describe('In-workbench approvals and user questions', () => {
       steerAgentCodexMessage: vi.fn(),
       uploadAgentWorkspaceFile: vi.fn(),
       holdAgentQuestionTimeout: vi.fn(),
+      listAgentArchivedSessions: vi.fn(),
+      getAgentGitStatus: vi.fn(),
+      getAgentGitDiff: vi.fn(),
+      getAgentGitTurns: vi.fn(),
+      listAgentWorkspaceFiles: vi.fn(),
+      readAgentWorkspaceFile: vi.fn(),
+      downloadAgentWorkspaceFile: vi.fn(),
     }
     const signal = new AbortController().signal
     const valid = { hostId: 'h1', backend: 'claude', workspaceId: 'ws1', sessionId: 's1' }
@@ -4852,5 +4874,288 @@ describe('Phase 3 agent workbench modules', () => {
 
     const dir = await rt.listAgentDirectory('h1', 'codex', undefined, ac.signal)
     expect(dir.path).toBe('/home/u')
+  })
+})
+
+describe('Phase 4 agent workbench modules', () => {
+  const hTarget = { hostId: 'h1', backend: 'harness' as const, workspaceId: 'w1', sessionId: 's1' }
+  const cTarget = { hostId: 'h1', backend: 'codex' as const, workspaceId: codexProjectWorkspaceId('proj-1'), sessionId: 'codex:t1' }
+
+  it('P4-B: allows forkSession atSeq only on Harness and highlights code safely with limits', async () => {
+    const forkAgentSession = vi.fn(async () => ({ sessionId: 's2' }))
+    const client = { forkAgentSession } as unknown as Parameters<typeof agentControl>[0]
+    const ac = new AbortController()
+
+    await expect(agentControl(client, 'agents.forkSession', {
+      scope: 's',
+      args: { ...hTarget, atSeq: 42 },
+    }, () => 's', ac.signal)).resolves.toEqual({ sessionId: 's2' })
+    expect(forkAgentSession).toHaveBeenCalledWith(hTarget, ac.signal, 42)
+
+    await expect(agentControl(client, 'agents.forkSession', {
+      scope: 's',
+      args: { ...cTarget, atSeq: 42 },
+    }, () => 's', ac.signal)).rejects.toThrow()
+
+    // Syntax highlighter
+    expect(inferLangFromPath('src/app/index.tsx')).toBe('tsx')
+    expect(inferLangFromPath('Dockerfile')).toBe('bash')
+    expect(inferLangFromPath('README.md')).toBe('markdown')
+    expect(inferLangFromPath('notes.txt')).toBeUndefined()
+
+    const tsLines = tokenizeCode('const x = 42 // hi\nreturn "ok"', 'ts')
+    expect(tsLines).toBeDefined()
+    expect(tsLines![0]!.some(tok => tok.kind === 'keyword' && tok.text === 'const')).toBe(true)
+    expect(tsLines![0]!.some(tok => tok.kind === 'number' && tok.text === '42')).toBe(true)
+    expect(tsLines![0]!.some(tok => tok.kind === 'comment')).toBe(true)
+    expect(tsLines![1]!.some(tok => tok.kind === 'string' && tok.text === '"ok"')).toBe(true)
+
+    const pyLines = tokenizeCode('# comment\ndef f(): return True', 'python')
+    expect(pyLines![0]![0]).toEqual({ kind: 'comment', text: '# comment' })
+    expect(pyLines![1]!.some(tok => tok.kind === 'keyword' && tok.text === 'def')).toBe(true)
+
+    const jsonLines = tokenizeCode('{"key": 10}', 'json')
+    expect(jsonLines![0]!.some(tok => tok.kind === 'property' && tok.text === '"key"')).toBe(true)
+    const decUnit = tokenizeCode('const w = 10em', 'ts')
+    expect(decUnit![0]!.some(tok => tok.kind === 'number' && tok.text === '10')).toBe(true)
+    expect(tokenizeCode('const s = "abc\\', 'ts')).toBeDefined()
+    expect(tokenizeCode('/* unclosed comment', 'ts')![0]![0]).toEqual({ kind: 'comment', text: '/* unclosed comment' })
+
+    expect(tokenizeCode('const x = 1', 'unknown')).toBeUndefined()
+    expect(tokenizeCode('a'.repeat(16_001), 'ts')).toBeUndefined()
+    expect(tokenizeCode(Array(401).fill('const a = 1').join('\n'), 'ts')).toBeUndefined()
+  })
+
+  it('P4-B: filters Harness archived sessions by workspace intersection and restores via unarchive', async () => {
+    const listeners = new Set<(event: { event: string; data: unknown }) => void>()
+    const emit = (event: string, data: unknown) => {
+      for (const listener of listeners) listener({ event, data })
+    }
+    const rt = Object.create(ClientModeRuntime.prototype) as ClientModeRuntime
+    Object.assign(rt, {
+      withToolRemote: async (_h: string, s: AbortSignal, fn: (remote: unknown, sig: AbortSignal) => unknown) => fn({
+        features: { remoteGateway: true },
+        client: {
+          onEvent: (listener: (event: { event: string; data: unknown }) => void) => {
+            listeners.add(listener)
+            return () => { listeners.delete(listener) }
+          },
+          onClose: () => () => {},
+          getStats: () => ({ connected: true }),
+          rpc: async (method: string, payload: Record<string, unknown>) => {
+            if (method === 'harness.transport.describe') return { capabilities: [] }
+            if (method === 'harness.remote.stream.open' && payload.endpoint === 'workspace/follow') {
+              const streamId = String(payload.streamId)
+              queueMicrotask(() => {
+                emit('harness.remote.frame', {
+                  streamId,
+                  hasValue: true,
+                  value: {
+                    type: 'baseline',
+                    value: {
+                      items: [{ workspaceId: 'w1', sessionIds: ['s1', 's2', 's3'] }],
+                      archivedSessionIds: ['s2', 's3', 'other-ws-archived'],
+                    },
+                  },
+                })
+                emit('harness.remote.stream.closed', { streamId, reason: 'done' })
+              })
+              return {}
+            }
+            if (method === 'harness.remote.stream.close') return {}
+            if (method === 'harness.remote.call' && payload.endpoint === 'session/list') {
+              return {
+                ok: true,
+                value: {
+                  items: [
+                    { sessionId: 's1', title: 'Active', updatedAt: 100 },
+                    { sessionId: 's2', title: 'Arch Old', updatedAt: 200 },
+                    { sessionId: 's3', title: 'Arch New', updatedAt: 300, agentPreset: 'coder' },
+                    { sessionId: 'other-ws-archived', title: 'Wrong WS', updatedAt: 999 },
+                  ],
+                },
+              }
+            }
+            throw new Error(`unexpected ${method}`)
+          },
+        },
+      }, s),
+    })
+
+    const ac = new AbortController()
+    const listRes = await rt.listAgentArchivedSessions({ hostId: 'h1', backend: 'harness', workspaceId: 'w1' }, 0, 1, ac.signal)
+    expect(listRes.sessions.map(s => s.sessionId)).toEqual(['s3'])
+    expect(listRes.nextOffset).toBe(1)
+
+    const control: Control = async (endpoint, payload) => {
+      if (endpoint === 'agents.archivedSessions') {
+        return { hostId: 'h1', backend: 'harness', workspaceId: 'w1', sessions: listRes.sessions, nextOffset: null } as never
+      }
+      if (endpoint === 'agents.archiveSession') {
+        expect((payload as { args: Record<string, unknown> }).args.archived).toBe(false)
+        return { sessionId: 's3', archived: false } as never
+      }
+      if (endpoint === 'agents.sessions') {
+        return { sessions: [], nextOffset: null } as never
+      }
+      return {} as never
+    }
+    const m = new AgentManager('s', control, vi.fn())
+    await m.loadArchivedSessions({ hostId: 'h1', backend: 'harness', workspaceId: 'w1' })
+    expect(m.archivedLists.get(keyOf({ hostId: 'h1', backend: 'harness', workspaceId: 'w1' }))?.sessions).toHaveLength(1)
+    expect(await m.archiveSession({ hostId: 'h1', backend: 'harness', workspaceId: 'w1', sessionId: 's3' }, false)).toBe(true)
+    expect(m.archivedLists.get(keyOf({ hostId: 'h1', backend: 'harness', workspaceId: 'w1' }))?.sessions).toHaveLength(0)
+    m.close()
+  })
+
+  it('P4-C: enforces relative paths on Git and Workspace Files routes, strips absolutePath, and validates chunked downloads', async () => {
+    const getAgentGitDiff = vi.fn(async () => ({ isGitRepo: true, scope: 'all', diff: '', bytes: 0, lines: 0, additions: 0, deletions: 0, isBinary: false, truncated: false }))
+    const listAgentWorkspaceFiles = vi.fn(async () => ({ path: '', entries: [], truncated: false }))
+    const client = { getAgentGitDiff, listAgentWorkspaceFiles } as unknown as Parameters<typeof agentControl>[0]
+    const ac = new AbortController()
+
+    for (const badPath of ['../secret', '/etc/passwd', '-p', 'a\\b', 'C:foo', 'a\nb']) {
+      await expect(agentControl(client, 'agents.gitDiff', {
+        scope: 's',
+        args: { ...hTarget, path: badPath },
+      }, () => 's', ac.signal)).rejects.toThrow()
+      await expect(agentControl(client, 'agents.workspaceFilesRead', {
+        scope: 's',
+        args: { ...hTarget, path: badPath },
+      }, () => 's', ac.signal)).rejects.toThrow()
+      await expect(agentControl(client, 'agents.workspaceFilesDownload', {
+        scope: 's',
+        args: { ...hTarget, path: badPath },
+      }, () => 's', ac.signal)).rejects.toThrow()
+    }
+
+    await expect(agentControl(client, 'agents.gitDiff', {
+      scope: 's',
+      args: { ...hTarget, path: 'src/index.ts', scope: 'staged', contextLines: 3 },
+    }, () => 's', ac.signal)).resolves.toMatchObject({ isGitRepo: true })
+    expect(getAgentGitDiff).toHaveBeenCalledWith(hTarget, { path: 'src/index.ts', scope: 'staged', contextLines: 3, turnId: undefined }, ac.signal)
+
+    // Verify read strips absolutePath and download verifies version + size + zero-byte handling.
+    let statCalls = 0
+    let mutateOnSecondStat = false
+    let mutateAbsPathOnSecondStat = false
+    let chunkOffsetOverride: number | undefined
+    let chunkEofOverride: boolean | undefined
+    let useUint8Chunk = false
+    let remoteSize = 5
+    const rt = Object.create(ClientModeRuntime.prototype) as ClientModeRuntime
+    Object.assign(rt, {
+      verifyHarnessWorkspaceSession: vi.fn(async () => undefined),
+      withToolRemote: async (_h: string, s: AbortSignal, fn: (remote: unknown, sig: AbortSignal) => unknown) => fn({
+        features: { remoteGateway: true, memberRelayUpload: false },
+        client: {
+          getStats: () => ({ mode: 'Relay' }),
+          rpc: async (method: string, payload: Record<string, unknown>) => {
+            if (method !== 'harness.remote.call') throw new Error(`unexpected ${method}`)
+            if (payload.endpoint === 'workspaceFiles/list') {
+              return {
+                ok: true,
+                value: {
+                  entries: [
+                    { name: 'z.txt', type: 'file', size: 12 },
+                    { name: '../bad', type: 'file', size: 1 },
+                    { name: 'src', type: 'directory' },
+                  ],
+                  truncated: false,
+                },
+              }
+            }
+            if (payload.endpoint === 'workspaceFiles/read') {
+              return { ok: true, value: { absolutePath: '/secret/host/path/a.txt', version: 'v1', text: 'hello', offset: 1, lines: 1, eof: true } }
+            }
+            if (payload.endpoint === 'workspaceFiles/stat') {
+              statCalls += 1
+              const version = mutateOnSecondStat && statCalls >= 2 ? 'v2' : 'v1'
+              const absPath = mutateAbsPathOnSecondStat && statCalls >= 2 ? '/other/path/a.txt' : '/secret/host/path/a.txt'
+              return { ok: true, value: { absolutePath: absPath, version, bytes: remoteSize } }
+            }
+            if (payload.endpoint === 'workspaceFiles/readBytes') {
+              return {
+                ok: true,
+                value: {
+                  absolutePath: '/secret/host/path/a.txt',
+                  version: 'v1',
+                  bytes: remoteSize,
+                  offset: chunkOffsetOverride ?? 0,
+                  data: useUint8Chunk ? new Uint8Array(Buffer.from('hello')) : Buffer.from('hello').toString('base64'),
+                  eof: chunkEofOverride ?? true,
+                },
+              }
+            }
+            throw new Error(`unexpected endpoint ${String(payload.endpoint)}`)
+          },
+        },
+      }, s),
+    })
+
+    const listed = await rt.listAgentWorkspaceFiles(hTarget, '', ac.signal)
+    expect(listed.entries.map(e => e.name)).toEqual(['src', 'z.txt'])
+
+    const readRes = await rt.readAgentWorkspaceFile(hTarget, 'a.txt', 1, 200, ac.signal)
+    expect(readRes).toEqual({ path: 'a.txt', text: 'hello', offset: 1, lines: 1, eof: true, version: 'v1' })
+    expect('absolutePath' in readRes).toBe(false)
+
+    const dlRes = await rt.downloadAgentWorkspaceFile(hTarget, 'dir/a.txt', ac.signal)
+    expect(dlRes).toEqual({ name: 'a.txt', bytes: 5, data: Buffer.from('hello').toString('base64') })
+    expect('absolutePath' in dlRes).toBe(false)
+
+    useUint8Chunk = true
+    await expect(rt.downloadAgentWorkspaceFile(hTarget, 'dir/a.txt', ac.signal))
+      .resolves.toEqual({ name: 'a.txt', bytes: 5, data: Buffer.from('hello').toString('base64') })
+    useUint8Chunk = false
+
+    statCalls = 0
+    mutateOnSecondStat = true
+    await expect(rt.downloadAgentWorkspaceFile(hTarget, 'dir/a.txt', ac.signal))
+      .rejects.toThrow('changed during download')
+
+    statCalls = 0
+    mutateOnSecondStat = false
+    mutateAbsPathOnSecondStat = true
+    await expect(rt.downloadAgentWorkspaceFile(hTarget, 'dir/a.txt', ac.signal))
+      .rejects.toThrow('changed during download')
+    mutateAbsPathOnSecondStat = false
+
+    chunkOffsetOverride = 1
+    await expect(rt.downloadAgentWorkspaceFile(hTarget, 'dir/a.txt', ac.signal))
+      .rejects.toThrow('invalid chunk')
+    chunkOffsetOverride = undefined
+
+    chunkEofOverride = false
+    await expect(rt.downloadAgentWorkspaceFile(hTarget, 'dir/a.txt', ac.signal))
+      .rejects.toThrow('invalid chunk')
+    chunkEofOverride = undefined
+
+    mutateOnSecondStat = false
+    remoteSize = 0
+    await expect(rt.downloadAgentWorkspaceFile(hTarget, 'dir/empty.txt', ac.signal))
+      .resolves.toEqual({ name: 'empty.txt', bytes: 0, data: '' })
+
+    remoteSize = 17 * 1024 * 1024
+    await expect(rt.downloadAgentWorkspaceFile(hTarget, 'dir/huge.bin', ac.signal))
+      .rejects.toThrow('exceeds the download limit')
+  })
+
+  it('P4-D: closeTab selects the adjacent remaining tab', async () => {
+    const control: Control = async endpoint => {
+      if (endpoint === 'agents.history') return { status: 'idle', records: [], nextCursor: null } as never
+      return {} as never
+    }
+    const m = new AgentManager('s', control, vi.fn())
+    const t1 = m.open({ ...hTarget, sessionId: 's1' }, 'One')
+    const t2 = m.open({ ...hTarget, sessionId: 's2' }, 'Two')
+    const t3 = m.open({ ...hTarget, sessionId: 's3' }, 'Three')
+    m.open(t2.target, t2.title)
+    expect(m.selected).toBe(keyOf(t2.target))
+    m.closeTab(t2)
+    expect(m.selected).toBe(keyOf(t3.target))
+    m.closeTab(t3)
+    expect(m.selected).toBe(keyOf(t1.target))
+    m.close()
   })
 })

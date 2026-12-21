@@ -1,4 +1,8 @@
 import { createHash as hashAgentOperation } from 'node:crypto'
+import {
+  isSafeWorkspaceGitRelativePath,
+  workspaceGitScopeSchema,
+} from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { isValidAcpBackendId } from '../acp/method-policy.js'
 import { parseCodexSessionId } from '../codex/session-id.js'
@@ -206,7 +210,69 @@ const archiveSessionInput = z.union([
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Archive is not supported for this backend.', path: ['backend'] })
   }
 })
-const forkSessionInput = agentSessionTarget
+const forkAtSeqSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+const forkSessionInput = z.union([
+  sessionTarget.extend({ atSeq: forkAtSeqSchema.optional() }).strict(),
+  codexSessionTarget.extend({ atSeq: forkAtSeqSchema.optional() }).strict(),
+]).superRefine((value, ctx) => {
+  if (value.atSeq !== undefined && value.backend !== 'harness') {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Forking at a specific message is only supported for Harness sessions.', path: ['atSeq'] })
+  }
+})
+const archivedSessionsInput = agentHostInput.extend({
+  backend: z.literal('harness'),
+  workspaceId: safeWorkspaceId,
+  offset: z.number().int().min(0).max(100_000).default(0),
+  limit: z.number().int().min(1).max(100).default(30),
+}).strict()
+const gitTurnIdSchema = z.string().min(1).max(128).refine(v => !/[\r\n\0]/u.test(v), { message: 'Invalid turnId.' })
+const workspaceFilePathSchema = z.string().min(1).max(1024).refine(
+  v => isSafeWorkspaceGitRelativePath(v) && !/[\u0000-\x1f\x7f]/u.test(v),
+  { message: 'Invalid workspace relative path.' },
+)
+const workspaceListPathSchema = z.string().max(1024).default('').refine(
+  v => v === '' || v === '.' || (isSafeWorkspaceGitRelativePath(v) && !/[\u0000-\x1f\x7f]/u.test(v)),
+  { message: 'Invalid workspace directory path.' },
+)
+const gitStatusInput = z.union([
+  sessionTarget.extend({ scope: workspaceGitScopeSchema.optional(), turnId: gitTurnIdSchema.optional() }).strict(),
+  codexSessionTarget.extend({ scope: workspaceGitScopeSchema.optional(), turnId: gitTurnIdSchema.optional() }).strict(),
+])
+const gitDiffInput = z.union([
+  sessionTarget.extend({
+    path: workspaceFilePathSchema.optional(),
+    scope: workspaceGitScopeSchema.optional(),
+    contextLines: z.number().int().min(0).max(20).optional(),
+    turnId: gitTurnIdSchema.optional(),
+  }).strict(),
+  codexSessionTarget.extend({
+    path: workspaceFilePathSchema.optional(),
+    scope: workspaceGitScopeSchema.optional(),
+    contextLines: z.number().int().min(0).max(20).optional(),
+    turnId: gitTurnIdSchema.optional(),
+  }).strict(),
+])
+const gitTurnsInput = agentSessionTarget
+const workspaceFilesListInput = z.union([
+  sessionTarget.extend({ path: workspaceListPathSchema }).strict(),
+  codexSessionTarget.extend({ path: workspaceListPathSchema }).strict(),
+])
+const workspaceFilesReadInput = z.union([
+  sessionTarget.extend({
+    path: workspaceFilePathSchema,
+    offset: z.number().int().min(1).max(1_000_000).default(1),
+    limit: z.number().int().min(1).max(400).default(200),
+  }).strict(),
+  codexSessionTarget.extend({
+    path: workspaceFilePathSchema,
+    offset: z.number().int().min(1).max(1_000_000).default(1),
+    limit: z.number().int().min(1).max(400).default(200),
+  }).strict(),
+])
+const workspaceFilesDownloadInput = z.union([
+  sessionTarget.extend({ path: workspaceFilePathSchema }).strict(),
+  codexSessionTarget.extend({ path: workspaceFilePathSchema }).strict(),
+])
 const imageAttachmentRef = z.object({
   attachmentId: handleSchema,
   mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']).optional(),
@@ -321,6 +387,13 @@ type Client = Pick<
   | 'pinAgentSession'
   | 'archiveAgentSession'
   | 'forkAgentSession'
+  | 'listAgentArchivedSessions'
+  | 'getAgentGitStatus'
+  | 'getAgentGitDiff'
+  | 'getAgentGitTurns'
+  | 'listAgentWorkspaceFiles'
+  | 'readAgentWorkspaceFile'
+  | 'downloadAgentWorkspaceFile'
   | 'searchAgentSessions'
   | 'readAgentAttachment'
   | 'listAgentCommands'
@@ -643,7 +716,69 @@ export async function agentControl(client: Client, endpoint: string, payload: un
     }
     if (endpoint === 'agents.forkSession') {
       const parsed = forkSessionInput.parse(args)
-      return client.forkAgentSession(parsed, signal)
+      return client.forkAgentSession({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, signal, parsed.atSeq)
+    }
+    if (endpoint === 'agents.archivedSessions') {
+      const parsed = archivedSessionsInput.parse(args)
+      return client.listAgentArchivedSessions({
+        hostId: parsed.hostId,
+        backend: 'harness',
+        workspaceId: parsed.workspaceId,
+      }, parsed.offset, parsed.limit, signal)
+    }
+    if (endpoint === 'agents.gitStatus') {
+      const parsed = gitStatusInput.parse(args)
+      return client.getAgentGitStatus({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, { scope: parsed.scope, turnId: parsed.turnId }, signal)
+    }
+    if (endpoint === 'agents.gitDiff') {
+      const parsed = gitDiffInput.parse(args)
+      return client.getAgentGitDiff({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, { path: parsed.path, scope: parsed.scope, contextLines: parsed.contextLines, turnId: parsed.turnId }, signal)
+    }
+    if (endpoint === 'agents.gitTurns') {
+      const parsed = gitTurnsInput.parse(args)
+      return client.getAgentGitTurns(parsed, signal)
+    }
+    if (endpoint === 'agents.workspaceFilesList') {
+      const parsed = workspaceFilesListInput.parse(args)
+      return client.listAgentWorkspaceFiles({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, parsed.path, signal)
+    }
+    if (endpoint === 'agents.workspaceFilesRead') {
+      const parsed = workspaceFilesReadInput.parse(args)
+      return client.readAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, parsed.path, parsed.offset, parsed.limit, signal)
+    }
+    if (endpoint === 'agents.workspaceFilesDownload') {
+      const parsed = workspaceFilesDownloadInput.parse(args)
+      return client.downloadAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId,
+      }, parsed.path, signal)
     }
     if (endpoint === 'agents.searchSessions') {
       const parsed = searchSessionsInput.parse(args)

@@ -16,7 +16,8 @@ import {
 } from '../events.js'
 import { renderMathElement } from '../math.js'
 import { parseMermaidDiagram, renderMermaidSvg } from '../mermaid.js'
-import type { AgentManager, Tab } from '../model.js'
+import { sessionCapabilities, type AgentManager, type Tab } from '../model.js'
+import { renderHighlightedCode } from '../syntax.js'
 import { keyOf, type State } from '../watch.js'
 import type { IconSet } from './icons.js'
 import { firstLine, formatElapsed } from './shared.js'
@@ -30,8 +31,23 @@ export type TimelineProps = {
   status?: State
   copiedKey: string
   actionError?: string
+  searchOpen?: boolean
+  outlineOpen?: boolean
+  onCloseSearch?: () => void
+  onCloseOutline?: () => void
+  onQuote?: (text: string) => void
+  onForkAt?: (seq: number) => void
   onCopy: (id: string, value: string) => void
   onOpenLightbox: (payload: { tabKey: string; attachmentId: string; url: string; alt: string }) => void
+}
+
+function itemSearchText(item: TimelineItem): string {
+  if (item.kind === 'user') return item.text
+  if (item.kind === 'assistant') return item.text
+  if (item.kind === 'reasoning') return item.text
+  if (item.kind === 'tool') return `${item.name}\n${item.summary ?? ''}\n${item.outputText ?? ''}`
+  if (item.kind === 'context') return item.text
+  return ''
 }
 
 export function createTimeline(React: ClientReact, t: Translate, icons: IconSet) {
@@ -40,12 +56,16 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
   return function Timeline(props: TimelineProps) {
     const { model: m, tab, status } = props
     const tabKey = keyOf(tab.target)
+    const caps = sessionCapabilities(tab.target.backend)
     const [stepToggles, setStepToggles] = React.useState<Record<string, boolean>>({})
     const [expandedPrompts, setExpandedPrompts] = React.useState<Record<string, boolean>>({})
     const [mermaidSource, setMermaidSource] = React.useState<Record<string, boolean>>({})
     const [showScrollBottom, setShowScrollBottom] = React.useState(false)
     const [elapsed, setElapsed] = React.useState<{ key: string; sec: number }>({ key: tabKey, sec: 0 })
     const [loadingOlder, setLoadingOlder] = React.useState(false)
+    const [searchQuery, setSearchQuery] = React.useState('')
+    const [searchIdx, setSearchIdx] = React.useState(0)
+    const searchInputRef = React.useRef<HTMLInputElement | null>(null)
     const scrollRef = React.useRef<HTMLDivElement | null>(null)
     const stickyRef = React.useRef(true)
     const prevKeyRef = React.useRef<string | undefined>(undefined)
@@ -108,6 +128,69 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
       () => (timeline.length > 0 ? groupTimeline(timeline, { isRunning: isStepsActive, showRaw: false }) : []),
       [timeline, isStepsActive],
     )
+
+    const userTurns = React.useMemo(
+      () => timeline.filter((it): it is Extract<TimelineItem, { kind: 'user' }> => it.kind === 'user' && it.text.trim().length > 0),
+      [timeline],
+    )
+
+    const normalizedSearch = props.searchOpen ? searchQuery.trim().toLowerCase() : ''
+    const searchMatches = React.useMemo(() => {
+      if (!normalizedSearch) return [] as Array<{ seq: number; kind: TimelineItem['kind']; stepKey?: string }>
+      const hits: Array<{ seq: number; kind: TimelineItem['kind']; stepKey?: string }> = []
+      for (const entry of entries) {
+        if (entry.kind === 'steps') {
+          const stepKey = `${tabKey}:${entry.id}:${entry.completed ? 'done' : 'live'}`
+          for (const item of entry.items) {
+            if (itemSearchText(item).toLowerCase().includes(normalizedSearch)) {
+              hits.push({ seq: item.seq, kind: item.kind, stepKey })
+            }
+          }
+        } else if (itemSearchText(entry).toLowerCase().includes(normalizedSearch)) {
+          hits.push({ seq: entry.seq, kind: entry.kind })
+        }
+      }
+      return hits
+    }, [entries, normalizedSearch, tabKey])
+    const matchedKeySet = React.useMemo(() => new Set(searchMatches.map(hm => `${hm.kind}:${hm.seq}`)), [searchMatches])
+    const clampedSearchIdx = searchMatches.length > 0 ? ((searchIdx % searchMatches.length) + searchMatches.length) % searchMatches.length : 0
+    const activeMatch = searchMatches[clampedSearchIdx]
+
+    React.useEffect(() => {
+      if (props.searchOpen) {
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus()
+          searchInputRef.current?.select()
+        })
+      }
+    }, [props.searchOpen, tabKey])
+
+    React.useEffect(() => {
+      setSearchIdx(0)
+    }, [normalizedSearch, tabKey])
+
+    const jumpToTarget = React.useCallback((seq: number, kind?: TimelineItem['kind'], stepKey?: string) => {
+      stickyRef.current = false
+      if (stepKey) {
+        setStepToggles(prev => prev[stepKey] === true ? prev : { ...prev, [stepKey]: true })
+      }
+      requestAnimationFrame(() => {
+        const selector = kind ? `[data-timeline-key="${kind}:${seq}"]` : `[data-timeline-seq="${seq}"]`
+        const el = scrollRef.current?.querySelector(selector) ?? scrollRef.current?.querySelector(`[data-timeline-seq="${seq}"]`)
+        if (el && typeof (el as HTMLElement).scrollIntoView === 'function') {
+          ;(el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' })
+        }
+      })
+    }, [])
+
+    const activeMatchSeq = activeMatch?.seq
+    const activeMatchKind = activeMatch?.kind
+    const activeMatchStepKey = activeMatch?.stepKey
+    React.useEffect(() => {
+      if (activeMatchSeq !== undefined && activeMatchKind !== undefined) {
+        jumpToTarget(activeMatchSeq, activeMatchKind, activeMatchStepKey)
+      }
+    }, [activeMatchSeq, activeMatchKind, activeMatchStepKey, clampedSearchIdx, jumpToTarget])
 
     const isRetrying = isLive && !!tab.modelRetry
     const liveActivityLabel = React.useMemo(() => {
@@ -283,6 +366,7 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
             }
           }
           const diff = langLower === 'diff' || langLower === 'patch' ? parseDiffLines(block.code, true) : undefined
+          const highlighted = !diff ? renderHighlightedCode(React, block.code, block.lang, `${key}-hl`) : undefined
           return h('div', { key, className: 'agCodeBlock' },
             h('div', { className: 'agCodeHead' },
               h('span', null, block.lang || 'code'),
@@ -293,7 +377,7 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
               },
               props.copiedKey === copyId ? icons.check(11) : icons.copy(11),
               props.copiedKey === copyId ? t('agentCopied') : t('agentCopy'))),
-            diff ? renderDiff(diff, `${key}-diff`) : h('pre', null, h('code', null, block.code)))
+            diff ? renderDiff(diff, `${key}-diff`) : h('pre', null, h('code', null, ...(highlighted ?? [block.code]))))
         }
         if (block.type === 'table') {
           return h('div', { key, className: 'agTableWrap' },
@@ -320,16 +404,51 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
         return h('p', { key }, ...renderInline(block.text, key))
       })
 
+    const hitCls = (kind: TimelineItem['kind'], seq: number) => activeMatch?.kind === kind && activeMatch?.seq === seq
+      ? ' isSearchHit isSearchActive'
+      : matchedKeySet.has(`${kind}:${seq}`) ? ' isSearchHit' : ''
+
+    const renderMsgActions = (keyId: string, text: string, seq: number, allowFork: boolean) => {
+      if (!text.trim()) return null
+      const copyId = `msg:${keyId}`
+      return h('div', { className: 'agMsgActions' },
+        h('button', {
+          type: 'button',
+          className: 'agMsgActionBtn',
+          title: t('agentCopyMessage'),
+          'aria-label': t('agentCopyMessage'),
+          onClick: () => props.onCopy(copyId, text),
+        }, props.copiedKey === copyId ? icons.check(11) : icons.copy(11),
+        props.copiedKey === copyId ? t('agentCopied') : t('agentCopy')),
+        props.onQuote ? h('button', {
+          type: 'button',
+          className: 'agMsgActionBtn',
+          title: t('agentQuoteMessage'),
+          'aria-label': t('agentQuoteMessage'),
+          onClick: () => props.onQuote?.(text),
+        }, icons.quote(11), t('agentQuoteMessage')) : null,
+        allowFork && props.onForkAt && tab.target.backend === 'harness' && caps.fork && seq > 0 ? h('button', {
+          type: 'button',
+          className: 'agMsgActionBtn',
+          title: t('agentForkFromHere'),
+          'aria-label': t('agentForkFromHere'),
+          disabled: !!tab.busy || m.mutating.has(`fork:${tabKey}`),
+          onClick: () => props.onForkAt?.(seq),
+        }, icons.fork(11), t('agentForkFromHere')) : null)
+    }
+
     const renderItem = (item: TimelineItem, idx: number) => {
       if (item.kind === 'turn') {
         if (item.phase === 'start') return null
         const label = item.failed ? `${t('agentTurnFailed')}${item.reason ? ' · ' + item.reason : ''}` : t('agentTurnDone')
-        return h('div', { key: `t-${item.seq}-${item.phase}-${idx}`, className: 'agTurnDivider' + (item.failed ? ' isFailed' : '') }, label)
+        return h('div', { key: `t-${item.seq}-${item.phase}-${idx}`, 'data-timeline-seq': item.seq, className: 'agTurnDivider' + (item.failed ? ' isFailed' : '') }, label)
       }
       if (item.kind === 'context') {
         return h('details', {
           key: `ctx-${item.seq}-${idx}`,
-          className: 'agContextRow',
+          'data-timeline-seq': item.seq,
+          'data-timeline-key': `${item.kind}:${item.seq}`,
+          className: 'agContextRow' + hitCls(item.kind, item.seq),
           onToggle: (event: Event) => event.stopPropagation(),
         },
         h('summary', null, `${t('agentContext')} · ${item.sourceKind}`, h('span', null, `(${item.text.length})`)),
@@ -342,7 +461,7 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
         const isExpanded = !!expandedPrompts[promptKey]
         const hasImages = (item.imageRefs?.length ?? 0) > 0 || item.images > 0
         const mediaOnly = !item.text && hasImages
-        return h('div', { key: `u-${item.seq}-${idx}`, className: 'agPromptWrap' },
+        return h('div', { key: `u-${item.seq}-${idx}`, 'data-timeline-seq': item.seq, 'data-timeline-key': `${item.kind}:${item.seq}`, className: 'agPromptWrap' + hitCls(item.kind, item.seq) },
           ...item.reminders.map((rem, rIdx) =>
             h('details', {
               key: `rem-${rIdx}`,
@@ -361,12 +480,15 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
               'aria-expanded': isExpanded,
               onClick: () => setExpandedPrompts(prev => ({ ...prev, [promptKey]: !isExpanded })),
             }, t(isExpanded ? 'agentCollapsePrompt' : 'agentShowFullPrompt')) : null,
-            renderImages(item.imageRefs, item.images, `${tabKey}-u-${item.seq}`)) : null)
+            renderImages(item.imageRefs, item.images, `${tabKey}-u-${item.seq}`)) : null,
+          item.text ? renderMsgActions(`${tabKey}:u:${item.seq}:${idx}`, item.text, item.seq, false) : null)
       }
       if (item.kind === 'reasoning') {
         return h('details', {
           key: `r-${item.seq}-${idx}`,
-          className: 'agThought',
+          'data-timeline-seq': item.seq,
+          'data-timeline-key': `${item.kind}:${item.seq}`,
+          className: 'agThought' + hitCls(item.kind, item.seq),
           onToggle: (event: Event) => event.stopPropagation(),
         },
         h('summary', null,
@@ -376,10 +498,12 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
         h('div', { className: 'agThoughtBody' }, item.text, item.truncated ? '…' : ''))
       }
       if (item.kind === 'assistant') {
-        return h('div', { key: `a-${item.seq}-${idx}`, className: 'agProse' },
+        const isStreamingItem = !!tab.liveDelta && item.seq > (historyRecords?.at(-1)?.seq ?? 0)
+        return h('div', { key: `a-${item.seq}-${idx}`, 'data-timeline-seq': item.seq, 'data-timeline-key': `${item.kind}:${item.seq}`, className: 'agProse' + hitCls(item.kind, item.seq) },
           ...renderMarkdown(item.text, `${tabKey}-a-${item.seq}-${idx}`),
           renderImages(item.imageRefs, item.images, `${tabKey}-a-${item.seq}-${idx}`),
-          item.truncated ? h('span', { className: 'agTruncNote' }, '…') : null)
+          item.truncated ? h('span', { className: 'agTruncNote' }, '…') : null,
+          !isStreamingItem ? renderMsgActions(`${tabKey}:a:${item.seq}:${idx}`, item.text, item.seq, true) : null)
       }
       if (item.kind === 'tool') {
         const dotCls = item.status === 'failed' ? 'isFailed' : item.status === 'running' ? 'isRunning' : 'isIdle'
@@ -389,7 +513,9 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
         const hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0)
         return h('details', {
           key: `tool-${item.seq}-${item.callId ?? idx}`,
-          className: 'agTool' + (item.status === 'failed' ? ' isFailed' : ''),
+          'data-timeline-seq': item.seq,
+          'data-timeline-key': `${item.kind}:${item.seq}`,
+          className: 'agTool' + (item.status === 'failed' ? ' isFailed' : '') + hitCls(item.kind, item.seq),
           onToggle: (event: Event) => event.stopPropagation(),
         },
         h('summary', { title: item.name },
@@ -453,6 +579,74 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
       tab.error ? h('div', { role: 'alert', className: 'agInlineAlert' }, t('agentUnavailable')) : null,
       props.actionError ? h('div', { role: 'alert', className: 'agInlineAlert' }, props.actionError) : null,
       h('div', { className: 'agScrollWrap' },
+        props.searchOpen ? h('div', { className: 'agSearchBarFloat', role: 'search' },
+          icons.search(12),
+          h('input', {
+            ref: searchInputRef,
+            type: 'search',
+            className: 'agSearchFloatInput',
+            placeholder: t('agentInThreadSearchPlaceholder'),
+            value: searchQuery,
+            onChange: (e: Event) => setSearchQuery((e.target as HTMLInputElement).value),
+            onKeyDown: (e: KeyboardEvent) => {
+              if (e.isComposing) return
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); props.onCloseSearch?.() }
+              else if (e.key === 'Enter' && searchMatches.length > 0) {
+                e.preventDefault()
+                setSearchIdx(prev => e.shiftKey ? prev - 1 : prev + 1)
+              }
+            },
+          }),
+          normalizedSearch ? h('span', { className: 'agSearchFloatCount' },
+            searchMatches.length > 0 ? `${clampedSearchIdx + 1}/${searchMatches.length}` : '0/0') : null,
+          h('button', {
+            type: 'button',
+            className: 'agIconBtn isSm',
+            disabled: searchMatches.length === 0,
+            title: t('agentSearchPrev'),
+            'aria-label': t('agentSearchPrev'),
+            onClick: () => setSearchIdx(prev => prev - 1),
+          }, icons.chevronUp(12)),
+          h('button', {
+            type: 'button',
+            className: 'agIconBtn isSm',
+            disabled: searchMatches.length === 0,
+            title: t('agentSearchNext'),
+            'aria-label': t('agentSearchNext'),
+            onClick: () => setSearchIdx(prev => prev + 1),
+          }, icons.chevronDown(12)),
+          h('button', {
+            type: 'button',
+            className: 'agIconBtn isSm',
+            title: t('close'),
+            'aria-label': t('close'),
+            onClick: () => props.onCloseSearch?.(),
+          }, icons.close(11))) : null,
+        props.outlineOpen ? h('div', { className: 'agOutlineMenu', role: 'dialog', 'aria-label': t('agentTurnOutline') },
+          h('div', { className: 'agOutlineHead' },
+            h('span', null, t('agentTurnOutline')),
+            h('button', {
+              type: 'button',
+              className: 'agIconBtn isSm',
+              title: t('close'),
+              'aria-label': t('close'),
+              onClick: () => props.onCloseOutline?.(),
+            }, icons.close(11))),
+          userTurns.length === 0
+            ? h('div', { className: 'agOutlineEmpty' }, t('agentTurnOutlineEmpty'))
+            : h('div', { className: 'agOutlineList' },
+              ...userTurns.map((turn, tIdx) =>
+                h('button', {
+                  key: `out-${turn.seq}-${tIdx}`,
+                  type: 'button',
+                  className: 'agOutlineRow',
+                  onClick: () => {
+                    jumpToTarget(turn.seq, 'user')
+                    props.onCloseOutline?.()
+                  },
+                },
+                h('span', { className: 'agOutlineNum' }, `#${tIdx + 1}`),
+                h('span', { className: 'agOutlineText' }, firstLine(turn.text, 64)))))) : null,
         h('div', {
           className: 'agScroll',
           key: tabKey,

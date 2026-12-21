@@ -96142,7 +96142,69 @@ var archiveSessionInput = external_exports.union([
     ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Archive is not supported for this backend.", path: ["backend"] });
   }
 });
-var forkSessionInput = agentSessionTarget;
+var forkAtSeqSchema = external_exports.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+var forkSessionInput = external_exports.union([
+  sessionTarget.extend({ atSeq: forkAtSeqSchema.optional() }).strict(),
+  codexSessionTarget.extend({ atSeq: forkAtSeqSchema.optional() }).strict()
+]).superRefine((value, ctx) => {
+  if (value.atSeq !== void 0 && value.backend !== "harness") {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Forking at a specific message is only supported for Harness sessions.", path: ["atSeq"] });
+  }
+});
+var archivedSessionsInput = agentHostInput.extend({
+  backend: external_exports.literal("harness"),
+  workspaceId: safeWorkspaceId,
+  offset: external_exports.number().int().min(0).max(1e5).default(0),
+  limit: external_exports.number().int().min(1).max(100).default(30)
+}).strict();
+var gitTurnIdSchema = external_exports.string().min(1).max(128).refine((v) => !/[\r\n\0]/u.test(v), { message: "Invalid turnId." });
+var workspaceFilePathSchema = external_exports.string().min(1).max(1024).refine(
+  (v) => isSafeWorkspaceGitRelativePath(v) && !/[\u0000-\x1f\x7f]/u.test(v),
+  { message: "Invalid workspace relative path." }
+);
+var workspaceListPathSchema = external_exports.string().max(1024).default("").refine(
+  (v) => v === "" || v === "." || isSafeWorkspaceGitRelativePath(v) && !/[\u0000-\x1f\x7f]/u.test(v),
+  { message: "Invalid workspace directory path." }
+);
+var gitStatusInput = external_exports.union([
+  sessionTarget.extend({ scope: workspaceGitScopeSchema.optional(), turnId: gitTurnIdSchema.optional() }).strict(),
+  codexSessionTarget.extend({ scope: workspaceGitScopeSchema.optional(), turnId: gitTurnIdSchema.optional() }).strict()
+]);
+var gitDiffInput = external_exports.union([
+  sessionTarget.extend({
+    path: workspaceFilePathSchema.optional(),
+    scope: workspaceGitScopeSchema.optional(),
+    contextLines: external_exports.number().int().min(0).max(20).optional(),
+    turnId: gitTurnIdSchema.optional()
+  }).strict(),
+  codexSessionTarget.extend({
+    path: workspaceFilePathSchema.optional(),
+    scope: workspaceGitScopeSchema.optional(),
+    contextLines: external_exports.number().int().min(0).max(20).optional(),
+    turnId: gitTurnIdSchema.optional()
+  }).strict()
+]);
+var gitTurnsInput = agentSessionTarget;
+var workspaceFilesListInput = external_exports.union([
+  sessionTarget.extend({ path: workspaceListPathSchema }).strict(),
+  codexSessionTarget.extend({ path: workspaceListPathSchema }).strict()
+]);
+var workspaceFilesReadInput = external_exports.union([
+  sessionTarget.extend({
+    path: workspaceFilePathSchema,
+    offset: external_exports.number().int().min(1).max(1e6).default(1),
+    limit: external_exports.number().int().min(1).max(400).default(200)
+  }).strict(),
+  codexSessionTarget.extend({
+    path: workspaceFilePathSchema,
+    offset: external_exports.number().int().min(1).max(1e6).default(1),
+    limit: external_exports.number().int().min(1).max(400).default(200)
+  }).strict()
+]);
+var workspaceFilesDownloadInput = external_exports.union([
+  sessionTarget.extend({ path: workspaceFilePathSchema }).strict(),
+  codexSessionTarget.extend({ path: workspaceFilePathSchema }).strict()
+]);
 var imageAttachmentRef = external_exports.object({
   attachmentId: handleSchema,
   mediaType: external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]).optional(),
@@ -96505,7 +96567,69 @@ async function agentControl(client, endpoint, payload, authority, signal) {
     }
     if (endpoint === "agents.forkSession") {
       const parsed = forkSessionInput.parse(args);
-      return client.forkAgentSession(parsed, signal);
+      return client.forkAgentSession({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, signal, parsed.atSeq);
+    }
+    if (endpoint === "agents.archivedSessions") {
+      const parsed = archivedSessionsInput.parse(args);
+      return client.listAgentArchivedSessions({
+        hostId: parsed.hostId,
+        backend: "harness",
+        workspaceId: parsed.workspaceId
+      }, parsed.offset, parsed.limit, signal);
+    }
+    if (endpoint === "agents.gitStatus") {
+      const parsed = gitStatusInput.parse(args);
+      return client.getAgentGitStatus({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, { scope: parsed.scope, turnId: parsed.turnId }, signal);
+    }
+    if (endpoint === "agents.gitDiff") {
+      const parsed = gitDiffInput.parse(args);
+      return client.getAgentGitDiff({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, { path: parsed.path, scope: parsed.scope, contextLines: parsed.contextLines, turnId: parsed.turnId }, signal);
+    }
+    if (endpoint === "agents.gitTurns") {
+      const parsed = gitTurnsInput.parse(args);
+      return client.getAgentGitTurns(parsed, signal);
+    }
+    if (endpoint === "agents.workspaceFilesList") {
+      const parsed = workspaceFilesListInput.parse(args);
+      return client.listAgentWorkspaceFiles({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.path, signal);
+    }
+    if (endpoint === "agents.workspaceFilesRead") {
+      const parsed = workspaceFilesReadInput.parse(args);
+      return client.readAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.path, parsed.offset, parsed.limit, signal);
+    }
+    if (endpoint === "agents.workspaceFilesDownload") {
+      const parsed = workspaceFilesDownloadInput.parse(args);
+      return client.downloadAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.path, signal);
     }
     if (endpoint === "agents.searchSessions") {
       const parsed = searchSessionsInput.parse(args);
@@ -108169,7 +108293,13 @@ var ClientModeRuntime = class {
       return { sessionId: target3.sessionId, archived: true };
     });
   }
-  async forkAgentSession(target3, signal) {
+  async forkAgentSession(target3, signal, atSeq) {
+    if (atSeq !== void 0 && target3.backend !== "harness") {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Forking at a specific message is only supported for Harness sessions.");
+    }
+    if (atSeq !== void 0 && (!Number.isSafeInteger(atSeq) || atSeq < 0)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid fork boundary.");
+    }
     return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
       if (target3.backend === "harness") {
         if (!remote.features.remoteGateway) {
@@ -108177,10 +108307,11 @@ var ClientModeRuntime = class {
         }
         const gateway = new RemoteTypertGateway2(remote.client);
         await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+        const request2 = atSeq === void 0 ? { sessionId: target3.sessionId } : { sessionId: target3.sessionId, atSeq };
         const res = asRecord3(await gateway.invoke({
           namespace: "session",
           method: "fork",
-          args: { request: { sessionId: target3.sessionId } },
+          args: { request: request2 },
           signal: active2
         }));
         const sessionId2 = typeof res.sessionId === "string" && res.sessionId.length > 0 ? res.sessionId : void 0;
@@ -108212,6 +108343,276 @@ var ClientModeRuntime = class {
       const prefix = sessionPrefix(target3.backend);
       const sessionId = forked.sessionId.startsWith(prefix) ? forked.sessionId : `${prefix}${forked.sessionId}`;
       return { sessionId };
+    });
+  }
+  async listAgentArchivedSessions(target3, offset2, limit, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      const stop = new AbortController();
+      const followSignal = AbortSignal.any([active2, stop.signal]);
+      const source = await gateway.open("workspace/follow", { args: {} }, followSignal);
+      const iterator = source[Symbol.asyncIterator]();
+      let allowed;
+      let archivedSet;
+      try {
+        const first2 = await iterator.next();
+        if (first2.done) throw new ClientModeError("INVALID_MESSAGE", "The remote Host closed the Workspace stream.");
+        const baseline = record4(first2.value);
+        if (baseline.type !== "baseline") throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline.");
+        const value = record4(baseline.value);
+        const items = value.items;
+        if (!Array.isArray(items)) throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline items.");
+        const workspace2 = items.find((row) => record4(row).workspaceId === target3.workspaceId);
+        if (!workspace2) throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+        const sessionIds = record4(workspace2).sessionIds;
+        allowed = new Set(Array.isArray(sessionIds) ? sessionIds.filter((v) => typeof v === "string") : []);
+        const rawArchived = value.archivedSessionIds;
+        archivedSet = new Set(Array.isArray(rawArchived) ? rawArchived.filter((v) => typeof v === "string") : []);
+      } finally {
+        stop.abort();
+        await iterator.return?.();
+      }
+      if (archivedSet.size === 0 || allowed.size === 0) {
+        return { ...target3, sessions: [], nextOffset: null };
+      }
+      const response = asRecord3(await gateway.invoke({
+        namespace: "session",
+        method: "list",
+        args: { _request: {} },
+        signal: active2
+      }));
+      const rawItems = Array.isArray(response.items) ? response.items : [];
+      const rows = [];
+      for (const item of rawItems) {
+        const obj = asRecord3(item);
+        const sessionId = typeof obj.sessionId === "string" ? obj.sessionId : "";
+        if (!sessionId || !allowed.has(sessionId) || !archivedSet.has(sessionId)) continue;
+        if (obj.parentSessionId !== void 0 || obj.origin !== void 0) continue;
+        const title = typeof obj.title === "string" && obj.title.trim() ? obj.title : sessionId;
+        const updatedAt = typeof obj.updatedAt === "number" && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0;
+        const running = obj.running === true || obj.status === "running";
+        const agentPreset = typeof obj.agentPreset === "string" && obj.agentPreset ? obj.agentPreset : void 0;
+        rows.push({
+          sessionId,
+          title,
+          updatedAt,
+          running,
+          ...agentPreset ? { agentPreset } : {},
+          pinned: false,
+          archived: true
+        });
+      }
+      rows.sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId));
+      const slice = rows.slice(offset2, offset2 + limit);
+      return {
+        ...target3,
+        sessions: slice,
+        nextOffset: offset2 + slice.length < rows.length ? offset2 + slice.length : null
+      };
+    });
+  }
+  async verifyAgentSessionTarget(remote, target3, active2) {
+    if (target3.backend === "harness") {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      return { gateway, scopeId: target3.sessionId };
+    }
+    if (target3.backend === "codex") {
+      await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+      return {
+        gateway: remote.features.remoteGateway ? new RemoteTypertGateway2(remote.client) : void 0,
+        scopeId: target3.sessionId
+      };
+    }
+    const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+    const scopePrefix = target3.backend === "antigravity" ? "acp" : target3.backend;
+    return { acp, nativeId: nativeId2, scopeId: `${scopePrefix}:${nativeId2}` };
+  }
+  async getAgentGitStatus(target3, opts, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      await this.verifyAgentSessionTarget(remote, target3, active2);
+      const raw = await remote.client.rpc("workspace.git.status", {
+        sessionId: target3.sessionId,
+        ...opts.scope !== void 0 ? { scope: opts.scope } : {},
+        ...opts.turnId !== void 0 ? { turnId: opts.turnId } : {}
+      }, active2);
+      return workspaceGitStatusResultSchema.parse(raw);
+    });
+  }
+  async getAgentGitDiff(target3, opts, signal) {
+    if (opts.path !== void 0 && !isSafeWorkspaceGitRelativePath(opts.path)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace relative path.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      await this.verifyAgentSessionTarget(remote, target3, active2);
+      const raw = await remote.client.rpc("workspace.git.diff", {
+        sessionId: target3.sessionId,
+        ...opts.path !== void 0 ? { path: opts.path } : {},
+        ...opts.scope !== void 0 ? { scope: opts.scope } : {},
+        ...opts.contextLines !== void 0 ? { contextLines: opts.contextLines } : {},
+        ...opts.turnId !== void 0 ? { turnId: opts.turnId } : {}
+      }, active2);
+      return workspaceGitDiffResultSchema.parse(raw);
+    });
+  }
+  async getAgentGitTurns(target3, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      await this.verifyAgentSessionTarget(remote, target3, active2);
+      const raw = await remote.client.rpc("workspace.git.turns", {
+        sessionId: target3.sessionId
+      }, active2);
+      return workspaceGitTurnsResultSchema.parse(raw);
+    });
+  }
+  async callAgentWorkspaceFiles(remote, target3, endpoint, args, active2) {
+    const verified = await this.verifyAgentSessionTarget(remote, target3, active2);
+    if (target3.backend === "harness" || target3.backend === "codex") {
+      if (!verified.gateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const res = await verified.gateway.dispatch(endpoint, {
+        args: { workspaceFileScopeId: verified.scopeId, ...args }
+      }, active2);
+      if (!res.ok) {
+        throw new ClientModeError(res.error?.code || "REMOTE_ERROR", res.error?.message || "Workspace file request failed.");
+      }
+      return res.value;
+    }
+    return verified.acp.workspaceToolCall(verified.nativeId, target3.backend, endpoint, {
+      workspaceFileScopeId: verified.scopeId,
+      ...args
+    }, active2);
+  }
+  async listAgentWorkspaceFiles(target3, path, signal) {
+    const normalizedPath = path === "." ? "" : path;
+    if (normalizedPath !== "" && !isSafeWorkspaceGitRelativePath(normalizedPath)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace directory path.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const value = asRecord3(await this.callAgentWorkspaceFiles(
+        remote,
+        target3,
+        "workspaceFiles/list",
+        { path: normalizedPath === "" ? "." : normalizedPath },
+        active2
+      ));
+      const rawEntries = Array.isArray(value.entries) ? value.entries : [];
+      const entries = [];
+      for (const row of rawEntries) {
+        if (entries.length >= 500) break;
+        const obj = asRecord3(row);
+        const name2 = typeof obj.name === "string" ? obj.name : "";
+        if (!name2 || name2 === "." || name2 === ".." || /[/\\\r\n\0]/u.test(name2)) continue;
+        const type = obj.type === "directory" ? "directory" : obj.type === "file" ? "file" : "other";
+        const size2 = typeof obj.size === "number" && Number.isFinite(obj.size) && obj.size >= 0 ? obj.size : void 0;
+        entries.push({ name: name2, type, ...size2 !== void 0 ? { size: size2 } : {} });
+      }
+      entries.sort((a, b) => {
+        const rank = (t) => t === "directory" ? 0 : t === "file" ? 1 : 2;
+        const diff = rank(a.type) - rank(b.type);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      });
+      return {
+        path: normalizedPath,
+        entries,
+        truncated: value.truncated === true || rawEntries.length > 500
+      };
+    });
+  }
+  async readAgentWorkspaceFile(target3, path, offset2, limit, signal) {
+    if (!isSafeWorkspaceGitRelativePath(path)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace relative path.");
+    }
+    const safeOffset = Math.max(1, Math.min(1e6, Math.floor(offset2)));
+    const safeLimit = Math.max(1, Math.min(400, Math.floor(limit)));
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const value = asRecord3(await this.callAgentWorkspaceFiles(
+        remote,
+        target3,
+        "workspaceFiles/read",
+        { path, range: { offset: safeOffset, limit: safeLimit } },
+        active2
+      ));
+      const text = typeof value.text === "string" ? value.text : "";
+      const version3 = typeof value.version === "string" ? value.version : "";
+      const retOffset = typeof value.offset === "number" && Number.isFinite(value.offset) ? value.offset : safeOffset;
+      const lines = typeof value.lines === "number" && Number.isFinite(value.lines) ? value.lines : text ? text.split("\n").length : 0;
+      return { path, text, offset: retOffset, lines, eof: value.eof === true, version: version3 };
+    });
+  }
+  async downloadAgentWorkspaceFile(target3, path, signal) {
+    if (!isSafeWorkspaceGitRelativePath(path)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace relative path.");
+    }
+    const rawBase = path.split("/").at(-1) ?? "";
+    const safeName = rawBase.replace(/[^\p{L}\p{N}._-]/gu, "_").slice(0, 120);
+    const name2 = !safeName || safeName === "." || safeName === ".." ? "download" : safeName;
+    const MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024;
+    const CHUNK_BYTES2 = 256 * 1024;
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const mode2 = remote.client.getStats().mode;
+      const maxBytes2 = Math.min(MAX_DOWNLOAD_BYTES, workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload === true));
+      const before = asRecord3(await this.callAgentWorkspaceFiles(remote, target3, "workspaceFiles/stat", { path }, active2));
+      const beforeAbsPath = typeof before.absolutePath === "string" ? before.absolutePath : "";
+      const beforeVersion = typeof before.version === "string" && before.version.length > 0 ? before.version : "";
+      const beforeBytes = typeof before.bytes === "number" && Number.isInteger(before.bytes) && before.bytes >= 0 ? before.bytes : -1;
+      if (!beforeVersion || beforeBytes < 0) {
+        throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace file metadata.");
+      }
+      if (beforeBytes > maxBytes2) {
+        throw new ClientModeError("WORKSPACE_TOO_LARGE", "The requested file exceeds the download limit.");
+      }
+      if (beforeBytes === 0) {
+        return { name: name2, bytes: 0, data: "" };
+      }
+      const chunks = [];
+      let offset2 = 0;
+      for (; ; ) {
+        active2.throwIfAborted();
+        const length = Math.min(CHUNK_BYTES2, beforeBytes - offset2);
+        const chunk = asRecord3(await this.callAgentWorkspaceFiles(
+          remote,
+          target3,
+          "workspaceFiles/readBytes",
+          { path, range: { offset: offset2, length } },
+          active2
+        ));
+        const chunkVersion = typeof chunk.version === "string" ? chunk.version : "";
+        const chunkBytesTotal = typeof chunk.bytes === "number" ? chunk.bytes : -1;
+        const chunkOffset = typeof chunk.offset === "number" ? chunk.offset : -1;
+        const chunkEof = chunk.eof === true;
+        let bytesData;
+        if (chunk.data instanceof Uint8Array) {
+          bytesData = chunk.data;
+        } else if (typeof chunk.data === "string") {
+          if (chunk.data.length === 0) {
+            bytesData = new Uint8Array(0);
+          } else if (chunk.data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/u.test(chunk.data)) {
+            bytesData = new Uint8Array(Buffer.from(chunk.data, "base64"));
+          }
+        }
+        if (!bytesData || chunkVersion !== beforeVersion || chunkBytesTotal !== beforeBytes || chunkOffset !== offset2 || bytesData.byteLength > length || offset2 + bytesData.byteLength > beforeBytes || (chunkEof ? offset2 + bytesData.byteLength !== beforeBytes : bytesData.byteLength === 0 || offset2 + bytesData.byteLength === beforeBytes)) {
+          throw new ClientModeError("WORKSPACE_CHANGED", "The workspace file changed or returned an invalid chunk.");
+        }
+        chunks.push(bytesData);
+        offset2 += bytesData.byteLength;
+        if (chunkEof) break;
+      }
+      const after = asRecord3(await this.callAgentWorkspaceFiles(remote, target3, "workspaceFiles/stat", { path }, active2));
+      if (after.version !== beforeVersion || after.bytes !== beforeBytes || beforeAbsPath && after.absolutePath !== beforeAbsPath) {
+        throw new ClientModeError("WORKSPACE_CHANGED", "The workspace file changed during download.");
+      }
+      const combined = Buffer.concat(chunks);
+      if (combined.byteLength !== beforeBytes) {
+        throw new ClientModeError("WORKSPACE_CHANGED", "Downloaded file size mismatch.");
+      }
+      return { name: name2, bytes: beforeBytes, data: combined.toString("base64") };
     });
   }
   async searchAgentSessions(target3, query, signal) {

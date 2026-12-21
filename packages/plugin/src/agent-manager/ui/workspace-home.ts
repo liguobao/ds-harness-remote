@@ -33,14 +33,24 @@ export function createWorkspaceHome(React: ClientReact, t: Translate, icons: Ico
     const caps = sessionCapabilities(backend)
     const isFav = m.favorites.has(wsKey)
     const list = m.lists.get(wsKey)
+    const archivedState = m.archivedLists.get(wsKey)
     const searchState = m.searchResults.get(wsKey)
     const [filter, setFilter] = React.useState('')
     const [visibleCount, setVisibleCount] = React.useState(WORKSPACE_HOME_SESSIONS_INITIAL)
+    const [archivedOpen, setArchivedOpen] = React.useState(false)
 
     React.useEffect(() => {
       setFilter('')
       setVisibleCount(WORKSPACE_HOME_SESSIONS_INITIAL)
+      setArchivedOpen(false)
     }, [wsKey])
+
+    // Auto-reload when Archived panel is open and gets invalidated (e.g. after archiving a session here).
+    React.useEffect(() => {
+      if (caps.unarchive && archivedOpen && !archivedState && !m.archivedLists.get(wsKey)?.loading) {
+        void m.loadArchivedSessions(tab.target, false)
+      }
+    }, [caps.unarchive, archivedOpen, archivedState, m, tab.target, wsKey])
 
     const allSessions = list ? sortThreadsForSidebar(list.sessions) : []
     const q = filter.trim().toLowerCase()
@@ -238,6 +248,74 @@ export function createWorkspaceHome(React: ClientReact, t: Translate, icons: Ico
                     void m.list(tab.target, list.nextOffset)
                   }
                 },
-              }, t('agentShowMore')) : null)) : null)))
+              }, t('agentShowMore')) : null)) : null),
+
+        caps.unarchive ? h('details', {
+          className: 'agArchivedSection',
+          open: archivedOpen,
+          onToggle: (e: Event) => {
+            const nextOpen = (e.currentTarget as HTMLDetailsElement).open
+            setArchivedOpen(nextOpen)
+            if (nextOpen && (!archivedState || archivedState.error) && !m.archivedLists.get(wsKey)?.loading) {
+              void m.loadArchivedSessions(tab.target, false)
+            }
+          },
+        },
+        h('summary', { className: 'agArchivedSummary' },
+          h('span', { className: 'agToolChevron' }, icons.chevronRight(11)),
+          icons.archive(12),
+          h('span', null, t('agentArchivedSessions')),
+          archivedState && !archivedState.loading && !archivedState.error
+            ? h('span', { className: 'agNavBadge' }, `${archivedState.sessions.length}${archivedState.nextOffset != null ? '+' : ''}`)
+            : null),
+        h('div', { className: 'agArchivedBody' },
+          archivedState?.loading && archivedState.sessions.length === 0
+            ? h('div', { className: 'agSidebarEmpty' }, t('agentWaiting'))
+            : archivedState?.error
+              ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                h('span', { className: 'agSidebarError' }, t('agentActionFailed')),
+                h('button', {
+                  type: 'button',
+                  className: 'agBtn isGhost isSm',
+                  onClick: () => void m.loadArchivedSessions(tab.target, false),
+                }, icons.refresh(11), t('refreshRemoteShort')))
+              : archivedState && archivedState.sessions.length === 0
+                ? h('div', { className: 'agSidebarEmpty' }, t('agentArchivedEmpty'))
+                : archivedState && archivedState.sessions.length > 0
+                  ? h(React.Fragment, null,
+                    h('div', { className: 'agRecentList' },
+                      ...archivedState.sessions.map(row => {
+                        const rowTarget = { hostId, backend, workspaceId, sessionId: row.sessionId }
+                        const rowKey = keyOf(rowTarget)
+                        const rowTitle = row.title || row.sessionId
+                        return h('div', { key: `arch-${row.sessionId}`, className: 'agRecentRow' },
+                          h('div', { className: 'agRecentMain', style: { cursor: 'default' } },
+                            h('span', { className: 'agDot isOffline' }),
+                            h('span', { className: 'agRecentTitle' }, rowTitle),
+                            row.agentPreset ? h('span', { className: 'agTag' }, row.agentPreset) : null,
+                            h('span', { className: 'agRecentMeta' },
+                              row.updatedAt ? h('span', null, formatUpdatedAt(row.updatedAt)) : null,
+                              h('span', { style: { fontFamily: 'var(--ag-mono)', fontSize: 10.5 } }, shortId(row.sessionId)))),
+                          h('div', { className: 'agRecentActions', style: { opacity: 1 } },
+                            h('button', {
+                              type: 'button',
+                              className: 'agBtn isGhost isSm',
+                              disabled: m.mutating.has(`archive:${rowKey}`),
+                              onClick: () => {
+                                props.onActionError(undefined)
+                                void m.archiveSession(rowTarget, false).then(ok => {
+                                  if (!ok) props.onActionError(t('agentActionFailed'))
+                                }, () => props.onActionError(t('agentActionFailed')))
+                              },
+                            }, icons.restore(11), t('agentUnarchiveSession'))))
+                      })),
+                    archivedState.nextOffset != null ? h('div', { style: { paddingTop: 6 } },
+                      h('button', {
+                        type: 'button',
+                        className: 'agBtn',
+                        disabled: !!archivedState.loading,
+                        onClick: () => void m.loadArchivedSessions(tab.target, true),
+                      }, archivedState.loading ? t('agentWaiting') : t('agentShowMore'))) : null)
+                  : null)) : null))
   }
 }

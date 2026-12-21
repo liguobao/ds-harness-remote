@@ -1914,6 +1914,40 @@ Minimum version required to store current data is: ` + bestVersion + `.
     agentModelRetryingOf: "Retrying model ({attempt}/{max})\u2026",
     agentMermaidDiagram: "Diagram",
     agentMermaidSource: "Source",
+    agentTabs: "Open tabs",
+    agentTabClose: "Close tab",
+    agentCopyMessage: "Copy message",
+    agentQuoteMessage: "Quote",
+    agentQuotePath: "Reference path in composer",
+    agentForkFromHere: "Fork from here",
+    agentArchivedSessions: "Archived sessions",
+    agentArchivedEmpty: "No archived sessions",
+    agentUnarchiveSession: "Restore",
+    agentInThreadSearch: "Find in session",
+    agentInThreadSearchPlaceholder: "Search messages, reasoning, tools\u2026",
+    agentSearchPrev: "Previous match",
+    agentSearchNext: "Next match",
+    agentTurnOutline: "Turn outline",
+    agentTurnOutlineEmpty: "No prompts yet",
+    agentGitChanges: "Changes",
+    agentGitWorkspace: "Workspace",
+    agentGitTurns: "Turns",
+    agentGitScopeAll: "All",
+    agentGitScopeStaged: "Staged",
+    agentGitScopeUnstaged: "Unstaged",
+    agentGitNotRepo: "Not a Git repository",
+    agentGitNoChanges: "No changes",
+    agentGitBinaryFile: "Binary file diff unavailable",
+    agentGitEmptyDiff: "No textual diff",
+    agentGitTruncated: "Output truncated",
+    agentFilesTitle: "Files",
+    agentFilesRoot: "Root",
+    agentFilesEmpty: "Empty directory",
+    agentFileDownload: "Download",
+    agentFileDownloadFailed: "Download failed or exceeded limit",
+    agentFileLoadMore: "Load more lines",
+    agentDrawerBack: "Back",
+    agentDrawerError: "Failed to load remote data",
     agentUploadHint: "Images up to {fileLimit} ({msgLimit} total; Relay/TURN 20 MiB, Member 100 MiB)",
     agentUploadUploading: "Uploading\u2026",
     agentUploadFailed: "Upload failed",
@@ -2661,6 +2695,40 @@ If a code was sent, recover the original submission without changing it.`,
     agentModelRetryingOf: "\u6A21\u578B\u91CD\u8BD5\u4E2D\uFF08{attempt}/{max}\uFF09\u2026",
     agentMermaidDiagram: "\u56FE\u8868",
     agentMermaidSource: "\u6E90\u7801",
+    agentTabs: "\u5DF2\u6253\u5F00\u6807\u7B7E",
+    agentTabClose: "\u5173\u95ED\u6807\u7B7E",
+    agentCopyMessage: "\u590D\u5236\u5168\u6587",
+    agentQuoteMessage: "\u5F15\u7528",
+    agentQuotePath: "\u5F15\u7528\u8DEF\u5F84\u5230\u8F93\u5165\u6846",
+    agentForkFromHere: "\u4ECE\u6B64\u5904\u5206\u53C9",
+    agentArchivedSessions: "\u5DF2\u5F52\u6863\u4F1A\u8BDD",
+    agentArchivedEmpty: "\u6682\u65E0\u5DF2\u5F52\u6863\u4F1A\u8BDD",
+    agentUnarchiveSession: "\u6062\u590D",
+    agentInThreadSearch: "\u5BF9\u8BDD\u5185\u641C\u7D22",
+    agentInThreadSearchPlaceholder: "\u641C\u7D22\u6D88\u606F\u3001\u63A8\u7406\u3001\u5DE5\u5177\u8F93\u51FA\u2026",
+    agentSearchPrev: "\u4E0A\u4E00\u4E2A\u5339\u914D",
+    agentSearchNext: "\u4E0B\u4E00\u4E2A\u5339\u914D",
+    agentTurnOutline: "\u63D0\u95EE\u76EE\u5F55",
+    agentTurnOutlineEmpty: "\u6682\u65E0\u63D0\u95EE\u8BB0\u5F55",
+    agentGitChanges: "\u53D8\u66F4",
+    agentGitWorkspace: "\u5DE5\u4F5C\u533A",
+    agentGitTurns: "\u8F6E\u6B21",
+    agentGitScopeAll: "\u5168\u90E8",
+    agentGitScopeStaged: "\u5DF2\u6682\u5B58",
+    agentGitScopeUnstaged: "\u672A\u6682\u5B58",
+    agentGitNotRepo: "\u5F53\u524D\u76EE\u5F55\u4E0D\u662F Git \u4ED3\u5E93",
+    agentGitNoChanges: "\u6682\u65E0\u53D8\u66F4",
+    agentGitBinaryFile: "\u4E8C\u8FDB\u5236\u6587\u4EF6\u4E0D\u652F\u6301\u6587\u672C Diff",
+    agentGitEmptyDiff: "\u65E0\u6587\u672C\u5DEE\u5F02",
+    agentGitTruncated: "\u5185\u5BB9\u5DF2\u622A\u65AD",
+    agentFilesTitle: "\u6587\u4EF6",
+    agentFilesRoot: "\u6839\u76EE\u5F55",
+    agentFilesEmpty: "\u7A7A\u76EE\u5F55",
+    agentFileDownload: "\u4E0B\u8F7D",
+    agentFileDownloadFailed: "\u4E0B\u8F7D\u5931\u8D25\u6216\u8D85\u8FC7\u5927\u5C0F\u4E0A\u9650",
+    agentFileLoadMore: "\u52A0\u8F7D\u66F4\u591A\u884C",
+    agentDrawerBack: "\u8FD4\u56DE",
+    agentDrawerError: "\u8BFB\u53D6\u8FDC\u7AEF\u6570\u636E\u5931\u8D25",
     agentUploadHint: "\u56FE\u7247\u5355\u5F20\u4E0A\u9650 {fileLimit}\uFF08\u5355\u6761 {msgLimit}\uFF1BRelay/TURN 20 MiB\uFF0C\u4F1A\u5458 100 MiB\uFF09",
     agentUploadUploading: "\u4E0A\u4F20\u4E2D\u2026",
     agentUploadFailed: "\u4E0A\u4F20\u5931\u8D25",
@@ -3408,6 +3476,40 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentModelRetryingOf: "\u041F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430\u043F\u0440\u043E\u0441\u0430 \u043A \u043C\u043E\u0434\u0435\u043B\u0438 ({attempt}/{max})\u2026",
     agentMermaidDiagram: "\u0414\u0438\u0430\u0433\u0440\u0430\u043C\u043C\u0430",
     agentMermaidSource: "\u0418\u0441\u0445\u043E\u0434\u043D\u0438\u043A",
+    agentTabs: "\u041E\u0442\u043A\u0440\u044B\u0442\u044B\u0435 \u0432\u043A\u043B\u0430\u0434\u043A\u0438",
+    agentTabClose: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u0432\u043A\u043B\u0430\u0434\u043A\u0443",
+    agentCopyMessage: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435",
+    agentQuoteMessage: "\u0426\u0438\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C",
+    agentQuotePath: "\u0412\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u043F\u0443\u0442\u044C \u0432 \u043F\u043E\u043B\u0435 \u0432\u0432\u043E\u0434\u0430",
+    agentForkFromHere: "\u041E\u0442\u0432\u0435\u0442\u0432\u0438\u0442\u044C \u043E\u0442\u0441\u044E\u0434\u0430",
+    agentArchivedSessions: "\u0410\u0440\u0445\u0438\u0432\u043D\u044B\u0435 \u0441\u0435\u0441\u0441\u0438\u0438",
+    agentArchivedEmpty: "\u041D\u0435\u0442 \u0430\u0440\u0445\u0438\u0432\u043D\u044B\u0445 \u0441\u0435\u0441\u0441\u0438\u0439",
+    agentUnarchiveSession: "\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C",
+    agentInThreadSearch: "\u041F\u043E\u0438\u0441\u043A \u0432 \u0441\u0435\u0441\u0441\u0438\u0438",
+    agentInThreadSearchPlaceholder: "\u041F\u043E\u0438\u0441\u043A \u043F\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u043C, \u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F\u043C, \u0438\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0430\u043C\u2026",
+    agentSearchPrev: "\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0435\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0435\u043D\u0438\u0435",
+    agentSearchNext: "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0435\u043D\u0438\u0435",
+    agentTurnOutline: "\u041E\u0433\u043B\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432",
+    agentTurnOutlineEmpty: "\u041F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432",
+    agentGitChanges: "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
+    agentGitWorkspace: "\u0420\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C",
+    agentGitTurns: "\u0420\u0430\u0443\u043D\u0434\u044B",
+    agentGitScopeAll: "\u0412\u0441\u0435",
+    agentGitScopeStaged: "\u0412 \u0438\u043D\u0434\u0435\u043A\u0441\u0435",
+    agentGitScopeUnstaged: "\u041D\u0435 \u0432 \u0438\u043D\u0434\u0435\u043A\u0441\u0435",
+    agentGitNotRepo: "\u041D\u0435 Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0439",
+    agentGitNoChanges: "\u041D\u0435\u0442 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439",
+    agentGitBinaryFile: "Diff \u0434\u043B\u044F \u0431\u0438\u043D\u0430\u0440\u043D\u043E\u0433\u043E \u0444\u0430\u0439\u043B\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
+    agentGitEmptyDiff: "\u041D\u0435\u0442 \u0442\u0435\u043A\u0441\u0442\u043E\u0432\u044B\u0445 \u0440\u0430\u0437\u043B\u0438\u0447\u0438\u0439",
+    agentGitTruncated: "\u0412\u044B\u0432\u043E\u0434 \u0443\u0441\u0435\u0447\u0451\u043D",
+    agentFilesTitle: "\u0424\u0430\u0439\u043B\u044B",
+    agentFilesRoot: "\u041A\u043E\u0440\u0435\u043D\u044C",
+    agentFilesEmpty: "\u041F\u0443\u0441\u0442\u0430\u044F \u043F\u0430\u043F\u043A\u0430",
+    agentFileDownload: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C",
+    agentFileDownloadFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u044F \u0438\u043B\u0438 \u043F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u043B\u0438\u043C\u0438\u0442",
+    agentFileLoadMore: "\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0435\u0449\u0451 \u0441\u0442\u0440\u043E\u043A\u0438",
+    agentDrawerBack: "\u041D\u0430\u0437\u0430\u0434",
+    agentDrawerError: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0434\u0430\u043D\u043D\u044B\u0435",
     agentUploadHint: "\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0432\u0441\u0435\u0433\u043E; Relay/TURN 20 MiB, \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
     agentUploadUploading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
     agentUploadFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438",
@@ -4155,6 +4257,40 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentModelRetryingOf: "\u041F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430\u043F\u0438\u0442\u0443 \u0434\u043E \u043C\u043E\u0434\u0435\u043B\u0456 ({attempt}/{max})\u2026",
     agentMermaidDiagram: "\u0414\u0456\u0430\u0433\u0440\u0430\u043C\u0430",
     agentMermaidSource: "\u0412\u0438\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043E\u0434",
+    agentTabs: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0456 \u0432\u043A\u043B\u0430\u0434\u043A\u0438",
+    agentTabClose: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438 \u0432\u043A\u043B\u0430\u0434\u043A\u0443",
+    agentCopyMessage: "\u041A\u043E\u043F\u0456\u044E\u0432\u0430\u0442\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+    agentQuoteMessage: "\u0426\u0438\u0442\u0443\u0432\u0430\u0442\u0438",
+    agentQuotePath: "\u0412\u0441\u0442\u0430\u0432\u0438\u0442\u0438 \u0448\u043B\u044F\u0445 \u0443 \u043F\u043E\u043B\u0435 \u0432\u0432\u0435\u0434\u0435\u043D\u043D\u044F",
+    agentForkFromHere: "\u0412\u0456\u0434\u0433\u0430\u043B\u0443\u0437\u0438\u0442\u0438 \u0437\u0432\u0456\u0434\u0441\u0438",
+    agentArchivedSessions: "\u0410\u0440\u0445\u0456\u0432\u043D\u0456 \u0441\u0435\u0441\u0456\u0457",
+    agentArchivedEmpty: "\u041D\u0435\u043C\u0430\u0454 \u0430\u0440\u0445\u0456\u0432\u043D\u0438\u0445 \u0441\u0435\u0441\u0456\u0439",
+    agentUnarchiveSession: "\u0412\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438",
+    agentInThreadSearch: "\u041F\u043E\u0448\u0443\u043A \u0443 \u0441\u0435\u0441\u0456\u0457",
+    agentInThreadSearchPlaceholder: "\u041F\u043E\u0448\u0443\u043A \u0443 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F\u0445, \u043C\u0456\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F\u0445, \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0430\u0445\u2026",
+    agentSearchPrev: "\u041F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0437\u0431\u0456\u0433",
+    agentSearchNext: "\u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0437\u0431\u0456\u0433",
+    agentTurnOutline: "\u0417\u043C\u0456\u0441\u0442 \u0437\u0430\u043F\u0438\u0442\u0456\u0432",
+    agentTurnOutlineEmpty: "\u0429\u0435 \u043D\u0435\u043C\u0430\u0454 \u0437\u0430\u043F\u0438\u0442\u0456\u0432",
+    agentGitChanges: "\u0417\u043C\u0456\u043D\u0438",
+    agentGitWorkspace: "\u0420\u043E\u0431\u043E\u0447\u0430 \u043E\u0431\u043B\u0430\u0441\u0442\u044C",
+    agentGitTurns: "\u0420\u0430\u0443\u043D\u0434\u0438",
+    agentGitScopeAll: "\u0423\u0441\u0456",
+    agentGitScopeStaged: "\u0412 \u0456\u043D\u0434\u0435\u043A\u0441\u0456",
+    agentGitScopeUnstaged: "\u041D\u0435 \u0432 \u0456\u043D\u0434\u0435\u043A\u0441\u0456",
+    agentGitNotRepo: "\u041D\u0435 Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0439",
+    agentGitNoChanges: "\u041D\u0435\u043C\u0430\u0454 \u0437\u043C\u0456\u043D",
+    agentGitBinaryFile: "Diff \u0434\u043B\u044F \u0431\u0456\u043D\u0430\u0440\u043D\u043E\u0433\u043E \u0444\u0430\u0439\u043B\u0443 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
+    agentGitEmptyDiff: "\u041D\u0435\u043C\u0430\u0454 \u0442\u0435\u043A\u0441\u0442\u043E\u0432\u0438\u0445 \u0432\u0456\u0434\u043C\u0456\u043D\u043D\u043E\u0441\u0442\u0435\u0439",
+    agentGitTruncated: "\u0412\u0438\u0432\u0456\u0434 \u043E\u0431\u0440\u0456\u0437\u0430\u043D\u043E",
+    agentFilesTitle: "\u0424\u0430\u0439\u043B\u0438",
+    agentFilesRoot: "\u041A\u043E\u0440\u0456\u043D\u044C",
+    agentFilesEmpty: "\u041F\u043E\u0440\u043E\u0436\u043D\u044F \u0442\u0435\u043A\u0430",
+    agentFileDownload: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438",
+    agentFileDownloadFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0435\u043D\u043E \u043B\u0456\u043C\u0456\u0442",
+    agentFileLoadMore: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0449\u0435 \u0440\u044F\u0434\u043A\u0438",
+    agentDrawerBack: "\u041D\u0430\u0437\u0430\u0434",
+    agentDrawerError: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0434\u0430\u043D\u0456",
     agentUploadHint: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0443\u0441\u044C\u043E\u0433\u043E; Relay/TURN 20 MiB, \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
     agentUploadUploading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u2026",
     agentUploadFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F",
@@ -12735,6 +12871,7 @@ ${body}` : header;
     tabs = /* @__PURE__ */ new Map();
     favorites = /* @__PURE__ */ new Map();
     unread = /* @__PURE__ */ new Set();
+    archivedLists = /* @__PURE__ */ new Map();
     visible = !1;
     dispatched = /* @__PURE__ */ new Set();
     replies = /* @__PURE__ */ new Map();
@@ -12775,7 +12912,7 @@ ${body}` : header;
       this.compactionTimers.clear(), this.compactionPolls.clear(), this.holdingTimeouts.clear(), this.watch.close();
       for (let tab of this.tabs.values())
         tab.liveDelta = void 0, tab.modelRetry = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, tab.localQueue?.forEach((item) => this.revokeUploadList(tab, item.uploads, !1)), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab);
-      this.tabs.clear(), this.dispatched.clear(), this.replies.clear(), this.unread.clear(), this.hosts = void 0, this.catalogs.clear(), this.lists.clear(), this.favorites.clear(), this.loading.clear(), this.errors.clear(), this.mutating.clear(), this.searchResults.clear(), this.searchSeq.clear(), this.selected = void 0, this.listeners.clear();
+      this.tabs.clear(), this.dispatched.clear(), this.replies.clear(), this.unread.clear(), this.hosts = void 0, this.catalogs.clear(), this.lists.clear(), this.archivedLists.clear(), this.favorites.clear(), this.loading.clear(), this.errors.clear(), this.mutating.clear(), this.searchResults.clear(), this.searchSeq.clear(), this.selected = void 0, this.listeners.clear();
     }
     async call(route, args, signal) {
       if (this.disposed) throw new Error2("Closed");
@@ -12933,21 +13070,83 @@ ${body}` : header;
           let search = this.searchResults.get(wsKey);
           search && this.searchResults.set(wsKey, { ...search, items: search.items.filter((s) => s.sessionId !== target.sessionId) }), this.watch.jobs.has(key) && this.follow(target, !1);
           let tab = this.tabs.get(key);
-          tab && !tab.busy && !uncertain(tab.receipt) && this.closeTab(tab);
-        } else
-          await this.list(wsTarget);
+          tab && !tab.busy && !uncertain(tab.receipt) && this.closeTab(tab), this.archivedLists.delete(wsKey);
+        } else {
+          let prev = this.archivedLists.get(wsKey);
+          prev && this.archivedLists.set(wsKey, { ...prev, sessions: prev.sessions.filter((s) => s.sessionId !== target.sessionId) }), await this.list(wsTarget);
+        }
         return !0;
       }) === !0;
     }
-    async forkSession(target) {
-      if (!sessionCapabilities(target.backend).fork) return;
+    async loadArchivedSessions(target, more = !1) {
+      if (!sessionCapabilities(target.backend).unarchive) return;
+      let wsKey = keyOf(target), prev = this.archivedLists.get(wsKey);
+      if (prev?.loading) return;
+      let offset = more ? prev?.nextOffset ?? 0 : 0;
+      if (!(more && prev?.nextOffset == null)) {
+        this.archivedLists.set(wsKey, {
+          sessions: more ? prev?.sessions ?? [] : [],
+          nextOffset: more ? prev?.nextOffset ?? null : null,
+          loading: !0
+        }), this.emit();
+        try {
+          let res = await this.call("archivedSessions", { ...targetOf(target), offset, limit: 30 });
+          if (this.disposed) return;
+          let existing = more ? prev?.sessions ?? [] : [], seen = new Set(existing.map((s) => s.sessionId)), merged = [...existing, ...(res.sessions ?? []).filter((s) => !seen.has(s.sessionId))];
+          this.archivedLists.set(wsKey, {
+            sessions: merged,
+            nextOffset: res.nextOffset ?? null,
+            loading: !1
+          });
+        } catch {
+          if (this.disposed) return;
+          this.archivedLists.set(wsKey, {
+            sessions: prev?.sessions ?? [],
+            nextOffset: prev?.nextOffset ?? null,
+            loading: !1,
+            error: !0
+          });
+        }
+        this.emit();
+      }
+    }
+    async forkSession(target, atSeq) {
+      if (!sessionCapabilities(target.backend).fork || atSeq !== void 0 && target.backend !== "harness") return;
       let key = keyOf(target);
       return this.runMutation(`fork:${key}`, async () => {
-        let forked = await this.call("forkSession", targetOf(target));
+        let payload = atSeq !== void 0 ? { ...targetOf(target), atSeq } : targetOf(target), forked = await this.call("forkSession", payload);
         if (this.disposed || !forked.sessionId) return;
         let wsTarget = { hostId: target.hostId, backend: target.backend, workspaceId: target.workspaceId }, wsKey = keyOf(wsTarget), srcTitle = this.tabs.get(key)?.title ?? this.lists.get(wsKey)?.sessions.find((s) => s.sessionId === target.sessionId)?.title ?? target.sessionId, nextTab = this.open({ ...wsTarget, sessionId: forked.sessionId }, `${srcTitle} (fork)`);
         return this.list(wsTarget), nextTab;
       });
+    }
+    async getGitStatus(target, opts, signal) {
+      return this.call("gitStatus", {
+        ...targetOf(target),
+        ...opts?.scope !== void 0 ? { scope: opts.scope } : {},
+        ...opts?.turnId !== void 0 ? { turnId: opts.turnId } : {}
+      }, signal);
+    }
+    async getGitDiff(target, opts, signal) {
+      return this.call("gitDiff", {
+        ...targetOf(target),
+        ...opts?.path !== void 0 ? { path: opts.path } : {},
+        ...opts?.scope !== void 0 ? { scope: opts.scope } : {},
+        ...opts?.contextLines !== void 0 ? { contextLines: opts.contextLines } : {},
+        ...opts?.turnId !== void 0 ? { turnId: opts.turnId } : {}
+      }, signal);
+    }
+    async getGitTurns(target, signal) {
+      return this.call("gitTurns", targetOf(target), signal);
+    }
+    async listWorkspaceFiles(target, path, signal) {
+      return this.call("workspaceFilesList", { ...targetOf(target), path }, signal);
+    }
+    async readWorkspaceFile(target, path, offset = 1, limit = 200, signal) {
+      return this.call("workspaceFilesRead", { ...targetOf(target), path, offset, limit }, signal);
+    }
+    async downloadWorkspaceFile(target, path, signal) {
+      return this.call("workspaceFilesDownload", { ...targetOf(target), path }, signal);
     }
     async searchSessions(target, query) {
       let trimmed = query.trim(), wsKey = keyOf(target);
@@ -12975,14 +13174,16 @@ ${body}` : header;
     }
     closeTab(tab) {
       let key = keyOf(tab.target);
-      if (!(tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab)) {
-        if (tab.reading?.abort(), this.cancelCompactionPoll(key), tab.liveDelta = void 0, tab.modelRetry = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.interactionNotice = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, this.revokeLocalQueueUploads(tab, !0), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab, !0), this.tabs.delete(key), this.selected === key) {
-          this.selected = [...this.tabs.keys()].at(-1);
-          let next = this.tabs.get(this.selected ?? "");
-          next && this.open(next.target, next.title);
-        }
-        this.syncStream(), this.emit();
+      if (tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab) return;
+      tab.reading?.abort(), this.cancelCompactionPoll(key), tab.liveDelta = void 0, tab.modelRetry = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.interactionNotice = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, this.revokeLocalQueueUploads(tab, !0), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab, !0);
+      let closedIdx = [...this.tabs.keys()].indexOf(key);
+      if (this.tabs.delete(key), this.selected === key) {
+        let remaining = [...this.tabs.keys()];
+        this.selected = remaining.length > 0 ? remaining[Math.min(Math.max(0, closedIdx), remaining.length - 1)] : void 0;
+        let next = this.tabs.get(this.selected ?? "");
+        next && this.open(next.target, next.title);
       }
+      this.syncStream(), this.emit();
     }
     open(target, title) {
       let key = keyOf(target), existing = this.tabs.get(key), tab = existing ?? { target: targetOf(target), title, draft: "", busy: !1, request: 0 };
@@ -15171,6 +15372,42 @@ ${t("agentRenameInlineHint")}` : tab.title,
             disabled: m.writing || m.loading.has("native"),
             onClick: () => props.onRequestNative(fullMeta, !0)
           }, icons.external(12), t("agentHandle")) : null,
+          sessionId ? h(
+            React.Fragment,
+            null,
+            h("button", {
+              type: "button",
+              className: "agIconBtn" + (props.searchOpen ? " isActive" : ""),
+              title: `${t("agentInThreadSearch")} (\u2318\u21E7F)`,
+              "aria-label": t("agentInThreadSearch"),
+              "aria-pressed": props.searchOpen,
+              onClick: props.onToggleSearch
+            }, icons.search(13)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn" + (props.outlineOpen ? " isActive" : ""),
+              title: t("agentTurnOutline"),
+              "aria-label": t("agentTurnOutline"),
+              "aria-pressed": props.outlineOpen,
+              onClick: props.onToggleOutline
+            }, icons.listOutline(13)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn" + (props.drawerMode === "changes" ? " isActive" : ""),
+              title: t("agentGitChanges"),
+              "aria-label": t("agentGitChanges"),
+              "aria-pressed": props.drawerMode === "changes",
+              onClick: () => props.onToggleDrawer("changes")
+            }, icons.gitBranch(13)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn" + (props.drawerMode === "files" ? " isActive" : ""),
+              title: t("agentFilesTitle"),
+              "aria-label": t("agentFilesTitle"),
+              "aria-pressed": props.drawerMode === "files",
+              onClick: () => props.onToggleDrawer("files")
+            }, icons.folderTree(13))
+          ) : null,
           sessionId ? h("button", {
             type: "button",
             className: "agIconBtn" + (job ? " isActive" : ""),
@@ -15255,6 +15492,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
         "aria-hidden": "true",
         style: { flex: "0 0 auto" }
       }, h("rect", { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })),
+      chevronLeft: (size = 12) => svg(["M15 18l-6-6 6-6"], size),
       chevronRight: (size = 12) => svg(["M9 18l6-6-6-6"], size),
       chevronDown: (size = 12) => svg(["M6 9l6 6 6-6"], size),
       more: (size = 14) => h(
@@ -15384,6 +15622,13 @@ ${t("agentRenameInlineHint")}` : tab.title,
       layers: (size = 12) => svg(["M12 2L2 7l10 5 10-5-10-5z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"], size),
       plug: (size = 12) => svg(["M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"], size),
       wrench: (size = 12) => svg(["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"], size),
+      gitBranch: (size = 13) => svg(["M6 3v12", "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M18 9a9 9 0 0 1-9 9"], size),
+      folderTree: (size = 13) => svg(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z", "M9 12h6", "M9 16h4"], size),
+      download: (size = 12) => svg(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"], size),
+      quote: (size = 12) => svg(["M3 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2H4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h2c0 2-1 3-3 4", "M14 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2h-4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h2c0 2-1 3-3 4"], size),
+      listOutline: (size = 13) => svg(["M8 6h13", "M8 12h13", "M8 18h13", "M3 6h.01", "M3 12h.01", "M3 18h.01"], size),
+      chevronUp: (size = 12) => svg(["M18 15l-6-6-6 6"], size),
+      restore: (size = 12) => svg(["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5"], size),
       toolIcon(kind, size = 12) {
         switch (kind) {
           case "read":
@@ -18334,10 +18579,436 @@ ${t("agentRenameInlineHint")}` : tab.title,
 .dshAgents .agRemoteSearchId { font-family: var(--ag-mono); font-size: 10.5px; color: var(--ag-dim); flex: 0 0 auto; white-space: nowrap; }
 .dshAgents .agRemoteSearchEmpty { padding: 12px; font-size: 12px; color: var(--ag-dim); }
 
+/* Phase 4: Tab Bar, Syntax Highlighting, Message Actions, Search/Outline, Drawer, Archived */
+.dshAgents .agTabBar {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 32px;
+  padding: 4px 8px 0;
+  background: var(--ag-surface-2);
+  border-bottom: var(--ag-rule-soft);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 0 0 auto;
+}
+.dshAgents .agTabBar::-webkit-scrollbar { display: none; }
+.dshAgents .agTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 96px;
+  max-width: 210px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border-radius: 7px 7px 0 0;
+  font-size: 11.5px;
+  color: var(--ag-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  cursor: pointer;
+  flex: 0 1 auto;
+  transition: background .1s ease, color .1s ease;
+}
+.dshAgents .agTab:hover { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agTab.isActive {
+  background: var(--ag-surface-1);
+  color: var(--ag-ink);
+  font-weight: 500;
+  border-color: var(--ag-border-soft);
+}
+.dshAgents .agTabIcon { display: inline-flex; color: var(--ag-dim); flex: 0 0 auto; }
+.dshAgents .agTabLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.dshAgents .agTabClose {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ag-dim);
+  opacity: 0.65;
+  flex: 0 0 auto;
+}
+.dshAgents .agTab:hover .agTabClose, .dshAgents .agTab.isActive .agTabClose { opacity: 1; }
+.dshAgents .agTabClose:hover { background: var(--ag-active); color: var(--ag-ink); }
+
+.dshAgents .agTok.isComment { color: #1a7f37; font-style: italic; }
+.dshAgents .agTok.isString { color: #b42318; }
+.dshAgents .agTok.isKeyword { color: #7c3aed; font-weight: 500; }
+.dshAgents .agTok.isNumber { color: #1d4ed8; }
+.dshAgents .agTok.isType { color: #0e7490; }
+.dshAgents .agTok.isProperty { color: #1e40af; }
+@media (prefers-color-scheme: dark) {
+  .dshAgents .agTok.isComment { color: #4ade80; }
+  .dshAgents .agTok.isString { color: #f87171; }
+  .dshAgents .agTok.isKeyword { color: #c084fc; }
+  .dshAgents .agTok.isNumber { color: #60a5fa; }
+  .dshAgents .agTok.isType { color: #2dd4bf; }
+  .dshAgents .agTok.isProperty { color: #93c5fd; }
+}
+
+.dshAgents .agMsgActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.dshAgents .agProse:hover .agMsgActions,
+.dshAgents .agProse:focus-within .agMsgActions,
+.dshAgents .agPromptWrap:hover .agMsgActions,
+.dshAgents .agPromptWrap:focus-within .agMsgActions { opacity: 1; }
+.dshAgents .agPromptWrap .agMsgActions { justify-content: flex-end; }
+.dshAgents .agMsgActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--ag-dim);
+}
+.dshAgents .agMsgActionBtn:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agMsgActionBtn:disabled { opacity: 0.45; cursor: default; }
+
+.dshAgents .agSearchBarFloat {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 8px;
+  background: var(--ag-surface-1);
+  border: var(--ag-rule);
+  box-shadow: var(--ag-shadow-pop);
+  max-width: min(360px, calc(100% - 32px));
+}
+.dshAgents .agSearchFloatInput {
+  width: 170px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--ag-ink);
+  border: none;
+  outline: none;
+}
+.dshAgents .agSearchFloatCount {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ag-dim);
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.dshAgents .isSearchHit {
+  border-radius: 6px;
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ag-warn) 75%, transparent);
+}
+.dshAgents .isSearchActive {
+  background: color-mix(in srgb, var(--ag-warn) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--ag-warn);
+}
+
+.dshAgents .agOutlineMenu {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  z-index: 18;
+  width: min(320px, calc(100% - 32px));
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--ag-surface-1);
+  border: var(--ag-rule);
+  box-shadow: var(--ag-shadow-pop);
+  overflow: hidden;
+}
+.dshAgents .agOutlineHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 8px 7px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ag-ink);
+  border-bottom: var(--ag-rule-soft);
+}
+.dshAgents .agOutlineEmpty { padding: 14px; font-size: 12px; color: var(--ag-dim); text-align: center; }
+.dshAgents .agOutlineList { overflow-y: auto; padding: 4px; display: flex; flex-direction: column; gap: 1px; }
+.dshAgents .agOutlineRow {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--ag-ink);
+}
+.dshAgents .agOutlineRow:hover { background: var(--ag-hover); }
+.dshAgents .agOutlineNum { font-family: var(--ag-mono); font-size: 10.5px; color: var(--ag-dim); flex: 0 0 auto; }
+.dshAgents .agOutlineText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+
+.dshAgents .agBodySplit {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+}
+.dshAgents .agBodySplit.hasDrawer {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 40%);
+}
+.dshAgents .agBodyMain {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.dshAgents .agDrawer {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: var(--ag-rule-soft);
+  background: var(--ag-surface-1);
+}
+.dshAgents .agDrawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: var(--ag-rule-soft);
+  background: var(--ag-surface-2);
+  flex: 0 0 auto;
+}
+.dshAgents .agDrawerTabs { display: inline-flex; gap: 2px; }
+.dshAgents .agDrawerTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ag-muted);
+}
+.dshAgents .agDrawerTab:hover { background: var(--ag-hover); color: var(--ag-ink); }
+.dshAgents .agDrawerTab.isActive { background: var(--ag-surface-1); color: var(--ag-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+.dshAgents .agDrawerHeadActions { display: inline-flex; align-items: center; gap: 2px; }
+.dshAgents .agDrawerBody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dshAgents .agDrawerControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: var(--ag-rule-soft);
+  flex: 0 0 auto;
+}
+.dshAgents .agDrawerSubBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: var(--ag-rule-soft);
+  flex: 0 0 auto;
+  overflow-x: auto;
+}
+.dshAgents .agDrawerPath {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  color: var(--ag-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshAgents .agDrawerScroll { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.dshAgents .agDrawerState { padding: 20px 12px; text-align: center; font-size: 12px; color: var(--ag-dim); }
+.dshAgents .agDrawerState.isErr { color: var(--ag-danger); }
+.dshAgents .agDrawerNote {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--ag-warn);
+  border-top: var(--ag-rule-soft);
+  flex: 0 0 auto;
+}
+.dshAgents .agDrawerNote.isErr { color: var(--ag-danger); }
+.dshAgents .agDrawerList { display: flex; flex-direction: column; gap: 1px; }
+.dshAgents .agDrawerMore { display: flex; justify-content: center; padding: 10px 0 4px; }
+.dshAgents .agSegGroup {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--ag-surface-2);
+  border: var(--ag-rule-soft);
+}
+.dshAgents .agSegBtn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--ag-muted);
+}
+.dshAgents .agSegBtn.isActive { background: var(--ag-surface-1); color: var(--ag-ink); font-weight: 500; }
+.dshAgents .agGitBranch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--ag-mono);
+  font-size: 11px;
+  color: var(--ag-muted);
+  margin-left: auto;
+}
+.dshAgents .agTurnPills {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  border-bottom: var(--ag-rule-soft);
+  flex: 0 0 auto;
+}
+.dshAgents .agTurnPill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-family: var(--ag-mono);
+  font-size: 10.5px;
+  color: var(--ag-muted);
+  background: var(--ag-surface-2);
+  border: var(--ag-rule-soft);
+  white-space: nowrap;
+}
+.dshAgents .agTurnPill.isActive {
+  color: var(--ag-brand);
+  border-color: color-mix(in srgb, var(--ag-brand) 45%, transparent);
+  background: color-mix(in srgb, var(--ag-brand) 10%, transparent);
+}
+.dshAgents .agGitFileRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12px;
+}
+.dshAgents .agGitFileRow:hover { background: var(--ag-hover); }
+.dshAgents .agGitBadge {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-family: var(--ag-mono);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.dshAgents .agGitBadge.isMod { color: var(--ag-warn); background: color-mix(in srgb, var(--ag-warn) 14%, transparent); }
+.dshAgents .agGitBadge.isAdd, .dshAgents .agGitBadge.isUntracked { color: var(--ag-ok); background: color-mix(in srgb, var(--ag-ok) 14%, transparent); }
+.dshAgents .agGitBadge.isDel, .dshAgents .agGitBadge.isConflict { color: var(--ag-danger); background: color-mix(in srgb, var(--ag-danger) 14%, transparent); }
+.dshAgents .agGitBadge.isRename { color: var(--ag-brand); background: color-mix(in srgb, var(--ag-brand) 14%, transparent); }
+.dshAgents .agGitFilePath {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--ag-mono);
+  font-size: 11.5px;
+  color: var(--ag-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshAgents .agFileRowWrap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  padding-right: 4px;
+}
+.dshAgents .agFileRowWrap:hover { background: var(--ag-hover); }
+.dshAgents .agFileRow {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--ag-ink);
+}
+.dshAgents .agFileRowName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.dshAgents .agFileRowSize { font-family: var(--ag-mono); font-size: 10.5px; color: var(--ag-dim); flex: 0 0 auto; }
+.dshAgents .agFileCode {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--ag-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+  background: var(--ag-surface-2);
+  border-radius: 8px;
+  border: var(--ag-rule-soft);
+  color: var(--ag-ink);
+}
+.dshAgents .agFileLines { padding: 6px 0; }
+.dshAgents .agFileLine {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  padding-right: 12px;
+}
+.dshAgents .agFileLineNum {
+  padding: 0 8px 0 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ag-dim);
+  user-select: none;
+}
+.dshAgents .agFileLineCode { white-space: pre; }
+.dshAgents .agArchivedSection {
+  margin-top: 14px;
+  border-top: var(--ag-rule-soft);
+  padding-top: 10px;
+}
+.dshAgents .agArchivedSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ag-muted);
+  list-style: none;
+  padding: 4px 2px;
+}
+.dshAgents .agArchivedSummary::-webkit-details-marker { display: none; }
+.dshAgents .agArchivedSummary:hover { color: var(--ag-ink); }
+.dshAgents .agArchivedSection[open] > .agArchivedSummary .agToolChevron { transform: rotate(90deg); }
+.dshAgents .agArchivedBody { padding-top: 8px; }
+.dshAgents .agBtn.isSm { height: 24px; padding: 0 7px; font-size: 11.5px; }
+
 @keyframes dshAgPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @media (hover: none) {
   .dshAgents .agRowHoverAction,
-  .dshAgents .agRecentActions { opacity: 1; }
+  .dshAgents .agRecentActions,
+  .dshAgents .agMsgActions { opacity: 1; }
 }
 @media (forced-colors: active) {
   .dshAgents .agDot { border: 1px solid CanvasText; }
@@ -18355,6 +19026,13 @@ ${t("agentRenameInlineHint")}` : tab.title,
 }
 @container (max-width: 820px) {
   .dshAgents .agShell, .dshAgents .agShell.isSidebarCollapsed { grid-template-columns: minmax(0, 1fr); }
+  .dshAgents .agBodySplit.hasDrawer { grid-template-columns: minmax(0, 1fr); }
+  .dshAgents .agDrawer {
+    position: absolute;
+    inset: 0;
+    z-index: 22;
+    border-left: none;
+  }
   .dshAgents .agSidebar { display: none; }
   .dshAgents .agSidebar.isDrawer {
     display: flex;
@@ -18379,6 +19057,50 @@ ${t("agentRenameInlineHint")}` : tab.title,
   .dshAgents .agCrumb { max-width: 30%; }
 }
 `;
+
+  // packages/plugin/src/agent-manager/ui/tab-bar.ts
+  init_page_globals();
+  function createTabBar(React, t, icons) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m } = props;
+      if (m.tabs.size === 0) return null;
+      let entries = [...m.tabs.entries()];
+      return h(
+        "div",
+        { className: "agTabBar", role: "tablist", "aria-label": t("agentTabs") },
+        ...entries.map(([key, tab]) => {
+          let isActive = m.selected === key, isSession = !!tab.target.sessionId, job = isSession ? m.watch.jobs.get(key) : void 0, dotCls = isSession ? job?.offline ? "isUnavailable" : job?.status === "needs_user_input" ? "isNeeds" : job?.status === "failed" ? "isFailed" : job?.status === "running" ? "isRunning" : m.unread.has(key) ? "isUnread" : "isIdle" : "", label = isSession ? tab.title : props.workspaceLabel(tab.target), locked = tab.busy || uncertain(tab.receipt), tooltip = `${props.hostLabel(tab.target.hostId)} \xB7 ${tab.target.backend} \xB7 ${props.workspaceLabel(tab.target)}
+${label}`;
+          return h(
+            "div",
+            {
+              key,
+              role: "tab",
+              "aria-selected": isActive,
+              className: "agTab" + (isActive ? " isActive" : ""),
+              title: tooltip,
+              onClick: () => m.open(tab.target, tab.title),
+              onMouseDown: (e) => {
+                e.button === 1 && !locked && (e.preventDefault(), m.closeTab(tab));
+              }
+            },
+            dotCls ? h("span", { className: `agDot ${dotCls}`, "aria-hidden": "true" }) : h("span", { className: "agTabIcon", "aria-hidden": "true" }, icons.folder(11)),
+            h("span", { className: "agTabLabel" }, label),
+            locked ? null : h("button", {
+              type: "button",
+              className: "agTabClose",
+              title: t("agentTabClose"),
+              "aria-label": `${t("agentTabClose")}: ${label}`,
+              onClick: (e) => {
+                e.stopPropagation(), m.closeTab(tab);
+              }
+            }, icons.close(10))
+          );
+        })
+      );
+    };
+  }
 
   // packages/plugin/src/agent-manager/ui/timeline.ts
   init_page_globals();
@@ -19589,12 +20311,496 @@ ${t("agentRenameInlineHint")}` : tab.title,
     return diagram.kind === "pie" ? renderPieSvg(React, diagram, key) : diagram.kind === "sequence" ? renderSequenceSvg(React, diagram, key) : renderFlowchartSvg(React, diagram, key);
   }
 
+  // packages/plugin/src/agent-manager/syntax.ts
+  init_page_globals();
+  var COMMON_KEYWORDS = /* @__PURE__ */ new Set([
+    "abstract",
+    "and",
+    "as",
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "def",
+    "default",
+    "defer",
+    "delete",
+    "do",
+    "elif",
+    "else",
+    "enum",
+    "except",
+    "export",
+    "extends",
+    "extern",
+    "finally",
+    "fn",
+    "for",
+    "from",
+    "fun",
+    "func",
+    "function",
+    "go",
+    "goto",
+    "if",
+    "impl",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "is",
+    "lambda",
+    "let",
+    "loop",
+    "match",
+    "mod",
+    "mut",
+    "namespace",
+    "new",
+    "not",
+    "of",
+    "or",
+    "override",
+    "package",
+    "pass",
+    "private",
+    "protected",
+    "pub",
+    "public",
+    "raise",
+    "readonly",
+    "return",
+    "select",
+    "self",
+    "static",
+    "struct",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "throws",
+    "trait",
+    "try",
+    "type",
+    "typedef",
+    "typeof",
+    "use",
+    "using",
+    "val",
+    "var",
+    "void",
+    "where",
+    "while",
+    "with",
+    "yield",
+    "SELECT",
+    "FROM",
+    "WHERE",
+    "JOIN",
+    "LEFT",
+    "RIGHT",
+    "INNER",
+    "ON",
+    "GROUP",
+    "BY",
+    "ORDER",
+    "LIMIT",
+    "INSERT",
+    "INTO",
+    "VALUES",
+    "UPDATE",
+    "SET",
+    "DELETE",
+    "CREATE",
+    "TABLE",
+    "ALTER",
+    "DROP",
+    "AS",
+    "AND",
+    "OR",
+    "NOT",
+    "NULL",
+    "DISTINCT",
+    "echo",
+    "local",
+    "fi",
+    "then",
+    "done",
+    "esac",
+    "cd",
+    "grep",
+    "git"
+  ]), LITERAL_CONSTANTS = /* @__PURE__ */ new Set([
+    "true",
+    "false",
+    "null",
+    "undefined",
+    "nil",
+    "None",
+    "True",
+    "False",
+    "NaN",
+    "Infinity"
+  ]), BUILTIN_TYPES = /* @__PURE__ */ new Set([
+    "string",
+    "number",
+    "boolean",
+    "unknown",
+    "never",
+    "any",
+    "object",
+    "symbol",
+    "bigint",
+    "int",
+    "float",
+    "double",
+    "char",
+    "bool",
+    "str",
+    "bytes",
+    "list",
+    "dict",
+    "set",
+    "tuple",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "usize",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "isize",
+    "f32",
+    "f64",
+    "Promise",
+    "Array",
+    "Record",
+    "Map",
+    "Set",
+    "Error",
+    "Date",
+    "RegExp",
+    "Uint8Array"
+  ]), SUPPORTED_LANGS = /* @__PURE__ */ new Set([
+    "js",
+    "jsx",
+    "mjs",
+    "cjs",
+    "javascript",
+    "ts",
+    "tsx",
+    "mts",
+    "cts",
+    "typescript",
+    "py",
+    "python",
+    "go",
+    "golang",
+    "rs",
+    "rust",
+    "sh",
+    "bash",
+    "zsh",
+    "shell",
+    "fish",
+    "json",
+    "jsonc",
+    "json5",
+    "yaml",
+    "yml",
+    "toml",
+    "ini",
+    "env",
+    "css",
+    "scss",
+    "less",
+    "html",
+    "htm",
+    "xml",
+    "svg",
+    "sql",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "cxx",
+    "hpp",
+    "java",
+    "kt",
+    "kotlin",
+    "swift",
+    "rb",
+    "ruby",
+    "php",
+    "lua",
+    "r",
+    "md",
+    "markdown",
+    "graphql",
+    "gql",
+    "prisma"
+  ]), EXT_TO_LANG = {
+    ts: "ts",
+    tsx: "tsx",
+    mts: "ts",
+    cts: "ts",
+    js: "js",
+    jsx: "jsx",
+    mjs: "js",
+    cjs: "js",
+    py: "python",
+    pyi: "python",
+    go: "go",
+    rs: "rust",
+    sh: "bash",
+    bash: "bash",
+    zsh: "zsh",
+    fish: "sh",
+    json: "json",
+    jsonc: "jsonc",
+    json5: "json5",
+    yml: "yaml",
+    yaml: "yaml",
+    toml: "toml",
+    ini: "ini",
+    env: "env",
+    css: "css",
+    scss: "scss",
+    less: "less",
+    html: "html",
+    htm: "html",
+    xml: "xml",
+    svg: "svg",
+    sql: "sql",
+    c: "c",
+    h: "c",
+    cc: "cpp",
+    cpp: "cpp",
+    cxx: "cpp",
+    hpp: "cpp",
+    java: "java",
+    kt: "kotlin",
+    swift: "swift",
+    rb: "ruby",
+    php: "php",
+    lua: "lua",
+    md: "markdown",
+    graphql: "graphql",
+    gql: "graphql",
+    prisma: "prisma"
+  };
+  function normalizeLang(raw) {
+    return raw ? (raw.trim().toLowerCase().split(/\s+/)[0] ?? "").replace(/^\./, "") : "";
+  }
+  function inferLangFromPath(path) {
+    let base = path.split("/").at(-1)?.toLowerCase() ?? "";
+    if (!base) return;
+    if (base === "dockerfile" || base.startsWith("dockerfile.")) return "bash";
+    if (base === "makefile" || base === "cmakelists.txt") return "sh";
+    if (base.startsWith(".env")) return "env";
+    let dot = base.lastIndexOf(".");
+    if (!(dot < 0 || dot === base.length - 1))
+      return EXT_TO_LANG[base.slice(dot + 1)];
+  }
+  function isIdentStart(code) {
+    return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code === 95 || code === 36;
+  }
+  function isIdentPart(code) {
+    return isIdentStart(code) || code >= 48 && code <= 57;
+  }
+  function isDigit(code) {
+    return code >= 48 && code <= 57;
+  }
+  function pushToken(line, kind, text) {
+    if (!text) return;
+    let prev = line.at(-1);
+    prev && prev.kind === kind ? prev.text += text : line.push({ kind, text });
+  }
+  function isHashCommentLang(lang) {
+    return lang === "py" || lang === "python" || lang === "sh" || lang === "bash" || lang === "zsh" || lang === "shell" || lang === "fish" || lang === "yaml" || lang === "yml" || lang === "toml" || lang === "ini" || lang === "env" || lang === "rb" || lang === "ruby" || lang === "r" || lang === "graphql" || lang === "gql";
+  }
+  function isSlashCommentLang(lang) {
+    return !isHashCommentLang(lang) && lang !== "sql" && lang !== "html" && lang !== "htm" && lang !== "xml" && lang !== "svg" && lang !== "lua" && lang !== "md" && lang !== "markdown" && lang !== "json";
+  }
+  function isDashCommentLang(lang) {
+    return lang === "sql" || lang === "lua";
+  }
+  function isXmlLike(lang) {
+    return lang === "html" || lang === "htm" || lang === "xml" || lang === "svg";
+  }
+  function tokenizeCode(code, rawLang) {
+    let lang = normalizeLang(rawLang);
+    if (!lang || !SUPPORTED_LANGS.has(lang) || !code || code.length > 16e3) return;
+    let rawLines = code.split(`
+`);
+    if (rawLines.length > 400) return;
+    let allowHash = isHashCommentLang(lang), allowSlash = isSlashCommentLang(lang), allowDash = isDashCommentLang(lang), allowXml = isXmlLike(lang), isJson = lang === "json" || lang === "jsonc" || lang === "json5", isYaml = lang === "yaml" || lang === "yml" || lang === "toml" || lang === "ini" || lang === "env", isMd = lang === "md" || lang === "markdown", result = [], inBlockComment = !1, inHtmlComment = !1;
+    for (let line of rawLines) {
+      let tokens = [], i = 0, n = line.length;
+      if (isMd) {
+        if (/^#{1,6}\s/.test(line)) {
+          pushToken(tokens, "keyword", line), result.push(tokens);
+          continue;
+        }
+        if (/^\s*```/.test(line)) {
+          pushToken(tokens, "comment", line), result.push(tokens);
+          continue;
+        }
+        pushToken(tokens, "plain", line), result.push(tokens);
+        continue;
+      }
+      for (; i < n; ) {
+        if (inBlockComment) {
+          let end = line.indexOf("*/", i);
+          end < 0 ? (pushToken(tokens, "comment", line.slice(i)), i = n) : (pushToken(tokens, "comment", line.slice(i, end + 2)), i = end + 2, inBlockComment = !1);
+          continue;
+        }
+        if (inHtmlComment) {
+          let end = line.indexOf("-->", i);
+          end < 0 ? (pushToken(tokens, "comment", line.slice(i)), i = n) : (pushToken(tokens, "comment", line.slice(i, end + 3)), i = end + 3, inHtmlComment = !1);
+          continue;
+        }
+        let ch = line.charCodeAt(i);
+        if (allowXml && line.startsWith("<!--", i)) {
+          let end = line.indexOf("-->", i + 4);
+          end < 0 ? (pushToken(tokens, "comment", line.slice(i)), inHtmlComment = !0, i = n) : (pushToken(tokens, "comment", line.slice(i, end + 3)), i = end + 3);
+          continue;
+        }
+        if (allowSlash && ch === 47 && line.charCodeAt(i + 1) === 47) {
+          pushToken(tokens, "comment", line.slice(i));
+          break;
+        }
+        if (allowSlash && ch === 47 && line.charCodeAt(i + 1) === 42) {
+          let end = line.indexOf("*/", i + 2);
+          if (end < 0) {
+            pushToken(tokens, "comment", line.slice(i)), inBlockComment = !0;
+            break;
+          }
+          pushToken(tokens, "comment", line.slice(i, end + 2)), i = end + 2;
+          continue;
+        }
+        if (allowHash && ch === 35 && (i === 0 || line.charCodeAt(i - 1) <= 32)) {
+          pushToken(tokens, "comment", line.slice(i));
+          break;
+        }
+        if (allowDash && ch === 45 && line.charCodeAt(i + 1) === 45) {
+          pushToken(tokens, "comment", line.slice(i));
+          break;
+        }
+        if (ch === 34 || ch === 39 || ch === 96) {
+          let j = i + 1;
+          for (; j < n; ) {
+            let cur = line.charCodeAt(j);
+            if (cur === 92) {
+              j += 2;
+              continue;
+            }
+            if (cur === ch) {
+              j += 1;
+              break;
+            }
+            j += 1;
+          }
+          let text = line.slice(i, Math.min(j, n)), k = Math.min(j, n);
+          for (; k < n && (line.charCodeAt(k) === 32 || line.charCodeAt(k) === 9); ) k += 1;
+          let isProp = (isJson || isYaml) && line.charCodeAt(k) === 58;
+          pushToken(tokens, isProp ? "property" : "string", text), i = Math.min(j, n);
+          continue;
+        }
+        if (isDigit(ch) && (i === 0 || !isIdentPart(line.charCodeAt(i - 1)))) {
+          let j = i + 1, nextCode = line.charCodeAt(j), isHex = ch === 48 && (nextCode === 120 || nextCode === 88);
+          for ((isHex || ch === 48 && (nextCode === 98 || nextCode === 66 || nextCode === 111 || nextCode === 79)) && (j += 1); j < n; ) {
+            let c = line.charCodeAt(j);
+            if (isDigit(c) || isHex && (c >= 65 && c <= 70 || c >= 97 && c <= 102) || c === 46 || c === 95) j += 1;
+            else break;
+          }
+          pushToken(tokens, "number", line.slice(i, j)), i = j;
+          continue;
+        }
+        if (isIdentStart(ch)) {
+          let j = i + 1;
+          for (; j < n && isIdentPart(line.charCodeAt(j)); ) j += 1;
+          let word = line.slice(i, j), k = j;
+          for (; k < n && (line.charCodeAt(k) === 32 || line.charCodeAt(k) === 9); ) k += 1;
+          let nextCh = line.charCodeAt(k), kind = "plain";
+          COMMON_KEYWORDS.has(word) || lang === "sql" && COMMON_KEYWORDS.has(word.toUpperCase()) ? kind = "keyword" : LITERAL_CONSTANTS.has(word) ? kind = "number" : BUILTIN_TYPES.has(word) ? kind = "type" : (isYaml || lang === "css" || lang === "scss" || lang === "less") && (nextCh === 58 || nextCh === 61) ? kind = "property" : nextCh === 40 && !isJson && !isYaml ? kind = "function" : ch >= 65 && ch <= 90 && word.length > 1 && !/^[A-Z0-9_]+$/.test(word) ? kind = "type" : allowXml && i > 0 && (line.charCodeAt(i - 1) === 60 || line.charCodeAt(i - 1) === 47 && i > 1 && line.charCodeAt(i - 2) === 60) && (kind = "keyword"), pushToken(tokens, kind, word), i = j;
+          continue;
+        }
+        if (ch === 32 || ch === 9 || ch === 13) {
+          let j = i + 1;
+          for (; j < n && (line.charCodeAt(j) === 32 || line.charCodeAt(j) === 9); ) j += 1;
+          pushToken(tokens, "plain", line.slice(i, j)), i = j;
+          continue;
+        }
+        pushToken(tokens, "operator", line[i]), i += 1;
+      }
+      result.push(tokens);
+    }
+    return result;
+  }
+  var TOKEN_CLASS = {
+    comment: "agTok isComment",
+    string: "agTok isString",
+    keyword: "agTok isKeyword",
+    number: "agTok isNumber",
+    type: "agTok isType",
+    function: "agTok isFunction",
+    property: "agTok isProperty",
+    operator: "agTok isOperator",
+    plain: ""
+  };
+  function renderHighlightedCode(React, code, lang, keyPrefix) {
+    let lines = tokenizeCode(code, lang);
+    if (!lines) return;
+    let h = React.createElement, out = [];
+    for (let lIdx = 0; lIdx < lines.length; lIdx++) {
+      let lineTokens = lines[lIdx];
+      for (let tIdx = 0; tIdx < lineTokens.length; tIdx++) {
+        let tok = lineTokens[tIdx], cls = TOKEN_CLASS[tok.kind];
+        cls ? out.push(h("span", { key: `${keyPrefix}-${lIdx}-${tIdx}`, className: cls }, tok.text)) : out.push(tok.text);
+      }
+      lIdx < lines.length - 1 && out.push(`
+`);
+    }
+    return out;
+  }
+  function renderHighlightedLines(React, code, lang, startLine, keyPrefix) {
+    let h = React.createElement, tokenized = tokenizeCode(code, lang);
+    return (code.endsWith(`
+`) ? code.slice(0, -1).split(`
+`) : code.split(`
+`)).map((rawLine, lIdx) => {
+      let lineTokens = tokenized?.[lIdx], body = lineTokens ? lineTokens.map((tok, tIdx) => {
+        let cls = TOKEN_CLASS[tok.kind];
+        return cls ? h("span", { key: `${keyPrefix}-${lIdx}-${tIdx}`, className: cls }, tok.text) : tok.text;
+      }) : [rawLine || " "];
+      return h(
+        "div",
+        { key: `${keyPrefix}-ln-${lIdx}`, className: "agFileLine" },
+        h("span", { className: "agFileLineNum", "aria-hidden": "true" }, String(startLine + lIdx)),
+        h("span", { className: "agFileLineCode" }, ...body.length > 0 ? body : [" "])
+      );
+    });
+  }
+
   // packages/plugin/src/agent-manager/ui/timeline.ts
   var LONG_PROMPT_LINES = 14, LONG_PROMPT_CHARS = 900;
+  function itemSearchText(item) {
+    return item.kind === "user" || item.kind === "assistant" || item.kind === "reasoning" ? item.text : item.kind === "tool" ? `${item.name}
+${item.summary ?? ""}
+${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
+  }
   function createTimeline(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), [stepToggles, setStepToggles] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
+      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), caps = sessionCapabilities(tab.target.backend), [stepToggles, setStepToggles] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), [searchQuery, setSearchQuery] = React.useState(""), [searchIdx, setSearchIdx] = React.useState(0), searchInputRef = React.useRef(null), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
       React.useEffect(() => {
         !tab.reading && loadingOlder && setLoadingOlder(!1);
       }, [tab.reading, loadingOlder]), React.useEffect(() => {
@@ -19621,7 +20827,37 @@ ${t("agentRenameInlineHint")}` : tab.title,
       }, [historyItems, historyRecords, tab.liveDelta, status]), entries = React.useMemo(
         () => timeline.length > 0 ? groupTimeline(timeline, { isRunning: isStepsActive, showRaw: !1 }) : [],
         [timeline, isStepsActive]
-      ), isRetrying = isLive && !!tab.modelRetry, liveActivityLabel = React.useMemo(() => {
+      ), userTurns = React.useMemo(
+        () => timeline.filter((it) => it.kind === "user" && it.text.trim().length > 0),
+        [timeline]
+      ), normalizedSearch = props.searchOpen ? searchQuery.trim().toLowerCase() : "", searchMatches = React.useMemo(() => {
+        if (!normalizedSearch) return [];
+        let hits = [];
+        for (let entry of entries)
+          if (entry.kind === "steps") {
+            let stepKey = `${tabKey}:${entry.id}:${entry.completed ? "done" : "live"}`;
+            for (let item of entry.items)
+              itemSearchText(item).toLowerCase().includes(normalizedSearch) && hits.push({ seq: item.seq, kind: item.kind, stepKey });
+          } else itemSearchText(entry).toLowerCase().includes(normalizedSearch) && hits.push({ seq: entry.seq, kind: entry.kind });
+        return hits;
+      }, [entries, normalizedSearch, tabKey]), matchedKeySet = React.useMemo(() => new Set(searchMatches.map((hm) => `${hm.kind}:${hm.seq}`)), [searchMatches]), clampedSearchIdx = searchMatches.length > 0 ? (searchIdx % searchMatches.length + searchMatches.length) % searchMatches.length : 0, activeMatch = searchMatches[clampedSearchIdx];
+      React.useEffect(() => {
+        props.searchOpen && requestAnimationFrame(() => {
+          searchInputRef.current?.focus(), searchInputRef.current?.select();
+        });
+      }, [props.searchOpen, tabKey]), React.useEffect(() => {
+        setSearchIdx(0);
+      }, [normalizedSearch, tabKey]);
+      let jumpToTarget = React.useCallback((seq, kind, stepKey) => {
+        stickyRef.current = !1, stepKey && setStepToggles((prev) => prev[stepKey] === !0 ? prev : { ...prev, [stepKey]: !0 }), requestAnimationFrame(() => {
+          let selector = kind ? `[data-timeline-key="${kind}:${seq}"]` : `[data-timeline-seq="${seq}"]`, el = scrollRef.current?.querySelector(selector) ?? scrollRef.current?.querySelector(`[data-timeline-seq="${seq}"]`);
+          el && typeof el.scrollIntoView == "function" && el.scrollIntoView({ block: "center", behavior: "smooth" });
+        });
+      }, []), activeMatchSeq = activeMatch?.seq, activeMatchKind = activeMatch?.kind, activeMatchStepKey = activeMatch?.stepKey;
+      React.useEffect(() => {
+        activeMatchSeq !== void 0 && activeMatchKind !== void 0 && jumpToTarget(activeMatchSeq, activeMatchKind, activeMatchStepKey);
+      }, [activeMatchSeq, activeMatchKind, activeMatchStepKey, clampedSearchIdx, jumpToTarget]);
+      let isRetrying = isLive && !!tab.modelRetry, liveActivityLabel = React.useMemo(() => {
         if (!isLive) return "";
         if (tab.modelRetry)
           return tab.modelRetry.maxAttempts !== void 0 ? t("agentModelRetryingOf", { attempt: tab.modelRetry.attempt, max: tab.modelRetry.maxAttempts }) : t("agentModelRetrying", { attempt: tab.modelRetry.attempt });
@@ -19759,7 +20995,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
               );
             }
           }
-          let diff = langLower === "diff" || langLower === "patch" ? parseDiffLines(block.code, !0) : void 0;
+          let diff = langLower === "diff" || langLower === "patch" ? parseDiffLines(block.code, !0) : void 0, highlighted = diff ? void 0 : renderHighlightedCode(React, block.code, block.lang, `${key}-hl`);
           return h(
             "div",
             { key, className: "agCodeBlock" },
@@ -19778,7 +21014,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
                 props.copiedKey === copyId ? t("agentCopied") : t("agentCopy")
               )
             ),
-            diff ? renderDiff(diff, `${key}-diff`) : h("pre", null, h("code", null, block.code))
+            diff ? renderDiff(diff, `${key}-diff`) : h("pre", null, h("code", null, ...highlighted ?? [block.code]))
           );
         }
         return block.type === "table" ? h(
@@ -19805,18 +21041,54 @@ ${t("agentRenameInlineHint")}` : tab.title,
           { key },
           ...block.items.map((item, itemIdx) => h("li", { key: `${key}-${itemIdx}` }, ...renderInline(item, `${key}-${itemIdx}`)))
         ) : h("p", { key }, ...renderInline(block.text, key));
-      }), renderItem = (item, idx) => {
+      }), hitCls = (kind, seq) => activeMatch?.kind === kind && activeMatch?.seq === seq ? " isSearchHit isSearchActive" : matchedKeySet.has(`${kind}:${seq}`) ? " isSearchHit" : "", renderMsgActions = (keyId, text, seq, allowFork) => {
+        if (!text.trim()) return null;
+        let copyId = `msg:${keyId}`;
+        return h(
+          "div",
+          { className: "agMsgActions" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "agMsgActionBtn",
+              title: t("agentCopyMessage"),
+              "aria-label": t("agentCopyMessage"),
+              onClick: () => props.onCopy(copyId, text)
+            },
+            props.copiedKey === copyId ? icons.check(11) : icons.copy(11),
+            props.copiedKey === copyId ? t("agentCopied") : t("agentCopy")
+          ),
+          props.onQuote ? h("button", {
+            type: "button",
+            className: "agMsgActionBtn",
+            title: t("agentQuoteMessage"),
+            "aria-label": t("agentQuoteMessage"),
+            onClick: () => props.onQuote?.(text)
+          }, icons.quote(11), t("agentQuoteMessage")) : null,
+          allowFork && props.onForkAt && tab.target.backend === "harness" && caps.fork && seq > 0 ? h("button", {
+            type: "button",
+            className: "agMsgActionBtn",
+            title: t("agentForkFromHere"),
+            "aria-label": t("agentForkFromHere"),
+            disabled: !!tab.busy || m.mutating.has(`fork:${tabKey}`),
+            onClick: () => props.onForkAt?.(seq)
+          }, icons.fork(11), t("agentForkFromHere")) : null
+        );
+      }, renderItem = (item, idx) => {
         if (item.kind === "turn") {
           if (item.phase === "start") return null;
           let label = item.failed ? `${t("agentTurnFailed")}${item.reason ? " \xB7 " + item.reason : ""}` : t("agentTurnDone");
-          return h("div", { key: `t-${item.seq}-${item.phase}-${idx}`, className: "agTurnDivider" + (item.failed ? " isFailed" : "") }, label);
+          return h("div", { key: `t-${item.seq}-${item.phase}-${idx}`, "data-timeline-seq": item.seq, className: "agTurnDivider" + (item.failed ? " isFailed" : "") }, label);
         }
         if (item.kind === "context")
           return h(
             "details",
             {
               key: `ctx-${item.seq}-${idx}`,
-              className: "agContextRow",
+              "data-timeline-seq": item.seq,
+              "data-timeline-key": `${item.kind}:${item.seq}`,
+              className: "agContextRow" + hitCls(item.kind, item.seq),
               onToggle: (event) => event.stopPropagation()
             },
             h("summary", null, `${t("agentContext")} \xB7 ${item.sourceKind}`, h("span", null, `(${item.text.length})`)),
@@ -19827,7 +21099,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
 `).length : 0) > LONG_PROMPT_LINES || item.text.length > LONG_PROMPT_CHARS, isExpanded = !!expandedPrompts[promptKey], hasImages = (item.imageRefs?.length ?? 0) > 0 || item.images > 0, mediaOnly = !item.text && hasImages;
           return h(
             "div",
-            { key: `u-${item.seq}-${idx}`, className: "agPromptWrap" },
+            { key: `u-${item.seq}-${idx}`, "data-timeline-seq": item.seq, "data-timeline-key": `${item.kind}:${item.seq}`, className: "agPromptWrap" + hitCls(item.kind, item.seq) },
             ...item.reminders.map((rem, rIdx) => h(
               "details",
               {
@@ -19851,7 +21123,8 @@ ${t("agentRenameInlineHint")}` : tab.title,
                 onClick: () => setExpandedPrompts((prev) => ({ ...prev, [promptKey]: !isExpanded }))
               }, t(isExpanded ? "agentCollapsePrompt" : "agentShowFullPrompt")) : null,
               renderImages(item.imageRefs, item.images, `${tabKey}-u-${item.seq}`)
-            ) : null
+            ) : null,
+            item.text ? renderMsgActions(`${tabKey}:u:${item.seq}:${idx}`, item.text, item.seq, !1) : null
           );
         }
         if (item.kind === "reasoning")
@@ -19859,7 +21132,9 @@ ${t("agentRenameInlineHint")}` : tab.title,
             "details",
             {
               key: `r-${item.seq}-${idx}`,
-              className: "agThought",
+              "data-timeline-seq": item.seq,
+              "data-timeline-key": `${item.kind}:${item.seq}`,
+              className: "agThought" + hitCls(item.kind, item.seq),
               onToggle: (event) => event.stopPropagation()
             },
             h(
@@ -19871,21 +21146,26 @@ ${t("agentRenameInlineHint")}` : tab.title,
             ),
             h("div", { className: "agThoughtBody" }, item.text, item.truncated ? "\u2026" : "")
           );
-        if (item.kind === "assistant")
+        if (item.kind === "assistant") {
+          let isStreamingItem = !!tab.liveDelta && item.seq > (historyRecords?.at(-1)?.seq ?? 0);
           return h(
             "div",
-            { key: `a-${item.seq}-${idx}`, className: "agProse" },
+            { key: `a-${item.seq}-${idx}`, "data-timeline-seq": item.seq, "data-timeline-key": `${item.kind}:${item.seq}`, className: "agProse" + hitCls(item.kind, item.seq) },
             ...renderMarkdown(item.text, `${tabKey}-a-${item.seq}-${idx}`),
             renderImages(item.imageRefs, item.images, `${tabKey}-a-${item.seq}-${idx}`),
-            item.truncated ? h("span", { className: "agTruncNote" }, "\u2026") : null
+            item.truncated ? h("span", { className: "agTruncNote" }, "\u2026") : null,
+            isStreamingItem ? null : renderMsgActions(`${tabKey}:a:${item.seq}:${idx}`, item.text, item.seq, !0)
           );
+        }
         if (item.kind === "tool") {
           let dotCls = item.status === "failed" ? "isFailed" : item.status === "running" ? "isRunning" : "isIdle", toolKind = classifyToolKind(item.name), label = shortToolLabel(item.name), stats = item.diffLines ? countDiffStats(item.diffLines) : void 0, hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0);
           return h(
             "details",
             {
               key: `tool-${item.seq}-${item.callId ?? idx}`,
-              className: "agTool" + (item.status === "failed" ? " isFailed" : ""),
+              "data-timeline-seq": item.seq,
+              "data-timeline-key": `${item.kind}:${item.seq}`,
+              className: "agTool" + (item.status === "failed" ? " isFailed" : "") + hitCls(item.kind, item.seq),
               onToggle: (event) => event.stopPropagation()
             },
             h(
@@ -19971,6 +21251,83 @@ ${t("agentRenameInlineHint")}` : tab.title,
         h(
           "div",
           { className: "agScrollWrap" },
+          props.searchOpen ? h(
+            "div",
+            { className: "agSearchBarFloat", role: "search" },
+            icons.search(12),
+            h("input", {
+              ref: searchInputRef,
+              type: "search",
+              className: "agSearchFloatInput",
+              placeholder: t("agentInThreadSearchPlaceholder"),
+              value: searchQuery,
+              onChange: (e) => setSearchQuery(e.target.value),
+              onKeyDown: (e) => {
+                e.isComposing || (e.key === "Escape" ? (e.preventDefault(), e.stopPropagation(), props.onCloseSearch?.()) : e.key === "Enter" && searchMatches.length > 0 && (e.preventDefault(), setSearchIdx((prev) => e.shiftKey ? prev - 1 : prev + 1)));
+              }
+            }),
+            normalizedSearch ? h(
+              "span",
+              { className: "agSearchFloatCount" },
+              searchMatches.length > 0 ? `${clampedSearchIdx + 1}/${searchMatches.length}` : "0/0"
+            ) : null,
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              disabled: searchMatches.length === 0,
+              title: t("agentSearchPrev"),
+              "aria-label": t("agentSearchPrev"),
+              onClick: () => setSearchIdx((prev) => prev - 1)
+            }, icons.chevronUp(12)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              disabled: searchMatches.length === 0,
+              title: t("agentSearchNext"),
+              "aria-label": t("agentSearchNext"),
+              onClick: () => setSearchIdx((prev) => prev + 1)
+            }, icons.chevronDown(12)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              title: t("close"),
+              "aria-label": t("close"),
+              onClick: () => props.onCloseSearch?.()
+            }, icons.close(11))
+          ) : null,
+          props.outlineOpen ? h(
+            "div",
+            { className: "agOutlineMenu", role: "dialog", "aria-label": t("agentTurnOutline") },
+            h(
+              "div",
+              { className: "agOutlineHead" },
+              h("span", null, t("agentTurnOutline")),
+              h("button", {
+                type: "button",
+                className: "agIconBtn isSm",
+                title: t("close"),
+                "aria-label": t("close"),
+                onClick: () => props.onCloseOutline?.()
+              }, icons.close(11))
+            ),
+            userTurns.length === 0 ? h("div", { className: "agOutlineEmpty" }, t("agentTurnOutlineEmpty")) : h(
+              "div",
+              { className: "agOutlineList" },
+              ...userTurns.map((turn, tIdx) => h(
+                "button",
+                {
+                  key: `out-${turn.seq}-${tIdx}`,
+                  type: "button",
+                  className: "agOutlineRow",
+                  onClick: () => {
+                    jumpToTarget(turn.seq, "user"), props.onCloseOutline?.();
+                  }
+                },
+                h("span", { className: "agOutlineNum" }, `#${tIdx + 1}`),
+                h("span", { className: "agOutlineText" }, firstLine(turn.text, 64))
+              ))
+            )
+          ) : null,
           h(
             "div",
             {
@@ -20020,15 +21377,473 @@ ${t("agentRenameInlineHint")}` : tab.title,
     };
   }
 
+  // packages/plugin/src/agent-manager/ui/workspace-drawer.ts
+  init_page_globals();
+  function formatBytes(bytes) {
+    return bytes === void 0 || !Number.isFinite(bytes) ? "" : bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  function statusBadgeOf(status) {
+    switch (status) {
+      case "added":
+        return { code: "A", cls: "isAdd" };
+      case "deleted":
+        return { code: "D", cls: "isDel" };
+      case "renamed":
+        return { code: "R", cls: "isRename" };
+      case "copied":
+        return { code: "C", cls: "isRename" };
+      case "untracked":
+        return { code: "?", cls: "isUntracked" };
+      case "unmerged":
+        return { code: "U", cls: "isConflict" };
+      default:
+        return { code: "M", cls: "isMod" };
+    }
+  }
+  function decodeBase64ToBytes(b64) {
+    if (!b64) return new Uint8Array(0);
+    let bin = atob(b64), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function createWorkspaceDrawer(React, t, icons) {
+    let h = React.createElement;
+    return function(props) {
+      let { model: m, tab, mode } = props, sessionId = tab.target.sessionId, tabKey = keyOf(tab.target), [changesView, setChangesView] = React.useState("workspace"), [scope, setScope] = React.useState("all"), [gitStatus, setGitStatus] = React.useState(null), [gitTurns, setGitTurns] = React.useState(null), [activeTurnId, setActiveTurnId] = React.useState(null), [gitLoading, setGitLoading] = React.useState(!1), [gitError, setGitError] = React.useState(null), [selectedFile, setSelectedFile] = React.useState(null), [gitDiff, setGitDiff] = React.useState(null), [diffLoading, setDiffLoading] = React.useState(!1), [diffError, setDiffError] = React.useState(null), [gitRev, setGitRev] = React.useState(0), [dirPath, setDirPath] = React.useState(""), [listing, setListing] = React.useState(null), [filesLoading, setFilesLoading] = React.useState(!1), [filesError, setFilesError] = React.useState(null), [openFilePath, setOpenFilePath] = React.useState(null), [fileContent, setFileContent] = React.useState(null), [fileLoading, setFileLoading] = React.useState(!1), [fileError, setFileError] = React.useState(null), [downloading, setDownloading] = React.useState(!1), [downloadError, setDownloadError] = React.useState(null), [filesRev, setFilesRev] = React.useState(0), gitStatusReqRef = React.useRef(0), gitDiffReqRef = React.useRef(0), filesListReqRef = React.useRef(0), fileReadReqRef = React.useRef(0), fileReadAbortRef = React.useRef(null), downloadAbortRef = React.useRef(null), cancelPendingFileRead = React.useCallback(() => {
+        fileReadReqRef.current += 1, fileReadAbortRef.current?.abort(), fileReadAbortRef.current = null;
+      }, []), targetRef = React.useRef(null);
+      if (targetRef.current = sessionId ? { hostId: tab.target.hostId, backend: tab.target.backend, workspaceId: tab.target.workspaceId, sessionId } : null, React.useEffect(() => {
+        cancelPendingFileRead(), downloadAbortRef.current?.abort(), downloadAbortRef.current = null, setChangesView("workspace"), setScope("all"), setGitStatus(null), setGitTurns(null), setActiveTurnId(null), setGitError(null), setSelectedFile(null), setGitDiff(null), setDiffError(null), setDirPath(""), setListing(null), setFilesError(null), setOpenFilePath(null), setFileContent(null), setFileError(null), setDownloading(!1), setDownloadError(null);
+      }, [tabKey, cancelPendingFileRead]), React.useEffect(() => {
+        mode !== "files" && cancelPendingFileRead();
+      }, [mode, cancelPendingFileRead]), React.useEffect(() => () => {
+        cancelPendingFileRead(), downloadAbortRef.current?.abort(), downloadAbortRef.current = null;
+      }, [cancelPendingFileRead]), React.useEffect(() => {
+        if (mode !== "changes" || !sessionId || !targetRef.current) return;
+        let reqId = ++gitStatusReqRef.current, ac = new AbortController(), target = targetRef.current;
+        return setGitLoading(!0), setGitError(null), m.getGitStatus(target, { scope }, ac.signal).then((statusRes) => {
+          ac.signal.aborted || gitStatusReqRef.current !== reqId || (setGitStatus(statusRes), setGitLoading(!1));
+        }, () => {
+          ac.signal.aborted || gitStatusReqRef.current !== reqId || (setGitError(t("agentDrawerError")), setGitLoading(!1));
+        }), () => ac.abort();
+      }, [m, mode, tabKey, sessionId, scope, gitRev]), React.useEffect(() => {
+        if (mode !== "changes" || !sessionId || !targetRef.current) return;
+        let ac = new AbortController(), target = targetRef.current;
+        return m.getGitTurns(target, ac.signal).then((turnsRes) => {
+          ac.signal.aborted || (setGitTurns(turnsRes), setActiveTurnId((prev) => prev && turnsRes.turns.some((tn) => tn.turnId === prev) ? prev : turnsRes.turns.at(-1)?.turnId ?? null));
+        }, () => {
+        }), () => ac.abort();
+      }, [m, mode, tabKey, sessionId, gitRev]), React.useEffect(() => {
+        if (mode !== "changes" || !sessionId || !selectedFile || !targetRef.current) return;
+        let reqId = ++gitDiffReqRef.current, ac = new AbortController(), target = targetRef.current, turnId = changesView === "turns" ? activeTurnId ?? void 0 : void 0;
+        return setDiffLoading(!0), setDiffError(null), setGitDiff(null), m.getGitDiff(target, {
+          path: selectedFile.path,
+          scope: turnId ? "all" : scope,
+          ...turnId ? { turnId } : {}
+        }, ac.signal).then((res) => {
+          ac.signal.aborted || gitDiffReqRef.current !== reqId || (setGitDiff(res), setDiffLoading(!1));
+        }, () => {
+          ac.signal.aborted || gitDiffReqRef.current !== reqId || (setDiffError(t("agentDrawerError")), setDiffLoading(!1));
+        }), () => ac.abort();
+      }, [m, mode, tabKey, sessionId, selectedFile, scope, changesView, activeTurnId, gitRev]), React.useEffect(() => {
+        if (mode !== "files" || !sessionId || !targetRef.current) return;
+        let reqId = ++filesListReqRef.current, ac = new AbortController(), target = targetRef.current;
+        return setFilesLoading(!0), setFilesError(null), m.listWorkspaceFiles(target, dirPath, ac.signal).then((res) => {
+          ac.signal.aborted || filesListReqRef.current !== reqId || (setListing(res), setFilesLoading(!1));
+        }, () => {
+          ac.signal.aborted || filesListReqRef.current !== reqId || (setFilesError(t("agentDrawerError")), setFilesLoading(!1));
+        }), () => ac.abort();
+      }, [m, mode, tabKey, sessionId, dirPath, filesRev]), React.useEffect(() => {
+        if (mode !== "files" || !sessionId || !openFilePath || !targetRef.current) return;
+        cancelPendingFileRead();
+        let reqId = fileReadReqRef.current, ac = new AbortController();
+        fileReadAbortRef.current = ac;
+        let target = targetRef.current;
+        return setFileLoading(!0), setFileError(null), setFileContent(null), setDownloadError(null), m.readWorkspaceFile(target, openFilePath, 1, 200, ac.signal).then((res) => {
+          ac.signal.aborted || fileReadReqRef.current !== reqId || (setFileContent(res), setFileLoading(!1));
+        }, () => {
+          ac.signal.aborted || fileReadReqRef.current !== reqId || (setFileError(t("agentDrawerError")), setFileLoading(!1));
+        }).finally(() => {
+          fileReadAbortRef.current === ac && (fileReadAbortRef.current = null);
+        }), () => {
+          ac.abort(), fileReadAbortRef.current === ac && (fileReadAbortRef.current = null);
+        };
+      }, [m, mode, tabKey, sessionId, openFilePath, filesRev, cancelPendingFileRead]), !sessionId) return null;
+      let loadMoreLines = () => {
+        if (!fileContent || fileContent.eof || fileLoading || !targetRef.current || !openFilePath) return;
+        cancelPendingFileRead();
+        let reqId = fileReadReqRef.current, ac = new AbortController();
+        fileReadAbortRef.current = ac;
+        let target = targetRef.current, nextOffset = fileContent.offset + fileContent.lines;
+        setFileLoading(!0), m.readWorkspaceFile(target, openFilePath, nextOffset, 200, ac.signal).then((res) => {
+          ac.signal.aborted || fileReadReqRef.current !== reqId || (setFileContent((prev) => prev && prev.path === res.path && prev.version === res.version ? { ...res, offset: prev.offset, lines: prev.lines + res.lines, text: prev.text + res.text } : res), setFileLoading(!1));
+        }, () => {
+          ac.signal.aborted || fileReadReqRef.current !== reqId || (setFileError(t("agentDrawerError")), setFileLoading(!1));
+        }).finally(() => {
+          fileReadAbortRef.current === ac && (fileReadAbortRef.current = null);
+        });
+      }, triggerDownload = (path) => {
+        if (downloading || !targetRef.current) return;
+        let ac = new AbortController();
+        downloadAbortRef.current = ac;
+        let target = targetRef.current;
+        setDownloading(!0), setDownloadError(null), m.downloadWorkspaceFile(target, path, ac.signal).then((res) => {
+          if (ac.signal.aborted) return;
+          let bytes = decodeBase64ToBytes(res.data), blob = new Blob([bytes.buffer], { type: "application/octet-stream" }), url = URL.createObjectURL(blob), anchor = pageDocument.createElement("a");
+          anchor.href = url, anchor.download = res.name || "download", anchor.rel = "noopener", pageDocument.body.appendChild(anchor), anchor.click(), anchor.remove(), setTimeout(() => URL.revokeObjectURL(url), 1e3), setDownloading(!1);
+        }).catch(() => {
+          ac.signal.aborted || (setDownloadError(t("agentFileDownloadFailed")), setDownloading(!1));
+        }).finally(() => {
+          downloadAbortRef.current === ac && (downloadAbortRef.current = null);
+        });
+      }, renderDiff = (lines, keyPrefix) => h(
+        "div",
+        { className: "agDiff" },
+        h(
+          "div",
+          { className: "agDiffInner" },
+          ...lines.map((line, idx) => {
+            if (line.kind === "meta" || line.kind === "hunk")
+              return h("div", {
+                key: `${keyPrefix}-${idx}`,
+                className: "agDiffRow isFullRow " + (line.kind === "hunk" ? "isHunk" : "isMeta")
+              }, h("span", { className: "agDiffFull" }, line.text || " "));
+            let sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ", body = (line.kind === "add" ? line.text.startsWith("+") : line.kind === "del" ? line.text.startsWith("-") : line.text.startsWith(" ")) ? line.text.slice(1) : line.text;
+            return h(
+              "div",
+              {
+                key: `${keyPrefix}-${idx}`,
+                className: "agDiffRow" + (line.kind === "add" ? " isAdd" : line.kind === "del" ? " isDel" : "")
+              },
+              h("span", { className: "agDiffGutter" }, line.oldLine ?? ""),
+              h("span", { className: "agDiffGutter" }, line.newLine ?? ""),
+              h("span", { className: "agDiffSign" }, sign),
+              h("span", { className: "agDiffCode" }, body || " ")
+            );
+          })
+        )
+      ), renderChangesBody = () => {
+        let turns = gitTurns?.turns ?? [], activeTurn = changesView === "turns" ? turns.find((tn) => tn.turnId === activeTurnId) : void 0, files = changesView === "turns" ? activeTurn?.files ?? [] : gitStatus?.files ?? [], truncated = changesView === "turns" ? !!activeTurn?.truncated : !!gitStatus?.truncated;
+        if (selectedFile) {
+          let diffLines = (gitDiff && !gitDiff.isBinary && gitDiff.diff ? parseDiffLines(gitDiff.diff, !0) : void 0) ?? [], copyId = `drawer-git-path:${selectedFile.path}`;
+          return h(
+            "div",
+            { className: "agDrawerBody" },
+            h(
+              "div",
+              { className: "agDrawerSubBar" },
+              h("button", {
+                type: "button",
+                className: "agBtn isGhost isSm",
+                onClick: () => {
+                  setSelectedFile(null), setGitDiff(null), setDiffError(null);
+                }
+              }, icons.chevronLeft(12), t("agentDrawerBack")),
+              h("span", { className: "agDrawerPath", title: selectedFile.path }, selectedFile.path),
+              h("button", {
+                type: "button",
+                className: "agIconBtn isSm",
+                title: t("agentCopy"),
+                "aria-label": t("agentCopy"),
+                onClick: () => props.onCopy(copyId, selectedFile.path)
+              }, props.copiedKey === copyId ? icons.check(11) : icons.copy(11)),
+              h("button", {
+                type: "button",
+                className: "agIconBtn isSm",
+                title: t("agentQuotePath"),
+                "aria-label": t("agentQuotePath"),
+                onClick: () => props.onQuotePath(selectedFile.path)
+              }, icons.quote(11))
+            ),
+            h(
+              "div",
+              { className: "agDrawerScroll" },
+              diffLoading ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : diffError ? h("div", { className: "agDrawerState isErr" }, diffError) : gitDiff?.isBinary ? h("div", { className: "agDrawerState" }, t("agentGitBinaryFile")) : diffLines.length === 0 ? h("div", { className: "agDrawerState" }, t("agentGitEmptyDiff")) : renderDiff(diffLines, `gd-${selectedFile.path}`),
+              gitDiff?.truncated ? h("div", { className: "agDrawerNote" }, t("agentGitTruncated")) : null
+            )
+          );
+        }
+        return h(
+          "div",
+          { className: "agDrawerBody" },
+          h(
+            "div",
+            { className: "agDrawerControls" },
+            h(
+              "div",
+              { className: "agSegGroup" },
+              h("button", {
+                type: "button",
+                className: "agSegBtn" + (changesView === "workspace" ? " isActive" : ""),
+                onClick: () => {
+                  setChangesView("workspace"), setSelectedFile(null);
+                }
+              }, t("agentGitWorkspace")),
+              turns.length > 0 ? h("button", {
+                type: "button",
+                className: "agSegBtn" + (changesView === "turns" ? " isActive" : ""),
+                onClick: () => {
+                  setChangesView("turns"), setSelectedFile(null);
+                }
+              }, t("agentGitTurns")) : null
+            ),
+            changesView === "workspace" ? h(
+              "div",
+              { className: "agSegGroup" },
+              ...["all", "staged", "unstaged"].map((s) => h("button", {
+                key: s,
+                type: "button",
+                className: "agSegBtn" + (scope === s ? " isActive" : ""),
+                onClick: () => {
+                  setScope(s), setSelectedFile(null);
+                }
+              }, t(s === "all" ? "agentGitScopeAll" : s === "staged" ? "agentGitScopeStaged" : "agentGitScopeUnstaged")))
+            ) : null,
+            gitStatus?.branch ? h(
+              "span",
+              { className: "agGitBranch", title: gitStatus.headShortSha ?? "" },
+              icons.gitBranch(11),
+              gitStatus.branch,
+              gitStatus.headShortSha ? ` \xB7 ${gitStatus.headShortSha}` : ""
+            ) : null
+          ),
+          changesView === "turns" && turns.length > 0 ? h(
+            "div",
+            { className: "agTurnPills" },
+            ...turns.map((tn) => h("button", {
+              key: tn.turnId,
+              type: "button",
+              className: "agTurnPill" + (activeTurnId === tn.turnId ? " isActive" : ""),
+              onClick: () => {
+                setActiveTurnId(tn.turnId), setSelectedFile(null);
+              }
+            }, `#${tn.turnIndex}`, ` +${tn.totalAdditions}/-${tn.totalDeletions}`))
+          ) : null,
+          h(
+            "div",
+            { className: "agDrawerScroll" },
+            gitLoading && !gitStatus ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : gitError ? h("div", { className: "agDrawerState isErr" }, gitError) : gitStatus && !gitStatus.isGitRepo ? h("div", { className: "agDrawerState" }, t("agentGitNotRepo")) : files.length === 0 ? h("div", { className: "agDrawerState" }, t("agentGitNoChanges")) : h(
+              "div",
+              { className: "agDrawerList" },
+              ...files.map((entry) => {
+                let badge = statusBadgeOf(entry.status);
+                return h(
+                  "button",
+                  {
+                    key: `${entry.status}:${entry.path}`,
+                    type: "button",
+                    className: "agGitFileRow",
+                    onClick: () => setSelectedFile(entry)
+                  },
+                  h("span", { className: `agGitBadge ${badge.cls}` }, badge.code),
+                  h("span", { className: "agGitFilePath", title: entry.oldPath ? `${entry.oldPath} \u2192 ${entry.path}` : entry.path }, entry.path),
+                  entry.isBinary ? h("span", { className: "agTag" }, "BIN") : h(
+                    "span",
+                    { className: "agDiffStat" },
+                    entry.additions !== null && entry.additions > 0 ? h("span", { className: "agDiffAdd" }, `+${entry.additions}`) : null,
+                    entry.deletions !== null && entry.deletions > 0 ? h("span", { className: "agDiffDel" }, `-${entry.deletions}`) : null
+                  )
+                );
+              })
+            ),
+            truncated ? h("div", { className: "agDrawerNote" }, t("agentGitTruncated")) : null
+          )
+        );
+      }, renderFilesBody = () => {
+        if (openFilePath) {
+          let lang = inferLangFromPath(openFilePath), copyId = `drawer-file:${openFilePath}`, lineRows = fileContent ? renderHighlightedLines(React, fileContent.text, lang, fileContent.offset, `fv-${openFilePath}`) : void 0;
+          return h(
+            "div",
+            { className: "agDrawerBody" },
+            h(
+              "div",
+              { className: "agDrawerSubBar" },
+              h("button", {
+                type: "button",
+                className: "agBtn isGhost isSm",
+                onClick: () => {
+                  cancelPendingFileRead(), setOpenFilePath(null), setFileContent(null), setFileError(null), setDownloadError(null);
+                }
+              }, icons.chevronLeft(12), t("agentDrawerBack")),
+              h("span", { className: "agDrawerPath", title: openFilePath }, openFilePath),
+              h("button", {
+                type: "button",
+                className: "agIconBtn isSm",
+                title: t("agentCopy"),
+                "aria-label": t("agentCopy"),
+                disabled: !fileContent?.text,
+                onClick: () => {
+                  fileContent && props.onCopy(copyId, fileContent.text);
+                }
+              }, props.copiedKey === copyId ? icons.check(11) : icons.copy(11)),
+              h("button", {
+                type: "button",
+                className: "agIconBtn isSm",
+                title: t("agentQuotePath"),
+                "aria-label": t("agentQuotePath"),
+                onClick: () => props.onQuotePath(openFilePath)
+              }, icons.quote(11)),
+              h("button", {
+                type: "button",
+                className: "agIconBtn isSm",
+                title: t("agentFileDownload"),
+                "aria-label": t("agentFileDownload"),
+                disabled: downloading,
+                onClick: () => triggerDownload(openFilePath)
+              }, icons.download(11))
+            ),
+            downloadError ? h("div", { className: "agDrawerNote isErr" }, downloadError) : null,
+            h(
+              "div",
+              { className: "agDrawerScroll" },
+              fileLoading && !fileContent ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : fileError ? h("div", { className: "agDrawerState isErr" }, fileError) : fileContent ? h(
+                React.Fragment,
+                null,
+                h("div", { className: "agFileCode agFileLines" }, ...lineRows ?? []),
+                fileContent.eof ? null : h(
+                  "div",
+                  { className: "agDrawerMore" },
+                  h("button", {
+                    type: "button",
+                    className: "agBtn isGhost",
+                    disabled: fileLoading,
+                    onClick: loadMoreLines
+                  }, t(fileLoading ? "agentWaiting" : "agentFileLoadMore"))
+                )
+              ) : null
+            )
+          );
+        }
+        let crumbs = dirPath ? dirPath.split("/").filter(Boolean) : [], parentPath = crumbs.length > 1 ? crumbs.slice(0, -1).join("/") : "", entries = listing?.entries ?? [];
+        return h(
+          "div",
+          { className: "agDrawerBody" },
+          h(
+            "div",
+            { className: "agDrawerSubBar" },
+            h("button", {
+              type: "button",
+              className: "agBtn isGhost isSm",
+              onClick: () => setDirPath("")
+            }, t("agentFilesRoot")),
+            ...crumbs.map((seg, idx) => {
+              let targetPath = crumbs.slice(0, idx + 1).join("/");
+              return h(
+                React.Fragment,
+                { key: targetPath },
+                h("span", { className: "agCrumbSep" }, "/"),
+                h("button", {
+                  type: "button",
+                  className: "agBtn isGhost isSm",
+                  onClick: () => setDirPath(targetPath)
+                }, seg)
+              );
+            })
+          ),
+          h(
+            "div",
+            { className: "agDrawerScroll" },
+            filesLoading && !listing ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : filesError ? h("div", { className: "agDrawerState isErr" }, filesError) : h(
+              "div",
+              { className: "agDrawerList" },
+              dirPath ? h("button", {
+                type: "button",
+                className: "agFileRow",
+                onClick: () => setDirPath(parentPath)
+              }, icons.folder(13), h("span", { className: "agFileRowName" }, "..")) : null,
+              entries.length === 0 ? h("div", { className: "agDrawerState" }, t("agentFilesEmpty")) : entries.map((entry) => {
+                let fullRel = dirPath ? `${dirPath}/${entry.name}` : entry.name;
+                return h(
+                  "div",
+                  { key: fullRel, className: "agFileRowWrap" },
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "agFileRow",
+                      onClick: () => {
+                        entry.type === "directory" ? setDirPath(fullRel) : entry.type === "file" && setOpenFilePath(fullRel);
+                      }
+                    },
+                    entry.type === "directory" ? icons.folder(13) : icons.fileText(13),
+                    h("span", { className: "agFileRowName", title: fullRel }, entry.name),
+                    entry.type === "file" && entry.size !== void 0 ? h("span", { className: "agFileRowSize" }, formatBytes(entry.size)) : null
+                  ),
+                  entry.type === "file" ? h("button", {
+                    type: "button",
+                    className: "agIconBtn isSm",
+                    title: t("agentFileDownload"),
+                    "aria-label": t("agentFileDownload"),
+                    disabled: downloading,
+                    onClick: (e) => {
+                      e.stopPropagation(), triggerDownload(fullRel);
+                    }
+                  }, icons.download(11)) : null
+                );
+              })
+            ),
+            downloadError ? h("div", { className: "agDrawerNote isErr" }, downloadError) : null,
+            listing?.truncated ? h("div", { className: "agDrawerNote" }, t("agentGitTruncated")) : null
+          )
+        );
+      };
+      return h(
+        "aside",
+        { className: "agDrawer", "aria-label": t(mode === "changes" ? "agentGitChanges" : "agentFilesTitle") },
+        h(
+          "div",
+          { className: "agDrawerHead" },
+          h(
+            "div",
+            { className: "agDrawerTabs" },
+            h("button", {
+              type: "button",
+              className: "agDrawerTab" + (mode === "changes" ? " isActive" : ""),
+              onClick: () => props.onChangeMode("changes")
+            }, icons.gitBranch(12), t("agentGitChanges")),
+            h("button", {
+              type: "button",
+              className: "agDrawerTab" + (mode === "files" ? " isActive" : ""),
+              onClick: () => props.onChangeMode("files")
+            }, icons.folderTree(12), t("agentFilesTitle"))
+          ),
+          h(
+            "div",
+            { className: "agDrawerHeadActions" },
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              title: t("refreshRemoteShort"),
+              "aria-label": t("refreshRemoteShort"),
+              onClick: () => {
+                mode === "changes" ? setGitRev((r) => r + 1) : setFilesRev((r) => r + 1);
+              }
+            }, icons.refresh(12)),
+            h("button", {
+              type: "button",
+              className: "agIconBtn isSm",
+              title: t("close"),
+              "aria-label": t("close"),
+              onClick: props.onClose
+            }, icons.close(12))
+          )
+        ),
+        mode === "changes" ? renderChangesBody() : renderFilesBody()
+      );
+    };
+  }
+
   // packages/plugin/src/agent-manager/ui/workspace-home.ts
   init_page_globals();
   function createWorkspaceHome(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab } = props, { hostId, backend, workspaceId } = tab.target, wsKey = keyOf(tab.target), caps = sessionCapabilities(backend), isFav = m.favorites.has(wsKey), list = m.lists.get(wsKey), searchState = m.searchResults.get(wsKey), [filter, setFilter] = React.useState(""), [visibleCount, setVisibleCount] = React.useState(10);
+      let { model: m, tab } = props, { hostId, backend, workspaceId } = tab.target, wsKey = keyOf(tab.target), caps = sessionCapabilities(backend), isFav = m.favorites.has(wsKey), list = m.lists.get(wsKey), archivedState = m.archivedLists.get(wsKey), searchState = m.searchResults.get(wsKey), [filter, setFilter] = React.useState(""), [visibleCount, setVisibleCount] = React.useState(10), [archivedOpen, setArchivedOpen] = React.useState(!1);
       React.useEffect(() => {
-        setFilter(""), setVisibleCount(10);
-      }, [wsKey]);
+        setFilter(""), setVisibleCount(10), setArchivedOpen(!1);
+      }, [wsKey]), React.useEffect(() => {
+        caps.unarchive && archivedOpen && !archivedState && !m.archivedLists.get(wsKey)?.loading && m.loadArchivedSessions(tab.target, !1);
+      }, [caps.unarchive, archivedOpen, archivedState, m, tab.target, wsKey]);
       let allSessions = list ? sortThreadsForSidebar(list.sessions) : [], q = filter.trim().toLowerCase(), filtered = q ? allSessions.filter((row) => (row.title ?? "").toLowerCase().includes(q) || row.sessionId.toLowerCase().includes(q) || (row.agentPreset ?? "").toLowerCase().includes(q)) : allSessions, shown = filtered.slice(0, visibleCount), hasRemoteMore = list?.nextOffset != null, canShowMore = filtered.length > visibleCount || hasRemoteMore, canShowLess = visibleCount > 10 && filtered.length > 10;
       return h(
         "div",
@@ -20253,7 +22068,91 @@ ${t("agentRenameInlineHint")}` : tab.title,
                 }, t("agentShowMore")) : null
               )
             ) : null
-          )
+          ),
+          caps.unarchive ? h(
+            "details",
+            {
+              className: "agArchivedSection",
+              open: archivedOpen,
+              onToggle: (e) => {
+                let nextOpen = e.currentTarget.open;
+                setArchivedOpen(nextOpen), nextOpen && (!archivedState || archivedState.error) && !m.archivedLists.get(wsKey)?.loading && m.loadArchivedSessions(tab.target, !1);
+              }
+            },
+            h(
+              "summary",
+              { className: "agArchivedSummary" },
+              h("span", { className: "agToolChevron" }, icons.chevronRight(11)),
+              icons.archive(12),
+              h("span", null, t("agentArchivedSessions")),
+              archivedState && !archivedState.loading && !archivedState.error ? h("span", { className: "agNavBadge" }, `${archivedState.sessions.length}${archivedState.nextOffset != null ? "+" : ""}`) : null
+            ),
+            h(
+              "div",
+              { className: "agArchivedBody" },
+              archivedState?.loading && archivedState.sessions.length === 0 ? h("div", { className: "agSidebarEmpty" }, t("agentWaiting")) : archivedState?.error ? h(
+                "div",
+                { style: { display: "flex", alignItems: "center", gap: 8 } },
+                h("span", { className: "agSidebarError" }, t("agentActionFailed")),
+                h("button", {
+                  type: "button",
+                  className: "agBtn isGhost isSm",
+                  onClick: () => void m.loadArchivedSessions(tab.target, !1)
+                }, icons.refresh(11), t("refreshRemoteShort"))
+              ) : archivedState && archivedState.sessions.length === 0 ? h("div", { className: "agSidebarEmpty" }, t("agentArchivedEmpty")) : archivedState && archivedState.sessions.length > 0 ? h(
+                React.Fragment,
+                null,
+                h(
+                  "div",
+                  { className: "agRecentList" },
+                  ...archivedState.sessions.map((row) => {
+                    let rowTarget = { hostId, backend, workspaceId, sessionId: row.sessionId }, rowKey = keyOf(rowTarget), rowTitle = row.title || row.sessionId;
+                    return h(
+                      "div",
+                      { key: `arch-${row.sessionId}`, className: "agRecentRow" },
+                      h(
+                        "div",
+                        { className: "agRecentMain", style: { cursor: "default" } },
+                        h("span", { className: "agDot isOffline" }),
+                        h("span", { className: "agRecentTitle" }, rowTitle),
+                        row.agentPreset ? h("span", { className: "agTag" }, row.agentPreset) : null,
+                        h(
+                          "span",
+                          { className: "agRecentMeta" },
+                          row.updatedAt ? h("span", null, formatUpdatedAt(row.updatedAt)) : null,
+                          h("span", { style: { fontFamily: "var(--ag-mono)", fontSize: 10.5 } }, shortId(row.sessionId))
+                        )
+                      ),
+                      h(
+                        "div",
+                        { className: "agRecentActions", style: { opacity: 1 } },
+                        h("button", {
+                          type: "button",
+                          className: "agBtn isGhost isSm",
+                          disabled: m.mutating.has(`archive:${rowKey}`),
+                          onClick: () => {
+                            props.onActionError(void 0), m.archiveSession(rowTarget, !1).then((ok) => {
+                              ok || props.onActionError(t("agentActionFailed"));
+                            }, () => props.onActionError(t("agentActionFailed")));
+                          }
+                        }, icons.restore(11), t("agentUnarchiveSession"))
+                      )
+                    );
+                  })
+                ),
+                archivedState.nextOffset != null ? h(
+                  "div",
+                  { style: { paddingTop: 6 } },
+                  h("button", {
+                    type: "button",
+                    className: "agBtn",
+                    disabled: !!archivedState.loading,
+                    onClick: () => void m.loadArchivedSessions(tab.target, !0)
+                  }, archivedState.loading ? t("agentWaiting") : t("agentShowMore"))
+                ) : null
+              ) : null
+            )
+          ) : null
         )
       );
     };
@@ -20267,9 +22166,9 @@ ${t("agentRenameInlineHint")}` : tab.title,
     return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
   }
   function agentPage(React, t, remote) {
-    let h = React.createElement, icons = createIcons(React), PopoverMenu = createPopover(React, icons), Sidebar = createSidebar(React, t, icons, PopoverMenu), Header = createHeader(React, t, icons, PopoverMenu), Timeline = createTimeline(React, t, icons), Interactions = createInteractions(React, t, icons), Composer = createComposer(React, t, icons, PopoverMenu), WorkspaceHome = createWorkspaceHome(React, t, icons), CommandPalette = createCommandPalette(React, t, icons), Modals = createModals(React, t, icons, PopoverMenu);
+    let h = React.createElement, icons = createIcons(React), PopoverMenu = createPopover(React, icons), Sidebar = createSidebar(React, t, icons, PopoverMenu), TabBar = createTabBar(React, t, icons), Header = createHeader(React, t, icons, PopoverMenu), Timeline = createTimeline(React, t, icons), WorkspaceDrawer = createWorkspaceDrawer(React, t, icons), Interactions = createInteractions(React, t, icons), Composer = createComposer(React, t, icons, PopoverMenu), WorkspaceHome = createWorkspaceHome(React, t, icons), CommandPalette = createCommandPalette(React, t, icons), Modals = createModals(React, t, icons, PopoverMenu);
     return function({ model: m }) {
-      let version = React.useSyncExternalStore(m.subscribe, m.snapshot), [mobileDrawer, setMobileDrawer] = React.useState(!1), [cmdKOpen, setCmdKOpen] = React.useState(!1), [confirm, setConfirm] = React.useState(null), [copiedKey, setCopiedKey] = React.useState(""), [expandedHosts, setExpandedHosts] = React.useState(() => /* @__PURE__ */ new Set()), [expandedWorkspaces, setExpandedWorkspaces] = React.useState(() => /* @__PURE__ */ new Set()), [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY)), [sidebarWidth, setSidebarWidth] = React.useState(() => readSidebarWidth()), [sidebarResizing, setSidebarResizing] = React.useState(!1), [sendKeyMode, setSendKeyMode] = React.useState(() => readSendKeyMode()), [addWs, setAddWs] = React.useState(null), [renameDlg, setRenameDlg] = React.useState(null), [lightbox, setLightbox] = React.useState(null), [actionErrors, setActionErrors] = React.useState({}), dirReqRef = React.useRef(0), sidebarResizeCleanupRef = React.useRef(null), composerTextareaRef = React.useRef(null), autoExpanded = React.useRef(!1), setTabActionError = React.useCallback((tabKey, msg) => {
+      let version = React.useSyncExternalStore(m.subscribe, m.snapshot), [mobileDrawer, setMobileDrawer] = React.useState(!1), [cmdKOpen, setCmdKOpen] = React.useState(!1), [confirm, setConfirm] = React.useState(null), [copiedKey, setCopiedKey] = React.useState(""), [expandedHosts, setExpandedHosts] = React.useState(() => /* @__PURE__ */ new Set()), [expandedWorkspaces, setExpandedWorkspaces] = React.useState(() => /* @__PURE__ */ new Set()), [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY)), [sidebarWidth, setSidebarWidth] = React.useState(() => readSidebarWidth()), [sidebarResizing, setSidebarResizing] = React.useState(!1), [sendKeyMode, setSendKeyMode] = React.useState(() => readSendKeyMode()), [addWs, setAddWs] = React.useState(null), [renameDlg, setRenameDlg] = React.useState(null), [lightbox, setLightbox] = React.useState(null), [actionErrors, setActionErrors] = React.useState({}), [searchOpen, setSearchOpen] = React.useState(!1), [outlineOpen, setOutlineOpen] = React.useState(!1), [drawerMode, setDrawerMode] = React.useState(null), baseTitleRef = React.useRef(null), dirReqRef = React.useRef(0), sidebarResizeCleanupRef = React.useRef(null), composerTextareaRef = React.useRef(null), autoExpanded = React.useRef(!1), setTabActionError = React.useCallback((tabKey, msg) => {
         setActionErrors((prev) => {
           if (!msg) {
             if (!(tabKey in prev)) return prev;
@@ -20290,6 +22189,27 @@ ${t("agentRenameInlineHint")}` : tab.title,
         setAddWs({ hostId, hostLabel: hostLabel2, backends, backend: initialBackend, path: "", title: "", loading: !0, saving: !1 }), loadDirIntoModal(hostId, initialBackend);
       }, active = m.tabs.get(m.selected ?? ""), activeSessionId = active?.target.sessionId, activeJob = active && activeSessionId ? m.watch.jobs.get(keyOf(active.target)) : void 0, activeStatus = activeJob?.offline ? "unavailable" : activeJob?.status === "unknown" ? active?.history?.status : activeJob?.status ?? active?.history?.status;
       React.useEffect(() => {
+        activeSessionId || (setSearchOpen(!1), setOutlineOpen(!1), setDrawerMode(null));
+      }, [activeSessionId]);
+      let titleAttentionCount = [...m.watch.jobs.values()].filter((j) => !j.offline && (j.status === "needs_user_input" || j.status === "failed" || m.unread.has(keyOf(j.target)))).length;
+      React.useEffect(() => {
+        if (typeof pageDocument > "u") return;
+        baseTitleRef.current === null && (baseTitleRef.current = pageDocument.title);
+        let base = baseTitleRef.current;
+        pageDocument.title = titleAttentionCount > 0 ? `(${titleAttentionCount}) ${base}` : base;
+      }, [titleAttentionCount]), React.useEffect(() => () => {
+        typeof pageDocument < "u" && baseTitleRef.current !== null && (pageDocument.title = baseTitleRef.current);
+      }, []);
+      let hasUnsavedWork = [...m.tabs.values()].some(
+        (tab) => tab.draft.trim().length > 0 || (tab.uploads?.some((u) => u.status === "uploading" || u.status === "ready" || u.status === "unknown") ?? !1) || (tab.localQueue?.length ?? 0) > 0
+      );
+      React.useEffect(() => {
+        if (!hasUnsavedWork || typeof page > "u") return;
+        let onBeforeUnload = (e) => {
+          e.preventDefault(), e.returnValue = "";
+        };
+        return page.addEventListener("beforeunload", onBeforeUnload), () => page.removeEventListener("beforeunload", onBeforeUnload);
+      }, [hasUnsavedWork]), React.useEffect(() => {
         !active || !activeSessionId || (!active.models && !active.modelsLoading && !active.modelsError && m.loadModels(active), !active.controls && !active.controlsLoading && !active.controlsError && m.loadControls(active), !active.commands && !active.commandsLoading && !active.commandsError && m.loadCommands(active), activeStatus === "needs_user_input" && !active.interactionsLoading && (!active.interactions || active.interactions.length === 0) && m.loadInteractions(active));
       }, [m, active, activeSessionId, activeStatus]), React.useEffect(() => {
         let update = () => m.setVisible(!pageDocument.hidden);
@@ -20323,10 +22243,30 @@ ${t("agentRenameInlineHint")}` : tab.title,
       React.useEffect(() => {
         let onKey = (event) => {
           if (event.isComposing) return;
-          let mod = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey, keyLower = event.key.toLowerCase();
+          let mod = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey, modShift = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey, keyLower = event.key.toLowerCase();
           if (mod && keyLower === "k") {
             event.preventDefault(), setCmdKOpen((prev) => !prev);
             return;
+          }
+          if (modShift && keyLower === "f") {
+            m.tabs.get(m.selected ?? "")?.target.sessionId && (event.preventDefault(), setOutlineOpen(!1), setSearchOpen(!0));
+            return;
+          }
+          if (event.altKey && !event.metaKey && !event.ctrlKey && !isEditableElement(event.target)) {
+            if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+              let keys = [...m.tabs.keys()];
+              if (keys.length > 1) {
+                event.preventDefault();
+                let idx = keys.indexOf(m.selected ?? ""), step = event.key === "ArrowRight" ? 1 : -1, nextKey = keys[(idx + step + keys.length) % keys.length], nextTab = m.tabs.get(nextKey);
+                nextTab && openTarget(nextTab.target, nextTab.title);
+              }
+              return;
+            }
+            if (!event.shiftKey && event.code === "KeyW") {
+              let cur = m.tabs.get(m.selected ?? "");
+              cur && !cur.busy && !uncertain(cur.receipt) && (event.preventDefault(), m.closeTab(cur));
+              return;
+            }
           }
           if (mod && keyLower === "b" && !isEditableElement(event.target)) {
             event.preventDefault(), toggleSidebar();
@@ -20337,10 +22277,10 @@ ${t("agentRenameInlineHint")}` : tab.title,
             cur && (event.preventDefault(), openTarget({ hostId: cur.target.hostId, backend: cur.target.backend, workspaceId: cur.target.workspaceId }, t("agentNew")), requestAnimationFrame(() => composerTextareaRef.current?.focus()));
             return;
           }
-          event.key === "Escape" && (lightbox ? (event.preventDefault(), setLightbox(null)) : confirm ? (event.preventDefault(), setConfirm(null)) : cmdKOpen ? (event.preventDefault(), setCmdKOpen(!1)) : renameDlg && !renameDlg.busy ? (event.preventDefault(), setRenameDlg(null)) : addWs && !addWs.saving ? (event.preventDefault(), setAddWs(null)) : mobileDrawer && (event.preventDefault(), setMobileDrawer(!1)));
+          event.key === "Escape" && (lightbox ? (event.preventDefault(), setLightbox(null)) : confirm ? (event.preventDefault(), setConfirm(null)) : cmdKOpen ? (event.preventDefault(), setCmdKOpen(!1)) : renameDlg && !renameDlg.busy ? (event.preventDefault(), setRenameDlg(null)) : addWs && !addWs.saving ? (event.preventDefault(), setAddWs(null)) : searchOpen ? (event.preventDefault(), setSearchOpen(!1)) : outlineOpen ? (event.preventDefault(), setOutlineOpen(!1)) : drawerMode ? (event.preventDefault(), setDrawerMode(null)) : mobileDrawer && (event.preventDefault(), setMobileDrawer(!1)));
         };
         return pageDocument.addEventListener("keydown", onKey), () => pageDocument.removeEventListener("keydown", onKey);
-      }, [m, lightbox, confirm, cmdKOpen, renameDlg, addWs, mobileDrawer, toggleSidebar, openTarget]), React.useEffect(() => {
+      }, [m, lightbox, confirm, cmdKOpen, renameDlg, addWs, searchOpen, outlineOpen, drawerMode, mobileDrawer, toggleSidebar, openTarget]), React.useEffect(() => {
         confirm?.tabKey && !m.tabs.has(confirm.tabKey) && setConfirm(null), lightbox && m.tabs.get(lightbox.tabKey)?.imageUrls?.get(lightbox.attachmentId)?.url !== lightbox.url && setLightbox(null);
       }, [confirm, lightbox, m, version]);
       let hostLabel = (id) => m.hosts?.find((row) => row.hostId === id)?.name || id, workspaceLabel = (target) => {
@@ -20571,37 +22511,86 @@ ${t("agentLeave")}` : baseBody;
           }
         ), items;
       }, requiresNativeCua = !!active?.interactions?.some((item) => item.requiresNative), allJobs = [...m.watch.jobs.values()], firstPriorityJob = allJobs.find((j) => !j.offline && j.status === "needs_user_input") ?? allJobs[0], activeHostLabel = active ? hostLabel(active.target.hostId) : "", activeWsLabel = active ? workspaceLabel(active.target) : "", activeFullMeta = active ? [`${activeHostLabel} \xB7 ${active.target.backend} \xB7 ${activeWsLabel}`, active.target.sessionId ? active.title : t("agentNew"), active.target.hostId, active.target.workspaceId, active.target.sessionId].filter(Boolean).join(`
-`) : "", mainBody = active ? active.target.sessionId ? h(
-        React.Fragment,
-        null,
-        h(Timeline, {
-          model: m,
-          tab: active,
-          status: activeStatus,
-          copiedKey,
-          actionError: actionErrors[keyOf(active.target)],
-          onCopy: copyText,
-          onOpenLightbox: setLightbox
-        }),
-        h(Composer, {
-          model: m,
-          tab: active,
-          status: activeStatus,
-          hostLabel: activeHostLabel,
-          workspaceLabel: activeWsLabel,
-          sendKeyMode,
-          dockCards: h(Interactions, {
+`) : "", quoteIntoComposer = (rawText) => {
+        if (!active) return;
+        let fullTrimmed = rawText.trim();
+        if (!fullTrimmed) return;
+        let truncatedChars = fullTrimmed.length > 1200, splitLines = fullTrimmed.slice(0, 1200).split(`
+`), lines = splitLines.slice(0, 12).map((l) => `> ${l}`).join(`
+`), suffix = truncatedChars || splitLines.length > 12 ? `
+> \u2026` : "", block = `${lines}${suffix}
+
+`;
+        active.draft = active.draft.trim() ? `${active.draft.trimEnd()}
+
+${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.current?.focus());
+      }, quotePathIntoComposer = (path) => {
+        if (!active) return;
+        let token = /\s/.test(path) ? `@"${path}" ` : `@${path} `;
+        active.draft = active.draft ? /\s$/.test(active.draft) ? `${active.draft}${token}` : `${active.draft} ${token}` : token, m.emit(), requestAnimationFrame(() => composerTextareaRef.current?.focus());
+      }, mainBody = active ? active.target.sessionId ? h(
+        "div",
+        { className: "agBodySplit" + (drawerMode ? " hasDrawer" : "") },
+        h(
+          "div",
+          { className: "agBodyMain" },
+          h(Timeline, {
             model: m,
             tab: active,
-            fullMeta: activeFullMeta,
-            onRequestNative: (meta, isNeeds) => requestNativeOpen(active.target, meta, isNeeds),
-            onRequestConfirm: wrapConfirm
+            status: activeStatus,
+            copiedKey,
+            actionError: actionErrors[keyOf(active.target)],
+            searchOpen,
+            outlineOpen,
+            onCloseSearch: () => setSearchOpen(!1),
+            onCloseOutline: () => setOutlineOpen(!1),
+            onQuote: quoteIntoComposer,
+            onForkAt: (seq) => {
+              let sessId = active.target.sessionId;
+              if (!sessId) return;
+              let originKey = keyOf(active.target);
+              setTabActionError(originKey, void 0), m.forkSession({
+                hostId: active.target.hostId,
+                backend: active.target.backend,
+                workspaceId: active.target.workspaceId,
+                sessionId: sessId
+              }, seq).then((next) => {
+                next || setTabActionError(originKey, t("agentActionFailed"));
+              }, () => setTabActionError(originKey, t("agentActionFailed")));
+            },
+            onCopy: copyText,
+            onOpenLightbox: setLightbox
           }),
-          onToggleSendKeyMode: toggleSendKeyMode,
-          onRequestConfirm: wrapConfirm,
-          onRequestInterrupt: (meta) => requestInterrupt(active, meta),
-          textareaRef: composerTextareaRef
-        })
+          h(Composer, {
+            model: m,
+            tab: active,
+            status: activeStatus,
+            hostLabel: activeHostLabel,
+            workspaceLabel: activeWsLabel,
+            sendKeyMode,
+            dockCards: h(Interactions, {
+              model: m,
+              tab: active,
+              fullMeta: activeFullMeta,
+              onRequestNative: (meta, isNeeds) => requestNativeOpen(active.target, meta, isNeeds),
+              onRequestConfirm: wrapConfirm
+            }),
+            onToggleSendKeyMode: toggleSendKeyMode,
+            onRequestConfirm: wrapConfirm,
+            onRequestInterrupt: (meta) => requestInterrupt(active, meta),
+            textareaRef: composerTextareaRef
+          })
+        ),
+        drawerMode ? h(WorkspaceDrawer, {
+          model: m,
+          tab: active,
+          mode: drawerMode,
+          copiedKey,
+          onChangeMode: setDrawerMode,
+          onClose: () => setDrawerMode(null),
+          onCopy: copyText,
+          onQuotePath: quotePathIntoComposer
+        }) : null
       ) : h(WorkspaceHome, {
         model: m,
         tab: active,
@@ -20680,6 +22669,11 @@ ${t("agentLeave")}` : baseBody;
           h(
             "main",
             { className: "agMain" },
+            h(TabBar, {
+              model: m,
+              hostLabel,
+              workspaceLabel
+            }),
             h(Header, {
               model: m,
               tab: active,
@@ -20688,6 +22682,16 @@ ${t("agentLeave")}` : baseBody;
               workspaceLabel: activeWsLabel,
               requiresNativeCua,
               sidebarCollapsed,
+              searchOpen,
+              outlineOpen,
+              drawerMode,
+              onToggleSearch: () => {
+                setOutlineOpen(!1), setSearchOpen((prev) => !prev);
+              },
+              onToggleOutline: () => {
+                setSearchOpen(!1), setOutlineOpen((prev) => !prev);
+              },
+              onToggleDrawer: (mode) => setDrawerMode((prev) => prev === mode ? null : mode),
               onExpandSidebar: expandSidebar,
               onOpenMobileDrawer: () => setMobileDrawer(!0),
               onCopy: copyText,

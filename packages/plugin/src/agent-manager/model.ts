@@ -260,11 +260,100 @@ function targetOf(t: Target): Target {
 }
 
 /** One instance per authorization generation. No message bodies or history leave memory. */
+export type GitScope = 'all' | 'staged' | 'unstaged'
+export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'untracked' | 'unmerged'
+export type GitFileEntry = {
+  path: string
+  oldPath?: string
+  status: GitFileStatus
+  staged: boolean
+  unstaged: boolean
+  additions: number | null
+  deletions: number | null
+  isBinary: boolean
+}
+export type GitStatus = {
+  isGitRepo: boolean
+  branch?: string
+  headShortSha?: string
+  hasHead: boolean
+  scope: GitScope
+  turnId?: string
+  files: GitFileEntry[]
+  totalFiles: number
+  truncated: boolean
+  totalAdditions: number
+  totalDeletions: number
+}
+export type GitDiff = {
+  isGitRepo: boolean
+  path?: string
+  scope: GitScope
+  turnId?: string
+  diff: string
+  bytes: number
+  lines: number
+  additions: number
+  deletions: number
+  isBinary: boolean
+  truncated: boolean
+  truncatedReason?: 'max-bytes' | 'max-lines'
+}
+export type GitTurnSummary = {
+  turnId: string
+  nativeTurnId?: string
+  turnIndex: number
+  startedAt: number
+  endedAt: number
+  outcome: 'completed' | 'stopped' | 'failed'
+  files: GitFileEntry[]
+  totalFiles: number
+  truncated: boolean
+  totalAdditions: number
+  totalDeletions: number
+}
+export type GitTurns = {
+  isGitRepo: boolean
+  branch?: string
+  headShortSha?: string
+  turns: GitTurnSummary[]
+}
+export type WorkspaceFileEntry = {
+  name: string
+  type: 'file' | 'directory' | 'other'
+  size?: number
+}
+export type WorkspaceFileListing = {
+  path: string
+  entries: WorkspaceFileEntry[]
+  truncated: boolean
+}
+export type WorkspaceFileRead = {
+  path: string
+  text: string
+  offset: number
+  lines: number
+  eof: boolean
+  version: string
+}
+export type WorkspaceFileDownload = {
+  name: string
+  bytes: number
+  data: string
+}
+export type ArchivedListState = {
+  sessions: SessionSummary[]
+  nextOffset: number | null
+  loading?: boolean
+  error?: boolean
+}
+
 export class AgentManager {
   readonly watch: AgentWatch
   readonly tabs = new Map<string, Tab>()
   readonly favorites = new Map<string, Favorite>()
   readonly unread = new Set<string>()
+  readonly archivedLists = new Map<string, ArchivedListState>()
   private visible = false
   private readonly dispatched = new Set<string>()
   private readonly replies = new Map<string, number>()
@@ -376,6 +465,7 @@ export class AgentManager {
     this.hosts = undefined
     this.catalogs.clear()
     this.lists.clear()
+    this.archivedLists.clear()
     this.favorites.clear()
     this.loading.clear()
     this.errors.clear()
@@ -592,7 +682,12 @@ export class AgentManager {
         if (this.watch.jobs.has(key)) this.follow(target, false)
         const tab = this.tabs.get(key)
         if (tab && !tab.busy && !uncertain(tab.receipt)) this.closeTab(tab)
+        this.archivedLists.delete(wsKey)
       } else {
+        const prev = this.archivedLists.get(wsKey)
+        if (prev) {
+          this.archivedLists.set(wsKey, { ...prev, sessions: prev.sessions.filter(s => s.sessionId !== target.sessionId) })
+        }
         await this.list(wsTarget)
       }
       return true
@@ -600,11 +695,49 @@ export class AgentManager {
     return res === true
   }
 
-  async forkSession(target: SessionTarget): Promise<Tab | undefined> {
+  async loadArchivedSessions(target: Workspace, more = false): Promise<void> {
+    if (!sessionCapabilities(target.backend).unarchive) return
+    const wsKey = keyOf(target)
+    const prev = this.archivedLists.get(wsKey)
+    if (prev?.loading) return
+    const offset = more ? (prev?.nextOffset ?? 0) : 0
+    if (more && prev?.nextOffset == null) return
+    this.archivedLists.set(wsKey, {
+      sessions: more ? (prev?.sessions ?? []) : [],
+      nextOffset: more ? (prev?.nextOffset ?? null) : null,
+      loading: true,
+    })
+    this.emit()
+    try {
+      const res = await this.call<List>('archivedSessions', { ...targetOf(target), offset, limit: 30 })
+      if (this.disposed) return
+      const existing = more ? (prev?.sessions ?? []) : []
+      const seen = new Set(existing.map(s => s.sessionId))
+      const merged = [...existing, ...(res.sessions ?? []).filter(s => !seen.has(s.sessionId))]
+      this.archivedLists.set(wsKey, {
+        sessions: merged,
+        nextOffset: res.nextOffset ?? null,
+        loading: false,
+      })
+    } catch {
+      if (this.disposed) return
+      this.archivedLists.set(wsKey, {
+        sessions: prev?.sessions ?? [],
+        nextOffset: prev?.nextOffset ?? null,
+        loading: false,
+        error: true,
+      })
+    }
+    this.emit()
+  }
+
+  async forkSession(target: SessionTarget, atSeq?: number): Promise<Tab | undefined> {
     if (!sessionCapabilities(target.backend).fork) return undefined
+    if (atSeq !== undefined && target.backend !== 'harness') return undefined
     const key = keyOf(target)
     return this.runMutation(`fork:${key}`, async () => {
-      const forked = await this.call<{ sessionId: string }>('forkSession', targetOf(target))
+      const payload = atSeq !== undefined ? { ...targetOf(target), atSeq } : targetOf(target)
+      const forked = await this.call<{ sessionId: string }>('forkSession', payload)
       if (this.disposed || !forked.sessionId) return undefined
       const wsTarget: Workspace = { hostId: target.hostId, backend: target.backend, workspaceId: target.workspaceId }
       const wsKey = keyOf(wsTarget)
@@ -615,6 +748,50 @@ export class AgentManager {
       void this.list(wsTarget)
       return nextTab
     })
+  }
+
+  async getGitStatus(target: SessionTarget, opts?: { scope?: GitScope; turnId?: string }, signal?: AbortSignal): Promise<GitStatus> {
+    return this.call<GitStatus>('gitStatus', {
+      ...targetOf(target),
+      ...(opts?.scope !== undefined ? { scope: opts.scope } : {}),
+      ...(opts?.turnId !== undefined ? { turnId: opts.turnId } : {}),
+    }, signal)
+  }
+
+  async getGitDiff(
+    target: SessionTarget,
+    opts?: { path?: string; scope?: GitScope; contextLines?: number; turnId?: string },
+    signal?: AbortSignal,
+  ): Promise<GitDiff> {
+    return this.call<GitDiff>('gitDiff', {
+      ...targetOf(target),
+      ...(opts?.path !== undefined ? { path: opts.path } : {}),
+      ...(opts?.scope !== undefined ? { scope: opts.scope } : {}),
+      ...(opts?.contextLines !== undefined ? { contextLines: opts.contextLines } : {}),
+      ...(opts?.turnId !== undefined ? { turnId: opts.turnId } : {}),
+    }, signal)
+  }
+
+  async getGitTurns(target: SessionTarget, signal?: AbortSignal): Promise<GitTurns> {
+    return this.call<GitTurns>('gitTurns', targetOf(target), signal)
+  }
+
+  async listWorkspaceFiles(target: SessionTarget, path: string, signal?: AbortSignal): Promise<WorkspaceFileListing> {
+    return this.call<WorkspaceFileListing>('workspaceFilesList', { ...targetOf(target), path }, signal)
+  }
+
+  async readWorkspaceFile(
+    target: SessionTarget,
+    path: string,
+    offset = 1,
+    limit = 200,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceFileRead> {
+    return this.call<WorkspaceFileRead>('workspaceFilesRead', { ...targetOf(target), path, offset, limit }, signal)
+  }
+
+  async downloadWorkspaceFile(target: SessionTarget, path: string, signal?: AbortSignal): Promise<WorkspaceFileDownload> {
+    return this.call<WorkspaceFileDownload>('workspaceFilesDownload', { ...targetOf(target), path }, signal)
   }
 
   async searchSessions(target: Workspace, query: string): Promise<void> {
@@ -668,9 +845,14 @@ export class AgentManager {
     tab.queueError = undefined
     this.revokeTabImages(tab)
     this.revokeTabUploads(tab, true)
+    const prevKeys = [...this.tabs.keys()]
+    const closedIdx = prevKeys.indexOf(key)
     this.tabs.delete(key)
     if (this.selected === key) {
-      this.selected = [...this.tabs.keys()].at(-1)
+      const remaining = [...this.tabs.keys()]
+      this.selected = remaining.length > 0
+        ? remaining[Math.min(Math.max(0, closedIdx), remaining.length - 1)]
+        : undefined
       const next = this.tabs.get(this.selected ?? '')
       if (next) this.open(next.target, next.title)
     }

@@ -27,7 +27,9 @@ import {
 } from './ui/shared.js'
 import { createSidebar, type SidebarProps } from './ui/sidebar.js'
 import { agentStylesCss } from './ui/styles.js'
+import { createTabBar, type TabBarProps } from './ui/tab-bar.js'
 import { createTimeline, type TimelineProps } from './ui/timeline.js'
+import { createWorkspaceDrawer, type DrawerMode, type WorkspaceDrawerProps } from './ui/workspace-drawer.js'
 import { createWorkspaceHome, type WorkspaceHomeProps } from './ui/workspace-home.js'
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -42,8 +44,10 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
   const icons = createIcons(React)
   const PopoverMenu = createPopover(React, icons)
   const Sidebar = createSidebar(React, t, icons, PopoverMenu)
+  const TabBar = createTabBar(React, t, icons)
   const Header = createHeader(React, t, icons, PopoverMenu)
   const Timeline = createTimeline(React, t, icons)
+  const WorkspaceDrawer = createWorkspaceDrawer(React, t, icons)
   const Interactions = createInteractions(React, t, icons)
   const Composer = createComposer(React, t, icons, PopoverMenu)
   const WorkspaceHome = createWorkspaceHome(React, t, icons)
@@ -66,6 +70,10 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     const [renameDlg, setRenameDlg] = React.useState<RenameModalState | null>(null)
     const [lightbox, setLightbox] = React.useState<{ tabKey: string; attachmentId: string; url: string; alt: string } | null>(null)
     const [actionErrors, setActionErrors] = React.useState<Record<string, string>>({})
+    const [searchOpen, setSearchOpen] = React.useState(false)
+    const [outlineOpen, setOutlineOpen] = React.useState(false)
+    const [drawerMode, setDrawerMode] = React.useState<DrawerMode | null>(null)
+    const baseTitleRef = React.useRef<string | null>(null)
     const dirReqRef = React.useRef(0)
     const sidebarResizeCleanupRef = React.useRef<(() => void) | null>(null)
     const composerTextareaRef = React.useRef<HTMLTextAreaElement | null>(null)
@@ -112,6 +120,50 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     const activeStatus = activeJob?.offline
       ? 'unavailable'
       : activeJob?.status === 'unknown' ? active?.history?.status : activeJob?.status ?? active?.history?.status
+
+    // Reset session-scoped overlays when switching to workspace home or closing tabs.
+    React.useEffect(() => {
+      if (!activeSessionId) {
+        setSearchOpen(false)
+        setOutlineOpen(false)
+        setDrawerMode(null)
+      }
+    }, [activeSessionId])
+
+    // P4-A: Update browser tab title with online attention/failed/unread count (no desktop notifications or sound).
+    const attentionJobs = [...m.watch.jobs.values()]
+    const titleAttentionCount = attentionJobs.filter(j => !j.offline && (
+      j.status === 'needs_user_input'
+      || j.status === 'failed'
+      || m.unread.has(keyOf(j.target))
+    )).length
+    React.useEffect(() => {
+      if (typeof document === 'undefined') return
+      if (baseTitleRef.current === null) baseTitleRef.current = document.title
+      const base = baseTitleRef.current
+      document.title = titleAttentionCount > 0 ? `(${titleAttentionCount}) ${base}` : base
+    }, [titleAttentionCount])
+    React.useEffect(() => () => {
+      if (typeof document !== 'undefined' && baseTitleRef.current !== null) {
+        document.title = baseTitleRef.current
+      }
+    }, [])
+
+    // P4-A: Warn before page unload when any open tab holds unsent draft, active upload, or queued messages (in-memory only).
+    const hasUnsavedWork = [...m.tabs.values()].some(tab =>
+      tab.draft.trim().length > 0
+      || (tab.uploads?.some(u => u.status === 'uploading' || u.status === 'ready' || u.status === 'unknown') ?? false)
+      || ((tab.localQueue?.length ?? 0) > 0),
+    )
+    React.useEffect(() => {
+      if (!hasUnsavedWork || typeof window === 'undefined') return
+      const onBeforeUnload = (e: BeforeUnloadEvent) => {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+      window.addEventListener('beforeunload', onBeforeUnload)
+      return () => window.removeEventListener('beforeunload', onBeforeUnload)
+    }, [hasUnsavedWork])
 
     React.useEffect(() => {
       if (!active || !activeSessionId) return
@@ -182,16 +234,48 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
       m.open(target, title)
     }, [m])
 
-    // Global keyboard shortcuts: Cmd/Ctrl+K (palette), Cmd/Ctrl+B (sidebar), Cmd/Ctrl+N (new thread), Esc (dismiss)
+    // Global keyboard shortcuts: Cmd/Ctrl+K (palette), Cmd/Ctrl+Shift+F (in-thread search), Cmd/Ctrl+B (sidebar), Cmd/Ctrl+N (new thread), Alt+←/→ (tabs), Alt+W (close tab), Esc (dismiss)
     React.useEffect(() => {
       const onKey = (event: KeyboardEvent) => {
         if (event.isComposing) return
         const mod = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
+        const modShift = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey
         const keyLower = event.key.toLowerCase()
         if (mod && keyLower === 'k') {
           event.preventDefault()
           setCmdKOpen(prev => !prev)
           return
+        }
+        if (modShift && keyLower === 'f') {
+          const cur = m.tabs.get(m.selected ?? '')
+          if (cur?.target.sessionId) {
+            event.preventDefault()
+            setOutlineOpen(false)
+            setSearchOpen(true)
+          }
+          return
+        }
+        if (event.altKey && !event.metaKey && !event.ctrlKey && !isEditableElement(event.target)) {
+          if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+            const keys = [...m.tabs.keys()]
+            if (keys.length > 1) {
+              event.preventDefault()
+              const idx = keys.indexOf(m.selected ?? '')
+              const step = event.key === 'ArrowRight' ? 1 : -1
+              const nextKey = keys[(idx + step + keys.length) % keys.length]!
+              const nextTab = m.tabs.get(nextKey)
+              if (nextTab) openTarget(nextTab.target, nextTab.title)
+            }
+            return
+          }
+          if (!event.shiftKey && event.code === 'KeyW') {
+            const cur = m.tabs.get(m.selected ?? '')
+            if (cur && !cur.busy && !uncertain(cur.receipt)) {
+              event.preventDefault()
+              m.closeTab(cur)
+            }
+            return
+          }
         }
         if (mod && keyLower === 'b' && !isEditableElement(event.target)) {
           event.preventDefault()
@@ -213,12 +297,15 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           else if (cmdKOpen) { event.preventDefault(); setCmdKOpen(false) }
           else if (renameDlg && !renameDlg.busy) { event.preventDefault(); setRenameDlg(null) }
           else if (addWs && !addWs.saving) { event.preventDefault(); setAddWs(null) }
+          else if (searchOpen) { event.preventDefault(); setSearchOpen(false) }
+          else if (outlineOpen) { event.preventDefault(); setOutlineOpen(false) }
+          else if (drawerMode) { event.preventDefault(); setDrawerMode(null) }
           else if (mobileDrawer) { event.preventDefault(); setMobileDrawer(false) }
         }
       }
       document.addEventListener('keydown', onKey)
       return () => document.removeEventListener('keydown', onKey)
-    }, [m, lightbox, confirm, cmdKOpen, renameDlg, addWs, mobileDrawer, toggleSidebar, openTarget])
+    }, [m, lightbox, confirm, cmdKOpen, renameDlg, addWs, searchOpen, outlineOpen, drawerMode, mobileDrawer, toggleSidebar, openTarget])
 
     React.useEffect(() => {
       if (confirm?.tabKey && !m.tabs.has(confirm.tabKey)) setConfirm(null)
@@ -540,6 +627,29 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
       ? [`${activeHostLabel} · ${active.target.backend} · ${activeWsLabel}`, active.target.sessionId ? active.title : t('agentNew'), active.target.hostId, active.target.workspaceId, active.target.sessionId].filter(Boolean).join('\n')
       : ''
 
+    const quoteIntoComposer = (rawText: string) => {
+      if (!active) return
+      const fullTrimmed = rawText.trim()
+      if (!fullTrimmed) return
+      const truncatedChars = fullTrimmed.length > 1200
+      const trimmed = fullTrimmed.slice(0, 1200)
+      const splitLines = trimmed.split('\n')
+      const lines = splitLines.slice(0, 12).map(l => `> ${l}`).join('\n')
+      const suffix = (truncatedChars || splitLines.length > 12) ? '\n> …' : ''
+      const block = `${lines}${suffix}\n\n`
+      active.draft = active.draft.trim() ? `${active.draft.trimEnd()}\n\n${block}` : block
+      m.emit()
+      requestAnimationFrame(() => composerTextareaRef.current?.focus())
+    }
+
+    const quotePathIntoComposer = (path: string) => {
+      if (!active) return
+      const token = /\s/.test(path) ? `@"${path}" ` : `@${path} `
+      active.draft = active.draft ? (/\s$/.test(active.draft) ? `${active.draft}${token}` : `${active.draft} ${token}`) : token
+      m.emit()
+      requestAnimationFrame(() => composerTextareaRef.current?.focus())
+    }
+
     const mainBody = !active
       ? h('div', { className: 'agEmptyStage' },
         h('div', { style: { color: 'var(--ag-dim)', marginBottom: 4 } }, icons.terminal(28)),
@@ -579,35 +689,65 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
           onActionError: msg => setTabActionError(keyOf(active.target), msg),
         } satisfies WorkspaceHomeProps)
-        : h(React.Fragment, null,
-          h(Timeline, {
-            model: m,
-            tab: active,
-            status: activeStatus,
-            copiedKey,
-            actionError: actionErrors[keyOf(active.target)],
-            onCopy: copyText,
-            onOpenLightbox: setLightbox,
-          } satisfies TimelineProps),
-          h(Composer, {
-            model: m,
-            tab: active,
-            status: activeStatus,
-            hostLabel: activeHostLabel,
-            workspaceLabel: activeWsLabel,
-            sendKeyMode,
-            dockCards: h(Interactions, {
+        : h('div', { className: 'agBodySplit' + (drawerMode ? ' hasDrawer' : '') },
+          h('div', { className: 'agBodyMain' },
+            h(Timeline, {
               model: m,
               tab: active,
-              fullMeta: activeFullMeta,
-              onRequestNative: (meta, isNeeds) => requestNativeOpen(active.target, meta, isNeeds),
+              status: activeStatus,
+              copiedKey,
+              actionError: actionErrors[keyOf(active.target)],
+              searchOpen,
+              outlineOpen,
+              onCloseSearch: () => setSearchOpen(false),
+              onCloseOutline: () => setOutlineOpen(false),
+              onQuote: quoteIntoComposer,
+              onForkAt: seq => {
+                const sessId = active.target.sessionId
+                if (!sessId) return
+                const originKey = keyOf(active.target)
+                setTabActionError(originKey, undefined)
+                void m.forkSession({
+                  hostId: active.target.hostId,
+                  backend: active.target.backend,
+                  workspaceId: active.target.workspaceId,
+                  sessionId: sessId,
+                }, seq).then(next => {
+                  if (!next) setTabActionError(originKey, t('agentActionFailed'))
+                }, () => setTabActionError(originKey, t('agentActionFailed')))
+              },
+              onCopy: copyText,
+              onOpenLightbox: setLightbox,
+            } satisfies TimelineProps),
+            h(Composer, {
+              model: m,
+              tab: active,
+              status: activeStatus,
+              hostLabel: activeHostLabel,
+              workspaceLabel: activeWsLabel,
+              sendKeyMode,
+              dockCards: h(Interactions, {
+                model: m,
+                tab: active,
+                fullMeta: activeFullMeta,
+                onRequestNative: (meta, isNeeds) => requestNativeOpen(active.target, meta, isNeeds),
+                onRequestConfirm: wrapConfirm,
+              } satisfies InteractionsProps),
+              onToggleSendKeyMode: toggleSendKeyMode,
               onRequestConfirm: wrapConfirm,
-            } satisfies InteractionsProps),
-            onToggleSendKeyMode: toggleSendKeyMode,
-            onRequestConfirm: wrapConfirm,
-            onRequestInterrupt: meta => requestInterrupt(active, meta),
-            textareaRef: composerTextareaRef,
-          } satisfies ComposerProps))
+              onRequestInterrupt: meta => requestInterrupt(active, meta),
+              textareaRef: composerTextareaRef,
+            } satisfies ComposerProps)),
+          drawerMode ? h(WorkspaceDrawer, {
+            model: m,
+            tab: active,
+            mode: drawerMode,
+            copiedKey,
+            onChangeMode: setDrawerMode,
+            onClose: () => setDrawerMode(null),
+            onCopy: copyText,
+            onQuotePath: quotePathIntoComposer,
+          } satisfies WorkspaceDrawerProps) : null)
 
     return h('div', { className: 'dshAgents' },
       h('style', null, agentStylesCss),
@@ -639,6 +779,11 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
         workspaceLabel,
       } satisfies SidebarProps),
       h('main', { className: 'agMain' },
+        h(TabBar, {
+          model: m,
+          hostLabel,
+          workspaceLabel,
+        } satisfies TabBarProps),
         h(Header, {
           model: m,
           tab: active,
@@ -647,6 +792,18 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           workspaceLabel: activeWsLabel,
           requiresNativeCua,
           sidebarCollapsed,
+          searchOpen,
+          outlineOpen,
+          drawerMode,
+          onToggleSearch: () => {
+            setOutlineOpen(false)
+            setSearchOpen(prev => !prev)
+          },
+          onToggleOutline: () => {
+            setSearchOpen(false)
+            setOutlineOpen(prev => !prev)
+          },
+          onToggleDrawer: mode => setDrawerMode(prev => prev === mode ? null : mode),
           onExpandSidebar: expandSidebar,
           onOpenMobileDrawer: () => setMobileDrawer(true),
           onCopy: copyText,

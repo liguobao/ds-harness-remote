@@ -14,6 +14,12 @@ export type HeaderProps = {
   workspaceLabel: string
   requiresNativeCua: boolean
   sidebarCollapsed: boolean
+  searchOpen: boolean
+  outlineOpen: boolean
+  drawerMode: 'changes' | 'files' | null
+  onToggleSearch: () => void
+  onToggleOutline: () => void
+  onToggleDrawer: (mode: 'changes' | 'files') => void
   onExpandSidebar: () => void
   onOpenMobileDrawer: () => void
   onCopy: (id: string, value: string) => void
@@ -287,6 +293,39 @@ export function createHeader(
           disabled: m.writing || m.loading.has('native'),
           onClick: () => props.onRequestNative(fullMeta, true),
         }, icons.external(12), t('agentHandle')) : null,
+        sessionId ? h(React.Fragment, null,
+          h('button', {
+            type: 'button',
+            className: 'agIconBtn' + (props.searchOpen ? ' isActive' : ''),
+            title: `${t('agentInThreadSearch')} (⌘⇧F)`,
+            'aria-label': t('agentInThreadSearch'),
+            'aria-pressed': props.searchOpen,
+            onClick: props.onToggleSearch,
+          }, icons.search(13)),
+          h('button', {
+            type: 'button',
+            className: 'agIconBtn' + (props.outlineOpen ? ' isActive' : ''),
+            title: t('agentTurnOutline'),
+            'aria-label': t('agentTurnOutline'),
+            'aria-pressed': props.outlineOpen,
+            onClick: props.onToggleOutline,
+          }, icons.listOutline(13)),
+          h('button', {
+            type: 'button',
+            className: 'agIconBtn' + (props.drawerMode === 'changes' ? ' isActive' : ''),
+            title: t('agentGitChanges'),
+            'aria-label': t('agentGitChanges'),
+            'aria-pressed': props.drawerMode === 'changes',
+            onClick: () => props.onToggleDrawer('changes'),
+          }, icons.gitBranch(13)),
+          h('button', {
+            type: 'button',
+            className: 'agIconBtn' + (props.drawerMode === 'files' ? ' isActive' : ''),
+            title: t('agentFilesTitle'),
+            'aria-label': t('agentFilesTitle'),
+            'aria-pressed': props.drawerMode === 'files',
+            onClick: () => props.onToggleDrawer('files'),
+          }, icons.folderTree(13))) : null,
         sessionId
           ? h('button', {
             type: 'button',

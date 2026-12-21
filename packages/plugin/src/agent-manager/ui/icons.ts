@@ -36,6 +36,7 @@ export function createIcons(React: ClientReact) {
       strokeWidth: 1.55, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
       style: { flex: '0 0 auto' },
     }, h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })),
+    chevronLeft: (size = 12) => svg(['M15 18l-6-6 6-6'], size),
     chevronRight: (size = 12) => svg(['M9 18l6-6-6-6'], size),
     chevronDown: (size = 12) => svg(['M6 9l6 6 6-6'], size),
     more: (size = 14) => h('svg', {
@@ -108,6 +109,13 @@ export function createIcons(React: ClientReact) {
     layers: (size = 12) => svg(['M12 2L2 7l10 5 10-5-10-5z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'], size),
     plug: (size = 12) => svg(['M12 22v-5', 'M9 8V2', 'M15 8V2', 'M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z'], size),
     wrench: (size = 12) => svg(['M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'], size),
+    gitBranch: (size = 13) => svg(['M6 3v12', 'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M18 9a9 9 0 0 1-9 9'], size),
+    folderTree: (size = 13) => svg(['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z', 'M9 12h6', 'M9 16h4'], size),
+    download: (size = 12) => svg(['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'], size),
+    quote: (size = 12) => svg(['M3 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2H4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h2c0 2-1 3-3 4', 'M14 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2h-4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h2c0 2-1 3-3 4'], size),
+    listOutline: (size = 13) => svg(['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'], size),
+    chevronUp: (size = 12) => svg(['M18 15l-6-6-6 6'], size),
+    restore: (size = 12) => svg(['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5'], size),
     toolIcon(kind: ToolSemanticKind, size = 12) {
       switch (kind) {
         case 'read': return this.fileText(size)
