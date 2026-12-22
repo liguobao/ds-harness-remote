@@ -146,7 +146,8 @@ export type ControlSelectResult =
 
 export type Tab = {
   target: Target; title: string; draft: string; busy: boolean; error?: boolean
-  action?: 'create' | 'send' | 'interrupt'
+  action?: 'create' | 'send' | 'interrupt' | 'queue_edit'
+  pendingQueueText?: string
   history?: History; reading?: AbortController; receipt?: Receipt; request: number
   liveDelta?: LiveDelta; modelRetry?: ModelRetryState; streamEpoch?: number
   models?: SessionModels; modelsLoading?: boolean; modelsError?: boolean
@@ -364,6 +365,8 @@ export class AgentManager {
   private readonly compactionTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly compactionPolls = new Map<string, number>()
   private readonly holdingTimeouts = new Set<string>()
+  private readonly queueRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly queueBusyRetries = new Map<string, number>()
   private streamId = 0
   private streamKey?: string
   private streamAbort?: AbortController
@@ -432,6 +435,9 @@ export class AgentManager {
 
   close(): void {
     this.disposed = true
+    for (const timer of this.queueRetryTimers.values()) clearTimeout(timer)
+    this.queueRetryTimers.clear()
+    this.queueBusyRetries.clear()
     this.stopStream()
     this.lifetime.abort()
     this.peeks.clear()
@@ -823,11 +829,21 @@ export class AgentManager {
     if (this.searchResults.delete(wsKey)) this.emit()
   }
 
+  private cancelQueueRetry(key: string): void {
+    const timer = this.queueRetryTimers.get(key)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      this.queueRetryTimers.delete(key)
+    }
+  }
+
   closeTab(tab: Tab): void {
     const key = keyOf(tab.target)
     if (tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab) return
     tab.reading?.abort()
     this.cancelCompactionPoll(key)
+    this.cancelQueueRetry(key)
+    this.queueBusyRetries.delete(key)
     tab.liveDelta = undefined
     tab.modelRetry = undefined
     tab.interactions = undefined
@@ -1972,6 +1988,14 @@ export class AgentManager {
         } else if (receipt.status === 'rejected') {
           queuedItem.unconfirmed = false
           queuedItem.error = receipt.reason || 'SEND_FAILED'
+          queuedItem.operationId = crypto.randomUUID()
+        }
+      } else if (tab.action === 'queue_edit') {
+        if (receipt.status === 'accepted') {
+          tab.pendingQueueText = undefined
+        } else if (receipt.status === 'rejected') {
+          if (tab.pendingQueueText) this.restoreTextToDraft(tab, tab.pendingQueueText)
+          tab.pendingQueueText = undefined
         }
       } else if (receipt.status === 'accepted' && tab.action === 'send') {
         tab.draft = ''
@@ -1991,15 +2015,18 @@ export class AgentManager {
     const key = keyOf(tab.target)
     if (this.disposed || this.tabs.get(key) !== tab || tab.busy || !uncertain(tab.receipt) || !tab.receipt) return
     const { operationId } = tab.receipt
-    const wasSend = tab.action === 'send'
+    const action = tab.action
     tab.receipt = undefined
     const queuedItem = tab.localQueue?.find(entry => entry.operationId === operationId)
     if (queuedItem) {
       queuedItem.unconfirmed = false
       queuedItem.error = undefined
+      queuedItem.operationId = crypto.randomUUID()
+    } else if (action === 'queue_edit') {
+      tab.pendingQueueText = undefined
     } else {
       tab.draft = ''
-      if (wasSend) this.consumeSentUploads(tab)
+      if (action === 'send') this.consumeSentUploads(tab)
     }
     this.emit()
   }
@@ -2095,42 +2122,42 @@ export class AgentManager {
       if (tab.busy || uncertain(tab.receipt) || this.loading.has('native')) return false
       const targetItem = tab.serverQueue?.find(item => item.id === itemId)
       if (!targetItem || tab.queueBusy?.[itemId] || (targetItem.attachmentCount ?? 0) > 0 || targetItem.truncated || !nextText.trim()) return false
-      const removed = await this.removeHarnessQueueItem(tab, itemId, 'edit')
-      if (removed !== 'accepted') {
-        if (!this.disposed && this.tabs.get(key) === tab) {
-          this.setQueueBusy(tab, itemId, undefined)
-          this.emit()
-        }
-        return false
-      }
-      const sendOpId = crypto.randomUUID()
+      tab.busy = true
       try {
-        const sent = this.verifiedReceipt(tab, sendOpId, await this.call<Receipt>('send', {
-          ...tab.target,
-          operationId: sendOpId,
-          message: nextText,
-        }))
-        if (this.disposed || this.tabs.get(key) !== tab) return false
-        if (sent.status !== 'accepted') {
-          if (uncertain(sent)) {
-            tab.action = 'send'
-            tab.receipt = sent
+        const removed = await this.removeHarnessQueueItem(tab, itemId, 'edit')
+        if (removed !== 'accepted' || this.disposed || this.tabs.get(key) !== tab) return false
+        const sendOpId = crypto.randomUUID()
+        try {
+          const sent = this.verifiedReceipt(tab, sendOpId, await this.call<Receipt>('send', {
+            ...tab.target,
+            operationId: sendOpId,
+            message: nextText,
+          }))
+          if (this.disposed || this.tabs.get(key) !== tab) return false
+          if (sent.status !== 'accepted') {
+            if (uncertain(sent)) {
+              tab.action = 'queue_edit'
+              tab.receipt = sent
+              tab.pendingQueueText = nextText
+            } else {
+              this.restoreTextToDraft(tab, nextText)
+            }
+            tab.queueError = sent.reason || 'QUEUE_ACTION_FAILED'
+            return false
           }
-          this.restoreTextToDraft(tab, nextText)
-          tab.queueError = sent.reason || 'QUEUE_ACTION_FAILED'
+          void this.read(tab)
+          return true
+        } catch {
+          if (!this.disposed && this.tabs.get(key) === tab) {
+            tab.action = 'queue_edit'
+            tab.receipt = { operationId: sendOpId, status: 'unknown' }
+            tab.pendingQueueText = nextText
+            tab.queueError = 'QUEUE_ACTION_FAILED'
+          }
           return false
         }
-        void this.read(tab)
-        return true
-      } catch {
-        if (!this.disposed && this.tabs.get(key) === tab) {
-          tab.action = 'send'
-          tab.receipt = { operationId: sendOpId, status: 'unknown' }
-          this.restoreTextToDraft(tab, nextText)
-          tab.queueError = 'QUEUE_ACTION_FAILED'
-        }
-        return false
       } finally {
+        tab.busy = false
         if (!this.disposed && this.tabs.get(key) === tab) {
           this.setQueueBusy(tab, itemId, undefined)
           this.emit()
@@ -2163,6 +2190,8 @@ export class AgentManager {
     const next = list.slice(0, idx).concat(list.slice(idx + 1))
     tab.localQueue = next.length > 0 ? next : undefined
     if (!tab.localQueue) {
+      this.cancelQueueRetry(key)
+      this.queueBusyRetries.delete(key)
       tab.queuePaused = false
       tab.queueError = undefined
     }
@@ -2239,6 +2268,7 @@ export class AgentManager {
       if (receipt.status === 'rejected') {
         this.dispatched.delete(key)
         item.sending = false
+        item.operationId = crypto.randomUUID()
         item.error = receipt.reason || 'STEER_FAILED'
         tab.queueError = item.error
         return false
@@ -2271,30 +2301,48 @@ export class AgentManager {
       const candidates = tab.serverQueue ?? []
       const last = [...candidates].reverse().find(item => !(item.attachmentCount ?? 0) && !item.truncated && !tab.queueBusy?.[item.id])
       if (!last) return false
-      const removed = await this.removeHarnessQueueItem(tab, last.id, 'remove')
-      if (removed !== 'accepted' || this.disposed || this.tabs.get(key) !== tab) return false
-      if (tab.draft.length > 0 || (tab.uploads && tab.uploads.length > 0)) {
-        // User started typing or attached a file while removing: re-enqueue instead of losing text.
-        try {
-          const requeued = await this.call<Receipt>('send', {
-            ...tab.target,
-            operationId: crypto.randomUUID(),
-            message: last.text,
-          })
-          if (requeued.status !== 'accepted') {
-            this.restoreTextToDraft(tab, last.text)
-            tab.queueError = requeued.reason || 'QUEUE_ACTION_FAILED'
+      tab.busy = true
+      try {
+        const removed = await this.removeHarnessQueueItem(tab, last.id, 'remove')
+        if (removed !== 'accepted' || this.disposed || this.tabs.get(key) !== tab) return false
+        if (tab.draft.length > 0 || (tab.uploads && tab.uploads.length > 0)) {
+          // User started typing or attached a file while removing: re-enqueue instead of losing text.
+          const requeueOpId = crypto.randomUUID()
+          try {
+            const requeued = this.verifiedReceipt(tab, requeueOpId, await this.call<Receipt>('send', {
+              ...tab.target,
+              operationId: requeueOpId,
+              message: last.text,
+            }))
+            if (this.disposed || this.tabs.get(key) !== tab) return false
+            if (requeued.status === 'accepted') {
+              void this.read(tab)
+            } else {
+              if (uncertain(requeued)) {
+                tab.action = 'queue_edit'
+                tab.receipt = requeued
+                tab.pendingQueueText = last.text
+              } else {
+                this.restoreTextToDraft(tab, last.text)
+              }
+              tab.queueError = requeued.reason || 'QUEUE_ACTION_FAILED'
+            }
+          } catch {
+            if (!this.disposed && this.tabs.get(key) === tab) {
+              tab.action = 'queue_edit'
+              tab.receipt = { operationId: requeueOpId, status: 'unknown' }
+              tab.pendingQueueText = last.text
+              tab.queueError = 'QUEUE_ACTION_FAILED'
+            }
           }
-        } catch {
-          this.restoreTextToDraft(tab, last.text)
-          tab.queueError = 'QUEUE_ACTION_FAILED'
+          return false
         }
-        this.emit()
-        return false
+        tab.draft = last.text
+        return true
+      } finally {
+        tab.busy = false
+        if (!this.disposed && this.tabs.get(key) === tab) this.emit()
       }
-      tab.draft = last.text
-      this.emit()
-      return true
     }
     const list = tab.localQueue ?? []
     for (let i = list.length - 1; i >= 0; i--) {
@@ -2314,6 +2362,8 @@ export class AgentManager {
   resumeQueue(tab: Tab): void {
     const key = keyOf(tab.target)
     if (this.disposed || tab.target.backend === 'harness' || this.tabs.get(key) !== tab) return
+    this.cancelQueueRetry(key)
+    this.queueBusyRetries.delete(key)
     tab.queuePaused = false
     tab.queueError = undefined
     if (tab.localQueue) {
@@ -2328,6 +2378,8 @@ export class AgentManager {
   clearQueue(tab: Tab): void {
     const key = keyOf(tab.target)
     if (this.disposed || tab.target.backend === 'harness' || this.tabs.get(key) !== tab) return
+    this.cancelQueueRetry(key)
+    this.queueBusyRetries.delete(key)
     const list = tab.localQueue ?? []
     if (!list.length) return
     const remaining: LocalQueuedItem[] = []
@@ -2354,6 +2406,7 @@ export class AgentManager {
     if (status !== 'idle' || job?.offline || job?.status === 'needs_user_input') return
     const item = tab.localQueue[0]!
     if (item.sending || item.unconfirmed) return
+    this.cancelQueueRetry(key)
     const readyUploads = (item.uploads ?? []).filter(isReadyUpload)
     const readyImages = readyUploads.filter(u => !isWorkspaceFileUpload(u) && u.receiptId)
     const readyFiles = readyUploads.filter(u => isWorkspaceFileUpload(u) && u.remotePath)
@@ -2376,6 +2429,7 @@ export class AgentManager {
       if (this.disposed || this.tabs.get(key) !== tab) return
       tab.receipt = receipt
       if (receipt.status === 'accepted') {
+        this.queueBusyRetries.delete(key)
         this.revokeUploadList(tab, item.uploads, false)
         const next = (tab.localQueue ?? []).filter(entry => entry.id !== item.id)
         tab.localQueue = next.length > 0 ? next : undefined
@@ -2386,18 +2440,37 @@ export class AgentManager {
       } else if (receipt.status === 'rejected') {
         this.dispatched.delete(key)
         item.sending = false
-        if (receipt.reason !== 'CODEX_SESSION_BUSY' && receipt.reason !== 'ACP_SESSION_BUSY') {
+        item.operationId = crypto.randomUUID()
+        if (receipt.reason === 'CODEX_SESSION_BUSY' || receipt.reason === 'ACP_SESSION_BUSY') {
+          const attempt = (this.queueBusyRetries.get(key) ?? 0) + 1
+          if (attempt <= 5) {
+            this.queueBusyRetries.set(key, attempt)
+            const timer = setTimeout(() => {
+              this.queueRetryTimers.delete(key)
+              if (!this.disposed && this.tabs.get(key) === tab) void this.maybeDrainQueue(tab)
+            }, 1500)
+            this.queueRetryTimers.set(key, timer)
+          } else {
+            this.queueBusyRetries.delete(key)
+            item.error = receipt.reason
+            tab.queueError = receipt.reason
+            tab.queuePaused = true
+          }
+        } else {
+          this.queueBusyRetries.delete(key)
           item.error = receipt.reason || 'SEND_FAILED'
           tab.queueError = item.error
           tab.queuePaused = true
         }
       } else {
+        this.queueBusyRetries.delete(key)
         item.sending = false
         item.unconfirmed = true
         tab.queuePaused = true
       }
     } catch {
       if (!this.disposed && this.tabs.get(key) === tab) {
+        this.queueBusyRetries.delete(key)
         item.sending = false
         item.unconfirmed = true
         tab.receipt = { operationId: item.operationId, status: 'unknown' }
@@ -2423,7 +2496,7 @@ export class AgentManager {
       const effectiveStatus = tab.history?.status ?? this.watch.jobs.get(key)?.status
       if (effectiveStatus === 'running' || (tab.localQueue && tab.localQueue.length > 0)) {
         const queued = this.enqueueLocal(tab)
-        if (queued && effectiveStatus === 'idle' && !tab.queuePaused && tab.localQueue?.length === 1) {
+        if (queued && effectiveStatus === 'idle' && !tab.queuePaused && !tab.localQueue?.[0]?.sending && !tab.localQueue?.[0]?.unconfirmed) {
           void this.maybeDrainQueue(tab)
         }
         return

@@ -400,6 +400,8 @@ function layoutDirectedGraph(
   return { kind, width, height, nodes: [...placed.values()], edges: layoutEdges, subgraphs }
 }
 
+const stripSemi = (s: string) => s.trim().replace(/;+\s*$/, '').trim()
+
 function parseFlowchart(header: string, bodyLines: string[]): MermaidParseResult {
   const dirMatch = /^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\s*$/i.exec(header)
   if (!dirMatch) return { ok: false }
@@ -430,7 +432,7 @@ function parseFlowchart(header: string, bodyLines: string[]): MermaidParseResult
 
   try {
     for (const rawLine of bodyLines) {
-      const line = rawLine.trim()
+      const line = stripSemi(rawLine)
       if (!line || line.startsWith('%%')) continue
       if (/^(?:classDef|class|style|linkStyle|click)\s+/i.test(line)) continue
       const subMatch = /^subgraph\s+(?:[A-Za-z0-9_.-]+\s+\[([^\]]+)\]|(.+))$/i.exec(line)
@@ -487,7 +489,7 @@ function parseStateDiagram(bodyLines: string[]): MermaidParseResult {
 
   try {
     for (const rawLine of bodyLines) {
-      const line = rawLine.trim()
+      const line = stripSemi(rawLine)
       if (!line || line.startsWith('%%') || /^direction\s+/i.test(line)) continue
       const alias = /^state\s+"([^"]+)"\s+as\s+([A-Za-z0-9_.-]+)$/i.exec(line)
       if (alias) {
@@ -543,8 +545,8 @@ function parseSequenceDiagram(bodyLines: string[]): MermaidParseResult {
   try {
     for (const rawLine of bodyLines) {
       const line = rawLine.trim()
-      if (!line || line.startsWith('%%') || /^(?:activate|deactivate|autonumber)\b/i.test(line)) continue
-      const partMatch = /^(participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$/i.exec(line)
+      if (!line || line.startsWith('%%') || /^(?:activate|deactivate|autonumber)\b/i.test(stripSemi(line))) continue
+      const partMatch = /^(participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$/i.exec(stripSemi(line))
       if (partMatch) {
         ensurePart(partMatch[2]!, partMatch[3], partMatch[1]!.toLowerCase() === 'actor')
         continue
@@ -571,7 +573,7 @@ function parseSequenceDiagram(bodyLines: string[]): MermaidParseResult {
         y += 22
         continue
       }
-      if (line === 'end' && openBlocks.length > 0) {
+      if (stripSemi(line) === 'end' && openBlocks.length > 0) {
         const closed = openBlocks.pop()!
         closed.block.height = Math.max(30, y - closed.startY + 6)
         y += 14
@@ -715,7 +717,7 @@ export function parseMermaidDiagram(source: string): MermaidParseResult {
   }
   let result: MermaidParseResult = { ok: false }
   if (firstIdx < lines.length) {
-    const header = lines[firstIdx]!.trim()
+    const header = stripSemi(lines[firstIdx]!)
     const body = lines.slice(firstIdx + 1)
     if (/^(?:flowchart|graph)\b/i.test(header)) result = parseFlowchart(header, body)
     else if (/^stateDiagram(?:-v2)?\s*$/i.test(header)) result = parseStateDiagram(body)

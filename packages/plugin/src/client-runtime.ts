@@ -847,7 +847,7 @@ export class ClientModeRuntime {
   private agentLifetime = new AbortController()
   private readonly agentInstance = uuidV7()
   private readonly agentInteractions = new Map<string, TrackedAgentInteraction>()
-  private readonly agentInteractionOps = new Map<string, Promise<InteractionSubmitResult>>()
+  private readonly agentInteractionOps = new Map<string, { fingerprint: string; pending: Promise<InteractionSubmitResult> }>()
   private readonly agentCodexBlankThreads = new Map<string, { hostId: string; workspaceId: string; cwd: string; createdAt: number }>()
   private readonly agentCodexModels = new Map<string, ModelSelection>()
   private readonly agentCodexPermissions = new Map<string, 'workspace-write' | 'danger-full-access'>()
@@ -857,11 +857,10 @@ export class ClientModeRuntime {
   private agentCodexCatalogFlights?: Map<string, Promise<Awaited<ReturnType<typeof loadCodexCatalog>>>>
   private agentCodexHistoryFlights?: Map<string, Promise<CodexNativeHistoryPage>>
   private agentCodexTransferChains?: Map<string, Promise<void>>
-  private readonly agentCodexOps = new Map<string, AgentCodexOpEntry>()
+  private readonly agentWriteOps = new Map<string, AgentCodexOpEntry>()
   private readonly agentCompactionOps = new Map<string, { fingerprint: string; pending?: Promise<AgentCompactionResult>; result?: AgentCompactionResult }>()
   private readonly agentUploadOps = new Map<string, { fingerprint: string; pending?: Promise<AgentUploadResult>; result?: AgentUploadResult }>()
   private readonly agentFileUploadOps = new Map<string, { fingerprint: string; pending?: Promise<AgentFileUploadResult>; result?: AgentFileUploadResult }>()
-  private readonly agentAttachmentSendOps = new Map<string, AgentCodexOpEntry>()
   private readonly agentStagedUploads = new Map<string, { targetKey: string; mediaType: string; data: string; name?: string; bytes: number; createdAt: number }>()
 
   private pruneAgentStagedUploads(): void {
@@ -881,11 +880,10 @@ export class ClientModeRuntime {
     this.agentCodexCatalogFlights?.clear()
     this.agentCodexHistoryFlights?.clear()
     this.agentCodexTransferChains?.clear()
-    this.agentCodexOps.clear()
+    this.agentWriteOps.clear()
     this.agentCompactionOps.clear()
     this.agentUploadOps.clear()
     this.agentFileUploadOps.clear()
-    this.agentAttachmentSendOps.clear()
     this.agentStagedUploads.clear()
   }
 
@@ -1806,7 +1804,10 @@ export class ClientModeRuntime {
     sessionId: string | undefined,
     work: (receipt: AgentCodexReceipt) => Promise<AgentCodexReceipt>,
   ): Promise<AgentCodexReceipt> {
-    const existing = this.agentCodexOps.get(scopedOperationId)
+    if (this.sessionTools?.hasOperation(scopedOperationId)) {
+      return Promise.resolve({ operationId: scopedOperationId, status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
+    }
+    const existing = this.agentWriteOps.get(scopedOperationId)
     if (existing) {
       if (existing.fingerprint !== fingerprint) {
         return Promise.resolve({ operationId: scopedOperationId, status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
@@ -1814,7 +1815,7 @@ export class ClientModeRuntime {
       return existing.pending
     }
     // No FIFO eviction: dropping an old key would allow an uncertain mutation to replay.
-    if (this.agentCodexOps.size >= 512) {
+    if (this.agentWriteOps.size >= 1024) {
       return Promise.resolve({ operationId: scopedOperationId, status: 'rejected', reason: 'OPERATION_RECEIPT_LIMIT' })
     }
     const receipt: AgentCodexReceipt = {
@@ -1833,7 +1834,7 @@ export class ClientModeRuntime {
         return receipt
       },
     )
-    this.agentCodexOps.set(scopedOperationId, entry)
+    this.agentWriteOps.set(scopedOperationId, entry)
     return entry.pending
   }
 
@@ -1876,7 +1877,7 @@ export class ClientModeRuntime {
         })
       } catch (error) {
         if (!dispatched) {
-          this.agentCodexOps.delete(scopedOpId)
+          this.agentWriteOps.delete(scopedOpId)
           return { ...receipt, status: 'rejected', reason: remoteRpcErrorCode(error) }
         }
         return { ...receipt, status: 'unknown' }
@@ -1917,7 +1918,7 @@ export class ClientModeRuntime {
             || catalogSession?.status === 'waiting'
             || this.agentCodexActiveTurns.has(targetKey)
           ) {
-            this.agentCodexOps.delete(scopedOpId)
+            this.agentWriteOps.delete(scopedOpId)
             return { ...receipt, status: 'rejected', reason: 'CODEX_SESSION_BUSY' }
           }
           const staged: Array<{ mediaType: string; data: string }> = []
@@ -1928,12 +1929,12 @@ export class ClientModeRuntime {
             for (const rid of receiptIds) {
               const entry = this.agentStagedUploads.get(rid)
               if (!entry || entry.targetKey !== targetKey) {
-                this.agentCodexOps.delete(scopedOpId)
+                this.agentWriteOps.delete(scopedOpId)
                 return { ...receipt, status: 'rejected', reason: 'ATTACHMENT_EXPIRED' }
               }
               totalBytes += entry.bytes
               if (totalBytes > limits.maxMessageBytes) {
-                this.agentCodexOps.delete(scopedOpId)
+                this.agentWriteOps.delete(scopedOpId)
                 return { ...receipt, status: 'rejected', reason: 'UPLOAD_TOO_LARGE' }
               }
               staged.push({ mediaType: entry.mediaType, data: entry.data })
@@ -1982,7 +1983,7 @@ export class ClientModeRuntime {
         })
       } catch (error) {
         if (!dispatched) {
-          this.agentCodexOps.delete(scopedOpId)
+          this.agentWriteOps.delete(scopedOpId)
           return { ...receipt, status: 'rejected', reason: remoteRpcErrorCode(error) }
         }
         return { ...receipt, status: 'unknown' }
@@ -2058,7 +2059,7 @@ export class ClientModeRuntime {
           )
           const targetKey = agentTargetKey(target)
           if (catalogSession?.status === 'waiting') {
-            this.agentCodexOps.delete(scopedOpId)
+            this.agentWriteOps.delete(scopedOpId)
             return { ...receipt, status: 'rejected', reason: 'CODEX_SESSION_WAITING' }
           }
           const savedStaged: Array<{
@@ -2073,12 +2074,12 @@ export class ClientModeRuntime {
             for (const rid of receiptIds) {
               const entry = this.agentStagedUploads.get(rid)
               if (!entry || entry.targetKey !== targetKey) {
-                this.agentCodexOps.delete(scopedOpId)
+                this.agentWriteOps.delete(scopedOpId)
                 return { ...receipt, status: 'rejected', reason: 'ATTACHMENT_EXPIRED' }
               }
               totalBytes += entry.bytes
               if (totalBytes > limits.maxMessageBytes) {
-                this.agentCodexOps.delete(scopedOpId)
+                this.agentWriteOps.delete(scopedOpId)
                 return { ...receipt, status: 'rejected', reason: 'UPLOAD_TOO_LARGE' }
               }
               savedStaged.push({ rid, entry })
@@ -2100,7 +2101,7 @@ export class ClientModeRuntime {
               activeTurnId = page.activeTurnId
               this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey, activeTurnId, 256)
             } else {
-              this.agentCodexOps.delete(scopedOpId)
+              this.agentWriteOps.delete(scopedOpId)
               return { ...receipt, status: 'rejected', reason: 'CODEX_SESSION_BUSY' }
             }
           }
@@ -2175,7 +2176,7 @@ export class ClientModeRuntime {
         })
       } catch (error) {
         if (!dispatched) {
-          this.agentCodexOps.delete(scopedOpId)
+          this.agentWriteOps.delete(scopedOpId)
           return { ...receipt, status: 'rejected', reason: remoteRpcErrorCode(error) }
         }
         return { ...receipt, status: 'unknown' }
@@ -2212,7 +2213,7 @@ export class ClientModeRuntime {
             if (typeof page.activeTurnId === 'string' && page.activeTurnId.length > 0) turnId = page.activeTurnId
           }
           if (!turnId) {
-            this.agentCodexOps.delete(scopedOpId)
+            this.agentWriteOps.delete(scopedOpId)
             return { ...receipt, status: 'rejected', reason: 'CODEX_SESSION_IDLE' }
           }
           active.throwIfAborted()
@@ -2222,7 +2223,7 @@ export class ClientModeRuntime {
         })
       } catch (error) {
         if (!dispatched) {
-          this.agentCodexOps.delete(scopedOpId)
+          this.agentWriteOps.delete(scopedOpId)
           return { ...receipt, status: 'rejected', reason: remoteRpcErrorCode(error) }
         }
         return { ...receipt, status: 'unknown' }
@@ -2231,7 +2232,7 @@ export class ClientModeRuntime {
   }
 
   getAgentCodexReceipt(scopedOpId: string): AgentCodexReceipt | undefined {
-    const existing = this.agentCodexOps.get(scopedOpId)?.receipt
+    const existing = this.agentWriteOps.get(scopedOpId)?.receipt
     return existing ? { ...existing } : undefined
   }
 
@@ -3721,7 +3722,7 @@ export class ClientModeRuntime {
   }
 
   getAgentAttachmentSendReceipt(scopedOpId: string): AgentCodexReceipt | undefined {
-    const entry = this.agentAttachmentSendOps.get(scopedOpId)
+    const entry = this.agentWriteOps.get(scopedOpId)
     return entry ? { ...entry.receipt } : undefined
   }
 
@@ -3742,14 +3743,17 @@ export class ClientModeRuntime {
       message,
       receiptIds,
     ])).digest('hex')
-    const existing = this.agentAttachmentSendOps.get(scopedOpId)
+    if (this.sessionTools?.hasOperation(scopedOpId)) {
+      return Promise.resolve({ operationId: scopedOpId, status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
+    }
+    const existing = this.agentWriteOps.get(scopedOpId)
     if (existing) {
       if (existing.fingerprint !== fingerprint) {
         return Promise.resolve({ operationId: scopedOpId, status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
       }
       return existing.pending
     }
-    if (this.agentAttachmentSendOps.size >= 512) {
+    if (this.agentWriteOps.size >= 1024) {
       return Promise.resolve({ operationId: scopedOpId, status: 'rejected', reason: 'OPERATION_RECEIPT_LIMIT' })
     }
     const receipt: AgentCodexReceipt = {
@@ -3788,7 +3792,7 @@ export class ClientModeRuntime {
             return { ...receipt, status: 'accepted' }
           }
           if (target.backend === 'codex') {
-            this.agentAttachmentSendOps.delete(scopedOpId)
+            this.agentWriteOps.delete(scopedOpId)
             throw new ClientModeError('INVALID_MESSAGE', 'Use sendAgentCodexMessage for CodeX sessions.')
           }
           const { acp, nativeId, workspacePath } = await this.verifyAcpWorkspace(remote, target, active)
@@ -3798,7 +3802,7 @@ export class ClientModeRuntime {
             sessionId: nativeId,
           }, active))
           if (statusRes.status === 'running' || statusRes.status === 'needs_user_input') {
-            this.agentAttachmentSendOps.delete(scopedOpId)
+            this.agentWriteOps.delete(scopedOpId)
             return { ...receipt, status: 'rejected', reason: 'ACP_SESSION_BUSY' }
           }
           this.pruneAgentStagedUploads()
@@ -3809,12 +3813,12 @@ export class ClientModeRuntime {
           for (const rid of receiptIds) {
             const item = this.agentStagedUploads.get(rid)
             if (!item || item.targetKey !== targetKey) {
-              this.agentAttachmentSendOps.delete(scopedOpId)
+              this.agentWriteOps.delete(scopedOpId)
               return { ...receipt, status: 'rejected', reason: 'ATTACHMENT_EXPIRED' }
             }
             totalBytes += item.bytes
             if (totalBytes > limits.maxMessageBytes) {
-              this.agentAttachmentSendOps.delete(scopedOpId)
+              this.agentWriteOps.delete(scopedOpId)
               return { ...receipt, status: 'rejected', reason: 'UPLOAD_TOO_LARGE' }
             }
             staged.push({ type: 'image', mimeType: item.mediaType, data: item.data })
@@ -3839,7 +3843,7 @@ export class ClientModeRuntime {
         })
       } catch (error) {
         if (!dispatched) {
-          this.agentAttachmentSendOps.delete(scopedOpId)
+          this.agentWriteOps.delete(scopedOpId)
           return { ...receipt, status: 'rejected', reason: remoteRpcErrorCode(error) }
         }
         return { ...receipt, status: 'unknown' }
@@ -3848,7 +3852,7 @@ export class ClientModeRuntime {
       Object.assign(receipt, settled)
       return receipt
     })
-    this.agentAttachmentSendOps.set(scopedOpId, entry)
+    this.agentWriteOps.set(scopedOpId, entry)
     return entry.pending
   }
 
@@ -5413,18 +5417,37 @@ export class ClientModeRuntime {
 
   private runAgentInteractionOp(
     scopedOperationId: string,
-    work: () => Promise<InteractionSubmitResult>,
+    fingerprint: string,
+    work: (markDispatched: () => void) => Promise<InteractionSubmitResult>,
   ): Promise<InteractionSubmitResult> {
     const existing = this.agentInteractionOps.get(scopedOperationId)
-    if (existing) return existing
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) {
+        return Promise.resolve({ status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
+      }
+      return existing.pending
+    }
     // No eviction: dropping an old key would allow an uncertain interaction to replay.
     if (this.agentInteractionOps.size >= 1024) {
       return Promise.resolve({ status: 'rejected', reason: 'OPERATION_RECEIPT_LIMIT' })
     }
-    const pending = Promise.resolve().then(work)
-    this.agentInteractionOps.set(scopedOperationId, pending)
-    // Keep aborted pre-dispatch entries clear? Leave settled/aborted entries recorded
-    // in memory until logout/invalidate/close so uncertain submissions can never replay.
+    let dispatched = false
+    const markDispatched = () => { dispatched = true }
+    const entry: { fingerprint: string; pending: Promise<InteractionSubmitResult> } = {
+      fingerprint,
+      pending: undefined!,
+    }
+    const pending = Promise.resolve().then(() => work(markDispatched)).catch((error: unknown): InteractionSubmitResult => {
+      if (!dispatched) {
+        if (this.agentInteractionOps.get(scopedOperationId) === entry) {
+          this.agentInteractionOps.delete(scopedOperationId)
+        }
+        throw error
+      }
+      return { status: 'unknown' }
+    })
+    entry.pending = pending
+    this.agentInteractionOps.set(scopedOperationId, entry)
     pending.catch(() => undefined)
     return pending
   }
@@ -5532,7 +5555,16 @@ export class ClientModeRuntime {
     scopedOperationId: string,
     signal: AbortSignal,
   ): Promise<InteractionSubmitResult> {
-    return this.runAgentInteractionOp(scopedOperationId, () =>
+    const fingerprint = hashAgentScope('sha256').update(JSON.stringify([
+      'approval',
+      target.hostId,
+      target.backend,
+      target.workspaceId,
+      target.sessionId,
+      requestHandle,
+      decision,
+    ])).digest('hex')
+    return this.runAgentInteractionOp(scopedOperationId, fingerprint, markDispatched =>
       this.withToolRemote(target.hostId, signal, async (remote, active) => {
         const targetKey = agentTargetKey(target)
         const tracked = this.agentInteractions.get(`${targetKey}\0${requestHandle}`)
@@ -5545,12 +5577,14 @@ export class ClientModeRuntime {
             return { status: 'expired' }
           }
           const codexDecision = decision === 'allow-once' ? 'accept' : decision === 'reject-once' ? 'decline' : 'cancel'
+          active.throwIfAborted()
+          markDispatched()
           try {
             await codex.respond(requestHandle, codexDecision, active)
             this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
             return { status: 'accepted' }
           } catch (error) {
-            if (active.aborted) throw error
+            if (active.aborted) return { status: 'unknown' }
             const code = remoteRpcErrorCode(error)
             if (code === 'CODEX_APPROVAL_NOT_FOUND') {
               this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
@@ -5564,12 +5598,14 @@ export class ClientModeRuntime {
         }
         if (target.backend !== 'harness') {
           const { acp } = await this.verifyAcpWorkspace(remote, target, active)
+          active.throwIfAborted()
+          markDispatched()
           try {
             await acp.respond(requestHandle, decision, undefined, active)
             this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
             return { status: 'accepted' }
           } catch (error) {
-            if (active.aborted) throw error
+            if (active.aborted) return { status: 'unknown' }
             const code = remoteRpcErrorCode(error)
             if (code === 'CURSOR_APPROVAL_NOT_FOUND') {
               this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`)
@@ -5589,6 +5625,8 @@ export class ClientModeRuntime {
         if (!tracked || tracked.source !== 'harness-event' || !tracked.eventClientId) {
           return { status: 'expired' }
         }
+        active.throwIfAborted()
+        markDispatched()
         try {
           const targetGateway = tracked.gateway ?? gateway
           const res = await targetGateway.dispatch('$events/result', {
@@ -5608,8 +5646,7 @@ export class ClientModeRuntime {
             return { status: 'expired' }
           }
           return { status: 'rejected', reason: 'APPROVAL_REJECTED' }
-        } catch (error) {
-          if (active.aborted) throw error
+        } catch {
           return { status: 'unknown' }
         }
       }))
@@ -5628,7 +5665,16 @@ export class ClientModeRuntime {
     if (isCuaConsentQuestion(answers)) {
       return Promise.resolve({ status: 'rejected', reason: 'REQUIRES_NATIVE' })
     }
-    return this.runAgentInteractionOp(scopedOperationId, () =>
+    const fingerprint = hashAgentScope('sha256').update(JSON.stringify([
+      'question',
+      target.hostId,
+      target.backend,
+      target.workspaceId,
+      target.sessionId,
+      requestId,
+      answers,
+    ])).digest('hex')
+    return this.runAgentInteractionOp(scopedOperationId, fingerprint, markDispatched =>
       this.withToolRemote(target.hostId, signal, async (remote, active) => {
         const targetKey = agentTargetKey(target)
         const tracked = this.agentInteractions.get(`${targetKey}\0${requestId}`)
@@ -5637,12 +5683,14 @@ export class ClientModeRuntime {
         }
         if (target.backend !== 'harness') {
           const { acp } = await this.verifyAcpWorkspace(remote, target, active)
+          active.throwIfAborted()
+          markDispatched()
           try {
             await acp.respond(requestId, 'allow-once', { answers }, active)
             this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
             return { status: 'accepted' }
           } catch (error) {
-            if (active.aborted) throw error
+            if (active.aborted) return { status: 'unknown' }
             const code = remoteRpcErrorCode(error)
             if (code === 'CURSOR_APPROVAL_NOT_FOUND') {
               this.deleteAgentInteraction(`${targetKey}\0${requestId}`)
@@ -5661,6 +5709,8 @@ export class ClientModeRuntime {
         await this.verifyHarnessWorkspaceSession(gateway, target.workspaceId, target.sessionId, active)
         if (tracked?.source === 'harness-event' && tracked.item.state !== 'continued') {
           if (tracked.eventClientId) {
+            active.throwIfAborted()
+            markDispatched()
             try {
               const targetGateway = tracked.gateway ?? gateway
               const res = await targetGateway.dispatch('$events/result', {
@@ -5680,8 +5730,7 @@ export class ClientModeRuntime {
                 return { status: 'expired' }
               }
               return { status: 'rejected', reason: 'QUESTION_REJECTED' }
-            } catch (error) {
-              if (active.aborted) throw error
+            } catch {
               return { status: 'unknown' }
             }
           }
@@ -5690,6 +5739,8 @@ export class ClientModeRuntime {
             return { status: 'expired' }
           }
         }
+        active.throwIfAborted()
+        markDispatched()
         try {
           const res = await gateway.dispatch('userQuestions/answer', {
             args: {
@@ -5710,8 +5761,7 @@ export class ClientModeRuntime {
             return { status: 'expired' }
           }
           return { status: 'unknown' }
-        } catch (error) {
-          if (active.aborted) throw error
+        } catch {
           return { status: 'unknown' }
         }
       }))

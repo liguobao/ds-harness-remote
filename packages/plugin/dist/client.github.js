@@ -1887,7 +1887,7 @@ Minimum version required to store current data is: ` + bestVersion + `.
     agentActionFailed: "Operation failed.",
     agentContextPill: "Ctx {percent}%",
     agentContextTooltip: "Context usage: {used} / {size}",
-    agentContextHighHint: "Context is high \u2014 click to insert /compact",
+    agentContextHighHint: "Context is high \u2014 click to confirm /compact",
     agentTodoProgress: "{done}/{total}",
     agentTodoAllDone: "All tasks completed",
     agentPreviewImage: "Load image",
@@ -1951,8 +1951,8 @@ Minimum version required to store current data is: ` + bestVersion + `.
     agentUploadHint: "Images up to {fileLimit} ({msgLimit} total; Relay/TURN 20 MiB, Member 100 MiB)",
     agentUploadUploading: "Uploading\u2026",
     agentUploadFailed: "Upload failed",
-    agentUploadTooLarge: "Image exceeds the {limit} transfer limit",
-    agentUploadMaxFiles: "At most {count} images per message",
+    agentUploadTooLarge: "Attachment exceeds the {limit} transfer limit",
+    agentUploadMaxFiles: "At most {count} attachments per message",
     agentUploadUnsupported: "Only PNG, JPEG, WebP, and GIF images are supported",
     agentUploadUnknown: "Upload result is unknown \u2014 auto-reupload disabled. Check or remove before continuing.",
     agentRemoveAttachment: "Remove attachment",
@@ -2668,7 +2668,7 @@ If a code was sent, recover the original submission without changing it.`,
     agentActionFailed: "\u64CD\u4F5C\u5931\u8D25\u3002",
     agentContextPill: "\u4E0A\u4E0B\u6587 {percent}%",
     agentContextTooltip: "\u4E0A\u4E0B\u6587\u5360\u7528\uFF1A{used} / {size}",
-    agentContextHighHint: "\u4E0A\u4E0B\u6587\u5360\u7528\u8F83\u9AD8\uFF0C\u70B9\u51FB\u586B\u5165 /compact",
+    agentContextHighHint: "\u4E0A\u4E0B\u6587\u5360\u7528\u8F83\u9AD8\uFF0C\u70B9\u51FB\u786E\u8BA4\u6267\u884C /compact",
     agentTodoProgress: "{done}/{total}",
     agentTodoAllDone: "\u5168\u90E8\u4EFB\u52A1\u5DF2\u5B8C\u6210",
     agentPreviewImage: "\u52A0\u8F7D\u56FE\u7247",
@@ -2732,8 +2732,8 @@ If a code was sent, recover the original submission without changing it.`,
     agentUploadHint: "\u56FE\u7247\u5355\u5F20\u4E0A\u9650 {fileLimit}\uFF08\u5355\u6761 {msgLimit}\uFF1BRelay/TURN 20 MiB\uFF0C\u4F1A\u5458 100 MiB\uFF09",
     agentUploadUploading: "\u4E0A\u4F20\u4E2D\u2026",
     agentUploadFailed: "\u4E0A\u4F20\u5931\u8D25",
-    agentUploadTooLarge: "\u56FE\u7247\u8D85\u8FC7 {limit} \u4F20\u8F93\u4E0A\u9650",
-    agentUploadMaxFiles: "\u6BCF\u6761\u6D88\u606F\u6700\u591A\u9644\u52A0 {count} \u5F20\u56FE\u7247",
+    agentUploadTooLarge: "\u9644\u4EF6\u8D85\u8FC7 {limit} \u4F20\u8F93\u4E0A\u9650",
+    agentUploadMaxFiles: "\u6BCF\u6761\u6D88\u606F\u6700\u591A\u9644\u52A0 {count} \u4E2A\u9644\u4EF6",
     agentUploadUnsupported: "\u4EC5\u652F\u6301 PNG\u3001JPEG\u3001WebP\u3001GIF \u56FE\u7247",
     agentUploadUnknown: "\u4E0A\u4F20\u7ED3\u679C\u672A\u77E5\u2014\u2014\u5DF2\u7981\u6B62\u81EA\u52A8\u91CD\u4F20\uFF0C\u8BF7\u5148\u6838\u5BF9\u6216\u79FB\u9664\u540E\u518D\u7EE7\u7EED\u3002",
     agentRemoveAttachment: "\u79FB\u9664\u9644\u4EF6",
@@ -3449,7 +3449,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentActionFailed: "\u041E\u043F\u0435\u0440\u0430\u0446\u0438\u044F \u043D\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430.",
     agentContextPill: "\u041A\u043E\u043D\u0442. {percent}%",
     agentContextTooltip: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442: {used} / {size}",
-    agentContextHighHint: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043F\u043E\u0447\u0442\u0438 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D \u2014 \u043D\u0430\u0436\u043C\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u044C /compact",
+    agentContextHighHint: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043F\u043E\u0447\u0442\u0438 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D \u2014 \u043D\u0430\u0436\u043C\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C /compact",
     agentTodoProgress: "{done}/{total}",
     agentTodoAllDone: "\u0412\u0441\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u044B",
     agentPreviewImage: "\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
@@ -3513,8 +3513,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentUploadHint: "\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0432\u0441\u0435\u0433\u043E; Relay/TURN 20 MiB, \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
     agentUploadUploading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
     agentUploadFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438",
-    agentUploadTooLarge: "\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u043B\u0438\u043C\u0438\u0442 {limit}",
-    agentUploadMaxFiles: "\u041D\u0435 \u0431\u043E\u043B\u0435\u0435 {count} \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0439 \u0432 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0438",
+    agentUploadTooLarge: "\u0412\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u043B\u0438\u043C\u0438\u0442 {limit}",
+    agentUploadMaxFiles: "\u041D\u0435 \u0431\u043E\u043B\u0435\u0435 {count} \u0432\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0432 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0438",
     agentUploadUnsupported: "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E PNG, JPEG, WebP \u0438 GIF",
     agentUploadUnknown: "\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D \u2014 \u0430\u0432\u0442\u043E\u043F\u043E\u0432\u0442\u043E\u0440 \u043E\u0442\u043A\u043B\u044E\u0447\u0451\u043D. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0438\u043B\u0438 \u0443\u0434\u0430\u043B\u0438\u0442\u0435 \u043F\u0435\u0440\u0435\u0434 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435\u043C.",
     agentRemoveAttachment: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0432\u043B\u043E\u0436\u0435\u043D\u0438\u0435",
@@ -4230,7 +4230,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentActionFailed: "\u041E\u043F\u0435\u0440\u0430\u0446\u0456\u044F \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u0430.",
     agentContextPill: "\u041A\u043E\u043D\u0442. {percent}%",
     agentContextTooltip: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442: {used} / {size}",
-    agentContextHighHint: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043C\u0430\u0439\u0436\u0435 \u0437\u0430\u043F\u043E\u0432\u043D\u0435\u043D\u043E \u2014 \u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u0438 /compact",
+    agentContextHighHint: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043C\u0430\u0439\u0436\u0435 \u0437\u0430\u043F\u043E\u0432\u043D\u0435\u043D\u043E \u2014 \u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438 /compact",
     agentTodoProgress: "{done}/{total}",
     agentTodoAllDone: "\u0423\u0441\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E",
     agentPreviewImage: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F",
@@ -4294,8 +4294,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     agentUploadHint: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0434\u043E {fileLimit} ({msgLimit} \u0443\u0441\u044C\u043E\u0433\u043E; Relay/TURN 20 MiB, \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0430 100 MiB)",
     agentUploadUploading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u2026",
     agentUploadFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F",
-    agentUploadTooLarge: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043B\u0456\u043C\u0456\u0442 {limit}",
-    agentUploadMaxFiles: "\u041D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 {count} \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u044C \u0443 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u0456",
+    agentUploadTooLarge: "\u0412\u043A\u043B\u0430\u0434\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043B\u0456\u043C\u0456\u0442 {limit}",
+    agentUploadMaxFiles: "\u041D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 {count} \u0432\u043A\u043B\u0430\u0434\u0435\u043D\u044C \u0443 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u0456",
     agentUploadUnsupported: "\u041F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 PNG, JPEG, WebP \u0442\u0430 GIF",
     agentUploadUnknown: "\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u2014 \u0430\u0432\u0442\u043E\u043F\u043E\u0432\u0442\u043E\u0440 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0430\u0431\u043E \u0432\u0438\u0434\u0430\u043B\u0456\u0442\u044C \u043F\u0435\u0440\u0435\u0434 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0435\u043D\u043D\u044F\u043C.",
     agentRemoveAttachment: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0432\u043A\u043B\u0430\u0434\u0435\u043D\u043D\u044F",
@@ -11831,12 +11831,12 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
         i++;
         continue;
       }
-      let fence = line.match(/^```([A-Za-z0-9_+-]*)\s*$/);
+      let fence = line.match(/^(`{3,})([^\n]*)$/);
       if (fence) {
-        let buf2 = [];
-        for (i++; i < lines.length && !lines[i].startsWith("```"); )
+        let fenceMark = fence[1], lang = (fence[2] ?? "").trim().split(/\s+/)[0] ?? "", buf2 = [];
+        for (i++; i < lines.length && !lines[i].startsWith(fenceMark); )
           buf2.push(lines[i]), i++;
-        i < lines.length && i++, blocks.push({ type: "code", lang: fence[1] ?? "", code: buf2.join(`
+        i < lines.length && i++, blocks.push({ type: "code", lang, code: buf2.join(`
 `) });
         continue;
       }
@@ -11896,7 +11896,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       let buf = [];
       for (; i < lines.length; ) {
         let cur = lines[i], curTrim = cur.trim();
-        if (!curTrim || cur.startsWith("```") || buf.length > 0 && (curTrim.startsWith("$$") || curTrim.startsWith("\\[")) || /^(#{1,4})\s+/.test(cur) || cur.startsWith("> ") || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur) || cur.includes("|") && i + 1 < lines.length && parseTableSeparator(lines[i + 1], splitTableRow(cur).length)) break;
+        if (!curTrim || buf.length > 0 && (cur.startsWith("```") || curTrim.startsWith("$$") || curTrim.startsWith("\\[") || /^(#{1,4})\s+/.test(cur) || cur.startsWith("> ") || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur) || cur.includes("|") && i + 1 < lines.length && parseTableSeparator(lines[i + 1], splitTableRow(cur).length))) break;
         buf.push(cur), i++;
       }
       buf.length && blocks.push({ type: "paragraph", text: buf.join(`
@@ -12745,13 +12745,16 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       let waiting = batch[0].waiting, controller = new AbortController();
       for (let job of batch) job.batch = controller;
       let result = await this.wait(batch.map((job) => job.target), waiting ? 3e4 : 0, controller.signal).catch(() => {
+      }), hasConfirmedSibling = batch.some((j) => {
+        let s = result?.sessions.find((row) => keyOf(row) === keyOf(j.target))?.status;
+        return s !== void 0 && s !== "unknown" && s !== "unavailable";
       });
       for (let job of batch) {
         let key = keyOf(job.target);
         if (this.jobs.get(key) !== job) continue;
         job.batch = void 0;
         let state = result?.sessions.find((row) => keyOf(row) === key)?.status, previous = job.status;
-        if (job.waiting = !1, waiting && state === "unknown") {
+        if (job.waiting = !1, waiting && state === "unknown" && hasConfirmedSibling) {
           job.due = Date.now() + 1e3;
           continue;
         }
@@ -12771,14 +12774,16 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     clear() {
       this.pending.clear();
     }
-    first() {
-      return this.pending.values().next().value;
+    first(watch) {
+      if (!watch) return this.pending.values().next().value;
+      for (let [key, target] of this.pending)
+        if (!watch.jobs.get(key)?.offline) return target;
     }
     prune(watch, foreground, enabled) {
       let before = this.pending.size;
       for (let [key, target] of this.pending) {
         let job = watch.jobs.get(key);
-        (!enabled || foreground === target.hostId || !job || job.offline || job.status !== "needs_user_input") && this.pending.delete(key);
+        (!enabled || foreground === target.hostId || !job || job.status !== "needs_user_input") && this.pending.delete(key);
       }
       return before !== this.pending.size;
     }
@@ -12882,6 +12887,8 @@ ${body}` : header;
     compactionTimers = /* @__PURE__ */ new Map();
     compactionPolls = /* @__PURE__ */ new Map();
     holdingTimeouts = /* @__PURE__ */ new Set();
+    queueRetryTimers = /* @__PURE__ */ new Map();
+    queueBusyRetries = /* @__PURE__ */ new Map();
     streamId = 0;
     streamKey;
     streamAbort;
@@ -12907,7 +12914,9 @@ ${body}` : header;
     searchResults = /* @__PURE__ */ new Map();
     searchSeq = /* @__PURE__ */ new Map();
     close() {
-      this.disposed = !0, this.stopStream(), this.lifetime.abort(), this.peeks.clear();
+      this.disposed = !0;
+      for (let timer of this.queueRetryTimers.values()) clearTimeout(timer);
+      this.queueRetryTimers.clear(), this.queueBusyRetries.clear(), this.stopStream(), this.lifetime.abort(), this.peeks.clear();
       for (let timer of this.compactionTimers.values()) clearTimeout(timer);
       this.compactionTimers.clear(), this.compactionPolls.clear(), this.holdingTimeouts.clear(), this.watch.close();
       for (let tab of this.tabs.values())
@@ -13172,10 +13181,14 @@ ${body}` : header;
       let wsKey = keyOf(target);
       this.searchSeq.set(wsKey, (this.searchSeq.get(wsKey) ?? 0) + 1), this.searchResults.delete(wsKey) && this.emit();
     }
+    cancelQueueRetry(key) {
+      let timer = this.queueRetryTimers.get(key);
+      timer !== void 0 && (clearTimeout(timer), this.queueRetryTimers.delete(key));
+    }
     closeTab(tab) {
       let key = keyOf(tab.target);
       if (tab.busy || uncertain(tab.receipt) || this.tabs.get(key) !== tab) return;
-      tab.reading?.abort(), this.cancelCompactionPoll(key), tab.liveDelta = void 0, tab.modelRetry = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.interactionNotice = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, this.revokeLocalQueueUploads(tab, !0), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab, !0);
+      tab.reading?.abort(), this.cancelCompactionPoll(key), this.cancelQueueRetry(key), this.queueBusyRetries.delete(key), tab.liveDelta = void 0, tab.modelRetry = void 0, tab.interactions = void 0, tab.interactionStates = void 0, tab.interactionNotice = void 0, tab.usage = void 0, tab.todos = void 0, tab.commands = void 0, tab.compaction = void 0, tab.serverQueue = void 0, this.revokeLocalQueueUploads(tab, !0), tab.localQueue = void 0, tab.queuePaused = void 0, tab.queueBusy = void 0, tab.queueError = void 0, this.revokeTabImages(tab), this.revokeTabUploads(tab, !0);
       let closedIdx = [...this.tabs.keys()].indexOf(key);
       if (this.tabs.delete(key), this.selected === key) {
         let remaining = [...this.tabs.keys()];
@@ -13851,8 +13864,8 @@ ${body}` : header;
               this.revokeUploadList(tab, queuedItem.uploads, !1);
               let next = tab.localQueue.slice(0, queuedIdx).concat(tab.localQueue.slice(queuedIdx + 1));
               tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1);
-            } else receipt.status === "rejected" && (queuedItem.unconfirmed = !1, queuedItem.error = receipt.reason || "SEND_FAILED");
-          } else receipt.status === "accepted" && tab.action === "send" && (tab.draft = "", this.consumeSentUploads(tab));
+            } else receipt.status === "rejected" && (queuedItem.unconfirmed = !1, queuedItem.error = receipt.reason || "SEND_FAILED", queuedItem.operationId = crypto.randomUUID());
+          } else tab.action === "queue_edit" ? receipt.status === "accepted" ? tab.pendingQueueText = void 0 : receipt.status === "rejected" && (tab.pendingQueueText && this.restoreTextToDraft(tab, tab.pendingQueueText), tab.pendingQueueText = void 0) : receipt.status === "accepted" && tab.action === "send" && (tab.draft = "", this.consumeSentUploads(tab));
           if (!tab.target.sessionId && receipt.status === "accepted" && receipt.sessionId && this.bind(tab, receipt.sessionId) !== tab)
             return;
           tab.target.sessionId ? await this.read(tab) : await this.list(tab.target);
@@ -13866,10 +13879,10 @@ ${body}` : header;
     resetReceipt(tab) {
       let key = keyOf(tab.target);
       if (this.disposed || this.tabs.get(key) !== tab || tab.busy || !uncertain(tab.receipt) || !tab.receipt) return;
-      let { operationId } = tab.receipt, wasSend = tab.action === "send";
+      let { operationId } = tab.receipt, action = tab.action;
       tab.receipt = void 0;
       let queuedItem = tab.localQueue?.find((entry) => entry.operationId === operationId);
-      queuedItem ? (queuedItem.unconfirmed = !1, queuedItem.error = void 0) : (tab.draft = "", wasSend && this.consumeSentUploads(tab)), this.emit();
+      queuedItem ? (queuedItem.unconfirmed = !1, queuedItem.error = void 0, queuedItem.operationId = crypto.randomUUID()) : action === "queue_edit" ? tab.pendingQueueText = void 0 : (tab.draft = "", action === "send" && this.consumeSentUploads(tab)), this.emit();
     }
     canSend(tab) {
       let { target, history } = tab, uploads = tab.uploads ?? [], hasReadyUpload = uploads.some(isReadyUpload), uploadBlocked = uploads.some((u) => u.status === "uploading" || u.status === "unknown"), compactBlocked = tab.compaction !== void 0 && (tab.compaction.status === "submitting" || tab.compaction.status === "accepted" || tab.compaction.status === "running" || tab.compaction.status === "unconfirmed");
@@ -13930,20 +13943,22 @@ ${text}` : text);
         if (tab.busy || uncertain(tab.receipt) || this.loading.has("native")) return !1;
         let targetItem = tab.serverQueue?.find((item2) => item2.id === itemId);
         if (!targetItem || tab.queueBusy?.[itemId] || (targetItem.attachmentCount ?? 0) > 0 || targetItem.truncated || !nextText.trim()) return !1;
-        if (await this.removeHarnessQueueItem(tab, itemId, "edit") !== "accepted")
-          return !this.disposed && this.tabs.get(key) === tab && (this.setQueueBusy(tab, itemId, void 0), this.emit()), !1;
-        let sendOpId = crypto.randomUUID();
+        tab.busy = !0;
         try {
-          let sent = this.verifiedReceipt(tab, sendOpId, await this.call("send", {
-            ...tab.target,
-            operationId: sendOpId,
-            message: nextText
-          }));
-          return this.disposed || this.tabs.get(key) !== tab ? !1 : sent.status !== "accepted" ? (uncertain(sent) && (tab.action = "send", tab.receipt = sent), this.restoreTextToDraft(tab, nextText), tab.queueError = sent.reason || "QUEUE_ACTION_FAILED", !1) : (this.read(tab), !0);
-        } catch {
-          return !this.disposed && this.tabs.get(key) === tab && (tab.action = "send", tab.receipt = { operationId: sendOpId, status: "unknown" }, this.restoreTextToDraft(tab, nextText), tab.queueError = "QUEUE_ACTION_FAILED"), !1;
+          if (await this.removeHarnessQueueItem(tab, itemId, "edit") !== "accepted" || this.disposed || this.tabs.get(key) !== tab) return !1;
+          let sendOpId = crypto.randomUUID();
+          try {
+            let sent = this.verifiedReceipt(tab, sendOpId, await this.call("send", {
+              ...tab.target,
+              operationId: sendOpId,
+              message: nextText
+            }));
+            return this.disposed || this.tabs.get(key) !== tab ? !1 : sent.status !== "accepted" ? (uncertain(sent) ? (tab.action = "queue_edit", tab.receipt = sent, tab.pendingQueueText = nextText) : this.restoreTextToDraft(tab, nextText), tab.queueError = sent.reason || "QUEUE_ACTION_FAILED", !1) : (this.read(tab), !0);
+          } catch {
+            return !this.disposed && this.tabs.get(key) === tab && (tab.action = "queue_edit", tab.receipt = { operationId: sendOpId, status: "unknown" }, tab.pendingQueueText = nextText, tab.queueError = "QUEUE_ACTION_FAILED"), !1;
+          }
         } finally {
-          !this.disposed && this.tabs.get(key) === tab && (this.setQueueBusy(tab, itemId, void 0), this.emit());
+          tab.busy = !1, !this.disposed && this.tabs.get(key) === tab && (this.setQueueBusy(tab, itemId, void 0), this.emit());
         }
       }
       let item = tab.localQueue?.find((entry) => entry.id === itemId);
@@ -13960,7 +13975,7 @@ ${text}` : text);
       if (item.sending) return !1;
       this.revokeUploadList(tab, item.uploads, !0);
       let next = list.slice(0, idx).concat(list.slice(idx + 1));
-      return tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1, tab.queueError = void 0), this.emit(), !0;
+      return tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (this.cancelQueueRetry(key), this.queueBusyRetries.delete(key), tab.queuePaused = !1, tab.queueError = void 0), this.emit(), !0;
     }
     async steerQueueItem(tab, itemId) {
       let key = keyOf(tab.target);
@@ -14000,7 +14015,7 @@ ${text}` : text);
           let next = (tab.localQueue ?? []).filter((entry) => entry.id !== itemId);
           return tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1), this.follow({ ...tab.target, sessionId: tab.target.sessionId }, !0), this.read(tab), !0;
         }
-        return receipt.status === "rejected" ? (this.dispatched.delete(key), item.sending = !1, item.error = receipt.reason || "STEER_FAILED", tab.queueError = item.error, !1) : (item.sending = !1, item.unconfirmed = !0, tab.queuePaused = !0, !1);
+        return receipt.status === "rejected" ? (this.dispatched.delete(key), item.sending = !1, item.operationId = crypto.randomUUID(), item.error = receipt.reason || "STEER_FAILED", tab.queueError = item.error, !1) : (item.sending = !1, item.unconfirmed = !0, tab.queuePaused = !0, !1);
       } catch {
         return !this.disposed && this.tabs.get(key) === tab && (item.sending = !1, item.unconfirmed = !0, tab.receipt = { operationId: item.operationId, status: "unknown" }, tab.queuePaused = !0), !1;
       } finally {
@@ -14012,21 +14027,29 @@ ${text}` : text);
       if (this.disposed || !tab.target.sessionId || this.tabs.get(key) !== tab || tab.draft.length > 0 || tab.uploads && tab.uploads.length > 0 || tab.busy || uncertain(tab.receipt)) return !1;
       if (tab.target.backend === "harness") {
         let last = [...tab.serverQueue ?? []].reverse().find((item) => !(item.attachmentCount ?? 0) && !item.truncated && !tab.queueBusy?.[item.id]);
-        if (!last || await this.removeHarnessQueueItem(tab, last.id, "remove") !== "accepted" || this.disposed || this.tabs.get(key) !== tab) return !1;
-        if (tab.draft.length > 0 || tab.uploads && tab.uploads.length > 0) {
-          try {
-            let requeued = await this.call("send", {
-              ...tab.target,
-              operationId: crypto.randomUUID(),
-              message: last.text
-            });
-            requeued.status !== "accepted" && (this.restoreTextToDraft(tab, last.text), tab.queueError = requeued.reason || "QUEUE_ACTION_FAILED");
-          } catch {
-            this.restoreTextToDraft(tab, last.text), tab.queueError = "QUEUE_ACTION_FAILED";
+        if (!last) return !1;
+        tab.busy = !0;
+        try {
+          if (await this.removeHarnessQueueItem(tab, last.id, "remove") !== "accepted" || this.disposed || this.tabs.get(key) !== tab) return !1;
+          if (tab.draft.length > 0 || tab.uploads && tab.uploads.length > 0) {
+            let requeueOpId = crypto.randomUUID();
+            try {
+              let requeued = this.verifiedReceipt(tab, requeueOpId, await this.call("send", {
+                ...tab.target,
+                operationId: requeueOpId,
+                message: last.text
+              }));
+              if (this.disposed || this.tabs.get(key) !== tab) return !1;
+              requeued.status === "accepted" ? this.read(tab) : (uncertain(requeued) ? (tab.action = "queue_edit", tab.receipt = requeued, tab.pendingQueueText = last.text) : this.restoreTextToDraft(tab, last.text), tab.queueError = requeued.reason || "QUEUE_ACTION_FAILED");
+            } catch {
+              !this.disposed && this.tabs.get(key) === tab && (tab.action = "queue_edit", tab.receipt = { operationId: requeueOpId, status: "unknown" }, tab.pendingQueueText = last.text, tab.queueError = "QUEUE_ACTION_FAILED");
+            }
+            return !1;
           }
-          return this.emit(), !1;
+          return tab.draft = last.text, !0;
+        } finally {
+          tab.busy = !1, !this.disposed && this.tabs.get(key) === tab && this.emit();
         }
-        return tab.draft = last.text, this.emit(), !0;
       }
       let list = tab.localQueue ?? [];
       for (let i = list.length - 1; i >= 0; i--) {
@@ -14040,7 +14063,7 @@ ${text}` : text);
     resumeQueue(tab) {
       let key = keyOf(tab.target);
       if (!(this.disposed || tab.target.backend === "harness" || this.tabs.get(key) !== tab)) {
-        if (tab.queuePaused = !1, tab.queueError = void 0, tab.localQueue)
+        if (this.cancelQueueRetry(key), this.queueBusyRetries.delete(key), tab.queuePaused = !1, tab.queueError = void 0, tab.localQueue)
           for (let item of tab.localQueue)
             item.unconfirmed || (item.error = void 0);
         this.emit(), this.maybeDrainQueue(tab);
@@ -14049,6 +14072,7 @@ ${text}` : text);
     clearQueue(tab) {
       let key = keyOf(tab.target);
       if (this.disposed || tab.target.backend === "harness" || this.tabs.get(key) !== tab) return;
+      this.cancelQueueRetry(key), this.queueBusyRetries.delete(key);
       let list = tab.localQueue ?? [];
       if (!list.length) return;
       let remaining = [];
@@ -14063,6 +14087,7 @@ ${text}` : text);
       if (tab.history?.status !== "idle" || job?.offline || job?.status === "needs_user_input") return;
       let item = tab.localQueue[0];
       if (item.sending || item.unconfirmed) return;
+      this.cancelQueueRetry(key);
       let readyUploads = (item.uploads ?? []).filter(isReadyUpload), readyImages = readyUploads.filter((u) => !isWorkspaceFileUpload(u) && u.receiptId), readyFiles = readyUploads.filter((u) => isWorkspaceFileUpload(u) && u.remotePath), composedMessage = formatWorkspaceFileRefs(readyFiles.map((f) => ({ path: f.remotePath })), item.text);
       item.sending = !0, item.error = void 0, tab.busy = !0, tab.action = "send", tab.receipt = { operationId: item.operationId, status: "pending" }, tab.queueError = void 0, this.emit();
       try {
@@ -14075,12 +14100,26 @@ ${text}` : text);
         }));
         if (this.disposed || this.tabs.get(key) !== tab) return;
         if (tab.receipt = receipt, receipt.status === "accepted") {
-          this.revokeUploadList(tab, item.uploads, !1);
+          this.queueBusyRetries.delete(key), this.revokeUploadList(tab, item.uploads, !1);
           let next = (tab.localQueue ?? []).filter((entry) => entry.id !== item.id);
           tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (tab.queuePaused = !1), tab.history && (tab.history = { ...tab.history, status: "running" }), this.follow({ ...tab.target, sessionId: tab.target.sessionId }, !0), this.read(tab);
-        } else receipt.status === "rejected" ? (this.dispatched.delete(key), item.sending = !1, receipt.reason !== "CODEX_SESSION_BUSY" && receipt.reason !== "ACP_SESSION_BUSY" && (item.error = receipt.reason || "SEND_FAILED", tab.queueError = item.error, tab.queuePaused = !0)) : (item.sending = !1, item.unconfirmed = !0, tab.queuePaused = !0);
+        } else if (receipt.status === "rejected")
+          if (this.dispatched.delete(key), item.sending = !1, item.operationId = crypto.randomUUID(), receipt.reason === "CODEX_SESSION_BUSY" || receipt.reason === "ACP_SESSION_BUSY") {
+            let attempt = (this.queueBusyRetries.get(key) ?? 0) + 1;
+            if (attempt <= 5) {
+              this.queueBusyRetries.set(key, attempt);
+              let timer = setTimeout(() => {
+                this.queueRetryTimers.delete(key), !this.disposed && this.tabs.get(key) === tab && this.maybeDrainQueue(tab);
+              }, 1500);
+              this.queueRetryTimers.set(key, timer);
+            } else
+              this.queueBusyRetries.delete(key), item.error = receipt.reason, tab.queueError = receipt.reason, tab.queuePaused = !0;
+          } else
+            this.queueBusyRetries.delete(key), item.error = receipt.reason || "SEND_FAILED", tab.queueError = item.error, tab.queuePaused = !0;
+        else
+          this.queueBusyRetries.delete(key), item.sending = !1, item.unconfirmed = !0, tab.queuePaused = !0;
       } catch {
-        !this.disposed && this.tabs.get(key) === tab && (item.sending = !1, item.unconfirmed = !0, tab.receipt = { operationId: item.operationId, status: "unknown" }, tab.queuePaused = !0);
+        !this.disposed && this.tabs.get(key) === tab && (this.queueBusyRetries.delete(key), item.sending = !1, item.unconfirmed = !0, tab.receipt = { operationId: item.operationId, status: "unknown" }, tab.queuePaused = !0);
       } finally {
         !this.disposed && this.tabs.get(key) === tab && (tab.busy = !1, this.emit());
       }
@@ -14090,7 +14129,7 @@ ${text}` : text);
         if (interrupt && tab.target.backend !== "harness" && tab.localQueue && tab.localQueue.length > 0 && (tab.queuePaused = !0), !interrupt && tab.target.sessionId && tab.target.backend !== "harness") {
           let key = keyOf(tab.target), effectiveStatus = tab.history?.status ?? this.watch.jobs.get(key)?.status;
           if (effectiveStatus === "running" || tab.localQueue && tab.localQueue.length > 0) {
-            this.enqueueLocal(tab) && effectiveStatus === "idle" && !tab.queuePaused && tab.localQueue?.length === 1 && this.maybeDrainQueue(tab);
+            this.enqueueLocal(tab) && effectiveStatus === "idle" && !tab.queuePaused && !tab.localQueue?.[0]?.sending && !tab.localQueue?.[0]?.unconfirmed && this.maybeDrainQueue(tab);
             return;
           }
         }
@@ -14767,15 +14806,21 @@ ${text}` : text);
         {
           className: "agComposer" + (dragOver ? " isDragOver" : ""),
           onDragOver: (e) => {
-            !canPickAnyFile || frozen || hasUnknownUpload || Array.from(e.dataTransfer?.types ?? []).includes("Files") && (e.preventDefault(), setDragOver(!0));
+            if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
+              if (e.preventDefault(), !canPickAnyFile || frozen || hasUnknownUpload) {
+                e.dataTransfer && (e.dataTransfer.dropEffect = "none"), setDragOver(!1);
+                return;
+              }
+              setDragOver(!0);
+            }
           },
           onDragLeave: (e) => {
             e.currentTarget === e.target && setDragOver(!1);
           },
           onDrop: (e) => {
-            if (setDragOver(!1), !canPickAnyFile || frozen || hasUnknownUpload) return;
+            if (setDragOver(!1), !(Array.from(e.dataTransfer?.types ?? []).includes("Files") || (e.dataTransfer?.files?.length ?? 0) > 0) || (e.preventDefault(), !canPickAnyFile || frozen || hasUnknownUpload)) return;
             let dropped = Array.from(e.dataTransfer?.files ?? []);
-            dropped.length > 0 && (e.preventDefault(), handlePickedFiles(dropped));
+            dropped.length > 0 && handlePickedFiles(dropped);
           }
         },
         slashOpen ? h(
@@ -14870,7 +14915,11 @@ ${text}` : text);
                 let file = item.getAsFile();
                 file && files.push(file);
               }
-            files.length > 0 && (e.preventDefault(), handlePickedFiles(files));
+            if (files.length > 0) {
+              let plainText = e.clipboardData?.getData("text/plain") ?? "", hasHtml = Array.from(e.clipboardData?.types ?? []).includes("text/html"), allImages = files.every((f) => ALLOWED_IMAGE_MIMES2.has(f.type));
+              if (plainText.length > 0 && allImages && (hasHtml || files.length === 1 && plainText.trim() !== files[0].name && (!files[0].name || /^image\.\w+$/i.test(files[0].name)))) return;
+              e.preventDefault(), handlePickedFiles(files);
+            }
           },
           onKeyDown: (e) => {
             if (!e.isComposing) {
@@ -16153,31 +16202,36 @@ ${t("agentRenameInlineHint")}` : tab.title,
   function createPopover(React, icons) {
     let h = React.createElement;
     return function(props) {
-      let [open, setOpen] = React.useState(!1), [query, setQuery] = React.useState(""), [activeIdx, setActiveIdx] = React.useState(0), [fixedStyle, setFixedStyle] = React.useState(void 0), wrapRef = React.useRef(null), triggerRef = React.useRef(null), listRef = React.useRef(null), inputRef = React.useRef(null), onOpenChangeRef = React.useRef(props.onOpenChange);
+      let defaultActiveIdx = props.searchable ? 0 : -1, [open, setOpen] = React.useState(!1), [query, setQuery] = React.useState(""), [activeIdx, setActiveIdx] = React.useState(defaultActiveIdx), [fixedStyle, setFixedStyle] = React.useState(void 0), wrapRef = React.useRef(null), triggerRef = React.useRef(null), menuRef = React.useRef(null), listRef = React.useRef(null), inputRef = React.useRef(null), cbOriginRef = React.useRef(null), onOpenChangeRef = React.useRef(props.onOpenChange);
       onOpenChangeRef.current = props.onOpenChange;
       let setOpenState = React.useCallback((next) => {
-        setOpen(next), next || (setQuery(""), setActiveIdx(0), setFixedStyle(void 0)), onOpenChangeRef.current?.(next);
-      }, []);
+        setOpen(next), next ? (setActiveIdx(props.searchable ? 0 : -1), cbOriginRef.current = null) : (setQuery(""), setActiveIdx(props.searchable ? 0 : -1), setFixedStyle(void 0), cbOriginRef.current = null), onOpenChangeRef.current?.(next);
+      }, [props.searchable]);
       React.useEffect(() => {
         props.disabled && open && setOpenState(!1);
       }, [props.disabled, open, setOpenState]);
-      let updateFixedPosition = React.useCallback(() => {
-        if (!props.fixed || !triggerRef.current) return;
-        let rect = triggerRef.current.getBoundingClientRect(), menuW = Math.max(props.minWidth ?? 180, 160), estH = 260, openUp = props.placement === "up" || page.innerHeight - rect.bottom < estH && rect.top > estH, left = props.align === "right" ? rect.right - menuW : rect.left;
-        left = Math.max(8, Math.min(left, page.innerWidth - menuW - 8));
-        let style = {
+      let trimmed = query.trim().toLowerCase(), filtered = trimmed ? props.options.filter((opt) => opt.label.toLowerCase().includes(trimmed) || (opt.description ?? "").toLowerCase().includes(trimmed) || (opt.group ?? "").toLowerCase().includes(trimmed) || opt.id.toLowerCase().includes(trimmed)) : props.options, enabledIndices = filtered.map((opt, idx) => opt.disabled ? -1 : idx).filter((idx) => idx >= 0), updateFixedPosition = React.useCallback(() => {
+        if (!props.fixed || !triggerRef.current || !menuRef.current) return;
+        let triggerRect = triggerRef.current.getBoundingClientRect(), menuRect = menuRef.current.getBoundingClientRect();
+        cbOriginRef.current || (cbOriginRef.current = { left: menuRect.left, top: menuRect.top });
+        let cb = cbOriginRef.current, rootRect = (typeof triggerRef.current.closest == "function" ? triggerRef.current.closest(".dshAgents") : null)?.getBoundingClientRect(), bLeft = rootRect ? rootRect.left : 0, bTop = rootRect ? rootRect.top : 0, bRight = rootRect ? rootRect.right : page.innerWidth, bBottom = rootRect ? rootRect.bottom : page.innerHeight, maxH = Math.max(120, bBottom - bTop - 16), menuW = Math.max(menuRect.width || 0, props.minWidth ?? 180, 160), menuH = Math.min(menuRect.height || 260, maxH), openUp = props.placement === "up" || bBottom - triggerRect.bottom < menuH + 8 && triggerRect.top - bTop > menuH + 8, vpLeft = props.align === "right" ? triggerRect.right - menuW : triggerRect.left;
+        vpLeft = Math.max(bLeft + 8, Math.min(vpLeft, bRight - menuW - 8));
+        let vpTop = openUp ? Math.max(bTop + 8, triggerRect.top - menuH - 4) : Math.min(triggerRect.bottom + 4, Math.max(bTop + 8, bBottom - menuH - 8));
+        setFixedStyle({
           position: "fixed",
-          left,
-          top: openUp ? "auto" : Math.min(rect.bottom + 4, page.innerHeight - 60),
-          bottom: openUp ? Math.max(8, page.innerHeight - rect.top + 4) : "auto",
+          left: vpLeft - cb.left,
+          top: vpTop - cb.top,
+          bottom: "auto",
           right: "auto",
+          maxHeight: maxH,
+          visibility: "visible",
           zIndex: 80
-        };
-        setFixedStyle(style);
+        });
       }, [props.fixed, props.minWidth, props.placement, props.align]);
       React.useEffect(() => {
+        !open || !props.fixed || updateFixedPosition();
+      }, [open, props.fixed, updateFixedPosition, filtered.length]), React.useEffect(() => {
         if (!open) return;
-        props.fixed && updateFixedPosition();
         let onDown = (event) => {
           wrapRef.current && !wrapRef.current.contains(event.target) && setOpenState(!1);
         }, onKey = (event) => {
@@ -16188,20 +16242,20 @@ ${t("agentRenameInlineHint")}` : tab.title,
         return pageDocument.addEventListener("mousedown", onDown), pageDocument.addEventListener("keydown", onKey, !0), props.fixed && (page.addEventListener("resize", onScrollOrResize), page.addEventListener("scroll", onScrollOrResize, !0)), () => {
           pageDocument.removeEventListener("mousedown", onDown), pageDocument.removeEventListener("keydown", onKey, !0), props.fixed && (page.removeEventListener("resize", onScrollOrResize), page.removeEventListener("scroll", onScrollOrResize, !0));
         };
-      }, [open, props.fixed, updateFixedPosition, setOpenState]), React.useEffect(() => {
+      }, [open, props.fixed, setOpenState]), React.useEffect(() => {
         open && props.searchable && requestAnimationFrame(() => inputRef.current?.focus());
       }, [open, props.searchable]), React.useEffect(() => {
         if (!open || !listRef.current) return;
         let activeEl = listRef.current.querySelector(".isActive");
         activeEl && typeof activeEl.scrollIntoView == "function" && activeEl.scrollIntoView({ block: "nearest" });
       }, [open, activeIdx]);
-      let trimmed = query.trim().toLowerCase(), filtered = trimmed ? props.options.filter((opt) => opt.label.toLowerCase().includes(trimmed) || (opt.description ?? "").toLowerCase().includes(trimmed) || (opt.group ?? "").toLowerCase().includes(trimmed) || opt.id.toLowerCase().includes(trimmed)) : props.options, enabledIndices = filtered.map((opt, idx) => opt.disabled ? -1 : idx).filter((idx) => idx >= 0), handleKeyNav = (event, allowEnterSelect) => {
+      let handleKeyNav = (event, allowEnterSelect) => {
         if (!(event.isComposing || !enabledIndices.length)) {
           if (event.key === "ArrowDown")
-            event.preventDefault(), setActiveIdx((prev) => (prev + 1) % enabledIndices.length);
+            event.preventDefault(), setActiveIdx((prev) => prev < 0 ? 0 : (prev + 1) % enabledIndices.length);
           else if (event.key === "ArrowUp")
-            event.preventDefault(), setActiveIdx((prev) => (prev - 1 + enabledIndices.length) % enabledIndices.length);
-          else if (allowEnterSelect && event.key === "Enter") {
+            event.preventDefault(), setActiveIdx((prev) => prev < 0 ? enabledIndices.length - 1 : (prev - 1 + enabledIndices.length) % enabledIndices.length);
+          else if ((allowEnterSelect || activeIdx >= 0) && activeIdx >= 0 && event.key === "Enter") {
             event.preventDefault();
             let targetIdx = enabledIndices[activeIdx % enabledIndices.length], opt = targetIdx !== void 0 ? filtered[targetIdx] : void 0;
             opt && !opt.disabled && (setOpenState(!1), opt.onSelect());
@@ -16224,21 +16278,22 @@ ${t("agentRenameInlineHint")}` : tab.title,
             event.stopPropagation(), setOpenState(!open);
           },
           onKeyDown: (event) => {
-            open && (event.key === "ArrowDown" || event.key === "ArrowUp") && handleKeyNav(event, !1);
+            open && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" && activeIdx >= 0) && handleKeyNav(event, activeIdx >= 0);
           }
         }, props.trigger),
         open ? h(
           "div",
           {
+            ref: menuRef,
             className: `agPopover ${props.fixed ? "" : `${placement === "up" ? "isUp" : "isDown"} ${align === "right" ? "isRight" : "isLeft"}`}`,
             role: "menu",
             style: {
               ...props.minWidth ? { minWidth: props.minWidth } : {},
-              ...fixedStyle ?? {}
+              ...props.fixed ? fixedStyle ?? { position: "fixed", left: 0, top: 0, right: "auto", bottom: "auto", visibility: "hidden", zIndex: 80 } : {}
             },
             onClick: (event) => event.stopPropagation(),
             onKeyDown: (event) => {
-              event.target !== inputRef.current && handleKeyNav(event, !1);
+              event.target !== inputRef.current && handleKeyNav(event, activeIdx >= 0);
             }
           },
           props.searchable ? h("input", {
@@ -16258,7 +16313,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
             filtered.length === 0 ? h("div", { className: "agSidebarEmpty", style: { padding: "10px 8px", textAlign: "center" } }, props.emptyText ?? "\u2014") : filtered.map((opt, idx) => {
               let showGroup = !!opt.group && opt.group !== lastGroup;
               lastGroup = opt.group;
-              let enabledPos = enabledIndices.indexOf(idx), isActive = enabledPos >= 0 && enabledPos === activeIdx % Math.max(1, enabledIndices.length);
+              let enabledPos = enabledIndices.indexOf(idx), isActive = activeIdx >= 0 && enabledPos >= 0 && enabledPos === activeIdx % Math.max(1, enabledIndices.length);
               return h(
                 React.Fragment,
                 { key: opt.id },
@@ -16270,7 +16325,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
                     type: "button",
                     role: "menuitem",
                     disabled: opt.disabled,
-                    className: "agPopItem" + (isActive && (props.searchable || activeIdx > 0) ? " isActive" : "") + (opt.selected ? " isSelected" : "") + (opt.danger ? " isDanger" : "") + (opt.warn ? " isWarn" : ""),
+                    className: "agPopItem" + (isActive ? " isActive" : "") + (opt.selected ? " isSelected" : "") + (opt.danger ? " isDanger" : "") + (opt.warn ? " isWarn" : ""),
                     onClick: () => {
                       setOpenState(!1), opt.onSelect();
                     }
@@ -16376,12 +16431,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
         );
       let renderThreadDot = (threadKey, listRunning) => {
         let job = m.watch.jobs.get(threadKey);
-        if (job && !job.offline) {
-          if (job.status === "needs_user_input") return h("span", { className: "agDot isNeeds" });
-          if (job.status === "failed") return h("span", { className: "agDot isFailed" });
-          if (job.status === "running") return h("span", { className: "agDot isRunning" });
-        }
-        return listRunning ? h("span", { className: "agDot isRunning" }) : m.unread.has(threadKey) ? h("span", { className: "agDot isUnread" }) : h("span", { className: "agDot", style: { opacity: 0.35 } });
+        return job ? job.offline ? h("span", { className: "agDot isUnavailable" }) : job.status === "needs_user_input" ? h("span", { className: "agDot isNeeds" }) : job.status === "failed" ? h("span", { className: "agDot isFailed" }) : job.status === "running" ? h("span", { className: "agDot isRunning" }) : job.status === "unknown" && listRunning ? h("span", { className: "agDot isRunning" }) : m.unread.has(threadKey) ? h("span", { className: "agDot isUnread" }) : h("span", { className: "agDot", style: { opacity: 0.35 } }) : listRunning ? h("span", { className: "agDot isRunning" }) : m.unread.has(threadKey) ? h("span", { className: "agDot isUnread" }) : h("span", { className: "agDot", style: { opacity: 0.35 } });
       }, renderWorkspaceBlock = (ws) => {
         let wsKey = keyOf(ws), isExpanded = props.expandedWorkspaces.has(wsKey), list = m.lists.get(wsKey), listLoading = m.loading.has(wsKey), listError = m.errors.has(wsKey), caps = sessionCapabilities(ws.backend), isSelectedWs = m.selected === wsKey, wsTitle = props.workspaceLabel(ws), isFav = m.favorites.has(wsKey), threads = list ? sortThreadsForSidebar(list.sessions) : [], limit = threadVisible[wsKey] ?? 6, shownThreads = threads.slice(0, limit), hasMoreLocal = threads.length > limit, hasMoreRemote = list?.nextOffset != null;
         return h(
@@ -18666,12 +18716,12 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agCompose
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 10vh 18px 24px;
+  padding: clamp(14px, 8%, 72px) 16px 20px;
 }
 .dshAgents .agBackdrop.isCenter { align-items: center; padding: 20px; }
 .dshAgents .agPalette {
   width: min(560px, 100%);
-  max-height: 70vh;
+  max-height: min(76%, 560px);
   display: flex;
   flex-direction: column;
   border-radius: 14px;
@@ -18765,8 +18815,9 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agCompose
 .dshAgents .agDirCrumb { padding: 2px 5px; border-radius: 4px; font-size: 11px; color: var(--ag-muted); }
 .dshAgents .agDirCrumb:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
 .dshAgents .agLightbox {
-  max-width: 92vw;
-  max-height: 92vh;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 20px);
+  overflow: hidden;
   background: var(--ag-surface-1);
   border: var(--ag-rule);
   border-radius: 12px;
@@ -18776,7 +18827,7 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agCompose
   gap: 8px;
   box-shadow: var(--ag-shadow-modal);
 }
-.dshAgents .agLightboxImg { max-width: 88vw; max-height: 78vh; object-fit: contain; border-radius: 6px; }
+.dshAgents .agLightboxImg { max-width: 100%; max-height: 100%; min-height: 0; flex: 0 1 auto; object-fit: contain; border-radius: 6px; }
 .dshAgents .agRemoteSearchBox {
   border: var(--ag-rule);
   border-radius: 10px;
@@ -19330,6 +19381,7 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isP
   .dshAgents .agQueueSteerBtn,
   .dshAgents .agQueueHeadBtn { border: 1px solid ButtonText; }
 }
+.dshAgents .agDrawerScrim { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .dshAgents *, .dshAgents *::before, .dshAgents *::after { animation: none !important; transition: none !important; }
 }
@@ -19357,6 +19409,7 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isP
     box-shadow: var(--ag-shadow-modal);
   }
   .dshAgents .agDrawerScrim {
+    display: block;
     position: absolute;
     inset: 0;
     z-index: 24;
@@ -20148,6 +20201,7 @@ ${label}`;
     }
     return { kind, width, height, nodes: [...placed.values()], edges: layoutEdges, subgraphs };
   }
+  var stripSemi = (s) => s.trim().replace(/;+\s*$/, "").trim();
   function parseFlowchart(header, bodyLines) {
     let dirMatch = /^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\s*$/i.exec(header);
     if (!dirMatch) return { ok: !1 };
@@ -20167,7 +20221,7 @@ ${label}`;
     };
     try {
       for (let rawLine of bodyLines) {
-        let line = rawLine.trim();
+        let line = stripSemi(rawLine);
         if (!line || line.startsWith("%%") || /^(?:classDef|class|style|linkStyle|click)\s+/i.test(line)) continue;
         let subMatch = /^subgraph\s+(?:[A-Za-z0-9_.-]+\s+\[([^\]]+)\]|(.+))$/i.exec(line);
         if (subMatch) {
@@ -20213,7 +20267,7 @@ ${label}`;
     };
     try {
       for (let rawLine of bodyLines) {
-        let line = rawLine.trim();
+        let line = stripSemi(rawLine);
         if (!line || line.startsWith("%%") || /^direction\s+/i.test(line)) continue;
         let alias = /^state\s+"([^"]+)"\s+as\s+([A-Za-z0-9_.-]+)$/i.exec(line);
         if (alias) {
@@ -20250,8 +20304,8 @@ ${label}`;
     try {
       for (let rawLine of bodyLines) {
         let line = rawLine.trim();
-        if (!line || line.startsWith("%%") || /^(?:activate|deactivate|autonumber)\b/i.test(line)) continue;
-        let partMatch = /^(participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$/i.exec(line);
+        if (!line || line.startsWith("%%") || /^(?:activate|deactivate|autonumber)\b/i.test(stripSemi(line))) continue;
+        let partMatch = /^(participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$/i.exec(stripSemi(line));
         if (partMatch) {
           ensurePart(partMatch[2], partMatch[3], partMatch[1].toLowerCase() === "actor");
           continue;
@@ -20275,7 +20329,7 @@ ${label}`;
           openBlocks.at(-1).block.dividers.push({ y, label: cleanLabel(blockMid[2] ?? "") }), y += 22;
           continue;
         }
-        if (line === "end" && openBlocks.length > 0) {
+        if (stripSemi(line) === "end" && openBlocks.length > 0) {
           let closed = openBlocks.pop();
           closed.block.height = Math.max(30, y - closed.startY + 6), y += 14;
           continue;
@@ -20380,7 +20434,7 @@ ${label}`;
       firstIdx += 1;
     let result = { ok: !1 };
     if (firstIdx < lines.length) {
-      let header = lines[firstIdx].trim(), body = lines.slice(firstIdx + 1);
+      let header = stripSemi(lines[firstIdx]), body = lines.slice(firstIdx + 1);
       /^(?:flowchart|graph)\b/i.test(header) ? result = parseFlowchart(header, body) : /^stateDiagram(?:-v2)?\s*$/i.test(header) ? result = parseStateDiagram(body) : /^sequenceDiagram\s*$/i.test(header) ? result = parseSequenceDiagram(body) : /^pie\b/i.test(header) && (result = parsePie(header, body));
     }
     if (cache.set(source, result), cache.size > 64) {
@@ -20905,6 +20959,7 @@ ${label}`;
     rb: "ruby",
     php: "php",
     lua: "lua",
+    r: "r",
     md: "markdown",
     graphql: "graphql",
     gql: "graphql",
@@ -20954,7 +21009,8 @@ ${label}`;
     if (!lang || !SUPPORTED_LANGS.has(lang) || !code || code.length > 16e3) return;
     let rawLines = code.split(`
 `);
-    if (rawLines.length > 400) return;
+    if ((code.endsWith(`
+`) ? rawLines.length - 1 : rawLines.length) > 400) return;
     let allowHash = isHashCommentLang(lang), allowSlash = isSlashCommentLang(lang), allowDash = isDashCommentLang(lang), allowXml = isXmlLike(lang), isJson = lang === "json" || lang === "jsonc" || lang === "json5", isYaml = lang === "yaml" || lang === "yml" || lang === "toml" || lang === "ini" || lang === "env", isMd = lang === "md" || lang === "markdown", result = [], inBlockComment = !1, inHtmlComment = !1;
     for (let line of rawLines) {
       let tokens = [], i = 0, n = line.length;
@@ -21114,7 +21170,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
   function createTimeline(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), caps = sessionCapabilities(tab.target.backend), [stepToggles, setStepToggles] = React.useState({}), [openTools, setOpenTools] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), [searchQuery, setSearchQuery] = React.useState(""), [searchIdx, setSearchIdx] = React.useState(0), searchInputRef = React.useRef(null), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
+      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), caps = sessionCapabilities(tab.target.backend), [stepToggles, setStepToggles] = React.useState({}), [openTools, setOpenTools] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), [searchQuery, setSearchQuery] = React.useState(""), [searchIdx, setSearchIdx] = React.useState(0), searchInputRef = React.useRef(null), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isReading = !!tab.reading, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
       React.useEffect(() => {
         !tab.reading && loadingOlder && setLoadingOlder(!1);
       }, [tab.reading, loadingOlder]), React.useEffect(() => {
@@ -21141,7 +21197,20 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       }, [historyItems, historyRecords, tab.liveDelta, status]), entries = React.useMemo(
         () => timeline.length > 0 ? groupTimeline(timeline, { isRunning: isStepsActive, showRaw: !1 }) : [],
         [timeline, isStepsActive]
-      ), userTurns = React.useMemo(
+      ), itemKeyMap = React.useMemo(() => {
+        let map = /* @__PURE__ */ new WeakMap(), seen = /* @__PURE__ */ new Map(), register = (item) => {
+          let base = item.kind === "tool" && item.callId ? `tool:${item.seq}:${item.callId}` : `${item.kind}:${item.seq}`, occ = seen.get(base) ?? 0;
+          seen.set(base, occ + 1);
+          let key = item.kind === "tool" && item.callId && occ === 0 ? base : `${base}:${occ}`;
+          map.set(item, key);
+        };
+        for (let entry of entries)
+          if (entry.kind === "steps")
+            for (let item of entry.items) register(item);
+          else
+            register(entry);
+        return map;
+      }, [entries]), getItemKey = (item) => itemKeyMap.get(item) ?? `${item.kind}:${item.seq}`, userTurns = React.useMemo(
         () => timeline.filter((it) => it.kind === "user" && it.text.trim().length > 0),
         [timeline]
       ), normalizedSearch = props.searchOpen ? searchQuery.trim().toLowerCase() : "", searchMatches = React.useMemo(() => {
@@ -21151,10 +21220,10 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           if (entry.kind === "steps") {
             let stepKey = `${tabKey}:${entry.id}:${entry.completed ? "done" : "live"}`;
             for (let item of entry.items)
-              itemSearchText(item).toLowerCase().includes(normalizedSearch) && hits.push({ seq: item.seq, kind: item.kind, stepKey });
-          } else itemSearchText(entry).toLowerCase().includes(normalizedSearch) && hits.push({ seq: entry.seq, kind: entry.kind });
+              itemSearchText(item).toLowerCase().includes(normalizedSearch) && hits.push({ itemKey: itemKeyMap.get(item) ?? `${item.kind}:${item.seq}`, seq: item.seq, kind: item.kind, stepKey });
+          } else itemSearchText(entry).toLowerCase().includes(normalizedSearch) && hits.push({ itemKey: itemKeyMap.get(entry) ?? `${entry.kind}:${entry.seq}`, seq: entry.seq, kind: entry.kind });
         return hits;
-      }, [entries, normalizedSearch, tabKey]), matchedKeySet = React.useMemo(() => new Set(searchMatches.map((hm) => `${hm.kind}:${hm.seq}`)), [searchMatches]), clampedSearchIdx = searchMatches.length > 0 ? (searchIdx % searchMatches.length + searchMatches.length) % searchMatches.length : 0, activeMatch = searchMatches[clampedSearchIdx];
+      }, [entries, itemKeyMap, normalizedSearch, tabKey]), matchedKeySet = React.useMemo(() => new Set(searchMatches.map((hm) => hm.itemKey)), [searchMatches]), clampedSearchIdx = searchMatches.length > 0 ? (searchIdx % searchMatches.length + searchMatches.length) % searchMatches.length : 0, activeMatch = searchMatches[clampedSearchIdx];
       React.useEffect(() => {
         props.searchOpen && requestAnimationFrame(() => {
           searchInputRef.current?.focus(), searchInputRef.current?.select();
@@ -21162,15 +21231,27 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       }, [props.searchOpen, tabKey]), React.useEffect(() => {
         setSearchIdx(0);
       }, [normalizedSearch, tabKey]);
-      let jumpToTarget = React.useCallback((seq, kind, stepKey) => {
+      let jumpToTarget = React.useCallback((seq, itemKey, stepKey) => {
         stickyRef.current = !1, stepKey && setStepToggles((prev) => prev[stepKey] === !0 ? prev : { ...prev, [stepKey]: !0 }), requestAnimationFrame(() => {
-          let selector = kind ? `[data-timeline-key="${kind}:${seq}"]` : `[data-timeline-seq="${seq}"]`, el = scrollRef.current?.querySelector(selector) ?? scrollRef.current?.querySelector(`[data-timeline-seq="${seq}"]`);
-          el && typeof el.scrollIntoView == "function" && el.scrollIntoView({ block: "center", behavior: "smooth" });
+          let root = scrollRef.current;
+          if (!root) return;
+          let el = null;
+          if (itemKey) {
+            let candidates = root.querySelectorAll("[data-timeline-key]");
+            for (let ci = 0; ci < candidates.length; ci++) {
+              let candidate = candidates.item(ci);
+              if (candidate && candidate.getAttribute("data-timeline-key") === itemKey) {
+                el = candidate;
+                break;
+              }
+            }
+          }
+          el || (el = root.querySelector(`[data-timeline-seq="${seq}"]`)), el && typeof el.scrollIntoView == "function" && el.scrollIntoView({ block: "center", behavior: "smooth" });
         });
-      }, []), activeMatchSeq = activeMatch?.seq, activeMatchKind = activeMatch?.kind, activeMatchStepKey = activeMatch?.stepKey;
+      }, []), activeMatchSeq = activeMatch?.seq, activeMatchKey = activeMatch?.itemKey, activeMatchStepKey = activeMatch?.stepKey;
       React.useEffect(() => {
-        activeMatchSeq !== void 0 && activeMatchKind !== void 0 && jumpToTarget(activeMatchSeq, activeMatchKind, activeMatchStepKey);
-      }, [activeMatchSeq, activeMatchKind, activeMatchStepKey, clampedSearchIdx, jumpToTarget]);
+        activeMatchSeq !== void 0 && activeMatchKey !== void 0 && jumpToTarget(activeMatchSeq, activeMatchKey, activeMatchStepKey);
+      }, [activeMatchSeq, activeMatchKey, activeMatchStepKey, clampedSearchIdx, jumpToTarget]);
       let isRetrying = isLive && !!tab.modelRetry, liveActivityLabel = React.useMemo(() => {
         if (!isLive) return "";
         if (tab.modelRetry)
@@ -21194,14 +21275,14 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         }
         if (anchorRef.current) {
           let { prevHeight, prevTop } = anchorRef.current;
-          box.scrollHeight > prevHeight && (box.scrollTop = box.scrollHeight - prevHeight + prevTop, anchorRef.current = null);
+          box.scrollHeight > prevHeight ? (box.scrollTop = box.scrollHeight - prevHeight + prevTop, anchorRef.current = null) : !isReading && !loadingOlder && (anchorRef.current = null);
           return;
         }
         latestSeq === void 0 && liveTick === 0 || stickyRef.current && (box.scrollTop = box.scrollHeight, setShowScrollBottom(!1));
-      }, [tabKey, firstSeq, latestSeq, latestJsonLen, liveTick, isLive]);
+      }, [tabKey, firstSeq, latestSeq, latestJsonLen, liveTick, isLive, isReading, loadingOlder]);
       let handleLoadEarlier = () => {
         let box = scrollRef.current;
-        stickyRef.current = !1, box && (anchorRef.current = { prevHeight: box.scrollHeight, prevTop: box.scrollTop }), setLoadingOlder(!0), m.read(tab, !0);
+        stickyRef.current = !1, box && (anchorRef.current = { prevHeight: box.scrollHeight, prevTop: box.scrollTop }), setLoadingOlder(!0), m.read(tab, !0).finally(() => setLoadingOlder(!1));
       }, renderInline = (text, prefix) => parseInlineMarkdown(text).map((tok, idx) => {
         let key = `${prefix}-${idx}`;
         return tok.type === "code" ? h("code", { key }, tok.value) : tok.type === "math" ? renderMathElement(React, tok.tex, !1, key) ?? h("code", { key, className: "agMathFallback" }, `$${tok.tex}$`) : tok.type === "bold" ? h("strong", { key }, tok.value) : tok.type === "italic" ? h("em", { key }, tok.value) : tok.type === "link" ? h("a", { key, href: tok.href, target: "_blank", rel: "noreferrer noopener" }, tok.label) : tok.value;
@@ -21355,7 +21436,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           { key },
           ...block.items.map((item, itemIdx) => h("li", { key: `${key}-${itemIdx}` }, ...renderInline(item, `${key}-${itemIdx}`)))
         ) : h("p", { key }, ...renderInline(block.text, key));
-      }), hitCls = (kind, seq) => activeMatch?.kind === kind && activeMatch?.seq === seq ? " isSearchHit isSearchActive" : matchedKeySet.has(`${kind}:${seq}`) ? " isSearchHit" : "", renderMsgActions = (keyId, text, seq, allowFork) => {
+      }), hitCls = (itemKey) => activeMatch?.itemKey === itemKey ? " isSearchHit isSearchActive" : matchedKeySet.has(itemKey) ? " isSearchHit" : "", renderMsgActions = (keyId, text, seq, allowFork) => {
         if (!text.trim()) return null;
         let copyId = `msg:${keyId}`;
         return h(
@@ -21389,31 +21470,32 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
             onClick: () => props.onForkAt?.(seq)
           }, icons.fork(11), t("agentForkFromHere")) : null
         );
-      }, renderItem = (item, idx) => {
+      }, renderItem = (item) => {
+        let itemKey = getItemKey(item);
         if (item.kind === "turn") {
           if (item.phase === "start" || !item.failed) return null;
           let label = `${t("agentTurnFailed")}${item.reason ? " \xB7 " + item.reason : ""}`;
-          return h("div", { key: `t-${item.seq}-${item.phase}-${idx}`, "data-timeline-seq": item.seq, className: "agTurnDivider isFailed" }, label);
+          return h("div", { key: `${itemKey}-${item.phase}`, "data-timeline-seq": item.seq, className: "agTurnDivider isFailed" }, label);
         }
         if (item.kind === "context")
           return h(
             "details",
             {
-              key: `ctx-${item.seq}-${idx}`,
+              key: itemKey,
               "data-timeline-seq": item.seq,
-              "data-timeline-key": `${item.kind}:${item.seq}`,
-              className: "agContextRow" + hitCls(item.kind, item.seq),
+              "data-timeline-key": itemKey,
+              className: "agContextRow" + hitCls(itemKey),
               onToggle: (event) => event.stopPropagation()
             },
             h("summary", null, `${t("agentContext")} \xB7 ${item.sourceKind}`, h("span", null, `(${item.text.length})`)),
             h("pre", { className: "agToolPre" }, item.text, item.truncated ? "\u2026" : "")
           );
         if (item.kind === "user") {
-          let promptKey = `${tabKey}:p:${item.seq}`, isLong = (item.text ? item.text.split(`
+          let promptKey = `${tabKey}:p:${itemKey}`, isLong = (item.text ? item.text.split(`
 `).length : 0) > LONG_PROMPT_LINES || item.text.length > LONG_PROMPT_CHARS, isExpanded = !!expandedPrompts[promptKey], hasImages = (item.imageRefs?.length ?? 0) > 0 || item.images > 0, mediaOnly = !item.text && hasImages;
           return h(
             "div",
-            { key: `u-${item.seq}-${idx}`, "data-timeline-seq": item.seq, "data-timeline-key": `${item.kind}:${item.seq}`, className: "agPromptWrap" + hitCls(item.kind, item.seq) },
+            { key: itemKey, "data-timeline-seq": item.seq, "data-timeline-key": itemKey, className: "agPromptWrap" + hitCls(itemKey) },
             ...item.reminders.map((rem, rIdx) => h(
               "details",
               {
@@ -21436,19 +21518,19 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
                 "aria-expanded": isExpanded,
                 onClick: () => setExpandedPrompts((prev) => ({ ...prev, [promptKey]: !isExpanded }))
               }, t(isExpanded ? "agentCollapsePrompt" : "agentShowFullPrompt")) : null,
-              renderImages(item.imageRefs, item.images, `${tabKey}-u-${item.seq}`)
+              renderImages(item.imageRefs, item.images, `${tabKey}-${itemKey}`)
             ) : null,
-            item.text ? renderMsgActions(`${tabKey}:u:${item.seq}:${idx}`, item.text, item.seq, !1) : null
+            item.text ? renderMsgActions(`${tabKey}:${itemKey}`, item.text, item.seq, !1) : null
           );
         }
         if (item.kind === "reasoning")
           return h(
             "details",
             {
-              key: `r-${item.seq}-${idx}`,
+              key: itemKey,
               "data-timeline-seq": item.seq,
-              "data-timeline-key": `${item.kind}:${item.seq}`,
-              className: "agThought" + hitCls(item.kind, item.seq),
+              "data-timeline-key": itemKey,
+              className: "agThought" + hitCls(itemKey),
               onToggle: (event) => event.stopPropagation()
             },
             h(
@@ -21465,26 +21547,26 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           return h(
             "div",
             {
-              key: `a-${item.seq}-${idx}`,
+              key: itemKey,
               "data-timeline-seq": item.seq,
-              "data-timeline-key": `${item.kind}:${item.seq}`,
-              className: "agProse" + (isStreamingItem ? " isStreaming" : "") + hitCls(item.kind, item.seq)
+              "data-timeline-key": itemKey,
+              className: "agProse" + (isStreamingItem ? " isStreaming" : "") + hitCls(itemKey)
             },
-            ...renderMarkdown(item.text, `${tabKey}-a-${item.seq}-${idx}`),
-            renderImages(item.imageRefs, item.images, `${tabKey}-a-${item.seq}-${idx}`),
+            ...renderMarkdown(item.text, `${tabKey}-${itemKey}`),
+            renderImages(item.imageRefs, item.images, `${tabKey}-${itemKey}`),
             item.truncated ? h("span", { className: "agTruncNote" }, "\u2026") : null,
-            isStreamingItem ? null : renderMsgActions(`${tabKey}:a:${item.seq}:${idx}`, item.text, item.seq, !0)
+            isStreamingItem ? null : renderMsgActions(`${tabKey}:${itemKey}`, item.text, item.seq, !0)
           );
         }
         if (item.kind === "tool") {
-          let dotCls = item.status === "failed" ? "isFailed" : item.status === "running" ? "isRunning" : "isIdle", toolKind = classifyToolKind(item.name), label = shortToolLabel(item.name), stats = item.diffLines ? countDiffStats(item.diffLines) : void 0, hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0), toolKey = `${tabKey}:tool:${item.seq}:${item.callId ?? idx}`, isToolOpen = !!openTools[toolKey], outCopyId = `tool-out:${tabKey}:${item.seq}:${item.callId ?? idx}`, trimmedArgs = item.argsText ? item.argsText.trim() : "", highlightedArgs = isToolOpen && (trimmedArgs.startsWith("{") || trimmedArgs.startsWith("[")) ? renderHighlightedCode(React, item.argsText, "json", `${toolKey}-args`) : void 0;
+          let dotCls = item.status === "failed" ? "isFailed" : item.status === "running" ? "isRunning" : "isIdle", toolKind = classifyToolKind(item.name), label = shortToolLabel(item.name), stats = item.diffLines ? countDiffStats(item.diffLines) : void 0, hasDiffStats = !!stats && (stats.additions > 0 || stats.deletions > 0), toolKey = `${tabKey}:${itemKey}`, isToolOpen = !!openTools[toolKey], outCopyId = `tool-out:${tabKey}:${itemKey}`, trimmedArgs = item.argsText ? item.argsText.trim() : "", highlightedArgs = isToolOpen && (trimmedArgs.startsWith("{") || trimmedArgs.startsWith("[")) ? renderHighlightedCode(React, item.argsText, "json", `${toolKey}-args`) : void 0;
           return h(
             "details",
             {
-              key: `tool-${item.seq}-${item.callId ?? idx}`,
+              key: itemKey,
               "data-timeline-seq": item.seq,
-              "data-timeline-key": `${item.kind}:${item.seq}`,
-              className: "agTool" + (item.status === "failed" ? " isFailed" : "") + hitCls(item.kind, item.seq),
+              "data-timeline-key": itemKey,
+              className: "agTool" + (item.status === "failed" ? " isFailed" : "") + hitCls(itemKey),
               open: isToolOpen,
               onToggle: (event) => {
                 if (event.stopPropagation(), event.target !== event.currentTarget) return;
@@ -21514,7 +21596,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
             isToolOpen ? h(
               "div",
               { className: "agToolDetail" },
-              item.diffLines ? renderDiff(item.diffLines, `${tabKey}-td-${item.seq}-${idx}`) : null,
+              item.diffLines ? renderDiff(item.diffLines, `${tabKey}-td-${itemKey}`) : null,
               item.argsText ? h(
                 React.Fragment,
                 null,
@@ -21546,12 +21628,12 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         }
         return item.kind === "approval" ? h(
           "div",
-          { key: `ap-${item.seq}-${idx}`, className: "agApprovalInline" },
+          { key: itemKey, className: "agApprovalInline" },
           h("span", null, t(item.phase === "asked" ? "agentApprovalAsked" : "agentApprovalDecided")),
           h("span", { style: { fontFamily: "var(--ag-mono)", fontSize: 11 } }, item.label)
         ) : null;
-      }, renderEntry = (entry, idx) => {
-        if (entry.kind !== "steps") return renderItem(entry, idx);
+      }, renderEntry = (entry) => {
+        if (entry.kind !== "steps") return renderItem(entry);
         let toggleKey = `${tabKey}:${entry.id}:${entry.completed ? "done" : "live"}`, isOpen = stepToggles[toggleKey] ?? !entry.completed, parts = [];
         entry.toolCount && parts.push(t("agentStepTools", { count: entry.toolCount })), entry.reasoningCount && parts.push(t("agentStepThoughts", { count: entry.reasoningCount })), entry.otherCount && parts.push(t("agentStepOther", { count: entry.otherCount })), entry.failedToolCount && parts.push(t("agentStepFailed", { count: entry.failedToolCount }));
         let dotCls = entry.completed ? entry.failedToolCount ? "isFailed" : "isIdle" : "isRunning";
@@ -21577,7 +21659,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           h(
             "div",
             { className: "agStepsBody" },
-            ...entry.items.map((item, itemIdx) => renderItem(item, itemIdx))
+            ...entry.items.map((item) => renderItem(item))
           )
         );
       }, shownElapsed = elapsed.key === tabKey ? elapsed.sec : 0;
@@ -21691,7 +21773,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
                   onClick: handleLoadEarlier
                 }, loadingOlder && tab.reading ? t("agentWaiting") : t("agentEarlier"))
               ) : null,
-              ...entries.map((entry, idx) => renderEntry(entry, idx)),
+              ...entries.map((entry) => renderEntry(entry)),
               isLive ? h(
                 "div",
                 { className: "agLiveRow" + (isRetrying ? " isRetrying" : "") },
@@ -21786,6 +21868,8 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         }), () => ac.abort();
       }, [m, mode, tabKey, sessionId, selectedFile, scope, changesView, activeTurnId, gitRev]), React.useEffect(() => {
         if (mode !== "files" || !sessionId || !targetRef.current) return;
+        let normDir = (p) => p === "." ? "" : p;
+        setListing((prev) => prev && normDir(prev.path) === normDir(dirPath) ? prev : null);
         let reqId = ++filesListReqRef.current, ac = new AbortController(), target = targetRef.current;
         return setFilesLoading(!0), setFilesError(null), m.listWorkspaceFiles(target, dirPath, ac.signal).then((res) => {
           ac.signal.aborted || filesListReqRef.current !== reqId || (setListing(res), setFilesLoading(!1));
@@ -22070,7 +22154,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
             )
           );
         }
-        let crumbs = dirPath ? dirPath.split("/").filter(Boolean) : [], parentPath = crumbs.length > 1 ? crumbs.slice(0, -1).join("/") : "", entries = listing?.entries ?? [];
+        let crumbs = dirPath ? dirPath.split("/").filter(Boolean) : [], parentPath = crumbs.length > 1 ? crumbs.slice(0, -1).join("/") : "", normDir = (p) => p === "." ? "" : p, activeListing = listing && normDir(listing.path) === normDir(dirPath) ? listing : null, entries = activeListing?.entries ?? [];
         return h(
           "div",
           { className: "agDrawerBody" },
@@ -22099,7 +22183,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           h(
             "div",
             { className: "agDrawerScroll" },
-            filesLoading && !listing ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : filesError ? h("div", { className: "agDrawerState isErr" }, filesError) : h(
+            filesLoading && !activeListing ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : filesError ? h("div", { className: "agDrawerState isErr" }, filesError) : h(
               "div",
               { className: "agDrawerList" },
               dirPath ? h("button", {
@@ -22139,7 +22223,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
               })
             ),
             downloadError ? h("div", { className: "agDrawerNote isErr" }, downloadError) : null,
-            listing?.truncated ? h("div", { className: "agDrawerNote" }, t("agentGitTruncated")) : null
+            activeListing?.truncated ? h("div", { className: "agDrawerNote" }, t("agentGitTruncated")) : null
           )
         );
       };
@@ -22331,6 +22415,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
               ) : null
             ) : null,
             m.loading.has(wsKey) && !list ? h("div", { className: "agSidebarEmpty" }, t("agentThreadsLoading")) : null,
+            props.actionError ? h("div", { className: "agInlineAlert", role: "alert" }, props.actionError) : null,
             m.errors.has(wsKey) ? h("div", { className: "agSidebarError" }, t("agentUnavailable")) : null,
             list && filtered.length === 0 ? h("div", { className: "agSidebarEmpty", style: { padding: "12px 2px" } }, t("agentEmpty")) : null,
             shown.length > 0 ? h(
@@ -22646,7 +22731,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
             cur && (event.preventDefault(), openTarget({ hostId: cur.target.hostId, backend: cur.target.backend, workspaceId: cur.target.workspaceId }, t("agentNew")), requestAnimationFrame(() => composerTextareaRef.current?.focus()));
             return;
           }
-          event.key === "Escape" && (lightbox ? (event.preventDefault(), setLightbox(null)) : confirm ? (event.preventDefault(), setConfirm(null)) : cmdKOpen ? (event.preventDefault(), setCmdKOpen(!1)) : renameDlg && !renameDlg.busy ? (event.preventDefault(), setRenameDlg(null)) : addWs && !addWs.saving ? (event.preventDefault(), setAddWs(null)) : searchOpen ? (event.preventDefault(), setSearchOpen(!1)) : outlineOpen ? (event.preventDefault(), setOutlineOpen(!1)) : drawerMode ? (event.preventDefault(), setDrawerMode(null)) : mobileDrawer && (event.preventDefault(), setMobileDrawer(!1)));
+          event.key === "Escape" && (lightbox ? (event.preventDefault(), event.stopPropagation(), setLightbox(null)) : confirm ? (event.preventDefault(), event.stopPropagation(), setConfirm(null)) : cmdKOpen ? (event.preventDefault(), event.stopPropagation(), setCmdKOpen(!1)) : renameDlg && !renameDlg.busy ? (event.preventDefault(), event.stopPropagation(), setRenameDlg(null)) : addWs && !addWs.saving ? (event.preventDefault(), event.stopPropagation(), setAddWs(null)) : searchOpen ? (event.preventDefault(), event.stopPropagation(), setSearchOpen(!1)) : outlineOpen ? (event.preventDefault(), event.stopPropagation(), setOutlineOpen(!1)) : drawerMode ? (event.preventDefault(), event.stopPropagation(), setDrawerMode(null)) : mobileDrawer && (event.preventDefault(), event.stopPropagation(), setMobileDrawer(!1)));
         };
         return pageDocument.addEventListener("keydown", onKey), () => pageDocument.removeEventListener("keydown", onKey);
       }, [m, lightbox, confirm, cmdKOpen, renameDlg, addWs, searchOpen, outlineOpen, drawerMode, mobileDrawer, toggleSidebar, openTarget]), React.useEffect(() => {
@@ -22712,7 +22797,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       }, requestNativeOpen = (target, meta, isNeeds) => {
         let unsaved = [...m.tabs.values()].some((item) => item.draft || (item.localQueue?.length ?? 0) > 0 || uncertain(item.receipt)), baseBody = t("agentJumpNativeConfirm"), body = unsaved ? `${baseBody}
 
-${t("agentLeave")}` : baseBody;
+${t("agentLeave")}` : baseBody, targetKey = keyOf(target);
         wrapConfirm({
           kind: "native",
           title: t(isNeeds ? "agentHandle" : "agentOpen"),
@@ -22720,11 +22805,11 @@ ${t("agentLeave")}` : baseBody;
           body,
           confirmLabel: t("agentConfirmRun"),
           tone: unsaved ? "warning" : "primary",
-          tabKey: keyOf(target),
+          tabKey: m.tabs.has(targetKey) ? targetKey : void 0,
           onConfirm: () => void m.native(target)
         });
       }, requestArchiveSession = (target, title, meta) => {
-        let targetKey = keyOf(target);
+        let targetKey = keyOf(target), errKey = m.tabs.has(targetKey) ? targetKey : m.selected ?? targetKey;
         wrapConfirm({
           kind: "archiveSession",
           title: t("agentArchiveSession"),
@@ -22732,11 +22817,11 @@ ${t("agentLeave")}` : baseBody;
           body: t("agentArchiveConfirm"),
           confirmLabel: t("agentArchiveSession"),
           tone: "warning",
-          tabKey: targetKey,
+          tabKey: m.tabs.has(targetKey) ? targetKey : void 0,
           onConfirm: () => {
-            setTabActionError(targetKey), m.archiveSession(target, !0).then((ok) => {
-              ok || setTabActionError(targetKey, t("agentActionFailed"));
-            }, () => setTabActionError(targetKey, t("agentActionFailed")));
+            setTabActionError(errKey), m.archiveSession(target, !0).then((ok) => {
+              ok || setTabActionError(errKey, t("agentActionFailed"));
+            }, () => setTabActionError(errKey, t("agentActionFailed")));
           }
         });
       }, requestInterrupt = (tab, meta) => {
@@ -22998,6 +23083,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
         onOpenSession: openTarget,
         onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: !1 }),
         onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
+        actionError: actionErrors[keyOf(active.target)],
         onActionError: (msg) => setTabActionError(keyOf(active.target), msg)
       }) : h(
         "div",
@@ -23298,9 +23384,9 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
       if (React.useEffect(() => {
         if (!isOpen) return;
         let onKey = (event) => {
-          event.key === "Escape" && (event.preventDefault(), overlay = !1, publish());
+          event.key === "Escape" && !event.defaultPrevented && !event.isComposing && (event.preventDefault(), overlay = !1, publish());
         };
-        return pageDocument.addEventListener("keydown", onKey), () => pageDocument.removeEventListener("keydown", onKey);
+        return page.addEventListener("keydown", onKey), () => page.removeEventListener("keydown", onKey);
       }, [isOpen]), overlay) return h("div", {
         className: "dshRemoteBackdrop",
         onMouseDown: (e) => {
@@ -23353,7 +23439,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
         }, "\xD7")),
         h("div", { style: { flex: 1, minHeight: 0 } }, h(Main, null))
       ));
-      let item = alerts.first();
+      let item = alerts.first(active?.watch);
       if (!active || !item) return null;
       let label = active.tabs.get(keyOf(item))?.title || item.sessionId;
       return h(

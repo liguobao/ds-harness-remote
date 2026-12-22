@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { acpCwdWorkspaceId } from '../src/acp/virtual-catalog.js'
 import { codexProjectWorkspaceId } from '../src/codex/virtual-catalog.js'
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
@@ -2321,10 +2322,9 @@ describe('Module D1: Codex in-workbench read-only history', () => {
       agentCodexPermissions: new Map(),
       agentCodexActiveTurns: new Map(),
       agentCodexUsage: new Map(),
-      agentCodexOps: new Map(),
+      agentWriteOps: new Map(),
       agentCompactionOps: new Map(),
       agentUploadOps: new Map(),
-      agentAttachmentSendOps: new Map(),
       agentStagedUploads: new Map(),
       withToolRemote: async (_hostId: string, signal: AbortSignal, fn: (remote: unknown, active: AbortSignal) => Promise<unknown>) =>
         fn({
@@ -3211,10 +3211,9 @@ describe('Module G: Context pressure and Todo checklist', () => {
       agentCodexPermissions: new Map(),
       agentCodexActiveTurns: new Map(),
       agentCodexUsage: cxUsage,
-      agentCodexOps: new Map(),
+      agentWriteOps: new Map(),
       agentCompactionOps: new Map(),
       agentUploadOps: new Map(),
-      agentAttachmentSendOps: new Map(),
       agentStagedUploads: new Map(),
       withToolRemote: async (_h: string, signal: AbortSignal, fn: (remote: unknown, active: AbortSignal) => Promise<unknown>) =>
         fn({
@@ -3617,14 +3616,13 @@ describe('Module F2: composer enhancements', () => {
       agentCompactionOps: compactionOps,
       agentUploadOps: uploadOps,
       agentFileUploadOps: fileUploadOps,
-      agentAttachmentSendOps: attachSendOps,
+      agentWriteOps: attachSendOps,
       agentStagedUploads: staged,
       agentCodexBlankThreads: new Map(),
       agentCodexModels: new Map(),
       agentCodexPermissions: new Map(),
       agentCodexActiveTurns: new Map(),
       agentCodexUsage: new Map(),
-      agentCodexOps: new Map(),
       verifyHarnessWorkspaceSession: async () => {},
       verifyAcpWorkspace: async () => ({ acp: { call: vi.fn(async () => ({ status: 'idle' })), transferCall: vi.fn(async () => ({ accepted: true })) }, nativeId: 'n1', workspacePath: '/repo' }),
       verifyCodexWorkspace: async () => ({ codex: { request: vi.fn() }, parsed: { threadId: 't1' }, isBlank: true }),
@@ -3951,7 +3949,7 @@ describe('Regression: Codex concurrent open & ACP model selection', () => {
       agentCodexPermissions: new Map(),
       agentCodexActiveTurns: new Map(),
       agentCodexUsage: new Map(),
-      agentCodexOps: new Map(),
+      agentWriteOps: new Map(),
       withToolRemote: async (_hostId: string, signal: AbortSignal, fn: (remote: unknown, active: AbortSignal) => Promise<unknown>) =>
         fn({
           client: {
@@ -4460,7 +4458,7 @@ describe('Unified message queue (zero-config queue + Harness/Codex steer)', () =
       }),
     }
     Object.assign(rt, {
-      agentCodexOps: new Map(),
+      agentWriteOps: new Map(),
       agentCodexActiveTurns: new Map([[codexKey, 'turn-1']]),
       agentCodexModels: new Map([[codexKey, { provider: 'codex', model: 'gpt-5' }]]),
       agentCodexPermissions: new Map(),
@@ -4488,7 +4486,7 @@ describe('Unified message queue (zero-config queue + Harness/Codex steer)', () =
     const busyRt = Object.create(ClientModeRuntime.prototype) as ClientModeRuntime
     const busyCodex = { request: vi.fn() }
     Object.assign(busyRt, {
-      agentCodexOps: new Map(),
+      agentWriteOps: new Map(),
       agentCodexActiveTurns: new Map(),
       agentCodexModels: new Map([[codexKey, { provider: 'codex', model: 'gpt-5' }]]),
       agentCodexPermissions: new Map(),
@@ -5225,5 +5223,310 @@ describe('Phase 4 agent workbench modules', () => {
       if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window
       else Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: prevWindow })
     }
+  })
+
+  it('PR1112: parseMarkdownBlocks handles c#, twoslash info strings, and empty headings/lists without looping', () => {
+    const cs = parseMarkdownBlocks('```c#\nclass Foo {}\n```')
+    expect(cs).toEqual([{ type: 'code', lang: 'c#', code: 'class Foo {}' }])
+
+    const ts = parseMarkdownBlocks('```ts twoslash\nconst x = 1\n```')
+    expect(ts).toEqual([{ type: 'code', lang: 'ts', code: 'const x = 1' }])
+
+    const quad = parseMarkdownBlocks('````md\n```js\n1\n```\n````')
+    expect(quad).toEqual([{ type: 'code', lang: 'md', code: '```js\n1\n```' }])
+
+    for (const sample of ['# ', '- ', '* ', '1. ', '```']) {
+      const blocks = parseMarkdownBlocks(sample)
+      expect(blocks.length).toBeGreaterThanOrEqual(1)
+    }
+  })
+
+  it('PR1112: parseMermaidDiagram accepts trailing semicolons in header and statements', () => {
+    const graph = parseMermaidDiagram('graph TD;\nA-->B;\nB-->C;')
+    expect(graph.ok).toBe(true)
+    if (graph.ok && graph.diagram.kind === 'flowchart') {
+      expect(graph.diagram.nodes.map(n => n.id)).toEqual(['A', 'B', 'C'])
+      expect(graph.diagram.edges).toHaveLength(2)
+    }
+  })
+
+  it('PR1112: syntax.ts maps .r files and keeps highlighting for 400-line files with trailing newline', () => {
+    expect(inferLangFromPath('analysis.r')).toBe('r')
+    expect(inferLangFromPath('plot.R')).toBe('r')
+    const fourHundred = Array.from({ length: 400 }, (_, i) => `const v${i} = ${i}`).join('\n') + '\n'
+    expect(tokenizeCode(fourHundred, 'ts')).toBeDefined()
+    const fourHundredOne = Array.from({ length: 401 }, (_, i) => `const v${i} = ${i}`).join('\n') + '\n'
+    expect(tokenizeCode(fourHundredOne, 'ts')).toBeUndefined()
+  })
+
+  it('PR1112: AgentWatch treats whole-batch unknown wait results as offline and AgentAlerts preserves offline alerts', async () => {
+    vi.useFakeTimers()
+    let sampleStatus: 'running' | 'unknown' = 'running'
+    const watch = new AgentWatch(async targets => ({
+      sessions: targets.map(t => ({ ...t, status: sampleStatus })),
+    }), vi.fn())
+    const t1 = target('a', 's1')
+    watch.follow(t1)
+    await vi.advanceTimersByTimeAsync(1)
+    const job = watch.jobs.get(keyOf(t1))!
+    expect(job.status).toBe('running')
+    expect(job.waiting).toBe(true)
+    expect(job.offline).toBe(false)
+    // Next scheduled tick is a 30s long wait returning all `unknown` -> must go offline.
+    sampleStatus = 'unknown'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(watch.jobs.get(keyOf(t1))!.offline).toBe(true)
+
+    const alerts = new AgentAlerts()
+    job.status = 'needs_user_input'
+    job.offline = false
+    alerts.add(t1)
+    expect(alerts.first(watch)).toEqual(t1)
+    job.offline = true
+    alerts.prune(watch, undefined, true)
+    expect(alerts.first(watch)).toBeUndefined()
+    // Reconnecting without status change should resurface the alert.
+    job.offline = false
+    expect(alerts.first(watch)).toEqual(t1)
+    // Resolved or foreground still removes the alert.
+    alerts.prune(watch, 'a', true)
+    expect(alerts.first(watch)).toBeUndefined()
+    watch.close()
+  })
+
+  it('PR1112: mixed Codex + Harness agents.wait races when timeoutMs > 0 and marks slower side unknown', async () => {
+    const hTargetWait = { hostId: 'h1', backend: 'harness', workspaceId: 'ws1', sessionId: 'hs1' }
+    const cTargetWait = { hostId: 'h1', backend: 'codex', workspaceId: 'ws1', sessionId: 'codex:cs1' }
+    let harnessAborted = false
+    const client = {
+      waitAgentCodexSessions: vi.fn(async () => ({ sessions: [{ ...cTargetWait, status: 'needs_user_input' }] })),
+      runSessionTool: vi.fn(async (_op: string, _args: unknown, sig?: AbortSignal) => new Promise((_resolve, reject) => {
+        sig?.addEventListener('abort', () => { harnessAborted = true; reject(new Error('aborted')) }, { once: true })
+      })),
+    } as unknown as Parameters<typeof agentControl>[0]
+
+    const res = await agentControl(client, 'agents.wait', {
+      scope: 'scope-race',
+      args: { targets: [hTargetWait, cTargetWait], timeoutMs: 30_000 },
+    }, () => 'scope-race', new AbortController().signal) as { sessions: Array<{ sessionId: string; status: string }> }
+
+    expect(harnessAborted).toBe(true)
+    expect(res.sessions.find(s => s.sessionId === 'codex:cs1')?.status).toBe('needs_user_input')
+    expect(res.sessions.find(s => s.sessionId === 'hs1')?.status).toBe('unknown')
+  })
+
+  it('PR1112: Harness editQueueItem holds tab.busy and keeps draft/uploads safe on uncertain reconcile/reset', async () => {
+    let releaseRemove!: () => void
+    let sendMode: 'unknown' | 'rejected' = 'unknown'
+    let receiptMode: 'accepted' | 'rejected' = 'accepted'
+    const control = vi.fn(async (route: string, payload: { args: Record<string, unknown> }) => {
+      if (route === 'agents.history') return { status: 'idle', records: [], nextCursor: null }
+      if (route === 'agents.queueAction') {
+        await new Promise<void>(resolve => { releaseRemove = resolve })
+        return { status: 'accepted' }
+      }
+      if (route === 'agents.send') {
+        if (sendMode === 'unknown') return { operationId: payload.args.operationId, status: 'unknown' }
+        return { operationId: payload.args.operationId, status: 'rejected', reason: 'BUSY' }
+      }
+      if (route === 'agents.receipt') return { operationId: payload.args.operationId, status: receiptMode }
+      throw new Error(`unexpected ${route}`)
+    })
+    const m = new AgentManager('scope.pr1112', control as Control, vi.fn())
+    const tab = m.open({ hostId: 'h1', backend: 'harness', workspaceId: 'ws1', sessionId: 'hs1' }, 'H')
+    await vi.waitFor(() => expect(tab.history?.status).toBe('idle'))
+    tab.draft = 'unsent composer draft'
+    tab.uploads = [{ id: 'u1', operationId: 'op-u1', name: 'pic.png', mediaType: 'image/png', bytes: 10, status: 'ready', receiptId: 'r1' }]
+    tab.serverQueue = [{ id: 'q1', text: 'orig queue' }]
+
+    const editPromise = m.editQueueItem(tab, 'q1', 'edited queue')
+    expect(tab.busy).toBe(true)
+    m.closeTab(tab)
+    expect(m.tabs.has(keyOf(tab.target))).toBe(true)
+    releaseRemove()
+    await expect(editPromise).resolves.toBe(false)
+    expect(tab.busy).toBe(false)
+    expect(tab.action).toBe('queue_edit')
+    expect(tab.receipt?.status).toBe('unknown')
+    // Draft and staged uploads must remain untouched.
+    expect(tab.draft).toBe('unsent composer draft')
+    expect(tab.uploads).toHaveLength(1)
+
+    // Reconcile accepted must NOT wipe composer draft or uploads.
+    await m.reconcile(tab)
+    expect(tab.draft).toBe('unsent composer draft')
+    expect(tab.uploads).toHaveLength(1)
+    expect(tab.pendingQueueText).toBeUndefined()
+
+    // Uncertain resetReceipt must NOT wipe composer draft or uploads.
+    tab.serverQueue = [{ id: 'q2', text: 'orig 2' }]
+    const editPromise2 = m.editQueueItem(tab, 'q2', 'edited 2')
+    releaseRemove()
+    await expect(editPromise2).resolves.toBe(false)
+    expect(tab.receipt?.status).toBe('unknown')
+    m.resetReceipt(tab)
+    expect(tab.draft).toBe('unsent composer draft')
+    expect(tab.uploads).toHaveLength(1)
+
+    // Reconcile rejected restores pendingQueueText without touching uploads.
+    tab.serverQueue = [{ id: 'q3', text: 'orig 3' }]
+    receiptMode = 'rejected'
+    const editPromise3 = m.editQueueItem(tab, 'q3', 'edited 3')
+    releaseRemove()
+    await expect(editPromise3).resolves.toBe(false)
+    await m.reconcile(tab)
+    expect(tab.draft).toContain('unsent composer draft')
+    expect(tab.draft).toContain('edited 3')
+    expect(tab.uploads).toHaveLength(1)
+
+    // popLastQueueToDraft freezes when user types mid-remove and re-enqueue is unknown.
+    tab.draft = ''
+    tab.uploads = undefined
+    tab.serverQueue = [{ id: 'q4', text: 'popped text' }]
+    const popPromise = m.popLastQueueToDraft(tab)
+    expect(tab.busy).toBe(true)
+    tab.draft = 'new typing'
+    releaseRemove()
+    await expect(popPromise).resolves.toBe(false)
+    expect(tab.action).toBe('queue_edit')
+    expect(tab.receipt?.status).toBe('unknown')
+    expect(tab.draft).toBe('new typing')
+    sendMode = 'rejected'
+    m.close()
+  })
+
+  it('PR1112: localQueue resetReceipt rotates operationId and BUSY retries then pauses', async () => {
+    vi.useFakeTimers()
+    const sentOps: string[] = []
+    let mode: 'unknown' | 'busy' = 'unknown'
+    const control = vi.fn(async (route: string, payload: { args: Record<string, unknown> }) => {
+      if (route === 'agents.history') return { status: 'idle', records: [], nextCursor: null }
+      if (route === 'agents.send') {
+        sentOps.push(String(payload.args.operationId))
+        if (mode === 'unknown') return { operationId: payload.args.operationId, status: 'unknown' }
+        return { operationId: payload.args.operationId, status: 'rejected', reason: 'ACP_SESSION_BUSY' }
+      }
+      throw new Error(`unexpected ${route}`)
+    })
+    const m = new AgentManager('scope.qrot', control as Control, vi.fn())
+    const tab = m.open({ hostId: 'h1', backend: 'claude', workspaceId: 'ws1', sessionId: 'acp1' }, 'A')
+    await vi.advanceTimersByTimeAsync(1)
+    tab.history = { status: 'running', records: [], nextCursor: null }
+    tab.draft = 'queued msg'
+    await m.dispatch(tab)
+    const origOpId = tab.localQueue![0]!.operationId
+
+    tab.history = { status: 'idle', records: [], nextCursor: null }
+    await m.read(tab)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(tab.localQueue![0]!.unconfirmed).toBe(true)
+    expect(sentOps[0]).toBe(origOpId)
+
+    m.resetReceipt(tab)
+    expect(tab.localQueue![0]!.operationId).not.toBe(origOpId)
+    const rotatedOpId = tab.localQueue![0]!.operationId
+
+    mode = 'busy'
+    m.resumeQueue(tab)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sentOps[1]).toBe(rotatedOpId)
+    expect(tab.queuePaused).toBeFalsy()
+    // 5 retries * 1500ms => pauses after budget exhausted.
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(1500)
+    }
+    expect(tab.queuePaused).toBe(true)
+    expect(tab.queueError).toBe('ACP_SESSION_BUSY')
+    expect(sentOps.length).toBeGreaterThanOrEqual(7)
+    // All retries used fresh operationIds.
+    expect(new Set(sentOps).size).toBe(sentOps.length)
+    m.close()
+  })
+
+  it('PR1112: runAgentInteractionOp enforces fingerprint conflict and allows retry after pre-dispatch abort', async () => {
+    const rt = Object.create(ClientModeRuntime.prototype) as ClientModeRuntime
+    const internal = rt as unknown as {
+      agentInteractionOps: Map<string, { fingerprint: string; pending: Promise<unknown> }>
+      agentInteractions: Map<string, unknown>
+      withToolRemote: (hostId: string, signal: AbortSignal, fn: (remote: unknown, active: AbortSignal) => Promise<unknown>) => Promise<unknown>
+      verifyCodexWorkspace: () => Promise<{ codex: { respond: ReturnType<typeof vi.fn> } }>
+    }
+    internal.agentInteractionOps = new Map()
+    internal.agentInteractions = new Map()
+    const targetKey = JSON.stringify(['h1', 'codex', 'ws1', 'codex:t1'])
+    internal.agentInteractions.set(`${targetKey}\0req-1`, {
+      targetKey,
+      source: 'codex',
+      item: { id: 'req-1', kind: 'approval', label: 'cmd' },
+    })
+    const respond = vi.fn(async () => undefined)
+    internal.verifyCodexWorkspace = async () => ({ codex: { respond } })
+    internal.withToolRemote = async (_hostId, signal, fn) => {
+      signal.throwIfAborted()
+      return fn({}, signal)
+    }
+
+    const aborted = new AbortController()
+    aborted.abort(new Error('cancelled'))
+    await expect(
+      rt.respondAgentApproval({ hostId: 'h1', backend: 'codex', workspaceId: 'ws1', sessionId: 'codex:t1' }, 'req-1', 'allow-once', 'op-int-1', aborted.signal),
+    ).rejects.toThrow('cancelled')
+    expect(internal.agentInteractionOps.has('op-int-1')).toBe(false)
+
+    // Retry with fresh AbortSignal succeeds.
+    const ok = await rt.respondAgentApproval({ hostId: 'h1', backend: 'codex', workspaceId: 'ws1', sessionId: 'codex:t1' }, 'req-1', 'allow-once', 'op-int-1', new AbortController().signal)
+    expect(ok).toEqual({ status: 'accepted' })
+
+    // Same operationId with different decision fails with OPERATION_ID_CONFLICT.
+    const conflict = await rt.respondAgentApproval({ hostId: 'h1', backend: 'codex', workspaceId: 'ws1', sessionId: 'codex:t1' }, 'req-1', 'reject-once', 'op-int-1', new AbortController().signal)
+    expect(conflict).toEqual({ status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
+  })
+
+  it('PR1112: cross-ledger operationId reuse rejects with OPERATION_ID_CONFLICT', async () => {
+    const rt = Object.create(ClientModeRuntime.prototype) as ClientModeRuntime
+    const internal = rt as unknown as {
+      agentWriteOps: Map<string, { fingerprint: string; receipt: { operationId: string; status: string }; pending: Promise<unknown> }>
+      sessionTools: { hasOperation: (id: string) => boolean }
+    }
+    internal.agentWriteOps = new Map([
+      ['scoped-dup', {
+        fingerprint: 'fp-codex',
+        receipt: { operationId: 'scoped-dup', status: 'rejected', reason: 'CODEX_SESSION_BUSY' },
+        pending: Promise.resolve({ operationId: 'scoped-dup', status: 'rejected', reason: 'CODEX_SESSION_BUSY' }),
+      }],
+    ])
+    internal.sessionTools = { hasOperation: () => false }
+
+    const res = await rt.sendAgentMessageWithAttachments(
+      { hostId: 'h1', backend: 'harness', workspaceId: 'ws1', sessionId: 's1' },
+      'hello',
+      [{ receiptId: 'r1' }],
+      'scoped-dup',
+      new AbortController().signal,
+    )
+    expect(res).toEqual({ operationId: 'scoped-dup', status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
+    expect(rt.getAgentCodexReceipt('scoped-dup')?.status).toBe('rejected')
+    expect(rt.getAgentAttachmentSendReceipt('scoped-dup')?.status).toBe('rejected')
+
+    const runSessionTool = vi.fn()
+    const svcClient = {
+      getAgentCodexReceipt: (id: string) => rt.getAgentCodexReceipt(id),
+      getAgentAttachmentSendReceipt: (id: string) => rt.getAgentAttachmentSendReceipt(id),
+      runSessionTool,
+    } as unknown as Parameters<typeof agentControl>[0]
+    // Scoped id matching a preexisting agentWriteOps entry must be rejected in generic mutation path.
+    const rawOpId = 'raw-operation-id-0001'
+    const scopeHash = createHash('sha256').update(JSON.stringify(['s-x', rawOpId])).digest('hex')
+    internal.agentWriteOps.set(scopeHash, {
+      fingerprint: 'fp-other',
+      receipt: { operationId: scopeHash, status: 'accepted' },
+      pending: Promise.resolve({ operationId: scopeHash, status: 'accepted' }),
+    })
+    const svcRes = await agentControl(svcClient, 'agents.send', {
+      scope: 's-x',
+      args: { hostId: 'h1', backend: 'harness', workspaceId: 'ws1', sessionId: 's1', operationId: rawOpId, message: 'hi' },
+    }, () => 's-x', new AbortController().signal)
+    expect(svcRes).toEqual({ operationId: rawOpId, status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
+    expect(runSessionTool).not.toHaveBeenCalled()
   })
 })

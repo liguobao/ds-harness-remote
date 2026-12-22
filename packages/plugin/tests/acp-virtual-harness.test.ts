@@ -2694,3 +2694,34 @@ it('opens a verified older ACP session without creating a replacement on an empt
     expect(client.createSession).not.toHaveBeenCalled()
   } finally { await virtual.close() }
 })
+
+it('PR1112: re-hydrates a verified ACP session whose updatedAt is 0 instead of serving stale cached history', async () => {
+  const cache = new AcpSessionHistoryCache()
+  const loadSessionHistory = vi.fn()
+    .mockResolvedValueOnce([{ type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'first' }] } } }])
+    .mockResolvedValueOnce([
+      { type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'first' }] } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 2, time: 2, data: { content: [{ type: 'text', text: 'second' }] } } },
+    ])
+  const client = { ...fakeAcp(), listSessions: vi.fn(async () => []), loadSessionHistory }
+  const id = acpCwdWorkspaceId('/example', 'claude')
+  const signal = new AbortController().signal
+
+  const first = new AcpVirtualHarness(client, { deviceId: 'host', name: 'host' }, 'claude', undefined, cache)
+  try {
+    first.selectVerifiedSession(id, 'claude:older')
+    await first.open('session/follow', { args: { request: { address: { kind: 'session', sessionId: 'claude:older' } } } }, signal)
+      .then(async s => { await s[Symbol.asyncIterator]().return?.() })
+  } finally { await first.close() }
+
+  const second = new AcpVirtualHarness(client, { deviceId: 'host', name: 'host' }, 'claude', undefined, cache)
+  try {
+    second.selectVerifiedSession(id, 'claude:older')
+    const stream = await second.open('session/follow', { args: { request: { address: { kind: 'session', sessionId: 'claude:older' } } } }, signal)
+    const iter = stream[Symbol.asyncIterator]()
+    const snap = (await iter.next()).value as { records: Array<{ event: { type: string } }> }
+    expect(snap.records.map(r => r.event.type)).toEqual(['user/message', 'assistant/message'])
+    await iter.return?.()
+    expect(loadSessionHistory).toHaveBeenCalledTimes(2)
+  } finally { await second.close() }
+})

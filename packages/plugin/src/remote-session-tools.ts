@@ -97,6 +97,7 @@ export class RemoteSessionTools {
   private generation = 0
   constructor(private readonly connect: RemoteToolConnection) {}
   invalidate(): void { this.generation++; this.ledger.clear() }
+  hasOperation(operationId: string): boolean { return this.ledger.has(operationId) }
 
   async run(operation: SessionToolOperation, input: unknown, signal: AbortSignal): Promise<unknown> {
     signal.throwIfAborted()

@@ -607,6 +607,45 @@ export async function agentControl(client: Client, endpoint: string, payload: un
         const otherTargets = parsed.targets.filter(t => t.backend !== 'codex')
         const groupStop = new AbortController()
         const groupSignal = AbortSignal.any([signal, groupStop.signal])
+        const byKey = new Map<string, SessionTarget & { status: string }>()
+        const collect = (rows: Array<SessionTarget & { status: string }>) => {
+          for (const row of rows) {
+            byKey.set(JSON.stringify([row.hostId, row.backend, row.workspaceId, row.sessionId]), row)
+          }
+        }
+        if (otherTargets.length > 0 && parsed.timeoutMs > 0) {
+          const codexPromise = client.waitAgentCodexSessions(codexTargets, parsed.timeoutMs, groupSignal)
+          const otherPromise = client.runSessionTool('remote_wait_sessions', { targets: otherTargets, timeoutMs: parsed.timeoutMs }, groupSignal)
+          let firstRejection: { reason: unknown } | undefined
+          let settled: [
+            PromiseSettledResult<{ sessions: Array<SessionTarget & { status: string }> }>,
+            PromiseSettledResult<unknown>,
+          ]
+          try {
+            await Promise.race([codexPromise, otherPromise]).catch(reason => {
+              firstRejection = { reason }
+            })
+          } finally {
+            groupStop.abort()
+            settled = await Promise.allSettled([codexPromise, otherPromise])
+          }
+          if (signal.aborted) throw signal.reason
+          const [codexSettled, otherSettled] = settled
+          if (codexSettled.status === 'fulfilled') collect(codexSettled.value.sessions)
+          if (otherSettled.status === 'fulfilled') {
+            const otherRows = Array.isArray((otherSettled.value as { sessions?: unknown }).sessions)
+              ? (otherSettled.value as { sessions: Array<SessionTarget & { status: string }> }).sessions
+              : []
+            collect(otherRows)
+          }
+          if (codexSettled.status === 'rejected' && otherSettled.status === 'rejected') {
+            throw firstRejection ? firstRejection.reason : codexSettled.reason
+          }
+          return {
+            sessions: parsed.targets.map(t =>
+              byKey.get(JSON.stringify([t.hostId, t.backend, t.workspaceId, t.sessionId])) ?? { ...t, status: 'unknown' }),
+          }
+        }
         let codexRes: { sessions: Array<SessionTarget & { status: string }> }
         let otherRes: unknown
         try {
@@ -623,10 +662,7 @@ export async function agentControl(client: Client, endpoint: string, payload: un
         const otherRows = Array.isArray((otherRes as { sessions?: unknown }).sessions)
           ? (otherRes as { sessions: Array<SessionTarget & { status: string }> }).sessions
           : []
-        const byKey = new Map<string, SessionTarget & { status: string }>()
-        for (const row of [...codexRes.sessions, ...otherRows]) {
-          byKey.set(JSON.stringify([row.hostId, row.backend, row.workspaceId, row.sessionId]), row)
-        }
+        collect([...codexRes.sessions, ...otherRows])
         return {
           sessions: parsed.targets.map(t =>
             byKey.get(JSON.stringify([t.hostId, t.backend, t.workspaceId, t.sessionId])) ?? { ...t, status: 'unavailable' }),
@@ -900,6 +936,10 @@ export async function agentControl(client: Client, endpoint: string, payload: un
       // Keep manual receipts separate from model operations and previous logins.
       const { operationId } = input
       const scopedId = hashAgentOperation('sha256').update(JSON.stringify([scope, operationId])).digest('hex')
+      if (operation !== 'remote_get_operation'
+        && (client.getAgentCodexReceipt(scopedId) ?? client.getAgentAttachmentSendReceipt(scopedId))) {
+        return { operationId, status: 'rejected', reason: 'OPERATION_ID_CONFLICT' }
+      }
       try {
         const receipt = await client.runSessionTool(operation, { ...input, operationId: scopedId }, signal)
         return { ...z.object({

@@ -883,16 +883,18 @@ export function parseMarkdownBlocks(input: string): MdBlock[] {
   while (i < lines.length) {
     const line = lines[i]!
     if (!line.trim()) { i++; continue }
-    const fence = line.match(/^```([A-Za-z0-9_+-]*)\s*$/)
+    const fence = line.match(/^(`{3,})([^\n]*)$/)
     if (fence) {
+      const fenceMark = fence[1]!
+      const lang = (fence[2] ?? '').trim().split(/\s+/)[0] ?? ''
       const buf: string[] = []
       i++
-      while (i < lines.length && !lines[i]!.startsWith('```')) {
+      while (i < lines.length && !lines[i]!.startsWith(fenceMark)) {
         buf.push(lines[i]!)
         i++
       }
       if (i < lines.length) i++
-      blocks.push({ type: 'code', lang: fence[1] ?? '', code: buf.join('\n') })
+      blocks.push({ type: 'code', lang, code: buf.join('\n') })
       continue
     }
     const trimmed = line.trim()
@@ -968,9 +970,16 @@ export function parseMarkdownBlocks(input: string): MdBlock[] {
     while (i < lines.length) {
       const cur = lines[i]!
       const curTrim = cur.trim()
-      if (!curTrim || cur.startsWith('```') || (buf.length > 0 && (curTrim.startsWith('$$') || curTrim.startsWith('\\[')))
-        || /^(#{1,4})\s+/.test(cur) || cur.startsWith('> ') || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur)) break
-      if (cur.includes('|') && i + 1 < lines.length && parseTableSeparator(lines[i + 1]!, splitTableRow(cur).length)) break
+      if (!curTrim) break
+      if (buf.length > 0 && (
+        cur.startsWith('```')
+        || curTrim.startsWith('$$')
+        || curTrim.startsWith('\\[')
+        || /^(#{1,4})\s+/.test(cur)
+        || cur.startsWith('> ')
+        || /^\s*(?:[-*+]|\d+\.)\s+/.test(cur)
+        || (cur.includes('|') && i + 1 < lines.length && parseTableSeparator(lines[i + 1]!, splitTableRow(cur).length))
+      )) break
       buf.push(cur)
       i++
     }

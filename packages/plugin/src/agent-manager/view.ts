@@ -301,15 +301,15 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           return
         }
         if (event.key === 'Escape') {
-          if (lightbox) { event.preventDefault(); setLightbox(null) }
-          else if (confirm) { event.preventDefault(); setConfirm(null) }
-          else if (cmdKOpen) { event.preventDefault(); setCmdKOpen(false) }
-          else if (renameDlg && !renameDlg.busy) { event.preventDefault(); setRenameDlg(null) }
-          else if (addWs && !addWs.saving) { event.preventDefault(); setAddWs(null) }
-          else if (searchOpen) { event.preventDefault(); setSearchOpen(false) }
-          else if (outlineOpen) { event.preventDefault(); setOutlineOpen(false) }
-          else if (drawerMode) { event.preventDefault(); setDrawerMode(null) }
-          else if (mobileDrawer) { event.preventDefault(); setMobileDrawer(false) }
+          if (lightbox) { event.preventDefault(); event.stopPropagation(); setLightbox(null) }
+          else if (confirm) { event.preventDefault(); event.stopPropagation(); setConfirm(null) }
+          else if (cmdKOpen) { event.preventDefault(); event.stopPropagation(); setCmdKOpen(false) }
+          else if (renameDlg && !renameDlg.busy) { event.preventDefault(); event.stopPropagation(); setRenameDlg(null) }
+          else if (addWs && !addWs.saving) { event.preventDefault(); event.stopPropagation(); setAddWs(null) }
+          else if (searchOpen) { event.preventDefault(); event.stopPropagation(); setSearchOpen(false) }
+          else if (outlineOpen) { event.preventDefault(); event.stopPropagation(); setOutlineOpen(false) }
+          else if (drawerMode) { event.preventDefault(); event.stopPropagation(); setDrawerMode(null) }
+          else if (mobileDrawer) { event.preventDefault(); event.stopPropagation(); setMobileDrawer(false) }
         }
       }
       document.addEventListener('keydown', onKey)
@@ -445,6 +445,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
       const unsaved = [...m.tabs.values()].some(item => item.draft || (item.localQueue?.length ?? 0) > 0 || uncertain(item.receipt))
       const baseBody = t('agentJumpNativeConfirm')
       const body = unsaved ? `${baseBody}\n\n${t('agentLeave')}` : baseBody
+      const targetKey = keyOf(target)
       wrapConfirm({
         kind: 'native',
         title: t(isNeeds ? 'agentHandle' : 'agentOpen'),
@@ -452,7 +453,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
         body,
         confirmLabel: t('agentConfirmRun'),
         tone: unsaved ? 'warning' : 'primary',
-        tabKey: keyOf(target),
+        tabKey: m.tabs.has(targetKey) ? targetKey : undefined,
         onConfirm: () => void m.native(target),
       })
     }
@@ -463,6 +464,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
       meta: string,
     ) => {
       const targetKey = keyOf(target)
+      const errKey = m.tabs.has(targetKey) ? targetKey : (m.selected ?? targetKey)
       wrapConfirm({
         kind: 'archiveSession',
         title: t('agentArchiveSession'),
@@ -470,12 +472,12 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
         body: t('agentArchiveConfirm'),
         confirmLabel: t('agentArchiveSession'),
         tone: 'warning',
-        tabKey: targetKey,
+        tabKey: m.tabs.has(targetKey) ? targetKey : undefined,
         onConfirm: () => {
-          setTabActionError(targetKey)
+          setTabActionError(errKey)
           void m.archiveSession(target, true).then(ok => {
-            if (!ok) setTabActionError(targetKey, t('agentActionFailed'))
-          }, () => setTabActionError(targetKey, t('agentActionFailed')))
+            if (!ok) setTabActionError(errKey, t('agentActionFailed'))
+          }, () => setTabActionError(errKey, t('agentActionFailed')))
         },
       })
     }
@@ -731,6 +733,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           onOpenSession: openTarget,
           onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: false }),
           onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
+          actionError: actionErrors[keyOf(active.target)],
           onActionError: msg => setTabActionError(keyOf(active.target), msg),
         } satisfies WorkspaceHomeProps)
         : h('div', {

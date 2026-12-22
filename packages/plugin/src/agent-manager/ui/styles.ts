@@ -1915,12 +1915,12 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agCompose
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 10vh 18px 24px;
+  padding: clamp(14px, 8%, 72px) 16px 20px;
 }
 .dshAgents .agBackdrop.isCenter { align-items: center; padding: 20px; }
 .dshAgents .agPalette {
   width: min(560px, 100%);
-  max-height: 70vh;
+  max-height: min(76%, 560px);
   display: flex;
   flex-direction: column;
   border-radius: 14px;
@@ -2014,8 +2014,9 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agCompose
 .dshAgents .agDirCrumb { padding: 2px 5px; border-radius: 4px; font-size: 11px; color: var(--ag-muted); }
 .dshAgents .agDirCrumb:hover:not(:disabled) { background: var(--ag-hover); color: var(--ag-ink); }
 .dshAgents .agLightbox {
-  max-width: 92vw;
-  max-height: 92vh;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 20px);
+  overflow: hidden;
   background: var(--ag-surface-1);
   border: var(--ag-rule);
   border-radius: 12px;
@@ -2025,7 +2026,7 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agCompose
   gap: 8px;
   box-shadow: var(--ag-shadow-modal);
 }
-.dshAgents .agLightboxImg { max-width: 88vw; max-height: 78vh; object-fit: contain; border-radius: 6px; }
+.dshAgents .agLightboxImg { max-width: 100%; max-height: 100%; min-height: 0; flex: 0 1 auto; object-fit: contain; border-radius: 6px; }
 .dshAgents .agRemoteSearchBox {
   border: var(--ag-rule);
   border-radius: 10px;
@@ -2579,6 +2580,7 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isP
   .dshAgents .agQueueSteerBtn,
   .dshAgents .agQueueHeadBtn { border: 1px solid ButtonText; }
 }
+.dshAgents .agDrawerScrim { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .dshAgents *, .dshAgents *::before, .dshAgents *::after { animation: none !important; transition: none !important; }
 }
@@ -2606,6 +2608,7 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents .agTok.isP
     box-shadow: var(--ag-shadow-modal);
   }
   .dshAgents .agDrawerScrim {
+    display: block;
     position: absolute;
     inset: 0;
     z-index: 24;

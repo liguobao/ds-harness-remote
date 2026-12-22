@@ -399,23 +399,26 @@ export function createComposer(
     const sendBox = h('div', {
       className: 'agComposer' + (dragOver ? ' isDragOver' : ''),
       onDragOver: (e: DragEvent) => {
-        if (!canPickAnyFile || frozen || hasUnknownUpload) return
-        if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
-          e.preventDefault()
-          setDragOver(true)
+        if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
+        e.preventDefault()
+        if (!canPickAnyFile || frozen || hasUnknownUpload) {
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'
+          setDragOver(false)
+          return
         }
+        setDragOver(true)
       },
       onDragLeave: (e: DragEvent) => {
         if (e.currentTarget === e.target) setDragOver(false)
       },
       onDrop: (e: DragEvent) => {
         setDragOver(false)
+        const hasFiles = Array.from(e.dataTransfer?.types ?? []).includes('Files') || (e.dataTransfer?.files?.length ?? 0) > 0
+        if (!hasFiles) return
+        e.preventDefault()
         if (!canPickAnyFile || frozen || hasUnknownUpload) return
         const dropped = Array.from(e.dataTransfer?.files ?? [])
-        if (dropped.length > 0) {
-          e.preventDefault()
-          handlePickedFiles(dropped)
-        }
+        if (dropped.length > 0) handlePickedFiles(dropped)
       },
     },
       slashOpen ? h('div', { className: 'agAutocomplete', role: 'listbox', 'aria-label': t('agentSlashCommands') },
@@ -498,6 +501,14 @@ export function createComposer(
             }
           }
           if (files.length > 0) {
+            const plainText = e.clipboardData?.getData('text/plain') ?? ''
+            const hasHtml = Array.from(e.clipboardData?.types ?? []).includes('text/html')
+            const allImages = files.every(f => ALLOWED_IMAGE_MIMES.has(f.type))
+            const isRichTextWithBitmap = plainText.length > 0 && allImages && (
+              hasHtml
+              || (files.length === 1 && plainText.trim() !== files[0]!.name && (!files[0]!.name || /^image\.\w+$/i.test(files[0]!.name)))
+            )
+            if (isRichTextWithBitmap) return
             e.preventDefault()
             handlePickedFiles(files)
           }

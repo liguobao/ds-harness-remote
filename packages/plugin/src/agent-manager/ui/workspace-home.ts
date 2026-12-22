@@ -20,6 +20,7 @@ export type WorkspaceHomeProps = {
   onOpenSession: (target: Target, title: string) => void
   onRequestRename: (target: { hostId: string; backend: string; workspaceId: string; sessionId: string }, currentTitle: string) => void
   onRequestArchive: (target: { hostId: string; backend: string; workspaceId: string; sessionId: string }, title: string) => void
+  actionError?: string
   onActionError: (message?: string) => void
 }
 
@@ -160,6 +161,7 @@ export function createWorkspaceHome(React: ClientReact, t: Translate, icons: Ico
                 : null) : null,
 
           m.loading.has(wsKey) && !list ? h('div', { className: 'agSidebarEmpty' }, t('agentThreadsLoading')) : null,
+          props.actionError ? h('div', { className: 'agInlineAlert', role: 'alert' }, props.actionError) : null,
           m.errors.has(wsKey) ? h('div', { className: 'agSidebarError' }, t('agentUnavailable')) : null,
           list && filtered.length === 0 ? h('div', { className: 'agSidebarEmpty', style: { padding: '12px 2px' } }, t('agentEmpty')) : null,
 

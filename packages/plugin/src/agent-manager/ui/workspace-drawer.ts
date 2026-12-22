@@ -213,6 +213,8 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
     // Load Workspace Files directory when Files tab is active
     React.useEffect(() => {
       if (mode !== 'files' || !sessionId || !targetRef.current) return
+      const normDir = (p: string) => (p === '.' ? '' : p)
+      setListing(prev => prev && normDir(prev.path) === normDir(dirPath) ? prev : null)
       const reqId = ++filesListReqRef.current
       const ac = new AbortController()
       const target = targetRef.current
@@ -518,7 +520,9 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
 
       const crumbs = dirPath ? dirPath.split('/').filter(Boolean) : []
       const parentPath = crumbs.length > 1 ? crumbs.slice(0, -1).join('/') : ''
-      const entries = listing?.entries ?? []
+      const normDir = (p: string) => (p === '.' ? '' : p)
+      const activeListing = listing && normDir(listing.path) === normDir(dirPath) ? listing : null
+      const entries = activeListing?.entries ?? []
 
       return h('div', { className: 'agDrawerBody' },
         h('div', { className: 'agDrawerSubBar' },
@@ -538,7 +542,7 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
               }, seg))
           })),
         h('div', { className: 'agDrawerScroll' },
-          filesLoading && !listing ? h('div', { className: 'agDrawerState' }, t('agentWaiting'))
+          filesLoading && !activeListing ? h('div', { className: 'agDrawerState' }, t('agentWaiting'))
             : filesError ? h('div', { className: 'agDrawerState isErr' }, filesError)
               : h('div', { className: 'agDrawerList' },
                 dirPath ? h('button', {
@@ -573,7 +577,7 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
                       }, icons.download(11)) : null)
                   })),
           downloadError ? h('div', { className: 'agDrawerNote isErr' }, downloadError) : null,
-          listing?.truncated ? h('div', { className: 'agDrawerNote' }, t('agentGitTruncated')) : null))
+          activeListing?.truncated ? h('div', { className: 'agDrawerNote' }, t('agentGitTruncated')) : null))
     }
 
     return h('aside', { className: 'agDrawer', 'aria-label': t(mode === 'changes' ? 'agentGitChanges' : 'agentFilesTitle') },

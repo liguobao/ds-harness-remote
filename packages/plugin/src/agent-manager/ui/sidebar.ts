@@ -151,10 +151,14 @@ export function createSidebar(
 
     const renderThreadDot = (threadKey: string, listRunning?: boolean) => {
       const job = m.watch.jobs.get(threadKey)
-      if (job && !job.offline) {
+      if (job) {
+        if (job.offline) return h('span', { className: 'agDot isUnavailable' })
         if (job.status === 'needs_user_input') return h('span', { className: 'agDot isNeeds' })
         if (job.status === 'failed') return h('span', { className: 'agDot isFailed' })
         if (job.status === 'running') return h('span', { className: 'agDot isRunning' })
+        if (job.status === 'unknown' && listRunning) return h('span', { className: 'agDot isRunning' })
+        if (m.unread.has(threadKey)) return h('span', { className: 'agDot isUnread' })
+        return h('span', { className: 'agDot', style: { opacity: 0.35 } })
       }
       if (listRunning) return h('span', { className: 'agDot isRunning' })
       if (m.unread.has(threadKey)) return h('span', { className: 'agDot isUnread' })

@@ -67,7 +67,7 @@ const EXT_TO_LANG: Readonly<Record<string, string>> = {
   css: 'css', scss: 'scss', less: 'less',
   html: 'html', htm: 'html', xml: 'xml', svg: 'svg',
   sql: 'sql', c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', cxx: 'cpp', hpp: 'cpp',
-  java: 'java', kt: 'kotlin', swift: 'swift', rb: 'ruby', php: 'php', lua: 'lua',
+  java: 'java', kt: 'kotlin', swift: 'swift', rb: 'ruby', php: 'php', lua: 'lua', r: 'r',
   md: 'markdown', graphql: 'graphql', gql: 'graphql', prisma: 'prisma',
 }
 
@@ -138,7 +138,8 @@ export function tokenizeCode(code: string, rawLang?: string): SyntaxToken[][] | 
   if (!lang || !SUPPORTED_LANGS.has(lang)) return undefined
   if (!code || code.length > MAX_HIGHLIGHT_CHARS) return undefined
   const rawLines = code.split('\n')
-  if (rawLines.length > MAX_HIGHLIGHT_LINES) return undefined
+  const effectiveLineCount = code.endsWith('\n') ? rawLines.length - 1 : rawLines.length
+  if (effectiveLineCount > MAX_HIGHLIGHT_LINES) return undefined
 
   const allowHash = isHashCommentLang(lang)
   const allowSlash = isSlashCommentLang(lang)

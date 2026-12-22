@@ -83,6 +83,10 @@ export class AgentWatch {
     const controller = new AbortController()
     for (const job of batch) job.batch = controller
     const result = await this.wait(batch.map(job => job.target), waiting ? 30_000 : 0, controller.signal).catch(() => undefined)
+    const hasConfirmedSibling = batch.some(j => {
+      const s = result?.sessions.find(row => keyOf(row) === keyOf(j.target))?.status
+      return s !== undefined && s !== 'unknown' && s !== 'unavailable'
+    })
     for (const job of batch) {
       const key = keyOf(job.target)
       if (this.jobs.get(key) !== job) continue
@@ -90,7 +94,7 @@ export class AgentWatch {
       const state = result?.sessions.find(row => keyOf(row) === key)?.status
       const previous = job.status
       job.waiting = false
-      if (waiting && state === 'unknown') {
+      if (waiting && state === 'unknown' && hasConfirmedSibling) {
         // A sibling returned first. Refresh this target without claiming a disconnection.
         job.due = Date.now() + 1000
         continue
@@ -119,13 +123,19 @@ export class AgentAlerts {
   add(target: SessionTarget): void { this.pending.set(keyOf(target), target) }
   dismiss(target: SessionTarget): void { this.pending.delete(keyOf(target)) }
   clear(): void { this.pending.clear() }
-  first(): SessionTarget | undefined { return this.pending.values().next().value }
+  first(watch?: AgentWatch): SessionTarget | undefined {
+    if (!watch) return this.pending.values().next().value
+    for (const [key, target] of this.pending) {
+      if (!watch.jobs.get(key)?.offline) return target
+    }
+    return undefined
+  }
 
   prune(watch: AgentWatch, foreground: string | undefined, enabled: boolean): boolean {
     const before = this.pending.size
     for (const [key, target] of this.pending) {
       const job = watch.jobs.get(key)
-      if (!enabled || foreground === target.hostId || !job || job.offline || job.status !== 'needs_user_input') {
+      if (!enabled || foreground === target.hostId || !job || job.status !== 'needs_user_input') {
         this.pending.delete(key)
       }
     }

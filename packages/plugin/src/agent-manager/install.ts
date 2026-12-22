@@ -149,10 +149,14 @@ preference: TaskNotificationsPreference, remote: () => void, openStream?: AgentS
     React.useEffect(() => {
       if (!isOpen) return
       const onKey = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') { event.preventDefault(); overlay = false; publish() }
+        if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+          event.preventDefault()
+          overlay = false
+          publish()
+        }
       }
-      document.addEventListener('keydown', onKey)
-      return () => document.removeEventListener('keydown', onKey)
+      window.addEventListener('keydown', onKey)
+      return () => window.removeEventListener('keydown', onKey)
     }, [isOpen])
     if (overlay) return h('div', {
       className: 'dshRemoteBackdrop',
@@ -182,7 +186,7 @@ preference: TaskNotificationsPreference, remote: () => void, openStream?: AgentS
       },
     }, '×')),
     h('div', { style: { flex: 1, minHeight: 0 } }, h(Main, null))))
-    const item = alerts.first()
+    const item = alerts.first(active?.watch)
     if (!active || !item) return null
     const label = active.tabs.get(keyOf(item))?.title || item.sessionId
     return h('div', { className: 'dshRemoteTaskNotice dshRemoteAgentNotice', role: 'status' },
