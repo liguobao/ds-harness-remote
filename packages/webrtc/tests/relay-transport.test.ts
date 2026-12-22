@@ -517,6 +517,27 @@ describe('AdaptiveTransport capability negotiation', () => {
     } })), cleanupScenario1)
   })
 
+  it('marks only an exact gateway redirect on a pending connect rejection', async () => {
+    await runScenarios([
+      { code: 1013, reason: 'rediscover gateway', redirect: true },
+      { code: 1013, reason: 'server shutdown', redirect: false },
+      { code: 1006, reason: 'rediscover gateway', redirect: false },
+    ].map(row => ({ name: `${row.code}/${row.reason}`, run: async () => {
+      vi.stubGlobal('WebSocket', FakeWebSocket)
+      const onDisconnect = vi.fn()
+      const transport = createAdaptiveTransport({ onDisconnect })
+      const connecting = transport.connect()
+      const socket = FakeWebSocket.latest!
+      socket.open()
+      socket.onclose?.(row)
+      const failure = await connecting.catch((error: unknown) => error)
+      expect(failure).toMatchObject({ code: 'TRANSPORT_CLOSED', retryable: true })
+      expect((failure as { rediscoverGateway?: boolean }).rediscoverGateway === true).toBe(row.redirect)
+      expect(onDisconnect).not.toHaveBeenCalled()
+      await transport.close()
+    } })), cleanupScenario1)
+  })
+
   it('retains a live lease only when recovery can reuse the same gateway', async () => {
     await runScenarios([
       { name: '1013/rediscover gateway requires fresh discovery', code: 1013, reason: 'rediscover gateway', retain: false },

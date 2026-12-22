@@ -1,7 +1,7 @@
 import { connectPreferredTransport } from './preferred-connection.js'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 import { RemoteClientCore } from '@ds-harness-remote/client-core'
-import type { RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
+import type { RtcIceServer, RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
 import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES } from '@ds-harness-remote/webrtc'
 import { probeRemoteHostFeatures } from './client-capabilities.js'
 import type {
@@ -28,6 +28,7 @@ import type { SafeLogger } from './logging.js'
 import type { ServerHostDevice } from './server-api.js'
 import { ClientServerApi } from './server-api.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
+import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
 
 /** Collaborates with one ClientModeRuntime; never creates a second session or connection state. */
 export interface ClientConnectionContext {
@@ -130,7 +131,7 @@ export class ClientConnection {
       signal?.throwIfAborted()
       const rtcFactory = this.context.config.forceRelay
         ? undefined
-        : await this.context.rtcFactoryProvider({ routeTargets: [gatewayBaseUrl] }).catch(() => undefined)
+        : await this.context.rtcFactoryProvider({ logger: this.context.logger, routeTargets: [gatewayBaseUrl] }).catch(() => undefined)
       if (!this.context.config.forceRelay && rtcFactory === undefined) {
         this.context.logger.warn('remote Harness WebRTC backend unavailable; using relay', {
           targetDeviceId: shortId(target.deviceId),
@@ -150,7 +151,29 @@ export class ClientConnection {
           forceRelay: this.context.config.forceRelay || attempt === 'relay',
           preferredTransports: preferredTransportsForAttempt(attempt),
           ...(rtcFactory === undefined || attempt === 'relay' ? {} : { rtcFactory }),
-          fetchIceServers: async connectionId => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId, gatewayBaseUrl)),
+          fetchIceServers: async connectionId => {
+            // A direct attempt without STUN gathers host candidates only;
+            // warn explicitly instead of silently relying on any RTC
+            // backend default STUN server (#965). TURN attempts are
+            // relay-only and do not need STUN, so they stay quiet.
+            let fetched: RtcIceServer[]
+            try {
+              fetched = await this.context.server.turnCredentials(connectionId, gatewayBaseUrl)
+            } catch (error) {
+              if (attempt === 'direct') {
+                warnIfNoStunIceServer(this.context.logger, [], { attempt, reason: 'fetch-failed' })
+              }
+              throw error
+            }
+            const servers = iceServersForAttempt(attempt, fetched)
+            if (attempt === 'direct') {
+              warnIfNoStunIceServer(this.context.logger, servers, {
+                attempt,
+                reason: fetched.length > 0 && !hasStunIceServer(fetched) ? 'no-stun' : undefined,
+              })
+            }
+            return servers
+          },
           ...hooks,
           onDisconnect: event => {
             if (event.rediscoverGateway) forgetRoute()

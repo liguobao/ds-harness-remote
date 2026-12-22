@@ -155,7 +155,7 @@ node scripts/verify-packed-webrtc.mjs
 
 | 模块 | 路径 | 语言数与校验方式 |
 | --- | --- | --- |
-| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 9 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 8 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/with-remote-foreground-service.js`。 |
+| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 10 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 9 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/with-remote-foreground-service.js`。 |
 | Host 插件注入 UI | `packages/plugin/src/client-locale.ts` | 4 种语言（`en`、`zh`、`ru`、`uk`），由 TypeScript 编译期校验键完整性。 |
 | 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。由 `scripts/check-repository-contracts.mjs`（`repository-contracts.yml` 与 `ci.yml`）强制校验两处目录文件集合与字节完全一致。 |
 | HarmonyOS 客户端 | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 种语言（中/英），由 `node apps/harmony/scripts/check-i18n.mjs` 强制校验。 |
@@ -175,9 +175,10 @@ node scripts/verify-packed-webrtc.mjs
 - **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)** 在 `push` 与 `pull_request` 时触发，并配置了 **`paths-ignore: ["**.md", "docs/**"]`**（纯 Markdown 或 `docs/**` PR 跳过该工作流）。
   - 代码或配置变更会运行：`changes`（变更路径检测）、`quality`（构建、dist 差异校验、类型检查、Oxlint 类型感知检查、非 `zsh` `*.sh` 脚本 ShellCheck、`verify-dsh-plugin.mjs`、全量静态架构契约 `check-repository-contracts.mjs` 及自测、workspace 测试、HarmonyOS Node 契约/多语言/版本检查、生产构建、产物复验与 release-bundle WebSocket Origin 测试、`verify-packed-webrtc.mjs`）、`xfs-refresh`（Linux XFS 凭据刷新锁测试）以及 `plugin-package`（`.tgz` 与浏览器扩展打包）。
   - 路径触发任务：`android-apk`（触发路径：`apps/android/**`、`packages/{app-core,client-core,crypto,protocol,p2p,webrtc}/**`、`patches/**`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`.github/workflows/ci.yml`；PR 仅编译 `arm64-v8a`）与 `ios-build`（同共享路径外加 `apps/ios/**`；macOS 无签名编译，不依赖 Apple 凭据，fork PR 也可运行）。
-  - 手动运行上游仓库 `main` 分支的 `CI` 时，可用 `linux_runner` 选择 `github-hosted`（默认）或 `self-hosted`。上游 `main` 的自动 push 可将 Actions 仓库变量 `CI_LINUX_RUNNER` 设为 `self-hosted`，手动运行以表单选择为准。此选项用于 `quality`、`plugin-package` 和 `android-apk`。PR、其他分支、fork、变更检测、XFS 专项和 iOS 构建使用 GitHub 托管机器。
-  - Linux 自托管任务可分配到任意同时带有 `self-hosted`、`linux`、`x64` 标签的在线 runner，包括带 `harmonyos` 标签的机器。每台匹配的 runner 都需要 ShellCheck、zip、Android SDK 及对应 NDK。
-  - [Haru Android E2E](../.github/workflows/haru-e2e.yml) 优先使用已安装应用的真机，其次使用已安装应用的手机模拟器。已有设备只在新建的临时用户下测试。两者都不可用时，Haru 启动一次性手机模拟器，按模拟器 ABI 从当前提交构建 APK，结束后销毁。报告区分设备类型和 APK 来源，模拟器通过不代表真机通过。
+  - 上游 `main` 的 `quality` 和 `plugin-package` 默认使用 GitHub 托管机器。手动运行可选 `linux_runner=self-hosted`，自动 push 可设置仓库变量 `CI_LINUX_RUNNER=self-hosted`。自托管机器需具备 `self-hosted`、`linux`、`x64` 标签并安装 ShellCheck 和 zip。
+  - Android APK 默认由 GitHub 托管机器编译。仅手动运行上游 `main` 的 CI 并选择 `android_runner=haru-harmony` 时，开放时段内才使用 Haru。Haru 需安装 Android SDK 和对应 NDK，忙碌或离线时任务会排队。PR、其他分支、fork、变更检测、XFS 专项和 iOS 构建使用 GitHub 托管机器。
+  - [Haru Android E2E](../.github/workflows/haru-e2e.yml) 自动验收和手动默认选用 `android_target=checkout`，从目标提交编译 APK，在一次性手机模拟器上运行并在结束后销毁，已有设备不参与。手动选 `physical` 仅接受已安装应用的在线真机，缺少真机时失败。手动选 `auto` 依次尝试已安装应用的真机、已安装应用的手机模拟器和一次性模拟器。已有设备只在临时用户下测试，不替换原 APK。报告区分设备类型和 APK 来源，模拟器通过不代表真机通过。
+    - `runner=auto` 在带 `dsh-e2e` 标签的 Linux x64 自托管机器中调度。可用 `haru-harmony` 或 `ds-harness-wsl` 单独验收机器。先为 runner 服务账号配置已授权的 Codex CLI、`dsh-e2e` 技能和 ADB，指定机器跑通 `checkout` 后再添加共享标签。CLI 可位于服务 PATH、`~/.local/bin`、`$CODEX_HOME/bin`（默认 `~/.codex/bin`）或 nvm 默认 Node 目录。
     - 一次性模拟器依赖 Docker、KVM、已缓存的 `haru_android.py` 指定镜像和 ADB 公钥。用 Android SDK 的 `sdkmanager --sdk_root="$HOME/.cache/dsh-haru-android/sdk" 'system-images;android-35;default;x86_64'` 预装手机系统镜像。缺少可用设备或模拟器启动失败时，验收会报错。
   - 工作流在提交任务前检查北京时间。23:00 到次日 09:00，Linux CI 使用 GitHub 托管，Haru E2E 跳过设备验收，HarmonyOS HAP 构建会报告 runner 不可用。可在开放时段重跑失败的 HAP 任务。23:00 前已排队的自托管任务仍可能在 23:00 后分配。
 - **[`.github/workflows/harmony-hap.yml`](../.github/workflows/harmony-hap.yml)** 仅在上游仓库的自托管 `harmonyos` runner 上通过手动触发或发布调用执行，不会自动在 fork PR 上运行。

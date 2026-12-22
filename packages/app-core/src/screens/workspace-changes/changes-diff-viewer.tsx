@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ActivityIndicator, Animated, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
@@ -9,6 +9,7 @@ import {
   MessageSquarePlus,
   MoveHorizontal,
   Pencil,
+  TextSelect,
   TextWrap,
 } from 'lucide-react-native'
 import type {
@@ -25,9 +26,11 @@ import {
 } from '../../lib/unified-diff'
 import { strings as t } from '../../locales/i18n'
 import { Button } from '../../ui/components'
-import { triggerLightHaptic } from '../../ui/haptics'
+import { triggerSelectionHaptic } from '../../ui/haptics'
 import { elevationStyle } from '../../ui/platform-style'
 import { useResponsiveLayout } from '../../ui/responsive'
+import { TextSelectionSheet } from '../../ui/selectable-text'
+import { projectDiffHunkSelectableText } from '../../ui/selection-helpers'
 import { spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import {
@@ -94,6 +97,7 @@ export function ChangesDiffViewer({
   const { width } = useResponsiveLayout()
   const insets = useSafeAreaInsets()
   const narrow = width < 520
+  const [hunkSelection, setHunkSelection] = useState<{ codeText: string; diffText: string }>()
   const canvasBg = scheme === 'dark' ? colors.background : colors.grouped
   const codeSurfaceColor = colors.codeSurface ?? colors.surface
   const codeHeaderColor = colors.codeHeader ?? colors.surfaceStrong
@@ -108,11 +112,11 @@ export function ChangesDiffViewer({
         styles.inlineCommentCard,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderLeftColor: colors.border,
+          borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+          borderLeftColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
         },
         elevationStyle(colors, 1),
-        pressed && styles.pressed,
+        pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
       ]}
     >
       <View style={styles.inlineCommentHeader}>
@@ -229,7 +233,7 @@ export function ChangesDiffViewer({
         accessibilityRole="button"
         accessibilityState={{ selected: isSelected }}
         onPress={() => onToggleLine(hunkIndex, lineIndex)}
-        style={({ pressed }) => [rowStyle, pressed && styles.pressed]}
+        style={({ pressed }) => [rowStyle, pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }]]}
       >
         {rowContent}
       </Pressable>
@@ -238,7 +242,7 @@ export function ChangesDiffViewer({
 
   return (
     <View style={[styles.container, { backgroundColor: canvasBg }]}>
-      <View style={[styles.diffToolbar, { backgroundColor: colors.surface, borderBottomColor: colors.separator }]}>
+      <View style={[styles.diffToolbar, { backgroundColor: colors.surface, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator }]}>
         {controlsBar}
 
         <View style={styles.diffToolbarTop}>
@@ -246,10 +250,9 @@ export function ChangesDiffViewer({
             accessibilityRole="button"
             accessibilityLabel={selectedFile.path}
             onPress={() => {
-              triggerLightHaptic()
               onCopyPath(selectedFile.path)
             }}
-            style={({ pressed }) => [styles.copyPathButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.copyPathButton, pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }]]}
           >
             <Text style={[styles.diffPathText, { color: colors.ink }]} numberOfLines={1} ellipsizeMode="middle">
               {selectedFile.path}
@@ -285,7 +288,7 @@ export function ChangesDiffViewer({
                 wrap
                   ? { backgroundColor: colors.primarySoft }
                   : { backgroundColor: colors.surfaceStrong },
-                pressed && styles.pressed,
+                pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               {wrap
@@ -297,13 +300,13 @@ export function ChangesDiffViewer({
                 accessibilityRole="button"
                 accessibilityLabel={t.tools.changesQuoteFile}
                 onPress={() => {
-                  triggerLightHaptic()
+                  triggerSelectionHaptic()
                   onQuoteToComposer(formatDiffReference(selectedFile.path))
                 }}
                 style={({ pressed }) => [
                   styles.toolbarTonalPill,
                   { backgroundColor: colors.surfaceStrong },
-                  pressed && styles.pressed,
+                  pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 <MessageSquarePlus size={13} color={colors.ink} />
@@ -381,13 +384,13 @@ export function ChangesDiffViewer({
                     key={`${hunk.header}:${hunkIndex}`}
                     style={[
                       styles.hunkCard,
-                      { backgroundColor: codeSurfaceColor, borderColor: colors.border },
+                      { backgroundColor: codeSurfaceColor, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
                     ]}
                   >
                     <View
                       style={[
                         styles.hunkHeader,
-                        { backgroundColor: codeHeaderColor, borderBottomColor: colors.border },
+                        { backgroundColor: codeHeaderColor, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
                       ]}
                     >
                       <View style={styles.hunkHeaderMeta}>
@@ -400,26 +403,43 @@ export function ChangesDiffViewer({
                           </Text>
                         )}
                       </View>
-                      {onQuoteToComposer !== undefined && (
+                      <View style={styles.hunkHeaderActions}>
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={t.tools.changesQuoteModify}
+                          accessibilityLabel={t.messageActions.selectText}
                           onPress={() => {
-                            triggerLightHaptic()
-                            onQuoteToComposer(formatDiffReference(selectedFile.path, hunkRange))
+                            triggerSelectionHaptic()
+                            setHunkSelection(projectDiffHunkSelectableText(hunk, isSelectedDeleted))
                           }}
                           style={({ pressed }) => [
                             styles.hunkQuoteButton,
-                            { backgroundColor: colors.surface, borderColor: colors.border },
-                            pressed && styles.pressed,
+                            { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
+                            pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                           ]}
                         >
-                          <MessageSquarePlus size={12} color={colors.primary} />
-                          <Text style={[styles.hunkQuoteText, { color: colors.ink }]} numberOfLines={1}>
-                            {t.tools.changesQuoteShort}
-                          </Text>
+                          <TextSelect size={12} color={colors.muted} />
                         </Pressable>
-                      )}
+                        {onQuoteToComposer !== undefined && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={t.tools.changesQuoteModify}
+                            onPress={() => {
+                              triggerSelectionHaptic()
+                              onQuoteToComposer(formatDiffReference(selectedFile.path, hunkRange))
+                            }}
+                            style={({ pressed }) => [
+                              styles.hunkQuoteButton,
+                              { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
+                              pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
+                            ]}
+                          >
+                            <MessageSquarePlus size={12} color={colors.primary} />
+                            <Text style={[styles.hunkQuoteText, { color: colors.ink }]} numberOfLines={1}>
+                              {t.tools.changesQuoteShort}
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
                     </View>
 
                     {segments.map((segment, segIdx) => {
@@ -460,6 +480,15 @@ export function ChangesDiffViewer({
             </Animated.View>
           )}
         </ScrollView>
+      )}
+      {hunkSelection !== undefined && (
+        <TextSelectionSheet
+          text={hunkSelection.codeText}
+          alternateText={hunkSelection.diffText}
+          modeLabels={{ primary: t.tools.selectionModeCode, alternate: t.tools.selectionModeDiff }}
+          monospace
+          onClosed={() => setHunkSelection(undefined)}
+        />
       )}
     </View>
   )

@@ -68,7 +68,9 @@ export const ActivityStatusGlyph = memo(function ActivityStatusGlyph({
   if (isSpinning) {
     const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] })
     const isWarn = visual === 'warning-spin'
-    const stroke = isWarn ? colors.warning : colors.muted
+    // Running borrows the mid accent stop used for active progress fills so
+    // the live state is the same accent stop everywhere it appears.
+    const stroke = isWarn ? colors.warning : (colors.progressActive ?? colors.primary)
     return (
       <Animated.View style={[boxStyle, { transform: [{ rotate: spin }] }]} testID={testID}>
         <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
@@ -211,7 +213,7 @@ const createActivityCardShellStyles = (colors: ThemeColors) =>
       borderRadius: radius.xl,
       backgroundColor: colors.card,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       overflow: 'hidden',
     },
     header: {

@@ -18,11 +18,16 @@ import { useAttentionStore } from './src/state/attention-store'
 import { useAppStore } from './src/state/store'
 import { AlertHost } from './src/ui/alert'
 import { Button } from './src/ui/components'
+import { bindHaptics } from './src/ui/haptics'
+import { playNativeHaptic } from './src/ui/native-haptics'
 import { MermaidRendererHost } from './src/ui/mermaid/mermaid-renderer'
 import { useResponsiveLayout } from './src/ui/responsive'
+import { clearActiveAndroidSelectionScope } from './src/ui/selectable-text'
 import { spacing, type } from './src/ui/theme'
 import { ThemeProvider, useTheme, type ThemeColors } from './src/ui/theme-context'
 import { useThemedStyles } from './src/ui/use-themed-styles'
+
+bindHaptics(kind => playNativeHaptic(kind, useAppStore.getState().hapticsEnabled))
 
 // Keep the native first frame visible until boot completes. The native splash
 // is the only startup view; the app then enters the login or chat route.
@@ -47,7 +52,17 @@ function AppShell() {
     <>
       <ThemedStatusBar />
       <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-        <AppNavigator />
+        <View
+          style={styles.safeArea}
+          onStartShouldSetResponderCapture={Platform.OS === 'android'
+            ? () => {
+              clearActiveAndroidSelectionScope()
+              return false
+            }
+            : undefined}
+        >
+          <AppNavigator />
+        </View>
       </SafeAreaView>
     </>
   )
@@ -73,6 +88,8 @@ function AppNavigator() {
   const clearError = useAppStore(state => state.clearError)
   const attentionInboxOpen = useAttentionStore(state => state.inboxOpen)
   const setAttentionInboxOpen = useAttentionStore(state => state.setInboxOpen)
+  const { systemHighContrastResolved } = useTheme()
+  const highContrastPreference = useAppStore(state => state.highContrastPreference)
   const hostScope = browseScope({ config, selectedDevice })
   const botMode = useBrowseMemory(state => state.hostModes[hostScope] === 'bot')
   const autoConnectHost = useBrowseMemory(state => state.autoConnectHost)
@@ -86,6 +103,8 @@ function AppNavigator() {
   const { pop } = nav
   const lifecycle = useAppLifecycle({
     routeName: nav.route.name, reset: nav.reset, hostSwitcherOpen, setHostSwitcherOpen, homeMenuOpen, setHomeMenuOpen,
+    // Explicit on/off never needs the OS signal; only `system` waits for it.
+    systemHighContrastResolved: highContrastPreference !== 'system' || (systemHighContrastResolved ?? true),
   })
   const routing = useSessionRouting({
     push: nav.push, reset: nav.reset, goHomeChat: nav.goHomeChat, routeRef: nav.routeRef, setHostSwitcherOpen,

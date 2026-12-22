@@ -180,6 +180,7 @@ export const ACP_OPENCODE_CAPABILITY = 'agent.acp.opencode.v1' as const
 export const ACP_OPENCODE_ARCHIVE_CAPABILITY = 'agent.acp.opencode.archive.v1' as const
 export const ACP_SESSION_TOOLS_CAPABILITY = 'agent.acp.session.tools.v1' as const
 export const ACP_HISTORY_PAGE_CAPABILITY = 'agent.acp.history.page.v1' as const
+export const ACP_FORK_MESSAGE_CAPABILITY = 'agent.acp.fork.message.v1' as const
 export const ACP_TOOL_CALL_ENDPOINTS = ['workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll',
   'terminal/environment', 'terminal/shells', 'terminal/list', 'terminal/create', 'terminal/write', 'terminal/resize', 'terminal/rename', 'terminal/close'] as const
 export const ACP_TOOL_STREAM_ENDPOINTS = ['workspaceFiles/changes', 'terminal/follow', 'terminal/retain'] as const
@@ -654,6 +655,9 @@ export const controlCapabilities = [
 export const WORKSPACE_DOWNLOAD_CAPABILITY = 'workspace.download.binary.v1' as const
 export const WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = 'workspace.download.office.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = 'workspace.download.chunk.1m.v1' as const
+export const AGENT_BACKENDS_CAPABILITY = 'agent.backends.v1' as const
+export const DSH_GO_AGENTS_CAPABILITY = 'dsh.go.agents.v1' as const
+export const DSH_GO_AGENTS_ONLY_CAPABILITY = 'dshgo.agents-only.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024
 
 export const workspaceDownloadFileSchema = z.object({
@@ -680,10 +684,27 @@ export const workspaceDownloadDescriptorSchema = z.object({
   office: workspaceOfficeMetadataSchema.strict().optional(),
 }).strict()
 
+// Filtered pages may have no remaining events. A boundary must still move
+// strictly backwards and cannot skip over the first retained event.
+export function compactPageBoundary(value: unknown, beforeSeq?: number, events?: readonly { event: { seq: number } }[]): { compactOldestSeq?: number } {
+  if (value === undefined) return {}
+  const seq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(value)
+  if ((beforeSeq !== undefined && seq >= beforeSeq) || events?.some(row => row.event.seq >= 0 && row.event.seq < seq)) {
+    throw new Error('Invalid compact history boundary')
+  }
+  return { compactOldestSeq: seq }
+}
+
+export const historyConfigureSchema = z.union([
+  z.object({ compact: z.boolean() }).strict(),
+  z.object({ compact: z.literal(true), filterTools: z.literal(true) }).strict(),
+])
+
 export const harnessCapabilityValues = [
   'session.transfer.export.v1',
   'session.transfer.import.v1',
   'remote.history.compact.v1',
+  'remote.history.filter-tools.v1',
   'remote.compaction.async.v1',
   'remote.session.events.v1',
   'remote.session.list.archive-filter.v1',
@@ -703,6 +724,9 @@ export const harnessCapabilityValues = [
   'codex.appserver.transfer.v1',
   'codex.project.manage.v1',
   'plugin.route.v1',
+  AGENT_BACKENDS_CAPABILITY,
+  DSH_GO_AGENTS_CAPABILITY,
+  DSH_GO_AGENTS_ONLY_CAPABILITY,
 ] as const
 
 export type TransportCapability = typeof transportCapabilities[number]
@@ -751,7 +775,7 @@ export interface RpcRequestPayload<TParams = unknown> {
   params: TParams
 }
 
-export type AcpBackend = 'cursor' | 'claude' | 'opencode' | 'pi' | 'hermes' | 'kimi' | 'antigravity' | (string & {})
+export type AcpBackend = 'cursor' | 'claude' | 'opencode' | 'pi' | 'hermes' | 'kimi' | 'copilot' | 'antigravity' | (string & {})
 export interface AcpInitializeParams { protocolVersion: 1; backend?: AcpBackend }
 export interface AcpInitializeResult { protocolVersion: 1; capability: typeof ACP_CAPABILITY; backend: AcpBackend; capabilities: string[]; availableBackends?: AcpBackend[] }
 export interface AcpSessionParams { sessionId?: string; cwd?: string; mode?: string; backend?: AcpBackend }
@@ -842,8 +866,20 @@ export interface TransportStats {
   bytesReceived?: number
 }
 
+/** Exact registration key, never a URL, prefix, query or caller-selected authority. */
+export const pluginHttpCallSchema = z.object({
+  route: z.literal('plugin.http'),
+  body: z.object({
+    packageName: z.string().min(1).max(214),
+    endpoint: z.string().max(256).regex(/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/),
+    payload: z.record(z.string(), z.unknown()).optional(),
+  }).strict(),
+}).strict().refine(({ body }) => body.endpoint.includes(' POST ') === (body.payload !== undefined))
+export type PluginHttpCall = z.infer<typeof pluginHttpCallSchema>
+
 /** Local plugin web route call tunneled inside the authenticated business channel. */
 export type PluginRouteCallParams =
+  | PluginHttpCall
   | { route: 'api/bot' | 'api/session/uploadFileBinary'; body: { endpoint: string; payload?: Record<string, unknown> | null } }
   | { route: 'plugin/git-worktree/worktree'; body: {
     workspaceId: string; repoPath: string; branch: string; cutout?: boolean; name?: string
@@ -1048,6 +1084,9 @@ export interface RemoteHistoryConfigureParams {
 
 export interface HarnessTransportDescription {
   capabilities: string[]
+  harnessVersion?: string | null
+  hasDsh?: boolean
+  gatewayId?: string | null
   workspaceTypes?: RemoteWorkspaceTypeDescription[]
   sameLinkIpv6Endpoints?: string[]
   sameLinkIpv6PairProbe?: true
@@ -1058,6 +1097,8 @@ export type CodexPermissionPreset = 'workspace-write' | 'danger-full-access'
 /** Optional dsh/sessionHistory metadata; null means the Host has no confirmed preset. */
 export interface CodexPermissionSnapshot {
   permissionPreset?: CodexPermissionPreset | null
+  /** Display only when permissionPreset is null. Never send as an execution policy. */
+  lastConfirmedPermissionPreset?: CodexPermissionPreset
 }
 
 /** Fixed allowlisted Codex App Server call carried inside Remote. */
@@ -1209,9 +1250,9 @@ const deviceIdSchema = z.string().refine(value => (
   /^[0-9A-HJKMNP-TV-Z]{26}$/iu.test(value)
   || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value)
 ), 'Device ID must be a ULID or UUID.')
-const deviceNameSchema = boundedUtf8Schema(1, MAX_DEVICE_NAME_LENGTH)
+export const deviceNameSchema = boundedUtf8Schema(1, MAX_DEVICE_NAME_LENGTH)
   .refine(value => value.trim().length > 0, 'Device name must contain visible text.')
-const devicePlatformSchema = z.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH)
+export const devicePlatformSchema = z.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH)
   .regex(/^[a-z0-9][a-z0-9._-]*$/u)
 const identityKeySchema = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/u)
 const canonicalBase64UrlSchema = z.string().min(1).regex(/^[A-Za-z0-9_-]+$/u).refine(value => {

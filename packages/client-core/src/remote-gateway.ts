@@ -1,4 +1,7 @@
 import {
+  AGENT_BACKENDS_CAPABILITY,
+  DSH_GO_AGENTS_CAPABILITY,
+  DSH_GO_AGENTS_ONLY_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY,
   base64ToBytes as decodeCanonicalBase64,
   bytesToBase64,
@@ -86,6 +89,8 @@ export interface RemoteHostFeatures {
   sessionEvents: boolean
   sessionListArchiveFilter: boolean
   pluginRoute: boolean
+  agentBackends?: true
+  agentsOnly?: true
   capabilities: readonly string[]
   /** Server-provided TURN/Relay file-transfer limit advertised by the Host. */
   maxUploadBytes?: number
@@ -184,12 +189,15 @@ export async function probeRemoteHostFeatures(
   const apiProxy = capabilities.has('harness.api.v1')
   const remoteV1 = capabilities.has('harness.remote.v1')
   const remoteV3 = capabilities.has('harness.remote.v3')
+  const agentBackends = capabilities.has(AGENT_BACKENDS_CAPABILITY) || capabilities.has(DSH_GO_AGENTS_CAPABILITY)
+  const agentsOnlyCap = capabilities.has(DSH_GO_AGENTS_ONLY_CAPABILITY)
   if (remoteV1 && remoteV3) {
     throw new RemoteGatewayError('INVALID_MESSAGE', 'The remote Host advertised conflicting Harness Session formats.')
   }
   const sessionFormat = remoteV3 ? 3 as const : undefined
   const remoteGateway = remoteV3 || remoteV1
-  if (!apiProxy && !remoteGateway) {
+  const agentsOnly = !apiProxy && !remoteGateway && (agentBackends || agentsOnlyCap)
+  if (!apiProxy && !remoteGateway && !agentsOnly) {
     throw new RemoteGatewayError('FEATURE_NOT_SUPPORTED', 'The remote Host exposes no supported Harness transport.')
   }
   const workspaceTypes = isRecord(value) && 'workspaceTypes' in value ? parseRemoteWorkspaceTypes(value.workspaceTypes) : undefined
@@ -212,6 +220,8 @@ export async function probeRemoteHostFeatures(
     sessionEvents: capabilities.has(REMOTE_SESSION_EVENTS_CAPABILITY),
     sessionListArchiveFilter: capabilities.has(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY),
     pluginRoute: capabilities.has('plugin.route.v1'),
+    ...(agentBackends ? { agentBackends: true as const } : {}),
+    ...(agentsOnly || agentsOnlyCap ? { agentsOnly: true as const } : {}),
     capabilities: description.capabilities,
     ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
     ...(sameLinkIpv6Endpoints?.length ? { sameLinkIpv6Endpoints } : {}),

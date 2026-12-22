@@ -25,6 +25,10 @@ export interface ServerCredentials extends z.infer<typeof credentialSchema> {}
 // Keep the on-disk v1 credential record readable by older plugins. The receipt
 // belongs to the local save, including when two responses are byte-identical.
 const revisions = new WeakMap<ServerCredentials, string | undefined>()
+export function credentialGeneration(snapshot: ServerCredentials): string | undefined {
+  return revisions.get(snapshot)
+}
+
 export function sameCredentialSnapshot(a: ServerCredentials | undefined, b: ServerCredentials): boolean {
   return a !== undefined && revisions.has(a) && revisions.has(b) && a.deviceId === b.deviceId && a.serverUrl === b.serverUrl
     && a.refreshToken === b.refreshToken && a.accessToken === b.accessToken
@@ -315,14 +319,17 @@ async function participants(lock: string): Promise<QueueParticipant[]> {
     const record = await readLockRecord(path)
     if (record === undefined) continue
     const match = new RegExp(`^${id} (choosing|[1-9]\\d*)\\n$`).exec(record)
-    if (match === null) throw new ServerCredentialsBusyError()
+    // Android's exclusive reservation is visible until rename publishes the
+    // complete intent. It blocks later tickets just like a choosing holder.
+    const reserved = process.platform === 'android' && record === ''
+    if (match === null && !reserved) throw new ServerCredentialsBusyError()
     const pid = Number(id.slice(0, id.indexOf('-')))
     // A unique path cannot become a new owner's record. Dead records can leave the queue.
     if (await ownerExited(pid)) {
       await rm(path, { force: true })
       continue
     }
-    const ticket = match[1] === 'choosing' ? undefined : Number(match[1])
+    const ticket = match === null || match[1] === 'choosing' ? undefined : Number(match[1])
     if (ticket !== undefined && !Number.isSafeInteger(ticket)) throw new ServerCredentialsBusyError()
     result.push({ id, ...(ticket === undefined ? {} : { ticket }) })
   }
@@ -352,7 +359,20 @@ async function publishExclusive(path: string, record: string): Promise<void> {
             throw reason
           })
           if (metadata?.isDirectory()) throw new ServerCredentialsLockDirectoryError()
-          if (metadata === undefined) throw new ServerCredentialsLockUnsupportedError()
+          if (metadata === undefined) {
+            if (process.platform !== 'android') throw new ServerCredentialsLockUnsupportedError()
+            // SELinux can deny link() even in Termux's private home. Reserve
+            // the name exclusively before replacing our own empty file.
+            const reservation = await openPrivateFile(path, 'wx', 0o600)
+            try {
+              await reservation.close()
+              await rename(temporary, path)
+            } catch (failure) {
+              await rm(path, { force: true })
+              throw failure
+            }
+            return
+          }
         }
       }
       throw error

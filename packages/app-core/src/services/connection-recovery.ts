@@ -7,8 +7,8 @@ interface RecoveryState {
   transportPreference: TransportPreference
 }
 
-// First retry is immediate: a dropped P2P path should recover in ~1s over
-// the relay, not after a fixed 1s timer plus the whole connect pipeline.
+// Only a lost WebRTC leg gets the immediate Relay fallback. A gateway can
+// disconnect many devices together, including on the first attempt.
 const RETRY_DELAYS_MS = [0, 1_000, 3_000, 8_000, 15_000, 30_000, 30_000, 60_000]
 // When the Server explicitly reports HOST_OFFLINE / DEVICE_OFFLINE, skip the
 // 0ms P2P->Relay fast-retry and use jittered exponential backoff.
@@ -19,10 +19,21 @@ const HOST_OFFLINE_RETRY_DELAYS_MS = [3_000, 6_000, 12_000, 24_000, 30_000, 60_0
  * full handshake. Relay-only retries here are cheap; endless retries are not.
  */
 const FIRST_CONNECT_RETRY_COUNT = 2
+// Android retains one service for at most three background attempts. Spread
+// their start times across a rolling outage, independent of foreground retries.
+const BACKGROUND_WINDOWS_MS = [[5_000, 20_000], [75_000, 105_000], [185_000, 215_000]] as const
+const BACKGROUND_DEADLINE_MS = 240_000
+const STABLE_CONNECTION_MS = 30_000
+const LATE_TIMER_MS = 10_000
 
 /** Recover a previously connected Host while its runtime is retained; never replay a mutation. */
 export class ForegroundConnectionRecovery {
   private active = false
+  private background = false
+  private backgroundAttempts = 0
+  private backgroundStartedAt?: number
+  private connectedSince?: number
+  private networkAvailable = true
   private hostId?: string
   private armed = false
   private attempts = 0
@@ -37,6 +48,26 @@ export class ForegroundConnectionRecovery {
     private readonly onExhausted: () => void = () => undefined,
   ) {}
 
+  setNetworkAvailable(available: boolean, routeChanged = false): void {
+    if (this.networkAvailable === available && (!routeChanged || this.background)) return
+    this.networkAvailable = available
+    this.cancelTimer()
+    this.update(available)
+  }
+
+  setBackground(background: boolean): void {
+    if (background === this.background) return
+    this.background = background
+    this.backgroundAttempts = 0
+    this.backgroundStartedAt = undefined
+    this.cancelTimer()
+    if (!background) {
+      this.attempts = 0
+      this.exhausted = false
+    }
+    this.update()
+  }
+
   setActive(active: boolean): void {
     if (this.active === active) return
     this.active = active
@@ -50,13 +81,16 @@ export class ForegroundConnectionRecovery {
     this.update()
   }
 
-  update(): void {
+  update(networkRestored = false): void {
     const state = this.read()
     const hostId = state.selectedDevice?.deviceId
     let reset = false
     if (hostId !== this.hostId || state.connection.phase === 'disconnected' || state.reauthRequired) {
       this.cancelTimer()
       this.hostId = hostId
+      this.connectedSince = undefined
+      this.backgroundAttempts = 0
+      this.backgroundStartedAt = undefined
       this.armed = false
       this.attempts = 0
       this.exhausted = false
@@ -64,12 +98,22 @@ export class ForegroundConnectionRecovery {
     }
     if (state.reauthRequired) return
     if (state.connection.phase === 'connected') {
+      this.connectedSince ??= Date.now()
       this.armed = true
+      // A new carrier owns its own service release, even if a low-frequency
+      // probe succeeded after exhaustion. Keep the actual counters intact.
+      this.exhausted = false
       this.lastMode = state.connection.stats.mode
-      if (!this.inFlight) {
+    } else if (this.connectedSince !== undefined) {
+      // Evaluate on departure, so a brief successful handshake cannot refill
+      // the budget or extend its deadline. No timer is needed while healthy.
+      if (Date.now() - this.connectedSince >= STABLE_CONNECTION_MS) {
+        this.backgroundAttempts = 0
+        this.backgroundStartedAt = undefined
         this.attempts = 0
         this.exhausted = false
       }
+      this.connectedSince = undefined
     }
     // A reset means the lifecycle changed (new host, logout, sign-out): this
     // call must not schedule a retry for state that no longer applies.
@@ -80,41 +124,83 @@ export class ForegroundConnectionRecovery {
       // A refused (non-retryable) offline state has no retry owner; still
       // release the retained native service exactly once.
       if (this.active && state.connection.phase === 'offline'
-        && state.connection.retryable === false && !this.exhausted) {
-        this.exhausted = true
-        this.onExhausted()
-      }
+        && state.connection.retryable === false) this.exhaust()
       return
     }
     if (this.timer !== undefined || this.inFlight) return
-    // Late-connected hosts use the full ladder; a first attempt that never
-    // established retries immediately over Relay before giving up.
+    if (this.background) {
+      // A cold failure has no established foreground service to retain.
+      if (!this.armed || this.exhausted) { this.exhaust(); return }
+      this.backgroundStartedAt ??= Date.now()
+      const elapsed = Math.max(0, Date.now() - this.backgroundStartedAt)
+      const window = BACKGROUND_WINDOWS_MS[this.backgroundAttempts]
+      if (!window || elapsed >= BACKGROUND_DEADLINE_MS) { this.exhaust(); return }
+      const [start, end] = window
+      // A delayed timer or a network return must not fire all missed attempts at once.
+      // Expedite a real network return, but reserve the final slot for a late
+      // Host even if the radio flaps repeatedly early in the outage.
+      const expedite = networkRestored && (this.backgroundAttempts < BACKGROUND_WINDOWS_MS.length - 1 || elapsed >= start)
+      const delay = expedite ? 1_000 + Math.random() * 9_000
+        : Math.max(1_000, start - elapsed) + Math.random() * (end - start)
+      const remaining = BACKGROUND_DEADLINE_MS - elapsed
+      if (!this.networkAvailable || delay >= remaining) {
+        this.timer = setTimeout(() => { this.timer = undefined; this.exhaust() }, remaining)
+        return
+      }
+      this.schedule(hostId, Math.round(delay))
+      return
+    }
+    if (!this.networkAvailable) return
+    // Previously connected hosts use the full ladder. A cold connection
+    // gets only two chances to recover over Relay.
     const hostOffline = state.connection.errorCode === 'HOST_OFFLINE' || state.connection.errorCode === 'DEVICE_OFFLINE'
     const maxAttempts = this.armed ? RETRY_DELAYS_MS.length : FIRST_CONNECT_RETRY_COUNT
     if (this.attempts >= maxAttempts) {
-      if (!this.exhausted) {
-        this.exhausted = true
-        this.onExhausted()
-      }
+      this.exhaust()
       // If a previously connected Host remains in any retryable offline state,
       // keep a low-frequency probe (60s jittered for HOST_OFFLINE/DEVICE_OFFLINE,
-      // 120s for other retryable transport failures) so prolonged Host/Server
+      // 120s with jitter for other transport failures) so prolonged Host/Server
       // outages recover automatically without manual intervention.
-      if (!this.armed) {
-        return
-      }
+      if (!this.armed) return
     }
     const baseDelay = this.attempts >= maxAttempts
       ? (hostOffline ? 60_000 : 120_000)
       : ((hostOffline ? HOST_OFFLINE_RETRY_DELAYS_MS : RETRY_DELAYS_MS)[this.attempts] ?? 60_000)
-    const delayMs = hostOffline ? Math.round(baseDelay * (0.5 + Math.random() * 0.5)) : baseDelay
+    const fastRelay = this.armed && !state.connection.errorCode
+      && ['P2P', 'LAN', 'TURN'].includes(this.lastMode)
+    let delayMs: number
+    if (hostOffline) delayMs = baseDelay * (0.5 + Math.random() * 0.5)
+    else if (networkRestored || (baseDelay === 0 && !fastRelay)) delayMs = 1_000 + Math.random() * 8_000
+    // A fast 503 can otherwise fit several rounds into the first jitter
+    // window. Keep cold connection retries short and stagger the fleet.
+    else if (this.armed && baseDelay > 0 && baseDelay < 15_000) delayMs = baseDelay + 3_000 + Math.random() * 10_000
+    else delayMs = baseDelay * (0.75 + Math.random() * 0.5)
+    this.schedule(hostId, Math.round(delayMs))
+  }
+
+  private schedule(hostId: string, delayMs: number): void {
+    const dueAt = Date.now() + delayMs
     this.timer = setTimeout(() => {
       this.timer = undefined
       // Recheck after the delay: logout, manual connection or a Host change
       // must not be overtaken by an old recovery callback.
       const current = this.read()
-      if (!this.active || current.selectedDevice?.deviceId !== hostId
+      if (!this.active || !this.networkAvailable || current.selectedDevice?.deviceId !== hostId
         || current.connection.phase !== 'offline' || current.connection.retryable === false || current.reauthRequired) return
+      const now = Date.now()
+      if (this.backgroundStartedAt !== undefined && now - this.backgroundStartedAt >= BACKGROUND_DEADLINE_MS) {
+        this.exhaust()
+        return
+      }
+      // OS suspension can deliver an entire jitter window in one tick.
+      // Spread that slot again without spending a dial or moving the deadline.
+      if (now - dueAt >= LATE_TIMER_MS) {
+        const remaining = this.backgroundStartedAt === undefined ? Infinity
+          : this.backgroundStartedAt + BACKGROUND_DEADLINE_MS - now
+        this.schedule(hostId, Math.min(remaining, Math.round(1_000 + Math.random() * 9_000)))
+        return
+      }
+      if (this.background) this.backgroundAttempts += 1
       this.attempts += 1
       const forceRelay = current.transportPreference === 'auto'
         && (this.lastMode !== 'Relay' || this.attempts > 1)
@@ -126,6 +212,12 @@ export class ForegroundConnectionRecovery {
           this.update()
         })
     }, delayMs)
+  }
+
+  private exhaust(): void {
+    if (this.exhausted) return
+    this.exhausted = true
+    this.onExhausted()
   }
 
   private cancelTimer(): void {

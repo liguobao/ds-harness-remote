@@ -24,7 +24,7 @@ import {
   toolMotionTokens,
   type ToolLifecycleState,
 } from '../../ui/motion'
-import { hexToRgba, isDarkHex, type ThemeColors } from '../../ui/theme'
+import { hexToRgba, isDarkHex, mixHexColors, type ThemeColors } from '../../ui/theme'
 import type { ToolSemanticArchetype } from './tool-semantics'
 
 function getEnterEasing() {
@@ -407,11 +407,13 @@ export const ToolDisclosureBody = memo(function ToolDisclosureBody({
 export const ToolOrbitalSpinner = memo(function ToolOrbitalSpinner({
   color,
   dark,
+  highContrast = false,
   reduceMotion,
   size = 15,
 }: {
   color: string
   dark: boolean
+  highContrast?: boolean
   reduceMotion: boolean
   size?: number
 }) {
@@ -441,7 +443,9 @@ export const ToolOrbitalSpinner = memo(function ToolOrbitalSpinner({
     inputRange: [0, 1],
     outputRange: ['0deg', '360deg'],
   })
-  const trackColor = hexToRgba(color, dark ? 0.18 : 0.14)
+  const trackColor = highContrast
+    ? mixHexColors(color, dark ? '#000000' : '#FFFFFF', dark ? 0.45 : 0.35)
+    : hexToRgba(color, dark ? 0.18 : 0.14)
 
   if (!effect.spinIcon) {
     return (
@@ -487,12 +491,14 @@ const ToolActiveArchetypeGlyph = memo(function ToolActiveArchetypeGlyph({
   archetype,
   color,
   dark,
+  highContrast = false,
   reduceMotion,
   size,
 }: {
   archetype?: ToolSemanticArchetype
   color: string
   dark: boolean
+  highContrast?: boolean
   reduceMotion: boolean
   size: number
 }) {
@@ -565,7 +571,7 @@ const ToolActiveArchetypeGlyph = memo(function ToolActiveArchetypeGlyph({
       inputRange: [0, 1],
       outputRange: [-3, 3],
     })
-    const frameColor = hexToRgba(color, dark ? 0.42 : 0.34)
+    const frameColor = highContrast ? color : hexToRgba(color, dark ? 0.42 : 0.34)
     return (
       <View style={[localStyles.iconBox, { width: size, height: size }]}>
         <Svg width={size} height={size} viewBox="0 0 16 16">
@@ -589,13 +595,13 @@ const ToolActiveArchetypeGlyph = memo(function ToolActiveArchetypeGlyph({
   if (archetype === 'subagent') {
     return (
       <View style={[localStyles.iconBox, { width: size, height: size }]}>
-        <ToolOrbitalSpinner color={color} dark={dark} reduceMotion={reduceMotion} size={size} />
+        <ToolOrbitalSpinner color={color} dark={dark} highContrast={highContrast} reduceMotion={reduceMotion} size={size} />
         <View style={[localStyles.subagentCoreDot, { backgroundColor: color }]} />
       </View>
     )
   }
 
-  return <ToolOrbitalSpinner color={color} dark={dark} reduceMotion={reduceMotion} size={size} />
+  return <ToolOrbitalSpinner color={color} dark={dark} highContrast={highContrast} reduceMotion={reduceMotion} size={size} />
 })
 
 /**
@@ -604,11 +610,13 @@ const ToolActiveArchetypeGlyph = memo(function ToolActiveArchetypeGlyph({
 const ToolPendingGlyph = memo(function ToolPendingGlyph({
   color,
   dark,
+  highContrast = false,
   reduceMotion,
   size,
 }: {
   color: string
   dark: boolean
+  highContrast?: boolean
   reduceMotion: boolean
   size: number
 }) {
@@ -655,7 +663,9 @@ const ToolPendingGlyph = memo(function ToolPendingGlyph({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: hexToRgba(color, dark ? 0.18 : 0.14),
+          backgroundColor: highContrast
+            ? mixHexColors(color, dark ? '#000000' : '#FFFFFF', 0.35)
+            : hexToRgba(color, dark ? 0.18 : 0.14),
           opacity: effect.pendingPulse ? ringOpacity : 1,
         },
       ]}
@@ -757,6 +767,7 @@ export const ToolLeadingGlyph = memo(function ToolLeadingGlyph({
   }, [haloOpacity, haloScale, opacity, reduceMotion, scale, state])
 
   const dark = isDarkHex(colors.background)
+  const highContrast = colors.outlineWidth > 0
   const failedIconSize = Math.max(11, size - 5)
 
   return (
@@ -787,12 +798,13 @@ export const ToolLeadingGlyph = memo(function ToolLeadingGlyph({
         ]}
       >
         {state === 'pending' ? (
-          <ToolPendingGlyph color={colors.warning} dark={dark} reduceMotion={reduceMotion} size={size} />
+          <ToolPendingGlyph color={colors.warning} dark={dark} highContrast={highContrast} reduceMotion={reduceMotion} size={size} />
         ) : state === 'running' ? (
           <ToolActiveArchetypeGlyph
             archetype={archetype}
             color={colors.ink}
             dark={dark}
+            highContrast={highContrast}
             reduceMotion={reduceMotion}
             size={size}
           />
@@ -895,11 +907,13 @@ export const ToolLiveLabel = memo(function ToolLiveLabel({
   reduceMotion,
   children,
   style,
+  accessibilityLiveRegion,
 }: {
   active: boolean
   reduceMotion: boolean
   children: ReactNode
   style?: StyleProp<ViewStyle>
+  accessibilityLiveRegion?: 'none' | 'polite' | 'assertive'
 }) {
   const opacity = useRef(new Animated.Value(1)).current
   const effect = resolveToolLiveEffect(active ? 'running' : 'finished', reduceMotion)
@@ -932,7 +946,7 @@ export const ToolLiveLabel = memo(function ToolLiveLabel({
   }, [effect.labelPulse, opacity])
 
   return (
-    <Animated.View style={[style, effect.labelPulse ? { opacity } : undefined]}>
+    <Animated.View accessibilityLiveRegion={accessibilityLiveRegion} style={[style, effect.labelPulse ? { opacity } : undefined]}>
       {children}
     </Animated.View>
   )

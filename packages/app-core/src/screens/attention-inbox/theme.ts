@@ -9,11 +9,7 @@ import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import { strings } from '../../locales/i18n'
 import type { HostAttentionOverview } from '../../state/attention-store'
 import {
-  SEMANTIC_DANGER_TOKENS,
-  SEMANTIC_INFO_TOKENS,
-  SEMANTIC_SUCCESS_TOKENS,
-  SEMANTIC_WARNING_TOKENS,
-  hexToRgba,
+  semanticTokensForScheme,
   type ColorScheme,
   type ThemeColors,
 } from '../../ui/theme'
@@ -37,11 +33,18 @@ export interface AttentionSurfacePalette {
 export function attentionSurfacePalette(
   colors: ThemeColors,
   scheme: ColorScheme = 'light',
+  highContrast = false,
 ): AttentionSurfacePalette {
-  const warning = SEMANTIC_WARNING_TOKENS[scheme]
-  const info = SEMANTIC_INFO_TOKENS[scheme]
-  const success = SEMANTIC_SUCCESS_TOKENS[scheme]
-  const danger = SEMANTIC_DANGER_TOKENS[scheme]
+  const semantic = semanticTokensForScheme(scheme, highContrast)
+  const warning = semantic.warning
+  const info = semantic.info
+  const success = semantic.success
+  const danger = semantic.danger
+  // Running is the only live state, so it borrows the accent instead of the
+  // neutral muted/surface tokens it previously shared with backend pills and
+  // idle dots. Question keeps the sky-blue semantic info token; the accent
+  // is user-selectable and never carries question copy.
+  const runningFg = colors.primaryStrong ?? colors.primary
 
   return {
     approval: {
@@ -57,10 +60,10 @@ export function attentionSurfacePalette(
       dot: info.dot,
     },
     running: {
-      fg: colors.muted,
-      bg: colors.surfaceStrong,
-      border: scheme === 'dark' ? hexToRgba(colors.muted, 0.36) : colors.border,
-      dot: colors.muted,
+      fg: runningFg,
+      bg: colors.primarySoft,
+      border: colors.primary,
+      dot: runningFg,
     },
     completed: {
       fg: success.success,
@@ -81,6 +84,7 @@ export function attentionStatusVisual(
   status: AttentionStatus,
   colors: ThemeColors,
   scheme: ColorScheme = 'light',
+  highContrast = false,
 ): {
   label: string
   fg: string
@@ -89,7 +93,7 @@ export function attentionStatusVisual(
   dot: string
   Icon: typeof ShieldAlert
 } {
-  const palette = attentionSurfacePalette(colors, scheme)
+  const palette = attentionSurfacePalette(colors, scheme, highContrast)
   switch (status) {
     case 'waiting_approval':
       return {

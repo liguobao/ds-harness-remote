@@ -55,7 +55,7 @@ class FakeObserver {
   static instances: FakeObserver[] = []
   disconnected = false
 
-  constructor(private readonly callback: () => void) {
+  constructor(private readonly callback: (records: { addedNodes: { nodeType: number }[] }[]) => void) {
     FakeObserver.instances.push(this)
   }
 
@@ -71,7 +71,7 @@ class FakeObserver {
 
   static flush(): void {
     for (const observer of FakeObserver.instances) {
-      if (!observer.disconnected) observer.callback()
+      if (!observer.disconnected) observer.callback([{ addedNodes: [{ nodeType: 1 }] }])
     }
   }
 }
@@ -215,6 +215,42 @@ describe('compact sidebar account entry anchoring', () => {
     }])
   })
 
+  it('moves a live portal when the shell hides its row without detaching it', () => {
+    const { root, rows } = setup()
+    let resize = () => {}
+    const observed = new Set<FakeElement>()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback }
+      observe(row: FakeElement) { observed.add(row) }
+      disconnect() { observed.clear() }
+    })
+    const native = accountRow(root, 'triggerRow')
+    const bot = accountRow(root, 'bt-settings-row', false)
+    rows.set(nativeSelector, [native])
+    rows.set(dsBotSelector, [bot])
+    const containers = collector()
+    const dispose = mountAccountEntry(containers.attach)
+    const host = containers.host
+    expect(observed.has(native)).toBe(true)
+    native.laidOut = false
+    bot.laidOut = true
+    resize()
+    expect(host.parentElement).toBe(bot)
+    expect(containers.calls).toEqual([host])
+    expect(observed.has(bot)).toBe(true)
+    bot.laidOut = false
+    resize()
+    expect(containers.calls).toEqual([host, null])
+    native.laidOut = true
+    resize()
+    expect(native.children).toEqual([host])
+    expect(containers.calls).toEqual([host, null, host])
+    dispose()
+    expect(observed.size).toBe(0)
+    resize()
+    expect(host.isConnected).toBe(false)
+  })
+
   it('restores exactly one entry after the host clears the row children', async () => {
     await runScenarios([{
       name: 'a dropped node is re-appended once',
@@ -268,7 +304,7 @@ describe('compact sidebar account entry anchoring', () => {
     await runScenarios([{
       name: 'missing anchors warn once and leave the standard entry usable',
       run: () => {
-        const { warn } = setup()
+        const { warn, root, rows } = setup()
         const containers = collector()
         const dispose = mountAccountEntry(containers.attach)
         vi.advanceTimersByTime(accountRowRetry.intervalMs * (accountRowRetry.attempts + 2))
@@ -279,6 +315,10 @@ describe('compact sidebar account entry anchoring', () => {
         expect(message).toContain('ds-harness-remote:')
         expect(message).toContain('Standard')
         expect(vi.getTimerCount()).toBe(0)
+        const late = accountRow(root, 'triggerRow')
+        rows.set(nativeSelector, [late])
+        FakeObserver.flush()
+        expect(containers.host.parentElement).toBe(late)
         dispose()
       },
     }])
@@ -412,6 +452,100 @@ describe('compact sidebar entry rendering', () => {
         expect(portal.mock.calls[0]![0]).toMatchObject({ props: { className: 'dshRemoteAccountEntry' } })
         expect(rendered).toEqual({ children: portal.mock.calls[0]![0], container: row.children[0] })
         expect(findElement(tree, node => String(node?.props?.className ?? '').includes('dshRemoteSidebarEntry'))).toBeNull()
+        unmount()
+      },
+    }])
+  })
+
+  it('seeds the sidebar entry from the pushed status without a startup settings.get', async () => {
+    await runScenarios([{
+      name: 'status sidebarEntry publishes into the shared preference',
+      run: () => {
+        setup()
+        const shim = createReactShim()
+        const { React, unmount } = shim
+        const published: string[] = []
+        const status = {
+          mode: 'local' as const,
+          available: true,
+          hostAuthorizationAvailable: true,
+          sidebarEntry: 'standard' as const,
+        }
+        const control = vi.fn(async (endpoint: string) => {
+          throw new Error(`unexpected control endpoint: ${endpoint}`)
+        })
+        const props = {
+          wide: true,
+          control,
+          statusFeed: {
+            subscribe: (listener: (next: typeof status) => void) => {
+              listener(status)
+              return () => undefined
+            },
+            getSnapshot: () => status,
+          },
+          subscribeOpen: () => () => undefined,
+          preferredQrProvider: 'github',
+          sidebarEntry: {
+            read: () => 'compact' as const,
+            subscribe: () => () => undefined,
+            publish: (style: string) => { published.push(style) },
+          },
+          t: (key: string) => key,
+        }
+        const Action = createRemoteWorkspaceAction(React) as any
+        Action(props)
+        expect(published).toEqual(['standard'])
+        expect(control).not.toHaveBeenCalled()
+        unmount()
+      },
+    }, {
+      name: 'controlUnavailable placeholder does not consume the legacy settings fallback',
+      run: async () => {
+        setup()
+        const shim = createReactShim()
+        const { React, unmount } = shim
+        const published: string[] = []
+        const unavailable = {
+          mode: 'local' as const,
+          available: false,
+          controlUnavailable: true,
+          hostAuthorizationAvailable: false,
+        }
+        const legacy = {
+          mode: 'local' as const,
+          available: true,
+          hostAuthorizationAvailable: true,
+        }
+        const control = vi.fn(async (endpoint: string) => {
+          if (endpoint === 'settings.get') return { config: { sidebar: { entry: 'standard' } } }
+          throw new Error(`unexpected control endpoint: ${endpoint}`)
+        })
+        const props = {
+          wide: true,
+          control,
+          statusFeed: {
+            subscribe: (listener: (status: typeof unavailable | typeof legacy) => void) => {
+              listener(unavailable)
+              listener(legacy)
+              return () => undefined
+            },
+            getSnapshot: () => legacy,
+          },
+          subscribeOpen: () => () => undefined,
+          preferredQrProvider: 'github',
+          sidebarEntry: {
+            read: () => 'compact' as const,
+            subscribe: () => () => undefined,
+            publish: (style: string) => { published.push(style) },
+          },
+          t: (key: string) => key,
+        }
+        const Action = createRemoteWorkspaceAction(React) as any
+        Action(props)
+        for (let i = 0; i < 4; i += 1) await Promise.resolve()
+        expect(published).toEqual(['standard'])
+        expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
         unmount()
       },
     }])

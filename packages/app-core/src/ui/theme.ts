@@ -20,6 +20,34 @@ export function resolveColorScheme(
   return systemScheme === 'dark' ? 'dark' : 'light'
 }
 
+/** User choice for high contrast; `system` follows the OS accessibility setting. */
+export type HighContrastPreference = 'system' | 'on' | 'off'
+
+export function isHighContrastPreference(value: unknown): value is HighContrastPreference {
+  return value === 'system' || value === 'on' || value === 'off'
+}
+
+/**
+ * Parses the persisted preference. Legacy builds stored a bare boolean under
+ * the same key (`true` meant on, `false` meant off); both stay valid so an
+ * upgrade never silently flips a user's explicit choice. A missing or
+ * unrecognized value defaults to following the system.
+ */
+export function parseHighContrastPreference(value: unknown): HighContrastPreference {
+  if (value === true) return 'on'
+  if (value === false) return 'off'
+  return isHighContrastPreference(value) ? value : 'system'
+}
+
+export function resolveHighContrast(
+  preference: HighContrastPreference,
+  systemHighContrast: boolean | null | undefined,
+): boolean {
+  if (preference === 'on') return true
+  if (preference === 'off') return false
+  return systemHighContrast === true
+}
+
 export interface ThemeColors {
   /** Page canvas behind cards and grouped lists. */
   background: string
@@ -71,8 +99,27 @@ export interface ThemeColors {
   searchMatchFg?: string
   searchMatchActiveBg?: string
   searchMatchActiveFg?: string
+  /**
+   * Text-selection highlight fill. RN cannot recolor selected text, so the
+   * background is a mid-tone amber tuned to keep >= 4.5:1 against the theme
+   * ink on every palette (the accent `primary` fill failed this: ink on
+   * primary measured only 1.09-2.72:1 in the high-contrast themes).
+   */
+  selectionBg: string
+  /** Focus indicator color for shared controls; stronger than `primary` in high contrast. */
+  focusRing?: string
   border: string
   separator: string
+  /**
+   * Structural boundary for shared controls and surfaces. It is transparent in
+   * the normal themes and a strong neutral separator in the high-contrast themes.
+   */
+  outline: string
+  /**
+   * Stroke width paired with `outline`. It is 0 in the normal themes so their
+   * layout is unchanged by the transparent boundary, and 1 in high contrast.
+   */
+  outlineWidth: number
   disabled: string
   white: string
   scrim: string
@@ -121,6 +168,7 @@ export const THEME_PALETTE_IDS = [
   'blue',
   'indigo',
   'violetPurple', // The legacy 'violet' preference still resolves to Indigo.
+  'plum',
   'pink',
 ] as const
 
@@ -295,6 +343,24 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       700: '#5D349A',
       800: '#42266E',
       900: '#281744',
+    },
+  },
+  plum: {
+    id: 'plum',
+    name: 'Plum',
+    role: 'ACCENT',
+    anchorStop: 600,
+    scale: {
+      50: '#F9F0FC',
+      100: '#F0DCF7',
+      200: '#E2C1ED',
+      300: '#D3A5E1',
+      400: '#C48CD5',
+      500: '#A865BC',
+      600: '#7F4B8F',
+      700: '#673477',
+      800: '#4D2459',
+      900: '#341A3C',
     },
   },
   pink: {
@@ -507,14 +573,157 @@ export const BRAND_COLORS: Readonly<Record<ColorScheme, { readonly fg: string; r
   dark: { fg: '#799BFF', soft: '#161F42' },
 }
 
+/** Strong semantic colors for the opt-in high-contrast light/dark themes. */
+export const HIGH_CONTRAST_SEMANTIC_DANGER_TOKENS: Readonly<Record<ColorScheme, SemanticDangerTokens>> = {
+  light: {
+    danger: '#7F1D1D',
+    dangerSoft: '#FFF1F1',
+    dangerBorder: '#7F1D1D',
+    onDanger: '#FFFFFF',
+    inboxFg: '#7F1D1D',
+    inboxBg: '#FFF1F1',
+    inboxBorder: '#7F1D1D',
+    inboxDot: '#7F1D1D',
+  },
+  dark: {
+    danger: '#FCA5A5',
+    dangerSoft: '#3B0A0A',
+    dangerBorder: '#FCA5A5',
+    onDanger: '#2B0808',
+    inboxFg: '#FCA5A5',
+    inboxBg: '#3B0A0A',
+    inboxBorder: '#FCA5A5',
+    inboxDot: '#FCA5A5',
+  },
+}
+
+export const HIGH_CONTRAST_SEMANTIC_SUCCESS_TOKENS: Readonly<Record<ColorScheme, SemanticSuccessTokens>> = {
+  light: {
+    success: '#14532D',
+    successSoft: '#F0FDF4',
+    successBorder: '#15803D',
+    onSuccess: '#FFFFFF',
+    onlineDot: '#15803D',
+  },
+  dark: {
+    success: '#86EFAC',
+    successSoft: '#052E16',
+    successBorder: '#4ADE80',
+    onSuccess: '#052E16',
+    onlineDot: '#4ADE80',
+  },
+}
+
+export const HIGH_CONTRAST_SEMANTIC_WARNING_TOKENS: Readonly<Record<ColorScheme, SemanticWarningTokens>> = {
+  light: {
+    warning: '#78350F',
+    warningSoft: '#FFFBEB',
+    warningBorder: '#B45309',
+    onWarning: '#FFFFFF',
+    dot: '#B45309',
+  },
+  dark: {
+    warning: '#FDE68A',
+    warningSoft: '#3A2100',
+    warningBorder: '#FBBF24',
+    onWarning: '#3A1A02',
+    dot: '#FBBF24',
+  },
+}
+
+export const HIGH_CONTRAST_SEMANTIC_INFO_TOKENS: Readonly<Record<ColorScheme, SemanticInfoTokens>> = {
+  light: {
+    fg: '#075985',
+    bg: '#F0F9FF',
+    border: '#0369A1',
+    dot: '#0369A1',
+  },
+  dark: {
+    fg: '#7DD3FC',
+    bg: '#0B2B40',
+    border: '#38BDF8',
+    dot: '#38BDF8',
+  },
+}
+
+export interface SemanticTokenSet {
+  readonly danger: SemanticDangerTokens
+  readonly success: SemanticSuccessTokens
+  readonly warning: SemanticWarningTokens
+  readonly info: SemanticInfoTokens
+}
+
+const NORMAL_SEMANTIC_TOKENS: Readonly<Record<ColorScheme, SemanticTokenSet>> = {
+  light: {
+    danger: SEMANTIC_DANGER_TOKENS.light,
+    success: SEMANTIC_SUCCESS_TOKENS.light,
+    warning: SEMANTIC_WARNING_TOKENS.light,
+    info: SEMANTIC_INFO_TOKENS.light,
+  },
+  dark: {
+    danger: SEMANTIC_DANGER_TOKENS.dark,
+    success: SEMANTIC_SUCCESS_TOKENS.dark,
+    warning: SEMANTIC_WARNING_TOKENS.dark,
+    info: SEMANTIC_INFO_TOKENS.dark,
+  },
+}
+
+const HIGH_CONTRAST_SEMANTIC_TOKENS: Readonly<Record<ColorScheme, SemanticTokenSet>> = {
+  light: {
+    danger: HIGH_CONTRAST_SEMANTIC_DANGER_TOKENS.light,
+    success: HIGH_CONTRAST_SEMANTIC_SUCCESS_TOKENS.light,
+    warning: HIGH_CONTRAST_SEMANTIC_WARNING_TOKENS.light,
+    info: HIGH_CONTRAST_SEMANTIC_INFO_TOKENS.light,
+  },
+  dark: {
+    danger: HIGH_CONTRAST_SEMANTIC_DANGER_TOKENS.dark,
+    success: HIGH_CONTRAST_SEMANTIC_SUCCESS_TOKENS.dark,
+    warning: HIGH_CONTRAST_SEMANTIC_WARNING_TOKENS.dark,
+    info: HIGH_CONTRAST_SEMANTIC_INFO_TOKENS.dark,
+  },
+}
+
+export function semanticTokensForScheme(
+  scheme: ColorScheme,
+  highContrast = false,
+): SemanticTokenSet {
+  return (highContrast ? HIGH_CONTRAST_SEMANTIC_TOKENS : NORMAL_SEMANTIC_TOKENS)[scheme]
+}
+
+export const HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS: Readonly<Record<ColorScheme, SearchHighlightTokens>> = {
+  light: {
+    bg: '#713F12',
+    fg: '#FFFFFF',
+    activeBg: '#000000',
+    activeFg: '#FDE047',
+  },
+  dark: {
+    bg: '#FDE047',
+    fg: '#000000',
+    activeBg: '#F59E0B',
+    activeFg: '#000000',
+  },
+}
+
+export const HIGH_CONTRAST_BRAND_COLORS: Readonly<Record<ColorScheme, { readonly fg: string; readonly soft: string }>> = {
+  light: { fg: '#1E40AF', soft: '#EFF6FF' },
+  dark: { fg: '#93C5FD', soft: '#0B1B3A' },
+}
+
 /** Independent categorical chart series palettes per scheme (>= 3:1 on card/background). */
 export const CHART_SERIES_PALETTES: Readonly<Record<ColorScheme, readonly string[]>> = {
   light: ['#2563EB', '#15803D', '#C27803', '#7C3AED', '#DB2777', '#0E7490', '#EA580C', '#475569'],
   dark: ['#60A5FA', '#4ADE80', '#FBBF24', '#A78BFA', '#F472B6', '#2DD4BF', '#FB923C', '#94A3B8'],
 }
 
-export function chartSeriesPalette(scheme: ColorScheme): readonly string[] {
-  return CHART_SERIES_PALETTES[scheme]
+/** Stronger categorical chart series for the opt-in high-contrast themes (>= 4.5:1 on card/background). */
+export const HIGH_CONTRAST_CHART_SERIES_PALETTES: Readonly<Record<ColorScheme, readonly string[]>> = {
+  light: ['#1D4ED8', '#166534', '#854D0E', '#6D28D9', '#BE185D', '#0E7490', '#C2410C', '#334155'],
+  dark: ['#93C5FD', '#86EFAC', '#FBBF24', '#A78BFA', '#F472B6', '#2DD4BF', '#FB923C', '#94A3B8'],
+}
+
+export function chartSeriesPalette(scheme: ColorScheme, highContrast = false): readonly string[] {
+  return (highContrast ? HIGH_CONTRAST_CHART_SERIES_PALETTES : CHART_SERIES_PALETTES)[scheme]
 }
 
 /** Independent 5-step sequential green heatmap scale per scheme (0..4). */
@@ -525,10 +734,140 @@ export const ACTIVITY_HEATMAP_SCALES: Readonly<
   dark: ['#2B2E33', '#0E4429', '#006D32', '#26A641', '#39D353'],
 }
 
+/**
+ * Five-step sequential heatmap scales for high contrast. Level 0 stays neutral
+ * so "no activity" never reads as a healthy green; every step keeps >= 3:1
+ * against the high-contrast canvas and each adjacent pair differs by >= 1.5x
+ * luminance, so the steps remain ordered without relying on hue alone.
+ */
+export const HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES: Readonly<
+  Record<ColorScheme, readonly [string, string, string, string, string]>
+> = {
+  light: ['#8A8A8A', '#397D4F', '#165E32', '#004016', '#002300'],
+  dark: ['#5F5F5F', '#46895A', '#70B482', '#92D7A4', '#BCFFD0'],
+}
+
 export function activityHeatmapScale(
   scheme: ColorScheme,
+  highContrast = false,
 ): readonly [string, string, string, string, string] {
-  return ACTIVITY_HEATMAP_SCALES[scheme]
+  return (highContrast ? HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES : ACTIVITY_HEATMAP_SCALES)[scheme]
+}
+
+/** The 16 ANSI colors consumed by xterm.js (`ITheme` fields). */
+export interface TerminalAnsiPalette {
+  readonly black: string
+  readonly red: string
+  readonly green: string
+  readonly yellow: string
+  readonly blue: string
+  readonly magenta: string
+  readonly cyan: string
+  readonly white: string
+  readonly brightBlack: string
+  readonly brightRed: string
+  readonly brightGreen: string
+  readonly brightYellow: string
+  readonly brightBlue: string
+  readonly brightMagenta: string
+  readonly brightCyan: string
+  readonly brightWhite: string
+}
+
+/** ANSI colors tuned for the normal light/dark terminal canvases. */
+export const TERMINAL_ANSI_PALETTES: Readonly<Record<ColorScheme, TerminalAnsiPalette>> = {
+  light: {
+    black: '#24292F',
+    red: '#CF222E',
+    green: '#116329',
+    yellow: '#7D4E00',
+    blue: '#0969DA',
+    magenta: '#8250DF',
+    cyan: '#0E7490',
+    white: '#6B7280',
+    brightBlack: '#111827',
+    brightRed: '#A40E26',
+    brightGreen: '#1A7F37',
+    brightYellow: '#9A6700',
+    brightBlue: '#0550AE',
+    brightMagenta: '#6639BA',
+    brightCyan: '#0B6470',
+    brightWhite: '#374151',
+  },
+  dark: {
+    black: '#9CA3AF',
+    red: '#FF7B72',
+    green: '#7EE787',
+    yellow: '#F2CC60',
+    blue: '#79C0FF',
+    magenta: '#D2A8FF',
+    cyan: '#56D4DD',
+    white: '#D1D5DB',
+    brightBlack: '#8B949E',
+    brightRed: '#FFA198',
+    brightGreen: '#A5F3A0',
+    brightYellow: '#FFE08A',
+    brightBlue: '#A5D6FF',
+    brightMagenta: '#E2C5FF',
+    brightCyan: '#A5F3FC',
+    brightWhite: '#FFFFFF',
+  },
+}
+
+/** ANSI colors with WCAG AAA contrast (>= 7:1) and distinct chromatic pairs on high-contrast canvases. */
+export const HIGH_CONTRAST_TERMINAL_ANSI_PALETTES: Readonly<Record<ColorScheme, TerminalAnsiPalette>> = {
+  light: {
+    black: '#000000',
+    red: '#8B0000',
+    green: '#004C1B',
+    yellow: '#4A3800',
+    blue: '#003D99',
+    magenta: '#6B1D83',
+    cyan: '#004D58',
+    white: '#404040',
+    brightBlack: '#262626',
+    brightRed: '#A40000',
+    brightGreen: '#006329',
+    brightYellow: '#6B5200',
+    brightBlue: '#0050B3',
+    brightMagenta: '#7E2A99',
+    brightCyan: '#005F6B',
+    brightWhite: '#525252',
+  },
+  dark: {
+    black: '#A3A3A3',
+    red: '#FCA5A5',
+    green: '#86EFAC',
+    yellow: '#FACC15',
+    blue: '#93C5FD',
+    magenta: '#F0ABFC',
+    cyan: '#67E8F9',
+    white: '#E5E7EB',
+    brightBlack: '#D4D4D4',
+    brightRed: '#FECACA',
+    brightGreen: '#BBF7D0',
+    brightYellow: '#FEF08A',
+    brightBlue: '#BFDBFE',
+    brightMagenta: '#F5D0FE',
+    brightCyan: '#A5F3FC',
+    brightWhite: '#FFFFFF',
+  },
+}
+
+export function terminalAnsiPalette(scheme: ColorScheme, highContrast = false): TerminalAnsiPalette {
+  return (highContrast ? HIGH_CONTRAST_TERMINAL_ANSI_PALETTES : TERMINAL_ANSI_PALETTES)[scheme]
+}
+
+/** Selection colors handed to the terminal WebView (xterm.js `ITheme`). */
+export interface TerminalSelectionTokens {
+  readonly background: string
+  /** Omitted in normal themes so xterm keeps its existing selection ink. */
+  readonly foreground?: string
+}
+
+export function terminalSelectionTokens(colors: ThemeColors, highContrast = false): TerminalSelectionTokens {
+  if (!highContrast) return { background: colors.primarySoft }
+  return { background: colors.primary, foreground: colors.onPrimary ?? colors.white }
 }
 
 /** Accent ids that older builds persisted; each maps to the palette that replaced it. */
@@ -601,6 +940,29 @@ export function isDarkHex(hex: string): boolean {
 
 const builtThemeCache = new Map<string, ThemeColors>()
 
+/** Blends two hex colors; high-contrast bubble surfaces use the opaque result instead of translucent overlays. */
+export function mixHexColors(foreground: string, background: string, foregroundWeight: number): string {
+  const fg = parseHexRgb(foreground)
+  const bg = parseHexRgb(background)
+  if (fg === undefined || bg === undefined) return foreground
+  const weight = Math.max(0, Math.min(1, Number.isFinite(foregroundWeight) ? foregroundWeight : 1))
+  return `#${fg.map((channel, index) => (
+    Math.round(channel * weight + bg[index]! * (1 - weight)).toString(16).padStart(2, '0')
+  )).join('')}`
+}
+
+/**
+ * Search tokens tuned for the surface behind the matched text. Normal bubbles keep
+ * their established polarity; high-contrast bubbles use strong opaque stops so
+ * matches remain distinguishable even against pure black/white inverse bubbles.
+ */
+function bubbleSearchTokensForBackdrop(backdrop: string, highContrast: boolean): SearchHighlightTokens {
+  if (!highContrast) {
+    return isDarkHex(backdrop) ? SEARCH_HIGHLIGHT_TOKENS.dark : SEARCH_HIGHLIGHT_TOKENS.light
+  }
+  return HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS[isDarkHex(backdrop) ? 'dark' : 'light']
+}
+
 export const LIGHT_NEUTRAL_SURFACE = {
   background: '#FFFFFF',
   surface: '#FFFFFF',
@@ -616,8 +978,11 @@ export const LIGHT_NEUTRAL_SURFACE = {
   ink: '#0D0D0D',
   muted: '#525252',
   subtle: '#666666',
+  selectionBg: '#BD7F04',
   border: '#D4D4D4',
   separator: '#E5E5E5',
+  outline: 'transparent',
+  outlineWidth: 0,
   disabled: '#8E8E8E',
   inverse: '#0D0D0D',
   onInverse: '#FFFFFF',
@@ -646,8 +1011,11 @@ export const DARK_NEUTRAL_SURFACE = {
   ink: '#F5F5F5',
   muted: '#B4B4B4',
   subtle: '#9E9E9E',
+  selectionBg: '#A16207',
   border: '#3F3F3F',
   separator: '#2E2E2E',
+  outline: 'transparent',
+  outlineWidth: 0,
   disabled: '#737373',
   inverse: '#F5F5F5',
   onInverse: '#000000',
@@ -656,6 +1024,73 @@ export const DARK_NEUTRAL_SURFACE = {
   scrim: 'rgba(0, 0, 0, 0.62)',
   modalBackdrop: 'rgba(0, 0, 0, 0.68)',
   menuDismiss: 'rgba(0, 0, 0, 0.45)',
+} as const
+
+/** High-contrast light palette: pure white canvas, near-black text and strong control borders. */
+export const LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE = {
+  background: '#FFFFFF',
+  surface: '#FFFFFF',
+  card: '#FFFFFF',
+  cardOpaque: '#FFFFFF',
+  elevated: '#FFFFFF',
+  grouped: '#F2F2F2',
+  // #F4F4F4 (not #E8E8E8) keeps the #8C8C8C border at >= 3:1 on this fill;
+  // darkening the border instead would break progressActive-vs-border.
+  surfaceStrong: '#F4F4F4',
+  surfaceMuted: '#F2F2F2',
+  toolSurface: '#F2F2F2',
+  codeSurface: '#F5F5F5',
+  codeHeader: '#E0E0E0',
+  ink: '#000000',
+  muted: '#333333',
+  subtle: '#404040',
+  selectionBg: '#BD7F04',
+  border: '#8C8C8C',
+  separator: '#707070',
+  outline: '#707070',
+  outlineWidth: 1,
+  disabled: '#525252',
+  inverse: '#000000',
+  onInverse: '#FFFFFF',
+  white: '#FFFFFF',
+  shadow: '#000000',
+  scrim: 'rgba(0, 0, 0, 0.55)',
+  modalBackdrop: 'rgba(0, 0, 0, 0.65)',
+  menuDismiss: 'rgba(0, 0, 0, 0.25)',
+} as const
+
+/** High-contrast dark palette: pure black canvas, white text and visible neutral boundaries. */
+export const DARK_HIGH_CONTRAST_NEUTRAL_SURFACE = {
+  background: '#000000',
+  surface: '#000000',
+  card: '#000000',
+  cardOpaque: '#000000',
+  elevated: '#262626',
+  grouped: '#0A0A0A',
+  surfaceStrong: '#1F1F1F',
+  surfaceMuted: '#1A1A1A',
+  toolSurface: '#141414',
+  codeSurface: '#0D0D0D',
+  codeHeader: '#1F1F1F',
+  ink: '#FFFFFF',
+  muted: '#E6E6E6',
+  subtle: '#D4D4D4',
+  selectionBg: '#A16207',
+  // #707070 keeps >= 3:1 on elevated (#262626 = 3.06) while staying >= 2.25:1
+  // away from every palette's progressActive stop (#808080 fell to 1.87).
+  border: '#707070',
+  separator: '#8C8C8C',
+  outline: '#8C8C8C',
+  outlineWidth: 1,
+  // #999999 keeps >= 4.5:1 on surfaceStrong/elevated (5.79/5.31) where #808080 fell to 4.17/3.83.
+  disabled: '#999999',
+  inverse: '#FFFFFF',
+  onInverse: '#000000',
+  white: '#FFFFFF',
+  shadow: '#000000',
+  scrim: 'rgba(0, 0, 0, 0.75)',
+  modalBackdrop: 'rgba(0, 0, 0, 0.82)',
+  menuDismiss: 'rgba(0, 0, 0, 0.55)',
 } as const
 
 export interface PaletteHighlightTokens {
@@ -675,12 +1110,27 @@ export interface PaletteHighlightTokens {
 export function paletteHighlightTokens(
   paletteId: ThemePaletteId,
   scheme: ColorScheme,
+  highContrast = false,
 ): PaletteHighlightTokens {
   const resolvedId = resolveThemePaletteId(paletteId)
   const scale = COLOR_PALETTES[resolvedId].scale
   if (resolvedId === 'paper') {
-    return scheme === 'dark'
-      ? {
+    if (scheme === 'dark') {
+      return highContrast
+        ? {
+          primarySoft: scale[900],
+          primaryMuted: scale[800],
+          primary: scale[50],
+          primaryStrong: scale[50],
+          primaryPressed: scale[100],
+          progressDone: scale[50],
+          progressActive: scale[300],
+          accent: scale[50],
+          accentSoft: scale[800],
+          onPrimary: scale[900],
+          userBubble: scale[800],
+        }
+        : {
           primarySoft: scale[900],
           primaryMuted: scale[800],
           primary: scale[100],
@@ -693,6 +1143,21 @@ export function paletteHighlightTokens(
           onPrimary: scale[900],
           userBubble: scale[800],
         }
+    }
+    return highContrast
+      ? {
+        primarySoft: scale[50],
+        primaryMuted: scale[100],
+        primary: scale[900],
+        primaryStrong: scale[900],
+        primaryPressed: scale[800],
+        progressDone: scale[900],
+        progressActive: scale[700],
+        accent: scale[900],
+        accentSoft: scale[100],
+        onPrimary: '#FFFFFF',
+        userBubble: scale[100],
+      }
       : {
           primarySoft: scale[50],
           primaryMuted: scale[100],
@@ -707,8 +1172,22 @@ export function paletteHighlightTokens(
           userBubble: scale[100],
         }
   }
-  return scheme === 'dark'
-    ? {
+  if (scheme === 'dark') {
+    return highContrast
+      ? {
+        primarySoft: scale[900],
+        primaryMuted: scale[800],
+        primary: scale[200],
+        primaryStrong: scale[100],
+        primaryPressed: scale[100],
+        progressDone: scale[100],
+        progressActive: scale[300],
+        accent: scale[100],
+        accentSoft: scale[800],
+        onPrimary: scale[900],
+        userBubble: scale[800],
+      }
+      : {
         primarySoft: scale[900],
         primaryMuted: scale[800],
         primary: scale[400],
@@ -721,6 +1200,21 @@ export function paletteHighlightTokens(
         onPrimary: scale[900],
         userBubble: scale[800],
       }
+  }
+  return highContrast
+    ? {
+      primarySoft: scale[50],
+      primaryMuted: scale[100],
+      primary: scale[700],
+      primaryStrong: scale[800],
+      primaryPressed: scale[800],
+      progressDone: scale[800],
+      progressActive: scale[700],
+      accent: scale[800],
+      accentSoft: scale[100],
+      onPrimary: '#FFFFFF',
+      userBubble: scale[100],
+    }
     : {
         primarySoft: scale[50],
         primaryMuted: scale[100],
@@ -740,24 +1234,32 @@ export function paletteHighlightTokens(
  * Builds the full page `ThemeColors` by pairing a near-black (dark) or white (light) neutral canvas and chrome
  * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with 4-tier palette highlights (`50/100/600/700` light,
  * `900/800/400/300` dark, plus progress strong/`500` stops; high-contrast monochrome stops for `paper`) and independent semantic status / danger / brand tokens;
- * memoized by resolved `(paletteId, scheme)`.
+ * the opt-in `highContrast` variant swaps in stronger neutral, semantic, search and brand tokens;
+ * memoized by resolved `(paletteId, scheme, highContrast)`.
  */
 export function buildThemeFromPalette(
   paletteId: ThemePaletteId = DEFAULT_THEME_PALETTE,
   scheme: ColorScheme = 'light',
+  highContrast = false,
 ): ThemeColors {
   const resolvedId = resolveThemePaletteId(paletteId)
-  const cacheKey = `${resolvedId}:${scheme}`
+  const cacheKey = `${resolvedId}:${scheme}:${highContrast ? 'hc' : 'normal'}`
   const cached = builtThemeCache.get(cacheKey)
   if (cached !== undefined) return cached
 
-  const successTokens = SEMANTIC_SUCCESS_TOKENS[scheme]
-  const warningTokens = SEMANTIC_WARNING_TOKENS[scheme]
-  const dangerTokens = SEMANTIC_DANGER_TOKENS[scheme]
-  const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
-  const brandTokens = BRAND_COLORS[scheme]
-  const neutral = scheme === 'dark' ? DARK_NEUTRAL_SURFACE : LIGHT_NEUTRAL_SURFACE
-  const highlight = paletteHighlightTokens(resolvedId, scheme)
+  const semanticSet = semanticTokensForScheme(scheme, highContrast)
+  const successTokens = semanticSet.success
+  const warningTokens = semanticSet.warning
+  const dangerTokens = semanticSet.danger
+  const searchTokens = (highContrast ? HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS : SEARCH_HIGHLIGHT_TOKENS)[scheme]
+  const brandTokens = (highContrast ? HIGH_CONTRAST_BRAND_COLORS : BRAND_COLORS)[scheme]
+  const neutral = highContrast
+    ? (scheme === 'dark' ? DARK_HIGH_CONTRAST_NEUTRAL_SURFACE : LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE)
+    : (scheme === 'dark' ? DARK_NEUTRAL_SURFACE : LIGHT_NEUTRAL_SURFACE)
+  const highlight = paletteHighlightTokens(resolvedId, scheme, highContrast)
+  // The high-contrast progress bar uses pure ink for completed work so it remains
+  // distinct from both coloured active segments and strong neutral borders.
+  const effectiveHighlight = highContrast ? { ...highlight, progressDone: neutral.ink } : highlight
 
   const semantic = {
     onlineDot: successTokens.onlineDot,
@@ -779,11 +1281,12 @@ export function buildThemeFromPalette(
     searchMatchFg: searchTokens.fg,
     searchMatchActiveBg: searchTokens.activeBg,
     searchMatchActiveFg: searchTokens.activeFg,
+    focusRing: highContrast ? highlight.primaryStrong : highlight.primary,
   }
 
   const built: ThemeColors = {
     ...neutral,
-    ...highlight,
+    ...effectiveHighlight,
     ...semantic,
   }
 
@@ -795,8 +1298,8 @@ export const lightColors: ThemeColors = buildThemeFromPalette(DEFAULT_THEME_PALE
 
 export const darkColors: ThemeColors = buildThemeFromPalette(DEFAULT_THEME_PALETTE, 'dark')
 
-export function colorsForScheme(scheme: ColorScheme): ThemeColors {
-  return scheme === 'dark' ? darkColors : lightColors
+export function colorsForScheme(scheme: ColorScheme, highContrast = false): ThemeColors {
+  return buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme, highContrast)
 }
 
 export interface UserBubblePalettes {
@@ -806,29 +1309,54 @@ export interface UserBubblePalettes {
 }
 
 const userBubblePaletteCache = new WeakMap<ThemeColors, UserBubblePalettes>()
+const highContrastUserBubblePaletteCache = new WeakMap<ThemeColors, UserBubblePalettes>()
 
 /** Derives memoized markdown palettes for user speech bubbles across bubble styles. */
-export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
-  const cached = userBubblePaletteCache.get(colors)
+export function getUserBubblePalettes(colors: ThemeColors, highContrast = false): UserBubblePalettes {
+  const paletteCache = highContrast ? highContrastUserBubblePaletteCache : userBubblePaletteCache
+  const cached = paletteCache.get(colors)
   if (cached !== undefined) return cached
   const solidText = colors.onPrimary ?? colors.white
   const solidTextDark = isDarkHex(solidText)
   // Shift overlays away from `solidText` (lighten on light fills with dark ink; darken on saturated fills with white ink).
-  const solidChipBg = solidTextDark ? hexToRgba('#FFFFFF', 0.28) : hexToRgba('#000000', 0.22)
-  const solidQuoteBg = solidTextDark ? hexToRgba('#FFFFFF', 0.20) : hexToRgba('#000000', 0.16)
-  const solidBorder = hexToRgba(solidText, 0.36)
+  const solidChipBg = highContrast
+    ? mixHexColors(solidTextDark ? '#FFFFFF' : '#000000', colors.primary, solidTextDark ? 0.42 : 0.36)
+    : solidTextDark ? hexToRgba('#FFFFFF', 0.28) : hexToRgba('#000000', 0.22)
+  const solidQuoteBg = highContrast
+    ? mixHexColors(solidTextDark ? '#FFFFFF' : '#000000', colors.primary, solidTextDark ? 0.30 : 0.28)
+    : solidTextDark ? hexToRgba('#FFFFFF', 0.20) : hexToRgba('#000000', 0.16)
+  const solidBorder = highContrast ? solidText : hexToRgba(solidText, 0.36)
 
   const invText = colors.onInverse
   const invTextDark = isDarkHex(invText)
   // Inverse bubbles sit on near-black or near-white, so overlays shift inward for surface separation.
-  const invChipBg = invTextDark ? hexToRgba('#000000', 0.08) : hexToRgba('#FFFFFF', 0.14)
-  const invQuoteBg = invTextDark ? hexToRgba('#000000', 0.06) : hexToRgba('#FFFFFF', 0.10)
-  const invBorder = hexToRgba(invText, 0.32)
-  const bubbleSearch = invTextDark ? SEARCH_HIGHLIGHT_TOKENS.light : SEARCH_HIGHLIGHT_TOKENS.dark
+  const invChipBg = highContrast
+    ? mixHexColors(invTextDark ? '#000000' : '#FFFFFF', colors.inverse, invTextDark ? 0.18 : 0.24)
+    : invTextDark ? hexToRgba('#000000', 0.08) : hexToRgba('#FFFFFF', 0.14)
+  const invQuoteBg = highContrast
+    ? mixHexColors(invTextDark ? '#000000' : '#FFFFFF', colors.inverse, invTextDark ? 0.12 : 0.18)
+    : invTextDark ? hexToRgba('#000000', 0.06) : hexToRgba('#FFFFFF', 0.10)
+  const invBorder = highContrast ? invText : hexToRgba(invText, 0.32)
+  const bubbleSearch = highContrast
+    ? bubbleSearchTokensForBackdrop(colors.inverse, true)
+    : invTextDark ? SEARCH_HIGHLIGHT_TOKENS.light : SEARCH_HIGHLIGHT_TOKENS.dark
+  const solidSearch = highContrast
+    ? bubbleSearchTokensForBackdrop(colors.primary, true)
+    : {
+        bg: solidTextDark ? '#78350F' : '#FDE047',
+        fg: solidTextDark ? '#FFFFFF' : '#1C1917',
+        activeBg: solidTextDark ? '#1C1917' : '#FFFFFF',
+        activeFg: solidTextDark ? '#FFFFFF' : '#1C1917',
+      }
 
-  const softSurfaceStrong = isDarkHex(colors.background)
-    ? hexToRgba(colors.shadow, 0.28)
-    : hexToRgba(colors.ink, 0.08)
+  const softBackdrop = colors.userBubble ?? colors.background
+  const softBackgroundDark = isDarkHex(colors.background)
+  const softSurfaceStrong = highContrast
+    ? mixHexColors(softBackgroundDark ? colors.shadow : colors.ink, softBackdrop, softBackgroundDark ? 0.36 : 0.12)
+    : softBackgroundDark
+      ? hexToRgba(colors.shadow, 0.28)
+      : hexToRgba(colors.ink, 0.08)
+  const softSearch = highContrast ? bubbleSearchTokensForBackdrop(colors.background, true) : undefined
   const palettes: UserBubblePalettes = {
     bubble: {
       ...colors,
@@ -854,6 +1382,9 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
       searchMatchFg: bubbleSearch.fg,
       searchMatchActiveBg: bubbleSearch.activeBg,
       searchMatchActiveFg: bubbleSearch.activeFg,
+      // Selected text keeps the bubble ink, so the highlight must contrast with it.
+      selectionBg: invTextDark ? '#BD7F04' : '#A16207',
+      ...(highContrast ? { outline: invBorder } : {}),
     },
     solid: {
       ...colors,
@@ -875,19 +1406,34 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
       success: solidText,
       successSoft: solidQuoteBg,
       onSuccess: colors.primary,
-      searchMatchBg: solidTextDark ? '#78350F' : '#FDE047',
-      searchMatchFg: solidTextDark ? '#FFFFFF' : '#1C1917',
-      searchMatchActiveBg: solidTextDark ? '#1C1917' : '#FFFFFF',
-      searchMatchActiveFg: solidTextDark ? '#FFFFFF' : '#1C1917',
+      searchMatchBg: solidSearch.bg,
+      searchMatchFg: solidSearch.fg,
+      searchMatchActiveBg: solidSearch.activeBg,
+      searchMatchActiveFg: solidSearch.activeFg,
+      selectionBg: solidTextDark ? '#BD7F04' : '#A16207',
+      ...(highContrast ? { outline: solidText } : {}),
     },
     soft: {
       ...colors,
       primary: colors.primaryStrong ?? colors.accent,
       primarySoft: softSurfaceStrong,
       surfaceStrong: softSurfaceStrong,
+      ...(highContrast
+        ? {
+            border: colors.outline,
+            separator: colors.outline,
+            // Move the highlight away from the tinted fill while keeping
+            // both black and white selected text at >= 4.5:1.
+            selectionBg: '#A16B00',
+            searchMatchBg: softSearch!.bg,
+            searchMatchFg: softSearch!.fg,
+            searchMatchActiveBg: softSearch!.activeBg,
+            searchMatchActiveFg: softSearch!.activeFg,
+          }
+        : {}),
     },
   }
-  userBubblePaletteCache.set(colors, palettes)
+  paletteCache.set(colors, palettes)
   return palettes
 }
 
@@ -935,10 +1481,14 @@ export function normalizeChatAppearance(raw: unknown): ChatAppearance {
   }
 }
 
-export function resolveThemeColors(scheme: ColorScheme, accent: ChatAccentPreset = DEFAULT_THEME_PALETTE): ThemeColors {
+export function resolveThemeColors(
+  scheme: ColorScheme,
+  accent: ChatAccentPreset = DEFAULT_THEME_PALETTE,
+  highContrast = false,
+): ThemeColors {
   const paletteId = resolveThemePaletteId(accent)
-  if (paletteId === DEFAULT_THEME_PALETTE) return colorsForScheme(scheme)
-  return buildThemeFromPalette(paletteId, scheme)
+  if (paletteId === DEFAULT_THEME_PALETTE) return colorsForScheme(scheme, highContrast)
+  return buildThemeFromPalette(paletteId, scheme, highContrast)
 }
 
 export interface TypographyPresetSpec {
@@ -1159,10 +1709,16 @@ export const radius = {
 } as const
 
 /** Soft lift for floating controls (header chips, cards, composer). */
-export function floatingShadow(colors: { shadow: string }, strength: 'low' | 'high' = 'low') {
-  return strength === 'high'
+export function floatingShadow(colors: { shadow: string; outline?: string; outlineWidth?: number }, strength: 'low' | 'high' = 'low') {
+  const base = strength === 'high'
     ? { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.14, shadowRadius: 20, elevation: 8 }
     : { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 1 }
+  // High-contrast canvases are flat black/white, where a shadow disappears;
+  // the structural outline carries the boundary instead.
+  if ((colors.outlineWidth ?? 0) > 0 && colors.outline !== undefined) {
+    return { ...base, borderWidth: colors.outlineWidth, borderColor: colors.outline }
+  }
+  return base
 }
 
 export const standardType = {

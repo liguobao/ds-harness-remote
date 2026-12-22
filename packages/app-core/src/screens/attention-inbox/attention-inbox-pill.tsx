@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Pressable, StyleSheet, Text } from 'react-native'
-import { Bell, HelpCircle, ShieldAlert } from 'lucide-react-native'
+import { Bell, CheckCircle2, HelpCircle, ShieldAlert } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
 import { selectCrossHostAttentionCounts, useAttentionStore } from '../../state/attention-store'
 import { useAppStore } from '../../state/store'
@@ -26,14 +26,14 @@ function createPillStyles(colors: ThemeColors) {
     },
     inboxPillActive: {
       paddingHorizontal: 10,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
     },
     inboxPillCount: {
       ...type.caption,
       fontWeight: '700',
       fontVariant: ['tabular-nums'],
     },
-    pressed: { opacity: 0.72 },
+    pressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
   })
 }
 
@@ -51,8 +51,11 @@ export function AttentionInboxPill({
   const selectedDeviceId = useAppStore(state => state.selectedDevice?.deviceId)
   const connectionPhase = useAppStore(state => state.connection.phase)
   const items = useAttentionStore(state => state.items)
-  const { colors, scheme } = useTheme()
-  const palette = useMemo(() => attentionSurfacePalette(colors, scheme), [colors, scheme])
+  const { colors, scheme, highContrast } = useTheme()
+  const palette = useMemo(
+    () => attentionSurfacePalette(colors, scheme, highContrast),
+    [colors, scheme, highContrast],
+  )
   const styles = useThemedStyles(createPillStyles)
 
   const connectedHostId = connectionPhase === 'connected' ? selectedDeviceId : undefined
@@ -63,28 +66,41 @@ export function AttentionInboxPill({
 
   const { severity, displayCount, hasAny } = resolvePillPriority(counts)
 
+  // 'active' covers both running and completed-unread; when only completed
+  // items remain, show the green completed tone instead of the grey bell.
+  const onlyCompleted = severity === 'active'
+    && counts.runningSessions === 0
+    && counts.completedUnread > 0
   const iconTint = severity === 'approval'
     ? palette.approval.fg
     : severity === 'question'
       ? palette.question.fg
       : severity === 'failed'
         ? palette.failed.fg
-        : severity === 'active'
-          ? palette.running.fg
-          : colors.muted
+        : onlyCompleted
+          ? palette.completed.fg
+          : severity === 'active'
+            ? palette.running.fg
+            : colors.muted
   const borderTint = severity === 'approval'
     ? palette.approval.border
     : severity === 'question'
       ? palette.question.border
       : severity === 'failed'
         ? palette.failed.border
-        : colors.border
+        : onlyCompleted
+          ? palette.completed.border
+          : severity === 'active'
+            ? palette.running.border
+            : colors.border
 
   const Icon = severity === 'approval'
     ? ShieldAlert
     : severity === 'question'
       ? HelpCircle
-      : Bell
+      : onlyCompleted
+        ? CheckCircle2
+        : Bell
 
   return (
     <Pressable

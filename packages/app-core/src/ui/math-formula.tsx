@@ -10,7 +10,7 @@ export const MathFormula = memo(function MathFormula({ source, display = false, 
   const ink = color ?? colors.ink
   const { fontScale, width: screenWidth } = useWindowDimensions()
   const result = useMemo(() => renderMathSvg(source, display), [source, display])
-  if (!result) return <Text selectable style={{ color: ink }}>{display ? `\\[${source}\\]` : `\\(${source}\\)`}</Text>
+  if (!result) return <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={{ color: ink }}>{display ? `\\[${source}\\]` : `\\(${source}\\)`}</Text>
   const metrics = resolveChatMetrics(appearance)
   const bodySize = metrics.bodyFontSize
   const size = display ? bodySize * fontScale : Math.min(bodySize * fontScale, Math.max(80, screenWidth - 96) / result.width)

@@ -43,6 +43,8 @@ const WORKSPACE_UNAVAILABLE_REASONS = new Set([
 
 const DENIAL_REASON_KEYS: Readonly<Record<string, ChatImageErrorKey>> = {
   'outside-root': 'imageOutsideWorkspace',
+  'protected-path': 'imageOutsideWorkspace',
+  'dsh-home': 'imageOutsideWorkspace',
   symlink: 'imageSymlinkDenied',
   'not-regular-file': 'imageNotRegularFile',
   'not-found': 'imageNotFound',

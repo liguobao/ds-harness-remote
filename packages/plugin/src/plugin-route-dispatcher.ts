@@ -89,7 +89,7 @@ export function createPluginRouteDispatcher(
   }
 }
 
-function withSignal<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+export function withSignal<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason)
     signal.addEventListener('abort', onAbort, { once: true })

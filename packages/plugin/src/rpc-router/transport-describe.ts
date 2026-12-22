@@ -52,7 +52,7 @@ function collectGatewayCapabilities(
   hostCapabilities: readonly string[],
 ): string[] {
   const remoteAvailable = hostCapabilities.includes('harness.remote.v1') || hostCapabilities.includes('harness.remote.v3')
-  const extras: string[] = ['remote.history.compact.v1']
+  const extras: string[] = ['remote.history.compact.v1', 'remote.history.filter-tools.v1']
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY)
   if (deps.harnessRemote !== undefined && remoteAvailable) extras.push('harness.remote.stream.transfer.v1', 'harness.remote.core03.v1')
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {

@@ -232,6 +232,7 @@ describe('pinned session persistence across Host reconnect (#627)', () => {
       hasClaude: vi.fn(() => false),
       hasHermes: vi.fn(() => false),
       hasKimi: vi.fn(() => false),
+      hasCopilot: vi.fn(() => false),
       customAcpBackends: vi.fn(() => []),
       hasAttentionInbox: vi.fn(() => false),
       getAttentionClient: vi.fn(() => undefined),

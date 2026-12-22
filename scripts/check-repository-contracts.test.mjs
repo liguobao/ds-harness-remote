@@ -207,6 +207,34 @@ void test('static architecture: cross-layer isolation (server zero-decryption/no
   ]);
 });
 
+void test('static architecture: app-core screens/ui must not hardcode color literals', () => {
+  assertCases([
+    ['rejects hex literal in a screen', (s) => { s.sourceFiles.set('packages/app-core/src/screens/new-view.tsx', 'export const C = { color: "#FF0000" }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects rgba literal in ui', (s) => { s.sourceFiles.set('packages/app-core/src/ui/new-card.tsx', 'export const C = { backgroundColor: "rgba(10, 20, 30, 0.5)" }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects hex literal in template literal', (s) => { s.sourceFiles.set('packages/app-core/src/screens/new-view.tsx', 'export const C = { color: `#123456` }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects template-assembled color', (s) => { s.sourceFiles.set('packages/app-core/src/screens/new-view.tsx', 'export const A = { color: `rgba(255, ${0}, 0, 0.5)` }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects dynamically assembled color even when its skeleton looks monochrome', (s) => { s.sourceFiles.set('packages/app-core/src/screens/new-view.tsx', 'export const A = (r, g, b) => ({ color: `rgb(${r},${g},${b})` })\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects concatenated color', (s) => { s.sourceFiles.set('packages/app-core/src/screens/new-view.tsx', 'export const B = { color: "#FF" + "0000" }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects hsl literal', (s) => { s.sourceFiles.set('packages/app-core/src/ui/new-card.tsx', 'export const A = { color: "hsl(120, 50%, 50%)" }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects 8-digit hex literal', (s) => { s.sourceFiles.set('packages/app-core/src/ui/new-card.tsx', 'export const B = { color: "#FF000080" }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['rejects uppercase RGB()', (s) => { s.sourceFiles.set('packages/app-core/src/ui/new-card.tsx', 'export const B = { color: "RGB(255, 0, 0)" }\n'); }, /theme-color:.*hardcodes color literal/],
+    ['allows token colors, monochrome constants, palette definitions, and exempt brand literals', (s) => {
+      s.sourceFiles.set('packages/app-core/src/screens/new-view.tsx', 'export const C = (colors) => ({ color: colors.ink, backgroundColor: "#FFFFFF", shadowColor: "#000" })\n');
+      s.sourceFiles.set('packages/app-core/src/ui/theme.ts', 'export const C = { ink: "#123456" }\n');
+      s.sourceFiles.set('packages/app-core/src/screens/setup-screens.tsx', 'export const C = { color: "#1772F6" }\n');
+      s.sourceFiles.set('packages/app-core/src/screens/bot/avatar-look.ts', 'export const C = { color: "#4D6BFE", target: "#000000" }\n');
+    }],
+    ['allows monochrome alpha/percent/space syntaxes and spaceless allowlist forms', (s) => {
+      s.sourceFiles.set('packages/app-core/src/screens/new-view.tsx', 'export const A = { a: "#00000080", b: "rgba(255,255,255,50%)", c: "rgb(255 255 255 / 50%)" }\n');
+      s.sourceFiles.set('packages/app-core/src/screens/pdf-preview.tsx', 'export const B = { backgroundColor: "rgba(15,15,15,0.62)" }\n');
+    }],
+    ['ignores color literals outside screens/ui and inside comments', (s) => {
+      s.sourceFiles.set('packages/app-core/src/lib/helper.ts', 'export const C = { color: "#FF0000" }\n');
+      s.sourceFiles.set('packages/app-core/src/screens/note-view.tsx', '// brand red was #FF0000\nexport const C = "not-a-color #FF0000 inside text"\n');
+    }],
+  ]);
+});
+
 void test('static architecture: plugin FS write allowlist, read-only open(), and Unicode/regex resilience', () => {
   assertCases([
     ['rejects writeFile outside allowlist', (s) => { s.sourceFiles.set('packages/plugin/src/new.ts', 'import { writeFile as save } from "node:fs/promises"\nawait save(a, b)\n'); }, /plugin-write:/],

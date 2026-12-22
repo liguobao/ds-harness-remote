@@ -255,7 +255,7 @@ export function WorkspaceFilesPanel({
     >
       <View style={styles.toolbar}>
         <ScrollView style={styles.pathScroll} nestedScrollEnabled>
-          <Text selectable style={[styles.pathLabel, { color: colors.ink }]}>{path || t.tools.root}</Text>
+          <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={[styles.pathLabel, { color: colors.ink }]}>{path || t.tools.root}</Text>
         </ScrollView>
       </View>
       {loading && (
@@ -281,7 +281,7 @@ export function WorkspaceFilesPanel({
             <Pressable
               accessibilityRole="button"
               disabled={item.type === 'other'}
-              style={[styles.row, { borderBottomColor: colors.separator }]}
+              style={[styles.row, { borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator }]}
               onPress={() => {
                 const next = [listing.path, item.name].filter(Boolean).join('/')
                 if (item.type === 'directory') {

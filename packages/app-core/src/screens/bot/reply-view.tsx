@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import * as Clipboard from 'expo-clipboard'
-import { Check, Copy, Download, FileText } from 'lucide-react-native'
+import { copyText } from '../../ui/copy-text'
+import { Check, Copy, Download, FileText, TextSelect } from 'lucide-react-native'
 import { StyleSheet, Text, View, Pressable } from 'react-native'
 import { strings as s } from '../../locales/i18n'
 import { text, type BotObject } from '../../services/bot-catalog'
-import { NativeMarkdown } from '../../ui/markdown'
+import { NativeMarkdown, markdownPlainText } from '../../ui/markdown'
+import { SelectableText, TextSelectionAskAgentContext, TextSelectionScopeProvider, TextSelectionSheet } from '../../ui/selectable-text'
 import { getUserBubblePalettes, radius, spacing, type } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -56,9 +57,10 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
 }) {
   const styles = useThemedStyles(createBotStyles)
   const localStyles = useThemedStyles(createReplyStyles)
-  const { colors } = useTheme()
-  const userBubblePalette = getUserBubblePalettes(colors).soft
+  const { colors, highContrast } = useTheme()
+  const userBubblePalette = getUserBubblePalettes(colors, highContrast).soft
   return (
+    <TextSelectionAskAgentContext.Provider value={undefined}>
     <View style={styles.section}>
       {stackBotReplies(rows).map(({ reply, texts }, i) => {
         const speakerName = text(reply.name) || (reply.kind === 'user' ? s.bots.yourAnswer : s.bots.title)
@@ -75,9 +77,13 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
               style={[localStyles.eventRow, formatted.isError && localStyles.eventRowError]}
               accessibilityRole="summary"
             >
-              <Text style={[localStyles.eventText, formatted.isError && localStyles.eventTextError]}>
+              <SelectableText
+                selectionText={formatted.body}
+                selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}
+                style={[localStyles.eventText, formatted.isError && localStyles.eventTextError]}
+              >
                 {formatted.body}
-              </Text>
+              </SelectableText>
             </View>
           )
         }
@@ -100,7 +106,9 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
                 {via !== '' && <BotViaPill platform={via} />}
               </View>}
               <View style={reply.kind === 'user' ? undefined : localStyles.memberBubble}>
-                {texts.map((body, index) => (body ? <MentionBody key={index} body={body} mentions={mentions} palette={reply.kind === 'user' ? userBubblePalette : undefined} /> : null))}
+                <TextSelectionScopeProvider rawText={texts.join('\n\n')} getPlainText={markdownPlainText} disableAskAgent>
+                  {texts.map((body, index) => (body ? <MentionBody key={index} body={body} mentions={mentions} palette={reply.kind === 'user' ? userBubblePalette : undefined} /> : null))}
+                </TextSelectionScopeProvider>
                 {Array.isArray(reply.presented) && reply.presented.length > 0 && (
                   <View style={localStyles.presentedList}>
                     {(reply.presented as unknown[]).map((rawFile, fileIdx) => {
@@ -117,7 +125,7 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
                           onPress={() => onDownloadPresented?.(file)}
                           accessibilityRole="button"
                           accessibilityLabel={label}
-                          style={({ pressed }) => [localStyles.presentedCard, pressed && { opacity: 0.72 }]}
+                          style={({ pressed }) => [localStyles.presentedCard, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
                         >
                           <FileText size={16} color={colors.muted} />
                           <View style={{ flex: 1, minWidth: 0 }}>
@@ -134,6 +142,7 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
                 )}
               </View>
               <View style={localStyles.footerRow}>
+                <ReplySelectText text={texts.join('\n\n')} />
                 <ReplyCopy text={texts.join('\n\n')} />
                 {reply.kind === 'user' && via !== '' && <BotViaPill platform={via} />}
               </View>
@@ -142,6 +151,7 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
         )
       })}
     </View>
+    </TextSelectionAskAgentContext.Provider>
   )
 }
 
@@ -154,15 +164,23 @@ function MentionBody({ body, mentions, palette }: { body: string; mentions?: Bot
   const localStyles = useThemedStyles(createReplyStyles)
   const spans = mentions ? botMentionSpans(body, mentions.bots, mentions.selfId) : []
   if (mentions === undefined || spans.length === 0) return <NativeMarkdown text={body} colors={palette} />
+  const bodyColorStyle = palette ? { color: palette.ink } : undefined
   const runs: React.ReactNode[] = []
   let cursor = 0
   spans.forEach((span, index) => {
-    if (span.start > cursor) runs.push(<Text key={`t${index}`} style={styles.body}>{body.slice(cursor, span.start)}</Text>)
+    if (span.start > cursor) {
+      const slice = body.slice(cursor, span.start)
+      runs.push(
+        <SelectableText key={`t${index}`} selectionText={slice} selectionColor={palette?.selectionBg} style={[styles.body, bodyColorStyle]}>
+          {slice}
+        </SelectableText>,
+      )
+    }
     if (span.kind === 'all') {
       runs.push(
-        <Text key={`m${index}`} style={[styles.body, localStyles.mentionName]}>
+        <SelectableText key={`m${index}`} selectionText={`@${span.bot.name}`} selectionColor={palette?.selectionBg} style={[styles.body, localStyles.mentionName]}>
           @{span.bot.name}
-        </Text>,
+        </SelectableText>,
       )
     } else {
       runs.push(
@@ -181,7 +199,14 @@ function MentionBody({ body, mentions, palette }: { body: string; mentions?: Bot
     }
     cursor = span.end
   })
-  if (cursor < body.length) runs.push(<Text key="tail" style={styles.body}>{body.slice(cursor)}</Text>)
+  if (cursor < body.length) {
+    const tail = body.slice(cursor)
+    runs.push(
+      <SelectableText key="tail" selectionText={tail} selectionColor={palette?.selectionBg} style={[styles.body, bodyColorStyle]}>
+        {tail}
+      </SelectableText>,
+    )
+  }
   return <View style={localStyles.mentionFlow}>{runs}</View>
 }
 
@@ -190,6 +215,7 @@ const createReplyStyles = (colors: ThemeColors) =>
     userBubble: {
       alignSelf: 'flex-end', maxWidth: '90%', padding: spacing.md,
       borderRadius: radius.lg, backgroundColor: colors.userBubble ?? colors.surfaceStrong,
+      borderWidth: colors.outlineWidth, borderColor: colors.outline,
     },
     memberRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
     memberAvatar: { width: 26, height: 26, flexShrink: 0 },
@@ -200,6 +226,7 @@ const createReplyStyles = (colors: ThemeColors) =>
     memberBubble: {
       paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
       borderRadius: radius.lg, backgroundColor: colors.surfaceStrong,
+      borderWidth: colors.outlineWidth, borderColor: colors.outline,
     },
     userRow: { alignItems: 'flex-end' },
     footerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xs },
@@ -252,18 +279,51 @@ const createReplyStyles = (colors: ThemeColors) =>
       paddingHorizontal: spacing.sm,
       paddingVertical: 8,
       borderRadius: radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: colors.surface,
     },
   })
+
+function ReplySelectText({ text }: { text: string }) {
+  const { colors } = useTheme()
+  const [selectionSnapshot, setSelectionSnapshot] = useState<{ text: string; alternateText?: string }>()
+  if (!text) return null
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={s.messageActions.selectText}
+        hitSlop={8}
+        style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
+        onPress={() => {
+          const plain = markdownPlainText(text)
+          setSelectionSnapshot({ text: plain, alternateText: plain !== text ? text : undefined })
+        }}
+      >
+        <TextSelect size={14} color={colors.muted} />
+      </Pressable>
+      {selectionSnapshot !== undefined && (
+        <TextSelectionSheet
+          text={selectionSnapshot.text}
+          alternateText={selectionSnapshot.alternateText}
+          modeLabels={selectionSnapshot.alternateText !== undefined
+            ? { primary: s.tools.selectionModePlain, alternate: s.tools.selectionModeSource }
+            : undefined}
+          disableAskAgent
+          onClosed={() => setSelectionSnapshot(undefined)}
+        />
+      )}
+    </>
+  )
+}
 
 function ReplyCopy({ text }: { text: string }) {
   const { colors } = useTheme()
   const [copied, setCopied] = useState(false)
   return <Pressable accessibilityRole="button" accessibilityLabel={copied ? s.messageActions.copied : s.messageActions.copy}
     disabled={!text} hitSlop={8} style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
-    onPress={async () => { await Clipboard.setStringAsync(text); setCopied(true) }}>
+    onPress={async () => { await copyText(text); setCopied(true) }}>
     {copied ? <Check size={14} color={colors.muted} /> : <Copy size={14} color={colors.muted} />}
   </Pressable>
 }

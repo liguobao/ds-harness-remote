@@ -9,12 +9,13 @@ import type { ClientServerApi } from '../src/server-api.js'
 import type { SafeLogger } from '../src/logging.js'
 
 it('rechecks membership and pinned keys with a fresh Noise channel after relay loss, stopping on takeover or revocation', async () => {
-  await runScenarios(['recover', 'gateway-failover', 'sleep', 'long-outage', 'replaced', 'revoked', 'key-changed', 'replaced-during-discovery'].map(action => ({ name: action, run: async () => {
+  await runScenarios(['recover', 'gateway-failover', 'rediscover-before-accept', 'sleep', 'long-outage', 'replaced', 'revoked', 'key-changed', 'replaced-during-discovery'].map(action => ({ name: action, run: async () => {
     const clientKeys = generateKeyPair(new Uint8Array(32).fill(41))
     const hostKeys = generateKeyPair(new Uint8Array(32).fill(42))
     const identity = { schemaVersion: 1, deviceId: 'client', name: 'Client', fingerprint: 'CLIENT', ...clientKeys }
     const host = { deviceId: 'host', name: 'Host', role: 'host', platform: 'linux', membershipId: 'member', identityKey: hostKeys.publicKey }
-    const failover = action === 'gateway-failover'
+    const redirect = action === 'rediscover-before-accept'
+    const failover = action === 'gateway-failover' || redirect
     const sockets: Socket[] = []
     class Socket {
       static OPEN = 1
@@ -32,7 +33,7 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
       constructor(readonly url: string) {
         sockets.push(this)
         // The cached gateway goes away after the first successful session.
-        const unavailable = failover && sockets.length > 1 && new URL(url).hostname === 'relay.test'
+        const unavailable = action === 'gateway-failover' && sockets.length > 1 && new URL(url).hostname === 'relay.test'
         queueMicrotask(() => {
           if (unavailable) { this.onerror?.(); return }
           this.readyState = 1
@@ -46,8 +47,12 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
         const frame = JSON.parse(raw)
         if (frame.type === 'hello') this.receive('hello.ack', {
           protocol: 1, serverVersion: 'test', connectionSessionId: this.id, heartbeatIntervalMs: 25000,
-          maxControlFrameBytes: 65536, maxRelayFrameBytes: 1048576, capabilities: ['transport.relay'],
+          maxControlFrameBytes: 65536, maxRelayFrameBytes: 1048576, capabilities: ['transport.relay', 'transport.p2p'],
         })
+        if (frame.type === 'connect.request' && redirect && sockets.length > 1 && new URL(this.url).hostname === 'relay.test') {
+          queueMicrotask(() => this.drop(1013, 'rediscover gateway'))
+          return
+        }
         if (frame.type === 'connect.request') this.receive('connect.accepted', { connectionId: this.id })
         if (frame.type === 'secure.handshake') {
           this.noise = new NoiseIkSession({ role: 'responder', localPrivateKey: hostKeys.privateKey,
@@ -89,9 +94,12 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
     const gateway = { invoke: local, dispatchRpc: async () => ({ ok: true }),
       wireStream: { open: async () => (async function* () {})(), failure: () => ({ code: 'internal', message: '', details: {} }) } }
     vi.spyOn(Math, 'random').mockReturnValue(0.999999)
-    const runtime = new ClientModeRuntime(resolveConfig({ forceRelay: true, reconnect: { initialDelayMs: 100, maxDelayMs: 30000, jitter: 0 } }),
+    // Exercise the preferred transport race on the stale address. Neither TURN
+    // nor Relay should redial it after the direct candidate receives 1013.
+    const runtime = new ClientModeRuntime(resolveConfig({ forceRelay: !redirect, reconnect: { initialDelayMs: 100, maxDelayMs: 30000, jitter: 0 } }),
       identities, server as unknown as ClientServerApi, gateway,
-      { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() } as unknown as SafeLogger)
+      { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() } as unknown as SafeLogger,
+      undefined, async () => sockets.length === 1 ? { create() { throw new Error('unexpected ICE attempt') } } : undefined)
     try {
       await runtime.start()
       await runtime.setMode('remote', 'host')
@@ -122,6 +130,7 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
       }
       await vi.advanceTimersByTimeAsync(30000)
       if (failover) {
+        expect(server.forgetPeerGateway).toHaveBeenCalledOnce()
         expect(server.forgetPeerGateway).toHaveBeenCalledWith('host', 'https://relay.test')
         expect(runtime.status()).toMatchObject({ connected: false, recoveryGeneration: 0 })
         expect(sockets).toHaveLength(2)

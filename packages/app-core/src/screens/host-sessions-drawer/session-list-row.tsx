@@ -4,7 +4,7 @@ import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
 import { spacing } from '../../ui/theme'
-import type { ThemeColors } from '../../ui/theme-context'
+import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { OfficialMenuIcons } from '../../ui/official-menu-icons'
 import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
@@ -18,7 +18,8 @@ export interface SessionListRowProps {
   accountKey: string
   index: number
   isSelected: boolean
-  isFirstInList: boolean
+  outlinedGroup: boolean
+  isFirstInCard: boolean
   isLastInCard: boolean
   attentionStatus?: AttentionStatus
   scheme: Parameters<typeof attentionStatusVisual>[2]
@@ -49,7 +50,8 @@ export const SessionListRow = memo(function SessionListRow({
   accountKey,
   index,
   isSelected,
-  isFirstInList,
+  outlinedGroup,
+  isFirstInCard,
   isLastInCard,
   attentionStatus,
   scheme,
@@ -71,7 +73,8 @@ export const SessionListRow = memo(function SessionListRow({
   onTouchCancel,
   onMorePress,
 }: SessionListRowProps) {
-  const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme)
+  const { highContrast } = useTheme()
+  const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
   const titleStyle = StyleSheet.flatten([
     styles.sessionText,
     isSelected && styles.sessionTextSelected,
@@ -96,7 +99,10 @@ export const SessionListRow = memo(function SessionListRow({
       onTouchCancel={onTouchCancel}
       style={({ pressed }) => [
         styles.sessionRow,
-        isFirstInList && styles.sessionRowCardTop,
+        outlinedGroup && styles.groupedSessionRow,
+        isFirstInCard && styles.sessionRowCardTop,
+        outlinedGroup && isFirstInCard && styles.groupedSessionTop,
+        outlinedGroup && isLastInCard && styles.groupedSessionBottom,
         isLastInCard && styles.sessionRowCardBottom,
         depth > 0 && { paddingLeft: spacing.lg + spacing.xs + depth * 14 },
         isSelected && styles.sessionRowSelected,

@@ -4,9 +4,9 @@ import {
   Pressable,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import {
   ArrowLeft,
   Bot,
@@ -68,26 +68,24 @@ export function TaskFormView({
         {/* 1. 任务 */}
         <View style={styles.formCard}>
           <View style={styles.cardBody}>
-            <TextInput
+            <ThemedTextInput
               value={form.formTitle}
               onChangeText={form.setFormTitle}
               placeholder={strings.automation.name}
               placeholderTextColor={colors.muted}
               maxLength={120}
               style={styles.titleInput}
-              selectionColor={colors.primary}
             />
           </View>
           <View style={styles.cardDivider} />
           <View style={styles.cardBody}>
-            <TextInput
+            <ThemedTextInput
               value={form.formPrompt}
               onChangeText={form.setFormPrompt}
               placeholder={strings.automation.instruction}
               placeholderTextColor={colors.muted}
               multiline
               style={styles.promptInput}
-              selectionColor={colors.primary}
             />
           </View>
           <View style={styles.cardDivider} />
@@ -255,13 +253,12 @@ export function TaskFormView({
                   <View style={styles.cardDivider} />
                   <View style={styles.paramRow}>
                     <Text style={styles.rowLabel}>Cron</Text>
-                    <TextInput
+                    <ThemedTextInput
                       value={form.formCronExpression}
                       onChangeText={form.handleCronChange}
                       placeholder={CRON_PLACEHOLDER}
                       placeholderTextColor={colors.muted}
                       style={styles.rowValueInput}
-                      selectionColor={colors.primary}
                     />
                   </View>
                 </>

@@ -19,8 +19,10 @@ const KEY_TEXT_SCALE = 'dshremote.textScale.v1';
 const KEY_HOST_PINS = 'dshremote.hostPins.v1';
 const LEGACY_PROFILES = 'dshremote.hostPins.v1.profiles';
 const LEGACY_PROFILE_OWNERS = 'dshremote.legacyProfileOwners';
-/** 会话输入草稿：{ sessionId: 文本 }，切会话/重开 App 都能接着写。 */
-const KEY_DRAFTS = 'dshremote.drafts.v1';
+// v1 used bare session IDs. Never infer an owner from the first account to log in
+// after an upgrade. Keep those records separate until the user clears local data.
+const KEY_DRAFTS = 'dshremote.drafts.v2';
+const KEY_DRAFT_QUOTES = 'dshremote.draftQuotes.v2';
 /** 本地提示词库（纯本地，不上报任何东西）。 */
 const KEY_PROMPTS = 'dshremote.prompts.v1';
 /** 会话收藏与最近访问：{ favorites: string[], recents: string[] }。 */
@@ -34,6 +36,8 @@ const KEY_AUTO_CONNECT_LAST_HOST = 'dshremote.autoConnectLastHost.v1';
 const KEY_HOST_INFO = 'dshremote.hostInfo.v1';
 /** 上次成功拉到的会话列表（只存侧栏要用的字段），启动/重连时先把列表画出来。 */
 const KEY_SESSION_SNAPSHOT = 'dshremote.sessionSnapshot.v1';
+/** 上次成功拉到的工作区列表（只存侧栏分组要用的字段），启动/重连时先把分组画对。 */
+const KEY_WORKSPACE_SNAPSHOT = 'dshremote.workspaceSnapshot.v1';
 /** 精简历史：主机把历史里的工具参数/输出转摘要，省流量。 */
 const KEY_COMPACT_HISTORY = 'dshremote.compactHistory.v1';
 /** 主题着色（0 默认/1 深海/2 森林/3 暖沙/4 玫紫）。 */
@@ -757,7 +761,12 @@ export class SecureStore {
   }
 
 
-  /** 会话草稿：按 sessionId 存，纯文本，不含任何凭据。 */
+  clearLegacyDrafts(): void {
+    this.deleteSyncKey('dshremote.drafts.v1');
+    this.deleteSyncKey('dshremote.draftQuotes.v1');
+  }
+
+  /** 会话草稿：按完整归属键存储。 */
   loadDrafts(): Record<string, string> {
     const raw: string = this.getSync(KEY_DRAFTS, '');
     if (raw.length === 0) {
@@ -783,6 +792,49 @@ export class SecureStore {
       this.putSync(KEY_DRAFTS, JSON.stringify(drafts));
     } catch (error) {
       logWarn('drafts save failed');
+    }
+  }
+
+  /** 会话待发送引用：按完整归属键存储。 */
+  loadDraftQuotes(): Record<string, string[]> {
+    const raw: string = this.getSync(KEY_DRAFT_QUOTES, '');
+    if (raw.length === 0) {
+      return {};
+    }
+    const out: Record<string, string[]> = {};
+    try {
+      const parsed: Object | null = JSON.parse(raw) as Object | null;
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return out;
+      }
+      const record: Record<string, Object> = parsed as Record<string, Object>;
+      for (const key of Object.keys(record)) {
+        const value: Object = record[key];
+        if (Array.isArray(value)) {
+          const items: string[] = [];
+          const list: Object[] = value as Object[];
+          for (let i: number = 0; i < list.length; i += 1) {
+            const entry: Object = list[i];
+            if (typeof entry === 'string' && entry.trim().length > 0) {
+              items.push(entry);
+            }
+          }
+          if (items.length > 0) {
+            out[key] = items;
+          }
+        }
+      }
+    } catch (error) {
+      logWarn('draft quotes parse failed');
+    }
+    return out;
+  }
+
+  saveDraftQuotes(draftQuotes: Record<string, string[]>): void {
+    try {
+      this.putSync(KEY_DRAFT_QUOTES, JSON.stringify(draftQuotes));
+    } catch (error) {
+      logWarn('draft quotes save failed');
     }
   }
 
@@ -963,6 +1015,32 @@ export class SecureStore {
       this.putSync(KEY_SESSION_SNAPSHOT, json);
     } catch (error) {
       logWarn('session snapshot save failed');
+    }
+  }
+
+  /** 工作区快照（侧栏分组首屏用）；空串表示没有。 */
+  loadWorkspaceSnapshot(hostDeviceId: string): string {
+    const raw: string = this.getSync(KEY_WORKSPACE_SNAPSHOT, '');
+    if (raw.length === 0) {
+      return '';
+    }
+    try {
+      const parsed: Record<string, Object> = JSON.parse(raw) as Record<string, Object>;
+      const host: Object | undefined = parsed['host'];
+      if (typeof host !== 'string' || host !== hostDeviceId) {
+        return '';
+      }
+      return raw;
+    } catch (error) {
+      return '';
+    }
+  }
+
+  saveWorkspaceSnapshot(json: string): void {
+    try {
+      this.putSync(KEY_WORKSPACE_SNAPSHOT, json);
+    } catch (error) {
+      logWarn('workspace snapshot save failed');
     }
   }
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { ChevronRight, Trash2 } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { text, type BotEntry, type BotObject } from '../../services/bot-catalog'
@@ -205,8 +206,7 @@ function BrowserGrantAddForm({
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <Text style={[styles.rowSub, { minWidth: 44, marginTop: 0 }]}>{s.dsBotSettings.site}</Text>
-        <TextInput
-          selectionColor={colors.primary}
+        <ThemedTextInput
           value={site}
           onChangeText={onChangeSite}
           placeholder={s.dsBotSettings.sitePlaceholder}

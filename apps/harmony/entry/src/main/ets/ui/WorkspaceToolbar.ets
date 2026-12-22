@@ -1,6 +1,42 @@
 import { t } from '../services/I18n';
 import { lightPalette, Palette } from '../services/Theme';
 
+/** 顶部选项卡：独立组件让 @Prop selected 的更新能刷新样式（@Builder 值传参不会随状态刷新）。 */
+@Component
+struct WorkspaceTab {
+  @Prop palette: Palette = lightPalette();
+  @Prop icon: Resource = $r('app.media.ic_agents_tab');
+  @Prop label: string = '';
+  @Prop selected: boolean = false;
+  action: () => void = () => {};
+
+  build() {
+    Column() {
+      Row({ space: 6 }) {
+        Image(this.icon)
+          .width(18)
+          .height(18)
+          .fillColor(this.selected ? this.palette.text : this.palette.text2)
+        Text(this.label)
+          .fontSize(17)
+          .fontWeight(this.selected ? FontWeight.Bold : FontWeight.Medium)
+          .fontColor(this.selected ? this.palette.text : this.palette.text2)
+      }
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Center)
+      Column()
+        .width(44)
+        .height(2.5)
+        .borderRadius(2)
+        .backgroundColor(this.selected ? this.palette.primary : Color.Transparent)
+    }
+    .layoutWeight(1)
+    .height(48)
+    .accessibilityText(this.label)
+    .onClick(this.action)
+  }
+}
+
 // Compact host drawer controls use the same geometry as app-core HostSessionsDrawer.
 @Component
 export struct WorkspaceToolbar {
@@ -18,27 +54,6 @@ export struct WorkspaceToolbar {
   onNewSession: () => void = () => {};
 
   @Builder
-  Tab(icon: Resource, label: string, selected: boolean, action: () => void) {
-    Column() {
-      Row({ space: 6 }) {
-        Image(icon).width(18).height(18).fillColor(selected ? this.palette.text : this.palette.text2)
-        Text(label)
-          .fontSize(17)
-          .fontWeight(selected ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(selected ? this.palette.text : this.palette.text2)
-      }
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      Column().width(44).height(2.5).borderRadius(2)
-        .backgroundColor(selected ? this.palette.primary : Color.Transparent)
-    }
-    .layoutWeight(1)
-    .height(48)
-    .accessibilityText(label)
-    .onClick(action)
-  }
-
-  @Builder
   Action(icon: Resource, label: string, active: boolean, action: () => void) {
     Button({ type: ButtonType.Circle }) {
       Image(icon).width(17).height(17).fillColor(active ? this.palette.text : this.palette.text2)
@@ -52,8 +67,20 @@ export struct WorkspaceToolbar {
   build() {
     Column() {
       Row() {
-        this.Tab($r('app.media.ic_agents_tab'), t('智能体'), !this.botMode, this.onAgents)
-        this.Tab($r('app.media.ic_bots_tab'), 'DS-Bot', this.botMode, this.onBots)
+        WorkspaceTab({
+          palette: this.palette,
+          icon: $r('app.media.ic_agents_tab'),
+          label: t('智能体'),
+          selected: !this.botMode,
+          action: this.onAgents
+        })
+        WorkspaceTab({
+          palette: this.palette,
+          icon: $r('app.media.ic_bots_tab'),
+          label: 'DS-Bot',
+          selected: this.botMode,
+          action: this.onBots
+        })
       }
       // Match the Android drawer tabs: both choices share the full available
       // width so the active indicator stays centered on narrow phones.

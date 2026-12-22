@@ -136,6 +136,51 @@
 
   /** Categorical series colors, starting from DeepSeek blue; readable on light and dark cards. */
   var PALETTE = ['#4D6BFE', '#2BA89A', '#E8893A', '#8B63E8', '#3FAE6A', '#D9577E']
+  /**
+   * High-contrast series. Light cards get dark fills with light labels and dark cards get
+   * light fills with dark labels, so every label can choose its ink from the fill luminance.
+   * Kept in sync with the app's high-contrast chart palette (the app sends `series` too).
+   */
+  var HIGH_CONTRAST_PALETTE_LIGHT = ['#1D4ED8', '#166534', '#854D0E', '#6D28D9', '#BE185D', '#0E7490', '#C2410C', '#334155']
+  var HIGH_CONTRAST_PALETTE_DARK = ['#93C5FD', '#86EFAC', '#FBBF24', '#A78BFA', '#F472B6', '#2DD4BF', '#FB923C', '#94A3B8']
+  var WHITE = '#FFFFFF'
+  var BLACK = '#000000'
+  var MAX_SERIES = 12
+
+  function linearChannel(channel) {
+    var value = channel / 255
+    return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+  }
+
+  function relativeLuminance(hex) {
+    if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return 1
+    return 0.2126 * linearChannel(parseInt(hex.slice(1, 3), 16))
+      + 0.7152 * linearChannel(parseInt(hex.slice(3, 5), 16))
+      + 0.0722 * linearChannel(parseInt(hex.slice(5, 7), 16))
+  }
+
+  function contrastRatio(fill, ink) {
+    var a = relativeLuminance(fill)
+    var b = relativeLuminance(ink)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  }
+
+  /** Never assume white: pick whichever ink has the higher contrast against this fill. */
+  function labelInk(fill) {
+    return contrastRatio(fill, WHITE) >= contrastRatio(fill, BLACK) ? WHITE : BLACK
+  }
+
+  /** Pie labels share one colour, so pick the ink with the best worst-case contrast. */
+  function pieLabelInk(palette) {
+    if (palette.length === 0) return WHITE
+    var minWhite = Infinity
+    var minBlack = Infinity
+    for (var i = 0; i < palette.length; i += 1) {
+      minWhite = Math.min(minWhite, contrastRatio(palette[i], WHITE))
+      minBlack = Math.min(minBlack, contrastRatio(palette[i], BLACK))
+    }
+    return minWhite >= minBlack ? WHITE : BLACK
+  }
 
   var stage = document.getElementById('stage')
   var post = function (message) { window.ReactNativeWebView.postMessage(JSON.stringify(message)) }
@@ -145,6 +190,49 @@
     var key = JSON.stringify(theme)
     if (key === configured) return
     configured = key
+    var highContrast = theme.highContrast === true
+    var palette = Array.isArray(theme.series) && theme.series.length > 0
+      ? theme.series
+      : highContrast ? (theme.dark ? HIGH_CONTRAST_PALETTE_DARK : HIGH_CONTRAST_PALETTE_LIGHT) : PALETTE
+    palette = palette.slice(0, MAX_SERIES)
+    if (palette.length === 0) palette = PALETTE
+    var labels = Array.isArray(theme.seriesLabels) && theme.seriesLabels.length === palette.length
+      ? theme.seriesLabels
+      : palette.map(function (fill) { return highContrast ? labelInk(fill) : WHITE })
+    var pieInk = highContrast
+      ? (typeof theme.pieTextColor === 'string' ? theme.pieTextColor : pieLabelInk(palette))
+      : WHITE
+    var variables = {
+      darkMode: theme.dark,
+      background: theme.background,
+      fontSize: '14px',
+      fontFamily: 'sans-serif',
+      primaryColor: theme.primarySoft,
+      primaryBorderColor: theme.primary,
+      primaryTextColor: theme.ink,
+      secondaryColor: theme.surfaceStrong,
+      tertiaryColor: theme.surface,
+      lineColor: theme.muted,
+      textColor: theme.ink,
+      noteBkgColor: theme.surfaceStrong,
+      noteTextColor: theme.ink,
+      noteBorderColor: theme.border,
+      pieSectionTextColor: pieInk,
+      pieStrokeColor: theme.background,
+      pieOuterStrokeColor: theme.border,
+      pieTitleTextColor: theme.ink,
+      pieLegendTextColor: theme.ink,
+      xyChart: { plotColorPalette: palette.join(','), backgroundColor: theme.surface },
+    }
+    // The base theme derives chart series from surface colors, which vanish on the white card.
+    // Normal mode keeps six slots; high contrast fills all twelve so larger charts stay distinguishable.
+    var slots = highContrast ? MAX_SERIES : palette.length
+    for (var i = 0; i < slots; i += 1) {
+      var color = palette[i % palette.length]
+      variables['pie' + (i + 1)] = color
+      variables['cScale' + i] = color
+      variables['cScaleLabel' + i] = labels[i % labels.length]
+    }
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
@@ -158,33 +246,7 @@
       theme: 'base',
       darkMode: theme.dark,
       fontFamily: 'sans-serif',
-      themeVariables: {
-        darkMode: theme.dark,
-        background: theme.background,
-        fontSize: '14px',
-        fontFamily: 'sans-serif',
-        primaryColor: theme.primarySoft,
-        primaryBorderColor: theme.primary,
-        primaryTextColor: theme.ink,
-        secondaryColor: theme.surfaceStrong,
-        tertiaryColor: theme.surface,
-        lineColor: theme.muted,
-        textColor: theme.ink,
-        noteBkgColor: theme.surfaceStrong,
-        noteTextColor: theme.ink,
-        noteBorderColor: theme.border,
-        // The base theme derives chart series from surface colors, which vanish on the white card.
-        pie1: PALETTE[0], pie2: PALETTE[1], pie3: PALETTE[2], pie4: PALETTE[3], pie5: PALETTE[4], pie6: PALETTE[5],
-        pieSectionTextColor: '#FFFFFF',
-        pieStrokeColor: theme.background,
-        pieOuterStrokeColor: theme.border,
-        pieTitleTextColor: theme.ink,
-        pieLegendTextColor: theme.ink,
-        xyChart: { plotColorPalette: PALETTE.join(','), backgroundColor: theme.surface },
-        // Mindmap and timeline sections use the cScale series.
-        cScale0: PALETTE[0], cScale1: PALETTE[1], cScale2: PALETTE[2], cScale3: PALETTE[3], cScale4: PALETTE[4], cScale5: PALETTE[5],
-        cScaleLabel0: '#FFFFFF', cScaleLabel1: '#FFFFFF', cScaleLabel2: '#FFFFFF', cScaleLabel3: '#FFFFFF', cScaleLabel4: '#FFFFFF', cScaleLabel5: '#FFFFFF',
-      },
+      themeVariables: variables,
     })
   }
 

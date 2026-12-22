@@ -20,8 +20,15 @@ on:
       - "docs/**"
   workflow_dispatch:
     inputs:
+      android_runner:
+        description: Android APK runner (Haru on upstream main, 09:00–23:00 Beijing time)
+        type: choice
+        default: github-hosted
+        options:
+          - github-hosted
+          - haru-harmony
       linux_runner:
-        description: Linux runner for quality, npm packaging, and Android
+        description: Linux runner for quality and npm packaging
         type: choice
         default: github-hosted
         options:
@@ -65,7 +72,7 @@ jobs:
             echo "required=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
             .github/scripts/haru_*.py .github/workflows/haru-e2e.yml scripts/install-android-release.sh \
-            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,p2p,webrtc} \
+            apps/android apps/server packages/{app-core,plugin,tui,tui-plugin,client-core,crypto,protocol,p2p,webrtc} \
             patches package.json pnpm-lock.yaml \
             pnpm-workspace.yaml tsconfig.base.json index.js cordis.patch.yml dsh-plugin.json \
             ':(exclude,glob)**/*.md'; then
@@ -291,7 +298,7 @@ jobs:
   plugin-package:
     name: Package npm plugin
     needs: [quality, check-packaging-runner-hours]
-    runs-on: &packaging_runner >-
+    runs-on: >-
       ${{ fromJSON(needs.check-packaging-runner-hours.outputs.available == 'true' &&
           github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
@@ -362,7 +369,11 @@ jobs:
       - quality
       - check-packaging-runner-hours
     if: needs.changes.outputs.android == 'true'
-    runs-on: *packaging_runner
+    runs-on: >-
+      ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.android_runner == 'haru-harmony' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          needs.check-packaging-runner-hours.outputs.available == 'true' &&
+          '["self-hosted","linux","x64","haru-harmony"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 45
     steps:
       - name: Check out repository

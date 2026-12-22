@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import {
   Bot,
   CalendarClock,
@@ -81,6 +82,7 @@ export function DsBotConnectorsSubpage({
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [connectorQuery, setConnectorQuery] = useState('')
+  const searchFocus = useInputFocus()
   const [connectorCat, setConnectorCat] = useState('all')
   const [selectedConnector, setSelectedConnector] = useState<ConnectorCatalogItem | null>(null)
   const [customConnectorGuideOpen, setCustomConnectorGuideOpen] = useState(false)
@@ -112,7 +114,7 @@ export function DsBotConnectorsSubpage({
           style={({ pressed }) => [
             styles.connectBtn,
             isConnected && styles.connectBtnConnected,
-            pressed && { opacity: 0.75 },
+            pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
           ]}
         >
           <Text style={[styles.connectBtnText, isConnected && { color: colors.ink }]}>
@@ -128,10 +130,10 @@ export function DsBotConnectorsSubpage({
   return (
     <>
       <View style={styles.searchToolbar}>
-        <View style={styles.searchBox}>
+        <View style={[styles.searchBox, searchFocus.frameStyle]}>
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.primary}
+            {...searchFocus.inputProps}
             value={connectorQuery}
             onChangeText={setConnectorQuery}
             placeholder={s.dsBotSettings.searchConnectors}
@@ -147,7 +149,7 @@ export function DsBotConnectorsSubpage({
         <Pressable
           accessibilityRole="button"
           onPress={() => setCustomConnectorGuideOpen(true)}
-          style={({ pressed }) => [sharedStyles.inlineCreateBtn, pressed && { opacity: 0.75 }]}
+          style={({ pressed }) => [sharedStyles.inlineCreateBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
         >
           <Plus size={15} color={colors.ink} />
           <Text style={sharedStyles.inlineCreateBtnText}>{s.dsBotSettings.custom}</Text>
@@ -404,7 +406,7 @@ export function DsBotImSubpage({
                 style={({ pressed }) => [
                   styles.connectBtn,
                   configuredCount > 0 && styles.connectBtnConnected,
-                  pressed && { opacity: 0.75 },
+                  pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
                 ]}
               >
                 <Text style={[styles.connectBtnText, configuredCount > 0 && { color: colors.ink }]}>
@@ -679,12 +681,13 @@ export function DsBotUsageSubpage({
   usageView: UsageViewSummary
   activityYear: ActivityYearSummary
 }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [usageChartGroup, setUsageChartGroup] = useState<'owner' | 'model'>('owner')
-  const defaultSeriesColor = chartSeriesPalette(scheme)[0] ?? '#2563EB'
-  const heatmapColors = activityHeatmapScale(scheme)
+  const defaultSeriesColor = chartSeriesPalette(scheme, highContrast)[0] ?? colors.primary
+  const heatmapColors = activityHeatmapScale(scheme, highContrast)
+  const contrastFrame = colors.outlineWidth > 0 ? { borderWidth: colors.outlineWidth, borderColor: colors.outline } : undefined
 
   return (
     <>
@@ -814,7 +817,7 @@ export function DsBotUsageSubpage({
                     : 0
                 return (
                   <View key={b.key} style={scrollable ? [styles.chartCol, { flex: 0, width: 28 }] : styles.chartCol}>
-                    <View style={styles.chartBarTrack}>
+                    <View style={[styles.chartBarTrack, contrastFrame]}>
                       {b.tokens > 0 && (
                         entries.length > 0 ? (
                           <View style={{ width: '100%', height: `${Math.round(totalRatio * 100)}%`, justifyContent: 'flex-end' }}>
@@ -825,6 +828,7 @@ export function DsBotUsageSubpage({
                                   width: '100%',
                                   height: `${Math.max(4, Math.round((segTokens / b.tokens) * 100))}%`,
                                   backgroundColor: colorByKey.get(segKey) ?? defaultSeriesColor,
+                                  ...(contrastFrame ?? {}),
                                 }}
                               />
                             ))}
@@ -833,6 +837,7 @@ export function DsBotUsageSubpage({
                           <View
                             style={[
                               styles.chartBarFill,
+                              contrastFrame,
                               {
                                 height: `${Math.round(totalRatio * 100)}%`,
                                 backgroundColor: defaultSeriesColor,
@@ -863,7 +868,7 @@ export function DsBotUsageSubpage({
                   .slice(0, 6)
                   .map(item => (
                     <View key={item.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <View style={[styles.legendDot, { backgroundColor: item.color }]} />
+                      <View style={[styles.legendDot, { backgroundColor: item.color }, contrastFrame]} />
                       <Text style={sharedStyles.rowSub}>{item.name}</Text>
                     </View>
                   ))}
@@ -884,7 +889,7 @@ export function DsBotUsageSubpage({
                       {matchedBot ? (
                         <BotAvatar bot={matchedBot} size={28} />
                       ) : (
-                        <View style={[styles.legendDot, { width: 12, height: 12, borderRadius: 6, backgroundColor: item.color }]} />
+                        <View style={[styles.legendDot, { width: 12, height: 12, borderRadius: 6, backgroundColor: item.color }, contrastFrame]} />
                       )}
                       <View style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -898,7 +903,7 @@ export function DsBotUsageSubpage({
                         </Text>
                       </View>
                     </View>
-                    <View style={styles.progressBarTrack}>
+                    <View style={[styles.progressBarTrack, contrastFrame]}>
                       <View
                         style={[
                           styles.progressBarFill,
@@ -920,7 +925,7 @@ export function DsBotUsageSubpage({
               usageView.byModel.map(item => (
                 <View key={item.key} style={{ gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <View style={[styles.legendDot, { width: 10, height: 10, borderRadius: 5, backgroundColor: item.color }]} />
+                    <View style={[styles.legendDot, { width: 10, height: 10, borderRadius: 5, backgroundColor: item.color }, contrastFrame]} />
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
@@ -940,7 +945,7 @@ export function DsBotUsageSubpage({
                       </Text>
                     </View>
                   </View>
-                  <View style={styles.progressBarTrack}>
+                  <View style={[styles.progressBarTrack, contrastFrame]}>
                     <View
                       style={[
                         styles.progressBarFill,
@@ -966,9 +971,12 @@ export function DsBotUsageSubpage({
                     {week.map(cell => (
                       <View
                         key={cell.date}
+                        accessible
+                        accessibilityLabel={`${cell.date}, ${cell.level}/4, ${formatCompactTokens(cell.tokens)} Token`}
                         style={[
                           styles.heatCell,
                           { backgroundColor: heatmapColors[cell.level] },
+                          contrastFrame,
                         ]}
                       />
                     ))}
@@ -982,7 +990,7 @@ export function DsBotUsageSubpage({
               {[0, 1, 2, 3, 4].map(lvl => (
                 <View
                   key={lvl}
-                  style={[styles.heatCell, { backgroundColor: heatmapColors[lvl] }]}
+                  style={[styles.heatCell, { backgroundColor: heatmapColors[lvl] }, contrastFrame]}
                 />
               ))}
               <Text style={styles.chartAxisLabel}>{s.dsBotSettings.more}</Text>
@@ -1024,7 +1032,7 @@ export function DsBotSecretsSubpage({
               accessibilityRole="button"
               disabled={busy}
               onPress={() => void perform?.('secret-refresh-external', { resolve: true })}
-              style={({ pressed }) => [styles.inlineCreateBtn, busy && { opacity: 0.45 }, pressed && { opacity: 0.75 }]}
+              style={({ pressed }) => [styles.inlineCreateBtn, busy && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 }, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
             >
               <RefreshCw size={14} color={colors.ink} />
               <Text style={styles.inlineCreateBtnText}>{s.dsBotSettings.secretRefreshExternal}</Text>
@@ -1110,8 +1118,8 @@ const createSubStyles = (colors: ThemeColors) =>
       height: 40,
       borderRadius: radius.lg,
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     searchInput: {
       flex: 1,
@@ -1142,12 +1150,12 @@ const createSubStyles = (colors: ThemeColors) =>
       paddingVertical: 6,
       borderRadius: radius.lg,
       backgroundColor: colors.grouped,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     connectBtnConnected: {
       backgroundColor: colors.surfaceStrong,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     connectBtnText: {
       fontSize: 12.5,

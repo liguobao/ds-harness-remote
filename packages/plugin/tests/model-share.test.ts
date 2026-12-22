@@ -1380,6 +1380,73 @@ describe('lending stream buffering', () => {
     expect(result.chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'error' } })
     host.closeAll()
   })
+
+  it('delivers the buffer-limit error only after all previously accepted chunks', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
+    const host = new ModelShareHost({
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        for (let i = 0; i <= 4096; i++) yield { type: 'text-delta', index: 0, text: String(i) }
+      },
+    }, store, undefined, 'a')
+    const streamId = 'burst-limit'
+    await host.open('a', { modelId: 'p::m', streamId, messages: [{}] })
+    await vi.waitFor(() => expect(host.concurrencySnapshot().active).toBe(0))
+    for (let offset = 0; offset < 4096; offset += 512) {
+      const batch = await host.drain('a', { streamId })
+      expect(batch.finished).toBeUndefined()
+      expect(batch.done).toBe(false)
+      expect(batch.chunks).toEqual(Array.from({ length: 512 }, (_, i) => ({
+        type: 'text-delta', index: 0, text: String(offset + i),
+      })))
+    }
+    const last = await host.drain('a', { streamId })
+    expect(last.finished?.failure?.code).toBe('MODEL_SHARE_BUFFER_LIMIT')
+    expect(last.chunks).toMatchObject([{ type: 'finish', reason: { kind: 'error' } }])
+    expect(host.concurrencySnapshot().retained).toBe(0)
+    host.closeAll()
+  })
+
+  it('buffers a burst of >512 small reasoning chunks within the byte ceiling and drains in bounded batches', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
+    const totalDeltas = 700
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        for (let i = 0; i < totalDeltas; i++) yield { type: 'reasoning-delta', index: 0, text: 'a' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const batchSizes: number[] = []
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
+      open: async request => {
+        const opened = await host.open('a', request)
+        await vi.waitFor(() => expect(host.concurrencySnapshot().active).toBe(0))
+        return opened
+      },
+      drain: async (streamId, waitMs) => {
+        const batch = await host.drain('a', { streamId, waitMs })
+        batchSizes.push(batch.chunks.length)
+        return batch
+      },
+      close: async streamId => { await host.close('a', { streamId }) },
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+    expect(chunks.filter(chunk => chunk.type === 'reasoning-delta')).toHaveLength(totalDeltas)
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    expect(batchSizes.every(size => size <= 512)).toBe(true)
+    expect(batchSizes.length).toBeGreaterThanOrEqual(2)
+    host.closeAll()
+  })
 })
 
 describe('borrower cancellation', () => {
@@ -2685,5 +2752,321 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     host.closeAll()
     slowHost.closeAll()
     await ctx.fiber.dispose()
+  })
+})
+
+describe('replayState source restoration across model sharing', () => {
+  it('borrower unwraps same-Host sources, strips foreign-Host and local replayState, and does not mutate frozen messages', async () => {
+    const openedRequests: Array<{ modelId: string; messages: unknown[] }> = []
+    const hostA = {
+      hostId: 'host-a',
+      hostName: 'Host A',
+      models: () => [
+        { id: 'lab::m-think', provider: 'lab', model: 'm-think', name: 'Think' },
+        { id: 'lab::m-other', provider: 'lab', model: 'm-other', name: 'Other' },
+      ] as SharedModel[],
+      list: async () => ({ enabled: true, models: [] }),
+      open: async (req: { modelId: string; streamId: string; messages: unknown[] }) => {
+        openedRequests.push({ modelId: req.modelId, messages: req.messages })
+        return { streamId: req.streamId }
+      },
+      drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } }], done: true }),
+      close: async () => undefined,
+    }
+    const hostB = {
+      hostId: 'host-b',
+      hostName: 'Host B',
+      models: () => [
+        { id: 'lab::m-think', provider: 'lab', model: 'm-think', name: 'Think B' },
+      ] as SharedModel[],
+      list: async () => ({ enabled: true, models: [] }),
+      open: async (req: { streamId: string }) => ({ streamId: req.streamId }),
+      drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } }], done: true }),
+      close: async () => undefined,
+    }
+    const adapter = new RemoteModelAdapter([hostA, hostB])
+
+    const piReplay = {
+      response: { kind: 'pi-ai', provider: 'lab', model: 'm-think', api: 'openai-responses' },
+      blocks: [{ thinkingSignature: '{"type":"reasoning","reasoning_text":"step-1"}' }],
+    }
+    const opaqueReplay = { response: { opaque: 'v1' }, blocks: [{ sig: 'opaque-sig' }] }
+    const foreignReplay = {
+      response: { kind: 'pi-ai', provider: 'lab', model: 'm-think', api: 'openai-responses' },
+      blocks: [{ thinkingSignature: 'from-host-b' }],
+    }
+    const localReplay = { response: { local: true } }
+
+    const sameHostSameModel = Object.freeze({
+      role: 'assistant',
+      id: 'm1',
+      content: [{ type: 'reasoning', text: 'plan' }],
+      source: Object.freeze({
+        kind: 'model',
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: 'host-a::lab::m-think',
+        replayState: piReplay,
+      }),
+    })
+    const sameHostOtherModel = Object.freeze({
+      role: 'assistant',
+      id: 'm2',
+      content: [{ type: 'text', text: 'earlier' }],
+      source: Object.freeze({
+        kind: 'model',
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: 'host-a::lab::m-other',
+        replayState: opaqueReplay,
+      }),
+    })
+    const foreignHostMessage = Object.freeze({
+      role: 'assistant',
+      id: 'm3',
+      content: [{ type: 'text', text: 'from b' }],
+      source: Object.freeze({
+        kind: 'model',
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: 'host-b::lab::m-think',
+        replayState: foreignReplay,
+      }),
+    })
+    const localProviderMessage = Object.freeze({
+      role: 'assistant',
+      id: 'm4',
+      content: [{ type: 'text', text: 'from local' }],
+      source: Object.freeze({
+        kind: 'model',
+        provider: 'lab',
+        model: 'm-think',
+        replayState: localReplay,
+      }),
+    })
+    const bareRouteMessage = Object.freeze({
+      role: 'assistant',
+      id: 'm5',
+      content: [{ type: 'text', text: 'bare route' }],
+      source: Object.freeze({
+        kind: 'model',
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: 'lab::m-think',
+        replayState: foreignReplay,
+      }),
+    })
+    const bareModelMessage = Object.freeze({
+      role: 'assistant',
+      id: 'm6',
+      content: [{ type: 'text', text: 'bare model' }],
+      source: Object.freeze({
+        kind: 'model',
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: 'm-think',
+        replayState: foreignReplay,
+      }),
+    })
+    const messages = Object.freeze([
+      { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+      sameHostSameModel,
+      sameHostOtherModel,
+      foreignHostMessage,
+      localProviderMessage,
+      bareRouteMessage,
+      bareModelMessage,
+    ])
+
+    for await (const _chunk of adapter.stream({
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'host-a::lab::m-think',
+      messages: messages as never,
+    } as GenerateOptions)) { /* drain */ }
+
+    expect(openedRequests).toHaveLength(1)
+    expect(openedRequests[0]!.modelId).toBe('lab::m-think')
+    const sent = openedRequests[0]!.messages as Array<{ source?: Record<string, unknown> }>
+    expect(sent[1]!.source).toEqual({
+      kind: 'model',
+      provider: 'lab',
+      model: 'm-think',
+      replayState: piReplay,
+    })
+    expect(sent[2]!.source).toEqual({
+      kind: 'model',
+      provider: 'lab',
+      model: 'm-other',
+      replayState: opaqueReplay,
+    })
+    expect(sent[3]!.source).toEqual({
+      kind: 'model',
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'host-b::lab::m-think',
+    })
+    expect('replayState' in sent[3]!.source!).toBe(false)
+    expect(sent[4]!.source).toEqual({
+      kind: 'model',
+      provider: 'lab',
+      model: 'm-think',
+    })
+    expect('replayState' in sent[4]!.source!).toBe(false)
+    expect(sent[5]!.source).toEqual({
+      kind: 'model',
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'lab::m-think',
+    })
+    expect('replayState' in sent[5]!.source!).toBe(false)
+    expect(sent[6]!.source).toEqual({
+      kind: 'model',
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'm-think',
+    })
+    expect('replayState' in sent[6]!.source!).toBe(false)
+
+    // Input frozen messages stay untouched.
+    expect(sameHostSameModel.source.provider).toBe(REMOTE_HOST_PROVIDER_ID)
+    expect(foreignHostMessage.source.replayState).toBe(foreignReplay)
+    expect(bareRouteMessage.source.replayState).toBe(foreignReplay)
+
+    // Catalog churn: once Host A is gone and only Host B lends `lab::m-think`, bare-route
+    // history without a Host prefix must still strip replayState (even on a bare-route call).
+    const hostBRequests: Array<{ modelId: string; messages: unknown[] }> = []
+    const soleHostB = new RemoteModelAdapter([{
+      ...hostB,
+      open: async (req: { modelId: string; streamId: string; messages: unknown[] }) => {
+        hostBRequests.push({ modelId: req.modelId, messages: req.messages })
+        return { streamId: req.streamId }
+      },
+    }])
+    for await (const _chunk of soleHostB.stream({
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'lab::m-think',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'after host-a removed' }] },
+        bareRouteMessage,
+        bareModelMessage,
+      ] as never,
+    } as GenerateOptions)) { /* drain */ }
+    expect(hostBRequests).toHaveLength(1)
+    const sentToB = hostBRequests[0]!.messages as Array<{ source?: Record<string, unknown> }>
+    expect(sentToB[1]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think' })
+    expect('replayState' in sentToB[1]!.source!).toBe(false)
+    expect(sentToB[2]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'm-think' })
+    expect('replayState' in sentToB[2]!.source!).toBe(false)
+  })
+
+  it('host unwraps only localHostId-prefixed sources and fails closed on foreign Hosts, bare routes, malformed routes, and missing localHostId', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['lab::m-think'] } })
+    const observed: Array<unknown[]> = []
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* (options) {
+        observed.push(options.messages as unknown[])
+        yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk
+      },
+    }
+
+    const piReplay = {
+      response: { kind: 'pi-ai', provider: 'lab', model: 'm-think', api: 'openai-responses' },
+      blocks: [{ thinkingSignature: 'sig-pi' }],
+    }
+    const opaqueReplay = { response: { id: 'opaque-1' }, blocks: [{ sig: 'sig-opaque' }] }
+    const otherModelReplay = {
+      response: { kind: 'pi-ai', provider: 'lab', model: 'm-other', api: 'openai-responses' },
+      blocks: [{ thinkingSignature: 'sig-other' }],
+    }
+
+    const sameHostPi = Object.freeze({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'same host pi-ai' }],
+      source: Object.freeze({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-think', replayState: piReplay }),
+    })
+    const legacyMessages = Object.freeze([
+      sameHostPi,
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'same host opaque' }],
+        source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-think', replayState: opaqueReplay },
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'same host other model' }],
+        source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-other', replayState: otherModelReplay },
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'foreign host same route' }],
+        source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-b::lab::m-think', replayState: piReplay },
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'bare route without host prefix' }],
+        source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think', replayState: piReplay },
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'bare model name without host prefix' }],
+        source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'm-think', replayState: piReplay },
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'malformed route after host prefix' }],
+        source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::not-a-route', replayState: piReplay },
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'already unwrapped by new borrower' }],
+        source: { kind: 'model', provider: 'lab', model: 'm-think', replayState: piReplay },
+      },
+    ])
+
+    const hostWithId = new ModelShareHost(llm, store, undefined, 'peer-1', { active: 0 }, () => true, 'host-a')
+    const hostWithoutId = new ModelShareHost(llm, store, undefined, 'peer-1', { active: 0 }, () => true)
+    const hostWithEmptyId = new ModelShareHost(llm, store, undefined, 'peer-1', { active: 0 }, () => true, '')
+    try {
+      await hostWithId.open('peer-1', { modelId: 'lab::m-think', streamId: 's-with-id', messages: legacyMessages })
+      await vi.waitFor(() => expect(observed).toHaveLength(1))
+
+      const withId = observed[0]! as Array<{ source?: Record<string, unknown> }>
+      expect(withId[0]!.source).toEqual({ kind: 'model', provider: 'lab', model: 'm-think', replayState: piReplay })
+      expect(withId[1]!.source).toEqual({ kind: 'model', provider: 'lab', model: 'm-think', replayState: opaqueReplay })
+      expect(withId[2]!.source).toEqual({ kind: 'model', provider: 'lab', model: 'm-other', replayState: otherModelReplay })
+      // Foreign host, bare route, bare model name, and malformed suffix fail closed and stay under remote-host.
+      expect(withId[3]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-b::lab::m-think', replayState: piReplay })
+      expect(withId[4]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think', replayState: piReplay })
+      expect(withId[5]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'm-think', replayState: piReplay })
+      expect(withId[6]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::not-a-route', replayState: piReplay })
+      // Already unwrapped message stays untouched.
+      expect(withId[7]!.source).toEqual({ kind: 'model', provider: 'lab', model: 'm-think', replayState: piReplay })
+      // Frozen input message was not mutated.
+      expect(sameHostPi.source.provider).toBe(REMOTE_HOST_PROVIDER_ID)
+
+      // Without localHostId (or with empty localHostId), every remote-host message stays untouched.
+      await hostWithoutId.open('peer-1', { modelId: 'lab::m-think', streamId: 's-without-id', messages: legacyMessages })
+      await vi.waitFor(() => expect(observed).toHaveLength(2))
+      const withoutId = observed[1]! as Array<{ source?: Record<string, unknown> }>
+      expect(withoutId[0]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-think', replayState: piReplay })
+      expect(withoutId[1]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-think', replayState: opaqueReplay })
+      expect(withoutId[3]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-b::lab::m-think', replayState: piReplay })
+      expect(withoutId[4]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think', replayState: piReplay })
+      expect(withoutId[5]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'm-think', replayState: piReplay })
+
+      await hostWithEmptyId.open('peer-1', { modelId: 'lab::m-think', streamId: 's-empty-id', messages: legacyMessages })
+      await vi.waitFor(() => expect(observed).toHaveLength(3))
+      const withEmptyId = observed[2]! as Array<{ source?: Record<string, unknown> }>
+      expect(withEmptyId[0]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-think', replayState: piReplay })
+
+      // No-op plain messages keep original array content unchanged.
+      await hostWithId.open('peer-1', {
+        modelId: 'lab::m-think',
+        streamId: 's-plain',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+      })
+      await vi.waitFor(() => expect(observed).toHaveLength(4))
+      expect(observed[3]).toEqual([{ role: 'user', content: [{ type: 'text', text: 'hello' }] }])
+    } finally {
+      hostWithId.closeAll()
+      hostWithoutId.closeAll()
+      hostWithEmptyId.closeAll()
+    }
   })
 })

@@ -30,10 +30,15 @@ it('applies a Server-provided relay upload limit', async () => {
   directories.push(root)
   const host = new WorkspaceUploadHost(async () => root, undefined, () => 'Relay', Date.now, undefined, undefined, () => 100 * 1024 * 1024)
   hosts.push(host)
+  const limit = 100 * 1024 * 1024
   const allowed = request('allowed.bin', 25 * 1024 * 1024)
   await host.call('workspace.upload.open', allowed)
   await host.call('workspace.upload.abort', scope(allowed))
-  await expect(host.call('workspace.upload.open', request('blocked.bin', 101 * 1024 * 1024))).rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
+  // Exactly at the Server limit is accepted; one byte over is rejected.
+  const atLimit = request('at-limit.bin', limit)
+  await host.call('workspace.upload.open', atLimit)
+  await host.call('workspace.upload.abort', scope(atLimit))
+  await expect(host.call('workspace.upload.open', request('blocked.bin', limit + 1))).rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
 })
 
 it('limits active uploads across connections and releases slots on abort', async () => {

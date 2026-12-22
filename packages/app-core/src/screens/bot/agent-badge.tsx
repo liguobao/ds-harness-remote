@@ -101,8 +101,30 @@ function resolveInkHex(inkName: string, scheme: 'light' | 'dark'): string {
   return entry[0] ?? BRAND_COLORS[scheme].fg
 }
 
+/** White logo tile: original brand marks keep >= 3:1 contrast in both schemes. */
+export const AGENT_AVATAR_LOGO_BACKGROUND = '#FFFFFF'
+
+/** Picks black or white, whichever has more contrast against a filled avatar tile. */
+export function avatarForegroundOn(backgroundHex: string): '#000000' | '#FFFFFF' {
+  const luminance = hexRelativeLuminance(backgroundHex)
+  const againstBlack = (luminance + 0.05) / 0.05
+  const againstWhite = 1.05 / (luminance + 0.05)
+  return againstBlack >= againstWhite ? '#000000' : '#FFFFFF'
+}
+
+export interface AgentAvatarGlyphTokens {
+  background: string
+  foreground: '#000000' | '#FFFFFF'
+}
+
+/** Fill + readable glyph ink for non-logo avatar tiles. */
+export function agentAvatarGlyphTokens(inkName: string): AgentAvatarGlyphTokens {
+  const background = resolveInkHex(inkName, 'light')
+  return { background, foreground: avatarForegroundOn(background) }
+}
+
 export function BotAgentBadge({ engine, size = 15 }: { engine?: string; size?: number }) {
-  const { scheme, colors } = useTheme()
+  const { scheme, colors, highContrast } = useTheme()
   if (!engine) return null
   const logo = logoOf(engine)
   if (logo !== undefined) {
@@ -110,7 +132,8 @@ export function BotAgentBadge({ engine, size = 15 }: { engine?: string; size?: n
     const fill = scheme === 'dark' && isDarkMonochrome ? colors.ink : `#${logo.hex}`
     return (
       <View accessibilityLabel={logo.title} style={{ width: size, height: size, flexShrink: 0 }}>
-        <Svg width={size} height={size} viewBox="0 0 24 24">
+        <Svg width={size} height={size} viewBox={highContrast ? '-2 -2 28 28' : '0 0 24 24'}>
+          {highContrast && <Rect x={-0.5} y={-0.5} width={25} height={25} rx={5.5} fill="none" stroke={colors.outline} strokeWidth={1.5} />}
           <Path d={logo.d} fill={fill} />
         </Svg>
       </View>
@@ -131,8 +154,8 @@ export function BotAgentBadge({ engine, size = 15 }: { engine?: string; size?: n
           rx={5}
           fill={stroke}
           fillOpacity={0.16}
-          stroke={stroke}
-          strokeWidth={1.4}
+          stroke={highContrast ? colors.outline : stroke}
+          strokeWidth={highContrast ? 2 : 1.4}
         />
         <SvgText
           x={10}
@@ -150,29 +173,52 @@ export function BotAgentBadge({ engine, size = 15 }: { engine?: string; size?: n
 }
 
 export function BotAgentAvatar({ engine, size = 40 }: { engine: string; size?: number }) {
+  const { colors, highContrast } = useTheme()
   const logo = logoOf(engine)
   const badge = badgeOf(engine) ?? CUSTOM_BADGE
   const [glyph, ink] = badge
-  const inkHex = resolveInkHex(ink, 'light')
+  const glyphTokens = agentAvatarGlyphTokens(ink)
+  // Inset the high-contrast outline so its 3-unit stroke is not clipped by the 64-unit viewBox.
+  const logoInset = highContrast ? 1.5 : 0.75
+  const glyphInset = highContrast ? 1.5 : 0
+  const glyphRectSize = 64 - glyphInset * 2
   return (
     <Svg width={size} height={size} viewBox="0 0 64 64" accessible={false}>
       {logo !== undefined ? (
         <>
-          <Rect width={64} height={64} rx={16} fill="#FFFFFF" stroke="#E5E7EB" strokeWidth={1.5} />
+          <Rect
+            x={logoInset}
+            y={logoInset}
+            width={64 - logoInset * 2}
+            height={64 - logoInset * 2}
+            rx={16 - logoInset}
+            fill={AGENT_AVATAR_LOGO_BACKGROUND}
+            stroke={highContrast ? colors.outline : '#E5E7EB'}
+            strokeWidth={highContrast ? 3 : 1.5}
+          />
           <G transform="translate(14 14) scale(1.5)">
             <Path d={logo.d} fill={`#${logo.hex}`} />
           </G>
         </>
       ) : (
         <>
-          <Rect width={64} height={64} rx={16} fill={inkHex} />
+          <Rect
+            x={glyphInset}
+            y={glyphInset}
+            width={glyphRectSize}
+            height={glyphRectSize}
+            rx={16 - glyphInset}
+            fill={glyphTokens.background}
+            stroke={highContrast ? colors.outline : undefined}
+            strokeWidth={highContrast ? 3 : 0}
+          />
           <SvgText
             x={32}
             y={41}
             textAnchor="middle"
             fontSize={24}
             fontWeight="700"
-            fill="#FFFFFF"
+            fill={glyphTokens.foreground}
           >
             {glyph}
           </SvgText>

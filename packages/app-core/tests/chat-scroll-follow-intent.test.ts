@@ -141,8 +141,9 @@ vi.mock('../src/services/browse-memory', () => {
 })
 
 import { Platform } from 'react-native'
+import { updateBrowseEntry, useBrowseMemory } from '../src/services/browse-memory'
 import { chatSections } from '../src/state/message-helpers'
-import type { DisplayChatSection } from '../src/screens/chat/transcript-chunks'
+import { createTranscriptLayout, type DisplayChatSection } from '../src/screens/chat/transcript-chunks'
 import { useChatScroll } from '../src/screens/chat/use-chat-scroll'
 
 function makeSession(sessionId: string): RemoteSession {
@@ -229,13 +230,15 @@ describe('chat scroll follow intent', () => {
 
   function setup(sessionId: string, platform: 'android' | 'ios' = 'android', count = 12) {
     ;(Platform as { OS: string }).OS = platform
-    const session = makeSession(sessionId)
+    let session = makeSession(sessionId)
     let messages = makeMessages(session.sessionId, count)
     let visibleSections: DisplayChatSection[] = chatSections(messages)
     const setTrajectory = vi.fn()
     const loadOlder = vi.fn(async () => {})
     const scrollToOffset = vi.fn()
     const responderScrollToEnd = vi.fn()
+    const drawerOpenRef = { current: false }
+    const onDrawerClosedRef = { current: undefined as (() => void) | undefined }
     let historyLoadingOlder = false
     const render = () => useChatScroll({
       session,
@@ -245,6 +248,8 @@ describe('chat scroll follow intent', () => {
       memoryScope: 'scope',
       memoryKey: `scope:${session.sessionId}`,
       panelOpen: false,
+      drawerOpenRef,
+      onDrawerClosedRef,
       historyLoadingOlder,
       loadOlder,
       busy: undefined,
@@ -281,8 +286,16 @@ describe('chat scroll follow intent', () => {
     const scrollCalls = () => scrollToOffset.mock.calls.length + responderScrollToEnd.mock.calls.length
     return {
       get state() { return state },
+      drawerOpenRef,
+      onDrawerClosedRef,
       loadOlder,
       read: () => settle(render),
+      switchSession: (id: string, size = count) => {
+        session = makeSession(id)
+        messages = makeMessages(id, size)
+        visibleSections = chatSections(messages)
+        return settle(render)
+      },
       render,
       appendMessage,
       scrollCalls,
@@ -304,6 +317,131 @@ describe('chat scroll follow intent', () => {
       },
     }
   }
+
+  it('positions the incoming Android tail before the drawer reveals it, without resetting to the top', () => {
+    const test = setup('outgoing')
+    test.clearScrollCalls()
+    test.drawerOpenRef.current = true
+    test.state.onListContentSizeChange(400, CONTENT_HEIGHT + 80)
+    expect(test.scrollCalls()).toBe(0)
+    const incoming = test.switchSession('cached')
+    expect(test.responderScrollToEnd).toHaveBeenCalledWith({ animated: false })
+    expect(test.scrollToOffset).not.toHaveBeenCalled()
+    incoming.onListContentSizeChange(400, CONTENT_HEIGHT + 200)
+    expect(test.responderScrollToEnd).toHaveBeenCalledTimes(2)
+    test.drawerOpenRef.current = false
+    test.onDrawerClosedRef.current?.()
+    flushScroll(test.render)
+    expect(test.scrollToOffset).not.toHaveBeenCalled()
+  })
+
+  it('positions a cold arrival under the drawer and respects a saved reading position on the next switch', () => {
+    const test = setup('start')
+    test.drawerOpenRef.current = true
+    test.switchSession('cold', 0)
+    test.clearScrollCalls()
+    test.appendMessage().onListContentSizeChange(400, CONTENT_HEIGHT)
+    expect(test.responderScrollToEnd).toHaveBeenCalledTimes(1)
+    const entries = useBrowseMemory.getState().entries
+    entries['scope:reading'] = { position: { atBottom: false, offset: 400 } }
+    try {
+      test.clearScrollCalls()
+      test.switchSession('reading').onListContentSizeChange(400, CONTENT_HEIGHT)
+      test.drawerOpenRef.current = false
+      test.onDrawerClosedRef.current?.()
+      flushScroll(test.render)
+      expect(test.responderScrollToEnd).not.toHaveBeenCalled()
+      expect(test.scrollToOffset).toHaveBeenLastCalledWith({ offset: 400, animated: false })
+    } finally {
+      delete entries['scope:reading']
+    }
+  })
+
+  it.each([2, 12])('keeps refreshes above a pinned Android window hidden until requested (%i rows)', count => {
+    const test = setup('refresh', 'android', count)
+    const previous = test.state.displaySections
+    test.prependPage(9)
+    flushScroll(test.render)
+    const refreshed = test.read()
+    expect(refreshed.displaySections).toEqual(previous)
+    expect(refreshed.maintainVisibleContentPosition).toBeUndefined()
+    refreshed.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    refreshed.onListScroll(scrollEvent(110))
+    test.read()
+    flushRafs()
+    expect(test.read().displaySections).toHaveLength(previous.length + 8)
+  })
+
+  it('restores the final Android drag offset against the same measured window during a switch', () => {
+    const test = setup('reader')
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(110))
+    test.read()
+    flushRafs()
+    const expanded = test.read()
+    expanded.viewability({ viewableItems: [{ key: expanded.displaySections[4]!.key }] })
+    expanded.onListScroll(scrollEvent(1180))
+    expanded.onListDragEnd(scrollEvent(1120))
+    const position = vi.mocked(updateBrowseEntry).mock.calls.at(-1)?.[2].position
+    expect(position).toMatchObject({ atBottom: false, offset: 1120, windowStartKey: expanded.displaySections[0]?.key })
+    const entries = useBrowseMemory.getState().entries
+    entries['scope:reader'] = { position }
+    try {
+      test.switchSession('other')
+      test.clearScrollCalls()
+      test.drawerOpenRef.current = true
+      const restored = test.switchSession('reader')
+      expect(restored.displaySections).toEqual(expanded.displaySections)
+      expect(restored.initialNumToRender).toBe(expanded.displaySections.length)
+      expect(test.scrollToOffset).toHaveBeenCalledWith({ offset: 1120, animated: false })
+      expect(restored.initialContentOffset).toEqual({ x: 0, y: 1120 })
+      expect(restored.readingListKey).toBe('scope:reader')
+      test.clearScrollCalls()
+      restored.onListContentSizeChange(400, CONTENT_HEIGHT)
+      expect(test.scrollToOffset).toHaveBeenCalledWith({ offset: 1120, animated: false })
+      test.drawerOpenRef.current = false
+      test.onDrawerClosedRef.current?.()
+      flushScroll(test.render)
+      expect(test.responderScrollToEnd).not.toHaveBeenCalled()
+      expect(restored.listRef.current?.scrollToIndex).not.toHaveBeenCalled()
+    } finally {
+      delete entries['scope:reader']
+    }
+  })
+
+  it.each(['android', 'ios'] as const)('falls back to the visible anchor for a changed or unsupported window on %s', platform => {
+    const test = setup('other', platform)
+    const entries = useBrowseMemory.getState().entries
+    const sections = chatSections(makeMessages('changed', 20))
+    entries['scope:changed'] = { position: {
+      atBottom: false, offset: 900, key: sections[10]!.key,
+      windowStartKey: sections[platform === 'android' ? 0 : 9]!.key,
+    } }
+    try {
+      const restored = test.switchSession('changed', 20)
+      flushScroll(test.render)
+      expect(restored.displaySections).toHaveLength(20)
+      expect(restored.listRef.current?.scrollToIndex).toHaveBeenCalledWith({ index: 10, animated: false, viewPosition: 0 })
+      expect(test.scrollToOffset).not.toHaveBeenCalledWith({ offset: 900, animated: false })
+    } finally {
+      delete entries['scope:changed']
+    }
+  })
+
+  it('keeps the measured short tail mounted on Android when its native anchor is released', () => {
+    const test = setup('short')
+    test.state.onListContentSizeChange(400, VIEWPORT_HEIGHT)
+    vi.advanceTimersByTime(180)
+    test.read()
+    flushRafs()
+    const filled = test.read()
+    expect(filled.displaySections).toHaveLength(3)
+    filled.onListContentSizeChange(400, CONTENT_HEIGHT)
+    flushScroll(test.render)
+    expect(test.read().maintainVisibleContentPosition).toBeUndefined()
+    expect(test.read().initialNumToRender).toBe(3)
+    expect(test.switchSession('next').initialNumToRender).toBe(2)
+  })
 
   it.each(['android', 'ios'] as const)('loads one page per user gesture including momentum on %s', platform => {
     const test = setup('page', platform, 2)
@@ -395,15 +533,15 @@ describe('chat scroll follow intent', () => {
     test.state.onListScroll(scrollEvent(110))
     expect(test.loadOlder).toHaveBeenCalledTimes(1)
     test.setHistoryLoadingOlder(true)
-    const page = test.prependPage(9)
-    expect(page.displaySections).toHaveLength(6)
+    const page = test.prependPage(19)
+    expect(page.displaySections).toHaveLength(10)
     expect(page.displaySections.slice(-2)).toEqual(previous)
     expect(page.initialNumToRender).toBeGreaterThanOrEqual(page.displaySections.length)
     page.onListDragEnd(scrollEvent(80))
     flushScroll(test.render)
     expect(test.read().displaySections).toEqual(page.displaySections)
     expect(test.read().initialNumToRender).toBe(2)
-    for (const count of [10, 11]) {
+    for (const count of [18, 21]) {
       const current = test.read()
       current.onScrollBeginDrag(scrollEvent(900))
       current.onListScroll(scrollEvent(150))
@@ -416,6 +554,47 @@ describe('chat scroll follow intent', () => {
       flushScroll(test.render)
     }
     expect(test.loadOlder).toHaveBeenCalledTimes(1)
+    expect(test.scrollCalls()).toBe(0)
+  })
+
+  it('applies the larger tap batch to a remote Android page but drops it after a failed request', () => {
+    const test = setup('manual-page', 'android', 2)
+    test.state.showOlder(test.loadOlder)
+    test.setHistoryLoadingOlder(true)
+    const page = test.prependPage(26)
+    expect(page.displaySections).toHaveLength(18)
+    expect(page.hasHiddenSections).toBe(true)
+    expect(test.loadOlder).toHaveBeenCalledTimes(1)
+
+    const next = test.switchSession('failed-page', 2)
+    next.showOlder(test.loadOlder)
+    test.setHistoryLoadingOlder(true)
+    test.setHistoryLoadingOlder(false)
+    test.setHistoryLoadingOlder(true)
+    expect(test.prependPage(26).displaySections).toHaveLength(10)
+  })
+
+  it('reveals the rest of a large Android page on taps at offset zero without another drag or fetch', () => {
+    const test = setup('page-tap', 'android', 2)
+    test.clearScrollCalls()
+    test.state.onListScroll(scrollEvent(0))
+    test.setHistoryLoadingOlder(true)
+    let current = test.prependPage(43)
+    expect(current.displaySections).toHaveLength(10)
+    for (const count of [26, 42, 45]) {
+      const previous = current.displaySections
+      expect(current.hasHiddenSections).toBe(true)
+      current.showOlder(test.loadOlder)
+      const anchored = test.read()
+      expect(anchored.maintainVisibleContentPosition).toBeDefined()
+      expect(anchored.displaySections).toEqual(previous)
+      flushScroll(test.render)
+      current = test.read()
+      expect(current.displaySections).toHaveLength(count)
+      expect(current.displaySections.slice(-previous.length)).toEqual(previous)
+    }
+    expect(current.hasHiddenSections).toBe(false)
+    expect(test.loadOlder).not.toHaveBeenCalled()
     expect(test.scrollCalls()).toBe(0)
   })
 
@@ -460,6 +639,58 @@ describe('chat scroll follow intent', () => {
     test.appendMessage()
     flushScroll(test.render)
     expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it('keeps the recycled Android boundary row mounted after a pinned height drop', () => {
+    const test = setup('shrink', 'android', 2)
+    for (let i = 0; i < 7; i++) test.appendMessage()
+    const list = test.read()
+    list.onListContentSizeChange(400, 4170)
+    list.onListScroll(scrollEvent(3370, 0, 4170))
+    flushScroll(test.render)
+    expect(test.read().windowSize).toBe(3)
+
+    // A 540 dp collapse above the viewport leaves a row ending at 1700.
+    // Recycling it puts a stale spacer in its place and drops another 540 dp.
+    list.onListContentSizeChange(400, 3630)
+    list.onListScroll(scrollEvent(2830, 0, 3630))
+    flushScroll(test.render)
+    const settled = test.read()
+    const renderStart = 2830 - (settled.windowSize - 1) / 2 * VIEWPORT_HEIGHT
+    expect(renderStart).toBeLessThan(1700)
+    expect(settled.displaySections).toEqual(list.displaySections)
+    expect(settled.maintainVisibleContentPosition).toBeUndefined()
+
+    test.clearScrollCalls()
+    settled.onListContentSizeChange(400, 3642)
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+    expect(test.read().windowSize).toBe(settled.windowSize)
+    expect(test.switchSession('other').windowSize).toBe(3)
+  })
+
+  it('does not widen the render window or scroll during an Android drag', () => {
+    const test = setup('drag-shrink')
+    const list = test.appendMessage()
+    flushScroll(test.render)
+    test.clearScrollCalls()
+    list.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    list.onListContentSizeChange(400, CONTENT_HEIGHT - 400)
+    flushScroll(test.render)
+    expect(test.read().windowSize).toBe(3)
+    expect(test.scrollCalls()).toBe(0)
+  })
+
+  it.each(['android', 'ios'] as const)('bounds repeated pinned remeasurements on %s', platform => {
+    const test = setup('repeated-shrink', platform)
+    const list = test.appendMessage()
+    for (let i = 0; i < 6; i++) {
+      list.onListContentSizeChange(400, 8800)
+      list.onListContentSizeChange(400, 8200)
+      flushScroll(test.render)
+    }
+    expect(test.read().windowSize).toBe(platform === 'android' ? 9 : 3)
+    expect(test.read().awayFromLatest).toBe(false)
   })
 
   it('bounds bottom-settle retries and only the real end refills the budget', () => {
@@ -786,4 +1017,28 @@ describe('chat scroll follow intent', () => {
 
     expect(test.scrollCalls()).toBeGreaterThan(0)
   })
+})
+
+it('retains live tail anchors while streaming and rebuilds for paging, earlier edits and changed ownership', () => {
+  const layout = createTranscriptLayout({ parseBlocks: () => [], extractFiles: () => [] })
+  const reply = (id: string, turn: string, text: string): ChatItem => ({
+    kind: 'message', role: 'assistant', sessionId: 's', createdAt: 1, id, turn, text, streaming: true,
+  })
+  const head = reply('a', '1', 'first')
+  const tail = reply('b', '2', 'next')
+  const initial = layout([head, tail], true)
+  const changed = reply('b', '2', 'updated')
+  const next = layout([head, changed], true)
+  expect(next.chunkedSections[0]).toBe(initial.chunkedSections[0])
+  expect(next.chunkedSections).toEqual(chatSections([head, changed]))
+  expect(initial.chunkedSections).toEqual(chatSections([head, tail]))
+  const earlier = reply('prefix', '2', 'earlier')
+  const paged = layout([head, earlier, changed], true)
+  expect(paged.chunkedSections.at(-1)?.key).toBe(initial.chunkedSections.at(-1)?.key)
+  const corrected = reply('a', '1', 'corrected')
+  const edited = layout([corrected, earlier, tail], true)
+  expect(edited.visibleSections).toEqual(chatSections([corrected, earlier, tail], paged.visibleSections))
+  const moved = reply('b', '3', 'moved')
+  expect(layout([corrected, earlier, moved], false).visibleSections)
+    .toEqual(chatSections([corrected, earlier, moved], edited.visibleSections))
 })

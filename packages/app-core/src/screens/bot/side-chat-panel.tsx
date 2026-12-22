@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Plus, Send, Trash2, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { objects, text, type BotObject } from '../../services/bot-catalog'
@@ -135,7 +136,7 @@ export function BotSideChatSheet({
               const isAnswering = status === 'answering'
               return (
                 <View key={entryId || index} style={styles.card}>
-                  <Text selectable style={styles.heading}>{text(entry.question)}</Text>
+                  <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.heading}>{text(entry.question)}</Text>
                   {text(entry.answer) !== '' && <NativeMarkdown text={text(entry.answer)} />}
                   {isAnswering && (
                     <View style={styles.row}>
@@ -158,8 +159,7 @@ export function BotSideChatSheet({
         </ScrollView>
 
         <View style={localStyles.inputRow}>
-          <TextInput
-            selectionColor={colors.primary}
+          <ThemedTextInput
             value={questionDraft}
             onChangeText={setQuestionDraft}
             placeholder={s.bots.askBot(botName)}
@@ -202,8 +202,8 @@ const createSideStyles = (colors: ThemeColors) =>
       paddingVertical: 6,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     tabChipActive: {
       backgroundColor: colors.primarySoft,

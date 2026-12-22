@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { StyleSheet, View } from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { mermaidHtml } from '../../generated/mermaid-html'
-import type { ThemeColors } from '../theme'
+import { mermaidCacheKey, type MermaidTheme } from './mermaid-theme'
+
+export { mermaidThemeFor } from './mermaid-theme'
+export type { MermaidTheme } from './mermaid-theme'
 
 /**
  * One hidden WebView renders every ```mermaid block of the app, one diagram at a time, so a
@@ -17,18 +20,6 @@ const MAX_DIMENSION = 20_000
 const READY_TIMEOUT_MS = 30_000
 const RENDER_TIMEOUT_MS = 20_000
 const CACHE_LIMIT = 48
-
-export interface MermaidTheme {
-  dark: boolean
-  background: string
-  surface: string
-  surfaceStrong: string
-  primary: string
-  primarySoft: string
-  ink: string
-  muted: string
-  border: string
-}
 
 export interface MermaidDiagram {
   width: number
@@ -57,20 +48,6 @@ interface RendererMessage {
   height?: unknown
   svg?: unknown
   inline?: unknown
-}
-
-export function mermaidThemeFor(colors: ThemeColors, dark: boolean): MermaidTheme {
-  return {
-    dark,
-    background: colors.background,
-    surface: colors.surface,
-    surfaceStrong: colors.surfaceStrong,
-    primary: colors.primary,
-    primarySoft: colors.primarySoft,
-    ink: colors.ink,
-    muted: colors.muted,
-    border: colors.border,
-  }
 }
 
 const PENDING: MermaidRenderState = { status: 'pending' }
@@ -239,13 +216,9 @@ function parseDiagram(message: RendererMessage): MermaidDiagram | undefined {
 
 const renderer = new MermaidRenderQueue()
 
-function cacheKey(source: string, theme: MermaidTheme) {
-  return `${JSON.stringify(theme)}\n${source}`
-}
-
 /** Renders `source` (undefined while it is still streaming) and follows the cached result. */
 export function useMermaidDiagram(source: string | undefined, theme: MermaidTheme): MermaidRenderState | undefined {
-  const key = source === undefined ? undefined : cacheKey(source, theme)
+  const key = source === undefined ? undefined : mermaidCacheKey(source, theme)
   const subscribe = useCallback(
     (listener: () => void) => (key === undefined ? () => {} : renderer.subscribe(key, listener)),
     [key],

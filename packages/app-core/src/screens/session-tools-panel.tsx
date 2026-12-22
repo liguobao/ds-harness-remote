@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Folder, GitCompareArrows, Terminal } from 'lucide-react-native'
 import type { DiffReviewComment } from '../lib/unified-diff'
 import { strings as t } from '../locales/i18n'
 import { KeyboardInset } from '../ui/keyboard-inset'
+import { clearActiveAndroidSelectionScope } from '../ui/selectable-text'
 import { radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 import { TerminalPanel } from './terminal-panel'
@@ -67,7 +68,7 @@ export function SessionToolsPanel({
   ]
 
   const tabBar = showTabs ? (
-    <View style={[styles.tabBarWrap, { backgroundColor: colors.background, borderBottomColor: colors.separator }]}>
+    <View style={[styles.tabBarWrap, { backgroundColor: colors.background, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator }]}>
       <View accessibilityRole="tablist" style={[styles.tabTrack, { backgroundColor: colors.surfaceStrong }]}>
         {tabs.map(tab => {
           const Icon = tab.icon
@@ -82,7 +83,7 @@ export function SessionToolsPanel({
               style={({ pressed }) => [
                 styles.tabItem,
                 selected && [styles.tabItemSelected, { backgroundColor: colors.primarySoft, borderColor: colors.primary }],
-                pressed && !selected && styles.tabPressed,
+                pressed && !selected && [styles.tabPressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               <Icon size={15} color={selected ? colors.primary : colors.muted} strokeWidth={selected ? 2.1 : 1.9} />
@@ -114,7 +115,15 @@ export function SessionToolsPanel({
       animationType="slide"
       statusBarTranslucent
     >
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View
+        style={[styles.container, { backgroundColor: colors.background }]}
+        onStartShouldSetResponderCapture={Platform.OS === 'android'
+          ? () => {
+            clearActiveAndroidSelectionScope()
+            return false
+          }
+          : undefined}
+      >
         <KeyboardInset>
           {effectiveMode === 'files' ? (
             <WorkspaceFilesPanel

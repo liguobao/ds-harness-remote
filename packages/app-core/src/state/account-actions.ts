@@ -1,5 +1,5 @@
 import { normalizeServerUrl } from '../lib/server-url'
-import * as Haptics from 'expo-haptics'
+import { triggerResultHaptic } from '../ui/haptics'
 import { resolveAutoConnectDevice } from '../lib/auto-connect'
 import { friendlyError, isSessionAuthError, RemoteApiError } from '../lib/errors'
 import { applyLanguagePreference, strings as zhCN } from '../locales/i18n'
@@ -25,9 +25,11 @@ import {
   createDeviceIdentity,
   forgetHost,
   loadChatAppearance,
+  loadHighContrast,
   loadDefaultPermissionPreset,
   loadFavoriteWorkspaces,
   loadCompactHistory,
+  loadHapticsEnabled,
   loadLanguagePreference,
   loadLastConnectedDeviceId,
   loadOrCreateIdentity,
@@ -46,6 +48,8 @@ import {
   saveDefaultPermissionPreset,
   saveFavoriteWorkspaces,
   saveCompactHistory,
+  saveHapticsEnabled,
+  saveHighContrast,
   saveLanguagePreference,
   saveRecentWorkspaces,
   saveServerConfig,
@@ -134,12 +138,13 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     async bootstrap() {
       set({ bootPhase: 'loading', error: undefined, pendingAutoConnectDeviceId: undefined, reauthRequired: false })
       try {
-        const [config, identity, transportPreference, languagePreference, themePreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, favoriteWorkspaces, recentWorkspaces, lastConnectedDeviceId, defaultPermissionPreset, compactHistory] = await Promise.all([
+        const [config, identity, transportPreference, languagePreference, themePreference, highContrastPreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, favoriteWorkspaces, recentWorkspaces, lastConnectedDeviceId, defaultPermissionPreset, compactHistory, hapticsEnabled] = await Promise.all([
           loadServerConfig(),
           loadOrCreateIdentity(),
           loadTransportPreference(),
           loadLanguagePreference(),
           loadThemePreference(),
+          loadHighContrast(),
           loadChatAppearance(),
           loadActivityDockMode(),
           loadQuickPromptActionMode(),
@@ -152,6 +157,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           loadLastConnectedDeviceId(),
           loadDefaultPermissionPreset(),
           loadCompactHistory(),
+          loadHapticsEnabled(),
         ])
         const language = applyLanguagePreference(languagePreference)
         set({
@@ -162,6 +168,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           languagePreference,
           language,
           themePreference,
+          highContrastPreference,
           chatAppearance,
           activityDockMode,
           quickPromptActionMode,
@@ -170,6 +177,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           membershipLinkHiddenUntil,
           statusBarVisible,
           compactHistory,
+          hapticsEnabled,
           defaultPermissionPreset,
           favoriteWorkspaces,
           recentWorkspaces,
@@ -491,7 +499,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       set(state => ({
         devices: state.devices.map(item => item.deviceId === device.deviceId ? { ...item, trusted: true } : item),
       }))
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      triggerResultHaptic('success')
       return true
     },
 
@@ -604,6 +612,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         languagePreference: 'system',
         language,
         themePreference: 'system',
+        highContrastPreference: 'system',
         chatAppearance: { ...DEFAULT_CHAT_APPEARANCE },
         activityDockMode: 'compact',
         quickPromptActionMode: 'fill',
@@ -612,6 +621,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         membershipLinkHiddenUntil: 0,
         statusBarVisible: true,
         compactHistory: false,
+        hapticsEnabled: true,
         defaultPermissionPreset: 'default',
         lastConnectedDeviceId: undefined,
         pendingAutoConnectDeviceId: undefined,
@@ -621,7 +631,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     },
 
     async signOut() {
-      const { config, identity, languagePreference, themePreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, defaultPermissionPreset, compactHistory } = get()
+      const { config, identity, languagePreference, themePreference, highContrastPreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, defaultPermissionPreset, compactHistory, hapticsEnabled } = get()
       await get().disconnect()
       useAttentionStore.getState().reset()
       await clearDownloads().catch(() => {})
@@ -637,6 +647,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       await serverSession.clearCredentials(clearLocalData)
       await saveLanguagePreference(languagePreference)
       await saveThemePreference(themePreference)
+      await saveHighContrast(highContrastPreference)
       await saveChatAppearance(chatAppearance)
       await saveActivityDockMode(activityDockMode)
       await saveQuickPromptActionMode(quickPromptActionMode)
@@ -645,6 +656,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       if (membershipLinkHiddenUntil > Date.now()) await saveMembershipLinkHiddenUntil(membershipLinkHiddenUntil)
       await saveStatusBarVisible(statusBarVisible)
       await saveCompactHistory(compactHistory)
+      await saveHapticsEnabled(hapticsEnabled)
       await saveDefaultPermissionPreset(defaultPermissionPreset)
       const nextIdentity = await loadOrCreateIdentity()
       set({

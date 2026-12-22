@@ -34,7 +34,7 @@ import type {
   WorkspaceShortcut,
   WorkspaceView,
 } from '../types'
-import type { ActivityDockMode, ChatAppearance, ThemePreference } from '../ui/theme'
+import type { ActivityDockMode, ChatAppearance, HighContrastPreference, ThemePreference } from '../ui/theme'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 
 type BootPhase = 'loading' | 'ready' | 'error'
@@ -84,9 +84,11 @@ export interface AppState {
   connectionProbeOrder: ConnectionProbeTransport[]
   connectionNetworkDetails?: ConnectionNetworkDetails
   hostDescriptor?: HostDescriptor
+  agentsOnly?: boolean
   hostSessionEvents: boolean
   hostWorkspaceGit: boolean
   hostWorkspaceGitTurns: boolean
+  acpMessageForkSupported: boolean
   codexAvailable: boolean
   cursorAvailable: boolean
   antigravityAvailable: boolean
@@ -95,6 +97,7 @@ export interface AppState {
   claudeAvailable: boolean
   hermesAvailable: boolean
   kimiAvailable: boolean
+  copilotAvailable: boolean
   customAcpBackends?: string[]
   workspaceCatalog?: { backend: AgentBackend; loading: boolean; error?: string }
   workspaces: WorkspaceView[]
@@ -112,7 +115,7 @@ export interface AppState {
   /** Successfully opened in this remote-use lifecycle; retained across transport recovery. */
   currentWorkSessionIds: string[]
   messages: Record<string, ChatItem[]>
-  sessionLifecycles: Record<string, { seq: number; running: boolean; startedAt?: number; turn?: string; finished?: 'completed' | 'failed' }>
+  sessionLifecycles: Record<string, { seq: number; running: boolean; startedAt?: number; turn?: string; modelRetry?: string; finished?: 'completed' | 'failed' }>
   sessionProjectionSeqs: Record<string, Record<string, number>>
   harnessTimeline?: { sessionId: string; seq: number; value: unknown; removed?: boolean }
   feedbackBySession: Record<string, Map<string, ChatMessage['feedback']>>
@@ -139,6 +142,8 @@ export interface AppState {
    * cellular-learned downgrade from suppressing LAN back on Wi-Fi.
    */
   relayDowngrades?: Record<string, { until: number; learnedTransport: string }>
+  hapticsEnabled: boolean
+  setHapticsEnabled(value: boolean): Promise<void>
   compactHistory: boolean
   setCompactHistory(value: boolean): Promise<void>
   languagePreference: LanguagePreference
@@ -147,6 +152,7 @@ export interface AppState {
   membershipLinkHiddenUntil: number
   statusBarVisible: boolean
   themePreference: ThemePreference
+  highContrastPreference: HighContrastPreference
   chatAppearance: ChatAppearance
   activityDockMode: ActivityDockMode
   quickPromptActionMode: QuickPromptActionMode
@@ -161,6 +167,13 @@ export interface AppState {
   refreshing: boolean
   busyAction?: string
   error?: string
+  pendingHarnessCommand?: {
+    kind: 'compaction' | 'command'
+    sessionId: string
+    loadGeneration: number
+    connectionGeneration: number
+    operationId?: string
+  }
   commandResult?: { sessionId: string; text: string }
   /** Remembered host from the last successful connect (persisted). */
   lastConnectedDeviceId?: string
@@ -199,14 +212,14 @@ export interface AppState {
   syncHarnessCatalog(): Promise<void>
   loadArchivedSessions(): Promise<void>
   refreshConnectionNetworkDetails(): Promise<void>
-  resumeConnection(): Promise<void>
+  resumeConnection(reason?: 'route-change' | 'network-restored' | 'foreground'): Promise<void>
   trustDevice(device: RemoteDevice): Promise<boolean>
   forgetDevice(deviceId: string): Promise<boolean>
   renameDevice(deviceId: string, name: string): Promise<boolean>
   connectDevice(device: RemoteDevice, options?: { forceRelay?: boolean }): Promise<boolean>
   reconnect(options?: { forceRelay?: boolean; restoreSession?: boolean }): Promise<boolean>
   disconnect(): Promise<void>
-  openSession(session: RemoteSession, options?: { fillCompletedTurn?: boolean }): Promise<boolean>
+  openSession(session: RemoteSession, options?: { fillCompletedTurn?: boolean; recoveryAttempt?: number }): Promise<boolean>
   sendMessage(text: string, images?: PromptImage[], reuseRpcId?: string, files?: import('../types').ChatFile[]): Promise<SendMessageResult>
   retrySendMessage(itemId: string): Promise<boolean>
   updateQueueItem(itemId: string, action: 'remove' | 'steer', rpcId?: string): Promise<boolean>
@@ -214,9 +227,8 @@ export interface AppState {
   quoteChatMessage(text: string, sessionId?: string): void
   rateMessage(message: ChatMessage, rating: 'positive' | 'negative'): Promise<boolean>
   stopSession(): Promise<void>
-  /** Cancel the tracked /compact operation for the selected Session, if any. */
-  cancelCompaction(): Promise<boolean>
   respondApproval(itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string): Promise<void>
+  holdQuestionTimeout(itemId: string): void
   respondQuestion(itemId: string, selected: Record<string, string[]>, custom?: Record<string, string>): Promise<void>
   createSession(workspaceId?: string, backend?: AgentBackend): Promise<boolean>
   loadSessionHandoffItems(session: RemoteSession): Promise<ChatItem[]>
@@ -250,6 +262,7 @@ export interface AppState {
   hideMembershipLink(): Promise<void>
   setStatusBarVisible(visible: boolean): Promise<void>
   setThemePreference(preference: ThemePreference): Promise<void>
+  setHighContrastPreference(value: HighContrastPreference): Promise<void>
   setChatAppearance(appearance: Partial<ChatAppearance>): Promise<void>
   resetChatAppearance(): Promise<void>
   setActivityDockMode(mode: ActivityDockMode): Promise<void>
@@ -280,10 +293,10 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'archivedSessionsLoading' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
-  'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
+  'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'pendingHarnessCommand' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
   return {
     config: undefined,
     account: undefined,
@@ -293,9 +306,11 @@ export function initialData(): Pick<AppState,
     connectionProbeOrder: [],
     connectionNetworkDetails: undefined,
     hostDescriptor: undefined,
+    agentsOnly: false,
     hostSessionEvents: false,
     hostWorkspaceGit: false,
     hostWorkspaceGitTurns: false,
+    acpMessageForkSupported: false,
     codexAvailable: false,
     cursorAvailable: false,
     antigravityAvailable: false,
@@ -304,6 +319,7 @@ export function initialData(): Pick<AppState,
     claudeAvailable: false,
     hermesAvailable: false,
     kimiAvailable: false,
+    copilotAvailable: false,
     customAcpBackends: [],
     workspaceCatalog: undefined,
     workspaces: [],
@@ -322,6 +338,7 @@ export function initialData(): Pick<AppState,
     sessionProjectionSeqs: {},
     harnessTimeline: undefined,
     feedbackBySession: {},
+    pendingHarnessCommand: undefined,
     commandResult: undefined,
     sessionModels: undefined,
     modelSelecting: false,

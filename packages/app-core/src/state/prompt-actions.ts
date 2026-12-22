@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic } from '../ui/haptics'
 import { friendlyError, isApprovalNotFoundError, isQueueItemNotFoundError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
 import { codexGoalFrame, codexThreadId, readCodexHistoryPage } from '../services/codex'
@@ -11,6 +11,7 @@ import {
   dispatchAcpPrompt,
   dispatchCodexPrompt,
   dispatchHarnessPrompt,
+  hasPendingHarnessCommand,
   prepareOptimisticPrompt,
   rollbackFailedSend,
   tryDispatchSlashCommand,
@@ -22,9 +23,14 @@ import type { AppState } from './store-state'
 
 /** Prompt actions use the store's single connection/session runtime. */
 export function createPromptActions(access: SessionAccess): Pick<AppState,
-  'sendMessage' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'cancelCompaction' | 'respondApproval' | 'respondQuestion'> {
+  'sendMessage' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'respondApproval' | 'holdQuestionTimeout' | 'respondQuestion'> {
   const { get, set, runtime } = access
   let stopOperation = 0
+  let cancelRequested: AppState['pendingHarnessCommand']
+  const isCurrentHapticTarget = (sessionId: string, connectionGeneration: number, sessionLoadGeneration: number) =>
+    runtime.connectionGeneration === connectionGeneration
+    && runtime.sessionLoadGeneration === sessionLoadGeneration
+    && get().selectedSession?.sessionId === sessionId
   return {
     async sendMessage(input, images = [], reuseRpcId, files = []) {
       const target = validateSendPreconditions(access, input, images, files)
@@ -135,31 +141,46 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
       return (await get().sendMessage(row.text, row.promptImages ?? [], row.requestRpcId, row.files)) === 'sent'
     },
 
-    async cancelCompaction() {
-      const session = get().selectedSession
-      if (session === undefined) return false
-      try {
-        const proxy = runtime.connection.requireProxy()
-        if (!proxy.supportsAsyncCompaction) return false
-        const status = await proxy.cancelTrackedCompaction(session.sessionId)
-        if (status === undefined) return false
-        set({
-          commandResult: {
-            sessionId: session.sessionId,
-            text: status.message?.trim()
-              || (status.state === 'cancelled' ? 'Compaction cancelled.' : `Compaction ${status.state}.`),
-          },
-        })
-        return true
-      } catch (error) {
-        set({ error: friendlyError(error) })
-        return false
-      }
-    },
-
     async stopSession() {
-      const session = get().selectedSession
-      if (session === undefined || get().acpReadOnlySessionId === session.sessionId || get().busyAction === 'stop-session') return
+      const state = get()
+      const { selectedSession: session, pendingHarnessCommand: command } = state
+      if (session === undefined || state.acpReadOnlySessionId === session.sessionId || state.busyAction === 'stop-session') return
+
+      // Pick the target before any await. A failed or unconfirmed cancellation
+      // must never turn into a stop request for whichever chat is now open.
+      if (command?.kind === 'compaction' && hasPendingHarnessCommand(state, runtime)) {
+        // The tracker owns persistence. A session-only lookup could race a
+        // subsequent compaction and overwrite or remove its recovery record.
+        if (!command.operationId) {
+          set({ error: zhCN.runtime.compactionCancelUnconfirmed })
+          return
+        }
+        if (cancelRequested === command) return
+        cancelRequested = command
+        const current = () => {
+          const latest = get()
+          return latest.pendingHarnessCommand === command && hasPendingHarnessCommand(latest, runtime)
+        }
+        try {
+          const status = await runtime.connection.requireProxy().cancelCompaction(command.sessionId, command.operationId)
+          if (!current()) return
+          if (status?.sessionId !== command.sessionId || status.operationId !== command.operationId || status.state === 'unconfirmed') {
+            set({ error: zhCN.runtime.compactionCancelUnconfirmed })
+            return
+          }
+          set({
+            ...(get().error === zhCN.runtime.compactionCancelUnconfirmed ? { error: undefined } : {}),
+            commandResult: {
+              sessionId: command.sessionId,
+              text: status.message?.trim()
+                || (status.state === 'cancelled' ? 'Compaction cancelled.' : `Compaction ${status.state}.`),
+            },
+          })
+        } catch {
+          if (current()) set({ error: zhCN.runtime.compactionCancelUnconfirmed })
+        }
+        return
+      }
       const operation = ++stopOperation
       const connectionGeneration = runtime.connectionGeneration
       const sessionGeneration = runtime.sessionLoadGeneration
@@ -231,6 +252,8 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
     async respondApproval(itemId, outcome, sessionId) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCursorFrames()
+      const connectionGeneration = runtime.connectionGeneration
+      const sessionLoadGeneration = runtime.sessionLoadGeneration
       set({ busyAction: `approval:${itemId}`, error: undefined })
       const item = get().messages[sessionId]?.find(value => value.kind === 'approval' && value.id === itemId)
       try {
@@ -254,9 +277,7 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
           messages: mapApprovalOutcome(state.messages, item.sessionId, itemId, outcome),
           busyAction: undefined,
         }))
-        await Haptics.notificationAsync(outcome === 'rejected'
-          ? Haptics.NotificationFeedbackType.Warning
-          : Haptics.NotificationFeedbackType.Success)
+        if (isCurrentHapticTarget(item.sessionId, connectionGeneration, sessionLoadGeneration)) triggerLightHaptic()
       } catch (error) {
         if (isApprovalNotFoundError(error)) {
           set(state => {
@@ -269,9 +290,21 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
       }
     },
 
+    holdQuestionTimeout(itemId) {
+      const item = findQuestion(get().messages, itemId)
+      if (!item?.frameRpcId || item.callId !== undefined || item.outcome !== undefined
+        || item.questionState !== 'open' || get().selectedSession?.sessionId !== item.sessionId) return
+      try {
+        void runtime.connection.requireProxy().holdQuestionTimeout(item.frameRpcId, item.sessionId).catch(() => undefined)
+      } catch {
+        // A disconnect leaves the Host countdown authoritative.
+      }
+    },
     async respondQuestion(itemId, selected, custom) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCursorFrames()
+      const connectionGeneration = runtime.connectionGeneration
+      const sessionLoadGeneration = runtime.sessionLoadGeneration
       set({ busyAction: `question:${itemId}`, error: undefined })
       try {
         const item = findQuestion(get().messages, itemId)
@@ -303,7 +336,7 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
             busyAction: undefined,
           }))
         }
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+        if (isCurrentHapticTarget(item.sessionId, connectionGeneration, sessionLoadGeneration)) triggerLightHaptic()
       } catch (error) {
         set({ busyAction: undefined, error: friendlyError(error) })
       }

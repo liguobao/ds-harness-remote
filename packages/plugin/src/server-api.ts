@@ -47,6 +47,10 @@ export type OAuthQrPollResult =
   | { status: 'pending' | 'expired' }
   | { status: 'complete'; authorization: DeviceAuthorization }
 
+export interface ReauthorizationSnapshot {
+  generation: string | undefined
+}
+
 export interface DeviceAuthorization {
   method: 'account' | 'host_registration_code' | 'owned_device' | 'device_pairing'
   account?: string
@@ -94,6 +98,8 @@ export class HostServerApi {
   private credentials?: ServerCredentials
   private credentialsPromise?: Promise<ServerCredentials>
   private credentialsEpoch = 0
+  // A failed unlink must not put a rejected route back in the next dial.
+  private bypassHostGatewayCache = false
   private harnessVersion?: string
   private readonly lifetime = new AbortController()
 
@@ -203,6 +209,11 @@ export class HostServerApi {
     return stored !== undefined && stored.refreshTokenExpiresAt > Date.now()
   }
 
+  /** Revision of the local credential slot; changes when another process saves credentials. */
+  async storedAuthorizationRevision(): Promise<string | undefined> {
+    return await this.store.authorizationGeneration()
+  }
+
   async requireCurrentAuthorization(expected: ServerCredentials): Promise<void> {
     const current = await this.store.load(this.baseUrl, expected.deviceId)
     if (this.identity?.deviceId !== expected.deviceId || !sameCredentialSnapshot(current, expected)) {
@@ -258,26 +269,7 @@ export class HostServerApi {
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
     const generation = await this.store.authorizationGeneration()
-    const account = email.trim()
-    if (verification === undefined && (account.length === 0 || password.length === 0)) {
-      throw new ServerApiError('INVALID_MESSAGE', 'Email and password are required.', false)
-    }
-    if (verification !== undefined && verification.serverUrl !== this.baseUrl) {
-      throw new ServerApiError('TWO_FACTOR_EXPIRED', 'The Server changed. Sign in again.', false)
-    }
-    const response = await this.publicRequest<unknown>(verification === undefined ? '/api/v1/auth/login' : '/api/v1/auth/2fa/verify', {
-      method: 'POST',
-      body: JSON.stringify(verification === undefined
-        ? { email: account, password }
-        : { challenge: verification.challenge, code: verification.code }),
-    })
-    if (verification === undefined && isAccountRecord(response) && response.twoFactorRequired === true) {
-      if (typeof response.challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(response.challenge)) {
-        throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid two-factor challenge.', false)
-      }
-      throw new AccountTwoFactorRequired(response.challenge, this.baseUrl)
-    }
-    const login = validateWebLogin(response)
+    const login = await this.accountLogin(email, password, verification)
     const authorization = {
       accountToken: login.token,
       account: login.account,
@@ -299,6 +291,113 @@ export class HostServerApi {
       account: login.account,
       expiresAt: login.expiresAt,
       isAdmin: login.isAdmin,
+    }
+  }
+
+  /**
+   * Renew device credentials for the exact existing identity without enrolling
+   * a new device or rotating local keys. Unsupported Servers fail closed with
+   * REAUTHORIZE_UNSUPPORTED instead of falling back to registration.
+   */
+  async reauthorizeWithAccount(
+    identity: HostIdentity,
+    email: string,
+    password: string,
+    verification?: AccountVerification,
+    snapshot?: ReauthorizationSnapshot,
+  ): Promise<DeviceAuthorization> {
+    this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    const generation = snapshot === undefined ? await this.store.authorizationGeneration() : snapshot.generation
+    const login = await this.accountLogin(email, password, verification)
+    await this.reauthorizeAndSave(identity, epoch, generation, login.token, {
+      authorizationMethod: 'account',
+      account: login.account,
+    })
+    return {
+      method: 'account',
+      account: login.account,
+      expiresAt: login.expiresAt,
+      isAdmin: login.isAdmin,
+    }
+  }
+
+  private async accountLogin(
+    email: string,
+    password: string,
+    verification?: AccountVerification,
+  ): Promise<WebLoginResponse> {
+    const account = email.trim()
+    if (verification === undefined && (account.length === 0 || password.length === 0)) {
+      throw new ServerApiError('INVALID_MESSAGE', 'Email and password are required.', false)
+    }
+    if (verification !== undefined && verification.serverUrl !== this.baseUrl) {
+      throw new ServerApiError('TWO_FACTOR_EXPIRED', 'The Server changed. Sign in again.', false)
+    }
+    const response = await this.publicRequest<unknown>(verification === undefined ? '/api/v1/auth/login' : '/api/v1/auth/2fa/verify', {
+      method: 'POST',
+      body: JSON.stringify(verification === undefined
+        ? { email: account, password }
+        : { challenge: verification.challenge, code: verification.code }),
+    })
+    if (verification === undefined && isAccountRecord(response) && response.twoFactorRequired === true) {
+      if (typeof response.challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(response.challenge)) {
+        throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid two-factor challenge.', false)
+      }
+      throw new AccountTwoFactorRequired(response.challenge, this.baseUrl)
+    }
+    return validateWebLogin(response)
+  }
+
+  private async reauthorizeAndSave(
+    identity: HostIdentity,
+    epoch: number,
+    generation: string | undefined,
+    accountToken: string,
+    authorization: Pick<ServerCredentials, 'authorizationMethod' | 'account'>,
+  ): Promise<void> {
+    await this.withRefreshLock(async () => {
+      this.assertCredentialsEpoch(epoch)
+      await this.store.requireIdentity(identity.deviceId)
+      await this.store.requireGeneration(generation)
+      const stored = await this.store.load(this.baseUrl, identity.deviceId)
+      if (stored?.pairingRestricted || stored?.inboundOnly || await this.store.pairingHostOnly()) {
+        throw new ServerApiError('DEVICE_SCOPE_REQUIRED', 'A restricted device must use its pairing flow.', false)
+      }
+      this.assertCredentialsEpoch(epoch)
+      const tokens = await this.reauthorizeRequest(identity, accountToken)
+      await this.saveEnrollmentWhileLocked(epoch, {
+        serverUrl: this.baseUrl,
+        deviceId: identity.deviceId,
+        ...authorization,
+        ...validateTokens(tokens),
+      })
+    })
+  }
+
+  private async reauthorizeRequest(identity: HostIdentity, accountToken: string): Promise<TokenPair> {
+    try {
+      return await this.publicRequest<TokenPair>('/api/v1/devices/reauthorize', {
+        method: 'POST',
+        redirect: 'error',
+        body: JSON.stringify({
+          v: 1,
+          device: this.deviceDescriptor(identity),
+        }),
+      }, accountToken)
+    } catch (error) {
+      if (error instanceof ServerApiError && error.status === 404
+        && (error.code !== 'DEVICE_NOT_FOUND' || error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) {
+        throw new ServerApiError(
+          'REAUTHORIZE_UNSUPPORTED',
+          'This Server does not support reauthorizing an existing device. No new device was enrolled.',
+          false,
+          404,
+          undefined,
+          error.reason,
+        )
+      }
+      throw error
     }
   }
 
@@ -377,6 +476,47 @@ export class HostServerApi {
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
     const generation = await this.store.authorizationGeneration()
+    const result = await this.oauthQrAccount(qrId)
+    if (result.status !== 'complete') return { status: result.status }
+    const authorization = {
+      accountToken: result.accountToken,
+      account: result.account,
+      authorizationMethod: 'account' as const,
+    }
+    try {
+      await this.register(identity, authorization, epoch, generation)
+    } catch (error) {
+      if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
+    }
+    return {
+      status: 'complete',
+      authorization: { method: 'account', account: result.account, isAdmin: result.isAdmin },
+    }
+  }
+
+  /** QR account sign-in that only renews the exact existing identity (no enrollment or key rotation). */
+  async reauthorizeWithOAuthQr(identity: HostIdentity, qrId: string, snapshot?: ReauthorizationSnapshot): Promise<OAuthQrPollResult> {
+    this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    const generation = snapshot === undefined ? await this.store.authorizationGeneration() : snapshot.generation
+    const result = await this.oauthQrAccount(qrId)
+    if (result.status !== 'complete') return { status: result.status }
+    await this.reauthorizeAndSave(identity, epoch, generation, result.accountToken, {
+      authorizationMethod: 'account',
+      account: result.account,
+    })
+    return {
+      status: 'complete',
+      authorization: { method: 'account', account: result.account, isAdmin: result.isAdmin },
+    }
+  }
+
+  private async oauthQrAccount(qrId: string): Promise<
+    | { status: 'pending' | 'expired' }
+    | { status: 'complete'; accountToken: string; account: string; isAdmin: boolean }
+  > {
     const value = requireRecord(await this.publicRequest<unknown>(
       `/api/v1/auth/oauth/qr/${encodeURIComponent(qrId)}`,
       { method: 'GET' },
@@ -393,22 +533,7 @@ export class HostServerApi {
     if (typeof account.account !== 'string' || account.account.length === 0 || typeof account.isAdmin !== 'boolean') {
       throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid account profile.', false)
     }
-    const authorization = {
-      accountToken: value.token,
-      account: account.account,
-      authorizationMethod: 'account' as const,
-    }
-    try {
-      await this.register(identity, authorization, epoch, generation)
-    } catch (error) {
-      if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
-      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
-      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
-    }
-    return {
-      status: 'complete',
-      authorization: { method: 'account', account: account.account, isAdmin: account.isAdmin },
-    }
+    return { status: 'complete', accountToken: value.token, account: account.account, isAdmin: account.isAdmin }
   }
 
   async authorizeHostWithCode(identity: HostIdentity, code: string, options?: { requireMissingCredentials?: boolean }): Promise<DeviceAuthorization> {
@@ -613,15 +738,21 @@ export class HostServerApi {
     return parseAuthorizedPeer(result)
   }
 
-  async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
+  async discoverHostGateway(identity: HostIdentity): Promise<{ origin: string; source: 'cache' | 'discovery' } | undefined> {
     this.bindIdentity(identity)
-    const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
-    if (cached) return cached.origin === this.baseUrl ? undefined : cached.origin
-    const route = await this.discoverGateway('/api/v1/routing/host')
-    if (route) {
-      await this.store.saveGateway(this.baseUrl, identity.deviceId, route.lane, route.origin).catch(() => undefined)
+    if (!this.bypassHostGatewayCache) {
+      const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
+      if (cached) return { origin: cached.origin, source: 'cache' }
     }
-    return route?.origin === this.baseUrl ? undefined : route?.origin
+    const route = await this.discoverGateway('/api/v1/routing/host')
+    if (!route) return undefined
+    try {
+      await this.store.saveGateway(this.baseUrl, identity.deviceId, route.lane, route.origin)
+      this.bypassHostGatewayCache = false
+    } catch {
+      this.bypassHostGatewayCache = true
+    }
+    return { origin: route.origin, source: 'discovery' }
   }
 
   protected async discoverGateway(path: string, signal?: AbortSignal): Promise<GatewayRoute | undefined> {
@@ -633,14 +764,20 @@ export class HostServerApi {
       if (error instanceof ServerApiError && error.status === 404 &&
           (['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED'].includes(error.code) ||
            error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
+      if (error instanceof ServerApiError && error.phase === undefined) {
+        throw new ServerApiError(error.code, error.message, error.retryable, error.status, 'gateway_discovery', error.reason)
+      }
       throw error
     }
     const gateway = parseGatewayRoute(this.baseUrl, route)
-    if (!gateway) throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
+    if (!gateway) throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false, undefined, 'gateway_discovery')
     return gateway
   }
 
-  forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }
+  forgetHostGateway(): Promise<void> {
+    this.bypassHostGatewayCache = true
+    return this.store.forgetGateway()
+  }
 
   async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl): Promise<RtcIceServer[]> {
     const result = await this.request<{ iceServers?: unknown }>(
@@ -726,17 +863,24 @@ export class HostServerApi {
     epoch: number,
     generation: string | undefined,
   ): Promise<void> {
-    this.assertCredentialsEpoch(epoch)
-    const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        v: 1,
-        device: this.deviceDescriptor(identity),
-      }),
-    }, authorization.accountToken)
-    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
-      authorizationMethod: authorization.authorizationMethod,
-      account: authorization.account,
+    // Registering an existing device invalidates its previous tokens on the Server.
+    // Fence the request itself so a slow login cannot revoke a newer grant.
+    await this.withRefreshLock(async () => {
+      await this.store.requireGeneration(generation)
+      await this.store.requireIdentity(identity.deviceId)
+      this.assertCredentialsEpoch(epoch)
+      const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register', {
+        method: 'POST',
+        body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity) }),
+      }, authorization.accountToken)
+      this.assertCredentialsEpoch(epoch)
+      await this.saveEnrollmentWhileLocked(epoch, {
+        serverUrl: this.baseUrl,
+        deviceId: identity.deviceId,
+        authorizationMethod: authorization.authorizationMethod,
+        account: authorization.account,
+        ...validateTokens(tokens),
+      })
     })
   }
 
@@ -916,7 +1060,7 @@ export class ServerApiError extends SafeCodedError {
     message: string,
     readonly retryable: boolean,
     readonly status?: number,
-    readonly phase?: 'credential_lookup' | 'credential_refresh',
+    readonly phase?: 'credential_lookup' | 'credential_refresh' | 'gateway_discovery',
     readonly reason?: CredentialLookupFailure | 'refresh_token_expired' | 'http_error' | 'invalid_json' | 'invalid_error_envelope' | 'timeout' | 'network_error',
   ) { super(code, message) }
 }

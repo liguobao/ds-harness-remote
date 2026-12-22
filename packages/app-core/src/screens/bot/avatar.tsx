@@ -13,7 +13,7 @@ export function BotAvatar({ bot, size = 40 }: {
   bot: Pick<BotEntry, 'id'> & Partial<Pick<BotEntry, 'avatar' | 'color' | 'engine' | 'model' | 'appliedModel'>>
   size?: number
 }) {
-  const { scheme } = useTheme()
+  const { scheme, colors, highContrast } = useTheme()
   const uid = useId().replace(/:/g, '')
   const [brokenImage, setBrokenImage] = useState('')
   const rawImage = bot.avatar?.image && bot.avatar.image !== brokenImage ? bot.avatar.image : undefined
@@ -25,7 +25,13 @@ export function BotAvatar({ bot, size = 40 }: {
     return (
       <Image
         source={{ uri: rawImage }}
-        style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.round(size * 0.28),
+          borderWidth: highContrast ? Math.max(1, Math.round(size * 0.04)) : 0,
+          borderColor: colors.outline,
+        }}
         onError={() => setBrokenImage(rawImage)}
       />
     )
@@ -33,10 +39,13 @@ export function BotAvatar({ bot, size = 40 }: {
   const shape = resolveAvatarShape(bot.avatar?.shape, bot.id)
   const character = avatarCharacterOf(shape)
   const color = resolveAvatarColor(bot.color, bot.id)
-  const fill = resolveAvatarFill(color, scheme)
+  const fill = resolveAvatarFill(color, scheme, highContrast)
+  const auroraStops = highContrast && scheme === 'light'
+    ? ['#15803D', '#0E7490', '#1D4ED8']
+    : ['#A4FFB0', '#00F0E4', '#2E9EF7']
   return <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
     <Defs>
-      <LinearGradient id={`${uid}paint`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#A4FFB0" /><Stop offset=".42" stopColor="#00F0E4" /><Stop offset="1" stopColor="#2E9EF7" /></LinearGradient>
+      <LinearGradient id={`${uid}paint`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={auroraStops[0]} /><Stop offset=".42" stopColor={auroraStops[1]} /><Stop offset="1" stopColor={auroraStops[2]} /></LinearGradient>
       <Mask id={`${uid}eyes`} x="0" y="0" width="100" height="100" maskUnits="userSpaceOnUse">
         <Rect width="100" height="100" fill="white" />
         {character.eyes.map(([x, y, w, h, tilt], i) => <Rect key={i} x={x - w / 2} y={y - h / 2} width={w} height={h} rx={w / 2} fill="black" rotation={tilt} origin={`${x}, ${y}`} />)}
@@ -48,6 +57,7 @@ export function BotAvatar({ bot, size = 40 }: {
       {Boolean(character.shade) && <Path d={character.shade!} fill="#000" opacity={.14} />}
       {Boolean(character.light) && <Path d={character.light!} fill="#fff" opacity={.16} />}
     </G>
+    {highContrast && <Rect x={2} y={2} width={96} height={96} rx={24} fill="none" stroke={colors.outline} strokeWidth={4} />}
   </Svg>
 }
 
@@ -136,8 +146,18 @@ export function RoomAvatar({
   avatar?: { image?: string }
   size?: number
 }) {
+  const { colors, highContrast } = useTheme()
   if (typeof avatar?.image === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(avatar.image)) {
-    return <Image source={{ uri: avatar.image }} style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }} />
+    return <Image
+      source={{ uri: avatar.image }}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.28),
+        borderWidth: highContrast ? Math.max(1, Math.round(size * 0.04)) : 0,
+        borderColor: colors.outline,
+      }}
+    />
   }
   const shown = members.slice(0, 3)
   if (shown.length === 0) return null

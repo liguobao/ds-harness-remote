@@ -5,6 +5,9 @@ import type { AttentionItem } from '@ds-harness-remote/protocol'
 import { resolveAttentionBackendIdentity } from '../../lib/attention-backend'
 import { strings } from '../../locales/i18n'
 import type { ColorScheme, ThemeColors } from '../../ui/theme'
+import { useTheme } from '../../ui/theme-context'
+import { useReduceMotion } from '../../ui/use-reduce-motion'
+import { ActivityStatusGlyph } from '../chat/activity-card-shared'
 import { computeNextCountdownDelayMs, formatDetachedCountdown } from './model'
 import type { AttentionInboxStyles } from './styles'
 import {
@@ -118,10 +121,19 @@ export function AttentionInboxItemRow({
   palette: AttentionSurfacePalette
   styles: AttentionInboxStyles
 }) {
-  const visual = attentionStatusVisual(item.status, colors, scheme)
+  const { highContrast } = useTheme()
+  const reduceMotion = useReduceMotion()
+  const visual = attentionStatusVisual(item.status, colors, scheme, highContrast)
   const StatusIcon = visual.Icon
   const backendMeta = resolveAttentionBackendIdentity(item)
   const backendAccent = scheme === 'dark' ? backendMeta.accentDark : backendMeta.accentLight
+  const isRunning = item.status === 'running'
+  const isCompleted = item.status === 'completed_unread'
+  // Running/completed live in their own titled sections, so the status pill
+  // text would only repeat the section header. A leading glyph (spinning arc
+  // for running, solid check for completed) scans as a column instead and
+  // matches the chat activity glyphs.
+  const showLeadingStatusGlyph = isRunning || isCompleted
   const titleText = item.sessionTitle.trim().length > 0
     ? item.sessionTitle.trim()
     : strings.sessions.untitled
@@ -148,17 +160,28 @@ export function AttentionInboxItemRow({
         pressed && !disabled && styles.rowPressed,
       ]}
     >
+      {showLeadingStatusGlyph && (
+        <View style={styles.statusGlyphSlot}>
+          {isCompleted
+            ? <ActivityStatusGlyph visual="completed" colors={colors} size={20} />
+            : reduceMotion
+              ? <StatusIcon size={18} color={visual.fg} strokeWidth={2.1} />
+              : <ActivityStatusGlyph visual="running" colors={colors} size={20} />}
+        </View>
+      )}
       <View style={styles.rowBody}>
         <View style={styles.badgeRow}>
-          <View
-            style={[
-              styles.statusPill,
-              { backgroundColor: visual.bg, borderColor: visual.border },
-            ]}
-          >
-            <StatusIcon size={12} color={visual.fg} strokeWidth={2.1} />
-            <Text style={[styles.statusPillText, { color: visual.fg }]}>{visual.label}</Text>
-          </View>
+          {!showLeadingStatusGlyph && (
+            <View
+              style={[
+                styles.statusPill,
+                { backgroundColor: visual.bg, borderColor: visual.border },
+              ]}
+            >
+              <StatusIcon size={12} color={visual.fg} strokeWidth={2.1} />
+              <Text style={[styles.statusPillText, { color: visual.fg }]}>{visual.label}</Text>
+            </View>
+          )}
           <View style={styles.backendPill}>
             <BackendGlyphBadge
               accent={backendAccent}
@@ -175,7 +198,7 @@ export function AttentionInboxItemRow({
             />
           )}
         </View>
-        <Text style={styles.rowTitle} numberOfLines={1}>{titleText}</Text>
+        <Text style={[styles.rowTitle, isCompleted && styles.rowTitleFinished]} numberOfLines={1}>{titleText}</Text>
         {item.workspaceLabel ? (
           <Text style={styles.rowWorkspace} numberOfLines={1}>{item.workspaceLabel}</Text>
         ) : null}
@@ -209,7 +232,10 @@ export function AttentionInboxSections({
     <>
       {sections.map(section => (
         <View key={section.key} style={styles.sectionBlock}>
-          <Text style={styles.sectionHeader}>{section.title}</Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionHeader}>{section.title}</Text>
+            <Text style={styles.sectionCountText}>{section.data.length}</Text>
+          </View>
           <View style={[styles.sectionCard, disabled && styles.sectionCardMuted]}>
             {section.data.map((item, idx) => (
               <AttentionInboxItemRow

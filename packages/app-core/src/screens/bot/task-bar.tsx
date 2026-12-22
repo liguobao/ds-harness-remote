@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { ArrowDownToLine, ChevronRight, Layers, Send, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { object, objects, text, type BotObject, type BotRemoteClient } from '../../services/bot-catalog'
@@ -66,7 +67,7 @@ export function BotTaskBar({
           onPress={onMoveToBackground}
           accessibilityRole="button"
           accessibilityLabel={s.bots.moveToBackground}
-          style={({ pressed }) => [localStyles.bgChip, pressed && { opacity: 0.72 }]}
+          style={({ pressed }) => [localStyles.bgChip, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
         >
           <ArrowDownToLine size={14} color={colors.ink} />
           <Text style={localStyles.bgChipText}>{s.bots.moveToBackground}</Text>
@@ -83,7 +84,7 @@ export function BotTaskBar({
             onPress={() => onSelectTask(task)}
             accessibilityRole="button"
             accessibilityLabel={label}
-            style={({ pressed }) => [localStyles.taskChip, pressed && { opacity: 0.72 }]}
+            style={({ pressed }) => [localStyles.taskChip, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
           >
             <View style={[localStyles.statusDot, { backgroundColor: running ? colors.ink : colors.muted }]} />
             <Layers size={13} color={colors.muted} />
@@ -215,8 +216,7 @@ export function BotTaskDetailModal({
         </ScrollView>
 
         <View style={localStyles.followupRow}>
-          <TextInput
-            selectionColor={colors.primary}
+          <ThemedTextInput
             value={followup}
             onChangeText={setFollowup}
             placeholder={s.bots.message}
@@ -268,8 +268,8 @@ const createTaskStyles = (colors: ThemeColors) =>
       paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     bgChipText: {
       ...type.caption,
@@ -287,8 +287,8 @@ const createTaskStyles = (colors: ThemeColors) =>
       paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     statusDot: {
       width: 6,

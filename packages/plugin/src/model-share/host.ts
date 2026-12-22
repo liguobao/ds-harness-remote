@@ -29,6 +29,12 @@ import {
   type SharedModel,
 } from './protocol.js'
 import type { HostLendingPolicy, ModelShareStoreFile } from './settings-store.js'
+import {
+  ROUTE_SEPARATOR,
+  parseRouteKey,
+  restoreLegacyBorrowedSources,
+  routeKey,
+} from './replay-source.js'
 
 /** One image buffered in memory for a single borrowed request. */
 export interface StagedImage {
@@ -121,6 +127,7 @@ interface ActiveStream {
   /** The model this stream is consuming, so a policy change can re-check it. */
   route: { provider: string; model: string }
   chunks: StreamChunk[]
+  chunkBytes: number[]
   bufferedBytes: number
   finished?: { reason: string; failure?: ModelShareFailure }
   abort: AbortController
@@ -134,9 +141,10 @@ interface ActiveStream {
   imagesReleased: boolean
 }
 
-const ROUTE_SEPARATOR = '::'
 const MAX_BUFFERED_BYTES = 512 * 1024
-const MAX_BUFFERED_CHUNKS = 512
+const MAX_BUFFERED_CHUNKS = 4096
+/** Cap per-drain batches to stay within modelShareChunkResponseSchema's 513-chunk wire bound. */
+const MAX_DRAIN_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
 const MAX_HOST_STAGED_IMAGE_BYTES = 64 * 1024 * 1024
 const STREAM_IDLE_MS = 60_000
@@ -184,18 +192,7 @@ function thrownProviderFailure(error: unknown): ModelShareFailure {
   return providerFailure(merged)
 }
 
-export function routeKey(provider: string, model: string): string {
-  return `${provider}${ROUTE_SEPARATOR}${model}`
-}
-
-export function parseRouteKey(key: string): { provider: string; model: string } | undefined {
-  const index = key.indexOf(ROUTE_SEPARATOR)
-  if (index <= 0) return undefined
-  const provider = key.slice(0, index)
-  const model = key.slice(index + ROUTE_SEPARATOR.length)
-  if (provider === '' || model === '') return undefined
-  return { provider, model }
-}
+export { parseRouteKey, routeKey }
 
 /** Decide whether `provider/model` is shared. */
 export function grantAllows(policy: HostLendingPolicy, provider: string, model: string): boolean {
@@ -281,6 +278,8 @@ export class ModelShareHost {
     private readonly deviceId: string = '',
     private readonly concurrency: HostLendingBudget = { active: 0 },
     private readonly controlAllowed: () => boolean = () => true,
+    /** This lending Host's own device id, used to unwrap legacy borrower history. */
+    private readonly localHostId?: string,
   ) {}
 
   /** `model.share.attach` — stage one image in memory for a single request. */
@@ -523,6 +522,7 @@ export class ModelShareHost {
         deviceId,
         route: { provider: route.provider, model: route.model },
         chunks: [],
+        chunkBytes: [],
         bufferedBytes: 0,
         abort,
         notify: [],
@@ -630,10 +630,11 @@ export class ModelShareHost {
   private async pump(active: ActiveStream, provider: string, model: string, request: OpenRequest): Promise<void> {
     try {
       const requestAttachments = this.buildRequestAttachments(active)
+      const messages = restoreLegacyBorrowedSources(request.messages, this.localHostId)
       const options: Record<string, unknown> = {
         provider,
         model,
-        messages: request.messages,
+        messages,
         ...(request.system === undefined ? {} : { system: request.system }),
         signal: active.abort.signal,
         ...(requestAttachments === undefined ? {} : { attachments: requestAttachments }),
@@ -658,11 +659,13 @@ export class ModelShareHost {
           const failure = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: 'The model response exceeded the buffering limit.' }
           active.abort.abort()
           active.chunks.push({ type: 'finish', reason: { kind: 'error', failure } })
+          active.chunkBytes.push(0)
           active.finished = { reason: 'error', failure }
           this.wake(active)
           break
         }
         active.chunks.push(forwarded)
+        active.chunkBytes.push(bytes)
         active.bufferedBytes += bytes
         this.wake(active)
         if (forwarded.type === 'finish') {
@@ -719,10 +722,13 @@ export class ModelShareHost {
       await this.waitForChunks(active, request.waitMs ?? 0)
     }
 
-    const chunks = active.chunks.splice(0, active.chunks.length)
-    active.bufferedBytes = 0
-    const finished = active.finished
-    if (finished !== undefined && active.chunks.length === 0) {
+    const chunks = active.chunks.splice(0, MAX_DRAIN_CHUNKS)
+    const drainedBytes = active.chunkBytes.splice(0, chunks.length)
+    let subtracted = 0
+    for (const size of drainedBytes) subtracted += size
+    active.bufferedBytes = active.chunks.length === 0 ? 0 : Math.max(0, active.bufferedBytes - subtracted)
+    const finished = active.chunks.length === 0 ? active.finished : undefined
+    if (finished !== undefined) {
       this.release(active.streamId, finished.reason)
     }
     return {

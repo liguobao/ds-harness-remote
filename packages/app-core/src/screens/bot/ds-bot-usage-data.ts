@@ -119,8 +119,9 @@ export function buildDsBotUsageView(
   rawUsage: BotObject | null | undefined,
   rangeId: UsageRangeId,
   scheme: ColorScheme = 'light',
+  highContrast = false,
 ): UsageViewSummary {
-  const seriesPalette = chartSeriesPalette(scheme)
+  const seriesPalette = chartSeriesPalette(scheme, highContrast)
   const usage = object(rawUsage)
   const owners = objects(usage.owners)
   const models = objects(usage.models)

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, View } from 'react-native'
-import { triggerLightHaptic } from './haptics'
+import { triggerSelectionHaptic } from './haptics'
 import { isDarkHex } from './theme'
 import { useTheme, type ThemeColors } from './theme-context'
 import { useReduceMotion } from './use-reduce-motion'
@@ -17,13 +17,17 @@ interface ToggleProps {
   onValueChange?: (value: boolean) => void
   disabled?: boolean
   accessibilityLabel?: string
+  haptic?: boolean
   trackColor?: unknown
   thumbColor?: unknown
 }
 
-export function Toggle({ value, onValueChange, disabled = false, accessibilityLabel }: ToggleProps) {
+export function Toggle({ value, onValueChange, disabled = false, accessibilityLabel, haptic = true }: ToggleProps) {
   const { colors } = useTheme()
   const needsDarkThumb = colors.onPrimary !== undefined && isDarkHex(colors.onPrimary)
+  // Dark high contrast: the lifted disabled token (#999999) would drop the
+  // white off-thumb below 3:1, so the off-track uses the border token there.
+  const trackOffColor = colors.outlineWidth > 0 && isDarkHex(colors.background) ? colors.border : colors.disabled
   if (Platform.OS === 'ios') {
     return (
       <Switch
@@ -31,14 +35,15 @@ export function Toggle({ value, onValueChange, disabled = false, accessibilityLa
         onValueChange={onValueChange}
         disabled={disabled}
         accessibilityLabel={accessibilityLabel}
-        trackColor={{ false: colors.disabled, true: colors.primary }}
+        trackColor={{ false: trackOffColor, true: colors.primary }}
         thumbColor={needsDarkThumb ? (value ? colors.onPrimary : colors.white) : undefined}
-        ios_backgroundColor={colors.disabled}
+        ios_backgroundColor={trackOffColor}
       />
     )
   }
   return (
     <AndroidToggle
+      haptic={haptic}
       value={value}
       onValueChange={onValueChange}
       disabled={disabled}
@@ -47,12 +52,7 @@ export function Toggle({ value, onValueChange, disabled = false, accessibilityLa
   )
 }
 
-function AndroidToggle({ value, onValueChange, disabled = false, accessibilityLabel }: {
-  value: boolean
-  onValueChange?: (value: boolean) => void
-  disabled?: boolean
-  accessibilityLabel?: string
-}) {
+function AndroidToggle({ value, onValueChange, disabled = false, accessibilityLabel, haptic }: ToggleProps) {
   const styles = useThemedStyles(createStyles)
   const reduceMotion = useReduceMotion()
   const progress = useRef(new Animated.Value(value ? 1 : 0)).current
@@ -84,7 +84,7 @@ function AndroidToggle({ value, onValueChange, disabled = false, accessibilityLa
       hitSlop={8}
       onPress={(e) => {
         e?.stopPropagation?.()
-        triggerLightHaptic()
+        if (haptic) triggerSelectionHaptic()
         onValueChange?.(!value)
       }}
       style={disabled ? styles.disabled : undefined}
@@ -107,7 +107,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: TRACK_HEIGHT / 2,
       padding: INSET,
       justifyContent: 'center',
-      backgroundColor: colors.disabled,
+      backgroundColor: colors.outlineWidth > 0 && isDarkHex(colors.background) ? colors.border : colors.disabled,
       overflow: 'hidden',
     },
     trackActive: {
@@ -129,6 +129,8 @@ function createStyles(colors: ThemeColors) {
       borderRadius: THUMB_SIZE / 2,
       backgroundColor: colors.onPrimary ?? colors.white,
     },
-    disabled: { opacity: 0.5 },
+    // High contrast keeps touches of the wash only: the track/thumb token
+    // colors carry the state, full-strength opacity would undo them.
+    disabled: { opacity: colors.outlineWidth > 0 ? 0.75 : 0.5 },
   })
 }

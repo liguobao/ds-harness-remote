@@ -8,6 +8,12 @@
  * clears it before `sendMessage` runs.
  */
 
+// While a file uploads, the submitted prefix is locked but Ask Agent may append
+// quotes for the next draft. Never consume a replacement draft on completion.
+export function remainingDraftQuotes(live: string[], submitted: readonly string[]): string[] {
+  return submitted.every((text, i) => live[i] === text) ? live.slice(submitted.length) : live
+}
+
 /** Reason a send attempt must not start. */
 export type SubmitIntent = 'submit' | 'offline' | 'ignore'
 
@@ -81,6 +87,30 @@ export function resolveHarnessSendMode(input: {
  */
 export function shouldShowExpandCorner(input: { draft: string; contentHeight: number }): boolean {
   return input.draft.split('\n').length >= 5 || input.contentHeight > 110
+}
+
+export type HardwareEnterActionInput = {
+  editable: boolean
+  sendDisabled: boolean
+  sending: boolean
+  stopping: boolean
+  /** Whether the dual busy-send actions (`steer` / `queue`) are currently active. */
+  busyActionsActive: boolean
+}
+
+export type HardwareEnterAction = 'submit' | 'busy-preferred' | 'ignore'
+
+/**
+ * Resolve what a plain hardware-keyboard Enter press should do in the composer.
+ * Never stops an active run when the composer is empty, and mirrors the disabled
+ * gates of both the regular Send button and the dual busy-send actions.
+ */
+export function resolveHardwareEnterAction(input: HardwareEnterActionInput): HardwareEnterAction {
+  if (!input.editable || input.sending || input.sendDisabled) return 'ignore'
+  if (input.busyActionsActive) {
+    return input.stopping ? 'ignore' : 'busy-preferred'
+  }
+  return 'submit'
 }
 
 /**

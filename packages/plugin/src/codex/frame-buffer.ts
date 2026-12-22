@@ -1,4 +1,5 @@
 import { createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
+import { mayExceedJsonUtf8Limit } from '../frame-size-guard.js'
 import type { SafeLogger } from '../logging.js'
 import {
   extractFrameItemId,
@@ -11,11 +12,13 @@ import {
 export const MAX_BUFFERED_CODEX_FRAMES = 200
 const MAX_BUFFERED_CODEX_THREADS = 64
 const CODEX_FRAME_BUFFER_TTL_MS = 5 * 60_000
+const CODEX_GLOBAL_PRUNE_INTERVAL_MS = 30_000
 const MAX_STREAM_ID_PROBE = 'x'.repeat(128)
+const CODEX_ENVELOPE_UPPER_BOUND_BYTES = 512
 
+// The domain sends current thread settings separately on every open.
 const THREAD_METADATA_METHODS: ReadonlySet<string> = new Set([
   'thread/name/updated',
-  'thread/settings/updated',
   'dsh/goalStatus',
   'thread/status/changed',
   'thread/archived',
@@ -52,11 +55,13 @@ export interface BufferedCodexThread {
   frames: BufferedCodexFrame[]
   truncated: boolean
   truncatedAtSeq: number
+  unordered?: boolean
 }
 
 export class CodexFrameBuffer {
   private readonly recentFrames = new Map<string, BufferedCodexThread>()
   private nextBufferSeq = 1
+  private lastGlobalPruneAt = 0
 
   constructor(
     private readonly logger: SafeLogger,
@@ -79,6 +84,7 @@ export class CodexFrameBuffer {
 
   clear(): void {
     this.recentFrames.clear()
+    this.lastGlobalPruneAt = 0
   }
 
   bufferFrame(threadId: string, frame: { method: string; params: unknown }, receivedAt = Date.now()): void {
@@ -90,17 +96,23 @@ export class CodexFrameBuffer {
       })
       return
     }
-    this.pruneFrameBuffer(undefined, receivedAt)
+    this.pruneFrameBuffer(threadId, receivedAt)
+    const pruneInterval = Math.min(this.ttlMs, CODEX_GLOBAL_PRUNE_INTERVAL_MS)
+    if (receivedAt - this.lastGlobalPruneAt >= pruneInterval || receivedAt < this.lastGlobalPruneAt) {
+      this.pruneFrameBuffer(undefined, receivedAt)
+    }
     const entry = this.recentFrames.get(threadId) ?? { frames: [], truncated: false, truncatedAtSeq: 0 }
     this.recentFrames.delete(threadId)
+    const previous = entry.frames.at(-1)
+    if (previous !== undefined && receivedAt < previous.at) entry.unordered = true
     entry.frames.push({ seq: this.nextBufferSeq++, method: frame.method, params: frame.params, at: receivedAt })
-    while (entry.frames.length > this.maxFrames) {
-      entry.frames.shift()
+    if (entry.frames.length > this.maxFrames) {
+      entry.frames = entry.frames.slice(entry.frames.length - this.maxFrames)
       entry.truncated = true
       entry.truncatedAtSeq = this.nextBufferSeq
     }
     this.recentFrames.set(threadId, entry)
-    this.evictExcessBufferedThreads()
+    this.evictExcessBufferedThreads(receivedAt)
   }
 
   async replayBufferedFrames(
@@ -236,19 +248,43 @@ export class CodexFrameBuffer {
       nextTruncatedAtSeq = this.nextBufferSeq
     }
     this.recentFrames.delete(threadId)
-    this.recentFrames.set(threadId, { frames: combined, truncated: nextTruncated, truncatedAtSeq: nextTruncatedAtSeq })
+    const unordered = existing?.unordered === true || hasUnorderedTimestamps(combined)
+    this.recentFrames.set(threadId, {
+      frames: combined,
+      truncated: nextTruncated,
+      truncatedAtSeq: nextTruncatedAtSeq,
+      ...(unordered ? { unordered: true } : {}),
+    })
     this.evictExcessBufferedThreads()
   }
 
   private pruneFrameBuffer(threadId?: string, now = Date.now()): void {
     const validAfter = now - this.ttlMs
     const pruneEntry = (id: string, entry: BufferedCodexThread): void => {
-      const next = entry.frames.filter(frame => frame.at >= validAfter)
-      if (next.length === 0) {
-        this.recentFrames.delete(id)
+      const frames = entry.frames
+      if (frames.length === 0) {
+        this.deleteThread(id)
         return
       }
-      if (next.length < entry.frames.length) {
+      if (!entry.unordered) {
+        if (frames[0]!.at >= validAfter) return
+        if (frames[frames.length - 1]!.at < validAfter) {
+          this.deleteThread(id)
+          return
+        }
+        let firstValid = 1
+        while (firstValid < frames.length && frames[firstValid]!.at < validAfter) firstValid += 1
+        entry.frames = frames.slice(firstValid)
+        entry.truncated = true
+        entry.truncatedAtSeq = this.nextBufferSeq
+        return
+      }
+      const next = frames.filter(frame => frame.at >= validAfter)
+      if (next.length === 0) {
+        this.deleteThread(id)
+        return
+      }
+      if (next.length < frames.length) {
         entry.truncated = true
         entry.truncatedAtSeq = this.nextBufferSeq
       }
@@ -259,20 +295,32 @@ export class CodexFrameBuffer {
       if (entry !== undefined) pruneEntry(threadId, entry)
       return
     }
+    this.lastGlobalPruneAt = now
     for (const [id, entry] of this.recentFrames) {
       pruneEntry(id, entry)
     }
   }
 
-  private evictExcessBufferedThreads(): void {
+  private evictExcessBufferedThreads(now = Date.now()): void {
+    if (this.recentFrames.size <= this.maxThreads) return
+    this.pruneFrameBuffer(undefined, now)
     while (this.recentFrames.size > this.maxThreads) {
       const oldest = this.recentFrames.keys().next().value
       if (oldest === undefined) break
-      this.recentFrames.delete(oldest)
+      this.deleteThread(oldest)
     }
   }
 }
 
+function hasUnorderedTimestamps(frames: ReadonlyArray<{ at: number }>): boolean {
+  for (let i = 1; i < frames.length; i += 1) {
+    if (frames[i]!.at < frames[i - 1]!.at) return true
+  }
+  return false
+}
+
 function isOversizedCodexFrame(frame: { method: string; params: unknown }): boolean {
+  const envelopeBudget = CODEX_ENVELOPE_UPPER_BOUND_BYTES + frame.method.length * 6
+  if (!mayExceedJsonUtf8Limit(frame.params, MAX_SECURE_MESSAGE_BYTES - envelopeBudget)) return false
   return encodeMessage(createEvent('codex.app.frame', { streamId: MAX_STREAM_ID_PROBE, frame })).byteLength > MAX_SECURE_MESSAGE_BYTES
 }

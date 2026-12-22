@@ -224,14 +224,14 @@ const createPopoverStyles = (colors: ThemeColors) =>
       elevation: 12,
     },
     cardLight: {
-      backgroundColor: hexToRgba(colors.surface, 0.96),
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      backgroundColor: colors.outlineWidth > 0 ? colors.surface : hexToRgba(colors.surface, 0.96),
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     cardDark: {
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     row: {
       flexDirection: 'row',
@@ -244,14 +244,14 @@ const createPopoverStyles = (colors: ThemeColors) =>
     },
     rowSelected: {
       backgroundColor: colors.primarySoft,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderColor: colors.primary,
     },
     rowPressed: {
       backgroundColor: colors.grouped,
     },
     rowDisabled: {
-      opacity: 0.4,
+      opacity: colors.outlineWidth > 0 ? 0.8 : 0.4,
     },
     label: {
       flex: 1,

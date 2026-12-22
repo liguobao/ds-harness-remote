@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { ArrowUp, FileText, Trash2 } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import {
@@ -70,8 +71,7 @@ function MemoryAskBar({
 
   return (
     <View style={styles.memoryAskBar}>
-      <TextInput
-        selectionColor={colors.primary}
+      <ThemedTextInput
         value={askDraft}
         onChangeText={onChangeDraft}
         placeholder={s.bots.memoryAskPlaceholder}

@@ -23,7 +23,8 @@ import type {
 } from '@ds-harness-remote/webrtc'
 import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@ds-harness-remote/webrtc'
 import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
-import { isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
+import type { SafeLogger } from './logging.js'
+import { externalNativeRtcFailureReason, isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
 
 interface WeriftModule {
   RTCPeerConnection: new (config?: WeriftConfig) => WeriftPeerConnection
@@ -146,15 +147,37 @@ interface NativeDataChannel {
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
   const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase()
   const inProcess = backend === 'native-inprocess' && !isElectronRuntime()
-  const nativeFactory = backend === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
+  const useWerift = backend === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
+  const nativeFactory = useWerift
     ? undefined
     : inProcess
       ? await loadNativeRtcFactory().catch(() => undefined)
       : await loadExternalNativeRtcFactory().catch(() => undefined)
+  // Resolve once for the native SDP/trickle filter and any werift fallback.
+  // Avoid adding a route probe to native hosts without Hyper-V adapters.
+  if (options.preferredHostIpv4Candidates === undefined && options.routeTargets?.length
+    && (process.platform === 'win32' || options.interfaces !== undefined)
+    && Object.keys(options.interfaces ?? networkInterfaces()).some(name => HYPERV_SWITCH.test(name))) {
+    const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs)
+    options = { ...options, preferredHostIpv4Candidates }
+  }
   const factory = nativeFactory === undefined
     ? await loadWeriftFactory(options)
     : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options)
+  if (!useWerift && !inProcess && nativeFactory === undefined && factory !== undefined) warnNativeFallback(options.logger)
   return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
+}
+
+const warnedFallback = new WeakSet<SafeLogger>()
+
+function warnNativeFallback(logger?: SafeLogger): void {
+  if (logger === undefined || warnedFallback.has(logger)) return
+  warnedFallback.add(logger)
+  logger.warn('native WebRTC helper unavailable; falling back to werift', {
+    reason: externalNativeRtcFailureReason(),
+    platform: process.platform,
+    arch: process.arch,
+  })
 }
 
 export function shouldUseWeriftForLinuxLibc(platform: NodeJS.Platform, glibcVersion: string | undefined): boolean {
@@ -164,9 +187,19 @@ export function shouldUseWeriftForLinuxLibc(platform: NodeJS.Platform, glibcVers
 function linuxGlibcVersion(): string | undefined {
   if (process.platform !== 'linux') return undefined
   try {
-    const report = process.report.getReport() as { header?: { glibcVersionRuntime?: unknown } }
-    const version = report.header?.glibcVersionRuntime
-    return typeof version === 'string' ? version : undefined
+    const reporter = process.report
+    // Resolving active sockets in a diagnostic report can block the control
+    // handshake for seconds. Only the libc header is needed here.
+    if (!('excludeNetwork' in reporter) || typeof reporter.excludeNetwork !== 'boolean') return undefined
+    const previous = reporter.excludeNetwork
+    try {
+      reporter.excludeNetwork = true
+      const report = reporter.getReport() as { header?: { glibcVersionRuntime?: unknown } }
+      const version = report.header?.glibcVersionRuntime
+      return typeof version === 'string' ? version : undefined
+    } finally {
+      reporter.excludeNetwork = previous
+    }
   } catch { return undefined }
 }
 
@@ -275,6 +308,7 @@ export function wrapNativeRuntimeFallbackFactory(
   const warmFallback = (): Promise<RtcPeerConnectionFactory | undefined> => {
     pending ??= loadFallbackFactory().then(factory => {
       resolved = factory
+      if (factory !== undefined) warnNativeFallback(options.logger)
       return factory
     })
     return pending
@@ -493,6 +527,7 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
 }
 
 export interface WeriftFactoryOptions {
+  logger?: SafeLogger
   interfaces?: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>
   preferredHostIpv4Candidates?: readonly string[]
   routeTargets?: readonly string[]
@@ -691,12 +726,12 @@ export function detectHostIpv4Candidates(
   const routePreference = new Map(preferredHostIpv4Candidates.map((ip, index) => [ip, 10_000 - index]))
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
-    const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name)
-    if (interfaceScore === undefined) continue
     for (const address of addresses) {
       if (address.internal || !isIpv4Family(address.family)) continue
       const ip = address.address
       if (!isUsableIpv4(ip)) continue
+      const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name, routePreference.has(ip))
+      if (interfaceScore === undefined) continue
       if (tailscale ? !isCgnat(ip) : isCgnat(ip)) continue
       candidates.push({
         name,
@@ -767,11 +802,14 @@ function shouldUseLocalCandidate(candidate: WeriftCandidate, allowedHostAddresse
  */
 export function wrapLocalCandidateFilterFactory(
   factory: RtcPeerConnectionFactory,
-  options: Pick<WeriftFactoryOptions, 'interfaces'> = {},
+  options: Pick<WeriftFactoryOptions, 'interfaces' | 'preferredHostIpv4Candidates'> = {},
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      const blockedHostAddresses = detectBlockedHostAddresses(options.interfaces ?? networkInterfaces())
+      const blockedHostAddresses = detectBlockedHostAddresses(
+        options.interfaces ?? networkInterfaces(),
+        options.preferredHostIpv4Candidates,
+      )
       const raw = factory.create(configuration)
       let onIceCandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
 
@@ -860,12 +898,12 @@ export function wrapLocalCandidateFilterFactory(
 
 export function detectBlockedHostAddresses(
   interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>,
+  preferredHostIpv4Candidates: readonly string[] = [],
 ): Set<string> {
   const allowed = new Set<string>()
   const blocked = new Set<string>()
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
-    const physical = physicalInterfaceScore(name) !== undefined
     for (const { address, internal } of addresses) {
       if (internal) continue
       const normalized = normalizeHostAddress(address)
@@ -878,7 +916,7 @@ export function detectBlockedHostAddresses(
         }
         continue
       }
-      if (physical) {
+      if (physicalInterfaceScore(name, preferredHostIpv4Candidates.includes(address)) !== undefined) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized)
         continue
       }
@@ -1013,9 +1051,20 @@ function parseIceCandidate(candidate: RtcIceCandidateInit): WeriftCandidate | un
   }
 }
 
-function physicalInterfaceScore(name: string): number | undefined {
+const VIRTUAL_INTERFACE_PATTERN = /^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/
+const HYPERV_SWITCH = /^vEthernet \((.+)\)$/i
+const HYPERV_INTERNAL_SWITCH = /^(?:wsl|default switch|nat|internal|private)\b/i
+
+function physicalInterfaceScore(name: string, routed = false): number | undefined {
   const value = name.toLowerCase()
-  if (/^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|veth|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/.test(value)) {
+  if (value.startsWith('veth')) {
+    // Linux veth pairs and internal switches are never uplinks. A custom
+    // Hyper-V name alone cannot tell us which address carries the route.
+    const switchName = HYPERV_SWITCH.exec(value)?.[1]?.trim()
+    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) return undefined
+    if (switchName !== 'external switch' && !routed) return undefined
+  }
+  if (VIRTUAL_INTERFACE_PATTERN.test(value)) {
     return undefined
   }
   if (/^(eth|eno|ens|enp)/.test(value)) return 500

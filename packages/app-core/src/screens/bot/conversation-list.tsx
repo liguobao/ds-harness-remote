@@ -8,6 +8,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native'
+import { ArrowDown } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { object, objects, text, type BotEntry, type BotObject, type BotRemoteClient, type BotRoom, type BotState } from '../../services/bot-catalog'
 import { pollRoomRows, preferredRoomRows, ROOM_ROWS_INTERVAL_MS, ROOM_ROWS_LEGACY_INTERVAL_MS, ROOM_ROWS_LEGACY_MISSES, type RoomRowsPoll } from '../../services/bot-room-rows'
@@ -16,9 +17,12 @@ import { useAppStore } from '../../state/store'
 import type { UiArtifact } from '../../state/ui-artifacts'
 import type { ChatItem, ToolActivity } from '../../types'
 import { NativeMarkdown } from '../../ui/markdown'
+import { useResponsiveLayout } from '../../ui/responsive'
+import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ChatActivityGroup, ChatItemView } from '../chat/messages'
 import { reachedHistoryEdge } from '../chat/history-gesture'
+import { createStyles as createChatStyles } from '../chat/styles'
 import { IntelligentUiCard } from '../intelligent-ui-card'
 import { BotAsideCard } from './aside'
 import { BotSettledCard, BotViewCard } from './cards'
@@ -34,6 +38,8 @@ export interface ConversationScrollController {
   followEndIfAtEnd: () => void
   cancelFollowEnd: () => void
   scrollToEndAnimated: () => void
+  awayFromEnd: boolean
+  jumpToLatest: () => void
   markManualScroll: () => void
   clearHistoryGesture: () => void
   resetToEnd: () => void
@@ -47,6 +53,13 @@ export interface ConversationScrollController {
 export function useConversationScrollController(): ConversationScrollController {
   const listRef = useRef<FlatList<BotChatRow>>(null)
   const atEnd = useRef(true)
+  const [awayFromEnd, setAwayFromEnd] = useState(false)
+  const awayFromEndRef = useRef(false)
+  const syncAwayFromEnd = useCallback((away: boolean) => {
+    if (awayFromEndRef.current === away) return
+    awayFromEndRef.current = away
+    setAwayFromEnd(away)
+  }, [])
   const scrolling = useRef(false)
   const historyGesture = useRef<number | null>(null)
   const scrollFrame = useRef<number | undefined>(undefined)
@@ -72,12 +85,35 @@ export function useConversationScrollController(): ConversationScrollController 
   }, [followEnd])
 
   const scrollToEndAnimated = useCallback(() => {
+    historyGesture.current = null
+    cancelFollowEnd()
+    atEnd.current = true
+    syncAwayFromEnd(false)
     listRef.current?.scrollToEnd({ animated: true })
-  }, [])
+  }, [cancelFollowEnd, syncAwayFromEnd])
+
+  // One-tap jump back to the newest row after reading history. Instant (not
+  // animated) like the chat page's jumpToLatest: a long virtualized list
+  // cannot reliably animate to a not-yet-rendered end on Android. The RAF
+  // pass re-asserts the end once rows below finish re-measuring. Both calls
+  // share scrollFrame, so a later followEnd cancels this frame and vice versa.
+  const jumpToLatest = useCallback(() => {
+    historyGesture.current = null
+    cancelFollowEnd()
+    atEnd.current = true
+    scrolling.current = false
+    syncAwayFromEnd(false)
+    listRef.current?.scrollToEnd({ animated: false })
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = undefined
+      if (atEnd.current) listRef.current?.scrollToEnd({ animated: false })
+    })
+  }, [cancelFollowEnd, syncAwayFromEnd])
 
   const markManualScroll = useCallback(() => {
     atEnd.current = false
-  }, [])
+    syncAwayFromEnd(true)
+  }, [syncAwayFromEnd])
 
   const clearHistoryGesture = useCallback(() => {
     historyGesture.current = null
@@ -87,16 +123,18 @@ export function useConversationScrollController(): ConversationScrollController 
     historyGesture.current = null
     atEnd.current = true
     scrolling.current = false
+    syncAwayFromEnd(false)
     followEnd()
-  }, [followEnd])
+  }, [followEnd, syncAwayFromEnd])
 
   const updateAtEnd = useCallback((nativeEvent: NativeScrollEvent, onReachHistoryEdge?: () => void) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent
     atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 90
+    syncAwayFromEnd(!atEnd.current)
     if (scrolling.current && !atEnd.current && reachedHistoryEdge(historyGesture, contentOffset.y)) {
       onReachHistoryEdge?.()
     }
-  }, [])
+  }, [syncAwayFromEnd])
 
   const finishScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>, onReachHistoryEdge?: () => void) => {
     updateAtEnd(event.nativeEvent, onReachHistoryEdge)
@@ -135,6 +173,8 @@ export function useConversationScrollController(): ConversationScrollController 
     followEndIfAtEnd,
     cancelFollowEnd,
     scrollToEndAnimated,
+    awayFromEnd,
+    jumpToLatest,
     markManualScroll,
     clearHistoryGesture,
     resetToEnd,
@@ -332,7 +372,15 @@ export function BotConversationList({
   onDownloadPresented,
   perform,
 }: BotConversationListProps) {
+  const { colors } = useTheme()
   const styles = useThemedStyles(createBotStyles)
+  const chatStyles = useThemedStyles(createChatStyles)
+  const { contentMaxWidth } = useResponsiveLayout()
+  // Same readable column as the chat page's jump-to-latest button (and this
+  // screen's composer): without width 100% the column shrink-wraps the
+  // button and the layer's alignItems centers it instead of pinning it to
+  // the column's right edge.
+  const readableColumn = { width: '100%' as const, maxWidth: contentMaxWidth, alignSelf: 'center' as const }
   const canLoadOlder = showLoadOlder && !olderLoading && !olderBusy && ready && connected
   const loadPreviousPage = () => {
     if (!canLoadOlder) return
@@ -342,9 +390,10 @@ export function BotConversationList({
     else void earlierPage()
   }
 
-  return (
+  const conversationList = (
     <FlatList
       ref={scroll.listRef}
+      style={{ flex: 1 }}
       data={ready ? rows : []}
       keyExtractor={item => item.key}
       renderItem={({ item, index }) => (
@@ -404,7 +453,7 @@ export function BotConversationList({
                 accessibilityLabel={s.bots.loadOlder}
                 disabled={!canLoadOlder}
                 onPress={loadPreviousPage}
-                style={({ pressed }) => [styles.earlierPill, pressed && { opacity: 0.72 }]}
+                style={({ pressed }) => [styles.earlierPill, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
               >
                 <Text style={styles.earlierPillText}>{s.bots.loadOlder}</Text>
               </Pressable>
@@ -479,6 +528,28 @@ export function BotConversationList({
         </View>
       )}
     />
+  )
+  return (
+    <View style={styles.flex}>
+      {conversationList}
+      {scroll.awayFromEnd && (
+        <View pointerEvents="box-none" style={chatStyles.latestTurnLayer}>
+          <View pointerEvents="box-none" style={[readableColumn, chatStyles.latestTurnColumn]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={s.chat.jumpToLatest}
+              onPress={scroll.jumpToLatest}
+              hitSlop={6}
+              style={({ pressed }) => [chatStyles.latestTurnButton, pressed && chatStyles.latestTurnButtonPressed]}
+            >
+              {/* Frosted scrim only: the list scrolls beneath this chip. */}
+              <View style={chatStyles.latestTurnGlass} collapsable={false} pointerEvents="none" />
+              <ArrowDown size={20} color={colors.ink} strokeWidth={2.4} />
+            </Pressable>
+          </View>
+        </View>
+      )}
+    </View>
   )
 }
 

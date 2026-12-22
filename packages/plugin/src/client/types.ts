@@ -19,6 +19,8 @@ export interface RemoteStatus {
   available: boolean
   controlUnavailable?: boolean
   remoteToolsEnabled?: boolean
+  taskNotificationsEnabled?: boolean
+  sidebarEntry?: SidebarEntryStyle
   startupError?: {
     code: string
     message: string
@@ -38,6 +40,23 @@ export interface RemoteStatus {
     phase: 'checking-host' | 'authorizing-peer' | 'probing' | 'connected'
     activeTransports?: RemoteTransportPreference[]
   }
+  attention?: {
+    hostId: string
+    revision: number
+    items: ReadonlyArray<{
+      id: string
+      backend: string
+      acpAdapter?: string
+      mode: string
+      workspaceId?: string
+      workspaceLabel?: string
+      sessionId: string
+      sessionTitle: string
+      status: string
+      summary?: string
+      updatedAt: number
+    }>
+  }
   remoteFeatures?: {
     commandList: boolean
     terminal?: boolean
@@ -50,6 +69,7 @@ export interface RemoteStatus {
     claude?: boolean
     hermes?: boolean
     kimi?: boolean
+    copilot?: boolean
     workspaceTypes?: ReadonlyArray<{ id: string; name: string; capability: string; available: boolean }>
   }
   network?: RemoteNetworkDetails
@@ -162,6 +182,8 @@ export interface CursorWorkspaceView extends RemoteWorkspaceView {
 }
 
 export interface RemoteWorkspaceSelection {
+  /** Desktop-only receipt carried through workspace reload. Never sent to the Host. */
+  notification?: { id: string; updatedAt?: number }
   targetDeviceId: string
   workspaceId: string
   backend?: string
@@ -202,9 +224,14 @@ interface PluginSettings {
   role?: 'host' | 'client' | 'both'
   serverUrl?: string
   terminal?: { enabled?: boolean }
+  hive?: { enabled?: boolean }
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   remoteTools?: { enabled?: boolean }
+  remoteRpcAllowlist?: string[]
+  remoteRpcPluginGrants?: import('../remote-rpc-plugins.js').RemoteRpcPlugin[]
+  dsBotEnabled?: boolean
+  notifications?: { enabled?: boolean }
   forceRelay?: boolean
   logLevel?: 'debug' | 'info' | 'warn' | 'error'
   reconnect?: boolean | {
@@ -240,6 +267,13 @@ export interface SidebarEntryPreference {
  * enabled. `undefined` before the initial settings read or preference publish
  * settles. Owned by the client entry point.
  */
+/** Desktop task completion alerts. Owned by the client entry point. */
+export interface TaskNotificationsPreference {
+  read: () => boolean
+  subscribe: (listener: () => void) => () => void
+  publish: (enabled: boolean) => void
+}
+
 export interface RemoteToolsPreference {
   read: () => boolean | undefined
   subscribe: (listener: () => void) => () => void
@@ -250,6 +284,7 @@ export interface RemoteToolsPreference {
 export type PortalRenderer = (children: unknown, container: Element) => unknown
 
 export interface PluginSettingsView {
+  remoteRpcPlugins?: import('../remote-rpc-plugins.js').RemoteRpcPlugin[]
   config: PluginSettings
   deviceName: string
   writable: boolean

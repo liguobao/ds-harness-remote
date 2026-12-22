@@ -1,0 +1,7 @@
+{
+  "capability": "remote.history.filter-tools.v1",
+  "params": { "compact": true, "filterTools": true },
+  "legacy": { "compact": true },
+  "invalid": { "compact": false, "filterTools": true },
+  "filteredPage": { "records": [], "hasMore": true, "compactOldestSeq": 42 }
+}

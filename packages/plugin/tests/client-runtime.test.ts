@@ -402,6 +402,8 @@ describe('ClientModeRuntime Host account control', () => {
 
   it('completes direct then TURN then Relay startup with a twenty-second Server budget', async () => {
     vi.useFakeTimers()
+    let turnEnabled = true
+    let parallelConnections = false
     const clientKeys = generateKeyPair(new Uint8Array(32).fill(41))
     const hostKeys = generateKeyPair(new Uint8Array(32).fill(42))
     const identity = { schemaVersion: 1, deviceId: 'client-1', name: 'Client', fingerprint: 'CLIENT', ...clientKeys }
@@ -426,9 +428,11 @@ describe('ClientModeRuntime Host account control', () => {
         if (frame.type === 'hello') this.receive('hello.ack', {
           protocol: 1, serverVersion: 'test', connectionSessionId: this.id, heartbeatIntervalMs: 25000,
           maxControlFrameBytes: 65536, maxRelayFrameBytes: 1048576,
-          capabilities: ['transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay'], webrtcFallbackTimeoutMs: 20000,
+          capabilities: ['transport.lan', 'transport.p2p', ...(turnEnabled ? ['transport.turn'] : []), 'transport.relay'], webrtcFallbackTimeoutMs: 20000,
         })
-        if (frame.type === 'connect.request') this.receive('connect.accepted', { connectionId: this.id })
+        if (frame.type === 'connect.request') this.receive('connect.accepted', {
+          connectionId: this.id, ...(parallelConnections ? { parallelConnections: true } : {}),
+        })
         if (frame.type === 'secure.handshake') {
           const noise = new NoiseIkSession({ role: 'responder', localPrivateKey: hostKeys.privateKey,
             localPublicKey: hostKeys.publicKey, remotePublicKey: clientKeys.publicKey,
@@ -506,6 +510,27 @@ describe('ClientModeRuntime Host account control', () => {
       await candidate.client.close()
       expect(state.connected).toBe(connected)
       expect(connected.client.getStats().mode).toBe('Relay')
+      // A TURN attempt on a gateway without TURN would create an extra
+      // Relay connection, then immediately discard it before the handshake.
+      turnEnabled = false
+      discoverPeerGateway.mockResolvedValue(primary)
+      await runScenarios([true, false].map(parallel => ({
+        name: `direct to Relay without TURN, parallel=${parallel}`,
+        run: async () => {
+          parallelConnections = parallel
+          const start = sockets.length
+          const pending = state.connection.connect('host-1', undefined, { background: true })
+          await vi.advanceTimersByTimeAsync(21000)
+          const fallback = await pending
+          try {
+            const attempts = sockets.slice(start)
+            expect(attempts.map(socket => socket.sent.find(frame => frame.type === 'connect.request')?.payload.preferredTransports))
+              .toEqual([['lan', 'p2p', 'relay'], ['relay']])
+            expect(attempts.flatMap(socket => socket.sent).filter(frame => frame.type === 'secure.handshake')).toHaveLength(1)
+            expect(fallback.client.getStats().mode).toBe('Relay')
+          } finally { await fallback.client.close() }
+        },
+      })))
       state.connected = undefined
     } finally {
       await connected?.client.close()
@@ -2142,6 +2167,7 @@ function config(): ResolvedConfig {
     modelShare: { enabled: true },
     terminal: { enabled: false },
     httpServerAllowlist: [],
+    remoteRpcAllowlist: [],
     sidebar: { entry: 'standard' },
     loopback: { ports: [] },
     enabled: true,

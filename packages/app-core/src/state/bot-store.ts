@@ -15,6 +15,7 @@ import {
   type BotState,
 } from '../services/bot-catalog'
 import type { RemoteSession } from '../types'
+import { triggerLightHaptic, triggerSelectionHaptic } from '../ui/haptics'
 import { getConnectionGeneration, requireBotClient, useAppStore } from './store'
 
 export interface BotContextMenuTarget {
@@ -667,6 +668,8 @@ export const useBotTeamStore = create<BotTeamStoreState>((set, get) => ({
       const value = await client.value.call(operation, payload ?? null, signal)
       if (get().scope !== scope) return { ok: false }
       result = { ok: true, value }
+      if (operation === 'set-flags') triggerSelectionHaptic()
+      else if (operation === 'approval-answer' || operation === 'answer-question') triggerLightHaptic()
       if (operation === 'create-bot' || operation === 'duplicate-bot' || operation === 'create-room') {
         const id = text(object(value).id)
         if (id) set({ selectedId: id, detailsOpen: false })

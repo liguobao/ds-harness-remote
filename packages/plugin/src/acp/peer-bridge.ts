@@ -1,4 +1,4 @@
-import { imageFrameParts } from '../image-frame.js'
+import { encodeImageFrameParts } from '../image-frame.js'
 import { compactHistory } from '../compact-history.js'
 import { acpToolStreamSchema } from './method-policy.js'
 import type {
@@ -24,11 +24,17 @@ import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import type { AcpRemoteGateway } from './gateway.js'
 import { createTransferSchemas, PeerTransferStore } from '../virtual-peer-transfer.js'
+import { publishWithEncoded, type EncodedRemoteMessage } from '../encoded-message.js'
 
 export type PublishAcpFrame = (
   event: 'agent.acp.frame' | 'agent.acp.stream.closed' | 'agent.acp.catalog.changed',
   data: AgentAcpFrameData | AgentAcpStreamClosedData | AcpSessionArchivedData,
 ) => Promise<void>
+
+export interface PreparedAcpInbound {
+  readonly data: AgentAcpFrameData
+  readonly encoded: EncodedRemoteMessage
+}
 
 const streamOpenSchema = z.object({
   streamId: z.string().min(1).max(128),
@@ -49,6 +55,7 @@ const MAX_ACTIVE_TRANSFERS = 2
 /** Per-authenticated-connection state for the Cursor Remote domain. */
 export class AcpPeerBridge {
   compactHistoryEnabled = false
+  filterHistoryTools = false
   private readonly toolControllers = new Map<string, AbortController>()
   private readonly streams = new Map<string, { sessionId: string; token: symbol }>()
   private readonly pendingReleaseSessions = new Set<string>()
@@ -73,6 +80,16 @@ export class AcpPeerBridge {
     return this.callDomain(input, true)
   }
 
+  // These descriptors are supplied only by the local operator. They never
+  // come from the Remote method envelope, including during pre-prompt loads.
+  async callHive(input: unknown): Promise<unknown> {
+    this.requireOpen()
+    const raw = process.env.DSH_REMOTE_HIVE_MCP_SERVERS
+    if (!raw) return this.call(input)
+    const servers = z.array(z.object({ name: z.string().min(1) }).passthrough()).parse(JSON.parse(raw))
+    return this.domain.call(this.context.connectionId, input, undefined, servers)
+  }
+
   maxSecureMessageBytes(): number {
     return this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
   }
@@ -86,7 +103,7 @@ export class AcpPeerBridge {
     try {
       const result = await this.domain.call(this.context.connectionId, input, signal)
       signal?.throwIfAborted()
-      return this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory' ? compactHistory(result) : result
+      return this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory' ? compactHistory(result, this.filterHistoryTools) : result
     } catch (error) {
       if (logFailure) {
         this.logger?.warn('Cursor call failed', {
@@ -184,8 +201,10 @@ export class AcpPeerBridge {
       for await (const value of source) {
         if (controller.signal.aborted || this.closed || this.streams.get(streamId)?.token !== token) break
         const data = { streamId, frame: { method: 'dsh/workspaceTool', params: { value } } }
-        if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > this.maxSecureMessageBytes()) throw new Error('Oversized workspace tool frame')
-        await this.publish('agent.acp.frame', data)
+        const eventMessage = createEvent('agent.acp.frame', data)
+        const encodedEvent = encodeMessage(eventMessage)
+        if (encodedEvent.byteLength > this.maxSecureMessageBytes()) throw new Error('Oversized workspace tool frame')
+        await publishWithEncoded(this.publish, 'agent.acp.frame', data, { message: eventMessage, bytes: encodedEvent })
       }
     } catch { reason = 'failed' }
     finally {
@@ -288,7 +307,25 @@ export class AcpPeerBridge {
     return { closed, transferId: params.transferId }
   }
 
-  async publishInbound(sessionId: string, frame: { method: string; params: unknown }, replayed = false): Promise<void> {
+  prepareInbound(sessionId: string, frame: { method: string; params: unknown }, replayed = false): PreparedAcpInbound {
+    // Always address live frames by session id. Explicit stream ids are still
+    // tracked for interest/backpressure, but Clients match session-scoped
+    // delivery after reconnects when stream ids diverge.
+    const data: AgentAcpFrameData = {
+      streamId: `session:${sessionId}`, frame,
+      hostTurnActive: this.domain.hasTurnInFlight(sessionId),
+      ...(replayed ? { replayed: true } : {}),
+    }
+    const message = createEvent('agent.acp.frame', data)
+    return { data, encoded: { message, bytes: encodeMessage(message) } }
+  }
+
+  async publishInbound(
+    sessionId: string,
+    frame: { method: string; params: unknown },
+    replayed = false,
+    prepared?: PreparedAcpInbound,
+  ): Promise<void> {
     if (this.closed) throw new RpcError('ACP_CONNECTION_CLOSED', 'The ACP connection is closed.')
     const streamIds = [...this.streams.entries()]
       .filter(([id, entry]) => !this.toolControllers.has(id) && entry.sessionId === sessionId)
@@ -298,17 +335,10 @@ export class AcpPeerBridge {
         method: frame.method,
       })
     }
-    // Always address live frames by session id. Explicit stream ids are still
-    // tracked for interest/backpressure, but Clients match session-scoped
-    // delivery after reconnects when stream ids diverge.
-    const data: AgentAcpFrameData = {
-      streamId: `session:${sessionId}`, frame,
-      hostTurnActive: this.domain.hasTurnInFlight(sessionId),
-      ...(replayed ? { replayed: true } : {}),
-    }
+    const inbound = prepared ?? this.prepareInbound(sessionId, frame, replayed)
     const limit = this.maxSecureMessageBytes()
-    const parts = encodeMessage(createEvent('agent.acp.frame', data)).byteLength <= limit
-      ? [data] : imageFrameParts('agent.acp.frame', data, limit)
+    const parts = inbound.encoded.bytes.byteLength <= limit
+      ? [inbound] : encodeImageFrameParts('agent.acp.frame', inbound.data, limit)
     if (!parts) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId)
@@ -320,7 +350,7 @@ export class AcpPeerBridge {
     try {
       for (const part of parts) {
         if (this.closed) return
-        await this.publish('agent.acp.frame', part)
+        await publishWithEncoded(this.publish, 'agent.acp.frame', part.data, part.encoded)
       }
     } catch (error) {
       this.logger?.warn('ACP frame publish failed', {

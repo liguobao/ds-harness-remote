@@ -148,6 +148,9 @@ export async function cacheDownload(
     const s = await openStore()
     const { randomUUID } = await import('expo-crypto')
     const entry: Entry = { key: ref.key, id: randomUUID(), stat, stored: 0 }
+    // Refreshing a preview must not discard a verified export of the same revision.
+    const prior = s.entries.find(item => item.key === ref.key)
+    if (prior?.android && sameFileIdentity(prior.stat, stat)) entry.android = prior.android
     const dir = s.root + entry.id + '/'
     await s.fs.makeDirectoryAsync(dir, { intermediates: true })
     try {
@@ -223,6 +226,17 @@ export async function currentAndroidExport(
   return info?.exists && info.md5 === entry.android.md5 && store?.entries.includes(entry) ? entry.android.uri : undefined
 }
 
+// Losing the encrypted payload does not imply that the system export was removed.
+// Keep its receipt for the separate online version and local checksum checks.
+async function dropPayload(s: Store, entry: Entry) {
+  const remaining = s.entries.filter(item => item !== entry)
+  if (entry.android) {
+    const { key, stat, android } = entry
+    remaining.push({ key, stat, android, id: (await import('expo-crypto')).randomUUID(), stored: 0, receiptOnly: true })
+  }
+  await publish(s, remaining)
+}
+
 export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | undefined> {
   if (!ref || ref.epoch !== epoch) return
   return exclusive(async () => {
@@ -236,7 +250,7 @@ export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | u
     if (!entry || entry.receiptOnly) return
     const dir = s.root + entry.id + '/'
     if (!(await s.fs.getInfoAsync(dir)).exists) {
-      await publish(s, s.entries.filter(item => item !== entry))
+      await dropPayload(s, entry)
       return
     }
     if (s.entries[0] !== entry) await publish(s, [entry, ...s.entries.filter(item => item !== entry)])
@@ -255,7 +269,7 @@ export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | u
       } catch {
         if (!signal?.aborted && ref.epoch === epoch) {
           await exclusive(async () => {
-            if (s === store && s.entries.includes(entry)) await publish(s, s.entries.filter(item => item !== entry))
+            if (s === store && s.entries.includes(entry)) await dropPayload(s, entry)
           }).catch(() => {})
         }
         throw new DownloadUnavailable()

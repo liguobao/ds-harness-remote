@@ -21,6 +21,7 @@ import { ClaudeAcpClient } from '../src/acp/adapters/claude-process.js'
 import { CursorAcpClient } from '../src/acp/adapters/cursor-process.js'
 import { HermesAcpClient } from '../src/acp/adapters/hermes-process.js'
 import { KimiAcpClient } from '../src/acp/adapters/kimi-process.js'
+import { CopilotAcpClient } from '../src/acp/adapters/copilot-process.js'
 import { opencodeHasNativeApi } from '../src/acp/adapters/opencode-native-api.js'
 import { OpencodeAcpClient } from '../src/acp/adapters/opencode-process.js'
 import { SafeLogger } from '../src/logging.js'
@@ -54,6 +55,54 @@ async function makeTempDir(): Promise<string> {
 }
 
 describe('Windows ACP executable filtering and .cmd/.bat spawn safety', () => {
+  it('launches the Windows npm Codex binary hidden without a second spawn', async () => {
+    const prefix = 'C:\\Program Files\\npm'
+    const scope = win32.join(prefix, 'node_modules', '@openai')
+    const root = win32.join(scope, 'codex')
+    const nested = win32.join(root, 'node_modules', '@openai', 'codex-win32-x64')
+    const hoisted = win32.join(scope, 'codex-win32-arm64')
+    const args = ['app-server', '-c', 'thread_unload_delay_secs=0']
+    await runScenarios([
+      { name: 'nested x64', arch: 'x64', dir: nested },
+      { name: 'hoisted arm64', arch: 'arm64', dir: hoisted },
+      { name: 'bundled vendor', arch: 'x64', dir: root },
+      { name: 'missing native binary', arch: 'x64', dir: undefined },
+      { name: 'unrelated wrapper', arch: 'x64', dir: nested, other: true },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        const relative = `node_modules\\${row.other ? '@other' : '@openai'}\\codex\\bin\\codex.js`
+        const script = win32.join(prefix, relative)
+        const shim = `"%_prog%" "%dp0%\\${relative}" %*`
+        const triple = row.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc'
+        const exe = row.dir && win32.join(row.dir, 'vendor', triple, 'bin', 'codex.exe')
+        const hooks = {
+          platform: 'win32' as const,
+          arch: row.arch as NodeJS.Architecture,
+          lookupPath: () => win32.join(prefix, 'codex.cmd'),
+          isFile: (file: string) => file === script || file === exe,
+          nodeExecPath: 'electron.exe',
+          isElectron: true,
+        }
+        const options = { env: { PATH: prefix } }
+        const sync = resolveSpawnTarget('codex', args, options, { ...hooks, readFileSync: () => shim })
+        const asyncTarget = await resolveSpawnTargetAsync('codex', args, options, { ...hooks, readFile: async () => shim })
+        expect(asyncTarget).toEqual(sync)
+        const native = !row.other && exe
+        expect(sync).toEqual({
+          file: native || 'electron.exe',
+          args: native ? args : [script, ...args],
+          options: {
+            windowsHide: true,
+            env: native
+              ? { PATH: prefix, CODEX_MANAGED_BY_NPM: '1', CODEX_MANAGED_PACKAGE_ROOT: root }
+              : { PATH: prefix, ELECTRON_RUN_AS_NODE: '1' },
+          },
+        })
+      },
+    })))
+  })
+
   it('filters extensionless POSIX shims on win32 and prioritizes .exe over .cmd/.bat/.com', async () => {
     const dir = await makeTempDir()
     const posixShim = join(dir, 'claude-agent-acp')
@@ -219,6 +268,7 @@ describe('Windows ACP executable filtering and .cmd/.bat spawn safety', () => {
       { name: 'claude', client: new ClaudeAcpClient('claude-agent-acp.cmd', logger, throwSpawn), code: 'CLAUDE_BINARY_UNAVAILABLE' },
       { name: 'hermes', client: new HermesAcpClient('hermes.cmd', logger, throwSpawn), code: 'HERMES_BINARY_UNAVAILABLE' },
       { name: 'kimi', client: new KimiAcpClient('kimi.cmd', logger, throwSpawn), code: 'KIMI_BINARY_UNAVAILABLE' },
+      { name: 'copilot', client: new CopilotAcpClient('copilot.cmd', logger, throwSpawn), code: 'COPILOT_BINARY_UNAVAILABLE' },
       { name: 'opencode', client: new OpencodeAcpClient('opencode.cmd', logger, throwSpawn), code: 'OPENCODE_BINARY_UNAVAILABLE' },
       { name: 'antigravity', client: new AntigravityAcpClient('agy.cmd', logger, throwSpawn, { sessionWorker: true }), code: 'ANTIGRAVITY_BINARY_UNAVAILABLE' },
     ] as const

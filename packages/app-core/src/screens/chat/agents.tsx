@@ -369,8 +369,8 @@ const createCardStyles = (colors: ThemeColors) =>
       gap: spacing.xs,
       paddingVertical: spacing.xs,
       minHeight: 48,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.separator,
+      borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     rowPressed: {
       backgroundColor: colors.surfaceStrong,

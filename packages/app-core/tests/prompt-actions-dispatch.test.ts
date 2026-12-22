@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
 vi.mock('react-native', () => ({ AppState: { addEventListener: vi.fn() }, Platform: { OS: 'android' } }))
 vi.mock('expo-modules-core', () => ({}))
@@ -29,6 +30,16 @@ vi.mock('expo-secure-store', () => ({
   deleteItemAsync: async () => undefined,
 }))
 vi.mock('../src/services/rpc-id', () => ({ createNativeRpcId: () => 'rpc-dispatch-1' }))
+const hapticMocks = vi.hoisted(() => ({
+  light: vi.fn(),
+  selection: vi.fn(),
+  result: vi.fn(),
+}))
+vi.mock('../src/ui/haptics', () => ({
+  triggerLightHaptic: hapticMocks.light,
+  triggerSelectionHaptic: hapticMocks.selection,
+  triggerResultHaptic: hapticMocks.result,
+}))
 
 import { createPromptActions } from '../src/state/prompt-actions'
 import { resolveOptimisticAcpTitle } from '../src/state/prompt-dispatch'
@@ -221,7 +232,7 @@ describe('prompt-actions sendMessage dispatch stages', () => {
 
     expect(await harness.actions.sendMessage('/compact')).toBe('sent')
     expect(compactSessionTracked).toHaveBeenCalledOnce()
-    expect(compactSessionTracked).toHaveBeenCalledWith(session.sessionId)
+    expect(compactSessionTracked).toHaveBeenCalledWith(session.sessionId, { onStatus: expect.any(Function) })
     expect(sessionExecuteCommand).not.toHaveBeenCalled()
     expect(sessionPrompt).not.toHaveBeenCalled()
     expect(harness.getState().messages[session.sessionId]).toEqual([])
@@ -231,6 +242,290 @@ describe('prompt-actions sendMessage dispatch stages', () => {
       sessionId: session.sessionId,
       text: 'Compaction still running on host',
     })
+  })
+
+  it('keeps a tracked compaction independent of normal messages and rejects competing commands', async () => {
+    const session: RemoteSession = { sessionId: 'compact', backend: 'harness', updatedAt: 1, running: false, blank: false }
+    let finish!: () => void
+    const pending = new Promise(resolve => { finish = () => resolve({ kind: 'unconfirmed', message: 'check the Host' }) })
+    const compactSessionTracked = vi.fn(() => pending)
+    const sessionExecuteCommand = vi.fn(async () => ({ kind: 'ok', text: 'unrelated' }))
+    const sessionPrompt = vi.fn(async () => undefined)
+    const proxy = { supportsAsyncCompaction: true, compactSessionTracked, sessionExecuteCommand, sessionPrompt }
+    const harness = createHarnessHarness(session, { runtime: { connection: { requireProxy: () => proxy } } })
+
+    const compact = harness.actions.sendMessage('/compact')
+    expect(await harness.actions.sendMessage('new draft')).toBe('sent')
+    expect(sessionPrompt).toHaveBeenCalledOnce()
+    expect(await harness.actions.sendMessage('/goal')).toBe('rejected')
+    expect(sessionExecuteCommand).not.toHaveBeenCalled()
+    expect(await harness.actions.sendMessage('/compact')).toBe('rejected')
+    expect(compactSessionTracked).toHaveBeenCalledOnce()
+    harness.setState({ busyAction: 'approval:other' })
+    finish()
+    expect(await compact).toBe('sent')
+    expect(harness.getState().commandResult).toEqual({ sessionId: session.sessionId, text: 'check the Host' })
+    expect(harness.getState().busyAction).toBe('approval:other')
+    harness.setState({ busyAction: undefined })
+    expect(await harness.actions.sendMessage('/goal')).toBe('sent')
+    expect(sessionExecuteCommand).toHaveBeenCalledOnce()
+  })
+
+  it('cancels only the active compaction and ignores stale cancellation outcomes', async () => {
+    const targets = ['same', 'other', 'reopened', 'reconnected', 'next'] as const
+    const outcomes = ['missing', 'error', 'unconfirmed', 'wrongOperation', 'wrongSession', 'cancelled'] as const
+    await runScenarios(targets.flatMap(target => outcomes.map(outcome => ({
+      name: `${target} / ${outcome}`,
+      run: async () => {
+        const session: RemoteSession = { sessionId: 'A', backend: 'harness', updatedAt: 1, running: false, blank: false }
+        let finish!: () => void
+        let respond!: () => void
+        let round = 0
+        const proxy = {
+          supportsAsyncCompaction: true,
+          sessionPrompt: vi.fn(async () => undefined),
+          sessionCancel: vi.fn(),
+          compactSessionTracked: vi.fn((sessionId, { onStatus }) => new Promise(resolve => {
+            const operationId = ++round === 1 ? 'first' : 'next'
+            onStatus({ sessionId, operationId, state: 'running' })
+            finish = () => resolve({ kind: 'settled', status: { sessionId, operationId, state: 'succeeded', message: 'finished' } })
+          })),
+          cancelTrackedCompaction: vi.fn(),
+          cancelCompaction: vi.fn(() => new Promise((resolve, reject) => {
+            respond = () => outcome === 'error' ? reject(new Error('timeout'))
+              : resolve(outcome === 'missing' ? undefined : {
+                sessionId: outcome === 'wrongSession' ? 'B' : 'A',
+                operationId: outcome === 'wrongOperation' ? 'other' : 'first',
+                state: outcome === 'unconfirmed' ? outcome : 'cancelled',
+                message: 'reply',
+              })
+          })),
+        }
+        const harness = createHarnessHarness(session, { runtime: { connection: { requireProxy: () => proxy } } })
+        let compact = harness.actions.sendMessage('/compact')
+        expect(await harness.actions.sendMessage('another message')).toBe('sent')
+        const stop = harness.actions.stopSession()
+        const duplicate = harness.actions.stopSession()
+        expect(proxy.cancelCompaction.mock.calls).toEqual([['A', 'first']])
+        expect(proxy.cancelTrackedCompaction).not.toHaveBeenCalled()
+
+        if (target === 'other' || target === 'reopened') {
+          harness.runtime.sessionLoadGeneration++
+          harness.setState({ selectedSession: { ...session, sessionId: 'B' } })
+          if (target === 'reopened') {
+            harness.runtime.sessionLoadGeneration++
+            harness.setState({ selectedSession: session })
+          }
+        } else if (target === 'reconnected') {
+          harness.runtime.connectionGeneration++
+        } else if (target === 'next') {
+          finish()
+          await compact
+          compact = harness.actions.sendMessage('/compact')
+        }
+        const newer = { sessionId: harness.getState().selectedSession.sessionId, text: 'newer' }
+        if (target !== 'same') harness.setState({ error: 'newer', commandResult: newer })
+        respond()
+        await Promise.all([stop, duplicate])
+        expect(proxy.sessionCancel).not.toHaveBeenCalled()
+        expect(proxy.compactSessionTracked).toHaveBeenCalledTimes(target === 'next' ? 2 : 1)
+        if (target === 'same') {
+          void harness.actions.stopSession()
+          expect(proxy.cancelCompaction).toHaveBeenCalledOnce()
+        }
+        if (target !== 'same') {
+          expect(harness.getState().error).toBe('newer')
+          expect(harness.getState().commandResult).toEqual(newer)
+        } else if (outcome === 'cancelled') {
+          expect(harness.getState().commandResult).toMatchObject({ sessionId: 'A', text: 'reply' })
+        } else {
+          expect(harness.getState().error).toBeTruthy()
+        }
+        finish()
+        await compact
+      },
+    }))))
+  })
+
+  it('waits for this command’s Host operation ID and never looks up or cancels another operation', async () => {
+    const session: RemoteSession = { sessionId: 'A', backend: 'harness', updatedAt: 1, running: false, blank: false }
+    let progress!: (sessionId: string, operationId: string) => void
+    let finish!: () => void
+    const proxy = {
+      supportsAsyncCompaction: true,
+      compactSessionTracked: vi.fn((sessionId, { onStatus }) => new Promise(resolve => {
+        progress = (id, operationId) => onStatus({ sessionId: id, operationId, state: 'running' })
+        finish = () => resolve({ kind: 'settled', status: { sessionId, operationId: 'active', state: 'succeeded' } })
+      })),
+      cancelCompaction: vi.fn(async () => ({ sessionId: 'A', operationId: 'active', state: 'cancelling' })),
+      cancelTrackedCompaction: vi.fn(),
+      sessionCancel: vi.fn(),
+    }
+    const { actions, getState } = createHarnessHarness(session, { runtime: { connection: { requireProxy: () => proxy } } })
+    const compact = actions.sendMessage('/compact')
+    progress('B', 'other')
+    progress('A', '')
+    await actions.stopSession()
+    expect(getState().error).toBeTruthy()
+    expect(proxy.cancelCompaction).not.toHaveBeenCalled()
+    progress('A', 'active')
+    progress('A', 'different')
+    expect(proxy.cancelCompaction).not.toHaveBeenCalled()
+    await actions.stopSession()
+    expect(proxy.cancelCompaction.mock.calls).toEqual([['A', 'active']])
+    expect(getState().error).toBeUndefined()
+    expect(proxy.cancelTrackedCompaction).not.toHaveBeenCalled()
+    expect(proxy.sessionCancel).not.toHaveBeenCalled()
+    finish()
+    await compact
+  })
+
+  it('stops regular turns, other commands and legacy compactions without probing tracked operations', async () => {
+    await runScenarios(['normal', '/goal', '/compact'].map(input => ({
+      name: input,
+      run: async () => {
+        const session: RemoteSession = { sessionId: 'A', backend: 'harness', updatedAt: 1, running: false, blank: false }
+        let finish!: () => void
+        const proxy = {
+          supportsAsyncCompaction: input !== '/compact',
+          sessionCancel: vi.fn(),
+          cancelCompaction: vi.fn(),
+          cancelTrackedCompaction: vi.fn(),
+          sessionExecuteCommand: vi.fn(() => new Promise(resolve => { finish = () => resolve({ kind: 'ok' }) })),
+        }
+        const harness = createHarnessHarness(session, { runtime: { connection: { requireProxy: () => proxy } } })
+        const sent = input === 'normal' ? undefined : harness.actions.sendMessage(input)
+        await harness.actions.stopSession()
+        expect(proxy.sessionCancel.mock.calls).toEqual([['A']])
+        expect(proxy.cancelTrackedCompaction).not.toHaveBeenCalled()
+        expect(proxy.cancelCompaction).not.toHaveBeenCalled()
+        if (sent) {
+          finish()
+          await sent
+        }
+      },
+    })))
+  })
+
+  it('does not let a stale command settle the new command after reopening the same session', async () => {
+    const session: RemoteSession = { sessionId: 'reopen', backend: 'harness', updatedAt: 1, running: false, blank: false }
+    let releaseOld!: () => void
+    let releaseNew!: () => void
+    const proxy = {
+      supportsAsyncCompaction: true,
+      compactSessionTracked: () => new Promise(resolve => { releaseOld = () => resolve({ kind: 'unconfirmed', message: 'old' }) }),
+      sessionExecuteCommand: () => new Promise(resolve => { releaseNew = () => resolve({ kind: 'ok', text: 'new' }) }),
+    }
+    const harness = createHarnessHarness(session, { runtime: { connection: { requireProxy: () => proxy } } })
+    const old = harness.actions.sendMessage('/compact')
+    harness.runtime.sessionLoadGeneration++
+    harness.setState({ busyAction: undefined })
+    const next = harness.actions.sendMessage('/goal')
+    releaseOld()
+    await old
+    expect(harness.getState().busyAction).toBe('command')
+    expect(harness.getState().commandResult).toBeUndefined()
+    releaseNew()
+    expect(await next).toBe('sent')
+    expect(harness.getState().commandResult).toEqual({ sessionId: session.sessionId, text: 'new' })
+  })
+
+  it('does not release a newer send when an earlier compaction finishes', async () => {
+    const session: RemoteSession = { sessionId: 'first', backend: 'harness', updatedAt: 1, running: false, blank: false }
+    let finish!: () => void
+    const compactSessionTracked = vi.fn(() => new Promise(resolve => {
+      finish = () => resolve({ kind: 'unconfirmed', message: 'still running' })
+    }))
+    const harness = createHarnessHarness(session, {
+      runtime: { connection: { requireProxy: () => ({ supportsAsyncCompaction: true, compactSessionTracked }) } },
+    })
+    const pending = harness.actions.sendMessage('/compact')
+    expect(harness.getState().busyAction).toBe('command')
+    harness.runtime.sessionLoadGeneration++
+    harness.setState({ selectedSession: { ...session, sessionId: 'second' }, busyAction: 'send-message' })
+    finish()
+    expect(await pending).toBe('sent')
+    expect(compactSessionTracked).toHaveBeenCalledOnce()
+    expect(harness.getState().busyAction).toBe('send-message')
+    expect(harness.getState().commandResult).toBeUndefined()
+  })
+
+  it('plays a Harness send haptic only while the original session is still selected', async () => {
+    const session: RemoteSession = {
+      sessionId: 'harness:s-haptic',
+      backend: 'harness',
+      updatedAt: 1,
+      running: false,
+      blank: false,
+    }
+    let resolvePrompt!: () => void
+    const sessionPrompt = vi.fn(() => new Promise<void>(resolve => { resolvePrompt = resolve }))
+    const harness = createHarnessHarness(session, {
+      runtime: { connection: { requireProxy: () => ({ sessionPrompt }) } },
+    })
+
+    hapticMocks.selection.mockClear()
+    const pending = harness.actions.sendMessage('hello')
+    await vi.waitFor(() => expect(sessionPrompt).toHaveBeenCalledOnce())
+    harness.setState({
+      selectedSession: { ...session, sessionId: 'harness:s-other' },
+    })
+    harness.runtime.sessionLoadGeneration += 1
+    resolvePrompt()
+    expect(await pending).toBe('sent')
+    expect(hapticMocks.selection).not.toHaveBeenCalled()
+
+    const currentSession: RemoteSession = { ...session, sessionId: 'harness:s-current' }
+    const currentPrompt = vi.fn(async () => undefined)
+    const current = createHarnessHarness(currentSession, {
+      runtime: { connection: { requireProxy: () => ({ sessionPrompt: currentPrompt }) } },
+    })
+    expect(await current.actions.sendMessage('hello again')).toBe('sent')
+    expect(hapticMocks.selection).toHaveBeenCalledOnce()
+  })
+
+  it('plays an approval haptic only for a live response in the current session', async () => {
+    const session: RemoteSession = {
+      sessionId: 'harness:s-approval',
+      backend: 'harness',
+      updatedAt: 1,
+      running: false,
+      blank: false,
+    }
+    const approval: ChatItem = {
+      id: 'approval-1',
+      kind: 'approval',
+      sessionId: session.sessionId,
+      approvalId: 'req-1',
+      frameRpcId: 'rpc-1',
+      toolName: 'bash',
+      createdAt: 1,
+    }
+    let resolveApproval!: () => void
+    const respondApproval = vi.fn(() => new Promise<void>(resolve => { resolveApproval = resolve }))
+    const harness = createHarnessHarness(session, {
+      state: { messages: { [session.sessionId]: [approval] } },
+      runtime: { connection: { requireProxy: () => ({ respondApproval }) } },
+    })
+
+    hapticMocks.light.mockClear()
+    const pending = harness.actions.respondApproval('approval-1', 'allowed-once', session.sessionId)
+    await vi.waitFor(() => expect(respondApproval).toHaveBeenCalledOnce())
+    harness.setState({ selectedSession: { ...session, sessionId: 'harness:s-other' } })
+    harness.runtime.sessionLoadGeneration += 1
+    resolveApproval()
+    await pending
+    expect(hapticMocks.light).not.toHaveBeenCalled()
+
+    const liveSession: RemoteSession = { ...session, sessionId: 'harness:s-live' }
+    const live = createHarnessHarness(liveSession, {
+      state: { messages: { [liveSession.sessionId]: [{ ...approval, sessionId: liveSession.sessionId }] } },
+      runtime: {
+        connection: { requireProxy: () => ({ respondApproval: vi.fn(async () => undefined) }) },
+      },
+    })
+    await live.actions.respondApproval('approval-1', 'allowed-once', liveSession.sessionId)
+    expect(hapticMocks.light).toHaveBeenCalledOnce()
   })
 
   it.each(['cursor', 'pi'] as const)('rejects image attachments on %s ACP backend via rollback', async backend => {

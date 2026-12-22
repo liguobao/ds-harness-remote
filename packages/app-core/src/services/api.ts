@@ -413,6 +413,10 @@ export class RemoteServerApi {
         if (response.status === 429) {
           throw new RemoteApiError('RATE_LIMITED', 'Too many requests. Please try again later.', 429, true)
         }
+        // During gateway replacement the proxy can serve an HTML 503 page.
+        if (response.status >= 500) {
+          throw new RemoteApiError('CONNECTION_FAILED', 'Server temporarily unavailable.', response.status, true)
+        }
         throw new RemoteApiError('INVALID_MESSAGE', 'The server returned invalid JSON.', response.status)
       }
     }

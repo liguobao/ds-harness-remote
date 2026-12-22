@@ -73,6 +73,10 @@ function buildEnglish(): Map<string, string> {
   map.set('完成', 'Done');
   map.set('返回', 'Back');
   map.set('已完成', 'Completed');
+  map.set('思考', 'Think');
+  map.set('思考中', 'Thinking');
+  map.set('展开思考过程', 'Expand thinking process');
+  map.set('收起思考过程', 'Collapse thinking process');
   map.set('用量', 'Usage');
   map.set('搜索', 'Search');
   map.set('工作区列表', 'Workspaces');
@@ -220,6 +224,8 @@ function buildEnglish(): Map<string, string> {
   map.set('连接', 'Connect');
   map.set('改名', 'Rename');
   map.set('重试', 'Retry');
+  map.set('丢弃', 'Discard');
+  map.set('发送失败', 'Failed to send');
   // —— 设备页 ——
   map.set('DSH主机列表', 'DSH hosts');
   map.set('选一台主机，继续上次的工作', 'Pick a host and pick up where you left off');
@@ -370,6 +376,7 @@ function buildEnglish(): Map<string, string> {
   map.set('先压缩上下文（/compact）再重新发送，或新开一个会话',
     'Compact the context (/compact) and send again, or start a new session');
   map.set('压缩上下文', 'Compact context');
+  map.set('仅手打', 'manual only');
   map.set('本轮输出达到模型上限，内容被截断', 'This turn hit the output ceiling and was truncated');
   map.set('输出达到上限，可以让我继续或拆小一点',
     'Output was capped — ask me to continue, or split the task');
@@ -381,6 +388,7 @@ function buildEnglish(): Map<string, string> {
   map.set('会话设置', 'Session settings');
   map.set('对话信息', 'Conversation info');
   map.set('工作区信息', 'Workspace info');
+  map.set('主机拒绝读取此路径。', 'The host denied read access to this path.');
   map.set('工作区目录', 'Workspace directory');
   map.set('服务器', 'Server');
   map.set('进入', 'Enter');
@@ -527,6 +535,42 @@ function buildEnglish(): Map<string, string> {
   map.set('已填入输入框，发送即可让 agent 创建', 'Inserted into the composer; send it and the agent creates it');
   map.set('已复制主机信息', 'Host info copied');
   map.set('已复制代码', 'Code copied');
+  map.set('Bot 会话暂不支持图片', 'Images are not supported in bot conversations yet');
+  map.set('拍照', 'Camera');
+  map.set('排队中', 'Queued');
+  map.set('等待回答', 'Waiting for your answer');
+  map.set('用户', 'User');
+  map.set('助手', 'Assistant');
+  map.set('搜索消息、工具或轮次', 'Search messages, tools or turns');
+  map.set('仅显示已加载的消息；加载更早记录可扩展轨迹。', 'Only loaded messages are shown; load earlier records to extend the trajectory.');
+  map.set('没有匹配的条目', 'No matching entries');
+  map.set('无文本', 'No text');
+  map.set('在此工作区新建会话', 'New conversation in this workspace');
+  map.set('等待审批', 'Waiting for approval');
+  map.set('运行中', 'Running');
+  map.set('条消息', ' messages');
+  map.set('插队', 'Steer');
+  map.set('移出', 'Remove');
+  map.set('移出队列', 'Remove from queue');
+  map.set('等待执行', 'Waiting to run');
+  map.set('插队失败', 'Failed to steer');
+  map.set('移出队列失败', 'Failed to remove from queue');
+  map.set('引用对话', 'Quote chat');
+  map.set('已引用上一条回复', 'Quoted the previous reply');
+  map.set('当前会话还没有可引用的回复', 'No reply to quote in this conversation yet');
+  map.set('请读取这些文件：', 'Please read these files: ');
+  map.set('无法读取所选文件', 'Cannot read the selected file');
+  map.set('当前主机不支持文件上传', 'This Host does not support file uploads');
+  map.set('文件上传失败：', 'File upload failed: ');
+  map.set('工具访问', 'Tool access');
+  map.set('操作权限', 'Approval mode');
+  map.set('会话列表', 'Sessions');
+  map.set('Bot 发送失败', 'Failed to send to bot');
+  map.set('未能确认 Bot 是否收到消息，请先检查会话。', 'Bot delivery is unconfirmed. Check the conversation before trying again.');
+  map.set('Bot 名册已变化，请重新打开', 'The bot roster changed; reopen the bot');
+  map.set('此主机上的 DS-Bot 为只读', 'DS-Bot is read-only on this host');
+  map.set('图片', 'Image');
+  map.set('无法打开这个会话链接', 'Cannot open this session link');
   map.set('已复制标题', 'Title copied');
   map.set('已复制该条命令', 'Command copied');
   map.set('已复制该行', 'Line copied');
@@ -538,7 +582,7 @@ function buildEnglish(): Map<string, string> {
   map.set('已清空本地数据', 'Local data cleared');
   map.set('已粘贴图片', 'Image pasted');
   map.set('已遮挡敏感内容 · 点此看原文', 'Sensitive text masked · tap to reveal');
-  map.set('开 · 历史工具输出转摘要', 'On · history tool output summarized');
+  map.set('开 · 精简工具记录', 'On · compact tool history');
   map.set('开 · 干活/等确认/完成 四态', 'On · four states: working / waiting / done / idle');
   map.set('开 · 点气泡看原文', 'On · tap a bubble to reveal');
   map.set('引用到输入框', 'Quote into composer');
@@ -626,6 +670,10 @@ function buildEnglish(): Map<string, string> {
   map.set('链路日志（已落盘，重启 App 也保留）', 'Link log (persisted; survives app restart)');
   map.set('鲸娘在干活', 'Mochi is working');
   map.set('鲸娘在待命（设置里可关掉）', 'Mochi is idle (can be turned off in settings)');
+  map.set('询问智能体', 'Ask Agent');
+  map.set('展开引用', 'Expand quote');
+  map.set('收起引用', 'Collapse quote');
+  map.set('移除引用', 'Remove quote');
 
   return map;
 }

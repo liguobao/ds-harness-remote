@@ -3,13 +3,13 @@
     "name": "DSH Remote",
     "slug": "dsh-remote",
     "scheme": "dshremote",
-    "version": "0.6.11",
+    "version": "0.6.12",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "io.github.liguobao.dshremote",
-      "versionCode": 79,
+      "versionCode": 80,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.REQUEST_INSTALL_PACKAGES",
@@ -94,7 +94,8 @@
               "de-DE",
               "fr-FR",
               "ru-RU",
-              "uk-UA"
+              "uk-UA",
+              "pt-BR"
             ]
           }
         }

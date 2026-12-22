@@ -4,6 +4,7 @@ const path = require('node:path')
 const stringLocales = {
   'values': {
     ask_agent_process_text: 'Ask Agent',
+    expand_selection_action: 'Select lines',
     live_task_time_just_now: 'Just now',
     live_task_time_minutes_ago: '%1$d min ago',
     live_task_time_hours_ago: '%1$d hr ago',
@@ -17,6 +18,7 @@ const stringLocales = {
   },
   'values-zh': {
     ask_agent_process_text: '询问智能体',
+    expand_selection_action: '跨行选择',
     live_task_time_just_now: '刚刚',
     live_task_time_minutes_ago: '%1$d 分钟前',
     live_task_time_hours_ago: '%1$d 小时前',
@@ -30,6 +32,7 @@ const stringLocales = {
   },
   'values-zh-rCN': {
     ask_agent_process_text: '询问智能体',
+    expand_selection_action: '跨行选择',
     live_task_time_just_now: '刚刚',
     live_task_time_minutes_ago: '%1$d 分钟前',
     live_task_time_hours_ago: '%1$d 小时前',
@@ -43,6 +46,7 @@ const stringLocales = {
   },
   'values-zh-rTW': {
     ask_agent_process_text: '詢問智慧體',
+    expand_selection_action: '跨行選取',
     live_task_time_just_now: '剛剛',
     live_task_time_minutes_ago: '%1$d 分鐘前',
     live_task_time_hours_ago: '%1$d 小時前',
@@ -56,6 +60,7 @@ const stringLocales = {
   },
   'values-zh-rHK': {
     ask_agent_process_text: '詢問智慧體',
+    expand_selection_action: '跨行選取',
     live_task_time_just_now: '剛剛',
     live_task_time_minutes_ago: '%1$d 分鐘前',
     live_task_time_hours_ago: '%1$d 小時前',
@@ -69,6 +74,7 @@ const stringLocales = {
   },
   'values-ja': {
     ask_agent_process_text: 'エージェントに質問',
+    expand_selection_action: '複数行選択',
     live_task_time_just_now: 'たった今',
     live_task_time_minutes_ago: '%1$d分前',
     live_task_time_hours_ago: '%1$d時間前',
@@ -82,6 +88,7 @@ const stringLocales = {
   },
   'values-es': {
     ask_agent_process_text: 'Preguntar al agente',
+    expand_selection_action: 'Seleccionar líneas',
     live_task_time_just_now: 'Ahora mismo',
     live_task_time_minutes_ago: 'Hace %1$d min',
     live_task_time_hours_ago: 'Hace %1$d h',
@@ -95,6 +102,7 @@ const stringLocales = {
   },
   'values-fr': {
     ask_agent_process_text: '"Demander à l\'agent"',
+    expand_selection_action: 'Sélection multiligne',
     live_task_time_just_now: '"À l\'instant"',
     live_task_time_minutes_ago: 'Il y a %1$d min',
     live_task_time_hours_ago: 'Il y a %1$d h',
@@ -108,6 +116,7 @@ const stringLocales = {
   },
   'values-de': {
     ask_agent_process_text: 'Agent fragen',
+    expand_selection_action: 'Mehrzeilig wählen',
     live_task_time_just_now: 'Gerade eben',
     live_task_time_minutes_ago: 'Vor %1$d Min.',
     live_task_time_hours_ago: 'Vor %1$d Std.',
@@ -121,6 +130,7 @@ const stringLocales = {
   },
   'values-ru': {
     ask_agent_process_text: 'Спросить агента',
+    expand_selection_action: 'Выбрать строки',
     live_task_time_just_now: 'Только что',
     live_task_time_minutes_ago: '%1$d мин назад',
     live_task_time_hours_ago: '%1$d ч назад',
@@ -132,8 +142,23 @@ const stringLocales = {
     live_task_status_running: 'Выполняется',
     live_task_status_waiting: 'Ожидает',
   },
+  'values-pt': {
+    ask_agent_process_text: 'Perguntar ao agente',
+    expand_selection_action: 'Selecionar linhas',
+    live_task_time_just_now: 'Agora mesmo',
+    live_task_time_minutes_ago: 'Há %1$d min',
+    live_task_time_hours_ago: 'Há %1$d h',
+    live_task_time_days_ago: 'Há %1$d d',
+    remote_status_connected_named: 'Conectado a %1$s',
+    remote_status_connected: 'Conectado ao host remoto',
+    remote_status_reconnecting: 'Reconectando ao host remoto',
+    remote_status_connecting: 'Conectando ao host remoto',
+    live_task_status_running: 'Em execução',
+    live_task_status_waiting: 'Aguardando',
+  },
   'values-uk': {
     ask_agent_process_text: 'Запитати агента',
+    expand_selection_action: 'Вибрати рядки',
     live_task_time_just_now: 'Щойно',
     live_task_time_minutes_ago: '%1$d хв тому',
     live_task_time_hours_ago: '%1$d год тому',

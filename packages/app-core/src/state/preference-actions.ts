@@ -8,7 +8,9 @@ import {
   saveDefaultPermissionPreset,
   saveQuickPromptActionMode,
   saveCompactHistory,
+  saveHapticsEnabled,
   saveLanguagePreference,
+  saveHighContrast,
   saveThemePreference,
   MEMBERSHIP_LINK_HIDE_MS,
   saveMemberShortcutScopes,
@@ -20,8 +22,18 @@ import type { AppState } from './store-state'
 import type { SessionAccess } from './session-runtime'
 
 export function createPreferenceActions({ set, get, runtime }: SessionAccess): Pick<AppState,
-  'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
+  'setHapticsEnabled' | 'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setHighContrastPreference' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
   return {
+    async setHapticsEnabled(hapticsEnabled) {
+      const previous = get().hapticsEnabled
+      set({ hapticsEnabled })
+      try {
+        await saveHapticsEnabled(hapticsEnabled)
+      } catch (error) {
+        set({ hapticsEnabled: previous })
+        throw error
+      }
+    },
     async setCompactHistory(compactHistory) {
       await saveCompactHistory(compactHistory)
       set({ compactHistory })
@@ -94,6 +106,11 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
     async setThemePreference(themePreference) {
       await saveThemePreference(themePreference)
       set({ themePreference })
+    },
+
+    async setHighContrastPreference(highContrastPreference) {
+      await saveHighContrast(highContrastPreference)
+      set({ highContrastPreference })
     },
 
     async setChatAppearance(partial) {

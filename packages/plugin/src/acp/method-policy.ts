@@ -118,6 +118,7 @@ const schemas = {
   'session/fork': z.object({
     sessionId: id,
     backend: backendId.optional(),
+    messageId: id.refine(value => value.trim().length > 0 && !/[\r\n\0]/.test(value)).optional(),
   }).strict(),
   'session/set_mode': z.object({
     sessionId: id,

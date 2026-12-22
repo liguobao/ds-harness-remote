@@ -135,7 +135,7 @@ export function BotProfileSubPageOverlay({
               styles.circleBtn,
               { backgroundColor: cardBg },
               pressed && styles.btnPressed,
-              (busy || Boolean(state.readOnly)) && { opacity: 0.4 },
+              (busy || Boolean(state.readOnly)) && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.4 },
             ]}
           >
             <Plus size={20} color={colors.ink} strokeWidth={2.1} />

@@ -1,6 +1,6 @@
 import type { ControlResult } from './control-result.js'
 import { CodexRemoteClient } from '@ds-harness-remote/client-core'
-import type { PluginRouteCallResult } from '@ds-harness-remote/protocol'
+import { pluginHttpCallSchema, type PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import type { HarnessMode } from './harness-target.js'
@@ -39,6 +39,7 @@ export interface ClientControlContext {
   readonly openCursorWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly createCursorWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly consumeWorkspaceSelection: (selection: RemoteWorkspaceSelection) => Record<string, unknown>
+  readonly ackAttentionUnread: (payload: unknown) => Promise<{ ok: true }>
   readonly activeCodexRemote: () => ConnectedRemote | undefined
   readonly requireLocalCodex: () => Required<Pick<HostAuthorizationControl, "codexCall" | "codexRespond" | "codexOpenStream" | "codexCloseStream">>
   readonly localCodexAvailable: () => boolean
@@ -64,6 +65,7 @@ const BACKEND_DISPLAY_LABELS: ReadonlyMap<string, string> = new Map([
   ['opencode', 'OpenCode'],
   ['claude', 'Claude'],
   ['hermes', 'Hermes'],
+  ['copilot', 'Copilot'],
 ])
 
 async function probeRemoteCodexSupport(context: ClientControlContext, local: boolean): Promise<boolean> {
@@ -165,6 +167,7 @@ function buildWorkspaceHandlers(context: ClientControlContext): readonly Control
       }
       return context.createCursorWorkspace(value.targetDeviceId, value.path, signal, value.backend.trim())
     }],
+    ['attention.ackUnread', (payload) => context.ackAttentionUnread(payload)],
     ['workspace.selection.consume', (payload) => {
       const value = record(payload)
       if (typeof value.targetDeviceId !== 'string' || typeof value.workspaceId !== 'string') {
@@ -233,6 +236,14 @@ function buildHostAndRouteHandlers(context: ClientControlContext): readonly Cont
   return [
     ['plugin.route', (payload, signal) => {
       const value = record(payload)
+      if (value.route === 'plugin.http') {
+        const parsed = pluginHttpCallSchema.safeParse({ route: value.route, body: value.body })
+        if (!parsed.success) throw new ClientModeError('INVALID_MESSAGE', 'Invalid plugin HTTP request.')
+        if (typeof value.targetDeviceId !== 'string' || context.activeRemote()?.target.deviceId !== value.targetDeviceId) {
+          throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected plugin Host changed.')
+        }
+        return context.pluginRoute(value.route, parsed.data.body, signal)
+      }
       if (typeof value.route !== 'string' || !isAllowedPluginRoute(value.route)) {
         throw new ClientModeError('INVALID_MESSAGE', 'A valid plugin route is required.')
       }

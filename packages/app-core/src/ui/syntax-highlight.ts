@@ -1,5 +1,7 @@
 import {
+  DARK_HIGH_CONTRAST_NEUTRAL_SURFACE,
   DARK_NEUTRAL_SURFACE,
+  LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE,
   LIGHT_NEUTRAL_SURFACE,
   buildThemeFromPalette,
   type ColorScheme,
@@ -24,6 +26,7 @@ export interface SyntaxToken {
 }
 
 export interface SyntaxPalette {
+  selectionBg?: string
   background: string
   headerBackground: string
   border: string
@@ -71,20 +74,80 @@ export const DARK_CODE_PALETTE: SyntaxPalette = {
   operator: DARK_NEUTRAL_SURFACE.ink,
 }
 
-const themeSyntaxCache = new WeakMap<ThemeColors, { light: SyntaxPalette; dark: SyntaxPalette }>()
+/**
+ * Explicit AAA token palettes for the opt-in high-contrast themes. Each token
+ * reaches >= 7:1 against the #F5F5F5 (light) / #0D0D0D (dark) code surface.
+ * Android retains each token foreground on selection. Keep >= 4.5:1 there
+ * and >= 3:1 between the highlight and the code surface.
+ */
+export const HIGH_CONTRAST_LIGHT_CODE_PALETTE: SyntaxPalette = {
+  selectionBg: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.selectionBg,
+  background: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.codeHeader,
+  border: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.separator,
+  headerText: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.muted,
+  plain: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  comment: '#002A11',
+  string: '#510000',
+  keyword: '#300070',
+  number: '#001665',
+  type: '#002839',
+  function: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  property: '#001665',
+  operator: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+}
 
-/** Derives a code-block syntax palette anchored to the active theme palette and target scheme. */
+export const HIGH_CONTRAST_DARK_CODE_PALETTE: SyntaxPalette = {
+  selectionBg: '#905000',
+  background: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.codeHeader,
+  border: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.separator,
+  headerText: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.muted,
+  plain: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  comment: '#73F99B',
+  string: '#FFD0D0',
+  keyword: '#E8D2FF',
+  number: '#C0DFFF',
+  type: '#64F6EA',
+  function: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  property: '#D0E4FF',
+  operator: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+}
+
+interface ThemeSyntaxPalettes {
+  light: SyntaxPalette
+  dark: SyntaxPalette
+}
+
+const themeSyntaxCache = new WeakMap<ThemeColors, ThemeSyntaxPalettes>()
+// Kept separate so a high-contrast call never leaks a stronger palette into
+// the cached normal palette for the same ThemeColors instance (and vice versa).
+const highContrastThemeSyntaxCache = new WeakMap<ThemeColors, ThemeSyntaxPalettes>()
+
+/**
+ * Derives a code-block syntax palette anchored to the active theme palette and
+ * target scheme. When `highContrast` is true and `paletteId` is omitted, the
+ * caller is expected to pass `colors` from the high-contrast theme (as
+ * `CodeBlockView` does for a code theme matching the app scheme); only the
+ * token ink comes from the high-contrast palette.
+ */
 export function syntaxPaletteForTheme(
   colors: ThemeColors,
   codeScheme: ColorScheme,
   paletteId?: ThemePaletteId,
+  highContrast = false,
 ): SyntaxPalette {
-  const effectiveColors = paletteId !== undefined ? buildThemeFromPalette(paletteId, codeScheme) : colors
-  let cached = themeSyntaxCache.get(effectiveColors)
+  const effectiveColors = paletteId !== undefined
+    ? buildThemeFromPalette(paletteId, codeScheme, highContrast)
+    : colors
+  const cache = highContrast ? highContrastThemeSyntaxCache : themeSyntaxCache
+  let cached = cache.get(effectiveColors)
   if (cached === undefined) {
+    const lightBase = highContrast ? HIGH_CONTRAST_LIGHT_CODE_PALETTE : LIGHT_CODE_PALETTE
+    const darkBase = highContrast ? HIGH_CONTRAST_DARK_CODE_PALETTE : DARK_CODE_PALETTE
     cached = {
       light: {
-        ...LIGHT_CODE_PALETTE,
+        ...lightBase,
         background: effectiveColors.codeSurface ?? effectiveColors.background,
         headerBackground: effectiveColors.codeHeader ?? effectiveColors.surfaceMuted ?? effectiveColors.surfaceStrong,
         border: effectiveColors.separator,
@@ -94,7 +157,7 @@ export function syntaxPaletteForTheme(
         operator: effectiveColors.ink,
       },
       dark: {
-        ...DARK_CODE_PALETTE,
+        ...darkBase,
         background: effectiveColors.codeSurface ?? effectiveColors.background,
         headerBackground: effectiveColors.codeHeader ?? effectiveColors.surface,
         border: effectiveColors.separator,
@@ -104,7 +167,7 @@ export function syntaxPaletteForTheme(
         operator: effectiveColors.ink,
       },
     }
-    themeSyntaxCache.set(effectiveColors, cached)
+    cache.set(effectiveColors, cached)
   }
   return codeScheme === 'dark' ? cached.dark : cached.light
 }
@@ -533,8 +596,8 @@ export function highlightCode(code: string, language?: string): SyntaxToken[] {
   return tokens
 }
 
-export const ANDROID_MAX_STYLED_SPANS_PER_CHUNK = 16
-export const ANDROID_MAX_LINES_PER_CHUNK = 4
+export const ANDROID_MAX_STYLED_SPANS_PER_CHUNK = 96
+export const ANDROID_MAX_LINES_PER_CHUNK = 32
 
 /**
  * Partition syntax-highlighted tokens along newline boundaries into bounded

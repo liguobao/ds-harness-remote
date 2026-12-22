@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { delimiter, dirname, join } from 'node:path'
+import { readdirSync, realpathSync, statSync } from 'node:fs'
+import { homedir as nodeHomeDir } from 'node:os'
+import { delimiter, dirname, isAbsolute as isAbsolutePath, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type {
   RtcDataChannel,
@@ -79,12 +80,16 @@ export function resetExternalNativeRtcCacheForTests(): void {
   externalNativeDisabled = false
   cachedExternalFactory = undefined
   cachedExternalFactoryResolved = false
+  probeFailure = 'unusable'
 }
 
 let cachedExternalFactory: RtcPeerConnectionFactory | undefined
 let cachedExternalFactoryResolved = false
-let cachedNodeBinary: string | undefined
-let cachedNodeBinaryResolved = false
+let probeFailure: Exclude<ExternalNodeProbeResult, 'usable'> = 'unusable'
+
+export function externalNativeRtcFailureReason() {
+  return externalNativeDisabled ? 'helper-crashed' : probeFailure
+}
 
 export async function loadExternalNativeRtcFactory(): Promise<RtcPeerConnectionFactory | undefined> {
   if (externalNativeDisabled) return undefined
@@ -127,19 +132,17 @@ export function resolveNativeRtcRequireFrom(moduleUrl = import.meta.url): string
   }
 }
 
-type ExternalNodeProbeResult = 'usable' | 'missing-package' | 'unusable'
+type ExternalNodeProbeResult = 'usable' | 'missing-package' | 'addon-load-failed' | 'unusable'
 
 function resolveExternalNodeBinaryForRtc(): string | undefined {
-  if (cachedNodeBinaryResolved) return cachedNodeBinary
-  cachedNodeBinaryResolved = true
   const requireFrom = resolveNativeRtcRequireFrom()
   for (const candidate of nodeBinaryCandidates()) {
     const result = probeExternalNode(candidate, requireFrom)
-    if (result === 'usable') {
-      cachedNodeBinary = candidate
-      return candidate
-    }
-    if (result === 'missing-package') return undefined
+    if (result === 'usable') return candidate
+    if (result !== 'unusable') probeFailure = result
+    // Only a missing JS package is independent of the Node binary. macOS
+    // library validation can reject the addon in one build but accept another.
+    if (result === 'missing-package') break
   }
   return undefined
 }
@@ -149,49 +152,55 @@ function isElectronRuntime(): boolean {
   return typeof versions.electron === 'string' || process.env.ELECTRON_RUN_AS_NODE === '1'
 }
 
-function nodeBinaryCandidates(): string[] {
-  const candidates: string[] = []
+function* nodeBinaryCandidates(): Generator<string> {
+  const candidates = new Set<string>()
   const add = (value: string | undefined): void => {
-    if (value === undefined || value.trim() === '') return
-    if (!candidates.includes(value)) candidates.push(value)
+    if (value?.trim()) candidates.add(value)
   }
+  const node = process.platform === 'win32' ? 'node.exe' : 'node'
   add(process.env.DSH_REMOTE_NODE)
   if (!isElectronRuntime()) add(process.execPath)
-  addBundledPrimaryRuntimeNode(candidates, process.env.DSH_PRIMARY_RUNTIME)
-  addBundledPrimaryRuntimeNode(candidates, process.env.DSH_BUNDLED_PRIMARY_RUNTIME)
+  for (const runtime of [process.env.DSH_PRIMARY_RUNTIME, process.env.DSH_BUNDLED_PRIMARY_RUNTIME]) {
+    if (runtime?.trim()) add(join(runtime, 'dependencies', 'node', 'bin', node))
+  }
   add(process.env.NODE)
   add(process.execPath)
-  for (const part of (process.env.PATH ?? '').split(delimiter)) add(join(part, process.platform === 'win32' ? 'node.exe' : 'node'))
+  for (const part of (process.env.PATH ?? '').split(delimiter)) {
+    if (isAbsolutePath(part)) add(join(part, node))
+  }
   add('/opt/homebrew/bin/node')
   add('/usr/local/bin/node')
   add('/usr/bin/node')
-  add(join(process.env.HOME ?? '', '.volta', 'bin', process.platform === 'win32' ? 'node.exe' : 'node'))
-  add(join(process.env.HOME ?? '', '.asdf', 'shims', process.platform === 'win32' ? 'node.exe' : 'node'))
-  add(join(process.env.HOME ?? '', '.local', 'bin', process.platform === 'win32' ? 'node.exe' : 'node'))
-  for (const nvmNode of nvmNodeCandidates()) add(nvmNode)
-  return candidates
-}
+  const home = nodeHomeDir()
+  add(join(home, '.volta', 'bin', node))
+  add(join(home, '.asdf', 'shims', node))
+  add(join(home, '.local', 'bin', node))
+  yield* candidates
 
-function addBundledPrimaryRuntimeNode(candidates: string[], runtime: string | undefined): void {
-  if (runtime === undefined || runtime.trim() === '') return
-  addCandidate(candidates, join(runtime, 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node'))
-}
-
-function addCandidate(candidates: string[], value: string | undefined): void {
-  if (value === undefined || value.trim() === '' || candidates.includes(value)) return
-  candidates.push(value)
-}
-
-function nvmNodeCandidates(): string[] {
-  const root = join(process.env.HOME ?? '', '.nvm', 'versions', 'node')
-  if (root === '' || !existsSync(root)) return []
-  try {
-    return readdirSync(root)
-      .map(version => join(root, version, 'bin', process.platform === 'win32' ? 'node.exe' : 'node'))
-      .sort((left, right) => right.localeCompare(left, 'en', { numeric: true }))
-  } catch {
-    return []
+  // Desktop launched from Finder may not inherit a shell's version manager
+  // or keg-only Homebrew PATH. Scan only after the usual binaries failed.
+  function* versions(root: string, pattern: RegExp, ...suffix: string[]): Generator<string> {
+    let entries: string[]
+    try { entries = readdirSync(root) } catch { return }
+    const matching = entries.filter(name => pattern.test(name))
+    for (const entry of matching.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
+      const candidate = join(root, entry, ...suffix, 'bin', node)
+      if (candidates.has(candidate)) continue
+      candidates.add(candidate)
+      yield candidate
+    }
   }
+  const version = /^v?\d+\.\d+\.\d+$/
+  const { NVM_DIR, FNM_DIR } = process.env
+  if (NVM_DIR && isAbsolutePath(NVM_DIR)) yield* versions(join(NVM_DIR, 'versions', 'node'), version)
+  yield* versions(join(home, '.nvm', 'versions', 'node'), version)
+  if (process.platform !== 'darwin') return
+  for (const prefix of ['/opt/homebrew', '/usr/local']) {
+    yield* versions(join(prefix, 'opt'), /^node@\d+$/)
+  }
+  if (FNM_DIR && isAbsolutePath(FNM_DIR)) yield* versions(join(FNM_DIR, 'node-versions'), version, 'installation')
+  yield* versions(join(home, 'Library', 'Application Support', 'fnm', 'node-versions'), version, 'installation')
+  yield* versions(join(home, '.local', 'share', 'fnm', 'node-versions'), version, 'installation')
 }
 
 export function isUsableExternalNode(candidate: string, requireFrom: string): boolean {
@@ -218,10 +227,12 @@ function probeExternalNode(candidate: string, requireFrom: string): ExternalNode
       '  else throw error;',
       '}',
       'if (resolved) {',
-      "  const wrtc = require('@roamhq/wrtc');",
-      "  const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
-      "  if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
-      "  console.log(`node:${process.versions.node}`);",
+      '  try {',
+      "    const wrtc = require('@roamhq/wrtc');",
+      "    const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
+      "    if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
+      "    console.log(`node:${process.versions.node}`);",
+      "  } catch { console.log('addon-load-failed'); }",
       '}',
     ].join(''),
   ], {
@@ -233,6 +244,7 @@ function probeExternalNode(candidate: string, requireFrom: string): ExternalNode
   })
   if (probe.status === 0 && probe.stdout.startsWith('node:')) return 'usable'
   if (probe.status === 0 && probe.stdout.startsWith('missing-package:')) return 'missing-package'
+  if (probe.status === 0 && probe.stdout.trim() === 'addon-load-failed') return 'addon-load-failed'
   return 'unusable'
 }
 
@@ -279,7 +291,7 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
   ) {
     this.child = spawn(this.nodeBinary, ['--input-type=module', '--eval', HELPER_SOURCE], {
       cwd: dirname(this.requireFrom),
-      env: { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: this.requireFrom },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: this.requireFrom },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     }) as ChildProcessWithoutNullStreams
@@ -540,6 +552,7 @@ const HELPER_SOURCE = String.raw`
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 
+if (process.versions.electron) throw new Error('electron-node')
 const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM || (process.cwd() + '/package.json'))
 const wrtc = require('@roamhq/wrtc')
 const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection
@@ -683,6 +696,7 @@ async function handle(command) {
     }
     if (method === 'addIceCandidate') {
       await pc.addIceCandidate(payload.candidate)
+      emitState()
       respond(id, true, {})
       return
     }

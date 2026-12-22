@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import * as Application from 'expo-application'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import * as IntentLauncher from 'expo-intent-launcher'
 import { ActivityIndicator, BackHandler, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { ArrowUp, BatteryCharging, Bell, BellRing, Bot, Cable, Check, ChevronDown, ChevronUp, Clock, Copy, Download, ExternalLink, Fingerprint, FolderPen, Globe, Hash, History, Info, KeyRound, Languages, Layers, ListCollapse, LogOut, Network, Palette, PanelTop, RotateCcw, Route, Server, ShieldAlert, ShieldCheck, Smartphone, Terminal, UserRound, X, Zap, type LucideIcon } from 'lucide-react-native'
+import { ArrowUp, BatteryCharging, Bell, BellRing, Bot, Cable, Check, ChevronDown, ChevronUp, Clock, Copy, Download, ExternalLink, Fingerprint, FolderPen, Globe, Hash, History, Info, KeyRound, Languages, Layers, ListCollapse, LogOut, Network, Palette, PanelTop, RotateCcw, Route, Server, ShieldAlert, ShieldCheck, Smartphone, Terminal, UserRound, Vibrate, X, Zap, type LucideIcon } from 'lucide-react-native'
 import { AboutScreen } from './about-screen'
 import { DsBotSettingsModal } from './bot/ds-bot-settings-screen'
 import { ChatAppearanceScreen } from './chat-appearance-screen'
@@ -26,6 +26,7 @@ import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive
 import { SheetModal } from '../ui/sheet'
 import { COLOR_PALETTES, radius, resolveThemePaletteId, spacing, type, type ActivityDockMode } from '../ui/theme'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
+import { useTransientValue } from '../ui/use-transient-value'
 import { Toggle } from '../ui/toggle'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
@@ -40,7 +41,7 @@ function loginMethodLabel(method?: LoginMethod): string {
 }
 
 function copySettingsValue(value: string, onCopied?: () => void) {
-  void Clipboard.setStringAsync(value).then(
+  void copyText(value).then(
     onCopied,
     () => Alert.alert(zhCN.settings.identityCopyFailed),
   )
@@ -106,6 +107,7 @@ export function SettingsScreen({
   const [languagePickerOpen, setLanguagePickerOpen] = useState(false)
   const currentLanguageLabel = languageOptions().find(o => o.value === languagePreference)?.name ?? zhCN.settings.languageSystem
   const themePreference = useAppStore(state => state.themePreference)
+  const { highContrast } = useTheme()
   const { phase: updatePhase, progress: updateProgress, latestVersion, checkForUpdates } = useUpdateCheck()
   const appVersion = Application.nativeApplicationVersion ?? zhCN.common.unavailable
   const buildVersion = Application.nativeBuildVersion
@@ -156,6 +158,9 @@ export function SettingsScreen({
     : zhCN.settings.busySendQueue
   const compactHistory = useAppStore(state => state.compactHistory)
   const setCompactHistory = useAppStore(state => state.setCompactHistory)
+  const hapticsEnabled = useAppStore(state => state.hapticsEnabled)
+  const setHapticsEnabled = useAppStore(state => state.setHapticsEnabled)
+  const [hapticsSaving, setHapticsSaving] = useState(false)
   const [compactSaving, setCompactSaving] = useState(false)
   const statusBarVisible = useAppStore(state => state.statusBarVisible)
   const setStatusBarVisible = useAppStore(state => state.setStatusBarVisible)
@@ -210,6 +215,13 @@ export function SettingsScreen({
     await Linking.openSettings()
   }
 
+  const toggleHaptics = async (value: boolean) => {
+    if (hapticsSaving) return
+    setHapticsSaving(true)
+    try { await setHapticsEnabled(value) }
+    catch { Alert.alert(zhCN.settings.haptics, zhCN.settings.statusBarSaveFailedBody) }
+    finally { setHapticsSaving(false) }
+  }
   const toggleCompactHistory = async (value: boolean) => {
     if (compactSaving) return
     setCompactSaving(true)
@@ -287,19 +299,20 @@ export function SettingsScreen({
     }
   }
 
-  const confirmClearDownloads = () => Alert.alert(
-    zhCN.tools.clearDownloads,
-    zhCN.tools.clearDownloadsBody,
-    [
-      { text: zhCN.common.cancel, style: 'cancel' },
-      { text: zhCN.common.delete, style: 'destructive', onPress: () => {
-        void clearDownloads().then(
-          () => Alert.alert(zhCN.tools.downloadsCleared),
-          () => Alert.alert(zhCN.tools.failed),
-        )
-      } },
-    ],
-  )
+  const [clearing, setClearing] = useState(false)
+  const [cleared, setCleared] = useTransientValue<boolean>(3000)
+  const clearFileCache = async () => {
+    if (clearing || signingOut) return
+    setClearing(true)
+    try {
+      await clearDownloads()
+      setCleared(true)
+    } catch {
+      Alert.alert(zhCN.tools.failed)
+    } finally {
+      setClearing(false)
+    }
+  }
 
   const confirmReset = () => Alert.alert(
     zhCN.settings.resetTitle,
@@ -331,7 +344,12 @@ export function SettingsScreen({
     : themePreference === 'dark'
       ? zhCN.settings.themeDark
       : zhCN.settings.themeSystem
-  const appearanceSummary = `${themeLabel} · ${COLOR_PALETTES[resolveThemePaletteId(chatAppearance.accent)].name} · ${fontLabel}`
+  const appearanceSummary = [
+    themeLabel,
+    COLOR_PALETTES[resolveThemePaletteId(chatAppearance.accent)].name,
+    fontLabel,
+    highContrast ? zhCN.settings.highContrast : undefined,
+  ].filter(Boolean).join(' · ')
 
   function settingsPicker<Value extends string>(
     title: string,
@@ -474,6 +492,13 @@ export function SettingsScreen({
         detail={zhCN.settings.compactHistoryNote}
         accessory={<Toggle accessibilityLabel={zhCN.settings.compactHistory} value={compactHistory}
           disabled={compactSaving} onValueChange={value => void toggleCompactHistory(value)} {...switchColors} />}
+      />
+      <GroupRow
+        icon={Vibrate}
+        label={zhCN.settings.haptics}
+        detail={zhCN.settings.hapticsNote}
+        accessory={<Toggle accessibilityLabel={zhCN.settings.haptics} value={hapticsEnabled} haptic={false}
+          disabled={hapticsSaving} onValueChange={value => void toggleHaptics(value)} {...switchColors} />}
       />
       <GroupRow
         icon={Bell}
@@ -619,7 +644,9 @@ export function SettingsScreen({
   )
   const signOutRows = (
     <GroupCard style={styles.signOutCard}>
-      <GroupRow first icon={Download} label={zhCN.tools.clearDownloads} chevron={false} disabled={signingOut} onPress={confirmClearDownloads} />
+      <GroupRow first icon={Download} label={zhCN.tools.clearDownloads} chevron={false}
+        detail={cleared ? zhCN.tools.downloadsCleared : zhCN.tools.clearDownloadsBody}
+        disabled={signingOut || clearing || cleared} onPress={clearFileCache} />
       <GroupRow icon={LogOut} label={zhCN.settings.signOut} danger chevron={false} disabled={signingOut} onPress={confirmSignOut} />
       <GroupRow icon={RotateCcw} label={zhCN.settings.resetLocal} danger chevron={false} disabled={signingOut} onPress={confirmReset} />
     </GroupCard>
@@ -870,6 +897,7 @@ function languageOptions(): Array<{ value: LanguagePreference; name: string }> {
     { value: 'fr-FR', name: 'Français' },
     { value: 'ru-RU', name: 'Русский' },
     { value: 'uk-UA', name: 'Українська' },
+    { value: 'pt-BR', name: 'Português (Brasil)' },
   ]
 }
 
@@ -880,10 +908,10 @@ function createStyles(colors: ThemeColors) {
     // the screens that opt in (portrait phones never exceed the cap).
     contentColumn: { width: '100%', alignSelf: 'center' },
     settingsSplit: { flex: 1, flexDirection: 'row' },
-    settingsSidebar: { width: 300, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.separator },
+    settingsSidebar: { width: 300, borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     settingsNav: { paddingTop: spacing.sm, gap: spacing.xs },
     settingsNavItem: { borderRadius: radius.md, overflow: 'hidden' },
-    settingsNavSelected: { backgroundColor: colors.primarySoft },
+    settingsNavSelected: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     settingsDetail: { flex: 1, minWidth: 0 },
     settingsDetailSubpage: { ...StyleSheet.absoluteFill, backgroundColor: colors.background },
     settingsDetailColumn: { width: '100%', maxWidth: SETTINGS_DETAIL_MAX_WIDTH, alignSelf: 'center' },

@@ -15,6 +15,8 @@ let Relay: any
 let Core: any
 let Harness: any
 let ImageLoad: any
+let MarkdownImageCache: any
+let parseHostImage: any
 let parseLocalFileLink: any
 let notifications: any
 
@@ -24,6 +26,7 @@ beforeAll(async () => {
   const result = await build({
     stdin: {
       contents: `export { ImageLoad } from "../entry/src/main/ets/util/ImageLoad.ets";
+        export { MarkdownImageCache, parseHostImage } from "../entry/src/main/ets/util/MarkdownImage.ets";
         export { parseLocalFileLink } from "../entry/src/main/ets/util/LocalFileLink.ets";
         export { notificationManager } from "@kit.NotificationKit";
         export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
@@ -68,6 +71,8 @@ beforeAll(async () => {
   writeFileSync(output, result.outputFiles[0].text)
   const mod = await import(pathToFileURL(output).href)
   ImageLoad = mod.ImageLoad
+  MarkdownImageCache = mod.MarkdownImageCache
+  parseHostImage = mod.parseHostImage
   parseLocalFileLink = mod.parseLocalFileLink
   notifications = mod.notificationManager
   Runtime = mod.AppRuntime
@@ -97,6 +102,20 @@ describe('AppRuntime session body search', () => {
         expect(app.searchResults?.map((item: any) => item.sessionId)).toEqual(change === 'query' ? ['new'] : undefined)
       },
     })))
+  })
+
+  it('keeps the original compact boundary when all tools on a history page were removed', async () => {
+    const app = new Runtime()
+    const sessionPage = vi.fn().mockResolvedValueOnce({ entries: [], hasMore: true, compactOldestSeq: 12 })
+      .mockResolvedValueOnce({ entries: [], hasMore: false, compactOldestSeq: 2 })
+    app.harness = { sessionPage }
+    app.currentSessionId = 's'
+    app.historyHasMore = true
+    app.oldestHistorySeq = 20
+    await app.loadOlderHistory()
+    expect(sessionPage.mock.calls.map(args => args[1])).toEqual([20, 12])
+    expect(app.historyHasMore).toBe(false)
+    expect(app.oldestHistorySeq).toBe(2)
   })
 
   it('prefers a matching snippet on an older page and stops when the cursor stalls', async () => {
@@ -171,6 +190,58 @@ describe('AppRuntime archived catalog read isolation', () => {
         expect(operation === 'archive' ? harness.sessionArchive : operation === 'rename' ? harness.sessionRename : harness.sessionUnarchive).toHaveBeenCalledTimes(1)
       },
     })))
+  })
+})
+
+describe('AppRuntime workspace snapshot isolation', () => {
+  it('ignores a late workspace baseline after switching hosts and keeps the new host snapshot intact', async () => {
+    const app = new Runtime()
+    const old = deferred<any>()
+    const fresh = deferred<any>()
+    const oldHarness = { workspaceList: vi.fn(() => old.promise) }
+    const freshHarness = { workspaceList: vi.fn(() => fresh.promise) }
+    const save = vi.fn()
+    app.store = { saveWorkspaceSnapshot: save }
+    app.notify = vi.fn()
+    app.ensureArchivedSessionsLoaded = vi.fn(async () => undefined)
+    app.phase = 'chat'
+    app.lastDeviceId = 'host-a'
+    app.harness = oldHarness
+    const oldLoad = app.loadWorkspaces()
+
+    // 切主机：旧请求仍挂着，新主机先返回自己的 baseline。
+    app.lastDeviceId = 'host-b'
+    app.harness = freshHarness
+    app.workspaces = []
+    const freshLoad = app.loadWorkspaces()
+    fresh.resolve({
+      items: [{ workspaceId: 'b', title: 'Host B', path: '/b', sessionIds: ['s-b'], updatedAt: 2 }],
+      archivedSessionIds: [],
+      pinnedSessionIds: []
+    })
+    await freshLoad
+    expect(app.workspaces.map((item: any) => item.workspaceId)).toEqual(['b'])
+
+    // 旧主机晚到的响应必须被丢弃：不覆盖列表，也不按新主机写 snapshot。
+    old.resolve({
+      items: [{ workspaceId: 'a', title: 'Host A', path: '/a', sessionIds: ['s-a'], updatedAt: 1 }],
+      archivedSessionIds: ['a-archive'],
+      pinnedSessionIds: ['a-pin']
+    })
+    await oldLoad
+    expect(app.workspaces.map((item: any) => item.workspaceId)).toEqual(['b'])
+    expect(app.archivedSessionIds).toEqual([])
+    expect(save).toHaveBeenCalledTimes(1)
+    const saved = JSON.parse(save.mock.calls[0][0])
+    expect(saved.host).toBe('host-b')
+    expect(saved.items.map((item: any) => item.workspaceId)).toEqual(['b'])
+  })
+
+  it('clears workspace groups together with the old host connection state', () => {
+    const app = new Runtime()
+    app.workspaces = [{ workspaceId: 'a', title: 'Host A', path: '/a', sessionIds: [], updatedAt: 1 }]
+    app.teardownConnection(false)
+    expect(app.workspaces).toEqual([])
   })
 })
 
@@ -304,7 +375,10 @@ describe('Harmony request delivery', () => {
         const reply = deferred<object | undefined>()
         const harness = { commandsExecute: vi.fn(() => reply.promise), sessionPrompt: vi.fn() }
         app.harness = harness
+        // turn/end arrived while the session list still says running.
+        app.sessions = [{ sessionId: 'A', running: true, queued: [], hasQueueSnapshot: true }]
         const pending = app.sendPrompt('/compact')
+        expect(app.queuedPrompts()).toEqual([])
         if (kind === 'switched') {
           app.currentSessionId = 'B'
           app.messages = []
@@ -313,6 +387,8 @@ describe('Harmony request delivery', () => {
         else if (kind === 'empty') reply.resolve({})
         else reply.reject(new Error(kind))
         await pending
+        app.reconcileQueuedWithInbox()
+        expect(app.queuedPrompts()).toEqual([])
         expect(harness.commandsExecute).toHaveBeenCalledTimes(1)
         expect(harness.sessionPrompt).not.toHaveBeenCalled()
         if (kind === 'switched') expect(app.messages).toEqual([])
@@ -568,6 +644,32 @@ describe('AppRuntime 连接尝试边界', () => {
 })
 
 describe('Harmony chat resources', () => {
+  it('only accepts explicit loopback hosts and application ports for Host image reads', () => {
+    expect(parseHostImage('http://127.0.0.1:8080/path.png')).toEqual({ port: 8080, path: '/path.png' })
+    expect(parseHostImage('http://localhost:8080/path.png')).toEqual({ port: 8080, path: '/path.png' })
+    for (const src of ['http://127.0.0.1:80/a', 'http://localhost:65536/a', 'https://example.org/a',
+      'http://localhost.example.org:8080/a', 'http://localhost@other:8080/a']) {
+      expect(parseHostImage(src)).toBeUndefined()
+    }
+  })
+
+  it('limits automatic image load churn and discards cached and pending images on a context change', () => {
+    const cache = new MarkdownImageCache()
+    const cancel = vi.fn()
+    cache.markPending('pending', { cancel })
+    for (let i = 0; i < 19; i++) cache.put(String(i), { i })
+    expect(cache.defer('new')).toBe(true)
+    cache.put('new', {})
+    cache.put('latest', {})
+    expect(cache.has('0')).toBe(false)
+    expect(cache.defer('0')).toBe(true)
+    cache.fail('bad', 'error')
+    cache.clear()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(cache.has('new')).toBe(false)
+    expect(cache.defer('bad')).toBe(false)
+  })
+
   it('normalizes local links without treating remote URLs as Host files', async () => {
     await runScenarios([
       { url: 'file:///a%20b/%E4%B8%AD.ts#L42', expected: { path: '/a b/中.ts', line: 42 } },
@@ -649,5 +751,415 @@ describe('Harmony chat resources', () => {
     finish()
     await Promise.all(app.noticeOperations.values())
     expect(notifications.cancel.mock.calls).toEqual([[first.id]])
+  })
+})
+
+describe('Harmony queue reconciliation', () => {
+  function conversation() {
+    const app = new Runtime()
+    app.harness = { updateQueue: vi.fn().mockResolvedValue(undefined) }
+    app.notify = vi.fn()
+    app.refreshSessionsSoon = vi.fn()
+    app.currentSessionId = 's'
+    app.sessions = [{ sessionId: 's', hasQueueSnapshot: true, queued: [] }]
+    app.messages = []
+    return app
+  }
+
+  it('requires the Host occurrence ID and settles a successful mutation before the next snapshot', async () => {
+    const app = conversation()
+    app.messages = [{ kind: 'user', sessionId: 's', id: 'local:r', queued: true, queueItemId: '', requestRpcId: 'r' }]
+    await app.removeQueued(app.queuedPrompts()[0])
+    expect(app.harness.updateQueue).not.toHaveBeenCalled()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    app.sessions[0].queued = [{ id: 'occurrence', rpcId: '', preview: 'scheduled' }]
+    await app.removeQueued(app.queuedPrompts()[0])
+    expect(app.harness.updateQueue).toHaveBeenCalledWith('s', 'occurrence', 'remove')
+    expect(app.sessions[0].queued).toEqual([])
+    expect(app.messages).toHaveLength(1)
+  })
+
+  it('preserves unacknowledged rows but removes a dropped occurrence after Host adoption', () => {
+    const app = conversation()
+    app.messages = [{ kind: 'user', id: 'local:r', queued: true, requestRpcId: 'r', queueItemId: '',
+      questions: [], files: [], images: [], imageRefs: [], imageAttachmentIds: [], rev: 0 }]
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    app.sessions[0].queued = [{ id: 'q', rpcId: 'r', preview: 'x' }]
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    expect(app.queuedPrompts()[0].queueItemId).toBe('q')
+    app.sessions[0].queued = []
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(0)
+    expect(app.messages).toHaveLength(0)
+  })
+
+  it('keeps executed messages out of the queue even when a stale snapshot arrives', () => {
+    const app = conversation()
+    const snapshot = [{ id: 'q', rpcId: 'r', preview: 'x' }]
+    app.sessions[0].queued = snapshot
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user', rpcId: 'r' }, content: [{ type: 'text', text: 'x' }],
+    } })
+    expect(app.sessions[0].queued).toHaveLength(0)
+    app.sessions[0].queued = snapshot
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(0)
+    expect(app.messages).toMatchObject([{ id: 'message', text: 'x', queued: false }])
+  })
+
+  function ownedConversation() {
+    const app = conversation()
+    app.phase = 'chat'
+    app.config = { baseUrl: 'https://host.test', email: 'alice' }
+    app.connectedDeviceId = 'device'
+    app.connectedHostIdentity = 'key'
+    app.store = { saveDrafts: vi.fn(), saveDraftQuotes: vi.fn() }
+    app.harness = { sessionPrompt: vi.fn(), commandsExecute: vi.fn(), close: vi.fn(async () => {}) }
+    return app
+  }
+
+  function receiveImages(app: any, ids: string[], rpcId = 'r') {
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user', rpcId },
+      content: ids.map(attachmentId => ({ type: 'image', attachment: { attachmentId, mediaType: 'image/png' } })),
+    } })
+  }
+
+  it('keeps local previews separate from Host bytes for repeated attachment IDs', async () => {
+    const app = ownedConversation()
+    app.scheduleImageHydration = vi.fn()
+    app.harness.sessionAttachment = vi.fn(async (_session: string, id: string) => 'host-' + id)
+    await app.sendPrompt('', ['a', 'a', 'b'].map(base64 => ({ base64 })))
+    receiveImages(app, ['a', 'a', 'b'], app.messages[0].requestRpcId)
+    expect(app.imageFor('b')).toBe('')
+    await app.hydrateHistoryImages()
+    expect(app.imageFor('b')).toBe('host-b')
+    expect(app.harness.sessionAttachment).toHaveBeenCalledTimes(2)
+    expect(app.messages[0].images).toEqual(['a', 'a', 'b'])
+    expect(app.messages[0].imageAttachmentIds.map((id: string) => app.imageFor(id)))
+      .toEqual(['host-a', 'host-a', 'host-b'])
+  })
+
+  it('isolates successful and in-flight attachment reads across sessions and connection replacements', async () => {
+    await runScenarios(['session', 'account', 'host', 'reconnect'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = ownedConversation()
+        app.scheduleImageHydration = vi.fn()
+        let finish!: (body: string) => void
+        const late = new Promise<string>(resolve => { finish = resolve })
+        const read = vi.fn().mockResolvedValueOnce('old').mockReturnValueOnce(late)
+        app.harness.sessionAttachment = read
+        receiveImages(app, ['saved'])
+        await app.hydrateHistoryImages()
+        expect(app.imageFor('saved')).toBe('old')
+        app.messages = []
+        receiveImages(app, ['waiting'])
+        const pending = app.hydrateHistoryImages()
+        if (kind === 'reconnect') {
+          app.teardownConnection(false)
+          app.connectedDeviceId = 'device'
+          app.connectedHostIdentity = 'key'
+          app.currentSessionId = 's'
+          app.harness = {}
+        } else if (kind === 'session') app.currentSessionId = 'next'
+        else if (kind === 'account') app.config.email = 'other'
+        else app.connectedHostIdentity = 'another-key'
+        expect(app.imageFor('saved')).toBe('')
+        app.messages = []
+        receiveImages(app, ['waiting', 'new'])
+        finish('late')
+        await pending
+        expect(read).toHaveBeenCalledTimes(2)
+        expect(app.imageFor('waiting')).toBe('')
+        expect(app.messages[0].images).toEqual([])
+        app.harness.sessionAttachment = vi.fn().mockResolvedValue('fresh')
+        await app.hydrateHistoryImages()
+        expect(app.imageFor('waiting')).toBe('fresh')
+        expect(app.imageFor('new')).toBe('fresh')
+      },
+    })))
+  })
+
+  it('recovers each rejected message with its own RPC, mode and attachments in either response order', async () => {
+    await runScenarios([false, true].map(reversed => ({
+      name: reversed ? 'second rejects first' : 'first rejects first',
+      run: async () => {
+        const app = ownedConversation()
+        const send = app.harness.sessionPrompt
+        let first!: () => void
+        let second!: () => void
+        send.mockReturnValueOnce(new Promise<void>((_, reject) => { first = () => reject(new Error('rejected')) }))
+          .mockReturnValueOnce(new Promise<void>((_, reject) => { second = () => reject(new Error('timeout')) }))
+          .mockResolvedValue(undefined)
+        const a = app.sendPrompt('first')
+        app.steerMode = !app.steerMode
+        const b = app.sendPrompt('second', [{ base64: 'preview', name: 'a.png', mediaType: 'image/png' }])
+        if (reversed) { second(); await b; first(); await a } else { first(); await a; second(); await b }
+        app.clearError()
+        expect(app.messages).toHaveLength(0)
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(app.failedPrompts()).toHaveLength(2)
+        const image = app.failedPrompts().find((row: any) => row.imageCount === 1)
+        expect(image.text).toBe('second')
+        app.retryFailedPrompt(image.key)
+        app.retryFailedPrompt(image.key)
+        await Promise.resolve()
+        expect(send).toHaveBeenCalledTimes(3)
+        expect(send.mock.calls[2]).toEqual(send.mock.calls[1])
+        expect(app.failedPrompts()).toMatchObject([{ text: 'first' }])
+        app.retryLastError()
+        expect(send.mock.calls[3]).toEqual(send.mock.calls[0])
+        expect(app.failedPrompts()).toHaveLength(0)
+      },
+    })))
+  })
+
+  it('retires only the matching failed request on confirmation, Host adoption or explicit discard', async () => {
+    await runScenarios(['message', 'queue', 'history', 'discard'].map(source => ({
+      name: source,
+      run: async () => {
+        const app = ownedConversation()
+        const send = app.harness.sessionPrompt.mockRejectedValue(new Error('timeout'))
+        await app.sendPrompt('one')
+        await app.sendPrompt('two')
+        const [one, two] = app.failedPrompts()
+        const rpcId = send.mock.calls[0][2]
+        if (source === 'message') receiveImages(app, ['a'], rpcId)
+        if (source === 'queue') {
+          app.sessions[0].queued = [{ id: 'q', rpcId, preview: 'one' }]
+          app.reconcileQueuedWithInbox()
+          app.sessions[0].queued = []
+        }
+        if (source === 'history') app.rememberHistory('s', [{ kind: 'user', id: 'remote', requestRpcId: rpcId }])
+        if (source === 'discard') app.discardFailedPrompt(one.key)
+        app.retryFailedPrompt(one.key)
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(app.failedPrompts()).toEqual([two])
+        app.retryFailedPrompt(two.key)
+        await Promise.resolve()
+        app.discardFailedPrompt(two.key)
+        app.retryFailedPrompt(two.key)
+        expect(send).toHaveBeenCalledTimes(3)
+        expect(app.failedPrompts()).toMatchObject([{ text: 'two' }])
+      },
+    })))
+  })
+
+  it('keeps failed prompts private to the originating account, Host, connection and chat', async () => {
+    await runScenarios(['baseUrl', 'email', 'connectedDeviceId', 'connectedHostIdentity', 'currentSessionId', 'harness'].map(field => ({
+      name: field,
+      run: async () => {
+        const app = ownedConversation()
+        const send = app.harness.sessionPrompt.mockRejectedValue(new Error('rejected'))
+        await app.sendPrompt('private')
+        const row = app.failedPrompts()[0]
+        const target = field === 'baseUrl' || field === 'email' ? app.config : app
+        const before = target[field]
+        target[field] = field === 'harness' ? { sessionPrompt: send } : 'different'
+        expect(app.failedPrompts()).toHaveLength(0)
+        app.retryFailedPrompt(row.key)
+        app.discardFailedPrompt(row.key)
+        expect(send).toHaveBeenCalledOnce()
+        target[field] = before
+        expect(app.failedPrompts()).toEqual([row])
+      },
+    })))
+  })
+
+  it('does not resurrect a confirmed or disconnected send after a late failure', async () => {
+    await runScenarios(['message', 'queue', 'disconnect', 'switch'].map(source => ({
+      name: source,
+      run: async () => {
+        const app = ownedConversation()
+        let fail!: () => void
+        const send = app.harness.sessionPrompt.mockReturnValueOnce(new Promise<void>((_, reject) => {
+          fail = () => reject(new Error('timeout'))
+        }))
+        const pending = app.sendPrompt('first')
+        const rpcId = send.mock.calls[0][2]
+        if (source === 'message') receiveImages(app, ['a'], rpcId)
+        if (source === 'queue') {
+          app.sessions[0].queued = [{ id: 'q', rpcId, preview: 'first' }]
+          app.reconcileQueuedWithInbox()
+          app.sessions[0].queued = []
+          app.reconcileQueuedWithInbox()
+        }
+        if (source === 'disconnect') app.teardownConnection()
+        app.currentSessionId = 'other'
+        app.messages = []
+        fail()
+        await pending
+        expect(app.failedPrompts()).toHaveLength(0)
+        app.currentSessionId = 's'
+        expect(app.failedPrompts()).toHaveLength(source === 'switch' ? 1 : 0)
+        expect(send).toHaveBeenCalledOnce()
+      },
+    })))
+  })
+
+  it('keeps the newer failed prompt retry when an older prompt succeeds late', async () => {
+    const app = ownedConversation()
+    let finish!: () => void
+    app.harness.sessionPrompt.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('rejected'))
+    const first = app.sendPrompt('first')
+    await app.sendPrompt('second', [{ base64: 'preview' }])
+    expect(app.canRetry()).toBe(true)
+    finish()
+    await first
+    expect(app.canRetry()).toBe(true)
+    expect(app.harness.sessionPrompt).toHaveBeenCalledTimes(2)
+    app.retryLastError()
+    expect(app.harness.sessionPrompt.mock.calls[2]).toEqual(app.harness.sessionPrompt.mock.calls[1])
+  })
+
+  it('isolates pending pickers and flushes drafts to the previous owner across a target change', async () => {
+    await runScenarios(['baseUrl', 'email', 'connectedDeviceId', 'connectedHostIdentity', 'currentSessionId'].map(field => ({
+      name: field,
+      run: () => {
+        const app = ownedConversation()
+        const before = app.currentComposer()
+        expect(app.isCurrentComposer(before)).toBe(true)
+        const owner = field === 'baseUrl' || field === 'email' ? app.config : app
+        const original = owner[field]
+        owner[field] = 'other'
+        expect(app.isCurrentComposer(before)).toBe(false)
+        app.saveComposerDraft(before, 'draft', ['quote'])
+        expect(app.hasDraft(app.currentSessionId)).toBe(false)
+        app.saveDraft(app.currentSessionId, 'new', ['other'])
+        owner[field] = original
+        expect(app.isCurrentComposer(before)).toBe(false)
+        expect(app.draftOf('s')).toBe('draft')
+        expect(app.draftQuotesOf('s')).toEqual(['quote'])
+        expect(app.isCurrentComposer(app.currentComposer())).toBe(true)
+      },
+    })))
+  })
+
+  it('resumes only on the original authenticated Host after teardown', async () => {
+    await runScenarios(['same', 'other'].map(kind => ({
+      name: kind,
+      run: () => {
+        const app = ownedConversation()
+        app.lastDeviceId = app.connectedDeviceId
+        app.scheduleReconnect = vi.fn()
+        app.handleDisconnect()
+        expect(app.currentSessionId).toBe('')
+        app.connectedDeviceId = 'device'
+        app.connectedHostIdentity = kind === 'same' ? 'key' : 'another-key'
+        expect(app.takePendingResume()).toBe(kind === 'same' ? 's' : '')
+        expect(app.takePendingResume()).toBe('')
+      },
+    })))
+  })
+
+  const botState = (readOnly = '', id = 'bot') => ({
+    status: 200, json: { ok: true, value: { bots: [{ id, sessionId: 's' }], rooms: [], readOnly } },
+  })
+
+  it('keeps Bot sessions off the ordinary route and requires a confirmed catalog after reconnect', async () => {
+    await runScenarios(['writable', 'read-only', 'rotated', 'host-changed'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = ownedConversation()
+        app.botRoute = vi.fn().mockResolvedValue(botState('readonly'))
+        const ordinary = app.currentComposer()
+        app.saveDraft('s', 'ordinary', ['not for Bot'])
+        app.openBotSession({ ...(await app.loadBotCatalog()).rows[0] })
+        const row = app.currentBot()
+        expect(app.isCurrentComposer(ordinary)).toBe(false)
+        expect(app.hasDraft('s')).toBe(false)
+        await app.openSession('s')
+        expect(app.canSendBotMessage(row)).toBe(false)
+        await app.sendBotMessage(row, 'denied')
+        await app.sendPrompt('image', [{ base64: 'pending' }])
+        await app.sendPrompt('/compact')
+        expect(app.harness.sessionPrompt).not.toHaveBeenCalled()
+        expect(app.harness.commandsExecute).not.toHaveBeenCalled()
+        expect(app.botRoute).toHaveBeenCalledTimes(1)
+        const previous = app.currentComposer()
+        app.saveDraft('s', 'draft', ['quote'])
+        const harness = app.harness
+        app.teardownConnection(false)
+        app.harness = harness
+        app.connectedDeviceId = 'device'
+        app.connectedHostIdentity = kind === 'host-changed' ? 'new-key' : 'key'
+        app.currentSessionId = 's'
+        app.phase = 'chat'
+        expect(app.isCurrentComposer(previous)).toBe(false)
+        expect(app.canSendBotMessage(row)).toBe(false)
+        if (kind === 'host-changed') {
+          expect(app.currentBot()).toBeUndefined()
+          expect(app.hasDraft('s')).toBe(false)
+          await app.sendPrompt('ordinary')
+          expect(harness.sessionPrompt).toHaveBeenCalledOnce()
+          return
+        }
+        expect(app.currentBot()).toBe(row)
+        expect(app.draftQuotesOf('s')).toEqual(['quote'])
+        await app.sendPrompt('before catalog refresh')
+        app.botRoute.mockResolvedValue(botState(kind === 'read-only' ? 'readonly' : '', kind === 'rotated' ? 'other' : 'bot'))
+        await app.loadBotCatalog()
+        expect(app.canSendBotMessage(row)).toBe(kind === 'writable')
+        await app.sendPrompt('ordinary')
+        await app.sendBotMessage(row, 'message')
+        expect(harness.sessionPrompt).not.toHaveBeenCalled()
+        expect(app.botRoute).toHaveBeenCalledTimes(kind === 'writable' ? 3 : 2)
+      },
+    })))
+  })
+
+  it('retains the Bot draft and quotes until acknowledged and never clears newer edits', async () => {
+    await runScenarios(['stale', 'transport', 'edited', 'accepted', 'switched'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = ownedConversation()
+        let finish!: (value: unknown) => void
+        const reply = new Promise(resolve => { finish = resolve })
+        app.botRoute = vi.fn().mockResolvedValueOnce(botState()).mockReturnValueOnce(reply)
+        app.openBotSession((await app.loadBotCatalog()).rows[0])
+        const row = app.currentBot()
+        const pending = app.sendBotMessage(row, 'draft', ['quote'])
+        expect(app.botSending()).toBe(true)
+        expect(app.draftOf('s')).toBe('draft')
+        expect(app.draftQuotesOf('s')).toEqual(['quote'])
+        expect(await app.sendBotMessage(row, 'draft', ['quote'])).toBe(false)
+        expect(app.botRoute).toHaveBeenCalledTimes(2)
+        expect(app.botRoute).toHaveBeenLastCalledWith('send', { sessionId: 'bot', text: '> quote\n\ndraft' })
+        if (kind === 'edited') app.saveDraft('s', 'next', ['new'])
+        if (kind === 'switched') {
+          app.currentSessionId = 'next'
+          app.saveDraft('next', 'other', ['other quote'])
+          expect(app.botSending()).toBe(false)
+        }
+        if (kind === 'stale') finish({ status: 409, json: { ok: false, error: { code: 'bot/stale' } } })
+        else if (kind === 'transport') finish(Promise.reject(new Error('disconnected')))
+        else finish({ status: 200, json: { ok: true } })
+        expect(await pending).toBe(kind === 'accepted')
+        expect(app.botSending()).toBe(false)
+        if (kind === 'switched') {
+          expect(app.draftOf('next')).toBe('other')
+          expect(app.draftQuotesOf('next')).toEqual(['other quote'])
+        }
+        expect(app.draftOf('s')).toBe(kind === 'accepted' ? '' : kind === 'edited' ? 'next' : 'draft')
+        expect(app.draftQuotesOf('s')).toEqual(kind === 'accepted' ? [] : kind === 'edited' ? ['new'] : ['quote'])
+      },
+    })))
+  })
+
+  it('lets only the Host event insert the Bot user message', async () => {
+    const app = ownedConversation()
+    app.botRoute = vi.fn().mockResolvedValueOnce(botState()).mockResolvedValue({ status: 200, json: { ok: true } })
+    app.openBotSession((await app.loadBotCatalog()).rows[0])
+    await app.sendBotMessage(app.currentBot(), 'hello')
+    expect(app.botRoute).toHaveBeenLastCalledWith('send', { sessionId: 'bot', text: 'hello' })
+    expect(app.messages).toHaveLength(0)
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }],
+    } })
+    expect(app.messages).toMatchObject([{ id: 'message', text: 'hello' }])
   })
 })

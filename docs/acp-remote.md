@@ -1,6 +1,6 @@
 # ACP 后端接入与实现
 
-Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi 使用独立 `agent.acp.*` 数据面；Codex 使用 [App Server 领域](codex-remote.md)。本篇统一维护后端安装、运行差异与 adapter 接入。RPC/schema/限额统一在[协议](protocol.md#agent-acp-domain)，不在多份指南重复定义。
+Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi、Copilot 使用独立 `agent.acp.*` 数据面；Codex 使用 [App Server 领域](codex-remote.md)。本篇统一维护后端安装、运行差异与 adapter 接入。RPC/schema/限额统一在[协议](protocol.md#agent-acp-domain)，不在多份指南重复定义。
 
 ## 启用已有后端
 
@@ -9,7 +9,7 @@ Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi 使用独立 `agen
 3. 开启所需后端并保存。配置热生效，仅更新变化的后端，无需重启整个 DSH；CLI 可发现不代表已登录或协议就绪。
 4. 在 Client 登录同账号，选择在线 Host，再选择已就绪的后端工作区。Desktop 与 Android 使用现有工作区/会话界面。
 
-Codex 默认开启，Cursor 默认关闭；AGY 以 Host 配置为准。未就绪的后端不能自动替换为其他后端。
+CodeX 和全部 ACP 后端默认关闭。Host 必须明确开启所需后端。未就绪的后端不能自动替换为其他后端。
 工作目录须在 Host 上已存在；Codex 新增 Project 仅注册真实目录，不创建目录或写入 Harness 存储。
 
 | 后端 | Host 接入 | 使用范围 |
@@ -21,6 +21,7 @@ Codex 默认开启，Cursor 默认关闭；AGY 以 Host 配置为准。未就绪
 | Pi Agent | `pi-acp` stdio（内部启动 `pi --mode rpc`） | 工作区/历史、文字、流式工具、中断、模型/Thinking |
 | Hermes | `hermes acp` stdio（Hermes Agent 自带 ACP 服务端） | 工作区/历史、文字与多模态图片、流式思考与工具、中断、单次审批、模型选择 |
 | Kimi | `kimi acp` stdio（Kimi Code CLI 自带 ACP 服务端） | 工作区/历史、文字与多模态图片、流式思考与工具、中断、单次审批、模型/Thinking/模式选择 |
+| Copilot | `copilot --acp` stdio（GitHub Copilot CLI 自带 ACP 服务端） | 工作区/历史、文字、流式思考与工具、中断、单次审批、模型/推理强度/模式（禁用 Autopilot） |
 | Codex | `codex app-server` stdio | Project/Thread、历史、文字/图片、模型/权限、中断与审批 |
 
 图片规格对 AGY、Hermes 与 Kimi 相同：每张最多 8 MiB、每条消息最多 4 张（合计不超过 32 MiB），支持 PNG / JPEG / WebP / GIF，单边不超过 8192 像素且不超过 4000 万像素。AGY 将图片写入 Host 专用私有 tmp 缓存，保留 24 小时，系统提前清理 tmp 后图片可能不可用；Hermes 与 Kimi 以 base64 内联透传，不写 tmp 缓存。
@@ -50,6 +51,12 @@ SessionStore。批量读取列表不触发预热，选中目录才预热。原�
 多轮长会话保留尾部轮次再交由网关分页切片；旧版 stream-json AGY 的 `dsh/sessionHistory` 分页直接下推
 至 `transcript.jsonl` 尾部反向分块扫描与图片按页懒加载（仅单行超 64 MiB 或单页超传输上限时 fail-closed 报错）。部署与目标平台限制统一见 [TODO](TODO.md)。
 
+原生 `agy acp` 1.6.0 适配要点：
+- **延迟鉴权确认**：`initialize` 不会校验登录态，故启用 `deferAuthConfirmation: true`，仅在真实会话调用成功或返回鉴权错误后更新 `authStatus`。
+- **免重放会话恢复**：后端声明 `sessionCapabilities.resume` 时，主交互进程将非历史附着请求内部优化为 `session/resume`；独立历史 reader 仍始终调用 `session/load`。
+- **按消息/轮次 Fork**：在历史与实时助手消息上保留上游 `acpMessageId`，Host 声明 `agent.acp.fork.message.v1` 后可将 `session/fork.messageId` 映射为 `_meta.jetbrains.air.fork.messageId`；非 `antigravity` 后端收到 `messageId` 时 fail-closed 返回 `METHOD_NOT_ALLOWED`。
+- **上下文占用与实时同步**：历史回放中的 `usage_update` 随 `dsh/sessionHistory.contextUsage` 透传；`session/prompt` 结果兼容 `_meta.antigravity.turnUsage`（含 snake_case 字段）；Client 实时消费 `session_info_update`、`model_selection`、`current_model_update`、`config_option_update`，并在审批卡片上摘要展示 `toolCall.content` diff 块与 `autoReview` 升级原因。
+
 ### OpenCode 与原生归档
 
 Host 通过 `opencode acp` 标准握手接入，优先探测官方安装目录与 PATH。v1 npm 包为 `opencode-ai`，v2 为 `@opencode/cli`；运行前按同一命令的 `--help` 检测参数能力，不凭版本猜测接口。
@@ -66,7 +73,7 @@ OpenCode 历史回放通过独立临时进程执行，采用 120s `session/load`
 
 ### Pi Agent（Issue #97，实验性）
 
-在 Host 运行 `npm install -g @earendil-works/pi-coding-agent pi-acp`。先通过 `pi` 配置模型与授权并完成本机对话；Remote 默认自动检测并初始化 Pi Agent，成功后开放工作区。未安装或初始化失败时不可用，不影响其他后端；明确设置 `enabled: false` 或关闭 ACP 总开关时不启动。Remote 设置 → Agent 后端可关闭 Pi Agent。默认命令为 `pi-acp`，参数为空；`pi` 本身的 RPC 模式不是 ACP，不能将命令直接替换为 `pi`。
+在 Host 运行 `npm install -g @earendil-works/pi-coding-agent pi-acp`。先通过 `pi` 配置模型与授权并完成本机对话；Host 明确开启 Pi Agent 后，Remote 才检测并初始化。未安装或初始化失败时不可用，不影响其他后端；明确设置 `enabled: false` 或关闭 ACP 总开关时不启动。Remote 设置 → Agent 后端可关闭 Pi Agent。默认命令为 `pi-acp`，参数为空；`pi` 本身的 RPC 模式不是 ACP，不能将命令直接替换为 `pi`。
 
 OpenAI 兼容端点通过 Pi 用户目录的 `models.json` 配置 `baseUrl`、`api`（如 `openai-responses`）和模型；密钥使用 Pi 私有凭据、环境变量或私有 credential command，不放入 Remote 配置。参考 [pi-acp 上游说明](https://github.com/svkozak/pi-acp)。
 
@@ -147,6 +154,29 @@ acp:
 - 审批与图片：通过 `session/request_permission` 做单次允许/拒绝；支持与 AGY/Hermes 相同规格的内联 base64 多模态图片 Prompt，不写 Host tmp 缓存。
 - 直接 Files/Terminal 使用 Host 共享 ACP workspace tools，受可信 cwd、连接归属、路径隔离与终端开关约束。
 
+### GitHub Copilot CLI
+
+Host 注册后端 ID 为 `copilot`，默认**关闭**（未安装 GitHub Copilot CLI 的 Host 不会被触发拉起），默认命令 `copilot`、参数 `["--acp"]`（探测 `~/.local/bin/copilot`、npm 全局路径、`WinGet` 常见路径与系统 `PATH`）。
+
+在 Host 的 **Remote 设置 → 更多 Coding Agent → Copilot** 中点击 **安装配置**，会先扫描本机已有 CLI。找不到时通过 npm 全局安装官方包 `@github/copilot`，找到可执行文件后保存其绝对路径并启用后端。
+
+GitHub Copilot CLI 自带标准 ACP 服务端（`copilot --acp`）：
+
+```yaml
+acp:
+  backends:
+    - id: copilot
+      enabled: true
+      command: copilot
+      args: [--acp]
+```
+
+- 认证与就绪分离：`copilot login` 或 Host BYOK 模型提供商配置由 Host 本机管理；Remote 在初始化时发送 `initialize`（主交互进程声明 `_meta["github.com/copilot"].interactive = true`，历史只读子进程不携带该标记），不发送 `authenticate`。由于 Copilot CLI 未登录时 `initialize` 与 `session/list`（返回 `[]`）仍会成功，诊断在会话创建/加载/发送成功前保持 `authStatus: "unknown"`，仅在 `session/new` / `session/load` / `session/fork` / `session/prompt` 或 `history()` 成功时确认 `authenticated`；当上游返回 JSON-RPC 鉴权/BYOK 错误时转为 `auth_required`（注意 Copilot CLI 1.0.128 若将本地 provider 报错作为普通 `agent_message_chunk` + `end_turn` 返回而非 JSON-RPC error，则不会触发 `auth_required`）。`_meta["terminal-auth"].args` 会经主机路径与凭据参数脱敏后上报，`command` 原始路径不上送。
+- 新建会话的历史：Copilot 主进程拒绝重复加载已打开的会话，独立进程也可能找不到空会话。Host 仅对当前进程通过 `session/new` 新建的会话返回空历史，并从主进程读取模型、模式和命令。首轮生成期间由实时流提供消息。首次发给 CLI 的 `session/prompt` 结束后（含失败或取消），恢复独立进程读取，保留上游错误。分叉和重新加载的会话始终走正常历史读取流程。
+- 模型、推理强度与模式：通过 `configOptions`（`model`、`thought_level` / `reasoning_effort`、`mode`，当 `configOptions` 无模型列表时兼容 `models` 回退）提供与确认切换；`#autopilot` / `autopilot` 模式会被过滤并拒绝切换。若已有会话加载或分叉时处于 `#autopilot` 或 `allow_all != "off"`，主交互客户端会按 fail-closed 策略先重置为安全模式再关闭 `allow_all`，上游未确认即抛出 `COPILOT_UNSAFE_SESSION_STATE`；只读 `history()` 子进程不会修改磁盘上的会话状态。
+- 审批、斜杠命令与图片：通过 `session/request_permission` 做单次允许/拒绝（不开启 `allow_all` 与只读 shell 自动批准）；高风险斜杠命令（`autopilot`、`allow-all`、`allow_all`、`permissions`、`add-dir`、`cwd`、`sandbox`、`yolo`）会从 `available_commands_update` 菜单中过滤并在 `session/prompt` 层以 `METHOD_NOT_ALLOWED` 拦截；当前 v1 仅开放文本交互，不包含在多模态图片白名单内。
+- 直接 Files/Terminal 使用 Host 共享 ACP workspace tools，受可信 cwd、连接归属、路径隔离与终端开关约束。
+
 ## 共享运行时与投影
 
 ACP 在后台启动，各后端独立初始化，不阻塞 Harness Remote 注册和 Client 初始化。
@@ -159,10 +189,10 @@ ACP 在后台启动，各后端独立初始化，不阻塞 Harness Remote 注册
 `ACP_BACKEND_DISABLED`（消息为 `The <backend> ACP backend is disabled by configuration.`），
 而不是把它报告成普通的 `CURSOR_UNAVAILABLE` 故障。
 
-Pi / Claude / Hermes / Kimi 复用 Cursor 的 stdio adapter，因此它们的进程失败（含二进制缺失、
+Pi / Claude / Hermes / Kimi / Copilot 复用 Cursor 的 stdio adapter，因此它们的进程失败（含二进制缺失、
 初始化失败、退出、超时与通信错误）使用各自的后端前缀，例如 `PI_BINARY_UNAVAILABLE`、
-`CLAUDE_BINARY_UNAVAILABLE`、`HERMES_BINARY_UNAVAILABLE`、`KIMI_BINARY_UNAVAILABLE`，日志前缀同样为
-`Pi ACP ...` / `Claude ACP ...` / `Hermes ACP ...` / `Kimi ACP ...`。禁用的 Cursor 后端不会因这些
+`CLAUDE_BINARY_UNAVAILABLE`、`HERMES_BINARY_UNAVAILABLE`、`KIMI_BINARY_UNAVAILABLE`、`COPILOT_BINARY_UNAVAILABLE`，日志前缀同样为
+`Pi ACP ...` / `Claude ACP ...` / `Hermes ACP ...` / `Kimi ACP ...` / `Copilot ACP ...`。禁用的 Cursor 后端不会因这些
 后端复用同一 adapter 而出现在启动日志里。
 
 AGY 使用自己的原生 adapter（`AntigravityAcpError`），其进程失败同样使用 `ANTIGRAVITY_` 前缀

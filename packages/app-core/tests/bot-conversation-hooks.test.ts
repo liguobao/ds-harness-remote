@@ -256,6 +256,12 @@ vi.mock('../src/screens/bot/avatar', () => ({
   BotAvatar: 'BotAvatar',
 }))
 
+vi.mock('../src/services/storage', () => ({
+  BUILT_IN_PROMPTS: [{ id: 'built-in', title: 'Review', text: 'Review changes' }],
+  loadCustomPrompts: vi.fn(),
+  saveCustomPrompts: vi.fn(async () => {}),
+}))
+
 vi.mock('../src/ui/alert', () => ({
   Alert: { alert: vi.fn() },
 }))
@@ -363,6 +369,29 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+it('persists prompt deletion and undo including built-in suppression and original order', async () => {
+  vi.useFakeTimers()
+  const { useChatPrompts } = await import('../src/screens/chat/use-chat-prompts')
+  const storage = await import('../src/services/storage')
+  const edited = { id: 'built-in', title: 'Custom review', text: 'Review this' }
+  const other = { id: 'custom', title: 'Custom', text: 'Summary' }
+  vi.mocked(storage.loadCustomPrompts).mockResolvedValueOnce([edited, other])
+  const hook = reactHarness.mount(useChatPrompts, 'connected')
+  await vi.advanceTimersByTimeAsync(0)
+  hook.current.setPromptsManagerOpen(true)
+  await hook.current.deletePrompt(edited)
+  expect(storage.saveCustomPrompts).toHaveBeenLastCalledWith([other], [edited.id])
+  await hook.current.undoPrompt!.restore()
+  expect(storage.saveCustomPrompts).toHaveBeenLastCalledWith([edited, other], [])
+  expect(hook.current.customPrompts).toEqual([edited, other])
+  expect(hook.current.undoPrompt).toBeUndefined()
+  await hook.current.deletePrompt(other)
+  expect(hook.current.undoPrompt).toBeDefined()
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(hook.current.undoPrompt).toBeUndefined()
+  expect(hook.current.customPrompts).toEqual([edited])
+})
+
 describe('useBotConversationComposer', () => {
   function makeComposerOptions(overrides: Partial<UseBotConversationComposerOptions> = {}): UseBotConversationComposerOptions {
     return {
@@ -395,6 +424,23 @@ describe('useBotConversationComposer', () => {
       ...overrides,
     }
   }
+
+  it('applies a direct action only to the submitted message and keeps the default for the next send', async () => {
+    const opts = makeComposerOptions({ botRunning: true, sessionRunning: true, busySendMode: 'steer' })
+    const hook = reactHarness.mount(useBotConversationComposer, opts)
+    hook.current.handleDraftChange('later')
+    expect(await hook.current.busyActions!.submit('queue')).toBe(true)
+    expect(opts.perform).toHaveBeenLastCalledWith('send', { sessionId: 'bot-a', text: 'later' })
+    hook.current.handleDraftChange('now')
+    expect(await hook.current.send()).toBe(true)
+    expect(opts.perform).toHaveBeenLastCalledWith('send', { sessionId: 'bot-a', text: 'now', mode: 'steer' })
+    const staleAction = hook.current.busyActions!
+    hook.rerender({ ...opts, botRunning: false, sessionRunning: false })
+    hook.current.handleDraftChange('keep this')
+    expect(await staleAction.submit('steer')).toBe(false)
+    expect(opts.perform).toHaveBeenCalledTimes(2)
+    expect(hook.current.draft).toBe('keep this')
+  })
 
   it('restores draft, in-flight edits, and staged refs/images/files when perform returns ok=false', async () => {
     let resolvePerform!: (value: { ok: boolean }) => void

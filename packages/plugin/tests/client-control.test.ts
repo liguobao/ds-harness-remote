@@ -39,6 +39,7 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
     openCursorWorkspace: vi.fn(async () => ({ opened: 'acp' })),
     createCursorWorkspace: vi.fn(async () => ({ created: 'acp' })),
     consumeWorkspaceSelection: vi.fn((selection) => ({ ...selection })),
+    ackAttentionUnread: vi.fn(async () => ({ ok: true as const })),
     activeCodexRemote: vi.fn(() => undefined),
     requireLocalCodex: vi.fn(() => host as Required<Pick<HostAuthorizationControl, 'codexCall' | 'codexRespond' | 'codexOpenStream' | 'codexCloseStream'>>),
     localCodexAvailable: vi.fn(() => false),
@@ -182,6 +183,7 @@ describe('ClientControl', () => {
       ['claude', 'Claude'],
       ['hermes', 'Hermes'],
       ['kimi', 'kimi'],
+      ['copilot', 'Copilot'],
       ['custom-agent_1', 'custom-agent_1'],
     ]
 
@@ -239,6 +241,23 @@ describe('ClientControl', () => {
             error: { message: 'A valid plugin route is required.', details: { remoteCode: 'INVALID_MESSAGE' } },
           })
           expect(context.pluginRoute).not.toHaveBeenCalled()
+        },
+      },
+      {
+        name: 'binds registered HTTP calls to the selected Host and strips control metadata',
+        run: async () => {
+          const { context } = createMockContext({
+            activeRemote: vi.fn(() => ({ target: { deviceId: 'host-a' } }) as ConnectedRemote),
+          })
+          const control = new ClientControl(context)
+          const body = { packageName: 'notes', endpoint: 'fetch POST /api/notes/list', payload: {} }
+          const call = (targetDeviceId: string) => control.handleControl('plugin.route', {
+            route: 'plugin.http', targetDeviceId, body,
+          }, signal)
+          expect(await call('host-b')).toMatchObject({ ok: false, error: { details: { remoteCode: 'REMOTE_NOT_CONNECTED' } } })
+          expect(context.pluginRoute).not.toHaveBeenCalled()
+          expect(await call('host-a')).toMatchObject({ ok: true })
+          expect(context.pluginRoute).toHaveBeenCalledWith('plugin.http', body, signal)
         },
       },
       {
@@ -388,6 +407,17 @@ describe('ClientControl', () => {
         },
       },
     ])
+  })
+
+  it('forwards attention.ackUnread to the connected Remote follow', async () => {
+    const signal = new AbortController().signal
+    const { context } = createMockContext()
+    const control = new ClientControl(context)
+    await expect(control.handleControl('attention.ackUnread', { itemIds: ['item-1'] }, signal)).resolves.toEqual({
+      ok: true,
+      value: { ok: true },
+    })
+    expect(context.ackAttentionUnread).toHaveBeenCalledWith({ itemIds: ['item-1'] })
   })
 
   it('fails closed with METHOD_NOT_FOUND for unknown endpoints and Object.prototype keys', async () => {

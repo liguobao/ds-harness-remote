@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Check, ChevronLeft, ChevronRight, FileText, Folder, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import type { BotRemoteClient } from '../../services/bot-catalog'
@@ -130,8 +131,7 @@ function FolderTypeStep({
 }) {
   return (
     <View style={{ gap: 12 }}>
-      <TextInput
-        selectionColor={colors.primary}
+      <ThemedTextInput
         value={draftPath}
         onChangeText={onChangeDraft}
         placeholder="/path/to/workspace"

@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic, triggerResultHaptic, triggerSelectionHaptic } from '../ui/haptics'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError } from '../lib/errors'
 import { parseHandoffMessage } from '../lib/handoff-context'
 import { firstLineSnippet, harnessDisplayName, isHandoffRawText, sanitizeHandoffDisplayTitle } from '../lib/handoff-preview'
@@ -56,6 +56,7 @@ export function validateSendPreconditions(
   if (get().busyAction?.startsWith('session:')) return undefined
   runtime.flushPendingMuxFrames()
   runtime.flushPendingCursorFrames()
+  if (get().selectedSession?.backend === 'codex') runtime.flushPendingCodexFrames()
   set({ commandResult: undefined })
   const session = get().selectedSession
   const text = input.trim()
@@ -130,63 +131,57 @@ async function dispatchCodexGoalCommand(
   }
 }
 
-async function dispatchHarnessAsyncCompact(
-  { set, runtime }: SessionAccess,
-  session: RemoteSession,
-  images: PromptImage[],
-): Promise<SendMessageResult> {
-  // `/compact` can legitimately outlive every RPC deadline. When the Host
-  // advertises the async contract, submit a tracked operation and observe
-  // it: a disconnect leaves it running and the next connection resumes the
-  // saved operation instead of starting a second compaction.
-  const proxy = runtime.connection.requireProxy()
-  set({ busyAction: 'command', error: undefined })
-  try {
-    if (images.length > 0) throw new Error(zhCN.messageActions.unavailable)
-    const outcome = await proxy.compactSessionTracked(session.sessionId)
-    if (outcome.kind === 'unconfirmed') {
-      set({
-        busyAction: undefined,
-        commandResult: { sessionId: session.sessionId, text: outcome.message },
-      })
-      return 'sent'
-    }
-    const status = outcome.status
-    set({ busyAction: undefined })
-    if (status.state !== 'succeeded') throw new Error(status.message ?? zhCN.messageActions.failed)
-    set({
-      commandResult: status.message?.trim()
-        ? { sessionId: session.sessionId, text: status.message }
-        : undefined,
-    })
-    return 'sent'
-  } catch (error) {
-    set({ busyAction: undefined, error: friendlyError(error) })
-    return 'rejected'
-  }
+// Ordinary prompts and approvals can take over busyAction during a long
+// compaction. Only the command that owns this session may settle its result.
+export function hasPendingHarnessCommand(state: AppState, runtime: SessionAccess['runtime']): boolean {
+  const pending = state.pendingHarnessCommand
+  return pending !== undefined && pending.sessionId === state.selectedSession?.sessionId
+    && pending.loadGeneration === runtime.sessionLoadGeneration
+    && pending.connectionGeneration === runtime.connectionGeneration
 }
 
-async function dispatchHarnessGenericCommand(
-  { set, runtime }: SessionAccess,
+async function dispatchHarnessCommand(
+  { get, set, runtime }: SessionAccess,
   session: RemoteSession,
-  text: string,
   images: PromptImage[],
+  kind: 'compaction' | 'command',
+  execute: (bindOperation: (operationId: string) => void) => Promise<string | undefined>,
 ): Promise<SendMessageResult> {
-  set({ busyAction: 'command', error: undefined })
-  try {
-    // Commands are not prompts: never fabricate an optimistic user turn.
-    if (images.length > 0) throw new Error(zhCN.messageActions.unavailable)
-    const result = await runtime.connection.requireProxy().sessionExecuteCommand(session.sessionId, text)
-    if (result.kind === 'error') throw new Error(result.text ?? zhCN.messageActions.failed)
+  if (hasPendingHarnessCommand(get(), runtime)) {
+    set({ error: zhCN.errors.AGENT_BUSY })
+    return 'rejected'
+  }
+  let command: NonNullable<AppState['pendingHarnessCommand']> = {
+    kind,
+    sessionId: session.sessionId,
+    loadGeneration: runtime.sessionLoadGeneration,
+    connectionGeneration: runtime.connectionGeneration,
+  }
+  set({ pendingHarnessCommand: command, busyAction: 'command', error: undefined })
+  const bindOperation = (operationId: string) => {
+    const state = get()
+    if (!operationId || command.operationId || state.pendingHarnessCommand !== command || !hasPendingHarnessCommand(state, runtime)) return
+    command = { ...command, operationId }
+    set({ pendingHarnessCommand: command })
+  }
+  const settle = (result: Pick<AppState, 'commandResult' | 'error'>) => {
+    const state = get()
+    if (state.pendingHarnessCommand !== command) return
     set({
-      busyAction: undefined,
-      commandResult: result.text?.trim()
-        ? { sessionId: session.sessionId, text: result.text }
-        : undefined,
+      pendingHarnessCommand: undefined,
+      ...(hasPendingHarnessCommand(state, runtime) ? {
+        ...result,
+        ...(state.busyAction === 'command' ? { busyAction: undefined } : {}),
+      } : {}),
     })
+  }
+  try {
+    if (images.length > 0) throw new Error(zhCN.messageActions.unavailable)
+    const text = await execute(bindOperation)
+    settle({ commandResult: text?.trim() ? { sessionId: session.sessionId, text } : undefined })
     return 'sent'
   } catch (error) {
-    set({ busyAction: undefined, error: friendlyError(error) })
+    settle({ error: friendlyError(error) })
     return 'rejected'
   }
 }
@@ -214,10 +209,25 @@ export function tryDispatchSlashCommand(
   const isHarness = session.backend === undefined || session.backend === 'harness'
   if (!isHarness) return undefined
   if (/^\/compact(?:\s|$)/u.test(text) && access.runtime.connection.requireProxy().supportsAsyncCompaction) {
-    return dispatchHarnessAsyncCompact(access, session, images)
+    // Observe the tracked operation exactly once. Never resubmit an
+    // unconfirmed command, even when another draft is already being sent.
+    return dispatchHarnessCommand(access, session, images, 'compaction', async bindOperation => {
+      const outcome = await access.runtime.connection.requireProxy().compactSessionTracked(session.sessionId, {
+        onStatus: status => {
+          if (status.sessionId === session.sessionId) bindOperation(status.operationId)
+        },
+      })
+      if (outcome.kind === 'unconfirmed') return outcome.message
+      if (outcome.status.state !== 'succeeded') throw new Error(outcome.status.message ?? zhCN.messageActions.failed)
+      return outcome.status.message
+    })
   }
   if (/^\/(?:file|goal|plan|feedback|compact|export)(?:\s|$)/u.test(text)) {
-    return dispatchHarnessGenericCommand(access, session, text, images)
+    return dispatchHarnessCommand(access, session, images, 'command', async () => {
+      const result = await access.runtime.connection.requireProxy().sessionExecuteCommand(session.sessionId, text)
+      if (result.kind === 'error') throw new Error(result.text ?? zhCN.messageActions.failed)
+      return result.text
+    })
   }
   return undefined
 }
@@ -343,9 +353,16 @@ export function prepareOptimisticPrompt(
   }
 }
 
-async function finishStandardPromptSend(set: SessionAccess['set']): Promise<'sent'> {
+function finishStandardPromptSend(
+  set: SessionAccess['set'],
+  mode: 'send' | 'steer',
+  isCurrentTarget: () => boolean,
+): 'sent' {
   set(state => state.busyAction === 'send-message' ? { busyAction: undefined } : {})
-  await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+  if (isCurrentTarget()) {
+    if (mode === 'steer') triggerLightHaptic()
+    else triggerSelectionHaptic()
+  }
   return 'sent'
 }
 
@@ -360,6 +377,22 @@ function markCodexOptimisticFailed(set: SessionAccess['set'], sessionId: string,
     },
     ...(state.busyAction === 'send-message' ? { busyAction: undefined } : {}),
   }))
+}
+
+// The RPC can succeed before the user item reaches the subscription. Keep
+// the confirmed turn on that local row so a history read can identify it.
+function confirmCodexPrompt(
+  set: SessionAccess['set'], sessionId: string, optimisticId: string, turnId: string, mode: 'start' | 'steer',
+): void {
+  set(state => {
+    const rows = state.messages[sessionId]
+    const index = rows?.findIndex(item => item.id === optimisticId) ?? -1
+    const local = rows?.[index]
+    if (!rows || local?.kind !== 'message') return {}
+    const next = rows.slice()
+    next[index] = { ...local, codexTurnId: turnId, submittedWhileIdle: mode === 'start' }
+    return { messages: { ...state.messages, [sessionId]: next } }
+  })
 }
 
 function markCodexTurnRunning(
@@ -425,7 +458,9 @@ export async function startCodexTurn(
     set(state => state.busyAction === 'send-message' ? { busyAction: undefined } : {})
     return 'sent'
   }
-  markCodexTurnRunning(access, session.sessionId, threadId, stringValue(record(result.turn).id))
+  const turnId = stringValue(record(result.turn).id)
+  if (turnId !== undefined) confirmCodexPrompt(set, session.sessionId, optimisticId, turnId, 'start')
+  markCodexTurnRunning(access, session.sessionId, threadId, turnId)
   return undefined
 }
 
@@ -454,10 +489,11 @@ export async function dispatchCodexPrompt(
     : undefined
   if (activeTurnId !== undefined) {
     await client.request('turn/steer', { threadId, expectedTurnId: activeTurnId, input: promptInput })
-    return finishStandardPromptSend(set)
+    if (isCurrentTarget()) confirmCodexPrompt(set, session.sessionId, optimisticId, activeTurnId, 'steer')
+    return finishStandardPromptSend(set, 'steer', isCurrentTarget)
   }
   const earlyOutcome = await startCodexTurn(access, session, client, threadId, promptInput, optimisticId, isCurrentTarget)
-  return earlyOutcome ?? finishStandardPromptSend(set)
+  return earlyOutcome ?? finishStandardPromptSend(set, 'send', isCurrentTarget)
 }
 
 /** Stage 4b: dispatch a prompt over an ACP-managed backend data plane. */
@@ -476,18 +512,22 @@ export async function dispatchAcpPrompt(
   // prompting. After WebRTC flaps / Metro reload the module-level handle
   // can point at a dead core while RPC still works on a new one.
   const streamGeneration = runtime.sessionLoadGeneration
+  const connectionGeneration = runtime.connectionGeneration
+  const isCurrentTarget = () => streamGeneration === runtime.sessionLoadGeneration
+    && connectionGeneration === runtime.connectionGeneration
+    && get().selectedSession?.sessionId === session.sessionId
   await runtime.ensureCursorStream(session, () => streamGeneration === runtime.sessionLoadGeneration
     && get().selectedSession?.sessionId === session.sessionId)
   set(state => ({
     sessions: state.sessions.map(item => item.sessionId === session.sessionId
-      ? { ...item, running: true, blank: false, title: item.blank ? prepared.optimisticAcpTitle : item.title }
+      ? { ...item, running: true, blank: false, title: item.blank && !item.titleOverridden ? prepared.optimisticAcpTitle : item.title }
       : item),
     selectedSession: state.selectedSession?.sessionId === session.sessionId
       ? {
         ...state.selectedSession,
         running: true,
         blank: false,
-        title: state.selectedSession.blank ? prepared.optimisticAcpTitle : state.selectedSession.title,
+        title: state.selectedSession.blank && !state.selectedSession.titleOverridden ? prepared.optimisticAcpTitle : state.selectedSession.title,
       }
       : state.selectedSession,
   }))
@@ -521,7 +561,7 @@ export async function dispatchAcpPrompt(
         : state.selectedSession,
     }))
   }
-  return finishStandardPromptSend(set)
+  return finishStandardPromptSend(set, 'send', isCurrentTarget)
 }
 
 function resolveHarnessAckSendState(
@@ -592,6 +632,12 @@ export async function dispatchHarnessPrompt(
   images: PromptImage[],
   prepared: PreparedOptimisticPrompt,
 ): Promise<SendMessageResult> {
+  const { get, set, runtime } = access
+  const connectionGeneration = runtime.connectionGeneration
+  const sessionLoadGeneration = runtime.sessionLoadGeneration
+  const isCurrentTarget = () => connectionGeneration === runtime.connectionGeneration
+    && sessionLoadGeneration === runtime.sessionLoadGeneration
+    && get().selectedSession?.sessionId === session.sessionId
   await access.runtime.connection.requireProxy().sessionPrompt(
     session.sessionId,
     text,
@@ -601,12 +647,11 @@ export async function dispatchHarnessPrompt(
     prepared.harnessSendMode,
   )
   reconcileHarnessPromptAck(access.set, session.sessionId, prepared)
-  await Haptics.impactAsync(
-    prepared.harnessSendMode === 'steer' && prepared.runningAtSend
-      ? Haptics.ImpactFeedbackStyle.Medium
-      : Haptics.ImpactFeedbackStyle.Light,
+  return finishStandardPromptSend(
+    set,
+    prepared.harnessSendMode === 'steer' && prepared.runningAtSend ? 'steer' : 'send',
+    isCurrentTarget,
   )
-  return 'sent'
 }
 
 /**
@@ -615,7 +660,7 @@ export async function dispatchHarnessPrompt(
  * `running` state on deterministic failures.
  */
 export function rollbackFailedSend(
-  { set }: SessionAccess,
+  { set, get }: SessionAccess,
   session: RemoteSession,
   optimisticId: string,
   error: unknown,
@@ -651,5 +696,9 @@ export function rollbackFailedSend(
       : {}),
     ...(state.busyAction === 'send-message' ? { busyAction: undefined } : {}),
   }))
+  if (!unconfirmed && get().selectedSession?.sessionId === session.sessionId
+    && get().messages[session.sessionId]?.some(item => item.id === optimisticId && item.kind === 'message' && item.sendState === 'failed')) {
+    triggerResultHaptic('error')
+  }
   return 'kept'
 }

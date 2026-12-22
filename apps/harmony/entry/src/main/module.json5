@@ -50,7 +50,7 @@
         "startWindowBackground": "$color:start_window_background",
         "orientation": "auto_rotation_restricted",
         "backgroundModes": [
-          "dataTransfer"
+          "multiDeviceConnection"
         ],
         "exported": true,
         "skills": [

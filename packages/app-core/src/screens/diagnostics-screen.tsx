@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Application from 'expo-application'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { AlertTriangle, Check, Copy, Download, Globe, Laptop, Route, UserRound } from 'lucide-react-native'
 import appPackage from '../../package.json'
@@ -35,8 +35,8 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
   const selectedDevice = useAppStore(state => state.selectedDevice)
   const connection = useAppStore(state => state.connection)
   const error = useAppStore(state => state.error)
-  const { colors, paletteId } = useTheme()
-  const terminalPalette = buildThemeFromPalette(paletteId, 'dark')
+  const { colors, paletteId, highContrast } = useTheme()
+  const terminalPalette = buildThemeFromPalette(paletteId, 'dark', highContrast)
   const styles = useThemedStyles(createStyles)
   const { contentMaxWidth, landscape } = useResponsiveLayout()
   const appVersion = Application.nativeApplicationVersion ?? appPackage.version
@@ -54,7 +54,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
 
   const copyLog = async () => {
     try {
-      await Clipboard.setStringAsync(connectionLogText(appVersion))
+      await copyText(connectionLogText(appVersion))
       setCopied(true)
       Alert.alert(zhCN.settings.logCopied)
     } catch {
@@ -145,6 +145,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
                     <Text
                       key={`${index}-${line.slice(0, 24)}`}
                       selectable
+                      selectionColor={highContrast ? colors.selectionBg : undefined}
                       style={[styles.terminalLine, { color: classifyLogLineColor(line, terminalPalette) }]}
                     >
                       {line}
@@ -193,8 +194,8 @@ function createStyles(colors: ThemeColors) {
     terminalCard: {
       borderRadius: radius.xl,
       backgroundColor: colors.codeSurface ?? colors.background,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       overflow: 'hidden',
     },
     terminalScroll: { maxHeight: 320 },

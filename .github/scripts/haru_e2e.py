@@ -8,6 +8,17 @@ from pathlib import Path
 
 from haru_android import DISPOSABLE, DeviceError, android_target
 
+MODEL_CATALOG = Path(__file__).resolve().with_name("deepseek-models.json")
+DEEPSEEK_SETTINGS = (
+    'model_provider="deepseek"',
+    'model="deepseek-flash"',
+    'model_reasoning_effort="high"',
+    'model_providers.deepseek.name="deepseek"',
+    'model_providers.deepseek.base_url="https://api.deepseek.com/"',
+    'model_providers.deepseek.wire_api="responses"',
+    'model_providers.deepseek.env_key="DEEPSEEK_API_KEY"',
+)
+
 CHECKS = {
     "BUILD": ["build_failed", "host_offline", "server_start_failed"],
     "DEVICE": ["adb_offline", "fresh_user_creation_failed", "app_unavailable"],
@@ -29,7 +40,7 @@ OPTIONS = {
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(CHECKS),
           "properties": {s: {"type": "string", "enum": values} for s, values in OPTIONS.items()}}
-PROMPT = """Use the installed $dsh-e2e skill on haru, testing the exact checked-out HARU_TARGET_SHA.
+PROMPT = """Use the installed $dsh-e2e skill on this runner, testing the exact checked-out HARU_TARGET_SHA.
 Before building, read AGENTS.md and docs/CONTRIBUTING.zh.md. Select Node satisfying the
 checked-out packages/tui/package.json engines and pnpm from root packageManager;
 put both on PATH for every build and runtime command, not only the initial shell.
@@ -45,12 +56,31 @@ Test saving the server URL, disabling and restoring application network access. 
 the app actually loses access and recovers against the same healthy LAN endpoint.
 Verify actual LAN and forced Relay, session creation/rename/readback by ID, and automatic
 recovery of the original foreground app after a Server restart with the same session ID.
+Expand the app's network details to verify the active connection, not the probe
+order. Require LAN and a matching local WebRTC candidate pair for the LAN check.
+P2P, TURN and Relay do not count as LAN. Verify actual Server relay after switching.
+Keep addresses, identifiers, UI dumps and credentials out of reports and logs.
 Clean up all run resources and verify closed ports. {device_cleanup}
 Before each stage send a standalone progress message containing exactly the stage key
 from the schema. On observing a failure immediately emit STAGE=failed:reason as a
 standalone message using the enum for that stage, before moving to cleanup.
 In the final object mark unobserved checks unverified. Use cause_undetermined only
 when the cause could not be established.
+
+Work efficiently:
+- Do not re-check a stage that already passed. Emit the next stage key and continue.
+- Keep an ambiguous check bounded: retry at most twice. If it is still unclear, record the
+  matching failed or unverified value and finish cleanup rather than looping.
+- For PERMISSION, a request already in flight before networking was disabled can still finish
+  after it is restored. That does not prove access survived. After toggling, check a newly
+  started request with a bounded wait (up to 60 seconds). If the observation is ambiguous,
+  retry once with a fresh attempt rather than looping indefinitely.
+- Use the live Network details panel for LAN evidence: its Connection method must show
+  Direct LAN and its Candidate path must be a matching local pair (for example private →
+  private). The Settings diagnostics transport field or an older Connection log entry is not
+  authoritative when the live Network details panel is unambiguous. Pass LAN and continue.
+- Let a bounded wait finish inside one command (yield_time_ms up to 60000) instead of starting
+  repeated short sleeps or polling the same state every few seconds.
 """
 INSTALLED = """Create a fresh Android user and use the device-installed APK. Never replace it.
 Only change the temporary user's app settings. After install-existing
@@ -113,9 +143,17 @@ def run(target):
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as private:
             schema, result = (Path(private) / n for n in ("schema", "result"))
             schema.write_text(json.dumps(SCHEMA))
-            args = ["timeout", "--kill-after=30s", "80m", "codex", "exec", "--sandbox",
-                    "danger-full-access", "--json", "--output-schema", str(schema),
-                    "--output-last-message", str(result), "-C", os.environ["GITHUB_WORKSPACE"], "-"]
+            # The runner's shared ChatGPT quota blocks this job. Run the E2E
+            # agent against the DeepSeek Responses API with its own API key.
+            settings = (
+                *DEEPSEEK_SETTINGS,
+                f'model_catalog_json={json.dumps(str(MODEL_CATALOG))}',
+            )
+            args = ["timeout", "--kill-after=30s", "80m", "codex", "exec"]
+            for setting in settings:
+                args += ["-c", setting]
+            args += ["--sandbox", "danger-full-access", "--json", "--output-schema", str(schema),
+                     "--output-last-message", str(result), "-C", os.environ["GITHUB_WORKSPACE"], "-"]
             with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL) as proc:
                 proc.stdin.write(prompt.encode())

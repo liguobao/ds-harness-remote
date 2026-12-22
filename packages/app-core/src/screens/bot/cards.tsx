@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { object, text, type BotObject } from '../../services/bot-catalog'
@@ -51,7 +52,7 @@ export function BotQuestion({ question, busy, answer, dismiss }: { question: Bot
             disabled={busy}
             hitSlop={10}
             onPress={dismiss}
-            style={({ pressed }) => [localStyles.closeBtn, pressed && { opacity: 0.55 }, busy && { opacity: 0.35 }]}
+            style={({ pressed }) => [localStyles.closeBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.55 }, busy && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.35 }]}
           >
             <X size={18} color={colors.muted} strokeWidth={1.9} />
           </Pressable>
@@ -74,7 +75,7 @@ export function BotQuestion({ question, busy, answer, dismiss }: { question: Bot
                   style={({ pressed }) => [
                     localStyles.optionRow,
                     pressed && localStyles.optionRowPressed,
-                    busy && { opacity: 0.5 },
+                    busy && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.5 },
                   ]}
                 >
                   <View
@@ -101,8 +102,7 @@ export function BotQuestion({ question, busy, answer, dismiss }: { question: Bot
         {(isMulti || needsCustomInput) && (
           <View style={localStyles.submitArea}>
             {needsCustomInput && (
-              <TextInput
-                selectionColor={colors.primary}
+              <ThemedTextInput
                 style={styles.input}
                 value={custom}
                 onChangeText={setCustom}
@@ -160,13 +160,13 @@ const createCardStyles = (colors: ThemeColors) =>
     },
     questionCardLight: {
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     questionCardDark: {
       backgroundColor: colors.cardOpaque,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     headerRow: {
       flexDirection: 'row',
@@ -275,8 +275,8 @@ const createCardStyles = (colors: ThemeColors) =>
       paddingHorizontal: spacing.md,
       paddingVertical: 10,
       borderRadius: radius.lg,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: colors.card,
     },
     settledTitle: { ...type.small, color: colors.muted, flex: 1 },

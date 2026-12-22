@@ -1,7 +1,9 @@
 import { hostname } from 'node:os'
 import { existsSync } from 'node:fs'
+import { hiveChange } from './hive/settings.js'
 import type { ControlResult } from './control-result.js'
 import { resolveConfig, type Config, type ConfigInput, type ResolvedConfig } from './config.js'
+import { DEFAULT_SIDEBAR_ENTRY } from './sidebar-entry.js'
 import {
   ClientModeError,
   type ClientModeRuntime,
@@ -29,7 +31,7 @@ import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './codex/domai
 import { cursorBinaryCandidates } from './acp/gateway.js'
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import { defaultCheckExecutable, defaultCheckExecutableAsync, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath, lookupSystemPathAsync } from './acp/backend-installer.js'
-import type { AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
+import { attentionAckUnreadRequestSchema, type AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
 import {
   normalizeStore,
@@ -37,6 +39,8 @@ import {
 } from './model-share/settings-store.js'
 import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
+import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
+import { additionalPluginGrants } from './remote-rpc-plugins.js'
 
 /** Everything the settings page needs for one view. */
 export interface ModelShareView {
@@ -70,6 +74,7 @@ export interface ModelShareView {
 }
 
 export interface PluginSettingsView {
+  remoteRpcPlugins?: import('./remote-rpc-plugins.js').RemoteRpcPlugin[]
   config: Config
   deviceName: string
   writable: boolean
@@ -119,10 +124,17 @@ export interface PluginSettingsBinding {
   replace(section: Config): Promise<void>
 }
 
+const BACKEND_AVAILABILITY_TTL_MS = 30_000
+
 /** Loopback-only control plane shared by Local/Remote switching and plugin setup. */
 export class PluginControlRuntime {
-  private logoutFlight?: Promise<PluginSettingsView>
+  private logoutFlight?: { task: Promise<PluginSettingsView>; joinable: boolean }
   private serverSwitchFlight?: Promise<PluginSettingsView>
+  private profileChanges: Promise<void> = Promise.resolve()
+  private savingRpcPolicy = false
+  private settingsViewFlight?: Promise<PluginSettingsView>
+  private readonly availabilityCache = new Map<string, { available: boolean; expiresAt: number }>()
+  private readonly availabilityFlights = new Map<string, Promise<boolean>>()
   private startupFailure?: unknown
   private storageAvailable = true
 
@@ -217,11 +229,51 @@ export class PluginControlRuntime {
     return result.value
   }
 
+  // replace() commits a whole profile. Queue the read, edit, commit and live
+  // application together. Enqueue only at the outer boundary (e.g. Codex
+  // delegates to setAcp); never wait on a second writer from inside a writer.
+  private changeProfile<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.profileChanges.then(operation)
+    this.profileChanges = result.then(() => undefined, () => undefined)
+    return result
+  }
+
+  private changeAuthorization<T>(operation: () => Promise<T>): Promise<T> {
+    // A later sign-out must clear this grant, even when the previous sign-out
+    // is still pending. Adjacent sign-outs can share the same cleanup.
+    if (this.logoutFlight) this.logoutFlight.joinable = false
+    return this.changeProfile(operation)
+  }
+
+  private queueRuntimeChange(operation: () => Promise<PluginSettingsView>): Promise<PluginSettingsView> {
+    // The writer queue recovers from errors, but a switch requested during sign-out
+    // must see that sign-out's failure. Never wait on a later writer from the queue.
+    const pendingLogout = this.logoutFlight?.task
+    return this.changeProfile(async () => {
+      await pendingLogout
+      return operation()
+    })
+  }
+
   private async handle(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
+    // A request arriving during replacement must use the new Server runtime.
+    if (this.serverSwitchFlight && endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
+      && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') {
+      try { await this.serverSwitchFlight } catch (error) { return fail(error) }
+    }
+    // Keep credential changes (including automatic Host enrollment from a Client
+    // login), live policy and sign-out ordered on the same Server runtime.
+    const dispatch = () => this.dispatch(endpoint, payload, signal)
+    if (endpoint.startsWith('host.pairing.') || endpoint === 'host.authorization.set' || endpoint === 'host.reconnect'
+      || endpoint === 'host.account.login' || endpoint === 'host.registration-code.submit'
+      || endpoint === 'client.account.login' || endpoint === 'client.account.qr.poll') {
+      return this.changeAuthorization(dispatch)
+    }
+    return dispatch()
+  }
+
+  private async dispatch(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     try {
-      // A request arriving during replacement must use the new Server runtime.
-      if (endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
-        && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') await this.serverSwitchFlight
       if (endpoint.startsWith('host.pairing.')) {
         if (this.host?.pairingControl === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host device pairing is unavailable.')
         const action = endpoint.slice('host.pairing.'.length)
@@ -236,26 +288,57 @@ export class PluginControlRuntime {
           await this.persistHostControlEnabled(true, { onlyIfChanged: true })
           if (this.host.hostStatus().pairingHostOnly) await this.client?.handleControl('mode.set', { mode: 'local' }, signal)
         }
+        if (action !== 'status' || view?.localSaved) this.invalidateSettingsView()
         return ok(view)
       }
-      if (endpoint === 'settings.development.set') return ok(await this.setDevelopment(payload))
-      if (endpoint === 'settings.appearance.set') return ok(await this.setAppearance(payload))
+      if (endpoint === 'settings.hive.list' || endpoint === 'settings.hive.remove' || endpoint === 'settings.hive.mode') {
+        const host = this.host
+        if (!host?.listHiveRooms) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Hive is unavailable.')
+        if (endpoint !== 'settings.hive.list') {
+          const target = hiveChange.safeParse(payload)
+          if (!target.success || (target.data.kind === 'mode') !== (endpoint === 'settings.hive.mode')) {
+            throw new ClientModeError('INVALID_MESSAGE', 'Invalid Hive selection.')
+          }
+          if (!this.settings || !host.applyHiveChange || !resolveConfig(this.settings.get()).hive?.enabled) {
+            throw new ClientModeError('METHOD_NOT_ALLOWED', 'Hive management is disabled.')
+          }
+          if (!await host.applyHiveChange(target.data)) throw new ClientModeError('INVALID_MESSAGE', 'Hive selection expired.')
+        }
+        return ok(host.listHiveRooms())
+      }
+      if (endpoint === 'settings.development.set') return ok(await this.changeProfile(() => this.setDevelopment(payload)))
+      if (endpoint === 'settings.appearance.set') return ok(await this.changeProfile(() => this.setAppearance(payload)))
+      if (endpoint === 'settings.notifications.set') return ok(await this.changeProfile(() => this.setNotifications(payload)))
+      if (endpoint === 'plugin.route.resolve') {
+        const { key } = record(payload)
+        return ok(typeof key === 'string' ? this.host?.pluginHttpOwner?.(key) ?? null : null)
+      }
       if (endpoint === 'settings.get') return ok(await this.settingsView())
-      if (endpoint === 'settings.configure') return ok(await this.configure(payload))
+      if (endpoint === 'settings.configure') return ok(await this.changeAuthorization(() => this.configure(payload)))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))
       if (endpoint === 'settings.startup.retry') return ok(await this.retryStartup())
       if (endpoint === 'settings.legacyStorage.skip') return ok(await this.skipLegacyStorage())
-      if (endpoint === 'settings.role.set') return ok(await this.setRole(payload))
-      if (endpoint === 'settings.codex.set') return ok(await this.setCodex(payload))
-      if (endpoint === 'settings.cursor.set') return ok(await this.setCursor(payload))
-      if (endpoint === 'settings.acp.set') return ok(await this.setAcp(payload))
-      if (endpoint === 'settings.acp.add') return ok(await this.addAcp(payload))
-      if (endpoint === 'settings.acp.remove') return ok(await this.removeAcp(payload))
+      if (endpoint === 'settings.role.set') return ok(await this.changeAuthorization(() => this.setRole(payload)))
+      if (endpoint === 'settings.codex.set') return ok(await this.changeProfile(() => this.setCodex(payload)))
+      if (endpoint === 'settings.cursor.set') return ok(await this.changeProfile(() => this.setCursor(payload)))
+      if (endpoint === 'settings.acp.set') return ok(await this.changeProfile(() => this.setAcp(payload)))
+      if (endpoint === 'settings.acp.check') return ok(await this.checkAcp(payload))
+      if (endpoint === 'settings.acp.add') return ok(await this.changeProfile(() => this.addAcp(payload)))
+      if (endpoint === 'settings.acp.remove') return ok(await this.changeProfile(() => this.removeAcp(payload)))
       if (endpoint === 'settings.acp.installOrConfigure') return ok(await this.installOrConfigureAcp(payload))
       if (endpoint === 'settings.logout') return ok(await this.logout())
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
       if (endpoint === 'settings.logs.get') return ok(await this.getLogs(payload))
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
+      if (endpoint === 'settings.remoteRpcAllowlist.set' || endpoint === 'settings.remoteRpcPlugin.set') {
+        if (this.savingRpcPolicy) throw new ClientModeError('SETTINGS_BUSY', 'An RPC policy update is in progress.')
+        this.savingRpcPolicy = true
+        try {
+          return ok(await this.changeProfile(() => this.setRemoteRpcAllowlist(payload, endpoint === 'settings.remoteRpcPlugin.set')))
+        } finally {
+          this.savingRpcPolicy = false
+        }
+      }
       if (endpoint === 'modelshare.connections') return ok(await this.modelShareConnections(payload))
       if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
       if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
@@ -314,7 +397,10 @@ export class PluginControlRuntime {
       if (endpoint === 'host.account.login') {
         if (this.client !== undefined) {
           const result = await this.client.handleControl(endpoint, payload, signal)
-          if (result.ok) await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+          if (result.ok) {
+            await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+            this.invalidateSettingsView()
+          }
           return result
         }
         if (this.host === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'This plugin is not running as a Host.')
@@ -324,12 +410,16 @@ export class PluginControlRuntime {
         }
         const authorization = await this.host.authorizeHostWithAccount(value.email, value.password, readAccountVerification(value.verification))
         await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+        this.invalidateSettingsView()
         return ok(authorization)
       }
       if (endpoint === 'host.registration-code.submit') {
         if (this.client !== undefined) {
           const result = await this.client.handleControl(endpoint, payload, signal)
-          if (result.ok) await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+          if (result.ok) {
+            await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+            this.invalidateSettingsView()
+          }
           return result
         }
         if (this.host === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'This plugin is not running as a Host.')
@@ -339,7 +429,11 @@ export class PluginControlRuntime {
         }
         const authorization = await this.host.authorizeHostWithCode(value.code)
         await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+        this.invalidateSettingsView()
         return ok(authorization)
+      }
+      if (endpoint === 'attention.ackUnread' && this.localAttentionMode()) {
+        return ok(this.ackLocalAttentionUnread(payload))
       }
       if (this.client !== undefined) return this.client.handleControl(endpoint, payload, signal)
 
@@ -414,7 +508,7 @@ export class PluginControlRuntime {
       status: 'authorized',
       role: value.role,
       ...(authorization.account === undefined ? {} : { account: authorization.account }),
-      settings: await this.settingsView(),
+      settings: await this.refreshSettingsView(),
     }
   }
 
@@ -422,7 +516,7 @@ export class PluginControlRuntime {
     if (this.serverSwitchFlight !== undefined) {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
-    const flight = this.applyServer(payload)
+    const flight = this.queueRuntimeChange(() => this.applyServer(payload))
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -440,8 +534,7 @@ export class PluginControlRuntime {
     if (switchServer === undefined) {
       throw new ClientModeError('SETTINGS_UNAVAILABLE', 'Remote startup retry is unavailable in this profile.')
     }
-    const flight = (async () => {
-      await this.logoutFlight
+    const flight = this.queueRuntimeChange(async () => {
       try {
         const targetConfig = this.settings === undefined ? this.config : resolveConfig(this.settings.get())
         const runtimes = await switchServer(targetConfig)
@@ -453,8 +546,8 @@ export class PluginControlRuntime {
         this.setStartupFailure(error)
         throw error
       }
-      return this.settingsView()
-    })()
+      return this.refreshSettingsView()
+    })
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -468,8 +561,7 @@ export class PluginControlRuntime {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
     if (this.startupFailure === undefined) return this.settingsView()
-    const flight = (async () => {
-      await this.logoutFlight
+    const flight = this.queueRuntimeChange(async () => {
       try {
         const targetConfig = this.settings === undefined ? this.config : resolveConfig(this.settings.get())
         const role = targetConfig.role === 'client' ? 'client' : 'host'
@@ -492,8 +584,8 @@ export class PluginControlRuntime {
         this.setStartupFailure(error, isStorageUnavailableFailure(error) ? { storageAvailable: false } : undefined)
         throw error
       }
-      return this.settingsView()
-    })()
+      return this.refreshSettingsView()
+    })
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -503,7 +595,6 @@ export class PluginControlRuntime {
   }
 
   private async applyServer(payload: unknown): Promise<PluginSettingsView> {
-    await this.logoutFlight
     if (this.settings === undefined) {
       throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
     }
@@ -527,16 +618,16 @@ export class PluginControlRuntime {
         }
       }
       this.config = next
-      return { ...await this.settingsView(), applies: 'live' }
+      return { ...await this.refreshSettingsView(), applies: 'live' }
     }
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private async resetIdentity(payload: unknown): Promise<PluginSettingsView> {
     if (this.serverSwitchFlight !== undefined) {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
-    const flight = this.applyResetIdentity(payload)
+    const flight = this.queueRuntimeChange(() => this.applyResetIdentity(payload))
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -546,7 +637,6 @@ export class PluginControlRuntime {
   }
 
   private async applyResetIdentity(payload: unknown): Promise<PluginSettingsView> {
-    await this.logoutFlight
     const value = payload === undefined ? {} : record(payload)
     const roleArg = value.role === undefined ? 'all' : value.role
     if (roleArg !== 'host' && roleArg !== 'client' && roleArg !== 'all') {
@@ -577,9 +667,9 @@ export class PluginControlRuntime {
         this.setStartupFailure(error)
         throw error
       }
-      return { ...await this.settingsView(), applies: 'live' }
+      return { ...await this.refreshSettingsView(), applies: 'live' }
     }
-    return { ...await this.settingsView(), applies: this.startupFailure === undefined ? 'live' : 'restart' }
+    return { ...await this.refreshSettingsView(), applies: this.startupFailure === undefined ? 'live' : 'restart' }
   }
 
   private async setRole(payload: unknown): Promise<PluginSettingsView> {
@@ -598,7 +688,7 @@ export class PluginControlRuntime {
       await this.authorizeOwnedRole(current.serverUrl, currentRole, role)
     }
     await this.settings.replace({ ...current, role })
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private currentLogLevel(): 'debug' | 'info' | 'warn' | 'error' {
@@ -645,20 +735,71 @@ export class PluginControlRuntime {
     const value = record(payload)
     if (value.debugLogging !== undefined && typeof value.debugLogging !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The debug logging switch must be a boolean.')
     if (value.remoteToolsEnabled !== undefined && typeof value.remoteToolsEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The Remote Tools switch must be a boolean.')
+    if (value.hiveEnabled !== undefined && typeof value.hiveEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The Hive switch must be a boolean.')
     if (value.terminalEnabled !== undefined && typeof value.terminalEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The terminal switch must be a boolean.')
     if (value.ports !== undefined && (!Array.isArray(value.ports) || value.ports.some((port) => !Number.isInteger(port)))) throw new ClientModeError('INVALID_MESSAGE', 'Loopback ports must be integers.')
-    if (value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined && value.debugLogging === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
+    if (value.hiveEnabled === undefined && value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined && value.debugLogging === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     const next = resolveConfig({ ...current,
       logLevel: value.debugLogging === undefined ? current.logLevel : value.debugLogging ? 'debug' : 'info',
+      hive: { enabled: value.hiveEnabled ?? current.hive?.enabled ?? false },
       terminal: { enabled: value.terminalEnabled === undefined ? (current.terminal?.enabled ?? true) : value.terminalEnabled },
       remoteTools: { enabled: value.remoteToolsEnabled === undefined ? (current.remoteTools?.enabled ?? true) : value.remoteToolsEnabled },
       loopback: { ports: value.ports === undefined ? (current.loopback?.ports ?? []) : value.ports },
     })
     await this.settings.replace(editableConfig(next))
+    if (value.hiveEnabled !== undefined) this.host?.setHiveEnabled?.(value.hiveEnabled)
     if (value.terminalEnabled !== undefined) this.host?.setTerminalEnabled?.(value.terminalEnabled)
     if (value.ports !== undefined) this.host?.setLoopbackPorts?.(value.ports)
-    return this.settingsView()
+    return this.refreshSettingsView()
+  }
+
+  private async setRemoteRpcAllowlist(payload: unknown, toggle: boolean): Promise<PluginSettingsView> {
+    if (this.settings === undefined) {
+      throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
+    }
+    const value = record(payload)
+    const current = this.settings.get()
+    // Start from the same policy as the Host and settings view. Editing the
+    // manual list must not revive grants suppressed by a conflict or the cap.
+    const effective = resolveConfig({ ...current, remoteRpcAllowlist: storedRemoteRpcAllowlist(current.remoteRpcAllowlist) })
+    let grants = effective.remoteRpcPluginGrants ?? []
+    let dsBotEnabled = effective.dsBotEnabled
+    let allowlist: string[]
+    if (toggle) {
+      const { packageName, enabled, endpoints } = value
+      const live = this.host?.remoteRpcPlugins?.().find(item => item.packageName === packageName)
+      const listed = live?.endpoints ?? []
+      if (typeof enabled !== 'boolean' || !Array.isArray(endpoints)
+        || (enabled ? !live : !live && !grants.some(item => item.packageName === packageName))
+        || listed.length !== endpoints.length || listed.some((endpoint, i) => endpoint !== endpoints[i])) {
+        throw new ClientModeError('RPC_PLUGIN_CHANGED', 'Plugin methods changed. Refresh the settings before granting access.')
+      }
+      grants = grants.filter(grant => grant.packageName !== packageName)
+      if (packageName === 'ds-bot') dsBotEnabled = enabled
+      if (enabled && live) grants.push(...additionalPluginGrants(live))
+      // The switch takes over matching manual entries. Switching off must not
+      // leave a second, less restrictive grant for the same endpoint.
+      allowlist = effective.remoteRpcAllowlist.filter(endpoint => !listed.includes(endpoint))
+    } else {
+      if (!Array.isArray(value.remoteRpcAllowlist)) {
+        throw new ClientModeError('INVALID_MESSAGE', 'remoteRpcAllowlist must be a list of endpoint names.')
+      }
+      try {
+        allowlist = normalizeRemoteRpcAllowlist(value.remoteRpcAllowlist)
+      } catch {
+        throw new ClientModeError('INVALID_MESSAGE', 'Invalid additional RPC endpoint.')
+      }
+    }
+    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants, dsBotEnabled })
+    if (next.remoteRpcPluginGrants?.length !== grants.length) {
+      throw new ClientModeError('RPC_PLUGIN_CONFLICT', 'Duplicate or excessive RPC permissions.')
+    }
+    await this.settings.replace(editableConfig(next))
+    // Read back the committed snapshot. Never activate an uncommitted request.
+    const saved = resolveConfig(this.settings.get())
+    this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants, saved.dsBotEnabled)
+    return this.refreshSettingsView()
   }
 
   private async setAppearance(payload: unknown): Promise<PluginSettingsView> {
@@ -667,7 +808,16 @@ export class PluginControlRuntime {
     if (entry !== 'standard' && entry !== 'compact') throw new ClientModeError('INVALID_MESSAGE', 'The sidebar entry style must be Standard or Compact.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })))
-    return this.settingsView()
+    return this.refreshSettingsView()
+  }
+
+  private async setNotifications(payload: unknown): Promise<PluginSettingsView> {
+    if (this.settings === undefined) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
+    const enabled = record(payload).enabled
+    if (typeof enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The task notification switch must be a boolean.')
+    const current = editableConfig(resolveConfig(this.settings.get()))
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })))
+    return this.refreshSettingsView()
   }
 
   private async setCodex(payload: unknown): Promise<PluginSettingsView> {
@@ -699,8 +849,9 @@ export class PluginControlRuntime {
       },
     })
     await this.settings.replace(editableConfig(next))
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async setAcp(payload: unknown): Promise<PluginSettingsView> {
@@ -718,8 +869,9 @@ export class PluginControlRuntime {
       ...(backend === 'codex' ? { codex: { ...current.codex, enabled } } : {}),
       acp: { enabled: enabled || current.acp.enabled, backends },
     })
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async addAcp(payload: unknown): Promise<PluginSettingsView> {
@@ -740,19 +892,21 @@ export class PluginControlRuntime {
     const backends = [...(current.acp?.backends ?? []), { id, command, args: value.args, enabled }]
     const next = resolveConfig({ ...editableConfig(current), acp: { enabled: enabled || (current.acp?.enabled ?? true), backends } })
     await this.settings.replace(editableConfig(next))
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async removeAcp(payload: unknown): Promise<PluginSettingsView> {
     if (this.settings === undefined) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
     const id = record(payload).id
-    if (typeof id !== 'string' || ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi'].includes(id)) throw new ClientModeError('INVALID_MESSAGE', 'Only custom ACP backends can be removed.')
+    if (typeof id !== 'string' || ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot'].includes(id)) throw new ClientModeError('INVALID_MESSAGE', 'Only custom ACP backends can be removed.')
     const current = resolveConfig(this.settings.get())
     const backends = (current.acp?.backends ?? []).filter(item => item.id !== id)
     await this.settings.replace(editableConfig({ ...current, acp: { enabled: current.acp?.enabled ?? true, backends } }))
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async installOrConfigureAcp(payload: unknown): Promise<PluginSettingsView> {
@@ -784,26 +938,33 @@ export class PluginControlRuntime {
       antigravity: ['acp'],
       hermes: ['acp'],
       kimi: ['acp'],
+      copilot: ['--acp'],
       opencode: ['acp'],
       pi: [],
       claude: [],
     }
     const defaultArgs = defaultArgsMap[backend] ?? ['acp']
 
-    const current = resolveConfig(this.settings.get())
-    const existing = current.acp?.backends.some(item => item.id === backend)
-    const backends = existing
-      ? (current.acp?.backends ?? []).map(item => item.id === backend ? { ...item, command: detected, enabled: true } : item)
-      : [...(current.acp?.backends ?? []), { id: backend, command: detected, enabled: true, args: defaultArgs }]
+    // Downloading the CLI can take minutes. Only its profile edit and live
+    // reconfiguration need to exclude other writers.
+    const settings = this.settings
+    await this.changeProfile(async () => {
+      const current = resolveConfig(settings.get())
+      const existing = current.acp?.backends.some(item => item.id === backend)
+      const backends = existing
+        ? (current.acp?.backends ?? []).map(item => item.id === backend ? { ...item, command: detected, enabled: true } : item)
+        : [...(current.acp?.backends ?? []), { id: backend, command: detected, enabled: true, args: defaultArgs }]
 
-    await this.settings.replace({
-      ...editableConfig(current),
-      ...(backend === 'cursor' ? { cursor: { ...current.cursor, binary: detected, enabled: true } } : {}),
-      ...(backend === 'codex' ? { codex: { ...current.codex, binary: detected, enabled: true } } : {}),
-      acp: { enabled: true, backends },
+      await settings.replace({
+        ...editableConfig(current),
+        ...(backend === 'cursor' ? { cursor: { ...current.cursor, binary: detected, enabled: true } } : {}),
+        ...(backend === 'codex' ? { codex: { ...current.codex, binary: detected, enabled: true } } : {}),
+        acp: { enabled: true, backends },
+      })
+      this.invalidateSettingsView()
+      await this.host?.setAgentBackends?.(resolveConfig(settings.get()))
     })
-    await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    const view = await this.settingsView()
+    const view = await this.refreshSettingsView()
     return {
       ...view,
       applies: 'live',
@@ -846,11 +1007,11 @@ export class PluginControlRuntime {
   }
 
   private logout(): Promise<PluginSettingsView> {
-    if (this.logoutFlight !== undefined) return this.logoutFlight
-    const task = this.clearAuthorization()
-    this.logoutFlight = task
+    if (this.logoutFlight?.joinable) return this.logoutFlight.task
+    const task = this.changeProfile(() => this.clearAuthorization())
+    this.logoutFlight = { task, joinable: true }
     void task.finally(() => {
-      if (this.logoutFlight === task) this.logoutFlight = undefined
+      if (this.logoutFlight?.task === task) this.logoutFlight = undefined
     }).catch(() => undefined)
     return task
   }
@@ -890,7 +1051,7 @@ export class PluginControlRuntime {
     if (this.client !== undefined && !this.host?.hostStatus?.()?.pairingHostOnly) {
       await this.client.syncIdentityIfStarted?.()
     }
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private async persistHostControlEnabled(enabled: boolean, options?: { onlyIfChanged?: boolean }): Promise<void> {
@@ -901,6 +1062,7 @@ export class PluginControlRuntime {
     const current = resolveConfig(this.settings.get())
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }))
+    this.invalidateSettingsView()
   }
 
   private modelShareBinding(): NonNullable<ReturnType<NonNullable<typeof this.modelShare>>> {
@@ -1096,7 +1258,68 @@ export class PluginControlRuntime {
     }
   }
 
-  private async settingsView(): Promise<PluginSettingsView> {
+  private invalidateSettingsView(): void {
+    this.settingsViewFlight = undefined
+    this.invalidateBackendAvailability()
+  }
+
+  private refreshSettingsView(): Promise<PluginSettingsView> {
+    this.invalidateSettingsView()
+    return this.settingsView()
+  }
+
+  private settingsView(refreshBackend?: string): Promise<PluginSettingsView> {
+    if (refreshBackend === undefined && this.settingsViewFlight !== undefined) return this.settingsViewFlight
+    const flight = this.buildSettingsView(refreshBackend)
+    this.settingsViewFlight = flight
+    const settle = (): void => {
+      if (this.settingsViewFlight === flight) this.settingsViewFlight = undefined
+    }
+    void flight.then(settle, settle)
+    return flight
+  }
+
+  private async checkAcp(payload: unknown): Promise<PluginSettingsView> {
+    const backend = record(payload).backend
+    if (typeof backend !== 'string' || backend.trim() === '') {
+      throw new ClientModeError('INVALID_MESSAGE', 'A backend id is required.')
+    }
+    if (!(this.currentEditableConfig().acp?.backends ?? []).some(item => item.id === backend)) {
+      throw new ClientModeError('INVALID_MESSAGE', 'The requested backend is not configured.')
+    }
+    return this.settingsView(backend)
+  }
+
+  private backendAvailability(backend: string, command: string, refresh = false): Promise<boolean> {
+    const key = `${backend}\u0000${command}`
+    if (!refresh) {
+      const cached = this.availabilityCache.get(key)
+      if (cached !== undefined && cached.expiresAt > Date.now()) return Promise.resolve(cached.available)
+      const inFlight = this.availabilityFlights.get(key)
+      if (inFlight !== undefined) return inFlight
+    }
+    const probe = backendCommandAvailableAsync(backend, command).then(available => {
+      if (this.availabilityFlights.get(key) === probe) {
+        this.availabilityCache.set(key, { available, expiresAt: Date.now() + BACKEND_AVAILABILITY_TTL_MS })
+      }
+      return available
+    })
+    this.availabilityFlights.set(key, probe)
+    const settle = (): void => {
+      if (this.availabilityFlights.get(key) === probe) {
+        this.availabilityFlights.delete(key)
+      }
+    }
+    void probe.then(settle, settle)
+    return probe
+  }
+
+  private invalidateBackendAvailability(): void {
+    this.availabilityCache.clear()
+    this.availabilityFlights.clear()
+  }
+
+  private async buildSettingsView(refreshBackend?: string): Promise<PluginSettingsView> {
     const config = this.currentEditableConfig()
     const associations = await this.associations(config)
     const role = config.role === 'client' ? 'client' : 'host'
@@ -1105,7 +1328,7 @@ export class PluginControlRuntime {
     const acpAvailabilityEntries = await Promise.all(
       (config.acp?.backends ?? []).map(async item => [
         item.id,
-        await backendCommandAvailableAsync(item.id, item.command ?? ''),
+        await this.backendAvailability(item.id, item.command ?? '', refreshBackend === item.id),
       ] as const),
     )
     return {
@@ -1114,6 +1337,7 @@ export class PluginControlRuntime {
       writable: this.settings !== undefined,
       applies: 'restart',
       associations,
+      remoteRpcPlugins: this.host?.remoteRpcPlugins?.() ?? [],
       acpAvailability: Object.fromEntries(acpAvailabilityEntries),
       ...(acpDiagnostics === undefined || Object.keys(acpDiagnostics).length === 0 ? {} : { acpDiagnostics }),
       ...(association === undefined ? {} : { association }),
@@ -1180,10 +1404,32 @@ export class PluginControlRuntime {
   private statusResult(result: ControlResult<unknown>): ControlResult<unknown> {
     const merged = withUpdate(result, this.updates?.snapshot())
     if (!merged.ok || !isRecord(merged.value)) return merged
-    return ok({
+    const config = this.currentEditableConfig()
+    const value: Record<string, unknown> = {
       ...merged.value,
-      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
-    })
+      remoteToolsEnabled: config.remoteTools?.enabled !== false,
+      taskNotificationsEnabled: config.notifications?.enabled !== false,
+      sidebarEntry: config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY,
+    }
+    if (value.mode === 'local') {
+      const attention = this.host?.localAttentionSnapshot?.()
+      if (attention !== undefined) value.attention = attention
+    }
+    return ok(value)
+  }
+
+  private localAttentionMode(): boolean {
+    if (this.client === undefined) return true
+    return this.client.status().mode !== 'remote'
+  }
+
+  private ackLocalAttentionUnread(payload: unknown): { ok: true } {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload)
+    if (!parsed.success) throw new ClientModeError('INVALID_MESSAGE', 'Attention unread acknowledgement is invalid.')
+    if (this.host?.ackLocalAttentionUnread === undefined) {
+      throw new ClientModeError('METHOD_NOT_ALLOWED', 'Local Host attention inbox is unavailable.')
+    }
+    return this.host.ackLocalAttentionUnread(parsed.data.itemIds)
   }
 
   private hostOnlyStatus(): Record<string, unknown> {
@@ -1202,7 +1448,7 @@ async function backendCommandAvailableAsync(backend: string, command: string): P
   const trimmed = command.trim()
   if (await defaultCheckExecutableAsync(trimmed)) return true
   const candidates = backend === 'codex' ? await codexBinaryCandidatesAsync(trimmed)
-    : backend === 'cursor' || backend === 'antigravity' || backend === 'opencode' || backend === 'kimi' ? cursorBinaryCandidates(trimmed) : [trimmed]
+    : backend === 'cursor' || backend === 'antigravity' || backend === 'opencode' || backend === 'kimi' || backend === 'copilot' ? cursorBinaryCandidates(trimmed) : [trimmed]
   for (const candidate of candidates) {
     if (await defaultCheckExecutableAsync(candidate)) return true
     if (!hasPathSeparator(candidate) && await lookupSystemPathAsync(candidate) !== undefined) return true
@@ -1226,9 +1472,14 @@ function editableConfig(config: ResolvedConfig): Config {
     role: config.role,
     ...(config.serverUrl === undefined ? {} : { serverUrl: config.serverUrl }),
     httpServerAllowlist: config.httpServerAllowlist,
+    remoteRpcAllowlist: config.remoteRpcAllowlist,
+    remoteRpcPluginGrants: config.remoteRpcPluginGrants,
+    dsBotEnabled: config.dsBotEnabled,
     terminal: config.terminal,
+    hive: config.hive,
     remoteTools: config.remoteTools,
     sidebar: config.sidebar,
+    notifications: config.notifications ?? { enabled: true },
     hostControl: config.hostControl ?? { enabled: true },
     loopback: config.loopback,
     forceRelay: config.forceRelay,

@@ -28,6 +28,35 @@ describe('workspace download client', () => {
     expect(lan.maxBytes()).toBe(1024 * mib)
   })
 
+  it('enforces the Server-provided relay limit at and above the boundary', async () => {
+    const limit = 100 * mib
+    const run = async (totalBytes: number) => {
+      const abort = new AbortController()
+      const rpc = vi.fn(async (method: string) => {
+        if (method === 'workspace.download.open') return { transferId, totalBytes }
+        if (method === 'workspace.download.close') return {}
+        return {
+          kind: 'workspace.binary.chunk',
+          transferId,
+          index: 0,
+          data: new Uint8Array(HARNESS_API_TRANSFER_CHUNK_BYTES),
+        }
+      })
+      const downloads = new WorkspaceDownloads({ rpc, getStats: () => ({ mode: 'Relay' }) } as unknown as RemoteClientCore, [
+        WORKSPACE_DOWNLOAD_CAPABILITY,
+        'workspace.upload.relay.max.104857600.v1',
+      ])
+      const write = vi.fn(() => abort.abort())
+      return { write, stream: () => downloads.stream({ ...request, signal: abort.signal }, write) }
+    }
+    const atLimit = await run(limit)
+    await expect(atLimit.stream()).rejects.toMatchObject({ code: 'RPC_ABORTED' })
+    expect(atLimit.write).toHaveBeenCalledTimes(1)
+    const overLimit = await run(limit + 1)
+    await expect(overLimit.stream()).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+    expect(overLimit.write).not.toHaveBeenCalled()
+  })
+
   it('checks negotiated sizes, path changes, aborts and malformed chunks before passing bytes to the sink', async () => {
     await runScenarios([
       { name: 'direct above 100 MiB', mode: 'LAN', totalBytes: 101 * mib, error: 'RPC_ABORTED', writes: 1 },

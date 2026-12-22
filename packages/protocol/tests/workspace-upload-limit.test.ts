@@ -68,10 +68,24 @@ describe('workspace upload limits', () => {
     expect(connectIncomingPayloadSchema.parse({ ...base, maxUploadBytes: 100 * MiB })).toMatchObject({
       maxUploadBytes: 100 * MiB,
     })
+    // Legacy frames that omit the optional field stay compatible.
+    expect(connectIncomingPayloadSchema.parse(base)).not.toHaveProperty('maxUploadBytes')
+    // Exactly at the 1 GiB ceiling is accepted, one byte over is rejected.
+    expect(connectIncomingPayloadSchema.parse({
+      ...base,
+      maxUploadBytes: MAX_WORKSPACE_UPLOAD_BYTES,
+    })).toMatchObject({ maxUploadBytes: MAX_WORKSPACE_UPLOAD_BYTES })
     expect(() => connectIncomingPayloadSchema.parse({
       ...base,
       maxUploadBytes: MAX_WORKSPACE_UPLOAD_BYTES + 1,
     })).toThrow()
     expect(() => connectIncomingPayloadSchema.parse({ ...base, maxUploadBytes: 0 })).toThrow()
+  })
+
+  it('keeps the configured limit boundary for enforcement', () => {
+    const limit = 100 * MiB
+    expect(workspaceUploadMaxBytes('Relay', false, limit)).toBe(limit)
+    expect(workspaceUploadMaxBytes('Relay', false, limit + 1)).toBe(limit + 1)
+    expect(workspaceUploadMaxBytes('TURN', false, MAX_WORKSPACE_UPLOAD_BYTES + 1)).toBe(MAX_WORKSPACE_UPLOAD_BYTES)
   })
 })

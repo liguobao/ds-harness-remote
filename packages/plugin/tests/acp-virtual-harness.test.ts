@@ -224,7 +224,7 @@ describe('AcpVirtualHarness', () => {
   })
 
   it('deduplicates concurrent ACP history hydration across backends and reuses cached history across workspace switches', async () => {
-    await runScenarios((['claude', 'hermes', 'kimi', 'opencode', 'pi'] as const).map(backend => ({ name: backend, run: async () => {
+    await runScenarios((['claude', 'hermes', 'kimi', 'copilot', 'opencode', 'pi'] as const).map(backend => ({ name: backend, run: async () => {
       const event = { type: 'event', event: { type: 'user/message', seq: 0, time: 1, data: { content: [{ type: 'text', text: 'Cached project prompt' }] } } }
       let resolveHistory!: (value: unknown[]) => void
       const client = {
@@ -401,6 +401,30 @@ describe('AcpVirtualHarness', () => {
         } finally { await target.close() }
       },
     })))
+  })
+
+  it('keeps Copilot text-only in Virtual Harness with zero image limits', async () => {
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII='
+    const client = {
+      ...fakeAcp(),
+      createSession: vi.fn(async (cwd: string) => ({ sessionId: 'copilot_1', cwd })),
+      prompt: vi.fn(async () => ({})),
+    }
+    const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'copilot')
+    const signal = new AbortController().signal
+    try {
+      const workspace = await target.selectOrCreateWorkspace('/test')
+      await target.dispatch('session/create', { args: { request: { workspaceId: workspace.workspaceId } } }, signal)
+      const proj = await target.dispatch('session/projections', { args: { request: { sessionId: 'copilot:copilot_1' } } }, signal) as any
+      expect(proj.value.values.imageLimits).toEqual({ maxImageBytes: 0, maxImagesPerMessage: 0, mediaTypes: [] })
+      const rejected = await target.dispatch('session/prompt', {
+        args: { request: { sessionId: 'copilot:copilot_1', content: [{ type: 'image', mediaType: 'image/png', data }] } },
+      }, signal)
+      expect(rejected).toMatchObject({ ok: false })
+      expect(client.prompt).not.toHaveBeenCalled()
+    } finally {
+      await target.close()
+    }
   })
 
   it('delegates unprojected global surfaces to the Host gateway', async () => {
@@ -2605,7 +2629,7 @@ describe('AcpVirtualHarness', () => {
   })
 })
 
-it.each(['claude', 'hermes', 'kimi'] as const)('%s routes direct files and terminal streams through ACP tools', async backend => {
+it.each(['claude', 'hermes', 'kimi', 'copilot'] as const)('%s routes direct files and terminal streams through ACP tools', async backend => {
   const client = { ...fakeAcp(), workspaceToolCall: vi.fn(async () => ({ entries: [] })) }
   const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, backend)
   const signal = new AbortController().signal

@@ -2,7 +2,7 @@ import { ImageLoad } from '../util/ImageLoad';
 import { DshWebLan } from '../net/DshWebLan';
 import { DshWebGrant, parseDshWebGrant } from '../net/DshWebGrant';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
-import { BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
+import { BotCatalog, BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
 import { TerminalSession } from '../net/TerminalSession';
 import { HostPluginBundle } from '../net/PluginInventory';
 import { common, wantAgent } from '@kit.AbilityKit';
@@ -21,12 +21,16 @@ import { RemoteClientCore, RemoteClientError } from '../net/RemoteClientCore';
 import { RemoteGateway, RemoteGatewayError, RemoteHostFeatures, toGatewayError } from '../net/RemoteGateway';
 import { HarnessAlphaClient, HarnessClientFrame, HarnessHistoryEntry, HarnessRemoteSession,
   DirectoryEntry, HarnessSchedule, HarnessScheduleDelivery, HarnessSessionEvent, HarnessWorkspace,
-  HarnessWorkspaceSnapshot, HistoryPage, PromptImagePart, WorkspaceTextPage, WorkspaceGitStatus, WorkspaceGitDiff } from '../net/HarnessClient';
+  HarnessWorkspaceSnapshot, HistoryPage, PromptImagePart, WorkspaceTextPage, WorkspaceGitStatus, WorkspaceGitDiff,
+  HarnessSkill } from '../net/HarnessClient';
 import { DeviceIdentity, TokenPair, RemoteHostDevice, AuthorizedPeerDevice, AccountLoginResult } from '../model/Types';
 import { asArray, asBool, asNum, asRecord, asStr, jsonStr, jsonNum } from '../protocol/Types';
 import { randomId } from '../crypto/Bytes';
 import { logInfo, logWarn, logError } from '../util/Log';
 import { isVisibleSession } from '../util/SessionVisibility';
+import { keepModelSelection } from '../util/ModelSelection';
+import { keepQueuedUnlessHostSaysIn } from '../util/QueuedPrompts';
+import { ComposerTarget, SessionDraftStore, composePromptWithQuotes } from '../util/ComposerQuotes';
 import { setEnglish, resolveEnglish, systemEnglish, english, t } from './I18n';
 import { RtcBridge } from './RtcBridge';
 import { ConnectAttemptGuard } from './ConnectAttemptGuard';
@@ -94,6 +98,13 @@ export class ChatItem {
   noticeKind: string = '';
   /** notice 上的操作按钮要执行的斜杠命令（例如 '/compact'），空表示没有按钮。 */
   actionCommand: string = '';
+  /**
+   * 这条消息还在主机队列里排队（本轮结束后才发出去）。
+   * 排队的消息不出现在会话流里，只列在输入框上方的队列条——否则和已发出的
+   * 消息长得一模一样，用户分不清哪条真的送出去了。
+   */
+  queued: boolean = false;
+  queueItemId: string = '';
   /** 用户消息里带的图片（标准 base64）；本地刚发的直接用，历史的按 attachmentId 拉。 */
   images: string[] = [];
   /** 历史图片的附件 id：拿到字节前先占位，下拉时逐张补。 */
@@ -109,6 +120,23 @@ export class ChatItem {
    * 远端没有读文件字节的接口，所以这里只保留「名称 · 大小」用于展示，至少别把消息吞掉。
    */
   files: string[] = [];
+}
+
+/** Only the summary goes into ArkUI state. The original request stays in memory. */
+export class FailedPromptRow {
+  key: string = '';
+  text: string = '';
+  imageCount: number = 0;
+  error: string = '';
+}
+
+interface PromptAttempt {
+  harness: HarnessAlphaClient;
+  scope: string;
+  item: ChatItem;
+  images: PromptImagePart[];
+  mode: string;
+  failure?: FailedPromptRow;
 }
 
 /**
@@ -171,10 +199,9 @@ export class AppRuntime {
   keepAliveDeviceId: string = '';
   /** 这次连接最终用的数据面：'' | 'relay' | 'lan' | 'p2p' | 'turn'。 */
   transportLabel: string = '';
-  /** 历史图片字节缓存：attachmentId -> base64（'' 表示取失败，别反复打主机）。 */
+  /** 只缓存当前会话向主机读取的附件。空值代表读取中或已失败，避免重复请求。 */
+  private attachmentScope: string = '';
   private attachmentCache: Map<string, string> = new Map<string, string>();
-  /** 已经尝试补过的附件，避免 hydrate 死循环。 */
-  private fetchedAttachments: Map<string, string> = new Map<string, string>();
   /** 历史图片补水已排程（历史是异步帧回来的，不能在 openSession 里只跑一次）。 */
   private imageHydrateScheduled: boolean = false;
   /** 断线后的重连退避：逐次放大，最多 MAX_RECONNECT_ATTEMPTS 次后交回用户。 */
@@ -220,11 +247,14 @@ export class AppRuntime {
   private archivedSessionsLoading: boolean = false;
   private archivedSessionsLoadedSignature: string = '';
   private sessionCatalogRevision: number = 0;
+  private queueRevision: number = 0;
+  private queueMutationPending: boolean = false;
   /** 上一次成功拉到的会话列表（按主机记）：抖动时侧栏不要一下清空。 */
   private sessionsSnapshot: HarnessRemoteSession[] = [];
   private sessionsSnapshotHost: string = '';
   /** 在会话页里重连时记下当前会话，连上后直接回到它，不从列表重新挑。 */
   private pendingResumeSessionId: string = '';
+  private pendingResumeKey: string = '';
   private hostFeatures: RemoteHostFeatures | undefined = undefined;
   private reconnectAttempt: number = 0;
   private reconnectTimer: number = -1;
@@ -253,6 +283,15 @@ export class AppRuntime {
   private static readonly PROBE_IDLE_MS: number = 35000;
   /** 探测间隔：每 5 秒看一次要不要探，不空转。 */
   private static readonly PROBE_TICK_MS: number = 5000;
+  /**
+   * 后台的探测门槛。
+   *
+   * 必须**低于**中继看门狗：`RelayTransport.onLinkTick` 在静默
+   * `max(3×心跳, 90s)` 时会自己判死，而它在后台从不暂停。阈值取 90s 的话
+   * 探针与判死同时触发，"后台探到了就继续用" 永远没机会发生。
+   * 取 50s：比看门狗早约 40 秒拿到证据，也不会比前台的 35s 更频繁。
+   */
+  private static readonly PROBE_IDLE_BACKGROUND_MS: number = 50000;
   /** 最近一次拉会话列表的失败原因（复用时判定「链路是不是真的死了」用）。 */
   private lastListError: Object | undefined = undefined;
   /** 应用层心跳探测：空闲一段时间就主动要一个回包，把「静默判死」从 45~90 秒压到 20 秒级。 */
@@ -283,6 +322,9 @@ export class AppRuntime {
   /** 错误条上「重试」按钮的文案与要重跑的动作：失败时登记，成功或手动关闭时清掉。 */
   private retryText: string = '';
   private retryAction: (() => void) | undefined = undefined;
+  /** Keep prompt state per RPC until confirmed or explicitly discarded. Never persist or replay it. */
+  private promptAttempts: Map<string, PromptAttempt> = new Map<string, PromptAttempt>();
+  private failureSequence: number = 0;
 
   phase: string = PHASE_BOOT;
   busy: boolean = false;
@@ -324,9 +366,17 @@ export class AppRuntime {
   /** 当前模型完整选择（面板显示与高亮用）。 */
   currentModelProvider: string = '';
   currentModelEffort: string = '';
+  /** 上面三个字段是哪个会话选的；换会话后选择作废，避免把 A 的模型带到 B。 */
+  currentModelSessionId: string = '';
   modelCatalogLoaded: boolean = false;
   /** 斜杠命令候选（主机清单 + 内置兜底）。 */
   slashCommands: SlashCommand[] = [];
+  /** 上面这份候选是按哪个会话拉到的；技能目录随会话变，切会话要重拉。 */
+  slashCatalogSessionId: string = '';
+  /** 正在拉命令/技能清单：挡住输入框按键造成的并发重复请求。 */
+  private slashLoading: boolean = false;
+  /** 本次拉取没拿到技能（老插件没有 skills/list）：诊断面板据此解释候选里为什么没技能。 */
+  skillsUnavailable: boolean = false;
   /** 模型目录的原始结构，交给 UI 按需解析。 */
   modelCatalogRaw: Record<string, Object> = {};
   /** 自动重连状态文案；空字符串表示没有正在进行的重连。 */
@@ -376,8 +426,17 @@ export class AppRuntime {
   petEnabled: boolean = true;
   /** 桌宠「完成」动作只亮一会儿，记录时刻。 */
   petDoneAt: number = 0;
-  /** 会话输入草稿（sessionId -> 文本）。 */
+  /** 会话输入草稿（sessionId -> 文本 / 待发送引用）。 */
   drafts: Record<string, string> = {};
+  draftQuotes: Record<string, string[]> = {};
+  draftRevision: number = 0;
+  private connectedHostIdentity: string = '';
+  private composerTarget: ComposerTarget = new ComposerTarget();
+  private botTargets: Map<string, BotCatalogRow> = new Map<string, BotCatalogRow>();
+  private pendingBotSends: Set<ComposerTarget> = new Set<ComposerTarget>();
+  private botCatalog: BotCatalog | undefined = undefined;
+  private botCatalogRequest: number = 0;
+  private draftStore: SessionDraftStore = new SessionDraftStore();
   /** 本地提示词库。 */
   prompts: string[] = [];
   /** 主机侧的归档 / 置顶集合（workspace/follow baseline 与归档、置顶回执同步）。 */
@@ -638,6 +697,10 @@ export class AppRuntime {
       this.secretMask = this.store.loadSecretMask();
       this.transportPreference = this.store.loadTransportPreference();
       this.drafts = this.store.loadDrafts();
+      this.draftQuotes = this.store.loadDraftQuotes();
+      this.draftStore.load(this.drafts, this.draftQuotes);
+      this.drafts = this.draftStore.textSnapshot();
+      this.draftQuotes = this.draftStore.quotesSnapshot();
       this.prompts = this.store.loadPrompts();
       const meta: Record<string, string[]> = this.store.loadSessionMeta();
       this.favoriteSessions = meta['favorites'] !== undefined ? meta['favorites'] : [];
@@ -1198,6 +1261,7 @@ export class AppRuntime {
       // list is loaded afterwards so a slow host never keeps the user locked out.
       this.connectedHostName = host.name.length > 0 ? host.name : '远程主机';
       this.connectedDeviceId = host.deviceId;
+      this.connectedHostIdentity = host.identityKey;
       this.transportLabel = this.transportLabelFor(relay);
       LinkLog.write('conn', '已连接 · ' + this.transportLabel);
       logInfo('connected to host ' + host.deviceId + ' transport=' + this.transportLabel);
@@ -1217,7 +1281,7 @@ export class AppRuntime {
       this.autoConnectSuppressed = false;
       // 连着主机时申请长时任务：熄屏/后台不再被系统冻结，心跳与直连都活着
       KeepAlive.start().catch(() => undefined);
-      // 精简历史：主机侧把历史工具参数/输出转摘要（remote.history.configure）
+      // 精简历史：支持的主机过滤成功的普通工具调用（remote.history.configure）
       this.applyCompactHistory().catch(() => undefined);
       this.connectCount += 1;
       this.connectedAt = Date.now();
@@ -1240,6 +1304,9 @@ export class AppRuntime {
       this.reconnecting = false;
       this.phase = PHASE_CHAT;
       this.notify();
+      // 工作区快照一到，侧栏才能把会话分对组；别再多等 4 秒才发起请求。
+      // 与会话列表并行拉，结果晚到期间的分组差异由侧栏 ForEach 的渲染键重建。
+      this.loadWorkspaces().catch(() => undefined);
       await this.loadSessionsAfterConnect();
       if (!this.isCurrentConnectAttempt(attempt) || this.harness !== harness) {
         return;
@@ -1247,13 +1314,6 @@ export class AppRuntime {
       if (!this.modelCatalogLoaded) {
         this.refreshModelCatalog();
       }
-      // 工作区快照实测要 6.4 秒，且与会话列表/首帧抢同一条中继：挪到首屏之后再做，
-      // 抽屉打开时也会各自再拉一次，用户几乎察觉不到。
-      setTimeout(() => {
-        if (this.phase === PHASE_CHAT) {
-          this.loadWorkspaces().catch(() => undefined);
-        }
-      }, 4000);
       return;
     } catch (error) {
       if (this.activeConnectAttempt !== attempt) {
@@ -1525,11 +1585,6 @@ export class AppRuntime {
     this.notify();
   }
 
-  /**
-   * 把「主机不接受这条路径」的原始报错翻成人话。
-   * 协议收紧后 workspaceFiles/read* 只允许 Session 工作区内、且拒绝越界符号链接，
-   * 报错原文是英文的路径/权限描述，直接弹给用户等于没说。
-   */
   private fileAccessHint(error: Object): Error {
     const text: string = errorMessage(error).toLowerCase();
     const denied: boolean = text.indexOf('outside') >= 0 || text.indexOf('escape') >= 0
@@ -1538,8 +1593,7 @@ export class AppRuntime {
     if (!denied) {
       return asError(error);
     }
-    return new Error('主机拒绝读取这个路径：新版主机只允许读取当前会话工作区内（cwd）的文件。'
-      + '把文件放到该工作区，或让主机上的 agent 先复制过来。');
+    return new Error(t('主机拒绝读取此路径。'));
   }
 
   /** 取主机上一张图片的 base64（消息里的本地图片路径）。 */
@@ -1781,11 +1835,18 @@ export class AppRuntime {
 
   /** 清空本地偏好（草稿、提示词、收藏、最近访问），不动登录态与凭据。 */
   clearLocalPreferences(): void {
+    this.promptAttempts.clear();
+    this.draftStore.clear();
     this.drafts = {};
+    this.draftQuotes = {};
+    this.draftRevision += 1;
+    this.composerTarget = new ComposerTarget();
+    this.store.clearLegacyDrafts();
     this.prompts = [];
     this.favoriteSessions = [];
     this.recentSessions = [];
     this.store.saveDrafts({});
+    this.store.saveDraftQuotes({});
     this.store.savePrompts([]);
     this.store.saveSessionMeta([], []);
     this.notify();
@@ -1814,16 +1875,22 @@ export class AppRuntime {
 
   /** 错误条上要不要显示「重试」（有错误、且有可重跑的动作）。 */
   canRetry(): boolean {
-    return this.errorMsg.length > 0 && this.retryAction !== undefined;
+    return this.errorMsg.length > 0 ? this.retryAction !== undefined : this.failedPrompts().length > 0;
   }
 
   /** 重试按钮文案；没有可重试动作时返回空串。 */
   retryLabel(): string {
+    if (this.errorMsg.length === 0) return this.failedPrompts().length > 0 ? t('重试') : '';
     return this.retryAction === undefined ? '' : this.retryText;
   }
 
   /** 跑一次上次失败的动作；先清掉错误条，别让旧错误压着新结果。 */
   retryLastError(): void {
+    if (this.errorMsg.length === 0) {
+      const rows = this.failedPrompts();
+      if (rows.length > 0) this.retryFailedPrompt(rows[rows.length - 1].key);
+      return;
+    }
     const action: (() => void) | undefined = this.retryAction;
     if (action === undefined) {
       return;
@@ -1867,28 +1934,57 @@ export class AppRuntime {
     this.store.saveSessionMeta(this.favoriteSessions, this.recentSessions);
   }
 
-  /** 读某会话的草稿（没有就空串）。 */
-  draftOf(sessionId: string): string {
-    const value: string | undefined = this.drafts[sessionId];
-    return value === undefined ? '' : value;
+  private sessionKey(sessionId: string): string {
+    const config = this.config;
+    if (!config || !config.baseUrl || !config.email || !this.connectedDeviceId
+      || !this.connectedHostIdentity || !sessionId) return '';
+    return JSON.stringify([config.baseUrl, config.email, this.connectedDeviceId,
+      this.connectedHostIdentity, sessionId]);
   }
 
-  /** 记一条草稿；空文本即删除，避免脏数据堆积。 */
-  saveDraft(sessionId: string, text: string): void {
-    if (sessionId.length === 0) {
-      return;
+  private draftKey(sessionId: string): string {
+    const key = this.sessionKey(sessionId);
+    const bot = this.botTargets.get(key);
+    return bot === undefined ? key : JSON.stringify([key, bot.room ? 'room' : 'bot', bot.id]);
+  }
+
+  currentComposer(): ComposerTarget {
+    const key = this.draftKey(this.currentSessionId);
+    if (key !== this.composerTarget.key) this.composerTarget = new ComposerTarget(key);
+    return this.composerTarget;
+  }
+
+  isCurrentComposer(target: ComposerTarget): boolean {
+    return this.phase === PHASE_CHAT && !this.reconnecting && target.key.length > 0
+      && target === this.currentComposer();
+  }
+
+  draftOf(sessionId: string): string {
+    return this.draftStore.textOf(this.draftKey(sessionId));
+  }
+
+  draftQuotesOf(sessionId: string): string[] {
+    return this.draftStore.quotesOf(this.draftKey(sessionId));
+  }
+
+  hasDraft(sessionId: string): boolean {
+    return this.draftStore.hasDraft(this.draftKey(sessionId));
+  }
+
+  saveDraft(sessionId: string, text: string, quotes?: string[]): void {
+    this.saveComposerDraft(new ComposerTarget(this.draftKey(sessionId)), text, quotes);
+  }
+
+  // On navigation the runtime may already own another connection. Flush the
+  // previous screen's draft using only the key it captured when it was opened.
+  saveComposerDraft(target: ComposerTarget, text: string, quotes?: string[]): void {
+    if (target.key.length === 0) return;
+    this.drafts = this.draftStore.saveText(target.key, text);
+    this.store.saveDrafts(this.drafts);
+    if (quotes !== undefined) {
+      this.draftQuotes = this.draftStore.saveQuotes(target.key, quotes);
+      this.store.saveDraftQuotes(this.draftQuotes);
     }
-    const next: Record<string, string> = {};
-    for (const key of Object.keys(this.drafts)) {
-      if (key !== sessionId) {
-        next[key] = this.drafts[key];
-      }
-    }
-    if (text.trim().length > 0) {
-      next[sessionId] = text;
-    }
-    this.drafts = next;
-    this.store.saveDrafts(next);
   }
 
   /** 提示词库增删（纯本地）。 */
@@ -1930,6 +2026,9 @@ export class AppRuntime {
         + ' cwd=' + (cwd.length > 0 ? cwd : '(empty)'));
       const sessionId: string = await harness.sessionCreate(cwd, workspaceId);
       logInfo('session/create -> ' + sessionId);
+      // 用完即清：这个选择只服务于「在某个工作区新建」这一次动作，
+      // 留着会让之后每次新建（包括右上角那个）都继续落在这个工作区。
+      this.selectedWorkspaceId = '';
       this.currentSessionId = sessionId;
       this.currentSessionTitle = '新会话';
       this.messages = [];
@@ -2057,6 +2156,7 @@ export class AppRuntime {
       return;
     }
     this.pendingResumeSessionId = sessionId.length > 0 ? sessionId : this.currentSessionId;
+    this.pendingResumeKey = this.sessionKey(this.pendingResumeSessionId);
     NetTrace.streamReopen();
     this.reconnecting = true;
     this.errorMsg = '';
@@ -2127,9 +2227,15 @@ export class AppRuntime {
     if (harness === undefined) {
       return;
     }
+    const host: string = this.lastDeviceId;
     try {
       const snapshot: HarnessWorkspaceSnapshot = await harness.workspaceList();
+      // 晚到的响应可能来自已经切走/重连前的主机：既不覆盖当前列表，也不写进新主机的快照。
+      if (this.harness !== harness || this.lastDeviceId !== host) {
+        return;
+      }
       this.workspaces = snapshot.items;
+      this.persistWorkspaceSnapshot(host, snapshot.items);
       this.archivedSessionIds = snapshot.archivedSessionIds;
       this.pinnedSessionIds = snapshot.pinnedSessionIds;
       this.notify();
@@ -2139,7 +2245,11 @@ export class AppRuntime {
     }
   }
 
-  async loadBotCatalog(): Promise<BotCatalogRow[]> {
+  /**
+   * `plugin.route.call` 的一条 Bot 路由。主机对 endpoint 有编译期白名单，
+   * 未知名字会在路由层就报 INVALID_MESSAGE，所以这里先自己挡一道。
+   */
+  private async botRoute(endpoint: string, payload: Record<string, Object | null> | null): Promise<Object> {
     const core = this.core;
     if (core === undefined || this.phase !== PHASE_CHAT || this.reconnecting) {
       throw new Error('BOT_DISCONNECTED');
@@ -2147,13 +2257,224 @@ export class AppRuntime {
     if (this.hostFeatures?.capabilities.includes('plugin.route.v1') !== true) {
       throw new Error('BOT_UNSUPPORTED');
     }
-    const body: Record<string, Object | null> = { 'endpoint': 'state', 'payload': null };
+    const body: Record<string, Object | null> = { 'endpoint': endpoint, 'payload': payload };
     const request: Record<string, Object> = { 'route': 'api/bot', 'body': body };
     const value = await core.rpc('plugin.route.call', request);
     if (core !== this.core || this.reconnecting || this.phase !== PHASE_CHAT) {
       throw new Error('BOT_DISCONNECTED');
     }
-    return parseBotCatalog(value);
+    return value;
+  }
+
+  async loadBotCatalog(): Promise<BotCatalog> {
+    const request = ++this.botCatalogRequest;
+    this.botCatalog = undefined;
+    const catalog = parseBotCatalog(await this.botRoute('state', null));
+    if (request !== this.botCatalogRequest) throw new Error('BOT_DISCONNECTED');
+    this.botCatalog = catalog;
+    return catalog;
+  }
+
+  // A drawer is navigation only. Remember which route owns a selected Bot
+  // session, even when the drawer closes or the same Host reconnects.
+  openBotSession(row: BotCatalogRow): void {
+    const key = this.sessionKey(row.sessionId);
+    const match = this.botCatalog?.rows.find(candidate => candidate.id === row.id
+      && candidate.sessionId === row.sessionId && candidate.room === row.room);
+    if (!key || this.reconnecting || this.phase !== PHASE_CHAT || match === undefined) return;
+    const target = new BotCatalogRow();
+    target.id = match.id;
+    target.name = match.name;
+    target.room = match.room;
+    target.sessionId = match.sessionId;
+    this.botTargets.set(key, target);
+    if (row.sessionId === this.currentSessionId) this.notify();
+    else this.openSession(row.sessionId);
+  }
+
+  currentBot(): BotCatalogRow | undefined {
+    return this.botTargets.get(this.sessionKey(this.currentSessionId));
+  }
+
+  botIsReadOnly(): boolean {
+    return this.botCatalog !== undefined && this.botCatalog.readOnly.length > 0;
+  }
+
+  botSending(): boolean {
+    return this.pendingBotSends.has(this.currentComposer());
+  }
+
+  canSendBotMessage(row: BotCatalogRow): boolean {
+    const catalog = this.botCatalog;
+    return !this.reconnecting && this.phase === PHASE_CHAT && this.currentBot() === row
+      && catalog !== undefined && catalog.readOnly.length === 0
+      && catalog.rows.some(candidate => candidate.id === row.id && candidate.room === row.room
+        && candidate.sessionId === row.sessionId);
+  }
+
+  /**
+   * 给 Bot 发一条文字。报文里的 sessionId 是 **bot/room 名册 id**，不是 Harness 会话 id
+   * （见 app-core `botMessageRequest`）；回执只表示主机收下了，回复走会话流。
+   * Bot send 不带 requestId，只有会话流能确定用户消息，避免重复插入气泡。
+   * 返回 true 仅表示可以清空提交时的草稿，不能据此自动重发。
+   */
+  async sendBotMessage(row: BotCatalogRow, text: string, quotes: string[] = []): Promise<boolean> {
+    const trimmed = composePromptWithQuotes(quotes, text).trim();
+    if (!this.canSendBotMessage(row) || row.id.length === 0 || trimmed.length === 0) {
+      return false;
+    }
+    const harness = this.harness;
+    if (harness === undefined || row.sessionId.length === 0 || row.sessionId !== this.currentSessionId) {
+      return false;
+    }
+    const target = this.currentComposer();
+    if (this.pendingBotSends.has(target)) return false;
+    this.pendingBotSends.add(target);
+    try {
+      // 先落盘尚未防抖保存的末尾输入。只有主机确认接收且草稿未被替换，才清空输入框。
+      this.saveComposerDraft(target, text, quotes);
+      this.errorMsg = '';
+      this.notify();
+      const payload: Record<string, Object | null> = { 'sessionId': row.id, 'text': trimmed };
+      const value = await this.botRoute('send', payload);
+      const envelope = asRecord(asRecord(value)?.['json']);
+      if (asRecord(value)?.['status'] !== 200 || envelope === undefined || envelope['ok'] !== true) {
+        const error = asRecord(envelope?.['error']) ?? {};
+        throw new Error(jsonStr(error, 'code', '') === 'bot/stale' ? 'BOT_STALE' : 'BOT_UNAVAILABLE');
+      }
+      if (this.harness !== harness || !this.isCurrentComposer(target)
+        || this.draftStore.textOf(target.key) !== (text.trim() ? text : '')
+        || JSON.stringify(this.draftStore.quotesOf(target.key)) !== JSON.stringify(quotes)) return false;
+      this.saveComposerDraft(target, '', []);
+      return true;
+    } catch (error) {
+      if (this.harness !== harness || !this.isCurrentComposer(target)) return false;
+      this.errorMsg = error instanceof Error && error.message === 'BOT_STALE'
+        ? t('Bot 名册已变化，请重新打开')
+        : error instanceof Error && error.message === 'BOT_UNAVAILABLE'
+          ? t('Bot 发送失败') : t('未能确认 Bot 是否收到消息，请先检查会话。');
+      return false;
+    } finally {
+      this.pendingBotSends.delete(target);
+      if (this.harness === harness && this.isCurrentComposer(target)) this.notify();
+    }
+  }
+
+  /**
+   * 当前会话的排队消息。主机的 `inbox` 投影是权威来源；本地刚排进去、主机还没
+   * 采纳的那几条按 rpcId 补上，否则点完发送要等一次投影刷新才看得到。
+   */
+  queuedPrompts(): ChatItem[] {
+    const out: ChatItem[] = [];
+    const seen: Set<string> = new Set<string>();
+    const settled: Set<string> = new Set<string>();
+    for (const row of this.messages) {
+      if (row.kind === 'user' && !row.id.startsWith('local:') && row.requestRpcId.length > 0) {
+        settled.add(row.requestRpcId);
+      }
+    }
+    let session: HarnessRemoteSession | undefined = undefined;
+    for (const candidate of this.sessions) {
+      if (candidate.sessionId === this.currentSessionId) {
+        session = candidate;
+        break;
+      }
+    }
+    if (session !== undefined) {
+      for (const prompt of session.queued) {
+        if (settled.has(prompt.rpcId)) {
+          continue;
+        }
+        if (prompt.rpcId.length > 0) {
+          seen.add(prompt.rpcId);
+        }
+        const item: ChatItem = new ChatItem();
+        item.queueItemId = prompt.id;
+        item.id = prompt.id.length > 0 ? prompt.id : 'queued:' + prompt.rpcId;
+        item.kind = 'user';
+        item.role = 'user';
+        item.text = prompt.preview;
+        item.requestRpcId = prompt.rpcId;
+        item.sessionId = this.currentSessionId;
+        item.queued = true;
+        out.push(item);
+      }
+    }
+    for (const item of this.messages) {
+      if (item.queued && (item.requestRpcId.length === 0 || !seen.has(item.requestRpcId))) {
+        out.push(item);
+      }
+    }
+    return out;
+  }
+
+  /** 把一条排队消息插队、立刻发出去。 */
+  async steerQueued(item: ChatItem): Promise<void> {
+    await this.updateQueued(item, 'steer');
+  }
+
+  /** 把一条排队消息从队列里撤掉。 */
+  async removeQueued(item: ChatItem): Promise<void> {
+    await this.updateQueued(item, 'remove');
+  }
+
+  private async updateQueued(item: ChatItem, kind: string): Promise<void> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    const sessionId: string = this.currentSessionId;
+    const itemId: string = item.queueItemId;
+    if (harness === undefined || sessionId.length === 0 || sessionId !== item.sessionId
+      || itemId.length === 0 || this.reconnecting || this.queueMutationPending) {
+      return;
+    }
+    const session = this.sessions.find((entry: HarnessRemoteSession) => entry.sessionId === sessionId);
+    if (session === undefined || !session.queued.some(prompt => prompt.id === itemId)) {
+      return;
+    }
+    this.queueMutationPending = true;
+    try {
+      await harness.updateQueue(sessionId, itemId, kind);
+    } catch (error) {
+      if (this.harness === harness && this.currentSessionId === sessionId) {
+        this.errorMsg = kind === 'steer' ? t('插队失败') : t('移出队列失败');
+        this.refreshSessionsSoon();
+        this.notify();
+      }
+      return;
+    } finally {
+      this.queueMutationPending = false;
+    }
+    if (this.harness !== harness) {
+      return;
+    }
+    this.queueRevision++;
+    for (const current of this.sessions) {
+      if (current.sessionId === sessionId) {
+        current.queued = current.queued.filter(prompt => prompt.id !== itemId);
+      }
+    }
+    this.refreshSessionsSoon();
+    if (this.currentSessionId !== sessionId) {
+      return;
+    }
+    const next: ChatItem[] = [];
+    for (const current of this.messages) {
+      const sameRow: boolean = current.queued && current.id.startsWith('local:')
+        && item.requestRpcId.length > 0 && current.requestRpcId === item.requestRpcId;
+      if (!sameRow) {
+        next.push(current);
+        continue;
+      }
+      // 插队后这条会作为正常消息发出去，撤掉排队标记；移出则整条丢弃。
+      if (kind === 'steer') {
+        const updated = cloneItem(current);
+        updated.queued = false;
+        updated.queueItemId = '';
+        updated.rev++;
+        next.push(updated);
+      }
+    }
+    this.messages = next;
+    this.notify();
   }
 
   openTerminalSession(sessionId: string): TerminalSession | undefined {
@@ -2167,6 +2488,21 @@ export class AppRuntime {
 
   supportsWorkspaceGit(): boolean {
     return this.harness?.supportsWorkspaceGit === true && !this.reconnecting;
+  }
+
+  supportsWorkspaceUpload(): boolean {
+    return this.harness?.supportsWorkspaceUpload === true && !this.reconnecting;
+  }
+
+  /** 上传到当前会话工作区，返回主机提交后的相对路径。 */
+  uploadWorkspaceFile(sessionId: string, name: string,
+    read: (offset: number, length: number) => Uint8Array, totalBytes: number,
+    onProgress?: (sent: number, total: number) => void): Promise<string> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    if (harness === undefined || this.reconnecting || this.phase !== PHASE_CHAT) {
+      return Promise.reject(new Error(t('未连接')));
+    }
+    return harness.uploadWorkspaceFile(sessionId, name, read, totalBytes, onProgress);
   }
 
   supportsDshWeb(): boolean {
@@ -2353,11 +2689,18 @@ export class AppRuntime {
     this.notify();
   }
 
-  /** 载入斜杠命令清单；主机返回空则用内置兜底清单。 */
+  /**
+   * 载入斜杠命令候选：主机命令清单 + 本会话技能目录，主机给不出命令则用内置兜底。
+   *
+   * 技能与命令同列，因为对用户它们都是 `/<名字>`；Android 侧也是把
+   * `skills/list` 的结果直接并进 `/` 菜单。空 sessionId 时（还没开会话）
+   * 拿不到技能，只出命令。
+   */
   async loadSlashCommands(): Promise<void> {
     const harness: HarnessAlphaClient | undefined = this.harness;
     const sessionId: string = this.currentSessionId;
     const collected: SlashCommand[] = [];
+    let skillsFailed: boolean = false;
     if (harness !== undefined) {
       try {
         const items: Record<string, Object>[] = await harness.commandsList(sessionId);
@@ -2375,12 +2718,55 @@ export class AppRuntime {
       } catch (error) {
         logWarn('commands/list unavailable');
       }
+      if (sessionId.length > 0) {
+        try {
+          const skills: HarnessSkill[] = await harness.skillsList(sessionId);
+          for (const skill of skills) {
+            const entry: SlashCommand = new SlashCommand();
+            entry.name = '/' + skill.name;
+            // 非模型可调用的技能只能手打，加个前缀让用户分得出（对齐 Android skillUserOnly）。
+            const suffix: string = skill.modelInvocable ? '' : t('仅手打') + ' · ';
+            entry.description = suffix + skill.description;
+            collected.push(entry);
+          }
+        } catch (error) {
+          // 老插件没有 skills/list：没有技能列表也要能照常打命令。
+          skillsFailed = true;
+          logWarn('skills/list unavailable');
+        }
+      }
     }
     if (collected.length === 0) {
       collected.push(...builtinSlashCommands());
     }
+    // 会话在拉取期间被切走：这份结果属于旧会话，丢掉，否则会用错目录覆盖新会话。
+    if (this.currentSessionId !== sessionId) {
+      return;
+    }
     this.slashCommands = collected;
+    this.slashCatalogSessionId = sessionId;
+    this.skillsUnavailable = skillsFailed;
     this.notify();
+  }
+
+  /**
+   * 打开 `/` 前调用：当前会话的候选还没拉过就拉一次。
+   * 必须挡住并发——输入框每次按键都会调到这里，没有闸门就会连发好几对请求，
+   * 先发的慢响应还可能晚到并覆盖掉新会话的结果。
+   */
+  async ensureSlashCommands(): Promise<void> {
+    if (this.slashLoading) {
+      return;
+    }
+    if (this.slashCommands.length > 0 && this.slashCatalogSessionId === this.currentSessionId) {
+      return;
+    }
+    this.slashLoading = true;
+    try {
+      await this.loadSlashCommands();
+    } finally {
+      this.slashLoading = false;
+    }
   }
 
   /** 切换「排队 / 插话」发送模式。 */
@@ -2481,7 +2867,7 @@ export class AppRuntime {
     if (!this.historyHasMore || this.loadingOlderHistory) {
       return;
     }
-    const before: number = this.oldestHistorySeq;
+    let before: number = this.oldestHistorySeq;
     if (before < 0) {
       // 首屏没给出可用 seq（空会话、主机未回游标）：没有翻页锚点，收手
       this.historyHasMore = false;
@@ -2490,38 +2876,41 @@ export class AppRuntime {
     this.loadingOlderHistory = true;
     this.notify();
     try {
-      const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
-      if (this.currentSessionId !== sessionId || this.harness !== harness) {
-        return;
-      }
-      const older: ChatItem[] = foldHistory(page.entries);
-      if (older.length > 0) {
-        const cut: number = oldestSeqOf(page.entries);
-        // 已经有的 seq 不再插一遍（翻页边界偶尔会重叠一两条）
-        const seen: number[] = [];
-        for (const item of this.messages) {
-          if (item.seq > 0) {
-            seen.push(item.seq);
+      for (let index: number = 0; index < 3; index++) {
+        const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
+        if (this.currentSessionId !== sessionId || this.harness !== harness || this.oldestHistorySeq !== before) {
+          break;
+        }
+        const older: ChatItem[] = foldHistory(page.entries);
+        if (older.length > 0) {
+          // 已经有的 seq 不再插一遍（翻页边界偶尔会重叠一两条）
+          const seen: number[] = [];
+          for (const item of this.messages) {
+            if (item.seq > 0) {
+              seen.push(item.seq);
+            }
           }
-        }
-        const kept: ChatItem[] = [];
-        for (const item of older) {
-          if (item.seq > 0 && seen.includes(item.seq)) {
-            continue;
+          const kept: ChatItem[] = [];
+          for (const item of older) {
+            if (item.seq > 0 && seen.includes(item.seq)) {
+              continue;
+            }
+            kept.push(item);
           }
-          kept.push(item);
+          const merged: ChatItem[] = kept.concat(this.messages);
+          this.messages = merged;
+          this.rememberHistory(sessionId, merged);
+          this.scheduleImageHydration();
         }
-        const merged: ChatItem[] = kept.concat(this.messages);
-        this.messages = merged;
-        this.rememberHistory(sessionId, merged);
-        if (cut >= 0) {
-          this.oldestHistorySeq = cut;
-        }
-        this.scheduleImageHydration();
+        const cut: number = page.compactOldestSeq ?? oldestSeqOf(page.entries);
+        this.historyHasMore = page.hasMore && cut >= 0 && cut < before;
+        if (cut >= 0 && cut < before) this.oldestHistorySeq = cut;
+        this.clearRetry();
+        logInfo('session/page before=' + before + ' -> ' + older.length + ' item(s), hasMore=' + page.hasMore);
+        if (!this.historyHasMore || page.compactOldestSeq === undefined ||
+          older.some((item: ChatItem) => item.kind === 'user' || item.kind === 'assistant')) break;
+        before = cut;
       }
-      this.historyHasMore = page.hasMore;
-      this.clearRetry();
-      logInfo('session/page before=' + before + ' -> ' + older.length + ' item(s), hasMore=' + page.hasMore);
     } catch (error) {
       const text: string = errorMessage(error);
       logWarn('session/page failed: ' + text);
@@ -2931,13 +3320,18 @@ export class AppRuntime {
         }
       }
       this.modelOptions = options;
+      // 目录刷新不能覆盖已选模型：选择框每次打开都会刷目录，无条件套默认值会把用户
+      // 选的模型打回默认（接着选推理等级就变成「默认模型 @ 新等级」）。
+      const known: boolean = keepModelSelection(this.currentModelSessionId,
+        this.currentSessionId, this.currentModelLabel);
       const fallback: Record<string, Object> | undefined = asRecord(raw['default']);
-      if (fallback !== undefined) {
+      if (!known && fallback !== undefined) {
         const defaultModel: string = jsonStr(fallback, 'model', '');
         if (defaultModel.length > 0) {
           this.currentModelLabel = defaultModel;
           this.currentModelProvider = jsonStr(fallback, 'provider', '');
           this.currentModelEffort = jsonStr(fallback, 'reasoningEffort', '');
+          this.currentModelSessionId = this.currentSessionId;
         }
       }
       const failures: Object[] | undefined = asArray(raw['failures']);
@@ -2987,15 +3381,17 @@ export class AppRuntime {
     }
   }
 
-  /**
-   * 取某张历史图片的字节（base64）；没拉到时返回空串。
-   *
-   * 之前是把字节塞进 ChatItem，一旦会话重新折叠历史（openSession / follow 快照）
-   * 就被冲掉，界面上只剩一条空消息。改成「消息只记 attachmentId，渲染时查缓存」。
-   */
+  private sessionAttachments(): Map<string, string> {
+    const key = this.sessionKey(this.currentSessionId);
+    if (this.attachmentScope !== key) {
+      this.attachmentScope = key;
+      this.attachmentCache = new Map<string, string>();
+    }
+    return this.attachmentCache;
+  }
+
   imageFor(attachmentId: string): string {
-    const cached: string | undefined = this.attachmentCache.get(attachmentId);
-    return cached !== undefined ? cached : '';
+    return this.sessionAttachments().get(attachmentId) ?? '';
   }
 
   /** 读一次 `/permission`（不带参数）：回执带当前值与可选项，用来把面板铺对。 */
@@ -3059,6 +3455,7 @@ export class AppRuntime {
       this.currentModelLabel = model;
       this.currentModelProvider = provider;
       this.currentModelEffort = reasoningEffort;
+      this.currentModelSessionId = sessionId;
       logInfo('model selected: ' + provider + '/' + model
         + (reasoningEffort.length > 0 ? ' @' + reasoningEffort : ''));
       this.notify();
@@ -3087,7 +3484,7 @@ export class AppRuntime {
 
   async sendPrompt(text: string, images: PromptImagePart[] = []): Promise<void> {
     const trimmed: string = text.trim();
-    if (trimmed.length === 0 && images.length === 0) {
+    if (this.currentBot() !== undefined || (trimmed.length === 0 && images.length === 0)) {
       return;
     }
     const harness: HarnessAlphaClient | undefined = this.harness;
@@ -3111,37 +3508,102 @@ export class AppRuntime {
       }
       item.images = previews;
     }
+    // 以 / 开头且未生成中的单行输入，先按斜杠命令交给主机执行。
     if (images.length === 0 && trimmed.startsWith('/') && !trimmed.includes('\n') && !this.generating) {
       this.messages = this.messages.concat([item]);
       await this.executeSlashCommand(harness, sessionId, trimmed);
       return;
     }
+    // 本轮还在跑、又是排队模式：这条只是排进主机队列，尚未送出去。
+    // 判据不能只看本地的 generating：上一轮刚结束时它可能已经回落，而主机那边
+    // 还在收尾。会话自己的 running 才是权威。
+    let sessionRunning: boolean = this.generating;
+    for (const candidate of this.sessions) {
+      if (candidate.sessionId === sessionId && candidate.running) {
+        sessionRunning = true;
+        break;
+      }
+    }
+    item.queued = !this.steerMode && sessionRunning;
     await this.submitPrompt(harness, item, images, this.steerMode ? 'steer' : 'queue');
+  }
+
+  private confirmPrompt(sessionId: string, rpcId: string): void {
+    const attempt = this.promptAttempts.get(rpcId);
+    if (attempt && attempt.item.sessionId === sessionId && attempt.harness === this.harness
+      && attempt.scope === this.sessionKey(sessionId)) this.promptAttempts.delete(rpcId);
+  }
+
+  private promptConfirmed(item: ChatItem): boolean {
+    // Both a user/message and an authoritative queue entry acknowledge ownership.
+    return (this.currentSessionId === item.sessionId && this.messages.some((row: ChatItem) =>
+      row.kind === 'user' && row.requestRpcId === item.requestRpcId && row.id !== item.id))
+      || this.sessions.some(session => session.sessionId === item.sessionId
+        && session.queued.some(prompt => prompt.rpcId === item.requestRpcId));
+  }
+
+  private visibleFailures(): PromptAttempt[] {
+    const attempts: PromptAttempt[] = [];
+    if (this.promptAttempts.size === 0 || this.phase !== PHASE_CHAT || this.reconnecting
+      || this.currentBot() !== undefined) return attempts;
+    const scope = this.sessionKey(this.currentSessionId);
+    this.promptAttempts.forEach((attempt: PromptAttempt) => {
+      if (attempt.failure && attempt.harness === this.harness && attempt.scope === scope
+        && attempt.item.sessionId === this.currentSessionId) attempts.push(attempt);
+    });
+    return attempts;
+  }
+
+  failedPrompts(): FailedPromptRow[] {
+    return this.visibleFailures().map(attempt => attempt.failure!);
+  }
+
+  discardFailedPrompt(key: string): void {
+    if (this.takePromptFailure(key)) this.notify();
+  }
+
+  retryFailedPrompt(key: string): void {
+    const attempt = this.takePromptFailure(key);
+    if (attempt) this.submitPrompt(attempt.harness, attempt.item, attempt.images, attempt.mode);
+  }
+
+  private takePromptFailure(key: string): PromptAttempt | undefined {
+    const attempt = this.visibleFailures().find(a => a.failure?.key === key);
+    // Consume before sending. A stale tap cannot resubmit a newer failure of the same RPC.
+    if (attempt) this.promptAttempts.delete(attempt.item.requestRpcId);
+    return attempt;
   }
 
   private async submitPrompt(harness: HarnessAlphaClient, item: ChatItem, images: PromptImagePart[],
     mode: string): Promise<void> {
-    const current = (): boolean => this.harness === harness && this.currentSessionId === item.sessionId;
-    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting) return;
-    // 回执可能晚于会话事件到达。已在历史中确认的请求不再提供重试。
-    const confirmed = (): boolean => this.messages.some((row: ChatItem) =>
-      row.requestRpcId === item.requestRpcId && row.id !== item.id);
-    if (confirmed()) return;
+    const scope = this.sessionKey(item.sessionId);
+    const owner = (): boolean => this.harness === harness && this.sessionKey(item.sessionId) === scope;
+    const current = (): boolean => owner() && this.currentSessionId === item.sessionId && this.currentBot() === undefined;
+    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting || this.promptConfirmed(item)) return;
+    const attempt: PromptAttempt = { harness, scope, item, images, mode };
+    this.promptAttempts.set(item.requestRpcId, attempt);
     this.messages = this.messages.concat([item]);
     this.generating = true;
-    this.errorMsg = '';
-    this.clearRetry();
     this.notify();
     try {
       await harness.sessionPrompt(item.sessionId, item.text, item.requestRpcId, mode, images);
+      if (this.promptAttempts.get(item.requestRpcId) === attempt) this.promptAttempts.delete(item.requestRpcId);
+      if (current()) this.refreshSessionsSoon();
     } catch (error) {
-      if (!current() || confirmed()) return;
-      this.errorMsg = error instanceof Error ? errorMessage(error) : '操作失败';
+      // A queue snapshot or user/message may have already confirmed this exact RPC.
+      if (this.promptAttempts.get(item.requestRpcId) !== attempt) return;
+      this.promptAttempts.delete(item.requestRpcId);
+      if (!owner() || this.promptConfirmed(item)) return;
+      const row = new FailedPromptRow();
+      row.key = item.requestRpcId + ':' + (++this.failureSequence);
+      row.text = item.text;
+      row.imageCount = images.length;
+      row.error = error instanceof Error ? errorMessage(error) : t('发送失败');
+      attempt.failure = row;
+      this.promptAttempts.set(item.requestRpcId, attempt);
+      if (!current()) return;
       this.generating = false;
-      this.messages = this.messages.filter((row: ChatItem) => row.id !== item.id);
-      this.setRetry('重新发送', () => {
-        this.submitPrompt(harness, item, images, mode);
-      });
+      this.messages = this.messages.filter((saved: ChatItem) => saved.id !== item.id);
       this.notify();
     }
   }
@@ -3151,13 +3613,14 @@ export class AppRuntime {
     if (this.imageHydrateScheduled) {
       return;
     }
+    const cache = this.sessionAttachments();
     let needed: boolean = false;
     for (const item of this.messages) {
       if (item.kind !== 'user') {
         continue;
       }
       for (const id of item.imageAttachmentIds) {
-        if (!this.fetchedAttachments.has(id)) {
+        if (!cache.has(id)) {
           needed = true;
           break;
         }
@@ -3186,7 +3649,10 @@ export class AppRuntime {
     if (harness === undefined || sessionId.length === 0) {
       return;
     }
-    for (let guard = 0; guard < 24; guard += 1) {
+    const cache = this.sessionAttachments();
+    if (!this.attachmentScope) return;
+    const current = (): boolean => this.harness === harness && cache === this.sessionAttachments();
+    for (let guard = 0; guard < 24 && current(); guard += 1) {
       let attachmentId: string = '';
       let attachmentRef: Record<string, Object> | undefined = undefined;
       for (const item of this.messages) {
@@ -3195,7 +3661,7 @@ export class AppRuntime {
         }
         for (let i = 0; i < item.imageAttachmentIds.length; i += 1) {
           const id: string = item.imageAttachmentIds[i];
-          if (this.fetchedAttachments.has(id)) {
+          if (cache.has(id)) {
             continue;
           }
           attachmentId = id;
@@ -3209,41 +3675,28 @@ export class AppRuntime {
       if (attachmentId.length === 0) {
         return;
       }
-      this.fetchedAttachments.set(attachmentId, '');
-      let body: string = '';
-      const cached: string | undefined = this.attachmentCache.get(attachmentId);
-      if (cached !== undefined) {
-        body = cached;
-      } else {
-        try {
-          body = await harness.sessionAttachment(sessionId, attachmentId, attachmentRef);
-          this.attachmentCache.set(attachmentId, body);
-        } catch (error) {
-          const text: string = errorMessage(error);
-          logWarn('history image fetch failed');
-          // 0.2.2+ 的 Host 要完整 ImageAttachmentRef；只报日志的话用户只会看到图片空着
-          if (text.toLowerCase().indexOf('attachment') >= 0) {
-            this.pushLinkEvent('图片附件读取失败（可能是 Host 版本要求完整引用）');
-          }
-          this.attachmentCache.set(attachmentId, '');
+      cache.set(attachmentId, '');
+      try {
+        const body = await harness.sessionAttachment(sessionId, attachmentId, attachmentRef);
+        if (!current()) return;
+        cache.set(attachmentId, body);
+      } catch (error) {
+        if (!current()) return;
+        logWarn('history image fetch failed');
+        if (errorMessage(error).toLowerCase().indexOf('attachment') >= 0) {
+          this.pushLinkEvent('图片附件读取失败（可能是 Host 版本要求完整引用）');
         }
-      }
-      if (body.length === 0) {
-        this.notify();
         continue;
       }
-      logInfo('history image ok ' + attachmentId.substring(0, 20) + ' base64=' + body.length +
-        ' ref=' + (attachmentRef === undefined ? 'no' : 'yes'));
-      this.notify();
+      // 本地预览仅属于原消息，不能按位置猜测附件 ID，也不能与主机重编码的字节拼接。
       const next: ChatItem[] = this.messages.slice();
       let changed: boolean = false;
       for (let i = 0; i < next.length; i += 1) {
         const item: ChatItem = next[i];
-        if (!item.imageAttachmentIds.includes(attachmentId) || item.images.includes(body)) {
+        if (!item.imageAttachmentIds.includes(attachmentId)) {
           continue;
         }
         const updated: ChatItem = cloneItem(item);
-        updated.images = updated.images.concat([body]);
         updated.rev += 1;
         next[i] = updated;
         changed = true;
@@ -3377,6 +3830,75 @@ export class AppRuntime {
   }
 
   /**
+   * 用主机的队列投影纠正本地乐观行。
+   *
+   * `item.queued` 原来是发出去那一刻按「本轮在不在跑」算的，这个判断在别人的
+   * 轮次上并不可靠：桌面上先开跑的任务，手机这边的 `running` 可能还没收到，
+   * 于是这条消息被当成普通消息直接进了内容区，排队条里也看不到、没法插队。
+   * 主机 `inbox.next-turn` 才是「是否还在队列里」的权威，每次拿到会话列表就按
+   * rpcId 对一次账。
+   */
+  private reconcileQueuedWithInbox(): void {
+    if (this.promptAttempts.size > 0) {
+      for (const session of this.sessions) {
+        for (const prompt of session.queued) this.confirmPrompt(session.sessionId, prompt.rpcId);
+      }
+    }
+    if (this.messages.length === 0) {
+      return;
+    }
+    const occurrences: Map<string, string> = new Map<string, string>();
+    let queuedIds: Set<string> | undefined = undefined;
+    for (const session of this.sessions) {
+      if (session.sessionId !== this.currentSessionId) {
+        continue;
+      }
+      if (!session.hasQueueSnapshot) return;
+      queuedIds = new Set<string>();
+      for (const prompt of session.queued) {
+        if (prompt.rpcId.length > 0) {
+          queuedIds.add(prompt.rpcId);
+          occurrences.set(prompt.rpcId, prompt.id);
+        }
+      }
+      break;
+    }
+    // 拿不到这台会话的投影就不动：没有依据的「清标记」会让消息在排队条和
+    // 内容区之间来回跳。
+    if (queuedIds === undefined) {
+      return;
+    }
+    let changed: boolean = false;
+    const next: ChatItem[] = [];
+    for (const item of this.messages) {
+      if (item.kind !== 'user' || !item.id.startsWith('local:') || item.requestRpcId.length === 0) {
+        next.push(item);
+        continue;
+      }
+      // 已经采纳过的队列项消失即丢弃乐观行。若主机已执行，user/message 会补回正式消息。
+      const occurrence: string = occurrences.get(item.requestRpcId) ?? '';
+      if (item.queueItemId.length > 0 && !queuedIds.has(item.requestRpcId)) {
+        changed = true;
+        continue;
+      }
+      const target: boolean = keepQueuedUnlessHostSaysIn(queuedIds, item.requestRpcId, item.queued);
+      if (target === item.queued && item.queueItemId === occurrence) {
+        next.push(item);
+        continue;
+      }
+      const updated: ChatItem = cloneItem(item);
+      updated.queued = target;
+      updated.queueItemId = occurrence;
+      updated.rev += 1;
+      next.push(updated);
+      changed = true;
+    }
+    if (changed) {
+      this.messages = next;
+    }
+  }
+
+  /**
    * Trust-on-first-use pin of the Host identity key (protocol §2 / §12.1): the Client must
    * keep a local Pinned Key record per Host, and a changed key for the same Host deviceId
    * aborts the connection to block man-in-the-middle attacks. The Noise IK handshake then
@@ -3479,16 +4001,84 @@ export class AppRuntime {
     return out;
   }
 
+  /** 把工作区列表存成本地快照（只存侧栏分组要用的字段），首屏先画对分组。 */
+  private persistWorkspaceSnapshot(host: string, workspaces: HarnessWorkspace[]): void {
+    if (host.length === 0) {
+      return;
+    }
+    const rows: Record<string, Object>[] = [];
+    for (const item of workspaces) {
+      rows.push({
+        'workspaceId': item.workspaceId,
+        'path': item.path,
+        'title': item.title,
+        'sessionIds': item.sessionIds.slice(),
+        'updatedAt': item.updatedAt
+      });
+    }
+    try {
+      this.store.saveWorkspaceSnapshot(JSON.stringify({ 'host': host, 'at': Date.now(), 'items': rows }));
+    } catch (error) {
+      logWarn('workspace snapshot save failed');
+    }
+  }
+
+  /** 读本地工作区快照（启动预热用）；没有快照、主机不一致或解析失败返回 undefined。 */
+  private loadWorkspaceSnapshot(host: string): HarnessWorkspace[] | undefined {
+    const raw: string = this.store.loadWorkspaceSnapshot(host);
+    if (raw.length === 0) {
+      return undefined;
+    }
+    try {
+      const parsed: Record<string, Object> = JSON.parse(raw) as Record<string, Object>;
+      const items: Object | undefined = parsed['items'];
+      if (items === undefined || !Array.isArray(items)) {
+        return undefined;
+      }
+      const out: HarnessWorkspace[] = [];
+      for (const entry of items as Object[]) {
+        const row: Record<string, Object> = entry as Record<string, Object>;
+        const id: Object | undefined = row['workspaceId'];
+        if (typeof id !== 'string' || id.length === 0) {
+          continue;
+        }
+        const workspace: HarnessWorkspace = new HarnessWorkspace();
+        workspace.workspaceId = id;
+        const title: Object | undefined = row['title'];
+        workspace.title = typeof title === 'string' ? title : '';
+        const path: Object | undefined = row['path'];
+        workspace.path = typeof path === 'string' ? path : '';
+        const sessionIds: Object | undefined = row['sessionIds'];
+        if (Array.isArray(sessionIds)) {
+          for (const sessionId of sessionIds as Object[]) {
+            if (typeof sessionId === 'string' && sessionId.length > 0) {
+              workspace.sessionIds.push(sessionId);
+            }
+          }
+        }
+        const updatedAt: Object | undefined = row['updatedAt'];
+        workspace.updatedAt = typeof updatedAt === 'number' ? updatedAt : 0;
+        out.push(workspace);
+      }
+      return out;
+    } catch (error) {
+      return undefined;
+    }
+  }
+
   private async refreshSessions(): Promise<void> {
     const harness: HarnessAlphaClient | undefined = this.harness;
     if (harness === undefined || this.phase !== PHASE_CHAT) {
       return;
     }
     try {
+      const revision: number = ++this.queueRevision;
       const sessions: HarnessRemoteSession[] = await harness.sessionList(12000);
-      if (this.harness === harness && this.phase === PHASE_CHAT) {
+      if (this.harness === harness && this.phase === PHASE_CHAT && revision === this.queueRevision) {
         this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
         this.rememberSessions(this.sessions);
+        // 每次拿到会话列表就顺手对一次排队账：主机的 inbox 才是权威。
+        this.reconcileQueuedWithInbox();
         this.notify();
         if (this.sessionFilterMode === 'all' || this.sessionFilterMode === 'archivedOnly') {
           this.ensureArchivedSessionsLoaded(true).catch(() => undefined);
@@ -3941,10 +4531,17 @@ export class AppRuntime {
     }
   }
 
+  private takePendingResume(): string {
+    const sessionId = this.pendingResumeSessionId;
+    const key = this.pendingResumeKey;
+    this.pendingResumeSessionId = '';
+    this.pendingResumeKey = '';
+    return key.length > 0 && key === this.sessionKey(sessionId) ? sessionId : '';
+  }
+
   private async pickInitialSession(): Promise<void> {
     // 断线重连回来的：直接回原来那个会话，别按更新时间另挑一个
-    const resume: string = this.pendingResumeSessionId;
-    this.pendingResumeSessionId = '';
+    const resume = this.takePendingResume();
     if (resume.length > 0) {
       for (const session of this.sessions) {
         if (session.sessionId === resume) {
@@ -4023,14 +4620,21 @@ export class AppRuntime {
         LinkLog.write('conn', '先用本地快照铺开 ' + snapshot.length + ' 个会话（随后静默刷新）');
       }
     }
+    // 工作区也先用上次成功的快照（按主机校验）铺开，避免首屏只有「默认」分组；
+    // 随后的 workspaceList 会用最新结果覆盖它。
+    if (this.workspaces.length === 0) {
+      const cachedWorkspaces: HarnessWorkspace[] | undefined = this.loadWorkspaceSnapshot(this.lastDeviceId);
+      if (cachedWorkspaces !== undefined) {
+        this.workspaces = cachedWorkspaces;
+      }
+    }
     this.setBusy(true);
     this.sessionsLoadFailed = false;
     this.notify();
     // 重连回来的场景已经知道要回哪个会话：不要先干等会话列表
     // （中继下实测 session/list 要 9 秒，而 session/follow 打开只要 0.3 秒）。
     // 两件事并行跑：内容先出来，侧栏列表随后补上。
-    const resume: string = this.pendingResumeSessionId;
-    this.pendingResumeSessionId = '';
+    const resume = this.takePendingResume();
     let earlyResume: Promise<void> | undefined = undefined;
     if (resume.length > 0) {
       const resumeTitle: string = this.currentSessionTitle.length > 0
@@ -4171,6 +4775,16 @@ export class AppRuntime {
 
   /** 新建会话必须带一个真实工作区：当前会话 → 最近会话 → 上次记住的。 */
   private resolveNewSessionCwd(): string {
+    // 明确选了工作区就以它为准：否则会继续沿用当前会话的 cwd，
+    // 于是「在新工作区建会话」实际建回了旧工作区。
+    if (this.selectedWorkspaceId.length > 0) {
+      for (const workspace of this.workspaces) {
+        if (workspace.workspaceId === this.selectedWorkspaceId && workspace.path.length > 0) {
+          this.lastSessionCwd = workspace.path;
+          return workspace.path;
+        }
+      }
+    }
     const current: string = this.currentSessionId;
     if (current.length > 0) {
       for (const session of this.sessions) {
@@ -4194,6 +4808,11 @@ export class AppRuntime {
     if (sessionId.length === 0) {
       return;
     }
+    if (this.promptAttempts.size > 0) {
+      for (const item of items) {
+        if (item.kind === 'user' && !item.id.startsWith('local:')) this.confirmPrompt(sessionId, item.requestRpcId);
+      }
+    }
     this.historyCache.set(sessionId, items.slice());
     const at: number = this.historyOrder.indexOf(sessionId);
     if (at >= 0) {
@@ -4211,6 +4830,7 @@ export class AppRuntime {
   private async openSessionInternal(harness: HarnessAlphaClient, sessionId: string,
     title: string): Promise<void> {
     this.currentSessionId = sessionId;
+    this.sessionAttachments();
     this.currentSessionTitle = title;
     // 换会话先清翻页游标：列表刚重建时可能触发 onReachStart，拿着上一个会话的 seq 去翻页
     // 会被主机拒（session/page ... is past cursor）——那是最典型的串会话。
@@ -4229,12 +4849,12 @@ export class AppRuntime {
     this.messages = cached !== undefined ? cached.slice() : [];
     this.notify();
     const page: HistoryPage = await harness.sessionHistory(sessionId, -1, INITIAL_HISTORY_COUNT);
-    if (this.currentSessionId !== sessionId) {
+    if (this.harness !== harness || this.currentSessionId !== sessionId) {
       return;
     }
     this.messages = foldHistory(page.entries);
     this.historyHasMore = page.hasMore;
-    this.oldestHistorySeq = oldestSeqOf(page.entries);
+    this.oldestHistorySeq = page.compactOldestSeq ?? oldestSeqOf(page.entries);
     this.rememberHistory(sessionId, this.messages);
     // 历史里的图片只有 attachmentId，这里排程补水（自动打开的会话也走这条）
     this.scheduleImageHydration();
@@ -4256,6 +4876,10 @@ export class AppRuntime {
       }
     }
     this.generating = running;
+    if (page.compactOldestSeq !== undefined && page.hasMore &&
+      !this.messages.some((item: ChatItem) => item.kind === 'user' || item.kind === 'assistant')) {
+      this.loadOlderHistory().catch(() => undefined);
+    }
     this.notify();
     this.refreshProjections().catch(() => undefined);
   }
@@ -4296,6 +4920,7 @@ export class AppRuntime {
     }
     const harness: HarnessAlphaClient | undefined = this.harness;
     this.harness = undefined;
+    this.promptAttempts.clear();
     this.hostFeatures = undefined;
     this.modelCatalogLoaded = false;
     this.modelOptions = [];
@@ -4303,13 +4928,25 @@ export class AppRuntime {
     this.currentModelProvider = '';
     this.currentModelLabel = '';
     this.currentModelEffort = '';
+    this.currentModelSessionId = '';
     this.connectedHostName = '';
     this.connectedDeviceId = '';
+    this.connectedHostIdentity = '';
+    this.composerTarget = new ComposerTarget();
+    this.botCatalog = undefined;
+    this.botCatalogRequest++;
+    this.attachmentScope = '';
+    this.attachmentCache = new Map<string, string>();
+    this.historyCache.clear();
+    this.historyOrder = [];
     this.keepAliveDeviceId = '';
     this.transportLabel = '';
     this.currentSessionId = '';
     this.currentSessionTitle = '';
     this.sessions = [];
+    // 工作区分组属于当前这台主机；断线/切主机后必须一起清掉，否则新主机会沿用旧列表，
+    // 并且跳过下面的本地工作区快照预热。
+    this.workspaces = [];
     this.archivedSessionsLoaded = false;
     this.archivedSessionsLoading = false;
     this.archivedSessionsLoadedSignature = '';
@@ -4359,6 +4996,8 @@ export class AppRuntime {
       + (silenceNow >= 0 ? ' · 断开前静默 ' + silenceNow + 'ms' : '')
       + ' transport=' + (this.transportLabel.length > 0 ? this.transportLabel : '—')
       + ' attempt=' + this.reconnectAttempt);
+    const resume = this.currentSessionId;
+    const resumeKey = this.sessionKey(resume);
     this.teardownConnection();
     const target: string = this.lastDeviceId;
     if (verdict !== undefined && verdict.reason === 'link-silent') {
@@ -4372,8 +5011,9 @@ export class AppRuntime {
       // 短抖动不把用户踢回设备列表：留在会话页，消息和滚动位置都还在，
       // 连上后直接回到这个会话（pendingResumeSessionId）。
       this.reconnecting = true;
-      if (this.currentSessionId.length > 0) {
-        this.pendingResumeSessionId = this.currentSessionId;
+      if (resume.length > 0) {
+        this.pendingResumeSessionId = resume;
+        this.pendingResumeKey = resumeKey;
       }
       const cause: string = verdict !== undefined && verdict.message.length > 0
         ? verdict.message : '与主机的连接已断开';
@@ -4530,38 +5170,57 @@ export class AppRuntime {
   }
 
   private onProbeTick(): void {
-    if (this.phase !== PHASE_CHAT || this.appBackground) {
+    if (this.phase !== PHASE_CHAT) {
       return;
     }
     const relay: RelayTransport | undefined = this.activeRelay;
-    const core: RemoteClientCore | undefined = this.core;
-    if (relay === undefined || core === undefined || this.probeInFlight) {
+    if (relay === undefined) {
       return;
     }
     const silence: number = relay.linkSilenceMs();
-    if (silence >= 0 && silence < AppRuntime.PROBE_IDLE_MS) {
+    // 后台放宽门槛：保活生效时进程还活着，探一探能证明链路没死；
+    // 但后台判死没有意义——回前台本来就要实探一次，在后台白拆掉一条活连接
+    // 只会让用户切回来时多等一整套重连。
+    const idle: number = this.appBackground
+      ? AppRuntime.PROBE_IDLE_BACKGROUND_MS : AppRuntime.PROBE_IDLE_MS;
+    if (silence >= 0 && silence < idle) {
+      return;
+    }
+    this.probeLink('probe', silence, !this.appBackground);
+  }
+
+  /**
+   * 发一个只读、便宜的传输层 RPC 当探针；老主机不认识也没关系——
+   * 「主机回了错误」同样证明链路活着。
+   *
+   * `killOnFail` 决定探不通时是否判死：前台为 true，后台只留证据
+   * （回前台由 onAppForeground 实探后统一决定），避免白拆活连接。
+   */
+  private probeLink(label: string, silence: number, killOnFail: boolean): void {
+    const core: RemoteClientCore | undefined = this.core;
+    if (core === undefined || this.probeInFlight) {
       return;
     }
     this.probeInFlight = true;
     const startedAt: number = Date.now();
-    // 用一个只读、便宜的传输层 RPC 当探针；老主机不认识也没关系——
-    // 「主机回了错误」同样证明链路活着。
-    core.rpc('harness.transport.describe', {}, 6000, 'probe').then(() => {
+    core.rpc('harness.transport.describe', {}, 6000, label).then(() => {
       this.probeInFlight = false;
-      LinkLog.write('probe', '空闲 ' + silence + 'ms，探测成功（' + (Date.now() - startedAt) + 'ms）');
+      LinkLog.write(label, '静默 ' + Math.round(silence / 1000) + ' 秒，探测成功（'
+        + (Date.now() - startedAt) + 'ms）');
     }).catch((error: Object) => {
       this.probeInFlight = false;
-      const text: string = errorMessage(error);
-      const linkAlive: boolean = text.toLowerCase().indexOf('method') >= 0
-        || text.indexOf('不支持') >= 0 || text.toLowerCase().indexOf('unknown') >= 0;
-      if (linkAlive) {
-        // 主机不认识这个 RPC，但「有回包」就说明链路是通的
-        LinkLog.write('probe', '探测得到主机回包，链路正常');
+      // 主机不认识这个 RPC，但「有回包」就说明链路是通的
+      if (hostRepliedSoLinkAlive(errorMessage(error))) {
+        LinkLog.write(label, '探测得到主机回包，链路正常');
         return;
       }
-      LinkLog.write('probe', '探测失败，判死链路');
+      if (!killOnFail) {
+        LinkLog.write(label, '探测无回包（静默 ' + Math.round(silence / 1000) + ' 秒），不在此判死');
+        return;
+      }
+      LinkLog.write(label, '探测失败，判死链路');
       NetTrace.linkDeath();
-      this.markLinkSuspect('心跳探测无响应（静默 ' + Math.round(silence / 1000) + ' 秒）');
+      this.markLinkSuspect('链路探测无响应（静默 ' + Math.round(silence / 1000) + ' 秒）');
     });
   }
 
@@ -4642,16 +5301,32 @@ export class AppRuntime {
     if (relay !== undefined && this.phase === PHASE_CHAT) {
       const silence: number = relay.linkSilenceMs();
       logInfo('runtime: 回前台，链路静默 ' + silence + 'ms，触发体检');
-      // 后台待久了 socket 基本都是死的，而且不报 close：静默超阈值直接判死重连，
-      // 别再让它慢慢等 90 秒看门狗（用户以为「连上了但点不动」）。
-      if (silence >= AppRuntime.LINK_STALE_MS) {
-        this.markLinkSuspect('回前台时链路已静默 ' + Math.round(silence / 1000) + ' 秒');
+      if (silence < 0) {
+        relay.recheckLink();
         return;
       }
-      relay.recheckLink();
+      // 以前是「静默超 45 秒直接判死」。但保活生效时后台照样收心跳、连接其实还活着，
+      // 只是 App 自己没在记录 —— 一刀切等于把一条好连接拆了重建，用户就要多等一整套重连。
+      // 现在改成先实探一次：探到了就直接用，探不到才判死。
+      this.probeAfterForeground(silence);
       return;
     }
     this.retryNow('foreground');
+  }
+
+  /** 回前台时对静默过久的链路做一次实探，失败才判死。 */
+  private probeAfterForeground(silence: number): void {
+    const relay: RelayTransport | undefined = this.activeRelay;
+    if (relay === undefined) {
+      return;
+    }
+    if (silence < AppRuntime.PROBE_IDLE_MS) {
+      // 静默还在正常范围内，按原来的轻量体检走。
+      relay.recheckLink();
+      return;
+    }
+    // 已经有一次探活在飞（可能正是后台那一次），它的结果会自己落定。
+    this.probeLink('foreground', silence, true);
   }
 
   /**
@@ -4720,11 +5395,15 @@ export class AppRuntime {
   /** 把「精简历史」设置同步给主机；失败不打扰用户，只记日志。 */
   async applyCompactHistory(): Promise<void> {
     const core: RemoteClientCore | undefined = this.core;
-    if (core === undefined) {
+    if (core === undefined || !this.hostFeatures?.capabilities.includes('remote.history.compact.v1')) {
       return;
     }
     try {
-      await core.rpc('remote.history.configure', { 'compact': this.compactHistory }, 6000,
+      const params: Record<string, Object> = { 'compact': this.compactHistory };
+      if (this.compactHistory && this.hostFeatures?.capabilities.includes('remote.history.filter-tools.v1')) {
+        params['filterTools'] = true;
+      }
+      await core.rpc('remote.history.configure', params, 6000,
         'remote.history.configure');
       LinkLog.write('conn', '精简历史=' + (this.compactHistory ? '开' : '关') + ' 已同步给主机');
     } catch (error) {
@@ -4928,7 +5607,7 @@ export class AppRuntime {
     const silence: number = relay !== undefined ? relay.silenceMs() : -1;
     rows.push('链路：' + (silence < 0 ? '未知'
       : (Math.round(silence / 100) / 10) + ' 秒前收到过数据'));
-    rows.push('精简历史：' + (this.compactHistory ? '开（历史工具输出转摘要）' : '关'));
+    rows.push('精简历史：' + (this.compactHistory ? '开（精简工具记录）' : '关'));
     return rows;
   }
 
@@ -4990,7 +5669,16 @@ export class AppRuntime {
     const uptime: string = this.connectedAt > 0
       ? (Math.round((Date.now() - this.connectedAt) / 1000) + ' 秒')
       : '—';
-    rows.push('保活：' + (KeepAlive.isRunning() ? '已开启（长时任务，熄屏不冻结）' : '未开启（后台可能被冻结）'));
+    // 只说「已开启」会骗人：系统判定业务不符时会静默挂起，本地标志还是 true。
+    // 挂起原因码是唯一能区分「真在保活」和「申请了但被挂起」的证据。
+    rows.push('保活：' + (KeepAlive.isRunning()
+      ? (KeepAlive.wasSuspended()
+        ? '已被系统挂起（reason=' + KeepAlive.suspendReason() + '），后台会断'
+        : '已开启（长时任务，熄屏不冻结）')
+      : '未开启（后台可能被冻结）'));
+    if (this.skillsUnavailable) {
+      rows.push('技能：主机未提供 skills/list（候选里只有命令）');
+    }
     rows.push('稳定：连接 ' + this.connectCount + ' 次 · 断线 ' + this.disconnectCount
       + ' 次 · 本次已在线 ' + uptime
       + (this.lastRecoveryMs > 0 ? ' · 上次恢复 ' + (Math.round(this.lastRecoveryMs / 100) / 10) + 's' : ''));
@@ -5204,6 +5892,14 @@ export class AppRuntime {
       this.notify();
       return;
     }
+    if (type === 'session/add' || type === 'session/remove') {
+      this.applySessionUpsert(type, payload);
+      return;
+    }
+    if (type === 'session/status' || type === 'session/activity' || type === 'session/error') {
+      this.applySessionPulse(type, payload);
+      return;
+    }
     if (type === 'stream/closed') {
       const reason: string = jsonStr(payload, 'reason', '');
       const failure: Record<string, Object> | undefined = asRecord(payload['error']);
@@ -5227,6 +5923,113 @@ export class AppRuntime {
     }
   }
 
+  /**
+   * 增删一条会话：桌面新建/改名的会话要立刻出现在手机的工作区里。
+   *
+   * 以前这类帧整类丢弃，手机上只能等下次手动刷新，期间新会话既没有名字
+   * 也不在工作区里。增量对象只带部分字段，所以按 id 合并而不是整行覆盖。
+   */
+  private applySessionUpsert(type: string, payload: Record<string, Object>): void {
+    if (type === 'session/remove') {
+      const removeId: string = jsonStr(payload, 'sessionId', '');
+      if (removeId.length === 0) {
+        return;
+      }
+      const kept: HarnessRemoteSession[] = [];
+      for (const session of this.sessions) {
+        if (session.sessionId !== removeId) {
+          kept.push(session);
+        }
+      }
+      this.sessions = kept;
+      this.notify();
+      return;
+    }
+    const incoming = payload['session'];
+    if (!(incoming instanceof HarnessRemoteSession)) {
+      return;
+    }
+    const next: HarnessRemoteSession[] = [];
+    let merged: boolean = false;
+    for (const session of this.sessions) {
+      if (session.sessionId !== incoming.sessionId) {
+        next.push(session);
+        continue;
+      }
+      merged = true;
+      const updated: HarnessRemoteSession = new HarnessRemoteSession();
+      updated.sessionId = session.sessionId;
+      // 增量帧缺的字段沿用已知值，别把已有标题/目录冲掉。
+      updated.updatedAt = incoming.updatedAt > 0 ? incoming.updatedAt : session.updatedAt;
+      updated.running = incoming.running || session.running;
+      updated.queued = session.queued;
+      updated.hasQueueSnapshot = session.hasQueueSnapshot;
+      updated.blank = incoming.blank && session.blank;
+      updated.origin = incoming.origin.length > 0 ? incoming.origin : session.origin;
+      updated.title = incoming.title.length > 0 ? incoming.title : session.title;
+      updated.cwd = incoming.cwd.length > 0 ? incoming.cwd : session.cwd;
+      updated.turns = incoming.turns > 0 ? incoming.turns : session.turns;
+      updated.contextPercent = incoming.contextPercent > 0 ? incoming.contextPercent : session.contextPercent;
+      next.push(updated);
+    }
+    if (!merged) {
+      next.push(incoming);
+    }
+    this.sessions = sortSessions(next);
+    this.notify();
+  }
+
+  /**
+   * 会话生命周期脉冲：把转发来的运行状态并回列表。
+   *
+   * 桌面上开跑/跑完的会话以前在手机上完全没反应，用户看到的就是「卡在原处」。
+   * 只改列表行，不动当前会话的消息流（消息归 `session/follow` 管）。
+   */
+  private applySessionPulse(type: string, payload: Record<string, Object>): void {
+    const sessionId: string = jsonStr(payload, 'sessionId', '');
+    if (sessionId.length === 0) {
+      return;
+    }
+    let touched: boolean = false;
+    const next: HarnessRemoteSession[] = [];
+    for (const session of this.sessions) {
+      if (session.sessionId !== sessionId) {
+        next.push(session);
+        continue;
+      }
+      touched = true;
+      // 换一个新对象再替换：就地改字段 ArkUI 的 @State 比不出差异，列表不刷新。
+      const updated: HarnessRemoteSession = new HarnessRemoteSession();
+      updated.sessionId = session.sessionId;
+      updated.updatedAt = session.updatedAt;
+      updated.running = session.running;
+      updated.queued = session.queued;
+      updated.hasQueueSnapshot = session.hasQueueSnapshot;
+      updated.blank = session.blank;
+      updated.origin = session.origin;
+      updated.title = session.title;
+      updated.cwd = session.cwd;
+      updated.turns = session.turns;
+      updated.contextPercent = session.contextPercent;
+      if (type === 'session/status') {
+        updated.running = payload['running'] === true;
+      } else if (type === 'session/activity') {
+        const at: Object | undefined = payload['updatedAt'];
+        if (typeof at === 'number' && at > 0) {
+          updated.updatedAt = at >= 1e12 ? at : at * 1000;
+        }
+      }
+      next.push(updated);
+    }
+    if (!touched) {
+      // 列表里还没有这个会话（桌面上新建的）：补拉一次，别让手机永远缺这一行。
+      this.refreshSessionsSoon();
+      return;
+    }
+    this.sessions = type === 'session/activity' ? sortSessions(next) : next;
+    this.notify();
+  }
+
   private applyEventPayload(payload: Record<string, Object>): void {
     const raw: Object | undefined = payload['event'];
     if (raw instanceof HarnessSessionEvent) {
@@ -5248,7 +6051,19 @@ export class AppRuntime {
       this.turnSteps += 1;
     }
     this.messages = applySessionEvent(this.messages, event);
+    if (event.type === 'user/message') {
+      const rpcId = messageRequestRpcId(event.data);
+      if (rpcId.length > 0) {
+        this.confirmPrompt(this.currentSessionId, rpcId);
+        for (const session of this.sessions) {
+          if (session.sessionId === this.currentSessionId) {
+            session.queued = session.queued.filter(prompt => prompt.rpcId !== rpcId);
+          }
+        }
+      }
+    }
     if (event.type === 'user/message' || event.type === 'turn/end') {
+      this.refreshSessionsSoon();
       this.scheduleImageHydration();
     }
     if (event.type === 'permission/preset') {
@@ -5392,6 +6207,15 @@ export function errorMessage(error: Object): string {
   return '操作失败';
 }
 
+/**
+ * 探测失败但错误文本形如「主机不认识这个方法」时，说明**有回包**——
+ * 这条链路本身是通的，不该判死。只认这几个特征串，别把真的超时也放过。
+ */
+function hostRepliedSoLinkAlive(text: string): boolean {
+  const lower: string = text.toLowerCase();
+  return lower.indexOf('method') >= 0 || text.indexOf('不支持') >= 0 || lower.indexOf('unknown') >= 0;
+}
+
 /** Re-throw helper: catch-clause values have no type, wrap them in a real Error first. */
 function asError(error: Object): Error {
   if (error instanceof Error) {
@@ -5512,6 +6336,8 @@ function cloneItem(item: ChatItem): ChatItem {
   copy.reasoning = item.reasoning;
   copy.streaming = item.streaming;
   copy.requestRpcId = item.requestRpcId;
+  copy.queued = item.queued;
+  copy.queueItemId = item.queueItemId;
   copy.sessionId = item.sessionId;
   copy.timestamp = item.timestamp;
   copy.totalTokens = item.totalTokens;
@@ -5779,6 +6605,9 @@ function addUserMessage(items: ChatItem[], data: Record<string, Object>, time: n
         settled.id = id;
         settled.text = text;
         settled.requestRpcId = rpcId;
+        // 主机把它记成正式的用户消息，说明已经从队列里拿出来执行了。
+        settled.queued = false;
+        settled.queueItemId = '';
         if (attachmentIds.length > 0) {
           settled.imageAttachmentIds = attachmentIds;
           settled.imageRefs = attachmentRefs;
@@ -6297,7 +7126,7 @@ function imageAttachmentsOf(data: Record<string, Object>, idsOut: string[], refs
       continue;
     }
     const attachmentId: string = jsonStr(attachment, 'attachmentId', '');
-    if (attachmentId.length > 0 && !idsOut.includes(attachmentId)) {
+    if (attachmentId.length > 0) {
       idsOut.push(attachmentId);
       refsOut.push(JSON.stringify(attachment));
     }

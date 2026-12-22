@@ -1314,3 +1314,79 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
     })
   }
 })
+
+it('keeps an unsaved additional RPC allowlist draft across background settings refresh', async () => {
+  const { React, resetRender, unmount } = createTestHarness()
+  const listeners = new Set<(status: any) => void>()
+  let settingsView: PluginSettingsView = {
+    config: { serverUrl: 'https://dsh.r2049.cn', remoteRpcAllowlist: ['usageMonitor/getSettings'] },
+    deviceName: 'test-device',
+    writable: true,
+    applies: 'restart',
+    associations: { host: { method: 'account', account: 'host@example.com' } },
+  }
+  const statusFeed = {
+    getSnapshot: () => ({ mode: 'local', available: false, hostAuthorizationAvailable: true }),
+    subscribe: (listener: (status: any) => void) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+  } as any
+  const control = vi.fn(async (endpoint: string, payload?: any) => {
+    if (endpoint === 'settings.get') return settingsView
+    if (endpoint === 'status') return { mode: 'local', available: false, hostAuthorizationAvailable: true }
+    if (endpoint === 'settings.remoteRpcAllowlist.set') {
+      settingsView = {
+        ...settingsView,
+        config: { ...settingsView.config, remoteRpcAllowlist: payload.remoteRpcAllowlist },
+      }
+      return settingsView
+    }
+    if (endpoint === 'client.account.providers') return []
+    return {}
+  })
+  const Component = createRemotePluginOptions(React) as any
+  const render = () => {
+    resetRender()
+    return Component({ control, statusFeed, t: (key: string) => key, view: 'page' })
+  }
+  const textareaOf = (tree: any) => findElement(tree, (n: any) => n.type === 'textarea' && n.props?.['aria-label'] === 'remoteRpcAllowlist')
+  try {
+    render()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    let tree = render()
+    let textarea = textareaOf(tree)
+    expect(textarea).not.toBeNull()
+    expect(textarea.props.value).toBe('usageMonitor/getSettings')
+    textarea.props.onChange({ target: { value: 'usageMonitor/getSettings\nusageMonitor/getUsage' } })
+    tree = render()
+    expect(textareaOf(tree).props.value).toBe('usageMonitor/getSettings\nusageMonitor/getUsage')
+
+    // A background authorization-key change re-fetches settings.get and calls applyView().
+    for (const listener of listeners) {
+      listener({
+        mode: 'local',
+        serverUrl: 'https://dsh.r2049.cn',
+        deviceId: 'host-1',
+        host: { deviceId: 'host-1', authorized: true, account: 'host@example.com' },
+      })
+    }
+    await new Promise(resolve => setTimeout(resolve, 10))
+    tree = render()
+    expect(textareaOf(tree).props.value).toBe('usageMonitor/getSettings\nusageMonitor/getUsage')
+
+    const saveButton = findElement(tree, (n: any) => n.type === 'button' && n.children?.includes('remoteRpcAllowlistSave'))
+    expect(saveButton).not.toBeNull()
+    saveButton.props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    tree = render()
+    expect(control).toHaveBeenCalledWith('settings.remoteRpcAllowlist.set', {
+      remoteRpcAllowlist: ['usageMonitor/getSettings', 'usageMonitor/getUsage'],
+    })
+    expect(textareaOf(tree).props.value).toBe('usageMonitor/getSettings\nusageMonitor/getUsage')
+    const savedButton = findElement(tree, (n: any) => n.type === 'button' && n.children?.includes('remoteRpcAllowlistSave'))
+    expect(savedButton.props.disabled).toBe(true)
+  } finally {
+    unmount()
+  }
+})

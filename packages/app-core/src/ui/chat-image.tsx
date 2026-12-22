@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic } from './haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings } from '../locales/i18n'
 import type { ChatImage } from '../types'
@@ -13,7 +13,7 @@ import { useTheme } from './theme-context'
 import { PinchZoomView } from './pinch-zoom-view'
 import { IosFileActions, iosFileActionLabel } from './ios-file-actions'
 import { isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
-import { Image as ImageIcon } from 'lucide-react-native'
+import { Image as ImageIcon, ImageOff, RefreshCw } from 'lucide-react-native'
 
 const imageLoaderContext = createContext<ChatImageLoader | undefined>(undefined)
 export const ChatImageProvider = imageLoaderContext.Provider
@@ -57,7 +57,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     saveController.current = controller
     setSaving(destination)
     try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+      triggerLightHaptic()
       const outcome = await saver(current.originalUri?.() ?? current.uri, image.name, destination, controller.signal)
       if (controller.signal.aborted) return
       if (outcome === 'downloads') showNotice(strings.tools.savedToDownloads)
@@ -105,13 +105,23 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     }
   }, [source, load, attempt, remoteSource])
   const fail = () => setResult({ source, load, error: chatImageError(new Error('Image decode failed')) })
+  if (current?.error !== undefined) {
+    return <Pressable accessibilityRole="button"
+      accessibilityLabel={`${label} · ${current.error} · ${strings.common.retry}`}
+      onPress={() => setAttempt(value => value + 1)}
+      style={[styles.errorRow, { backgroundColor: colors.surface }]}>
+      <ImageOff size={16} color={colors.muted} />
+      <Text numberOfLines={1} style={[styles.errorText, { color: colors.muted }]}>{current.error}</Text>
+      <RefreshCw size={14} color={colors.muted} />
+    </Pressable>
+  }
   const gif = image.mediaType?.toLowerCase() === 'image/gif'
     || current?.uri?.startsWith('data:image/gif') === true
     || /\.gif(?:$|[?#])/iu.test(image.uri ?? image.name ?? '')
   const deferGif = gif && current?.uri !== undefined && current.uri.length > INLINE_GIF_MAX_DATA_URI_CHARS
   return <View style={[styles.frame, { backgroundColor: colors.surface }]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={current?.error ? `${label} · ${current.error} · ${strings.common.retry}` : deferGif ? `${label} · GIF` : label}
-      onPress={() => current?.uri ? setExpanded(true) : current?.error !== undefined && setAttempt(value => value + 1)} style={styles.frame}>
+    <Pressable accessibilityRole="button" accessibilityLabel={deferGif ? `${label} · GIF` : label}
+      disabled={!current?.uri} onPress={() => setExpanded(true)} style={styles.frame}>
       {current?.uri
         ? deferGif
           ? <View style={styles.placeholder} pointerEvents="none">
@@ -129,9 +139,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
             onError={fail}
             />
         : <View style={styles.placeholder}>
-            {current?.error !== undefined
-              ? <Text numberOfLines={4} style={[styles.errorText, { color: colors.muted }]}>{current.error}</Text>
-              : <ActivityIndicator color={colors.muted} />}
+            <ActivityIndicator color={colors.muted} />
             <Text numberOfLines={2} style={{ color: colors.muted }}>{label}</Text>
           </View>}
     </Pressable>
@@ -160,7 +168,8 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
 const styles = StyleSheet.create({
   frame: { width: 220, height: 160, borderRadius: 8, overflow: 'hidden' },
   placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12, gap: 8 },
-  errorText: { fontSize: 12, lineHeight: 16, textAlign: 'center' },
+  errorRow: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: 44, paddingHorizontal: 8, gap: 8, borderRadius: 8 },
+  errorText: { flexShrink: 1, fontSize: 12, lineHeight: 16 },
   backdrop: { flex: 1, backgroundColor: '#000', paddingTop: 52, paddingBottom: 24 },
   close: { position: 'absolute', top: 40, right: 0, padding: 16, zIndex: 2 },
   closeText: { color: '#fff', fontSize: 16 },

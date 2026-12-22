@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import * as Haptics from 'expo-haptics'
+import { useInputFocus } from '../../ui/themed-text-input'
+import { triggerSelectionHaptic } from '../../ui/haptics'
 import { CalendarDays, ImagePlus, MessageCircle, MessageSquare, Paperclip, Search, X } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
 import type { BotState } from '../../services/bot-catalog'
@@ -129,6 +130,7 @@ export function ReferenceChatModal({
   const effectiveBotState = propBotState ?? storeBotState
 
   const [query, setQuery] = useState('')
+  const searchFocus = useInputFocus()
 
   useEffect(() => {
     if (!visible) {
@@ -157,7 +159,7 @@ export function ReferenceChatModal({
   const isEmpty = groups.bots.length === 0 && groups.conversations.length === 0
 
   const handleSelect = (item: ReferenceChatCandidate) => {
-    void Haptics.selectionAsync().catch(() => undefined)
+    triggerSelectionHaptic()
     onPick(item.mentionText, item)
     onClose()
   }
@@ -173,10 +175,10 @@ export function ReferenceChatModal({
           <IconButton label={strings.common.close} icon={X} onPress={onClose} />
         </View>
 
-        <View style={styles.searchBar}>
+        <View style={[styles.searchBar, searchFocus.frameStyle]}>
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.primary}
+            {...searchFocus.inputProps}
             value={query}
             onChangeText={setQuery}
             placeholder={strings.bots.search}
@@ -406,8 +408,8 @@ function createStyles(colors: ThemeColors) {
       minHeight: 54,
     },
     rowDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     rowPressed: {
       backgroundColor: colors.surfaceStrong,
@@ -479,8 +481,8 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     referencePillText: {
       ...type.smallStrong,

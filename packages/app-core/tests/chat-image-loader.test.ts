@@ -48,7 +48,12 @@ describe('chat image reads', () => {
         expect(await load({ uri: 'file:///workspace/a%20b.png' }, controller.signal)).toBe(uri)
         expect(workspace).toHaveBeenCalledWith('/workspace/a b.png', controller.signal)
       } },
-      ...['https://example.test/a.png', '//server/a.png', '\\\\server\\a.png', 'file://server/a.png', 'content://phone/a.png', 'data:image/svg+xml;base64,AAAA', '%68ttps%3A%2F%2Fexample.test/a.png', 'x%00.png'].map(value => ({
+      { name: 'Downloads path through the active session', run: async () => {
+        const { load, workspace, controller } = setup()
+        expect(await load({ uri: '/Users/example/Downloads/2MB%20photo.png' }, controller.signal)).toBe(uri)
+        expect(workspace).toHaveBeenCalledWith('/Users/example/Downloads/2MB photo.png', controller.signal)
+      } },
+      ...['file:///home/user/%2e%2e/a.png', '/home/user/../a.png', 'https://example.test/a.png', '//server/a.png', '\\\\server\\a.png', 'file://server/a.png', 'content://phone/a.png', 'data:image/svg+xml;base64,AAAA', '%68ttps%3A%2F%2Fexample.test/a.png', 'x%00.png'].map(value => ({
         name: `reject untrusted source ${value}`, run: async () => {
           const { load, attachment, workspace, controller } = setup()
           await expect(load({ uri: value }, controller.signal)).rejects.toThrow()
@@ -151,6 +156,18 @@ describe('chat image attachment reference and echo tolerance', () => {
 })
 
 describe('chat image cache', () => {
+  it('revalidates changed attachment metadata even after a cache hit', async () => {
+    const { load, attachment, controller } = setup()
+    const ref = { attachmentId: 'a1', mediaType: 'image/png', bytes: 79, width: 1, height: 1 }
+    attachment.mockResolvedValue({ attachment: ref, data })
+    await expect(load(ref, controller.signal)).resolves.toBe(uri)
+    await runScenarios(['width', 'height', 'bytes'].map(field => ({ name: field, run: async () => {
+      await expect(load({ ...ref, [field]: 2 }, controller.signal)).rejects.toMatchObject({ code: 'INVALID_IMAGE' })
+    } })))
+    await expect(load(ref, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(4)
+  })
+
   it('reuses a validated attachment across remounts and still checks the connection', async () => {
     const { load, attachment, workspace, assertCurrent, controller } = setup()
     await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)

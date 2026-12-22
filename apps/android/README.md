@@ -57,7 +57,7 @@ Harness `0.1.1-rc.2` ApiProxy-only Hosts are no longer supported; capability dis
   after it is tapped; the app renders the same-origin `scanUrl` locally, polls the one-time QR
   session and then registers this Android device with the returned account token. Large screens
   use a larger code; browser OAuth and email/password sign-in remain available.
-- Show the interface in English, Simplified Chinese, Traditional Chinese, Japanese, Spanish, German, French, Russian, or Ukrainian. Follow Android's current locale by default and persist an explicit in-app language choice across launches. Language settings initially show System default, 简体中文, and English; tap “More ...” to expand all languages. A selected additional language keeps the full list visible.
+- Show the interface in English, Simplified Chinese, Traditional Chinese, Japanese, Spanish, German, French, Russian, Ukrainian, or Brazilian Portuguese. Follow Android's current locale by default and persist an explicit in-app language choice across launches. Language settings initially show System default, 简体中文, and English; tap “More ...” to expand all languages. A selected additional language keeps the full list visible.
 - Show the installed app/build version and the complete open-source repository and latest-release
   addresses in Settings; both addresses open in the system browser.
 - Open saved prompts directly from **Prompts** beside the composer's `+` button. Tap a
@@ -167,21 +167,30 @@ RPC timeouts, stream processing or transport fallback timers. Neither mechanism 
 Android 13+ requests notification permission on a foreground connection attempt; granting it
 shows the ongoing connection notification, which opens the app when tapped. Denying it does
 not disable the service, but Android hides its notification from the drawer.
-Returning to the app verifies the existing encrypted channel with a bounded, five-second
-capability request and reconnects/restores the selected session if that check fails or the
+Returning to the app verifies the existing encrypted channel with up to two two-second
+probes and reconnects/restores the selected session if both fail or the
 connection is already offline. Healthy carriers are retained. While connected, the same
-encrypted Host request also runs every 25 seconds (five-second deadline), independently of
+encrypted Host request also runs every 25 seconds (normally a 15-second deadline), independently of
 screens and Activity visibility. Resume and periodic checks share a single in-flight probe.
 A silent Host path is closed and reported offline even if the socket remains locally open.
-An established carrier closing, including while backgrounded, triggers up to three recovery
-attempts (after 1, 3 and 8 seconds). Auto transport retries a lost WebRTC path over a fresh
+An established carrier closing in the background gets up to three jittered recovery attempts
+at 5–20, 75–105 and 185–215 seconds from the start of background recovery. A known network
+outage pauses attempts. A network return can advance an earlier attempt to within 1–10 seconds,
+while the last attempt remains reserved for a late Host. No new background attempt starts
+after 240 seconds. A connection must stay up for 30 seconds to renew the background
+budget. A timer delivered at least 10 seconds late waits another random 1–10 seconds
+within the original deadline. Foreground gateway retries also use jitter.
+Auto transport retries a lost WebRTC path over a fresh
 Relay connection; explicit TURN/Relay preferences are preserved. Recovery reloads the selected
-session and history without resending prompts, answers or terminal input. Replaced connections,
+session and history without resending prompts, answers or terminal input. Transient read or
+subscription failures can retry twice on the same carrier after 3–8 and 15–30 seconds.
+Replaced connections,
 protocol refusals and reauthentication stop automatic retries. Offline chat hides the thinking
 indicator until the channel is restored. Recovery reuses the existing foreground service,
 Headless JS task and wake lock across failed attempts, rather than attempting to start a new
 service from the background. Its notification shows connecting, connected or disconnected /
-reconnecting. After the final failed attempt the service and wake lock are released.
+reconnecting. The service and wake lock are released on exhaustion, including when
+the network stays unavailable through the retry window.
 Some OEM power managers can freeze a foreground-service app, disable its wake lock and destroy TCP sockets after screen-off. A JS heartbeat cannot prevent this. Wake/reconnect success is different from uninterrupted background networking; remaining platform checks are tracked in [TODO](../../docs/TODO.md).
 
 CodeX stream updates are coalesced in order over a bounded window; completion and approvals drain preceding deltas, unchanged projections retain list data, and retired subscriptions cannot update a reopened session.

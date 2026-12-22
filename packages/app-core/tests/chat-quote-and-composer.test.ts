@@ -4,10 +4,13 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   applyQuickPromptDraft,
   composerEditable,
+  remainingDraftQuotes,
   isBusySendMode,
   isQuickPromptActionMode,
+  resolveHardwareEnterAction,
   resolveHarnessSendMode,
   submitIntent,
+  type HardwareEnterActionInput,
   type SubmitGateInput,
 } from '../src/screens/chat/composer-gate'
 
@@ -45,6 +48,17 @@ describe('Composer availability while the Host is unreachable', () => {
 })
 
 describe('Prompt actions', () => {
+  it('consumes only the submitted quote prefix after a file upload', async () => {
+    await runScenarios([
+      { name: 'added during upload', sent: [], live: ['next'], expected: ['next'] },
+      { name: 'same quote appended again', sent: ['A', 'B'], live: ['A', 'B', 'A'], expected: ['A'] },
+      { name: 'unchanged', sent: ['A', 'A'], live: ['A', 'A'], expected: [] },
+      { name: 'draft replaced', sent: ['A'], live: ['B'], expected: ['B'] },
+    ].map(({ name, sent, live, expected }) => ({
+      name, run: () => { expect(remainingDraftQuotes(live, sent)).toEqual(expected) },
+    })))
+  })
+
   it('fills quick prompts into drafts with clean spacing and cursor placement', () => {
     expect(applyQuickPromptDraft('', '请总结当前进展')).toEqual({
       draft: '请总结当前进展',
@@ -84,5 +98,30 @@ describe('Prompt actions', () => {
     expect(resolveHarnessSendMode({ running: false, preferredMode: 'steer' })).toBe('queue')
     expect(resolveHarnessSendMode({ running: true, preferredMode: 'queue' })).toBe('queue')
     expect(resolveHarnessSendMode({ running: true, preferredMode: 'steer' })).toBe('steer')
+  })
+})
+
+describe('Hardware keyboard Enter action resolution', () => {
+  const ready: HardwareEnterActionInput = {
+    editable: true,
+    sendDisabled: false,
+    sending: false,
+    stopping: false,
+    busyActionsActive: false,
+  }
+
+  it('mirrors send button and dual busy-send gates', async () => {
+    await runScenarios([
+      { name: 'normal ready composer submits', input: ready, expected: 'submit' },
+      { name: 'disabled send (empty or offline) ignores', input: { ...ready, sendDisabled: true }, expected: 'ignore' },
+      { name: 'non-editable or hidden composer ignores', input: { ...ready, editable: false }, expected: 'ignore' },
+      { name: 'in-flight send ignores repeat', input: { ...ready, sending: true }, expected: 'ignore' },
+      { name: 'dual busy actions use preferred mode', input: { ...ready, busyActionsActive: true }, expected: 'busy-preferred' },
+      { name: 'dual busy actions ignore while stopping', input: { ...ready, busyActionsActive: true, stopping: true }, expected: 'ignore' },
+      { name: 'normal composer still submits while stopping if send enabled', input: { ...ready, stopping: true }, expected: 'submit' },
+    ].map(({ name, input, expected }) => ({
+      name,
+      run: () => { expect(resolveHardwareEnterAction(input), name).toBe(expected) },
+    })))
   })
 })

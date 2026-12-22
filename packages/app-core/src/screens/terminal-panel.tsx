@@ -11,7 +11,7 @@ import { strings as t } from '../locales/i18n'
 import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'
 import { continuousRadius } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
-import { hexToRgba, radius, spacing, type } from '../ui/theme'
+import { hexToRgba, radius, spacing, terminalAnsiPalette, terminalSelectionTokens, type } from '../ui/theme'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { sessionToolsError } from './session-tools-error'
 
@@ -55,6 +55,7 @@ function TerminalChip({
           styles.chipText,
           variant === 'primary' && styles.chipTextPrimary,
           variant === 'danger' && styles.chipTextDanger,
+          disabled && colors.outlineWidth > 0 && { color: colors.disabled },
         ]}
       >
         {label}
@@ -64,7 +65,7 @@ function TerminalChip({
 }
 
 export function TerminalPanel({ sessionId, onClose, headerAccessory }: { sessionId: string; onClose: () => void; headerAccessory?: ReactNode }) {
-  const { colors } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const web = useRef<WebView>(null)
   const attachment = useRef<TerminalAttachment | undefined>(undefined)
@@ -87,14 +88,29 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
   const send = (value: unknown) => web.current?.injectJavaScript(`window.receive(${JSON.stringify(value)});true;`)
   useEffect(() => {
     if (!ready) return
+    const ansi = terminalAnsiPalette(scheme, highContrast)
+    const selection = terminalSelectionTokens(colors, highContrast)
     send({
       type: 'theme',
+      highContrast,
       background: colors.background,
       foreground: colors.ink,
       cursor: colors.ink,
-      selection: colors.primarySoft,
+      selection: selection.background,
+      selectionForeground: selection.foreground,
+      ansi,
     })
-  }, [ready, colors.background, colors.ink, colors.primarySoft])
+  }, [
+    ready,
+    colors.background,
+    colors.ink,
+    colors.primarySoft,
+    colors.primary,
+    colors.onPrimary,
+    colors.white,
+    scheme,
+    highContrast,
+  ])
 
   const render = (data: string, reset: boolean) => new Promise<void>((resolve, reject) => {
     const id = ++ackId.current
@@ -306,18 +322,19 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.xs,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
-      backgroundColor: hexToRgba(colors.surface, 0.92),
+      backgroundColor: colors.outlineWidth > 0 ? colors.surface : hexToRgba(colors.surface, 0.92),
     },
     statusText: { ...type.caption, color: colors.ink, flexShrink: 1 },
     controls: { flexGrow: 0, backgroundColor: colors.background },
-    controlsTop: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
-    controlsBottom: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+    controlsTop: { borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
+    controlsBottom: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     row: { gap: 6, paddingHorizontal: spacing.sm, paddingVertical: 6, alignItems: 'center' },
     chip: {
       height: 34,
       minWidth: 40,
       paddingHorizontal: 12,
       ...continuousRadius(radius.sm),
+      borderWidth: 0,
       overflow: 'hidden',
       alignItems: 'center',
       justifyContent: 'center',
@@ -327,11 +344,13 @@ function createStyles(colors: ThemeColors) {
     chipDanger: { backgroundColor: colors.dangerSoft },
     chipKey: {
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
-    chipPressed: { opacity: 0.72 },
-    chipDisabled: { opacity: 0.45 },
+    chipPressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
+    chipDisabled: colors.outlineWidth > 0
+      ? { backgroundColor: colors.surfaceStrong, borderColor: colors.outline, borderWidth: colors.outlineWidth }
+      : { opacity: 0.45 },
     chipText: { ...type.small, fontSize: 13, fontWeight: '500', color: colors.ink },
     chipTextPrimary: { color: colors.onPrimary ?? colors.white, fontWeight: '600' },
     chipTextDanger: { color: colors.danger, fontWeight: '600' },

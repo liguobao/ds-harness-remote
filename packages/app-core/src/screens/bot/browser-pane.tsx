@@ -41,6 +41,7 @@ function BrowserControlBanner({
   onTakeover: () => void
   onStop: () => void
 }) {
+  const { colors } = useTheme()
   const title = userHeld
     ? s.bots.browserUserControls
     : callId
@@ -61,14 +62,14 @@ function BrowserControlBanner({
             <Pressable
               accessibilityRole="button"
               onPress={() => onGiveBack('done')}
-              style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: 0.75 }]}
+              style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
             >
               <Text style={styles.browserBannerBtnText}>{s.bots.browserDone}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               onPress={() => onGiveBack('skip')}
-              style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: 0.75 }]}
+              style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
             >
               <Text style={styles.browserBannerBtnText}>{s.bots.browserSkip}</Text>
             </Pressable>
@@ -77,7 +78,7 @@ function BrowserControlBanner({
           <Pressable
             accessibilityRole="button"
             onPress={() => onGiveBack()}
-            style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: 0.75 }]}
+            style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
           >
             <Text style={styles.browserBannerBtnText}>{s.bots.browserGiveBack}</Text>
           </Pressable>
@@ -86,7 +87,7 @@ function BrowserControlBanner({
           <Pressable
             accessibilityRole="button"
             onPress={onTakeover}
-            style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: 0.75 }]}
+            style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
           >
             <Text style={styles.browserBannerBtnText}>{s.bots.browserTakeover}</Text>
           </Pressable>
@@ -94,7 +95,7 @@ function BrowserControlBanner({
         <Pressable
           accessibilityRole="button"
           onPress={onStop}
-          style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: 0.75 }]}
+          style={({ pressed }) => [styles.browserBannerBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
         >
           <Text style={styles.browserBannerBtnText}>{s.bots.stop}</Text>
         </Pressable>

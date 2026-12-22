@@ -2,7 +2,7 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatItem, ChatMessage, MuxStreamFrame, NativeSessionEvent } from '../src/types'
 import { applyMuxFrame, applyMuxFrameToMessages, foldHistory, hasVisibleMessageText, sessionRunningForMuxFrame, settleTurnItems } from '../src/state/event-reducer'
-import { mergeReplyReasoning } from '../src/state/message-helpers'
+import { mergeHistoryAndLive, mergeReplyReasoning } from '../src/state/message-helpers'
 
 let syntheticSeq = 0
 function sessionEvent(event: Partial<NativeSessionEvent> & { type: string; data: Record<string, unknown> }): NativeSessionEvent {
@@ -145,6 +145,18 @@ describe('remote mux frame reducer', () => {
         }
       }),
     )
+  })
+
+  it('keeps each failure beside its prompt when reopening consecutive turns without output', () => {
+    const events = [1, 2, 3].flatMap(turn => [
+      sessionEvent({ type: 'user/message', seq: 2 * turn - 1, data: { turn,
+        message: { id: `p${turn}`, source: { kind: 'user', rpcId: `r${turn}` }, content: [{ type: 'text', text: String(turn) }] } } }),
+      sessionEvent({ type: 'turn/end', seq: 2 * turn, data: { turn, reason: { kind: 'error', error: { message: `e${turn}` } } } }),
+    ])
+    const history = foldHistory(events.map(event => ({ event })), 's1')
+    const merged = mergeHistoryAndLive(history, history, 6)
+    expect(merged.map(item => item.kind === 'message' && (item.role === 'user' ? item.text : item.turnEnd?.detail)))
+      .toEqual(['1', 'e1', '2', 'e2', '3', 'e3'])
   })
 
   it('preserves failure evidence when a turn has no non-user activity', async () => {
@@ -918,5 +930,28 @@ describe('mergeReplyReasoning visibility handling', () => {
     expect(merged).toHaveLength(1)
     expect(merged[0]).toMatchObject({ id: 'm-reply', text: 'done', reasoning: 'thinking' })
     expect(callCount).toBe(0)
+  })
+
+  it('preserves historical projections while another turn streams, including late reasoning', () => {
+    const history = [
+      assistantMessage('reason', { reasoning: 'first' }),
+      assistantMessage('answer', { text: 'answer', streaming: true }),
+      assistantMessage('late', { reasoning: 'second', streaming: false, streamingPhase: 'reasoning' }),
+    ]
+    const before = structuredClone(history)
+    const initial = mergeReplyReasoning(history)
+    const live = assistantMessage('live', { replyGroup: 'turn-2', text: 'a', streaming: true })
+    const next = mergeReplyReasoning([...history, live])
+    expect(next[0]).toBe(initial[0])
+    expect(next[0]).toMatchObject({ reasoning: 'first\n\nsecond', streaming: false, streamingPhase: 'reasoning' })
+    expect(history).toEqual(before)
+    // Replacement and paging must invalidate without changing prior snapshots.
+    const replaced = mergeReplyReasoning([{ ...history[0]!, reasoning: 'changed' }, ...history.slice(1), live])
+    expect(replaced[0]).not.toBe(initial[0])
+    expect(replaced[0]).toMatchObject({ reasoning: 'changed\n\nsecond' })
+    expect(initial[0]).toMatchObject({ reasoning: 'first\n\nsecond' })
+    const paged = mergeReplyReasoning([assistantMessage('older', { reasoning: 'older' }), ...history])
+    expect(paged[0]).toMatchObject({ reasoning: 'older\n\nfirst\n\nsecond' })
+    expect(mergeReplyReasoning(history)[0]).toEqual(initial[0])
   })
 })

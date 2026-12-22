@@ -1,4 +1,5 @@
-import { imageFrameParts } from '../image-frame.js'
+import { encodeImageFrameParts, imageFrameParts } from '../image-frame.js'
+import { filterHistoryTools } from '../filter-history-tools.js'
 import { compactHistory } from '../compact-history.js'
 import { previewCall } from './history-preview.js'
 import type {
@@ -26,6 +27,7 @@ import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import { MAX_BUFFERED_CODEX_FRAMES, type CodexRemoteDomain } from './domain.js'
 import { createTransferSchemas, PeerTransferStore } from '../virtual-peer-transfer.js'
+import { publishWithEncoded } from '../encoded-message.js'
 
 export type PublishCodexFrame = (
   event: 'codex.app.frame' | 'codex.app.stream.closed',
@@ -57,6 +59,7 @@ const MAX_ACTIVE_TRANSFERS = MAX_ACTIVE_TRANSFERS_PER_DIRECTION
 /** Per-authenticated-connection state for the Codex Remote domain. */
 export class CodexPeerBridge {
   compactHistoryEnabled = false
+  filterHistoryTools = false
   private readonly streams = new Map<string, string>()
   private readonly openingStreams = new Map<string, OpeningStream>()
   private readonly pendingOpens = new Map<string, { threadId: string; cancelled: boolean }>()
@@ -82,8 +85,14 @@ export class CodexPeerBridge {
   private async callDomain(input: unknown, logFailure: boolean): Promise<unknown> {
     this.requireOpen()
     try {
-      const result = await previewCall(this, input, value => this.domain.call(this.context.connectionId, value))
-      return this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory' ? compactHistory(result) : result
+      const history = this.compactHistoryEnabled && safeMethod(input) === 'dsh/sessionHistory'
+      const filter = history && this.filterHistoryTools
+      const result = await previewCall(this, input, async value => {
+        const page = await this.domain.call(this.context.connectionId, value)
+        // Inspect the original result before the preview replaces it with a detail handle.
+        return filter ? filterHistoryTools(page) : page
+      })
+      return history ? compactHistory(result) : result
     } catch (error) {
       if (logFailure) {
         this.logger?.warn('Codex call failed', {
@@ -278,12 +287,18 @@ export class CodexPeerBridge {
 
   private async publishFrame(data: CodexAppFrameData): Promise<boolean> {
     const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
-    const parts = encodeMessage(createEvent('codex.app.frame', data)).byteLength <= limit
-      ? [data] : imageFrameParts('codex.app.frame', data, limit)
+    const eventMessage = createEvent('codex.app.frame', data)
+    const encodedEvent = encodeMessage(eventMessage)
+    if (encodedEvent.byteLength <= limit) {
+      this.requireOpen()
+      await publishWithEncoded(this.publish, 'codex.app.frame', data, { message: eventMessage, bytes: encodedEvent })
+      return true
+    }
+    const parts = encodeImageFrameParts('codex.app.frame', data, limit)
     if (!parts) return false
     for (const part of parts) {
       this.requireOpen()
-      await this.publish('codex.app.frame', part)
+      await publishWithEncoded(this.publish, 'codex.app.frame', part.data, part.encoded)
     }
     return true
   }

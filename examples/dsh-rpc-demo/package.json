@@ -1,0 +1,14 @@
+{
+  "name": "dsh-rpc-demo",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Read-only RPC example for DS Harness Remote",
+  "license": "MIT",
+  "keywords": ["dsh-plugin"],
+  "main": "./index.js",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "dependencies": {
+    "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.4",
+    "zod": "^4.6.7"
+  }
+}

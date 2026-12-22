@@ -11,6 +11,7 @@ import { reconcileCodexSessionIfNeeded } from './codex-reconcile'
 import { createConnectionActions } from './connection-actions'
 import { createPreferenceActions } from './preference-actions'
 import { createPromptActions } from './prompt-actions'
+import { hasPendingHarnessCommand } from './prompt-dispatch'
 import { createScheduleActions } from './schedule-actions'
 import { ACP_PAGE_SIZE, acpClientForBackend, createSessionActions, hasAcpBackendFor } from './session-actions'
 import { createSessionEventActions } from './session-event-actions'
@@ -30,6 +31,8 @@ export const requireSessionTools = (sessionId?: string) => runtime.connection.re
 export const requireBotClient = () => runtime.connection.requireBotClient()
 export const requireConnectionRpc = () => runtime.connection.createRpcCaller()
 export const getConnectionGeneration = () => runtime.connectionGeneration
+export const selectCommandRunning = (state: AppState) =>
+  state.busyAction === 'command' || hasPendingHarnessCommand(state, runtime)
 export const supportsPushWake = () => runtime.connection.supportsPushWake?.() === true
 
 export const stopConnectionRecovery = () => runtime.connection.stopRecovery().catch(() => undefined)
@@ -61,6 +64,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   hostSessionEvents: false,
   hostWorkspaceGit: false,
   hostWorkspaceGitTurns: false,
+  acpMessageForkSupported: false,
   codexAvailable: false,
   cursorAvailable: false,
   antigravityAvailable: false,
@@ -69,6 +73,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   claudeAvailable: false,
   hermesAvailable: false,
   kimiAvailable: false,
+  copilotAvailable: false,
   customAcpBackends: [],
   workspaceCatalog: undefined,
   workspaces: [],
@@ -102,8 +107,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   transportPreference: 'auto',
   languagePreference: 'system',
   language: getActiveLanguage(),
+  hapticsEnabled: false, // Stay quiet until local preferences are loaded.
   compactHistory: false,
   themePreference: 'system',
+  highContrastPreference: 'system',
   chatAppearance: { ...DEFAULT_CHAT_APPEARANCE },
   activityDockMode: 'compact',
   quickPromptActionMode: 'fill',

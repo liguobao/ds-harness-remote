@@ -14,11 +14,24 @@ export struct PluginSettingsPage {
   @State saving: boolean = false;
   @State error: string = '';
   @State changed: number = 0;
+  /**
+   * 各字段当前的输入文本。
+   *
+   * 不能直接绑 `field.value`：它是普通类字段，不可观察。输入后 `changed` 触发重绘，
+   * TextInput 又被推回旧值，手机上的表现就是「输入框一碰就闪、打不进字」。
+   * 用 @State 里的一份副本驱动，提交时再合并进 `draft`。
+   */
+  @State texts: Record<string, string> = {};
   private draft: Map<string, string> = new Map<string, string>();
   private active: boolean = false;
 
   aboutToAppear(): void {
     this.active = true;
+    const texts: Record<string, string> = {};
+    for (const field of this.form.fields) {
+      texts[field.key] = field.value;
+    }
+    this.texts = texts;
   }
 
   aboutToDisappear(): void {
@@ -26,7 +39,17 @@ export struct PluginSettingsPage {
     this.draft.clear();
   }
 
+  private textOf(field: PluginSettingField): string {
+    return this.texts[field.key] ?? field.value;
+  }
+
   private update(field: PluginSettingField, value: string): void {
+    const next: Record<string, string> = {};
+    for (const key of Object.keys(this.texts)) {
+      next[key] = this.texts[key];
+    }
+    next[field.key] = value;
+    this.texts = next;
     if (value === field.value) {
       this.draft.delete(field.key);
     } else {
@@ -99,7 +122,7 @@ export struct PluginSettingsPage {
         }
         .layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (field.kind === 'boolean') {
-          Toggle({ type: ToggleType.Switch, isOn: field.value === 'true' })
+          Toggle({ type: ToggleType.Switch, isOn: this.textOf(field) === 'true' })
             .selectedColor(this.palette.primary)
             .enabled(this.form.writable && !this.saving)
             .onChange((checked: boolean) => { this.update(field, String(checked)); })
@@ -107,13 +130,13 @@ export struct PluginSettingsPage {
       }
       .width('100%')
       if (field.kind === 'string-list') {
-        TextArea({ text: field.value, placeholder: t('每行一项') })
+        TextArea({ text: this.textOf(field), placeholder: t('每行一项') })
           .height(84).padding({ left: 10, right: 10 }).fontSize(14)
           .fontColor(this.palette.text).backgroundColor(this.palette.inputBg)
           .enabled(this.form.writable && !this.saving)
           .onChange((value: string) => { this.update(field, value); })
       } else if (field.kind !== 'boolean') {
-        TextInput({ text: field.value })
+        TextInput({ text: this.textOf(field) })
           .height(44).padding({ left: 10, right: 10 }).fontSize(14)
           .fontColor(this.palette.text).backgroundColor(this.palette.inputBg)
           .enabled(this.form.writable && !this.saving)

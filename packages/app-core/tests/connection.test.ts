@@ -1,6 +1,8 @@
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RemoteClientError } from '@ds-harness-remote/client-core'
+import { connectionLogEntries } from '../src/services/connection-log'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 class FakeCore {
@@ -55,6 +57,8 @@ const testState = vi.hoisted(() => ({
   transportOptions: [] as AdaptiveTransportOptions[],
   transportMode: 'Relay' as 'LAN' | 'P2P' | 'TURN' | 'Relay',
   upgrades: 0,
+  received: 0n,
+  promote: vi.fn(async (_options: unknown) => false),
 }))
 
 vi.mock('@ds-harness-remote/client-core', async () => {
@@ -63,7 +67,8 @@ vi.mock('@ds-harness-remote/client-core', async () => {
     ...actual,
     ClientLiveTransportUpgrader: class {
       constructor() { testState.upgrades += 1 }
-      async promote() { return false }
+      get currentMode() { return testState.transportMode }
+      promote = testState.promote
       async close() {}
     },
     RemoteClientCore: class {
@@ -82,7 +87,9 @@ vi.mock('@ds-harness-remote/webrtc', () => ({ AdaptiveTransport: class {
   connectionInfo() { return { connectionId: 'conn-1' } }
 } }))
 vi.mock('../src/services/native-rtc-binary', () => ({ nativeRtcFactory: () => ({ create() {} }) }))
-vi.mock('../src/services/secure-transport', () => ({ SecureTransport: class {} }))
+vi.mock('../src/services/secure-transport', () => ({ SecureTransport: class {
+  get authenticatedReceiveCount() { return testState.received }
+} }))
 
 import { AndroidRemoteConnection } from '../src/services/connection'
 import type { DeviceIdentity, RemoteDevice } from '../src/types'
@@ -114,12 +121,28 @@ describe('AndroidRemoteConnection Harness transport selection', () => {
     testState.transportOptions.length = 0
     testState.transportMode = 'Relay'
     testState.upgrades = 0
+    testState.received = 0n
+    testState.promote.mockReset().mockResolvedValue(false)
   }
 beforeEach(prepareScenario1)
 afterEach(async () => {
   await Promise.all(testState.cores.map(core => core.close()))
   vi.useRealTimers()
 })
+
+  it('keeps agents-only connections usable without opening a Harness session mux', async () => {
+    const connection = new AndroidRemoteConnection()
+    testState.capabilities = ['dshgo.agents-only.v1', 'agent.acp.opencode.v1']
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    expect(connection.agentsOnly).toBe(true)
+    expect(connection.hasOpencode()).toBe(true)
+    expect(connection.hasCodex()).toBe(false)
+    expect(() => connection.requireProxy()).toThrow()
+    expect(testState.cores[0]!.rpcCalls.map(call => call.method)).toEqual(['harness.transport.describe'])
+    await connection.close()
+    expect(connection.agentsOnly).toBe(false)
+    expect(connection.hasOpencode()).toBe(false)
+  })
 
   it('tries direct transport before authentication and upgrades only a Relay fallback', async () => {
     await runScenarios([
@@ -143,6 +166,52 @@ afterEach(async () => {
       expect(testState.upgrades).toBe(row.upgrades)
       await connection.close()
     } })), prepareScenario1)
+  })
+
+  it('respects automatic Relay cooldown and cancels promotion on replacement', async () => {
+    vi.useFakeTimers()
+    testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+    const connection = new AndroidRemoteConnection()
+    const connect = (delay: number) => connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      forceRelay: true, preferredTransports: ['relay'], deferredUpgrade: { after: Date.now() + delay, preferLan: true },
+    })
+    await connect(1_000)
+    await connect(30_000)
+    await vi.advanceTimersByTimeAsync(29_999)
+    await connection.promoteTransport()
+    expect(testState.promote).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(45_001)
+    expect(testState.promote).toHaveBeenCalledOnce()
+    expect(testState.promote).toHaveBeenCalledWith({ preferLan: true })
+    await connection.close()
+  })
+
+  it('retries only on healthy foreground Relay and supplements LAN probing with full ICE', async () => {
+    vi.useFakeTimers()
+    let active = true
+    testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      liveTransportUpgrade: true, canUpgrade: () => active, fetchIceServers: async () => [],
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(testState.promote.mock.calls).toEqual([[{ preferLan: true }], [{ preferLan: false }]])
+    active = false
+    await vi.advanceTimersByTimeAsync(75_000)
+    expect(testState.promote).toHaveBeenCalledTimes(2)
+    active = true
+    vi.spyOn(testState.cores[0]!, 'rpc').mockRejectedValueOnce(new Error('timeout'))
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(testState.promote).toHaveBeenCalledTimes(2)
+    testState.promote.mockImplementationOnce(async () => {
+      testState.transportMode = 'P2P'
+      return true
+    })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(testState.promote).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(900_000)
+    expect(testState.promote).toHaveBeenCalledTimes(3)
+    await connection.close()
   })
 
   it('scopes binary upload support to the current Host and clears it on close', async () => {
@@ -377,6 +446,22 @@ afterEach(async () => {
     }
   })
 
+  it('confirms a timed-out resume with a fresh read even if a periodic probe is stuck', async () => {
+    vi.useFakeTimers()
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    const rpc = vi.spyOn(testState.cores[0]!, 'rpc').mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 15_000)))
+    const periodic = connection.checkHealth()
+    const first = connection.checkHealth(2_000)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await first).toBe(false)
+    expect(await connection.checkHealth(2_000, { confirm: true })).toBe(true)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(13_000)
+    await periodic
+    await connection.close()
+  })
+
   it('starts a replacement carrier with a clean health-probe history', async () => {
     vi.useFakeTimers()
     try {
@@ -480,6 +565,32 @@ afterEach(async () => {
         await connection.close()
       } })), prepareScenario1)
     } finally { warn.mockRestore() }
+  })
+
+  it('allows only one extra bounded round trip on authenticated progress during a confirmation timeout', async () => {
+    await runScenarios(['silent', 'one-way', 'recovered', 'rejected'].map(outcome => ({ name: outcome, run: async () => {
+      vi.useFakeTimers()
+      const connection = new AndroidRemoteConnection()
+      const closed = vi.fn()
+      const start = connectionLogEntries().length
+      await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
+      const rpc = vi.spyOn(testState.cores[0]!, 'rpc').mockImplementation(async () => {
+        if (outcome !== 'silent') testState.received++
+        if (outcome === 'recovered' && testState.received === 3n) return {}
+        if (outcome === 'rejected') throw new Error('METHOD_NOT_FOUND')
+        throw new RemoteClientError('RPC_TIMEOUT', 'private data')
+      })
+      await vi.advanceTimersByTimeAsync(30_000)
+      const extended = outcome === 'one-way' || outcome === 'recovered'
+      expect(rpc).toHaveBeenCalledTimes(extended ? 3 : 2)
+      if (extended) expect(rpc.mock.calls[2]![3]).toEqual({ timeoutMs: 3_000 })
+      expect(closed).toHaveBeenCalledTimes(outcome === 'recovered' ? 0 : 1)
+      const log = connectionLogEntries().slice(start).join()
+      expect(log.includes('authenticated-progress')).toBe(extended)
+      expect(log).not.toContain('private data')
+      await connection.close()
+      vi.useRealTimers()
+    } })), prepareScenario1)
   })
 
   it('checks an encrypted round trip after resume and rejects stale or failed health replies', async () => {

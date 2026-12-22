@@ -204,6 +204,25 @@ it('recognizes an unchanged Android export across restarts and restores deleted 
   expect(Buffer.concat(chunks).equals(data)).toBe(true)
 })
 
+it('keeps a verified export through offline eviction and a same-version video cache refill', async () => {
+  const cache = await load()
+  const ref = refFor(cache)
+  const uri = 'content://media/external/downloads/42'
+  const staged = 'file:///staged'
+  for (const path of [uri, staged]) exportsByUri.set(path, { size: data.length, md5: 'original' })
+  await cache.cacheDownload(ref, stat, read, signal)
+  await cache.recordAndroidExport(ref, stat, uri, staged, signal)
+  for (const path of files.keys()) if (!path.endsWith('/index')) files.delete(path)
+  expect(await cache.findDownload(ref)).toBeUndefined()
+  const current = () => cache.currentAndroidExport(ref, async () => stat, signal)
+  expect(await current()).toBe(uri)
+  await cache.cacheDownload(ref, stat, read, signal)
+  expect(await current()).toBe(uri)
+  const changed = { ...stat, version: 'v2' }
+  await cache.cacheDownload(ref, changed, read, signal)
+  expect(await cache.currentAndroidExport(ref, async () => changed, signal)).toBeUndefined()
+})
+
 it('remembers a saved large Android file without treating its export as an offline preview', async () => {
   const cache = await load()
   const ref = refFor(cache)

@@ -8,14 +8,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import { Alert } from '../ui/alert'
 import { Toggle } from '../ui/toggle'
 import { ArrowLeft, Check, ChevronRight, Copy, Download, Puzzle, RefreshCw, Smartphone, X } from 'lucide-react-native'
 import { SvgXml } from 'react-native-svg'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HarnessSettingsNamespace, HarnessSettingsPathOp } from '@ds-harness-remote/client-core'
 import { strings } from '../locales/i18n'
@@ -355,10 +355,10 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.plugins.copy}: ${value}`}
-        onPress={() => void Clipboard.setStringAsync(value).then(() => setCopied(true)).catch(() => undefined)}
+        onPress={() => void copyText(value).then(() => setCopied(true)).catch(() => undefined)}
         style={({ pressed }) => [styles.codeBox, pressed && styles.pressed]}
       >
-        <Text style={styles.codeText} selectable>{value}</Text>
+        <Text style={styles.codeText} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}>{value}</Text>
         {copied ? <Check size={16} color={colors.success} /> : <Copy size={16} color={colors.muted} />}
       </Pressable>
     </View>
@@ -529,8 +529,7 @@ function SettingsForm({ settings, writable, onSaved }: {
               )}
             </View>
             {(field.kind === 'number' || field.kind === 'string' || field.kind === 'string-list') && (
-              <TextInput
-                selectionColor={colors.primary}
+              <ThemedTextInput
                 accessibilityLabel={fieldTitle}
                 value={String(draft[field.key] ?? '')}
                 editable={editable}
@@ -544,7 +543,8 @@ function SettingsForm({ settings, writable, onSaved }: {
                 autoCorrect={false}
                 placeholder={field.kind === 'string-list' ? strings.plugins.listHint : undefined}
                 placeholderTextColor={colors.subtle}
-                style={[styles.input, field.kind === 'string-list' && styles.inputMultiline, invalid === field.key && styles.inputInvalid]}
+                invalid={invalid === field.key}
+                style={[styles.input, field.kind === 'string-list' && styles.inputMultiline]}
               />
             )}
             {field.kind === 'number' && (
@@ -593,7 +593,7 @@ function createStyles(colors: ThemeColors) {
       height: 64,
       backgroundColor: colors.background,
     },
-    headerBtn: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    headerBtn: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, ...floatingShadow(colors) },
     headerTitle: { ...type.heading, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.2, flex: 1, color: colors.ink, textAlign: 'center' },
     content: { padding: spacing.md, paddingBottom: spacing.xxl, gap: spacing.sm },
     subtitle: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted, marginBottom: spacing.xs, paddingHorizontal: spacing.md },
@@ -603,15 +603,15 @@ function createStyles(colors: ThemeColors) {
     group: {
       backgroundColor: colors.card,
       ...continuousRadius(radius.xl),
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       overflow: 'hidden',
     },
     item: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
     itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0, paddingRight: spacing.xs },
     itemAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 0 },
     itemChevron: { padding: spacing.xs, alignItems: 'center', justifyContent: 'center' },
-    itemDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+    itemDivider: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     iconImage: { width: 26, height: 26 },
     badgeRemote: { color: colors.success, backgroundColor: colors.successSoft },
     featureBox: {
@@ -627,7 +627,7 @@ function createStyles(colors: ThemeColors) {
     metaWarning: { color: colors.warning },
     fieldLabel: { ...type.smallStrong, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.ink },
     resetBtn: { alignItems: 'center', paddingVertical: spacing.sm },
-    hintCard: { backgroundColor: colors.surfaceStrong, borderColor: colors.separator },
+    hintCard: { backgroundColor: colors.surfaceStrong, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     copyRow: { gap: 4 },
     codeBox: {
       flexDirection: 'row',
@@ -635,8 +635,8 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.sm,
       backgroundColor: colors.surface,
       borderRadius: radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       paddingHorizontal: spacing.sm,
       paddingVertical: 8,
     },
@@ -656,11 +656,11 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.card,
       borderRadius: radius.xl,
       padding: spacing.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       gap: spacing.sm,
     },
-    pressed: { opacity: 0.7 },
+    pressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.7 },
     cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     icon: {
       width: 42,
@@ -691,8 +691,8 @@ function createStyles(colors: ThemeColors) {
     field: {
       gap: spacing.xs,
       paddingVertical: spacing.xs,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     fieldHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     fieldDescription: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },
@@ -702,14 +702,13 @@ function createStyles(colors: ThemeColors) {
       ...type.body,
       color: colors.ink,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       borderRadius: radius.lg,
       paddingHorizontal: spacing.md,
       paddingVertical: 10,
       backgroundColor: colors.surface,
     },
     inputMultiline: { minHeight: 80, textAlignVertical: 'top' },
-    inputInvalid: { borderColor: colors.danger },
     saveBtn: {
       backgroundColor: colors.primary,
       borderRadius: radius.pill,

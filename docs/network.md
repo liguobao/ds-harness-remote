@@ -134,11 +134,13 @@ Control frame 不得包含 Harness 业务明文。Server 需要读取路由信�
 
 LAN 不是另一套业务协议，而是 WebRTC 最终选中的 candidate pair 被识别为物理本地路径。RFC 1918、链路本地、回环地址和 mDNS/prflx 组合会参与判断。Tailscale 等 overlay/CGNAT 地址即使表现为 host candidate，也按 P2P 记录，避免把虚拟广域网络误标为物理 LAN。
 
+当选中的是私网 `host` 和隐藏地址的 `prflx` 时，Tailscale 子网路由与普通局域网可能呈现相同的统计信息。若隐藏地址的一端还提供了 CGNAT 或 Tailscale IPv6 的 `host` 候选，按 P2P 记录。若双方选中的地址都明确是本地地址，仍按 LAN 记录。
+
 对于选中的全局 IPv6 直连，Linux Host 可以用无下一跳网关的内核路由及对应网卡的 IPv6 邻居记录确认同链路，并通过加密连接向客户端报告。原生 WebRTC 隐藏已选候选对的对端地址时，支持探测的客户端会报告当前 IPv6 端点，供 Host 核对候选对端口、路由和邻居记录。验证通过后连接详情显示 LAN。经网关的全局 IPv6 仍显示 P2P。
 
 ### P2P
 
-P2P 使用 ICE/STUN 尝试让 Client 与 Host 直接交换 DataChannel 流量。它通常延迟更低，也减少 Server 带宽，但能否成功取决于 NAT 类型、防火墙、IPv4/IPv6、企业网络策略和运行时 WebRTC 支持。
+P2P 使用 ICE/STUN 尝试让 Client 与 Host 直接交换 DataChannel 流量。它通常延迟更低，也减少 Server 带宽，但能否成功取决于 NAT 类型、防火墙、IPv4/IPv6、企业网络策略和运行时 WebRTC 支持。Server 未下发 STUN（凭据获取失败、返回空列表或仅 TURN）时，插件会显式记录 WARN；此时预期语义是仅收集 Host 候选（有 TURN 时另加 relay 候选），插件层不会注入写死的公网 STUN 地址。
 
 使用 werift 时，已识别的 Tailscale 网卡可提供 `100.64.0.0/10` IPv4 候选。macOS 的 `utun` 网卡通过同一接口上的 Tailscale IPv6 前缀识别。选中这条路径时显示为 P2P。
 
@@ -171,6 +173,10 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 ### Node WebRTC 运行时回退
 
 默认配置下，Host 在独立 Node 子进程中运行原生 WebRTC。子进程异常崩溃后，当前连接失败，同一插件实例的后续连接使用 werift，包括已缓存的连接工厂。正常关闭不会触发切换。若仅原生 DataChannel 发送抛错，Host 关闭受影响的连接，不重发数据，也不禁用原生后端。
+
+macOS 上，即使 Node 版本相同，应用签名和动态库加载权限也可能不同。插件优先探测 `DSH_REMOTE_NODE`，随后尝试当前运行时、DSH 自带 Node、PATH 和常见安装位置，包括 nvm、Homebrew 的 `node@…` 和 fnm。只有实际能加载 `@roamhq/wrtc` 的独立 Node 才会用于原生 WebRTC。
+
+自动回退时，日志会出现 `native WebRTC helper unavailable; falling back to werift`。若原因为 `addon-load-failed`，可将 `DSH_REMOTE_NODE` 设为能加载该模块的独立 Node 可执行文件绝对路径，确保启动 Desktop 的进程继承该变量，然后完全退出并重新启动。若为 `missing-package`，请检查插件安装是否包含可选依赖 `@roamhq/wrtc`。回退到 werift 后仍会尝试直连。
 
 非 glibc Linux 默认使用 werift。可设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 强制使用它。显式选择 `native-inprocess` 时，进程内原生后端不具备子进程崩溃隔离能力。
 
@@ -214,7 +220,16 @@ Host 的 Control WebSocket 使用配置上限窗口内的 full jitter 重连（�
 
 Desktop Harness Remote 使用现有 `reconnect` 配置自动重建断开的连接：默认在最大延迟窗口内 full jitter，每次重新校验 membership、固定的 Host key、选路和 Noise 握手。恢复后通知官方 Connection 重开原生订阅，不刷新页面或重发 Prompt、审批、终端输入。退出 Remote、注销、切换 Host 或停止插件会取消等待和在途连接；身份/权限异常、加密校验失败及 `CONNECTION_REPLACED`（WebSocket 4003）停止自动恢复。`reconnect: false` 同时禁用此自动恢复。
 
-当前项目不维护另一套业务 event replay buffer，也不会自动重放结果未知的 Harness mutation。CodeX/ACP 的独立虚拟工作区仍需手动重新打开，不会在掉线后自动切换到 Harness。完整的网络切换 UI、心跳/RTT，以及真机上的恢复体验仍需验证。
+移动端保留已选设备和会话，按当前代次恢复。手动断开、切换设备、需要重新认证或明确拒绝重试都会阻止旧连接自动恢复。
+
+- Android 仅对已连接过的设备复用前台服务、Headless JS 和唤醒锁，从进入后台恢复起，在第 5–20、75–105、185–215 秒各随机安排一次尝试。明确断网时暂停拨号，复网后可在 1–10 秒内提前使用前两次中的下一次，最后一次留给较晚上线的 Host。后台连续连接满 30 秒后再次断开，才开启新一轮预算。短暂上线不重置次数或延长截止时间。240 秒后不再发起后台尝试，已发起的请求按各自超时结束。预算耗尽后释放服务。
+- iOS 挂起期间不依赖定时器重连。两端回前台时恢复前台策略，若挂起前已断网则刷新网络状态，已有连接用加密请求复核。若拨号定时器迟到至少 10 秒，重新随机等待 1–10 秒，仍受原截止时间限制。
+- 前台确认 WebRTC 数据通道断开时允许立即切 Relay。普通网关故障首次重连和前台复网通常随机等待 1–9 秒。已连接过的设备在后续 1、3、8 秒档各增加 3–13 秒随机等待，其余普通退避档位在基准值上下 25% 内浮动。Host 明确离线时沿用专用随机退避。
+- 加密通道恢复后，若所选会话的历史或订阅读取遇到临时故障，沿用当前连接，分别等待 3–8 秒、15–30 秒，最多再试两次。新的会话加载、连接换代、设备或会话切换会使旧任务失效。最近连接设备偏好写入失败时保留当前连接。
+
+移动端在收到网关重发现指令或传输握手失败后清除该设备的旧线路，删除失败时在当前进程绕过旧缓存。代理返回非 JSON 的 HTTP 5xx 按临时故障交给连接恢复策略，HTTP 层不自动重发操作。验收时分别记录网关 hello、加密通道可用和原会话历史或订阅恢复；仅有 hello 无法证明业务已恢复。
+
+当前项目不维护另一套业务 event replay buffer，也不会自动重放结果未知的 Harness mutation。桌面端 CodeX/ACP 的独立虚拟工作区仍需手动重新打开，不会在掉线后自动切换到 Harness。完整的网络切换 UI、心跳/RTT，以及真机上的恢复体验仍需验证。
 
 ### 断开来源与 `CONNECTION_FAILED`
 

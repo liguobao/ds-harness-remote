@@ -13,7 +13,7 @@ import { NoiseIkSession, createNoisePrologue, generateKeyPair, toBase64Url, from
 import { AdaptiveTransport, RelayTransport, stunOnlyIceServers } from '../../../packages/webrtc/src/index.js'
 import { RemoteServerApi } from '../../../packages/app-core/src/services/api'
 import { ClientSecureTransport } from '../../../packages/plugin/src/client-secure-transport.js'
-import { ClientServerApi } from '../../../packages/plugin/src/server-api.js'
+import { ClientServerApi, HostServerApi } from '../../../packages/plugin/src/server-api.js'
 import { IdentityStore } from '../../../packages/plugin/src/identity-store.js'
 import { ServerCredentialStore } from '../../../packages/plugin/src/server-credentials.js'
 import {
@@ -281,6 +281,128 @@ describe('account and device authorization', () => {
     expect(twice.status).toBe(403)
     expect(twice.data.error.code).toBe('DEVICE_REVOKED')
   })
+  it('keeps another instance authorized when an older account login resumes', async () => {
+    const directory = join(dir, 'host')
+    const identity = await new IdentityStore({ directory, role: 'host' }).loadOrCreate('Host')
+    const store = new ServerCredentialStore(directory)
+    const current = new HostServerApi(base, store)
+    await current.authorizeWithAccount(identity, account, password)
+
+    const loggedIn = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const calls: string[] = []
+    const delayed = new HostServerApi(base, new ServerCredentialStore(directory), async (url, init) => {
+      const path = new URL(String(url)).pathname
+      calls.push(path)
+      const response = await fetch(url, init)
+      if (path === '/api/v1/auth/login') {
+        loggedIn.resolve()
+        await resume.promise
+      }
+      return response
+    })
+    const pending = delayed.authorizeWithAccount(identity, account, password)
+    await Promise.race([loggedIn.promise, pending])
+    let renewed: string | undefined
+    try {
+      await current.reauthorizeWithAccount(identity, account, password)
+      renewed = (await store.load(base, identity.deviceId))?.accessToken
+      expect((await request('/me', 'GET', undefined, renewed)).status).toBe(200)
+    } finally {
+      resume.resolve()
+    }
+    await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+    const saved = await store.load(base, identity.deviceId)
+    expect(saved?.accessToken === renewed).toBe(true)
+    expect((await request('/me', 'GET', undefined, saved?.accessToken)).status).toBe(200)
+    expect(calls).toEqual(['/api/v1/auth/login'])
+  })
+
+  it('reauthorizes an existing device without enrolling missing, mismatched or revoked identities', async () => {
+    const host = await device('host')
+    const wire = await socket(host, { harnessVersion: '1.0.0-rc.5' })
+    await wire.next('hello.ack')
+    expect((await request(`/account/devices/${host.deviceId}`, 'PATCH', { name: 'renamed-headless-host' }, accountToken)).status).toBe(200)
+    const descriptor = {
+      deviceId: host.deviceId,
+      identityKey: host.identityKey,
+      name: host.name,
+      role: 'host' as const,
+      platform: host.platform,
+      clientVersion: host.clientVersion,
+    }
+    const anonymous = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor })
+    expect(anonymous.status).toBe(401)
+    expect(anonymous.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+    const deviceToken = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor }, host.accessToken)
+    expect(deviceToken.status).toBe(401)
+    expect(deviceToken.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+
+    const disconnected = once(wire.ws, 'close')
+    const renewed = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor }, accountToken)
+    expect(renewed.status).toBe(200)
+    const [closeCode, reason] = await disconnected
+    expect(closeCode).toBe(4001)
+    expect(String(reason)).toBe('AUTH_INVALID')
+    expect(renewed.data).toMatchObject({
+      accessToken: expect.any(String),
+      accessTokenExpiresAt: expect.any(Number),
+      refreshToken: expect.any(String),
+      refreshTokenExpiresAt: expect.any(Number),
+    })
+    expect((await request('/me', 'GET', undefined, renewed.data.accessToken)).data).toMatchObject({
+      deviceId: host.deviceId,
+      identityKey: host.identityKey,
+      role: 'host',
+      name: 'renamed-headless-host',
+      harnessVersion: '1.0.0-rc.5',
+    })
+    const stale = await request('/me', 'GET', undefined, host.accessToken)
+    expect(stale.status).toBe(401)
+    expect(stale.data.error.code).toBe('AUTH_INVALID')
+    const devices = await request('/account/devices', 'GET', undefined, accountToken)
+    expect(devices.data.items).toHaveLength(1)
+    expect(devices.data.items[0]).toMatchObject({ deviceId: host.deviceId, identityKey: host.identityKey })
+
+    const missingDescriptor = {
+      ...descriptor,
+      deviceId: randomUUID(),
+      identityKey: generateKeyPair().publicKey,
+    }
+    const missing = await request('/devices/reauthorize', 'POST', { v: 1, device: missingDescriptor }, accountToken)
+    expect(missing.status).toBe(404)
+    expect(missing.data.error.code).toBe('DEVICE_NOT_FOUND')
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items).toHaveLength(1)
+
+    const changedKey = await request('/devices/reauthorize', 'POST', {
+      v: 1,
+      device: { ...descriptor, identityKey: generateKeyPair().publicKey },
+    }, accountToken)
+    expect(changedKey.status).toBe(409)
+    expect(changedKey.data.error.code).toBe('PEER_IDENTITY_MISMATCH')
+    const changedRole = await request('/devices/reauthorize', 'POST', {
+      v: 1,
+      device: { ...descriptor, role: 'client' },
+    }, accountToken)
+    expect(changedRole.status).toBe(409)
+    expect(changedRole.data.error.code).toBe('PEER_IDENTITY_MISMATCH')
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items[0]).toMatchObject({
+      deviceId: host.deviceId,
+      identityKey: host.identityKey,
+      name: 'renamed-headless-host',
+      harnessVersion: '1.0.0-rc.5',
+    })
+
+    expect((await request(`/account/devices/${host.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)
+    const revoked = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor }, accountToken)
+    expect(revoked.status).toBe(403)
+    expect(revoked.data.error.code).toBe('DEVICE_REVOKED')
+
+    const extra = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor, extra: true }, accountToken)
+    expect(extra.status).toBe(400)
+    expect(extra.data.error.code).toBe('INVALID_MESSAGE')
+  })
+
   it('closes an online device socket and rejects its refresh token after revocation', async () => {
     const target = await device('host')
     const wire = await socket(target)

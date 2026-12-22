@@ -66,6 +66,8 @@ export class CodexRemoteDomain {
   private readonly threadGoals = new Map<string, { active: boolean; goalActive?: boolean }>()
   private readonly peerDeviceIds = new Map<string, string>()
   private readonly permissionPresets = new Map<string, CodexPermissionPreset>()
+  // A released thread has no live policy. Keep a bounded display hint only.
+  private readonly lastConfirmedPresets = new Map<string, CodexPermissionPreset>()
   private readonly threadMeta = new Map<string, CodexThreadMeta>()
   private readonly pendingTaskNames = new Map<string, symbol>()
   private readonly inboundChains = new Map<string, Promise<void>>()
@@ -113,6 +115,7 @@ export class CodexRemoteDomain {
         || this.approvalsAndTurns.hasPendingApprovalForThread(threadId),
       threadId => this.callUpstream('thread/unsubscribe', { threadId }),
       threadId => {
+        this.permissionPresets.delete(threadId)
         this.threadGoals.delete(threadId)
         for (const threads of this.peerThreads.values()) threads.delete(threadId)
       },
@@ -151,7 +154,13 @@ export class CodexRemoteDomain {
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
       rememberThreadMeta: (threadId, thread, cwd) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
-      getPermissionPreset: threadId => this.permissionPresets.get(threadId),
+      getPermissionSnapshot: threadId => {
+        const permissionPreset = this.permissionPresets.get(threadId) ?? null
+        const lastConfirmedPermissionPreset = this.lastConfirmedPresets.get(threadId)
+        return permissionPreset === null && lastConfirmedPermissionPreset
+          ? { permissionPreset, lastConfirmedPermissionPreset }
+          : { permissionPreset }
+      },
       publishPermission: (threadId, value) => this.publishPermission(threadId, value),
       getThreadGoalActive: threadId => this.threadGoals.get(threadId)?.goalActive,
       readThreadGoal: threadId => this.readThreadGoal(threadId),
@@ -215,9 +224,15 @@ export class CodexRemoteDomain {
     }
   }
 
-  hasFullWorkspaceAccess(connectionId: string, threadId: string): boolean {
+  /** Each file call separately validates its thread and cwd in resolveThreadWorkspace. */
+  hasWorkspacePeer(connectionId: string): boolean {
     return this.isAvailable() && this.peers.has(connectionId)
-      && this.permissionPresets.get(threadId) === 'danger-full-access'
+  }
+
+  async hiveWorkspaceRoots(connectionId: string): Promise<string[]> {
+    if (!this.hasWorkspacePeer(connectionId)) return []
+    const { roots } = await this.workspaceAuthority.readWorkspaceAuthority()
+    return this.hasWorkspacePeer(connectionId) ? roots : []
   }
 
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
@@ -292,13 +307,25 @@ export class CodexRemoteDomain {
   }
 
   /** Replay buffered real-time frames missed while no stream was subscribed. */
-  replayBufferedFrames(
+  async replayBufferedFrames(
     connectionId: string,
     streamId: string,
     threadId: string,
   ): Promise<{ count: number; truncated: boolean }> {
     const peer = this.peers.get(connectionId)
-    if (peer === undefined) return Promise.resolve({ count: 0, truncated: false })
+    if (peer === undefined) return { count: 0, truncated: false }
+    // Settings are current state, not replayable history. Each authorized stream
+    // receives its own baseline; newer live events queue while the stream opens.
+    const permission = this.permissionPresets.get(threadId)
+    if (permission) {
+      const threadSettings = permission === 'danger-full-access'
+        ? { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } }
+        : { approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }
+      await peer.publishReplayFrame(streamId, {
+        method: 'thread/settings/updated',
+        params: { threadId, threadSettings },
+      })
+    }
     return this.frameBuffer.replayBufferedFrames(threadId, frame => peer.publishReplayFrame(streamId, frame))
   }
 
@@ -457,6 +484,12 @@ export class CodexRemoteDomain {
         await appServer.close().catch(() => undefined)
         return
       }
+      // A successful spawn invalidates a missing-binary entry. Finish the write
+      // before exposing readiness so an immediate restart sees the same state.
+      if (this.probeCache) {
+        await this.probeCache.clear('codex')
+        if (this.closed || generation !== this.lifecycleGeneration || this.appServer !== appServer) return
+      }
       const account = await appServer.call('account/read', { refreshToken: false }, 15_000)
       if (!accountCanRun(account)) {
         throw new RpcError('CODEX_AUTH_REQUIRED', 'Codex is not signed in on this Host.')
@@ -470,7 +503,6 @@ export class CodexRemoteDomain {
       this.state = 'ready'
       this.restartAttempt = 0
       this.unavailableCode = undefined
-      void this.probeCache?.clear('codex')
       this.logger.info('Codex Remote domain ready')
     } catch (error) {
       await this.disposeAppServer(appServer)
@@ -505,6 +537,7 @@ export class CodexRemoteDomain {
 
   private resetSubsystemsAndCollectPending() {
     this.permissionPresets.clear()
+    this.lastConfirmedPresets.clear()
     this.frameBuffer.clear()
     this.workspaceAuthority.reset()
     return this.approvalsAndTurns.resetAndCollectPending()
@@ -726,11 +759,14 @@ export class CodexRemoteDomain {
     if (message.method === 'thread/settings/updated' && threadId !== undefined) {
       this.rememberPermission(threadId, message.params)
     }
+    if (message.method === 'thread/status/changed' && threadId !== undefined
+      && isRecord(message.params) && isRecord(message.params.status) && message.params.status.type === 'notLoaded') {
+      this.permissionPresets.delete(threadId)
+    }
     if (message.method === 'thread/closed' && threadId !== undefined) {
       this.pendingTaskNames.delete(threadId)
       this.threadMeta.delete(threadId)
       const releasing = this.threadLifecycle.isReleasing(threadId)
-      this.permissionPresets.delete(threadId)
       this.approvalsAndTurns.clearTurnOwner(threadId)
       this.approvalsAndTurns.declineApprovalsForThreadSync(threadId)
       this.threadLifecycle.closed(threadId)
@@ -823,7 +859,10 @@ export class CodexRemoteDomain {
   private rememberPermission(threadId: string, value: unknown): void {
     const preset = codexPermissionPresetFromResponse(value)
     if (preset === undefined) this.permissionPresets.delete(threadId)
-    else this.permissionPresets.set(threadId, preset)
+    else {
+      this.permissionPresets.set(threadId, preset)
+      setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES)
+    }
   }
 
   private async publishPermission(threadId: string, value: unknown): Promise<void> {

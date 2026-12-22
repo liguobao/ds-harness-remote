@@ -181,7 +181,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
                       'codex.appserver.v1',
                       'codex.appserver.transfer.v1',
                       'codex.project.manage.v1',
-                      'remote.history.compact.v1',
+                      'remote.history.compact.v1', 'remote.history.filter-tools.v1',
                       'remote.compaction.async.v1',
                       'workspace.upload.binary.v1',
                       'workspace.upload.lan.v1',
@@ -189,7 +189,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
                       'workspace.git.turn.v1',
                       'attention.inbox.v1',
                     ]
-                  : ['workspace.upload.v1', 'remote.history.compact.v1', 'remote.compaction.async.v1', 'workspace.upload.binary.v1', 'workspace.upload.lan.v1', 'workspace.git.read.v1', 'workspace.git.turn.v1', 'attention.inbox.v1'],
+                  : ['workspace.upload.v1', 'remote.history.compact.v1', 'remote.history.filter-tools.v1', 'remote.compaction.async.v1', 'workspace.upload.binary.v1', 'workspace.upload.lan.v1', 'workspace.git.read.v1', 'workspace.git.turn.v1', 'attention.inbox.v1'],
               )
               expect(result.workspaceTypes).toEqual(
                 scenario === 'ready'
@@ -588,7 +588,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
     }
   })
 
-  it('keeps another Client WebSocket preview alive during connection replacement and closes sockets on Host shutdown', async () => {
+  it('isolates WebSocket previews across browser tabs and devices and closes sockets on Host shutdown', async () => {
     const server = createServer()
     const upstream = new WebSocketServer({ server })
     upstream.on('connection', socket => socket.on('message', (data, binary) => socket.send(data, { binary })))
@@ -610,12 +610,17 @@ describe('HostPluginRuntime multi-Client routing', () => {
       await peerRpc(desktop, open)
       const replacement = fakeChannel('connection-desktop-2', 'client-desktop')
       await runtime.acceptAuthenticatedPeer(replacement)
-      await vi.waitFor(() => expect(upstream.clients.size).toBe(1))
+      await peerRpc(replacement, open)
+      await vi.waitFor(() => expect(upstream.clients.size).toBe(3))
+      expect(await runtime.connections.closeConnection('connection-desktop')).toBe(true)
+      await vi.waitFor(() => expect(upstream.clients.size).toBe(2))
       await peerRpc(phone, { op: 'ws.send', id, data: Buffer.from('phone still connected').toString('base64'), binary: false })
       const echo = await peerRpc<LoopbackWsRead>(phone, { op: 'ws.read', id })
       expect(echo.closed).toBe(false)
       expect(echo.messages.map(message => Buffer.from(message.data, 'base64').toString())).toEqual(['phone still connected'])
-      await peerRpc(replacement, open)
+      await peerRpc(replacement, { op: 'ws.send', id, data: Buffer.from('tab').toString('base64'), binary: false })
+      const tabEcho = await peerRpc<LoopbackWsRead>(replacement, { op: 'ws.read', id })
+      expect(tabEcho.messages.map(message => Buffer.from(message.data, 'base64').toString())).toEqual(['tab'])
       await runtime.close()
       await vi.waitFor(() => expect(upstream.clients.size).toBe(0))
     } finally {
@@ -1320,6 +1325,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
       desktop1.push(desktop1Req)
       await vi.waitFor(() => expect(fullScans).toBe(1))
 
+      expect(await runtime.connections.closeConnection('conn-desktop-1')).toBe(true)
       // Reconnect replaces desktop1 (disposing desktop1's peerGateway), while desktop2 joins the still-running Host scan.
       const desktop2 = fakeChannel('conn-desktop-2', 'client-desktop')
       await runtime.acceptAuthenticatedPeer(desktop2)
@@ -1469,7 +1475,6 @@ describe('HostPluginRuntime multi-Client routing', () => {
       identities(),
       logger(),
       rootGateway,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1652,6 +1657,7 @@ function config(): ResolvedConfig {
     modelShare: { enabled: true },
     terminal: { enabled: false },
     httpServerAllowlist: [],
+    remoteRpcAllowlist: [],
     sidebar: { entry: 'standard' },
     loopback: { ports: [] },
     enabled: true,

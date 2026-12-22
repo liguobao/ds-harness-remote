@@ -100,13 +100,15 @@ export function HeaderBlurSuppressor({ active, children }: {
 
 /** Frosted backdrop shared by overlaid headers inside `BlurHeaderFrame`. */
 export function HeaderBlurBackdrop() {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const blurTarget = useContext(HeaderBlurTargetContext)
   const suspended = useContext(HeaderBlurSuspendedContext)
   if (blurTarget === undefined) return null
   return (
     <>
-      {!suspended && (
+      {/* High contrast bakes the backdrop opaque: translucent scrims over scrolling
+          content cannot guarantee the canvas-flat contrast the theme promises. */}
+      {!suspended && !highContrast && (
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
@@ -119,7 +121,7 @@ export function HeaderBlurBackdrop() {
       <View
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) },
+          { backgroundColor: highContrast ? colors.background : hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) },
         ]}
         pointerEvents="none"
       />
@@ -142,10 +144,10 @@ export function GlassBackdrop({ blurTarget, intensity = 40, style }: {
   intensity?: number
   style?: StyleProp<ViewStyle>
 }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   return (
     <>
-      {blurTarget !== undefined && (
+      {blurTarget !== undefined && !highContrast && (
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
@@ -158,7 +160,7 @@ export function GlassBackdrop({ blurTarget, intensity = 40, style }: {
       <View
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.55 : 0.68) },
+          { backgroundColor: highContrast ? colors.background : hexToRgba(colors.background, scheme === 'dark' ? 0.55 : 0.68) },
           style,
         ]}
         pointerEvents="none"
@@ -241,7 +243,7 @@ export function TopBar({
 }) {
   const insets = useSafeAreaInsets()
   const topInset = resolveTopInset(insets.top)
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   // Inside a BlurHeaderFrame the bar frosts the content beneath it instead of painting a surface.
   const blurTarget = useContext(HeaderBlurTargetContext)
   const blurSuspended = useContext(HeaderBlurSuspendedContext)
@@ -264,7 +266,7 @@ export function TopBar({
         blurTarget !== undefined && styles.topBarBlurred,
       ]}
     >
-      {blurTarget !== undefined && !blurSuspended && (
+      {blurTarget !== undefined && !blurSuspended && !highContrast && (
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
@@ -279,7 +281,7 @@ export function TopBar({
         <View
           style={[
             StyleSheet.absoluteFill,
-            { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) }
+            { backgroundColor: highContrast ? colors.background : hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) }
           ]}
           pointerEvents="none"
         />
@@ -400,10 +402,15 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const inChip = useContext(FloatingChipContext)
+  // A custom tint may belong to an inverse or solid bubble. Keep it on
+  // unfilled buttons where the app's neutral disabled ink could disappear.
+  const tokenDisabled = disabled && colors.outlineWidth > 0 && (filled || tint === undefined)
+  const iconColor = tokenDisabled ? colors.disabled : filled ? (colors.onPrimary ?? colors.white) : tint ?? colors.ink
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={hitSlop ?? (dense ? 4 : 8)}
       onPress={onPress}
@@ -415,10 +422,10 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
         round && styles.iconButtonRound,
         filled && styles.iconButtonFilled,
         pressed && (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
-        disabled && styles.disabled,
+        tokenDisabled ? filled && styles.buttonDisabledHighContrast : disabled && styles.disabled,
       ]}
     >
-      <Icon size={large ? 25 : dense || inChip ? 20 : 21} color={filled ? (colors.onPrimary ?? colors.white) : tint ?? colors.ink} fill={fill ?? 'none'} strokeWidth={filled ? 2.2 : 1.9} />
+      <Icon size={large ? 25 : dense || inChip ? 20 : 21} color={iconColor} fill={tokenDisabled && fill && fill !== 'none' ? iconColor : fill ?? 'none'} strokeWidth={filled ? 2.2 : 1.9} />
     </Pressable>
   )
 }
@@ -433,10 +440,11 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
   loadingLabel?: string
   disabled?: boolean
 }) {
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const isDisabled = disabled || loading
   const showLoadingLabel = loading && !!loadingLabel
+  const tokenDisabled = disabled && !loading && highContrast
   const variantStyle = {
     primary: styles.buttonPrimary,
     secondary: styles.buttonSecondary,
@@ -446,7 +454,8 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
     quiet: styles.buttonQuiet,
   }[variant]
   const foregroundColor =
-    variant === 'inverse' ? colors.onInverse
+    tokenDisabled ? colors.disabled
+      : variant === 'inverse' ? colors.onInverse
       : variant === 'primary' ? (colors.onPrimary ?? colors.white)
         : variant === 'danger' ? colors.danger
           : variant === 'tinted' ? colors.primary : colors.ink
@@ -460,8 +469,8 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       style={({ pressed }) => [
         styles.button,
         variantStyle,
-        pressed && !isDisabled && styles.buttonPressed,
-        isDisabled && !showLoadingLabel && styles.disabled,
+        pressed && !isDisabled && (highContrast ? styles.buttonPressedHighContrast : styles.buttonPressed),
+        tokenDisabled ? styles.buttonDisabledHighContrast : disabled && !loading && styles.disabled,
       ]}
     >
       {loading && !showLoadingLabel
@@ -482,6 +491,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
 export function Field({ label, hint, error, ...props }: TextInputProps & { label: string; hint?: string; error?: string }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const [focused, setFocused] = useState(false)
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -489,8 +499,17 @@ export function Field({ label, hint, error, ...props }: TextInputProps & { label
         {...props}
         accessibilityLabel={label}
         placeholderTextColor={colors.muted}
-        selectionColor={colors.accent}
-        style={[styles.input, props.multiline && styles.inputMultiline, error !== undefined && styles.inputError, props.style]}
+        selectionColor={colors.selectionBg}
+        cursorColor={colors.focusRing ?? colors.primary}
+        onFocus={event => {
+          setFocused(true)
+          props.onFocus?.(event)
+        }}
+        onBlur={event => {
+          setFocused(false)
+          props.onBlur?.(event)
+        }}
+        style={[styles.input, focused && styles.inputFocused, props.multiline && styles.inputMultiline, error !== undefined && styles.inputError, props.style]}
       />
       {error !== undefined
         ? <Text style={styles.fieldError}>{error}</Text>
@@ -602,12 +621,13 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
 }
 
 export function KeyValue({ label, value, mono = false, onPress, expanded }: { label: string; value: string; mono?: boolean; onPress?: () => void; expanded?: boolean }) {
+  const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   return (
     <View style={styles.keyValue}>
       <Text style={styles.keyLabel}>{label}</Text>
       {onPress === undefined
-        ? <Text style={[styles.keyValueText, mono && styles.mono]} selectable={mono}>{value}</Text>
+        ? <Text style={[styles.keyValueText, mono && styles.mono]} selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} selectable={mono}>{value}</Text>
         : <Pressable accessibilityRole="link" accessibilityLabel={`${label}: ${value}`} accessibilityState={expanded === undefined ? undefined : { expanded }} onPress={onPress} hitSlop={8} style={styles.keyValueLinkTarget}>
             {({ pressed }) => <Text style={[styles.keyValueText, styles.keyValueLink, pressed && styles.keyValueLinkPressed]}>{value}</Text>}
           </Pressable>}
@@ -697,6 +717,9 @@ function statusBadgeStyles(colors: ThemeColors) {
 
 function createStyles(colors: ThemeColors) {
   const raisedLight = colors.card === colors.cardOpaque
+  const highContrast = colors.outlineWidth > 0
+  const boundaryWidth = highContrast ? colors.outlineWidth : StyleSheet.hairlineWidth
+  const boundaryColor = highContrast ? colors.outline : colors.separator
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     screenContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxxl },
@@ -707,7 +730,7 @@ function createStyles(colors: ThemeColors) {
     topBarWithSubtitle: { minHeight: 68, paddingVertical: spacing.sm },
     topBarSide: { minWidth: 44, flexDirection: 'row', alignItems: 'center' },
     // Floating chip: a white disc for one control, a capsule for several.
-    floatingChip: { minWidth: 44, height: FLOATING_CHIP_HEIGHT, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    floatingChip: { minWidth: 44, height: FLOATING_CHIP_HEIGHT, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: boundaryWidth, borderColor: boundaryColor, ...floatingShadow(colors) },
     topBarTrailing: { justifyContent: 'flex-end' },
     topBarActions: { paddingHorizontal: 2, gap: 0 },
     topBarTitles: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs, gap: 1 },
@@ -740,26 +763,31 @@ function createStyles(colors: ThemeColors) {
     iconButtonDense: { width: 40, height: 40 },
     iconButtonInChip: { width: 40, height: 40 },
     iconButtonLarge: { width: 56, height: 56 },
-    iconButtonRound: { backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    iconButtonRound: { backgroundColor: colors.elevated, borderWidth: boundaryWidth, borderColor: boundaryColor, ...floatingShadow(colors) },
     iconButtonPressed: { backgroundColor: colors.surfaceStrong },
     iconButtonFilled: { backgroundColor: colors.primary },
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },
-    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', borderWidth: 0, overflow: 'hidden' },
     buttonPrimary: { backgroundColor: colors.primary },
-    buttonTinted: { backgroundColor: colors.primarySoft },
-    buttonSecondary: { backgroundColor: colors.surfaceStrong },
+    buttonTinted: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
+    buttonSecondary: { backgroundColor: colors.surfaceStrong, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     buttonDanger: { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerBorder ?? hexToRgba(colors.danger, 0.65) },
     buttonQuiet: { backgroundColor: 'transparent' },
     buttonInverse: { backgroundColor: colors.inverse },
     buttonPressed: { opacity: 0.82 },
+    buttonPressedHighContrast: { opacity: 0.92, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     buttonText: { ...type.bodyStrong, color: colors.ink },
     hiddenLabel: { opacity: 0 },
     loadingLabel: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
     buttonTextOnColor: { color: colors.white },
-    disabled: { opacity: 0.52 },
+    disabled: { opacity: highContrast ? 0.8 : 0.52 },
+    // High-contrast disabled state: opaque token surface + dimmed text instead
+    // of an opacity wash, which would undo the contrast the theme just added.
+    buttonDisabledHighContrast: { backgroundColor: colors.surfaceStrong, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     field: { gap: 7 },
     fieldLabel: { ...type.smallStrong, color: colors.ink },
-    input: { minHeight: 52, ...continuousRadius(radius.lg), borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, backgroundColor: colors.surface, ...type.body, color: colors.ink },
+    input: { minHeight: 52, ...continuousRadius(radius.lg), borderWidth: highContrast ? 2 : 1, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, paddingHorizontal: spacing.md, backgroundColor: colors.surface, ...type.body, color: colors.ink },
+    inputFocused: { borderColor: colors.focusRing ?? colors.primary },
     inputMultiline: { minHeight: 104, paddingTop: spacing.sm, textAlignVertical: 'top' },
     inputError: { borderColor: colors.danger },
     fieldHint: { ...type.small, color: colors.muted },
@@ -772,7 +800,7 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
       backgroundColor: colors.dangerSoft,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderColor: colors.dangerBorder ?? colors.danger,
     },
     errorBannerInline: {
@@ -818,7 +846,7 @@ function createStyles(colors: ThemeColors) {
     },
     errorRetryButton: {
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderColor: colors.dangerBorder ?? colors.danger,
     },
     errorDismissButton: {
@@ -833,21 +861,21 @@ function createStyles(colors: ThemeColors) {
     emptyAction: { marginTop: spacing.xl, alignSelf: 'stretch' },
     sectionTitleRow: { minHeight: 36, marginTop: spacing.xl, marginBottom: spacing.xs, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     sectionTitle: { ...type.small, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.muted },
-    keyValue: { paddingVertical: spacing.sm, flexDirection: 'row', gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
+    keyValue: { paddingVertical: spacing.sm, flexDirection: 'row', gap: spacing.md, borderBottomWidth: boundaryWidth, borderBottomColor: boundaryColor },
     keyLabel: { ...type.small, color: colors.muted, maxWidth: '40%' },
     keyValueText: { ...type.smallStrong, color: colors.ink, flex: 1, textAlign: 'right' },
     keyValueLinkTarget: { flex: 1 },
     keyValueLink: { color: colors.primary },
-    keyValueLinkPressed: { opacity: 0.65 },
+    keyValueLinkPressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.65 },
     mono: { fontFamily: monoFontFamily, fontWeight: '500' },
-    groupCard: { ...continuousRadius(radius.xl), backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, overflow: 'hidden' },
-    groupCardRaised: { ...continuousRadius(radius.xl), backgroundColor: colors.cardOpaque, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...(raisedLight ? elevationStyle(colors, 1) : elevationStyle(colors, 0)) },
+    groupCard: { ...continuousRadius(radius.xl), backgroundColor: colors.card, borderWidth: boundaryWidth, borderColor: boundaryColor, overflow: 'hidden' },
+    groupCardRaised: { ...continuousRadius(radius.xl), backgroundColor: colors.cardOpaque, borderWidth: boundaryWidth, borderColor: boundaryColor, ...(raisedLight ? elevationStyle(colors, 1) : elevationStyle(colors, 0)) },
     groupCardClip: { ...continuousRadius(radius.xl), overflow: 'hidden' },
     groupRow: { minHeight: 58, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center' },
     groupRowPressed: { backgroundColor: colors.surfaceStrong },
     groupRowIcon: { width: 28, marginRight: spacing.sm, alignItems: 'center', justifyContent: 'center' },
     groupRowBody: { flex: 1, minWidth: 0, minHeight: 58, paddingRight: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    groupRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+    groupRowDivider: { borderTopWidth: boundaryWidth, borderTopColor: highContrast ? colors.outline : colors.border },
     groupRowCopy: { flex: 1, minWidth: 0, gap: 2 },
     groupRowLabel: { ...type.body, fontSize: 16, color: colors.ink },
     groupRowDetail: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },

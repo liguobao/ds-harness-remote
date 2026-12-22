@@ -252,6 +252,7 @@ describe('capability constants', () => {
       'session.transfer.export.v1',
       'session.transfer.import.v1',
       'remote.history.compact.v1',
+      'remote.history.filter-tools.v1',
       'remote.compaction.async.v1',
       'remote.session.events.v1',
       'remote.session.list.archive-filter.v1',
@@ -271,6 +272,9 @@ describe('capability constants', () => {
       'codex.appserver.transfer.v1',
       'codex.project.manage.v1',
       'plugin.route.v1',
+      'agent.backends.v1',
+      'dsh.go.agents.v1',
+      'dshgo.agents-only.v1',
     ])
   })
 })

@@ -3,7 +3,7 @@ import type { CodexSubagentActivity, HarnessRemoteSession } from '@ds-harness-re
 import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 import { strings as zhCN } from './locales/i18n'
 
-export type AgentBackend = 'harness' | 'codex' | 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | (string & {})
+export type AgentBackend = 'harness' | 'codex' | 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | 'copilot' | (string & {})
 
 export type ConnectionPhase =
   | 'disconnected'
@@ -217,6 +217,7 @@ export interface RemoteSession {
   running: boolean
   blank: boolean
   title?: string
+  titleOverridden?: boolean
   parentSessionId?: string
   codexSubagent?: { agentPath: string; kind?: CodexSubagentActivity['kind'] }
   origin?: HarnessRemoteSession['origin']
@@ -259,6 +260,7 @@ export interface HistoryEntry {
 }
 
 export interface SessionHistoryPage {
+  compactOldestSeq?: number
   events: HistoryEntry[]
   hasMore: boolean
   activeTurnId?: string
@@ -283,6 +285,7 @@ export interface ChatItemBase {
 
 export interface ChatMessage extends ChatItemBase {
   codexTurnId?: string
+  acpMessageId?: string
   kind: 'message'
   role: 'user' | 'assistant' | 'system'
   text: string
@@ -313,7 +316,7 @@ export interface ChatMessage extends ChatItemBase {
   sendState?: 'queued' | 'failed' | 'unconfirmed' | 'canceled'
   /** Human-readable delivery failure reason kept on the row (single error surface). */
   sendError?: string
-  /** Local Harness submission optimistically placed in the idle transcript. */
+  /** Local idle Harness submission or a confirmed Codex turn/start (not a steer). */
   submittedWhileIdle?: boolean
   /** The Host inbox adopted this local prompt — it must never re-enter the local queue fallback. */
   queuedAdopted?: boolean

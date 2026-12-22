@@ -1,4 +1,5 @@
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { strings } from '../../locales/i18n'
 import type { ThemeColors } from '../../ui/theme-context'
 import type { DrawerStyles, RenameTarget } from './types'
@@ -45,8 +46,7 @@ export function RenameSessionModal({
       >
         <View style={styles.renameCard}>
           <Text style={styles.renameModalTitle}>{strings.sessions.renameSessionTitle}</Text>
-          <TextInput
-            selectionColor={colors.primary}
+          <ThemedTextInput
             value={draft}
             onChangeText={onChangeDraft}
             placeholder={strings.sessions.renamePlaceholder}

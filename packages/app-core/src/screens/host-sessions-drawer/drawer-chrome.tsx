@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import { Animated, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import {
   ChevronDown,
   ChevronsUpDown,
@@ -137,6 +138,7 @@ export function DrawerWorkspacesToolbar({
   onToggleConfig,
   onOpenCreateWorkspace,
 }: DrawerWorkspacesToolbarProps) {
+  const searchFocus = useInputFocus()
   return (
     <>
       <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
@@ -188,14 +190,14 @@ export function DrawerWorkspacesToolbar({
 
       {searchMounted && (
         <Animated.View
-          style={[styles.searchContainer, {
+          style={[styles.searchContainer, searchFocus.frameStyle, {
             opacity: searchMotion,
             transform: [{ translateY: searchMotion.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
           }]}
         >
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.primary}
+            {...searchFocus.inputProps}
             value={searchQuery}
             maxLength={500}
             onChangeText={onChangeSearchQuery}

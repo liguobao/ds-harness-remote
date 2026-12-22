@@ -35,8 +35,7 @@ export interface DshParsedFileLink {
 }
 
 /**
- * 1:1 Official DeepSeek Harness desktop `ow(e)` implementation:
- * Resolves local file targets, Windows drive letters (D:/...), angle-bracket paths (<...>),
+ * Resolves session file targets, absolute POSIX and Windows paths, angle-bracket paths (<...>),
  * and line anchors (#L24, #L1-L7).
  */
 export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined {
@@ -69,7 +68,7 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
 
   // 5. Strict safety constraints:
   // - Cannot be empty
-  // - Cannot start with '/' or '\\' (absolute POSIX/UNC paths forbidden, Windows drive letters C:/ are allowed)
+  // - Absolute paths go to the session Host. Never interpret them as device URLs.
   // - Cannot contain '?' (query parameters are strictly forbidden on local files, even if %3F encoded)
   // - Cannot contain control characters
   // - Cannot start with UNC path: // or \\
@@ -77,7 +76,7 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
   // - Cannot start with URI scheme (except Windows drive letters e.g. C:/ or D:\)
   if (
     cleanPath.length === 0 ||
-    cleanPath.startsWith('/') ||
+    (cleanPath.startsWith('/') && !decoded.startsWith('/')) ||
     cleanPath.startsWith('\\') ||
     cleanPath.includes('?') ||
     /[\u0000-\u001f\u007f]/.test(cleanPath) ||
@@ -106,20 +105,12 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
 
 export function markdownFilePath(href: string): string | undefined {
   const value = href?.trim() ?? ''
-  if (value.length === 0 || value.startsWith('#') || /^(?:https?|mailto|data|javascript|dsh-session):/iu.test(value)) return undefined
-  if (value.startsWith('file://')) {
-    try {
-      const url = new URL(value)
-      if (url.protocol !== 'file:') return undefined
-      const path = decodeURIComponent(url.pathname)
-      return path.length > 0 ? ( /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path ) : undefined
-    } catch { return undefined }
-  }
-  try {
-    let path = decodeURIComponent(value.split(/[?#]/u, 1)[0] ?? '')
-    if (path.startsWith('./')) path = path.slice(2)
-    return path.length > 0 && !path.startsWith('//') ? path : undefined
-  } catch { return undefined }
+  if (/^workspace:/iu.test(value)) return parseWorkspaceTarget(value.slice('workspace:'.length))?.path
+  // Extract only local file URLs. Preserve traversal segments for the path validator.
+  const fileUrl = value.startsWith('file:///')
+  const rawPath = (fileUrl ? value.slice('file://'.length) : value).split(/[?#]/u, 1)[0] ?? ''
+  const path = parseDshFileLink(rawPath)?.path
+  return fileUrl && path && /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path
 }
 
 /**
@@ -265,38 +256,47 @@ export function classifyDshWebBrand(rawUrl: string): DshLinkIconKind | undefined
 export function getDshCategoryTheme(
   category: DshFileCategory,
   scheme: 'light' | 'dark' = 'light',
+  highContrast = false,
 ): DshCategoryTheme {
   const dark = scheme === 'dark'
-  const tintAlpha = dark ? 0.18 : 0.12
+  const tintAlpha = highContrast ? (dark ? 0.3 : 0.22) : dark ? 0.18 : 0.12
+  // High contrast on light deepens category hues toward black so the glyph
+  // body stays >= 3:1 on the white canvas (and keeps the white inner mark
+  // readable). Dark hues already clear both bars; only the tint deepens.
+  const shift = (rgb: string): string => {
+    if (!highContrast || dark) return rgb
+    const channels = rgb.split(', ').map(v => Number(v))
+    return channels.map(c => Math.round(c * 0.72)).join(', ')
+  }
   switch (category) {
     case 'image': {
-      const rgb = dark ? '139, 118, 246' : '124, 92, 237'
+      const rgb = shift(dark ? '139, 118, 246' : '124, 92, 237')
       return { category: 'image', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Image' }
     }
     case 'code': {
-      const rgb = dark ? '59, 130, 246' : '24, 96, 236'
+      const rgb = shift(dark ? '59, 130, 246' : '24, 96, 236')
       return { category: 'code', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Code' }
     }
     case 'markdown': {
-      const rgb = dark ? '59, 130, 246' : '24, 96, 236'
+      const rgb = shift(dark ? '59, 130, 246' : '24, 96, 236')
       return { category: 'markdown', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Markdown' }
     }
     case 'excel':
-      return { category: 'excel', color: 'rgb(5, 150, 105)', bgTint: `rgba(5, 150, 105, ${tintAlpha})`, label: 'Spreadsheet' }
+      return { category: 'excel', color: `rgb(${shift('5, 150, 105')})`, bgTint: `rgba(${shift('5, 150, 105')}, ${tintAlpha})`, label: 'Spreadsheet' }
     case 'pdf': {
-      const rgb = dark ? '239, 68, 68' : '220, 38, 38'
+      const rgb = shift(dark ? '239, 68, 68' : '220, 38, 38')
       return { category: 'pdf', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'PDF' }
     }
     case 'ppt': {
-      const rgb = dark ? '217, 119, 6' : '180, 83, 9'
+      const rgb = shift(dark ? '217, 119, 6' : '180, 83, 9')
       return { category: 'ppt', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Presentation' }
     }
     case 'word': {
-      const rgb = dark ? '59, 130, 246' : '37, 99, 235'
+      const rgb = shift(dark ? '59, 130, 246' : '37, 99, 235')
       return { category: 'word', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Document' }
     }
     default: {
-      const rgb = dark ? '115, 130, 152' : '100, 116, 139'
+      const rgb = shift(dark ? '115, 130, 152' : '100, 116, 139')
       return { category: 'other', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'File' }
     }
   }
