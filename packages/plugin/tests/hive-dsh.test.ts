@@ -125,6 +125,8 @@ describe('native DSH Hive seat', () => {
     expect(request).toMatchObject({ sessionId: 'native', mode: 'queue', content: [{ type: 'text', text: 'hello' }] })
     event('turn/start', { turn: 1 })
     event('user/message', { source: { kind: 'user', rpcId: request.requestId } })
+    // DSH 0.3 delivers AGENTS.md as its own context source kind; it does not own the turn.
+    event('user/message', { source: { kind: 'agent-instructions', form: 'instructions' } })
     event('user/message', { source: { kind: 'runtime-context' } })
     event('user/message', { source: { kind: 'time-context' } })
     const answer = (turn: number, text: string) => event('assistant/message', { turn, message: { content: [

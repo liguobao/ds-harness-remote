@@ -138447,7 +138447,7 @@ var DshSession = class {
           this.current = data2.turn;
         } else if (event2.type === "user/message") {
           const source = record5(data2.source);
-          if (!this.pending || source.kind === "runtime-context" || source.kind === "skill-catalog" || source.kind === "time-context") continue;
+          if (!this.pending || source.kind === "runtime-context" || source.kind === "skill-catalog" || source.kind === "time-context" || source.kind === "agent-instructions") continue;
           if (this.current !== void 0 && source.kind === "user" && source.rpcId === this.pending.requestId) {
             this.pending.turn = this.current;
           } else {
