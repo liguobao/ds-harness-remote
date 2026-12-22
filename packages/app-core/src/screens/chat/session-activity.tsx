@@ -536,7 +536,10 @@ function Disclosure({ title, icon, open, onPress, children, trailing }: { traili
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  dock: { gap: spacing.xxs, marginHorizontal: spacing.xs, marginBottom: spacing.xs },
+  // No horizontal margin: composerWrap already pads spacing.md, and the composer
+  // card below starts flush at that edge — an extra inset here made the pill row
+  // (and cards mode) sit 8dp narrower on each side than the text input.
+  dock: { gap: spacing.xxs, marginBottom: spacing.xs },
   pillBarScroll: { flexGrow: 0, flexShrink: 0 },
   pillBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: 2 },
   pill: {
