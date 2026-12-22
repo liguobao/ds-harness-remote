@@ -11,6 +11,10 @@ async function resumeSelection(input: {
   storedSelection: Record<string, unknown>
   backend?: string
   unavailableFirst?: boolean
+  agentScope?: string
+  initialSessionIds?: string[]
+  initialWorkspaceSessionIds?: string[]
+  connectLoadsSessionIds?: string[]
 }): Promise<{ opened: string[]; connected: string[] }> {
   let loaded: { factory: (require: (id: string) => unknown) => { apply: (ctx: unknown) => void } } | undefined
   const store = new Map<string, string>([
@@ -53,6 +57,7 @@ async function resumeSelection(input: {
     connected: true,
     hostAuthorizationAvailable: true,
     target: { deviceId: 'host-a', name: 'Host A' },
+    ...(input.agentScope === undefined ? {} : { agentScope: input.agentScope }),
     ...(input.backend === undefined ? {} : { backend: input.backend }),
     workspaceSelection: input.hostSelection,
   }
@@ -105,6 +110,8 @@ async function resumeSelection(input: {
     return {}
   })
   const cleanups: Array<() => void> = []
+  let currentSessionIds = input.initialSessionIds ?? ['sess-default', 'sess-old', 'sess-target']
+  let currentWorkspaceSessionIds = input.initialWorkspaceSessionIds
   const ctx = {
     connection: {
       rpc: {
@@ -127,18 +134,28 @@ async function resumeSelection(input: {
     get: () => undefined,
     workspaces: {
       list: {
-        getSnapshot: () => ({ items: [{ workspaceId: String(input.hostSelection.workspaceId) }], baselinesReady: true }),
+        getSnapshot: () => ({
+          items: [{
+            workspaceId: String(input.hostSelection.workspaceId),
+            ...(currentWorkspaceSessionIds === undefined ? {} : { sessionIds: currentWorkspaceSessionIds }),
+          }],
+          baselinesReady: true,
+        }),
         subscribe: () => () => undefined,
       },
       connectWorkspace: vi.fn(async (workspaceId: string) => {
         connected.push(workspaceId)
+        if (input.connectLoadsSessionIds) {
+          currentSessionIds = input.connectLoadsSessionIds
+          currentWorkspaceSessionIds = input.connectLoadsSessionIds
+        }
         return 'sess-default'
       }),
       openSession: (sessionId: string) => { opened.push(sessionId) },
     },
     sessions: {
       list: {
-        getSnapshot: () => ({ ids: ['sess-default', 'sess-old', 'sess-target'], phase: 'ready' }),
+        getSnapshot: () => ({ ids: currentSessionIds, phase: 'ready' }),
         subscribe: () => () => undefined,
       },
     },
@@ -213,6 +230,33 @@ describe('workspace selection resume', () => {
           })
           expect(result.opened).toEqual(['sess-target'])
           expect(result.connected).toEqual([])
+        },
+      },
+      {
+        name: 'exact selection connects unlisted workspace and opens target instead of default session',
+        run: async () => {
+          const result = await resumeSelection({
+            backend: 'claude',
+            agentScope: 'login-scope',
+            hostSelection: {
+              targetDeviceId: 'host-a',
+              workspaceId: 'claude:ws-2',
+              backend: 'claude',
+              sessionId: 'sess-target',
+              exact: true,
+            },
+            storedSelection: {
+              targetDeviceId: 'host-a',
+              workspaceId: 'claude:ws-2',
+              backend: 'claude',
+              sessionId: 'sess-other',
+            },
+            initialSessionIds: ['sess-default'],
+            initialWorkspaceSessionIds: ['sess-default'],
+            connectLoadsSessionIds: ['sess-default', 'sess-target'],
+          })
+          expect(result.connected).toEqual(['claude:ws-2'])
+          expect(result.opened).toEqual(['sess-target'])
         },
       },
     ])

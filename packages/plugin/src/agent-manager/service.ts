@@ -15,10 +15,13 @@ import {
 } from './stream.js'
 
 const agentHostInput = z.object({ hostId: z.string().min(1).max(256) }).strict()
+const codexSessionId = z.string().min(1).max(290).refine(value => parseCodexSessionId(value) !== undefined, {
+  message: 'Invalid CodeX session identifier.',
+})
 const openCodex = agentHostInput.extend({
   backend: z.literal('codex'),
   workspaceId: z.string().min(1).max(50000),
-  sessionId: z.string().min(1).max(290).optional(),
+  sessionId: codexSessionId.optional(),
 }).strict()
 const listCodexSessions = agentHostInput.extend({
   backend: z.literal('codex'),
@@ -34,9 +37,6 @@ const codexWorkspaceTarget = agentHostInput.extend({
   backend: z.literal('codex'),
   workspaceId: z.string().min(1).max(50000),
 }).strict()
-const codexSessionId = z.string().min(1).max(290).refine(value => parseCodexSessionId(value) !== undefined, {
-  message: 'Invalid CodeX session identifier.',
-})
 const codexSessionTarget = codexWorkspaceTarget.extend({
   sessionId: codexSessionId,
 }).strict()

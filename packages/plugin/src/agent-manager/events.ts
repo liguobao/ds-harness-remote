@@ -269,7 +269,7 @@ function extractFallbackText(json: string): string | undefined {
   return joined || undefined
 }
 
-/** True only when an assistant/message contains visible non-empty text content. */
+/** True when an assistant/message contains visible non-empty text or a valid image attachment. */
 export function hasVisibleAssistantReply(row: HistoryLine): boolean {
   if (row.type !== 'assistant/message') return false
   const env = parseEnvelope(row.json)
@@ -281,7 +281,10 @@ export function hasVisibleAssistantReply(row: HistoryLine): boolean {
   if (Array.isArray(content)) {
     return content.some(item => {
       const b = asRecord(item)
-      return b?.type === 'text' && typeof b.text === 'string' && b.text.trim().length > 0
+      if (!b) return false
+      if (b.type === 'text' && typeof b.text === 'string' && b.text.trim().length > 0) return true
+      if (b.type === 'image' && extractImageRef(b) !== undefined) return true
+      return false
     })
   }
   return false
@@ -348,18 +351,35 @@ export function buildTimeline(records: readonly HistoryLine[]): TimelineItem[] {
       if (name === 'ask_user_question') {
         items.push({ kind: 'approval', seq: row.seq, phase: 'asked', label: 'ask_user_question' })
       }
-      pushTool({
-        kind: 'tool',
-        seq: row.seq,
-        callId,
-        name,
-        summary: summarizeArgs(name, rawArgs, viewDescription),
-        argsText: formatJsonValue(rawArgs),
-        outputText: '',
-        diffLines: extractEditToolDiff(name, rawArgs),
-        status,
-        truncated: row.truncated,
-      })
+      const existing = callId ? toolByCallId.get(callId) : undefined
+      if (existing) {
+        if (name && name !== 'tool') existing.name = name
+        const summary = summarizeArgs(existing.name, rawArgs, viewDescription)
+        if (summary && (!existing.summary || viewDescription || summary.length > existing.summary.length)) {
+          existing.summary = summary
+        }
+        const argsText = formatJsonValue(rawArgs)
+        if (argsText && (!existing.argsText || argsText.length >= existing.argsText.length)) {
+          existing.argsText = argsText
+        }
+        const diffLines = extractEditToolDiff(existing.name, rawArgs)
+        if (diffLines && !existing.diffLines) existing.diffLines = diffLines
+        if (existing.status === 'running' || status !== 'running') existing.status = status
+        if (row.truncated) existing.truncated = true
+      } else {
+        pushTool({
+          kind: 'tool',
+          seq: row.seq,
+          callId,
+          name,
+          summary: summarizeArgs(name, rawArgs, viewDescription),
+          argsText: formatJsonValue(rawArgs),
+          outputText: '',
+          diffLines: extractEditToolDiff(name, rawArgs),
+          status,
+          truncated: row.truncated,
+        })
+      }
       continue
     }
     if (row.type === 'tool/result') {
@@ -455,8 +475,10 @@ export function buildTimeline(records: readonly HistoryLine[]): TimelineItem[] {
             const ref = extractImageRef(b)
             if (ref) imageRefs.push(ref)
           } else if (b.type === 'tool-call' || b.type === 'tool_use') {
-            const callId = typeof b.toolCallId === 'string' ? b.toolCallId
-              : typeof b.id === 'string' ? b.id : undefined
+            const callId = (typeof b.toolCallId === 'string' && b.toolCallId)
+              || (typeof b.callId === 'string' && b.callId)
+              || (typeof b.id === 'string' && b.id)
+              || undefined
             const name = (typeof b.toolName === 'string' && b.toolName)
               || (typeof b.name === 'string' && b.name)
               || 'tool'
@@ -676,6 +698,8 @@ function parseTableSeparator(line: string, expectedCols: number): Array<'left' |
 }
 
 const MAX_DIFF_LINES = 400
+/** Matches WORKSPACE_GIT_MAX_DIFF_LINES in @ds-harness-remote/protocol without pulling zod into the browser bundle. */
+export const WORKSPACE_GIT_DIFF_MAX_LINES = 2500
 const DIFF_TOOL_RE = /(?:^|[_:./])(?:edit_file|edit|replace_file_content|multi_replace_file_content|str_replace|patch_file|apply_patch|patch)$/i
 
 function extractImageRef(block: Record<string, unknown>): ImageAttachmentRef | undefined {
@@ -697,7 +721,7 @@ function extractImageRef(block: Record<string, unknown>): ImageAttachmentRef | u
   }
 }
 
-export function parseDiffLines(text: string, force = false): DiffRenderLine[] | undefined {
+export function parseDiffLines(text: string, force = false, maxLines = MAX_DIFF_LINES): DiffRenderLine[] | undefined {
   const rawLines = text.replace(/\r\n/g, '\n').split('\n')
   if (rawLines.length > 1 && rawLines.at(-1) === '') rawLines.pop()
   if (!force) {
@@ -729,7 +753,7 @@ export function parseDiffLines(text: string, force = false): DiffRenderLine[] | 
   let remainingOld = 0
   let remainingNew = 0
   const inHunk = () => remainingOld > 0 || remainingNew > 0
-  for (const line of rawLines.slice(0, MAX_DIFF_LINES)) {
+  for (const line of rawLines.slice(0, maxLines)) {
     if (!inHunk() && isMetaHeader(line)) {
       oldNum = undefined
       newNum = undefined

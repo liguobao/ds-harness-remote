@@ -31,15 +31,20 @@ export function createCommandPalette(React: ClientReact, t: Translate, icons: Ic
   }
 
   return function CommandPalette(props: CommandPaletteProps) {
+    const [wasOpen, setWasOpen] = React.useState(props.open)
     const [query, setQuery] = React.useState('')
     const [activeIdx, setActiveIdx] = React.useState(0)
     const inputRef = React.useRef<HTMLInputElement | null>(null)
     const listRef = React.useRef<HTMLDivElement | null>(null)
 
+    if (props.open !== wasOpen) {
+      setWasOpen(props.open)
+      setQuery('')
+      setActiveIdx(0)
+    }
+
     React.useEffect(() => {
       if (props.open) {
-        setQuery('')
-        setActiveIdx(0)
         requestAnimationFrame(() => inputRef.current?.focus())
       }
     }, [props.open])
@@ -70,6 +75,8 @@ export function createCommandPalette(React: ClientReact, t: Translate, icons: Ic
       if (item.state === 'needs_user_input') return h('span', { className: 'agDot isNeeds' })
       if (item.state === 'failed') return h('span', { className: 'agDot isFailed' })
       if (item.state === 'running') return h('span', { className: 'agDot isRunning' })
+      if (item.state === 'idle') return h('span', { className: 'agDot isIdle' })
+      if (item.state === 'unknown') return h('span', { className: 'agDot' })
       if (item.state === 'unavailable') return h('span', { className: 'agDot isUnavailable' })
       return h('span', { className: 'agDot isOffline' })
     }

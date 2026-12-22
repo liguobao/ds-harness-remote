@@ -250,7 +250,7 @@ export function createComposer(
       fileSupported: true,
       supported: true,
     }
-    const canPickAnyFile = !!sessionId && (uploadLimits.supported || uploadLimits.fileSupported !== false)
+    const canPickAnyFile = !!sessionId && uploadLimits.maxFiles > 0 && (uploadLimits.supported || uploadLimits.fileSupported !== false)
 
     const slashQuery = sessionId ? extractSlashQuery(tab.draft) : null
     const slashCandidates: SlashCommand[] = slashQuery !== null
@@ -409,7 +409,9 @@ export function createComposer(
         setDragOver(true)
       },
       onDragLeave: (e: DragEvent) => {
-        if (e.currentTarget === e.target) setDragOver(false)
+        const current = e.currentTarget as HTMLElement | null
+        const related = e.relatedTarget as Node | null
+        if (!current || !related || !current.contains(related)) setDragOver(false)
       },
       onDrop: (e: DragEvent) => {
         setDragOver(false)
@@ -515,10 +517,18 @@ export function createComposer(
         },
         onKeyDown: (e: KeyboardEvent) => {
           if (e.isComposing) return
-          if ((slashOpen && slashCandidates.length > 0) || (mentionOpen && fileRefs && fileRefs.items.length > 0)) {
+          if ((slashOpen && slashCandidates.length > 0) || (mentionOpen && fileRefs)) {
             const count = slashOpen ? slashCandidates.length : fileRefs!.items.length
-            if (e.key === 'ArrowDown') { e.preventDefault(); setAcIndex(prev => (prev + 1) % count); return }
-            if (e.key === 'ArrowUp') { e.preventDefault(); setAcIndex(prev => (prev - 1 + count) % count); return }
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              if (count > 0) setAcIndex(prev => (prev + 1) % count)
+              return
+            }
+            if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              if (count > 0) setAcIndex(prev => (prev - 1 + count) % count)
+              return
+            }
             if (e.key === 'Escape') {
               e.preventDefault()
               e.stopPropagation()
@@ -527,8 +537,10 @@ export function createComposer(
             }
             if ((e.key === 'Enter' || e.key === 'Tab') && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
               e.preventDefault()
-              if (slashOpen) applySlashCommand(slashCandidates[acIndex % slashCandidates.length]!)
-              else applyMention(fileRefs!.items[acIndex % fileRefs!.items.length]!)
+              if (count > 0) {
+                if (slashOpen) applySlashCommand(slashCandidates[acIndex % count]!)
+                else applyMention(fileRefs!.items[acIndex % count]!)
+              }
               return
             }
           }

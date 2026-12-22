@@ -140,8 +140,28 @@ function cleanLabel(text: string): string {
   return unquote(text.replace(/<br\s*\/?>/gi, ' ')).slice(0, 80)
 }
 
+const CLASS_SHORTHAND_RE = /(?::::[A-Za-z0-9_-]+)+$/
+
+function stripInlineComment(line: string): string {
+  let quote: '\'' | '"' | undefined
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!
+    if (quote) {
+      if (ch === '\\') { i++; continue }
+      if (ch === quote) quote = undefined
+      continue
+    }
+    if (ch === '"' || (ch === '\'' && (i === 0 || !/[A-Za-z0-9]/.test(line[i - 1]!)))) {
+      quote = ch
+      continue
+    }
+    if (ch === '%' && line[i + 1] === '%') return line.slice(0, i)
+  }
+  return line
+}
+
 function parseNodeToken(raw: string): { id: string; label?: string; shape?: GraphShape } | undefined {
-  const token = raw.trim()
+  const token = raw.trim().replace(CLASS_SHORTHAND_RE, '').trim()
   if (!token) return undefined
   // Check longer delimiters first.
   const patterns: Array<[RegExp, GraphShape]> = [
@@ -400,7 +420,7 @@ function layoutDirectedGraph(
   return { kind, width, height, nodes: [...placed.values()], edges: layoutEdges, subgraphs }
 }
 
-const stripSemi = (s: string) => s.trim().replace(/;+\s*$/, '').trim()
+const stripSemi = (s: string) => stripInlineComment(s).trim().replace(/;+\s*$/, '').trim()
 
 function parseFlowchart(header: string, bodyLines: string[]): MermaidParseResult {
   const dirMatch = /^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\s*$/i.exec(header)
@@ -497,7 +517,7 @@ function parseStateDiagram(bodyLines: string[]): MermaidParseResult {
         nodes.get(alias[2]!)!.label = cleanLabel(alias[1]!)
         continue
       }
-      const trans = /^(\[\*\]|[A-Za-z0-9_.-]+?)\s*-->\s*(\[\*\]|[A-Za-z0-9_.-]+)(?:\s*:\s*(.+))?$/.exec(line)
+      const trans = /^(\[\*\]|[A-Za-z0-9_.-]+?)(?::::[A-Za-z0-9_-]+)*\s*-->\s*(\[\*\]|[A-Za-z0-9_.-]+)(?::::[A-Za-z0-9_-]+)*(?:\s*:\s*(.+))?$/.exec(line)
       if (trans) {
         const fromId = ensureState(trans[1]!, false)
         const toId = ensureState(trans[2]!, trans[2] === '[*]')
@@ -505,7 +525,7 @@ function parseStateDiagram(bodyLines: string[]): MermaidParseResult {
         edges.push({ from: fromId, to: toId, style: 'solid', arrow: true, ...(trans[3] ? { label: cleanLabel(trans[3]) } : {}) })
         continue
       }
-      const desc = /^([A-Za-z0-9_.-]+)\s*:\s*(.+)$/.exec(line)
+      const desc = /^([A-Za-z0-9_.-]+)(?::::[A-Za-z0-9_-]+)*\s*:\s*(.+)$/.exec(line)
       if (desc) {
         const id = ensureState(desc[1]!)
         nodes.get(id)!.label = cleanLabel(desc[2]!)
@@ -544,8 +564,8 @@ function parseSequenceDiagram(bodyLines: string[]): MermaidParseResult {
   let y = 74
   try {
     for (const rawLine of bodyLines) {
-      const line = rawLine.trim()
-      if (!line || line.startsWith('%%') || /^(?:activate|deactivate|autonumber)\b/i.test(stripSemi(line))) continue
+      const line = stripInlineComment(rawLine).trim()
+      if (!line || /^(?:activate|deactivate|autonumber)\b/i.test(stripSemi(line))) continue
       const partMatch = /^(participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$/i.exec(stripSemi(line))
       if (partMatch) {
         ensurePart(partMatch[2]!, partMatch[3], partMatch[1]!.toLowerCase() === 'actor')
@@ -662,8 +682,8 @@ function parsePie(header: string, bodyLines: string[]): MermaidParseResult {
   let title: string | undefined
   const raw: Array<{ label: string; value: number }> = []
   for (const rawLine of bodyLines) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('%%')) continue
+    const line = stripInlineComment(rawLine).trim()
+    if (!line) continue
     const tMatch = /^title\s+(.+)$/i.exec(line)
     if (tMatch) { title = cleanLabel(tMatch[1]!); continue }
     const sMatch = /^"([^"]+)"\s*:\s*([0-9]+(?:\.[0-9]+)?)$/.exec(line)
@@ -712,7 +732,7 @@ export function parseMermaidDiagram(source: string): MermaidParseResult {
   }
   const lines = source.replace(/\r\n/g, '\n').split('\n')
   let firstIdx = 0
-  while (firstIdx < lines.length && (!lines[firstIdx]!.trim() || lines[firstIdx]!.trim().startsWith('%%'))) {
+  while (firstIdx < lines.length && !stripInlineComment(lines[firstIdx]!).trim()) {
     firstIdx += 1
   }
   let result: MermaidParseResult = { ok: false }

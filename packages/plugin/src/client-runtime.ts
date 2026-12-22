@@ -3224,7 +3224,7 @@ export class ClientModeRuntime {
         return {
           maxFileBytes: 0,
           maxMessageBytes: 0,
-          maxFiles: 0,
+          maxFiles: fileSupported ? 4 : 0,
           fileMaxBytes,
           fileSupported,
           ...(mode ? { transportMode: mode } : {}),
@@ -5843,6 +5843,9 @@ export class ClientModeRuntime {
         requiredSessionId ?? currentSessionId ?? this.codexOpenedSessions.get(selectionKey),
       )
       assertCurrent()
+      if (requiredSessionId !== undefined && (preferredSessionId !== requiredSessionId || workspace.workspaceId !== workspaceId)) {
+        throw new ClientModeError('SESSION_NOT_FOUND', 'Session unavailable.')
+      }
       if (borrowed) {
         await this.ensureConnected(
           remote.target.deviceId,
@@ -5864,6 +5867,7 @@ export class ClientModeRuntime {
         targetDeviceId: remote.target.deviceId,
         workspaceId,
         backend: 'codex',
+        ...(requiredSessionId === undefined ? {} : { exact: true }),
         ...(preferredSessionId === undefined ? {} : { sessionId: preferredSessionId }),
       }
       this.logger.info('CodeX virtual workspace opened', { targetDeviceId: shortId(remote.target.deviceId) })

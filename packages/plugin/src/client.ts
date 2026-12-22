@@ -507,10 +507,10 @@ window.__ModuleLoader__.load({
           if (!workspacesReady(workspaceSnapshot)
             || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
           const sessionSnapshot = ctx.sessions.list.getSnapshot()
-          if (pending.sessionId !== undefined && !sessionSnapshot.ids.includes(pending.sessionId)
-            && (pending.exact || sessionSnapshot.phase !== 'ready')) return
+          const listed = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
+          if (pending.sessionId !== undefined && !listed && sessionSnapshot.phase !== 'ready') return
 
-          if (pending.exact && !workspaceSnapshot.items.some(w => w.workspaceId === pending.workspaceId
+          if (pending.exact && listed && !workspaceSnapshot.items.some(w => w.workspaceId === pending.workspaceId
             && pending.sessionId && w.sessionIds?.includes(pending.sessionId))) return
           opening = true
           unsubscribeWorkspaces?.()
@@ -524,11 +524,10 @@ window.__ModuleLoader__.load({
             ? navigation.connectWorkspace(workspaceId)
             : ctx.workspaces.connectWorkspace(workspaceId)
           const { notification, ...selectionToConsume } = pending
-          const listed = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
-          // A workspace default must never stand in for the notification target.
+          // A workspace default must never stand in for the notification or exact target.
           const open = listed ? Promise.resolve(pending.sessionId!)
             : notification ? Promise.reject(new Error('Session unavailable'))
-              : connectWorkspace(pending.workspaceId)
+              : connectWorkspace(pending.workspaceId).then(connectedId => pending.exact ? pending.sessionId! : connectedId)
           void open.then(async sessionId => {
             if (disposed) return
             if (pending.exact) {

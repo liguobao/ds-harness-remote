@@ -95950,10 +95950,13 @@ function buildBoundedSnapshot(rawRecords, hasMore, throughSeq) {
 
 // packages/plugin/src/agent-manager/service.ts
 var agentHostInput = external_exports.object({ hostId: external_exports.string().min(1).max(256) }).strict();
+var codexSessionId = external_exports.string().min(1).max(290).refine((value) => parseCodexSessionId(value) !== void 0, {
+  message: "Invalid CodeX session identifier."
+});
 var openCodex = agentHostInput.extend({
   backend: external_exports.literal("codex"),
   workspaceId: external_exports.string().min(1).max(5e4),
-  sessionId: external_exports.string().min(1).max(290).optional()
+  sessionId: codexSessionId.optional()
 }).strict();
 var listCodexSessions = agentHostInput.extend({
   backend: external_exports.literal("codex"),
@@ -95969,9 +95972,6 @@ var codexWorkspaceTarget = agentHostInput.extend({
   backend: external_exports.literal("codex"),
   workspaceId: external_exports.string().min(1).max(5e4)
 }).strict();
-var codexSessionId = external_exports.string().min(1).max(290).refine((value) => parseCodexSessionId(value) !== void 0, {
-  message: "Invalid CodeX session identifier."
-});
 var codexSessionTarget = codexWorkspaceTarget.extend({
   sessionId: codexSessionId
 }).strict();
@@ -108829,7 +108829,7 @@ var ClientModeRuntime = class {
         return {
           maxFileBytes: 0,
           maxMessageBytes: 0,
-          maxFiles: 0,
+          maxFiles: fileSupported ? 4 : 0,
           fileMaxBytes,
           fileSupported,
           ...mode2 ? { transportMode: mode2 } : {},
@@ -111195,6 +111195,9 @@ var ClientModeRuntime = class {
         requiredSessionId ?? currentSessionId ?? this.codexOpenedSessions.get(selectionKey)
       );
       assertCurrent();
+      if (requiredSessionId !== void 0 && (preferredSessionId !== requiredSessionId || workspace2.workspaceId !== workspaceId)) {
+        throw new ClientModeError("SESSION_NOT_FOUND", "Session unavailable.");
+      }
       if (borrowed) {
         await this.ensureConnected(
           remote.target.deviceId,
@@ -111219,6 +111222,7 @@ var ClientModeRuntime = class {
         targetDeviceId: remote.target.deviceId,
         workspaceId,
         backend: "codex",
+        ...requiredSessionId === void 0 ? {} : { exact: true },
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
       this.logger.info("CodeX virtual workspace opened", { targetDeviceId: shortId(remote.target.deviceId) });

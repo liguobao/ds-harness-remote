@@ -23,6 +23,7 @@ import {
   parseMarkdownBlocks,
   parseTokenUsage,
   shortToolLabel,
+  WORKSPACE_GIT_DIFF_MAX_LINES,
 } from '../src/agent-manager/events.js'
 import {
   clampDrawerWidth,
@@ -459,6 +460,7 @@ it('deduplicates paginated session lists, tolerates corrupted saved entries and 
 
   const tab = m.open({ ...ws, sessionId: 's1' }, 'S1')
   tab.draft = 'keep'
+  tab.action = 'send'
   tab.receipt = { operationId: 'op', status: 'accepted' }
   m.resetReceipt(tab)
   expect(tab.receipt?.status).toBe('accepted')
@@ -5528,5 +5530,316 @@ describe('Phase 4 agent workbench modules', () => {
     }, () => 's-x', new AbortController().signal)
     expect(svcRes).toEqual({ operationId: rawOpId, status: 'rejected', reason: 'OPERATION_ID_CONFLICT' })
     expect(runSessionTool).not.toHaveBeenCalled()
+  })
+
+  it('deduplicates inline V3 tool-call blocks with subsequent tool/call and tool/result events', () => {
+    const records = [
+      {
+        type: 'assistant/message',
+        seq: 1,
+        truncated: false,
+        json: JSON.stringify({
+          event: {
+            seq: 1,
+            type: 'assistant/message',
+            data: {
+              message: {
+                content: [
+                  { type: 'tool-call', id: 'call_1', name: 'read_file', arguments: { path: 'a.ts' } },
+                  { type: 'tool-call', callId: 'call_2', name: 'tool', arguments: {} },
+                ],
+              },
+            },
+          },
+        }),
+      },
+      {
+        type: 'tool/call',
+        seq: 2,
+        truncated: false,
+        json: JSON.stringify({
+          event: { seq: 2, type: 'tool/call', data: { callId: 'call_1', toolName: 'read_file', arguments: { path: 'a.ts' } } },
+        }),
+      },
+      {
+        type: 'tool/result',
+        seq: 3,
+        truncated: false,
+        json: JSON.stringify({
+          event: { seq: 3, type: 'tool/result', data: { callId: 'call_1', output: 'ok' } },
+        }),
+      },
+      {
+        type: 'tool/call',
+        seq: 4,
+        truncated: false,
+        json: JSON.stringify({
+          event: { seq: 4, type: 'tool/call', data: { callId: 'call_2', toolName: 'bash', arguments: { command: 'ls' }, status: 'finished' } },
+        }),
+      },
+    ]
+    const timeline = buildTimeline(records)
+    const tools = timeline.filter(it => it.kind === 'tool')
+    expect(tools).toHaveLength(2)
+    expect(tools[0]).toMatchObject({ callId: 'call_1', name: 'read_file', status: 'done', outputText: 'ok' })
+    expect(tools[1]).toMatchObject({ callId: 'call_2', name: 'bash', status: 'done' })
+  })
+
+  it('treats image-only assistant replies with valid attachment refs as visible replies', () => {
+    const valid = {
+      type: 'assistant/message',
+      seq: 1,
+      truncated: false,
+      json: JSON.stringify({
+        event: { seq: 1, type: 'assistant/message', data: { message: { content: [{ type: 'image', attachmentId: 'img-1' }] } } },
+      }),
+    }
+    const invalid = {
+      type: 'assistant/message',
+      seq: 2,
+      truncated: false,
+      json: JSON.stringify({
+        event: { seq: 2, type: 'assistant/message', data: { message: { content: [{ type: 'image' }] } } },
+      }),
+    }
+    expect(hasVisibleAssistantReply(valid)).toBe(true)
+    expect(hasVisibleAssistantReply(invalid)).toBe(false)
+  })
+
+  it('supports custom maxLines in parseDiffLines up to WORKSPACE_GIT_DIFF_MAX_LINES while keeping default cap', () => {
+    const lines = ['@@ -1,500 +1,500 @@', ...Array.from({ length: 500 }, (_, i) => `+line ${i + 1}`)]
+    const diff = lines.join('\n')
+    expect(parseDiffLines(diff, true)).toHaveLength(400)
+    expect(parseDiffLines(diff, true, WORKSPACE_GIT_DIFF_MAX_LINES)).toHaveLength(501)
+  })
+
+  it('parses Mermaid flowcharts and state diagrams with trailing %% comments and :::class suffixes', () => {
+    const flow = parseMermaidDiagram('flowchart LR %% layout\nA[Start]:::primary --> B[End]:::done %% edge\n')
+    expect(flow.ok).toBe(true)
+    if (flow.ok && flow.diagram.kind === 'flowchart') {
+      expect(flow.diagram.nodes.map(n => n.id).sort()).toEqual(['A', 'B'])
+      expect(flow.diagram.edges).toHaveLength(1)
+    }
+    const state = parseMermaidDiagram('stateDiagram-v2\n[*] --> Idle:::ready %% init\nIdle:::ready --> Busy:::active : It\'s running %% go\n')
+    expect(state.ok).toBe(true)
+    if (state.ok && state.diagram.kind === 'state') {
+      expect(state.diagram.edges).toHaveLength(2)
+      expect(state.diagram.edges[1]?.label).toBe('It\'s running')
+      expect(state.diagram.nodes.map(n => n.id)).toContain('Idle')
+      expect(state.diagram.nodes.map(n => n.id)).toContain('Busy')
+    }
+    const quoted = parseMermaidDiagram('flowchart TD\nA["100%% done"]:::ok --> B[Next]\n')
+    expect(quoted.ok).toBe(true)
+    if (quoted.ok && quoted.diagram.kind === 'flowchart') {
+      expect(quoted.diagram.nodes.find(n => n.id === 'A')?.label).toBe('100%% done')
+    }
+  })
+
+  it('preserves draft on resetReceipt for interrupt/create and clears only for send', async () => {
+    const item = target('h1', 's1')
+    const control = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'agents.history') return page(1)
+      if (endpoint === 'agents.interrupt' || endpoint === 'agents.create' || endpoint === 'agents.send') {
+        throw new Error('timeout')
+      }
+      return {}
+    })
+    const m = new AgentManager('scope', control as Control, vi.fn())
+    const tab = m.open(item, 'Session')
+    await Promise.resolve()
+    tab.draft = 'follow-up draft'
+    await m.dispatch(tab, true)
+    expect(tab.receipt?.status).toBe('unknown')
+    expect(tab.action).toBe('interrupt')
+    m.resetReceipt(tab)
+    expect(tab.draft).toBe('follow-up draft')
+    expect(tab.receipt).toBeUndefined()
+
+    const wsTab = m.open({ hostId: 'h1', backend: 'harness', workspaceId: 'project' }, 'New')
+    wsTab.draft = 'create draft'
+    await m.dispatch(wsTab)
+    expect(wsTab.receipt?.status).toBe('unknown')
+    expect(wsTab.action).toBe('create')
+    m.resetReceipt(wsTab)
+    expect(wsTab.draft).toBe('create draft')
+
+    tab.draft = 'send draft'
+    await m.dispatch(tab)
+    expect(tab.receipt?.status).toBe('unknown')
+    expect(tab.action).toBe('send')
+    m.resetReceipt(tab)
+    expect(tab.draft).toBe('')
+    m.close()
+  })
+
+  it('refuses to remove unconfirmed local queue items', async () => {
+    const acpTarget: SessionTarget = { hostId: 'h1', backend: 'claude', workspaceId: 'w1', sessionId: 's1' }
+    const control = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'agents.history') return { status: 'running', records: [], nextCursor: null }
+      if (endpoint === 'agents.send') return { operationId: 'op', status: 'unknown' }
+      return {}
+    })
+    const m = new AgentManager('scope', control as Control, vi.fn())
+    const tab = m.open(acpTarget, 'ACP')
+    await vi.waitFor(() => expect(tab.reading).toBeUndefined())
+    tab.history = { status: 'running', records: [], nextCursor: null }
+    tab.draft = 'queued message'
+    await m.dispatch(tab)
+    expect(tab.localQueue).toHaveLength(1)
+    const item = tab.localQueue![0]!
+    item.unconfirmed = true
+    expect(await m.removeQueueItem(tab, item.id)).toBe(false)
+    expect(tab.localQueue).toHaveLength(1)
+    m.close()
+  })
+
+  it('refreshAll retries online hosts that previously failed expand or are passed in expandedHosts', async () => {
+    const workspaces = vi.fn()
+      .mockRejectedValueOnce(new Error('offline blip'))
+      .mockResolvedValueOnce({ workspaces: [{ hostId: 'h1', backend: 'harness', workspaceId: 'w1', title: 'W1' }], unavailable: [] })
+    const control = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'agents.hosts') return [{ hostId: 'h1', name: 'H1', online: true }, { hostId: 'h2', name: 'H2', online: false }]
+      if (endpoint === 'agents.workspaces') return workspaces()
+      return {}
+    })
+    const m = new AgentManager('scope', control as Control, vi.fn())
+    await m.discover()
+    await m.expand('h1')
+    expect(m.errors.has('h1')).toBe(true)
+    expect(m.catalogs.has('h1')).toBe(false)
+    await m.refreshAll(['h2'])
+    await Promise.resolve()
+    expect(workspaces).toHaveBeenCalledTimes(2)
+    expect(m.catalogs.has('h1')).toBe(true)
+    expect(m.errors.has('h1')).toBe(false)
+    m.close()
+  })
+
+  it('preserves earlier loaded history pages when re-opening or calling read(tab, false)', async () => {
+    const item = target('h1', 's1')
+    const cursor = { throughSeq: 2, beforeSeq: 2 }
+    const history = vi.fn()
+      .mockResolvedValueOnce({ ...page(2), nextCursor: cursor })
+      .mockResolvedValueOnce(page(1))
+      .mockResolvedValueOnce({ records: [...page(2).records, ...page(3).records], status: 'idle', nextCursor: cursor })
+    const control = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'agents.history') return history()
+      return {}
+    })
+    const m = new AgentManager('scope', control as Control, vi.fn())
+    const tab = m.open(item, 'Session')
+    await vi.waitFor(() => expect(tab.history?.records.map(r => r.seq)).toEqual([2]))
+    await m.read(tab, true)
+    expect(tab.history?.records.map(r => r.seq)).toEqual([1, 2])
+    m.open(item, 'Session')
+    await vi.waitFor(() => expect(tab.history?.records.map(r => r.seq)).toEqual([1, 2, 3]))
+    expect(tab.history?.nextCursor).toBeNull()
+    m.close()
+  })
+
+  it('allows workspace file upload on non-image ACP sessions while rejecting image upload', async () => {
+    const acpTarget: SessionTarget = { hostId: 'h1', backend: 'claude', workspaceId: 'w1', sessionId: 's1' }
+    const rt = Object.create(ClientModeRuntime.prototype) as unknown as {
+      computeAgentUploadLimits: (remote: unknown, backend: string) => { supported: boolean; fileSupported: boolean; maxFiles: number; maxFileBytes: number }
+    }
+    const limits = rt.computeAgentUploadLimits({
+      client: { getStats: () => ({ mode: 'relay' }) },
+      features: { memberRelayUpload: false },
+    }, 'claude')
+    expect(limits.supported).toBe(false)
+    expect(limits.fileSupported).toBe(true)
+    expect(limits.maxFiles).toBe(4)
+
+    const control = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'agents.history') return { status: 'idle', records: [], nextCursor: null }
+      if (endpoint === 'agents.controls') return { uploadLimits: limits }
+      if (endpoint === 'agents.uploadFile') return { status: 'accepted', name: 'note.txt', path: 'note.txt', bytes: 5 }
+      return {}
+    })
+    const m = new AgentManager('scope', control as Control, vi.fn())
+    const tab = m.open(acpTarget, 'ACP')
+    await Promise.resolve()
+    await m.loadControls(tab)
+    const imgRes = await m.uploadImage(tab, { name: 'a.png', mediaType: 'image/png', bytes: 10, data: 'AAAA' })
+    expect(imgRes).toEqual({ ok: false, reason: 'UPLOAD_UNAVAILABLE' })
+    const fileRes = await m.uploadFile(tab, { name: 'note.txt', mediaType: 'text/plain', bytes: 5, data: 'aGVsbG8=' })
+    expect(fileRes).toEqual({ ok: true })
+    m.close()
+  })
+
+  it('validates Codex sessionId on agents.open and fails closed in selectCodexWorkspace when missing', async () => {
+    const svcClient = {
+      openAgentCodexWorkspace: vi.fn(),
+    } as unknown as Parameters<typeof agentControl>[0]
+    await expect(agentControl(svcClient, 'agents.open', {
+      scope: 's1',
+      args: { hostId: 'h1', backend: 'codex', workspaceId: 'codex-workspace:project:p1', sessionId: 'invalid-id' },
+    }, () => 's1', new AbortController().signal)).rejects.toThrow()
+    expect(svcClient.openAgentCodexWorkspace).not.toHaveBeenCalled()
+
+    const rt = Object.create(ClientModeRuntime.prototype) as unknown as {
+      closed: boolean
+      connected: unknown
+      codexOpenGeneration: number
+      codexOpenedSessions: Map<string, string>
+      gatewaySwitch: { supportsCarrier: () => boolean }
+      host: undefined
+      logger: { info: ReturnType<typeof vi.fn> }
+      refreshRemoteFeatures: () => Promise<void>
+      remoteTypertGateway: () => unknown
+      codexHistoryCache: () => unknown
+      closeCodexVirtual: () => Promise<void>
+      closeCursorVirtual: () => Promise<void>
+      selectCodexTarget: () => void
+      status: () => Record<string, unknown>
+      pendingWorkspaceSelection: Record<string, unknown> | undefined
+      selectCodexWorkspace: (
+        remote: unknown,
+        workspaceId: string,
+        generation: number,
+        signal?: AbortSignal,
+        borrowed?: boolean,
+        assertAuthority?: () => void,
+        requiredSessionId?: string,
+      ) => Promise<Record<string, unknown>>
+    }
+    const { CodexVirtualHarness } = await import('../src/codex/virtual-harness.js')
+    const fakeVirtual = {
+      selectWorkspace: vi.fn(async () => ({ workspaceId: 'codex-workspace:project:p1', sessionIds: ['codex:thr_new'] })),
+      preferredSessionId: vi.fn(async () => 'codex:thr_new'),
+      close: vi.fn(async () => undefined),
+    }
+    const spy = vi.spyOn(CodexVirtualHarness, 'remote').mockReturnValue(fakeVirtual as unknown as ReturnType<typeof CodexVirtualHarness.remote>)
+    try {
+      rt.closed = false
+      rt.codexOpenGeneration = 1
+      rt.codexOpenedSessions = new Map()
+      rt.gatewaySwitch = { supportsCarrier: () => true }
+      rt.logger = { info: vi.fn() }
+      rt.refreshRemoteFeatures = async () => undefined
+      rt.remoteTypertGateway = () => ({})
+      rt.codexHistoryCache = () => ({})
+      rt.closeCodexVirtual = async () => undefined
+      rt.closeCursorVirtual = async () => undefined
+      rt.selectCodexTarget = () => undefined
+      rt.status = () => ({ mode: 'remote' })
+      const remote = { client: {}, target: { deviceId: 'h1', name: 'H1' }, features: { codex: true } }
+      rt.connected = remote
+      await expect(rt.selectCodexWorkspace(remote, 'codex-workspace:project:p1', 1, undefined, false, undefined, 'codex:thr_old'))
+        .rejects.toThrow('Session unavailable.')
+      expect(fakeVirtual.close).toHaveBeenCalledTimes(1)
+      expect(rt.pendingWorkspaceSelection).toBeUndefined()
+
+      await rt.selectCodexWorkspace(remote, 'codex-workspace:project:p1', 1, undefined, false, undefined, 'codex:thr_new')
+      expect(rt.pendingWorkspaceSelection).toEqual({
+        targetDeviceId: 'h1',
+        workspaceId: 'codex-workspace:project:p1',
+        backend: 'codex',
+        exact: true,
+        sessionId: 'codex:thr_new',
+      })
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

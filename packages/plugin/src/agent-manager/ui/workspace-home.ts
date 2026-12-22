@@ -36,22 +36,24 @@ export function createWorkspaceHome(React: ClientReact, t: Translate, icons: Ico
     const list = m.lists.get(wsKey)
     const archivedState = m.archivedLists.get(wsKey)
     const searchState = m.searchResults.get(wsKey)
+    const [prevWsKey, setPrevWsKey] = React.useState(wsKey)
     const [filter, setFilter] = React.useState('')
     const [visibleCount, setVisibleCount] = React.useState(WORKSPACE_HOME_SESSIONS_INITIAL)
     const [archivedOpen, setArchivedOpen] = React.useState(false)
 
-    React.useEffect(() => {
+    if (prevWsKey !== wsKey) {
+      setPrevWsKey(wsKey)
       setFilter('')
       setVisibleCount(WORKSPACE_HOME_SESSIONS_INITIAL)
       setArchivedOpen(false)
-    }, [wsKey])
+    }
 
     // Auto-reload when Archived panel is open and gets invalidated (e.g. after archiving a session here).
     React.useEffect(() => {
-      if (caps.unarchive && archivedOpen && !archivedState && !m.archivedLists.get(wsKey)?.loading) {
+      if (prevWsKey === wsKey && caps.unarchive && archivedOpen && !archivedState && !m.archivedLists.get(wsKey)?.loading) {
         void m.loadArchivedSessions(tab.target, false)
       }
-    }, [caps.unarchive, archivedOpen, archivedState, m, tab.target, wsKey])
+    }, [prevWsKey, caps.unarchive, archivedOpen, archivedState, m, tab.target, wsKey])
 
     const allSessions = list ? sortThreadsForSidebar(list.sessions) : []
     const q = filter.trim().toLowerCase()
@@ -269,13 +271,13 @@ export function createWorkspaceHome(React: ClientReact, t: Translate, icons: Ico
           h('span', { className: 'agToolChevron' }, icons.chevronRight(11)),
           icons.archive(12),
           h('span', null, t('agentArchivedSessions')),
-          archivedState && !archivedState.loading && !archivedState.error
+          archivedState && (archivedState.sessions.length > 0 || (!archivedState.loading && !archivedState.error))
             ? h('span', { className: 'agNavBadge' }, `${archivedState.sessions.length}${archivedState.nextOffset != null ? '+' : ''}`)
             : null),
         h('div', { className: 'agArchivedBody' },
           archivedState?.loading && archivedState.sessions.length === 0
             ? h('div', { className: 'agSidebarEmpty' }, t('agentWaiting'))
-            : archivedState?.error
+            : archivedState?.error && archivedState.sessions.length === 0
               ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
                 h('span', { className: 'agSidebarError' }, t('agentActionFailed')),
                 h('button', {
@@ -313,13 +315,21 @@ export function createWorkspaceHome(React: ClientReact, t: Translate, icons: Ico
                               },
                             }, icons.restore(11), t('agentUnarchiveSession'))))
                       })),
-                    archivedState.nextOffset != null ? h('div', { style: { paddingTop: 6 } },
-                      h('button', {
-                        type: 'button',
-                        className: 'agBtn',
-                        disabled: !!archivedState.loading,
-                        onClick: () => void m.loadArchivedSessions(tab.target, true),
-                      }, archivedState.loading ? t('agentWaiting') : t('agentShowMore'))) : null)
+                    archivedState.error
+                      ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, paddingTop: 6 } },
+                        h('span', { className: 'agSidebarError' }, t('agentActionFailed')),
+                        h('button', {
+                          type: 'button',
+                          className: 'agBtn isGhost isSm',
+                          onClick: () => void m.loadArchivedSessions(tab.target, true),
+                        }, icons.refresh(11), t('refreshRemoteShort')))
+                      : archivedState.nextOffset != null ? h('div', { style: { paddingTop: 6 } },
+                        h('button', {
+                          type: 'button',
+                          className: 'agBtn',
+                          disabled: !!archivedState.loading,
+                          onClick: () => void m.loadArchivedSessions(tab.target, true),
+                        }, archivedState.loading ? t('agentWaiting') : t('agentShowMore'))) : null)
                   : null)) : null))
   }
 }

@@ -30,6 +30,7 @@ export type SidebarProps = {
   onOpenAddWorkspace: (hostId: string, hostLabel: string) => void
   onRequestRename: (target: { hostId: string; backend: string; workspaceId: string; sessionId: string }, currentTitle: string) => void
   onRequestArchive: (target: { hostId: string; backend: string; workspaceId: string; sessionId: string }, title: string) => void
+  actionErrors: Record<string, string>
   onActionError: (tabKey: string, message?: string) => void
   onRemoteSettings: () => void
   hostLabel: (hostId: string) => string
@@ -138,7 +139,7 @@ export function createSidebar(
             className: 'agIconBtn',
             title: t('refreshRemoteShort'),
             'aria-label': t('refreshRemoteShort'),
-            onClick: () => void m.refreshAll(),
+            onClick: () => void m.refreshAll(props.expandedHosts),
           }, icons.refresh(13)),
           h('button', {
             type: 'button',
@@ -289,7 +290,8 @@ export function createSidebar(
                 onSelect: () => props.onRequestArchive(target, rowTitle),
               })
             }
-            return h('div', { key: row.sessionId, className: 'agThreadRow' + (m.selected === rowKey ? ' isSelected' : '') },
+            const rowError = m.selected !== rowKey ? props.actionErrors[rowKey] : undefined
+            const rowEl = h('div', { key: row.sessionId, className: 'agThreadRow' + (m.selected === rowKey ? ' isSelected' : '') },
               h('button', {
                 type: 'button',
                 className: 'agThreadBtn',
@@ -310,6 +312,18 @@ export function createSidebar(
                   minWidth: 164,
                   options: menuOpts,
                 })) : null)
+            if (!rowError) return rowEl
+            return h(React.Fragment, { key: row.sessionId },
+              rowEl,
+              h('div', { className: 'agSidebarError', role: 'alert', style: { display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 18 } },
+                h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, rowError),
+                h('button', {
+                  type: 'button',
+                  className: 'agIconBtn isSm',
+                  title: t('close'),
+                  'aria-label': t('close'),
+                  onClick: () => props.onActionError(rowKey, undefined),
+                }, icons.close(10))))
           }),
           (hasMoreLocal || hasMoreRemote) ? h('button', {
             type: 'button',
@@ -460,7 +474,15 @@ export function createSidebar(
             }, icons.plus(12)) : null),
           isOpen ? h('div', { className: 'agHostChildren' },
             hostLoading && !catalog ? h('div', { className: 'agSidebarEmpty' }, t('agentThreadsLoading')) : null,
-            hostError || !online ? h('div', { className: 'agSidebarError' }, t('agentUnavailable')) : null,
+            !online ? h('div', { className: 'agSidebarError' }, t('agentUnavailable'))
+              : hostError ? h('div', { className: 'agSidebarError', style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                h('span', null, t('agentUnavailable')),
+                h('button', {
+                  type: 'button',
+                  className: 'agThreadPager',
+                  style: { color: 'var(--ag-muted)' },
+                  onClick: () => void m.expand(hostId),
+                }, t('refreshRemoteShort'))) : null,
             ...shownWs.map(renderWorkspaceBlock),
             allWs.length > WORKSPACE_GROUP_INITIAL ? h('div', { style: { display: 'flex', gap: 6, paddingLeft: 4 } },
               remainingWs > 0 ? h('button', {
@@ -487,7 +509,7 @@ export function createSidebar(
           className: 'agIconBtn isSm',
           title: t('refreshRemoteShort'),
           'aria-label': t('refreshRemoteShort'),
-          onClick: () => void m.refreshAll(),
+          onClick: () => void m.refreshAll(props.expandedHosts),
         }, icons.refresh(12)),
         h('button', {
           type: 'button',

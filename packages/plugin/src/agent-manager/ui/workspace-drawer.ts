@@ -1,6 +1,6 @@
 import type { Translate } from '../../client-locale.js'
 import type { ClientReact } from '../../client/types.js'
-import { parseDiffLines, type DiffRenderLine } from '../events.js'
+import { parseDiffLines, WORKSPACE_GIT_DIFF_MAX_LINES, type DiffRenderLine } from '../events.js'
 import type {
   AgentManager,
   GitDiff,
@@ -76,6 +76,8 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
     const [activeTurnId, setActiveTurnId] = React.useState<string | null>(null)
     const [gitLoading, setGitLoading] = React.useState(false)
     const [gitError, setGitError] = React.useState<string | null>(null)
+    const [turnsLoading, setTurnsLoading] = React.useState(false)
+    const [turnsError, setTurnsError] = React.useState<string | null>(null)
     const [selectedFile, setSelectedFile] = React.useState<GitFileEntry | null>(null)
     const [gitDiff, setGitDiff] = React.useState<GitDiff | null>(null)
     const [diffLoading, setDiffLoading] = React.useState(false)
@@ -123,7 +125,10 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
       setGitStatus(null)
       setGitTurns(null)
       setActiveTurnId(null)
+      setGitLoading(false)
       setGitError(null)
+      setTurnsLoading(false)
+      setTurnsError(null)
       setSelectedFile(null)
       setGitDiff(null)
       setDiffError(null)
@@ -172,14 +177,19 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
       if (mode !== 'changes' || !sessionId || !targetRef.current) return
       const ac = new AbortController()
       const target = targetRef.current
+      setTurnsLoading(true)
+      setTurnsError(null)
       void m.getGitTurns(target, ac.signal).then(turnsRes => {
         if (ac.signal.aborted) return
         setGitTurns(turnsRes)
+        setTurnsLoading(false)
         setActiveTurnId(prev => (prev && turnsRes.turns.some(tn => tn.turnId === prev))
           ? prev
           : (turnsRes.turns.at(-1)?.turnId ?? null))
       }, () => {
-        /* Turns are optional; ignore unsupported errors gracefully. */
+        if (ac.signal.aborted) return
+        setTurnsError(t('agentDrawerError'))
+        setTurnsLoading(false)
       })
       return () => ac.abort()
     }, [m, mode, tabKey, sessionId, gitRev])
@@ -351,7 +361,11 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
       const truncated = changesView === 'turns' ? !!activeTurn?.truncated : !!gitStatus?.truncated
 
       if (selectedFile) {
-        const diffLines = (gitDiff && !gitDiff.isBinary && gitDiff.diff ? parseDiffLines(gitDiff.diff, true) : undefined) ?? []
+        const normalizedDiff = gitDiff && !gitDiff.isBinary && gitDiff.diff ? gitDiff.diff.replace(/\r\n/g, '\n') : ''
+        const rawDiffLines = normalizedDiff ? normalizedDiff.split('\n') : []
+        if (rawDiffLines.length > 1 && rawDiffLines.at(-1) === '') rawDiffLines.pop()
+        const diffLines = (normalizedDiff ? parseDiffLines(normalizedDiff, true, WORKSPACE_GIT_DIFF_MAX_LINES) : undefined) ?? []
+        const diffTruncated = !!gitDiff?.truncated || rawDiffLines.length > diffLines.length
         const badge = statusBadgeOf(selectedFile.status)
         const fileAdd = selectedFile.additions ?? gitDiff?.additions
         const fileDel = selectedFile.deletions ?? gitDiff?.deletions
@@ -389,7 +403,7 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
                 : gitDiff?.isBinary ? h('div', { className: 'agDrawerState' }, t('agentGitBinaryFile'))
                   : diffLines.length === 0 ? h('div', { className: 'agDrawerState' }, t('agentGitEmptyDiff'))
                     : renderDiff(diffLines, `gd-${selectedFile.path}`),
-            gitDiff?.truncated ? h('div', { className: 'agDrawerNote' }, t('agentGitTruncated')) : null))
+            diffTruncated ? h('div', { className: 'agDrawerNote' }, t('agentGitTruncated')) : null))
       }
 
       const totalFiles = changesView === 'turns' ? (activeTurn?.totalFiles ?? files.length) : (gitStatus?.totalFiles ?? files.length)
@@ -433,9 +447,9 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
             onClick: () => { setActiveTurnId(tn.turnId); setSelectedFile(null) },
           }, `#${tn.turnIndex}`, ` +${tn.totalAdditions}/-${tn.totalDeletions}`))) : null,
         h('div', { className: 'agDrawerScroll' },
-          gitLoading && !gitStatus ? h('div', { className: 'agDrawerState' }, t('agentWaiting'))
-            : gitError ? h('div', { className: 'agDrawerState isErr' }, gitError)
-              : gitStatus && !gitStatus.isGitRepo ? h('div', { className: 'agDrawerState' }, t('agentGitNotRepo'))
+          changesView === 'turns'
+            ? (turnsLoading && !gitTurns ? h('div', { className: 'agDrawerState' }, t('agentWaiting'))
+              : turnsError && turns.length === 0 ? h('div', { className: 'agDrawerState isErr' }, turnsError)
                 : files.length === 0 ? h('div', { className: 'agDrawerState' }, t('agentGitNoChanges'))
                   : h('div', { className: 'agDrawerList' },
                     ...files.map(entry => {
@@ -453,7 +467,28 @@ export function createWorkspaceDrawer(React: ClientReact, t: Translate, icons: I
                         : h('span', { className: 'agDiffStat' },
                           entry.additions !== null && entry.additions > 0 ? h('span', { className: 'agDiffAdd' }, `+${entry.additions}`) : null,
                           entry.deletions !== null && entry.deletions > 0 ? h('span', { className: 'agDiffDel' }, `-${entry.deletions}`) : null))
-                    })),
+                    })))
+            : (gitLoading && !gitStatus ? h('div', { className: 'agDrawerState' }, t('agentWaiting'))
+              : gitError ? h('div', { className: 'agDrawerState isErr' }, gitError)
+                : gitStatus && !gitStatus.isGitRepo ? h('div', { className: 'agDrawerState' }, t('agentGitNotRepo'))
+                  : files.length === 0 ? h('div', { className: 'agDrawerState' }, t('agentGitNoChanges'))
+                    : h('div', { className: 'agDrawerList' },
+                      ...files.map(entry => {
+                        const badge = statusBadgeOf(entry.status)
+                        return h('button', {
+                          key: `${entry.status}:${entry.path}`,
+                          type: 'button',
+                          className: 'agGitFileRow',
+                          onClick: () => setSelectedFile(entry),
+                        },
+                        h('span', { className: `agGitBadge ${badge.cls}` }, badge.code),
+                        h('span', { className: 'agGitFilePath', title: entry.oldPath ? `${entry.oldPath} → ${entry.path}` : entry.path }, entry.path),
+                        entry.isBinary
+                          ? h('span', { className: 'agTag' }, 'BIN')
+                          : h('span', { className: 'agDiffStat' },
+                            entry.additions !== null && entry.additions > 0 ? h('span', { className: 'agDiffAdd' }, `+${entry.additions}`) : null,
+                            entry.deletions !== null && entry.deletions > 0 ? h('span', { className: 'agDiffDel' }, `-${entry.deletions}`) : null))
+                      }))),
           truncated ? h('div', { className: 'agDrawerNote' }, t('agentGitTruncated')) : null))
     }
 

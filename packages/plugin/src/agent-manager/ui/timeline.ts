@@ -66,12 +66,13 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
     const [loadingOlder, setLoadingOlder] = React.useState(false)
     const [searchQuery, setSearchQuery] = React.useState('')
     const [searchIdx, setSearchIdx] = React.useState(0)
+    const [pendingJump, setPendingJump] = React.useState<{ tabKey: string; seq: number; itemKey?: string; stepKey?: string; nonce: number } | null>(null)
     const searchInputRef = React.useRef<HTMLInputElement | null>(null)
     const scrollRef = React.useRef<HTMLDivElement | null>(null)
     const stickyRef = React.useRef(true)
     const prevKeyRef = React.useRef<string | undefined>(undefined)
     const runStartRef = React.useRef<number | null>(null)
-    const anchorRef = React.useRef<{ prevHeight: number; prevTop: number } | null>(null)
+    const anchorRef = React.useRef<{ prevFirstSeq: number | undefined; prevHeight: number; prevTop: number; anchorElTop?: number } | null>(null)
 
     const isLive = status === 'running' || (status !== 'needs_user_input' && !!tab.liveDelta)
     const isReading = !!tab.reading
@@ -201,26 +202,39 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
       if (stepKey) {
         setStepToggles(prev => prev[stepKey] === true ? prev : { ...prev, [stepKey]: true })
       }
-      requestAnimationFrame(() => {
+      setPendingJump(prev => ({ tabKey, seq, itemKey, stepKey, nonce: (prev?.nonce ?? 0) + 1 }))
+    }, [tabKey])
+
+    React.useEffect(() => {
+      if (!pendingJump) return
+      if (pendingJump.tabKey !== tabKey) {
+        setPendingJump(null)
+        return
+      }
+      if (pendingJump.stepKey && stepToggles[pendingJump.stepKey] !== true) return
+      const target = pendingJump
+      const raf = requestAnimationFrame(() => {
         const root = scrollRef.current
         if (!root) return
         let el: Element | null = null
-        if (itemKey) {
+        if (target.itemKey) {
           const candidates = root.querySelectorAll('[data-timeline-key]')
           for (let ci = 0; ci < candidates.length; ci++) {
             const candidate = candidates.item(ci)
-            if (candidate && candidate.getAttribute('data-timeline-key') === itemKey) {
+            if (candidate && candidate.getAttribute('data-timeline-key') === target.itemKey) {
               el = candidate
               break
             }
           }
         }
-        if (!el) el = root.querySelector(`[data-timeline-seq="${seq}"]`)
+        if (!el) el = root.querySelector(`[data-timeline-seq="${target.seq}"]`)
         if (el && typeof (el as HTMLElement).scrollIntoView === 'function') {
           ;(el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' })
         }
+        setPendingJump(cur => cur?.nonce === target.nonce ? null : cur)
       })
-    }, [])
+      return () => cancelAnimationFrame(raf)
+    }, [pendingJump, stepToggles, tabKey])
 
     const activeMatchSeq = activeMatch?.seq
     const activeMatchKey = activeMatch?.itemKey
@@ -264,12 +278,22 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
         return
       }
       if (anchorRef.current) {
-        const { prevHeight, prevTop } = anchorRef.current
-        if (box.scrollHeight > prevHeight) {
-          box.scrollTop = box.scrollHeight - prevHeight + prevTop
+        const anchor = anchorRef.current
+        const prepended = firstSeq !== undefined && anchor.prevFirstSeq !== undefined && firstSeq < anchor.prevFirstSeq
+        if (prepended) {
+          const anchorEl = box.querySelector(`[data-timeline-seq="${anchor.prevFirstSeq}"]`)
+          const rect = anchorEl?.getBoundingClientRect()
+          if (anchorEl && rect && rect.height > 0 && anchor.anchorElTop !== undefined) {
+            box.scrollTop += (rect.top - box.getBoundingClientRect().top) - anchor.anchorElTop
+          } else if (box.scrollHeight > anchor.prevHeight) {
+            box.scrollTop = box.scrollHeight - anchor.prevHeight + anchor.prevTop
+          }
           anchorRef.current = null
         } else if (!isReading && !loadingOlder) {
           anchorRef.current = null
+        } else {
+          anchor.prevHeight = box.scrollHeight
+          anchor.prevTop = box.scrollTop
         }
         return
       }
@@ -284,7 +308,15 @@ export function createTimeline(React: ClientReact, t: Translate, icons: IconSet)
       const box = scrollRef.current
       stickyRef.current = false
       if (box) {
-        anchorRef.current = { prevHeight: box.scrollHeight, prevTop: box.scrollTop }
+        const anchorEl = firstSeq !== undefined ? box.querySelector(`[data-timeline-seq="${firstSeq}"]`) : null
+        const rect = anchorEl?.getBoundingClientRect()
+        const anchorElTop = rect && rect.height > 0 ? rect.top - box.getBoundingClientRect().top : undefined
+        anchorRef.current = {
+          prevFirstSeq: firstSeq,
+          prevHeight: box.scrollHeight,
+          prevTop: box.scrollTop,
+          ...(anchorElTop !== undefined ? { anchorElTop } : {}),
+        }
       }
       setLoadingOlder(true)
       void m.read(tab, true).finally(() => setLoadingOlder(false))

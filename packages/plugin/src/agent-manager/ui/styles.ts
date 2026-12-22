@@ -815,7 +815,10 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents {
 .dshAgents .agProse h1 { font-size: 17px; }
 .dshAgents .agProse h2 { font-size: 15px; }
 .dshAgents .agProse h3, .dshAgents .agProse h4 { font-size: 13.5px; }
-.dshAgents .agProse ul, .dshAgents .agProse ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+.dshAgents .agProse ul, .dshAgents .agProse ol { margin: 0; padding-left: 20px; }
+.dshAgents .agProse ul { list-style-type: disc; }
+.dshAgents .agProse ol { list-style-type: decimal; }
+.dshAgents .agProse li + li { margin-top: 3px; }
 .dshAgents .agProse blockquote {
   margin: 0;
   padding: 4px 12px;

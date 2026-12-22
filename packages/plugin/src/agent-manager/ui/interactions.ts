@@ -78,7 +78,7 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
           const draftKey = `${key}:${item.id}`
           const draft = questionDrafts[draftKey] ?? { selected: {}, custom: {} }
           const questions = item.questions ?? []
-          const hasAnswer = questions.some(q => (draft.selected[q.id]?.length ?? 0) > 0 || !!(draft.custom[q.id]?.trim()))
+          const hasAnswer = questions.length > 0 && questions.every(q => (draft.selected[q.id]?.length ?? 0) > 0 || !!(draft.custom[q.id]?.trim()))
           const remaining = item.deadline !== undefined ? Math.max(0, Math.ceil((item.deadline - now) / 1000)) : undefined
           const expired = item.state === 'open' && remaining === 0
           const attend = () => {
@@ -113,7 +113,14 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
                           const nextList = q.multiSelect
                             ? (prevList.includes(opt.label) ? prevList.filter(v => v !== opt.label) : [...prevList, opt.label])
                             : [opt.label]
-                          return { ...prev, [draftKey]: { ...cur, selected: { ...cur.selected, [q.id]: nextList } } }
+                          return {
+                            ...prev,
+                            [draftKey]: {
+                              ...cur,
+                              selected: { ...cur.selected, [q.id]: nextList },
+                              custom: q.multiSelect ? cur.custom : { ...cur.custom, [q.id]: '' },
+                            },
+                          }
                         })
                       },
                     },
@@ -133,7 +140,14 @@ export function createInteractions(React: ClientReact, t: Translate, icons: Icon
                     const val = (e.target as HTMLInputElement).value
                     setQuestionDrafts(prev => {
                       const cur = prev[draftKey] ?? { selected: {}, custom: {} }
-                      return { ...prev, [draftKey]: { ...cur, custom: { ...cur.custom, [q.id]: val } } }
+                      return {
+                        ...prev,
+                        [draftKey]: {
+                          ...cur,
+                          selected: (!q.multiSelect && val.length > 0) ? { ...cur.selected, [q.id]: [] } : cur.selected,
+                          custom: { ...cur.custom, [q.id]: val },
+                        },
+                      }
                     })
                   },
                 }))

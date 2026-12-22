@@ -135,6 +135,7 @@ export function createModals(
                   onClick: () => props.onLoadDir(addWs.hostId, addWs.backend, entry.path, true),
                 }, icons.folder(12), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, entry.name)))
               : h('div', { className: 'agSidebarEmpty', style: { padding: 8 } }, t('agentEmpty'))),
+        addWs.listing?.truncated ? h('div', { className: 'agSidebarEmpty', style: { padding: '4px 2px 0' } }, t('directoryTruncated')) : null,
         addWs.error ? h('div', { className: 'agInteractionErr' }, addWs.error) : null,
         h('div', { className: 'agModalActions' },
           h('button', { type: 'button', className: 'agBtn', disabled: addWs.saving, onClick: () => props.onUpdateAddWs(() => null) }, t('agentConfirmCancel')),

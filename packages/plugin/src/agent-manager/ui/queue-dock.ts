@@ -100,7 +100,7 @@ export function createQueueDock(
 
     const tabFrozen = tab.busy || uncertain(tab.receipt) || m.loading.has('native')
     const showPaused = !isHarness && !!tab.queuePaused
-    const hasLocalClearable = !isHarness && items.some(item => !item.sending)
+    const hasLocalClearable = !isHarness && items.some(item => !item.sending && !item.unconfirmed)
 
     const cancelEdit = () => {
       setEditingId(null)
@@ -154,7 +154,7 @@ export function createQueueDock(
           const itemBusy = item.sending || !!item.busyOp || (isEditing && savingEdit)
           const editDisabled = itemBusy || item.unconfirmed || (isHarness && (tabFrozen || item.attachmentCount > 0 || !!item.truncated))
           const steerDisabled = itemBusy || item.unconfirmed || (!isHarness && tabFrozen)
-          const removeDisabled = itemBusy
+          const removeDisabled = itemBusy || item.unconfirmed
           const displayPreview = item.text.replace(/\s+/gu, ' ').trim() || (item.attachmentCount > 0 ? `[${item.attachmentCount}]` : '…')
 
           if (isEditing) {

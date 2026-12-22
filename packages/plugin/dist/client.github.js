@@ -11442,7 +11442,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     let data = asRecord(env.event.data), content = asRecord(data?.message)?.content ?? data?.content;
     return typeof content == "string" ? content.trim().length > 0 : Array.isArray(content) ? content.some((item) => {
       let b = asRecord(item);
-      return b?.type === "text" && typeof b.text == "string" && b.text.trim().length > 0;
+      return b ? b.type === "text" && typeof b.text == "string" && b.text.trim().length > 0 || b.type === "image" && extractImageRef(b) !== void 0 : !1;
     }) : !1;
   }
   function buildTimeline(records) {
@@ -11484,18 +11484,29 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
       if (row.type === "tool/call") {
         let callId = callIdOf(data), name = typeof data.toolName == "string" && data.toolName || typeof data.name == "string" && data.name || "tool", rawArgs = data.arguments ?? data.args ?? data.input, status = data.status === "failed" ? "failed" : data.status === "finished" ? "done" : "running";
-        name === "ask_user_question" && items.push({ kind: "approval", seq: row.seq, phase: "asked", label: "ask_user_question" }), pushTool({
-          kind: "tool",
-          seq: row.seq,
-          callId,
-          name,
-          summary: summarizeArgs(name, rawArgs, viewDescription),
-          argsText: formatJsonValue(rawArgs),
-          outputText: "",
-          diffLines: extractEditToolDiff(name, rawArgs),
-          status,
-          truncated: row.truncated
-        });
+        name === "ask_user_question" && items.push({ kind: "approval", seq: row.seq, phase: "asked", label: "ask_user_question" });
+        let existing = callId ? toolByCallId.get(callId) : void 0;
+        if (existing) {
+          name && name !== "tool" && (existing.name = name);
+          let summary = summarizeArgs(existing.name, rawArgs, viewDescription);
+          summary && (!existing.summary || viewDescription || summary.length > existing.summary.length) && (existing.summary = summary);
+          let argsText = formatJsonValue(rawArgs);
+          argsText && (!existing.argsText || argsText.length >= existing.argsText.length) && (existing.argsText = argsText);
+          let diffLines = extractEditToolDiff(existing.name, rawArgs);
+          diffLines && !existing.diffLines && (existing.diffLines = diffLines), (existing.status === "running" || status !== "running") && (existing.status = status), row.truncated && (existing.truncated = !0);
+        } else
+          pushTool({
+            kind: "tool",
+            seq: row.seq,
+            callId,
+            name,
+            summary: summarizeArgs(name, rawArgs, viewDescription),
+            argsText: formatJsonValue(rawArgs),
+            outputText: "",
+            diffLines: extractEditToolDiff(name, rawArgs),
+            status,
+            truncated: row.truncated
+          });
         continue;
       }
       if (row.type === "tool/result") {
@@ -11570,7 +11581,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
                 let ref = extractImageRef(b);
                 ref && imageRefs.push(ref);
               } else if (b.type === "tool-call" || b.type === "tool_use") {
-                let callId = typeof b.toolCallId == "string" ? b.toolCallId : typeof b.id == "string" ? b.id : void 0, name = typeof b.toolName == "string" && b.toolName || typeof b.name == "string" && b.name || "tool";
+                let callId = typeof b.toolCallId == "string" && b.toolCallId || typeof b.callId == "string" && b.callId || typeof b.id == "string" && b.id || void 0, name = typeof b.toolName == "string" && b.toolName || typeof b.name == "string" && b.name || "tool";
                 inlineCalls.push({ callId, name, args: b.arguments ?? b.args ?? b.input });
               }
             }
@@ -11701,7 +11712,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
     }
     return alignments;
   }
-  var MAX_DIFF_LINES = 400, DIFF_TOOL_RE = /(?:^|[_:./])(?:edit_file|edit|replace_file_content|multi_replace_file_content|str_replace|patch_file|apply_patch|patch)$/i;
+  var MAX_DIFF_LINES = 400, WORKSPACE_GIT_DIFF_MAX_LINES = 2500, DIFF_TOOL_RE = /(?:^|[_:./])(?:edit_file|edit|replace_file_content|multi_replace_file_content|str_replace|patch_file|apply_patch|patch)$/i;
   function extractImageRef(block) {
     let att = asRecord(block.attachment), rawId = typeof att?.attachmentId == "string" ? att.attachmentId : typeof block.attachmentId == "string" ? block.attachmentId : void 0;
     if (!rawId || rawId.length > 256 || /[\r\n\0]/u.test(rawId)) return;
@@ -11714,7 +11725,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       ...height !== void 0 ? { height } : {}
     };
   }
-  function parseDiffLines(text, force = !1) {
+  function parseDiffLines(text, force = !1, maxLines = MAX_DIFF_LINES) {
     let rawLines = text.replace(/\r\n/g, `
 `).split(`
 `);
@@ -11723,7 +11734,7 @@ ${text}` : text), !existing.diffLines && text && (existing.diffLines = parseDiff
       if (!hasHunk && !hasGitDiff && !hasPairHeaders && !hasSimpleDiff) return;
     }
     let isMetaHeader = (line) => line.startsWith("diff ") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("Binary files ") || line.startsWith("new file mode ") || line.startsWith("deleted file mode ") || line.startsWith("old mode ") || line.startsWith("new mode ") || line.startsWith("similarity index ") || line.startsWith("dissimilarity index ") || line.startsWith("rename from ") || line.startsWith("rename to ") || line.startsWith("copy from ") || line.startsWith("copy to "), out = [], oldNum, newNum, remainingOld = 0, remainingNew = 0, inHunk = () => remainingOld > 0 || remainingNew > 0;
-    for (let line of rawLines.slice(0, MAX_DIFF_LINES))
+    for (let line of rawLines.slice(0, maxLines))
       if (!inHunk() && isMetaHeader(line))
         oldNum = void 0, newNum = void 0, remainingOld = 0, remainingNew = 0, out.push({ kind: "meta", text: line });
       else if (line.startsWith("@@")) {
@@ -12964,9 +12975,15 @@ ${body}` : header;
         this.hosts = await this.call("hosts", {});
       });
     }
-    refreshAll() {
+    refreshAll(expandedHosts) {
       this.watch.refreshAll();
-      for (let hostId of this.catalogs.keys()) this.expand(hostId);
+      let onlineById = new Map((this.hosts ?? []).map((row) => [row.hostId, row.online])), toExpand = new Set(this.catalogs.keys());
+      if (expandedHosts)
+        for (let hostId of expandedHosts)
+          onlineById.get(hostId) !== !1 && toExpand.add(hostId);
+      for (let [hostId, online] of onlineById)
+        online && this.errors.has(hostId) && toExpand.add(hostId);
+      for (let hostId of toExpand) this.expand(hostId);
       return this.discover();
     }
     expand(hostId) {
@@ -13338,7 +13355,10 @@ ${body}` : header;
         return revoke(input.previewUrl), { ok: !1, reason: "UPLOAD_UNCONFIRMED" };
       if (!ALLOWED_IMAGE_MIMES.has(input.mediaType))
         return revoke(input.previewUrl), { ok: !1, reason: "UNSUPPORTED_MIME" };
-      let limits = this.uploadLimitsFor(tab), activeUploads = existing.filter((u) => u.status === "ready" || u.status === "uploading");
+      let limits = this.uploadLimitsFor(tab);
+      if (!limits.supported)
+        return revoke(input.previewUrl), { ok: !1, reason: "UPLOAD_UNAVAILABLE" };
+      let activeUploads = existing.filter((u) => u.status === "ready" || u.status === "uploading");
       if (activeUploads.length >= limits.maxFiles)
         return revoke(input.previewUrl), { ok: !1, reason: "UPLOAD_MAX_FILES" };
       let totalBytes = activeUploads.reduce((sum, u) => sum + u.bytes, 0);
@@ -13752,6 +13772,14 @@ ${body}` : header;
     cancelPeek(key) {
       this.peeks.get(key)?.abort(), this.peeks.delete(key);
     }
+    mergeHistoryTail(old, page2) {
+      let first = page2.records[0]?.seq;
+      return old && first !== void 0 && page2.nextCursor && old.records.some((row) => row.seq === first) ? {
+        ...page2,
+        records: [...old.records.filter((row) => row.seq < first), ...page2.records],
+        nextCursor: old.nextCursor
+      } : page2;
+    }
     async peek(target) {
       let key = keyOf(target), job = this.watch.jobs.get(key), tab = this.tabs.get(key), request = tab?.request;
       if (!job || tab?.reading || this.peeks.has(key) || this.streamKey === key && this.streamAbort) return;
@@ -13760,11 +13788,7 @@ ${body}` : header;
       try {
         let page2 = await this.call("history", target, pending.signal);
         if (this.watch.jobs.get(key) !== job || job.offline || this.tabs.get(key) !== tab || tab?.request !== request) return;
-        if (this.recordReply(key, page2), tab && this.viewing(key)) {
-          let first = page2.records[0]?.seq, old = tab.history;
-          old && first !== void 0 && page2.nextCursor && old.records.some((row) => row.seq === first) && (page2.records.unshift(...old.records.filter((row) => row.seq < first)), page2.nextCursor = old.nextCursor), tab.history = page2, tab.error = !1;
-        }
-        tab && page2.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0), this.emit(), tab && page2.status === "idle" && this.maybeDrainQueue(tab);
+        this.recordReply(key, page2), tab && this.viewing(key) && (tab.history = this.mergeHistoryTail(tab.history, page2), tab.error = !1), tab && page2.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0), this.emit(), tab && page2.status === "idle" && this.maybeDrainQueue(tab);
       } catch {
       } finally {
         this.peeks.get(key) === pending && this.peeks.delete(key);
@@ -13796,10 +13820,10 @@ ${body}` : header;
           let merged = /* @__PURE__ */ new Map();
           for (let row of page2.records) merged.set(row.seq, row);
           for (let row of tab.history.records) merged.set(row.seq, row);
-          page2.records = [...merged.values()].sort((a, b) => a.seq - b.seq), page2.status = tab.history.status;
+          page2.records = [...merged.values()].sort((a, b) => a.seq - b.seq), page2.status = tab.history.status, tab.history = page2;
         } else
-          this.recordReply(key, page2);
-        tab.history = page2, tab.error = !1, page2.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0);
+          this.recordReply(key, page2), tab.history = this.mergeHistoryTail(tab.history, page2);
+        tab.error = !1, tab.history.status === "failed" && tab.localQueue?.length && (tab.queuePaused = !0);
       } catch {
         current() && !supersededByStream() && (tab.error = !0);
       } finally {
@@ -13811,9 +13835,11 @@ ${body}` : header;
       return [...this.tabs.values()].some((tab) => tab.busy);
     }
     async native(target) {
-      this.disposed || this.writing || await this.load("native", async () => {
-        await this.call("open", targetOf(target)), page.location.reload();
-      });
+      if (this.disposed || this.writing) return !1;
+      let reloaded = !1;
+      return await this.load("native", async () => {
+        await this.call("open", targetOf(target)), reloaded = !0, page.location.reload();
+      }), reloaded;
     }
     async write(tab, route) {
       let operationId = crypto.randomUUID(), readyUploads = route === "send" ? (tab.uploads ?? []).filter(isReadyUpload) : [], readyImages = readyUploads.filter((u) => !isWorkspaceFileUpload(u) && u.receiptId), readyFiles = readyUploads.filter((u) => isWorkspaceFileUpload(u) && u.remotePath), composedMessage = route === "send" ? formatWorkspaceFileRefs(readyFiles.map((f) => ({ path: f.remotePath })), tab.draft) : "";
@@ -13882,7 +13908,7 @@ ${body}` : header;
       let { operationId } = tab.receipt, action = tab.action;
       tab.receipt = void 0;
       let queuedItem = tab.localQueue?.find((entry) => entry.operationId === operationId);
-      queuedItem ? (queuedItem.unconfirmed = !1, queuedItem.error = void 0, queuedItem.operationId = crypto.randomUUID()) : action === "queue_edit" ? tab.pendingQueueText = void 0 : (tab.draft = "", action === "send" && this.consumeSentUploads(tab)), this.emit();
+      queuedItem ? (queuedItem.unconfirmed = !1, queuedItem.error = void 0, queuedItem.operationId = crypto.randomUUID()) : action === "queue_edit" ? tab.pendingQueueText = void 0 : action === "send" && (tab.draft = "", this.consumeSentUploads(tab)), this.emit();
     }
     canSend(tab) {
       let { target, history } = tab, uploads = tab.uploads ?? [], hasReadyUpload = uploads.some(isReadyUpload), uploadBlocked = uploads.some((u) => u.status === "uploading" || u.status === "unknown"), compactBlocked = tab.compaction !== void 0 && (tab.compaction.status === "submitting" || tab.compaction.status === "accepted" || tab.compaction.status === "running" || tab.compaction.status === "unconfirmed");
@@ -13972,7 +13998,7 @@ ${text}` : text);
       let list = tab.localQueue ?? [], idx = list.findIndex((entry) => entry.id === itemId);
       if (idx < 0) return !1;
       let item = list[idx];
-      if (item.sending) return !1;
+      if (item.sending || item.unconfirmed) return !1;
       this.revokeUploadList(tab, item.uploads, !0);
       let next = list.slice(0, idx).concat(list.slice(idx + 1));
       return tab.localQueue = next.length > 0 ? next : void 0, tab.localQueue || (this.cancelQueueRetry(key), this.queueBusyRetries.delete(key), tab.queuePaused = !1, tab.queueError = void 0), this.emit(), !0;
@@ -14333,9 +14359,9 @@ ${text}` : text);
       }
     };
     return function(props) {
-      let [query, setQuery] = React.useState(""), [activeIdx, setActiveIdx] = React.useState(0), inputRef = React.useRef(null), listRef = React.useRef(null);
-      if (React.useEffect(() => {
-        props.open && (setQuery(""), setActiveIdx(0), requestAnimationFrame(() => inputRef.current?.focus()));
+      let [wasOpen, setWasOpen] = React.useState(props.open), [query, setQuery] = React.useState(""), [activeIdx, setActiveIdx] = React.useState(0), inputRef = React.useRef(null), listRef = React.useRef(null);
+      if (props.open !== wasOpen && (setWasOpen(props.open), setQuery(""), setActiveIdx(0)), React.useEffect(() => {
+        props.open && requestAnimationFrame(() => inputRef.current?.focus());
       }, [props.open]), React.useEffect(() => {
         if (!props.open || !listRef.current) return;
         let activeEl = listRef.current.querySelector(".isActive");
@@ -14345,7 +14371,7 @@ ${text}` : text);
       for (let group of GROUP_ORDER)
         for (let item of filtered)
           item.group === group && ordered.push(item);
-      let clampedIdx = ordered.length ? Math.min(activeIdx, ordered.length - 1) : 0, stateDot = (item) => item.group === "commands" ? icons.command(12) : item.group === "favorites" ? icons.star(11, !0) : item.group === "workspaces" ? icons.folder(12) : item.state === "needs_user_input" ? h("span", { className: "agDot isNeeds" }) : item.state === "failed" ? h("span", { className: "agDot isFailed" }) : item.state === "running" ? h("span", { className: "agDot isRunning" }) : item.state === "unavailable" ? h("span", { className: "agDot isUnavailable" }) : h("span", { className: "agDot isOffline" }), lastGroup;
+      let clampedIdx = ordered.length ? Math.min(activeIdx, ordered.length - 1) : 0, stateDot = (item) => item.group === "commands" ? icons.command(12) : item.group === "favorites" ? icons.star(11, !0) : item.group === "workspaces" ? icons.folder(12) : item.state === "needs_user_input" ? h("span", { className: "agDot isNeeds" }) : item.state === "failed" ? h("span", { className: "agDot isFailed" }) : item.state === "running" ? h("span", { className: "agDot isRunning" }) : item.state === "idle" ? h("span", { className: "agDot isIdle" }) : item.state === "unknown" ? h("span", { className: "agDot" }) : item.state === "unavailable" ? h("span", { className: "agDot isUnavailable" }) : h("span", { className: "agDot isOffline" }), lastGroup;
       return h(
         "div",
         {
@@ -14471,7 +14497,7 @@ ${text}` : text);
           el && (el.focus(), el.setSelectionRange(el.value.length, el.value.length));
         });
       }, [editingId]), !sessionId || items.length === 0) return null;
-      let tabFrozen = tab.busy || uncertain(tab.receipt) || m.loading.has("native"), showPaused = !isHarness && !!tab.queuePaused, hasLocalClearable = !isHarness && items.some((item) => !item.sending), cancelEdit = () => {
+      let tabFrozen = tab.busy || uncertain(tab.receipt) || m.loading.has("native"), showPaused = !isHarness && !!tab.queuePaused, hasLocalClearable = !isHarness && items.some((item) => !item.sending && !item.unconfirmed), cancelEdit = () => {
         setEditingId(null), setEditText(""), setSavingEdit(!1), props.onFocusComposer?.();
       }, saveEdit = (item) => {
         if (savingEdit) return;
@@ -14517,7 +14543,7 @@ ${text}` : text);
           "div",
           { className: "agQueueList" },
           ...items.map((item, idx) => {
-            let isEditing = editingId === item.id, itemBusy = item.sending || !!item.busyOp || isEditing && savingEdit, editDisabled = itemBusy || item.unconfirmed || isHarness && (tabFrozen || item.attachmentCount > 0 || !!item.truncated), steerDisabled = itemBusy || item.unconfirmed || !isHarness && tabFrozen, removeDisabled = itemBusy, displayPreview = item.text.replace(/\s+/gu, " ").trim() || (item.attachmentCount > 0 ? `[${item.attachmentCount}]` : "\u2026");
+            let isEditing = editingId === item.id, itemBusy = item.sending || !!item.busyOp || isEditing && savingEdit, editDisabled = itemBusy || item.unconfirmed || isHarness && (tabFrozen || item.attachmentCount > 0 || !!item.truncated), steerDisabled = itemBusy || item.unconfirmed || !isHarness && tabFrozen, removeDisabled = itemBusy || item.unconfirmed, displayPreview = item.text.replace(/\s+/gu, " ").trim() || (item.attachmentCount > 0 ? `[${item.attachmentCount}]` : "\u2026");
             return isEditing ? h(
               "div",
               { key: item.id, className: "agQueueRow isEditing" },
@@ -14722,7 +14748,7 @@ ${text}` : text);
         fileMaxBytes: 20 * 1024 * 1024,
         fileSupported: !0,
         supported: !0
-      }, canPickAnyFile = !!sessionId && (uploadLimits.supported || uploadLimits.fileSupported !== !1), slashQuery = sessionId ? extractSlashQuery(tab.draft) : null, slashCandidates = slashQuery !== null ? (tab.commands ?? (backend === "harness" ? [{ name: "compact", description: "Compact conversation context" }] : [])).filter((cmd) => cmd.name.toLowerCase().startsWith(slashQuery)) : [], mentionOpen = mentionMatch !== null && acDismissed !== `m:${key}:${mentionMatch.query}` && fileRefs !== null && fileRefs.tabKey === key && fileRefs.query === mentionMatch.query, slashOpen = slashQuery !== null && acDismissed !== `s:${key}:${tab.draft}` && slashCandidates.length > 0 && !mentionOpen, applySlashCommand = (cmd) => {
+      }, canPickAnyFile = !!sessionId && uploadLimits.maxFiles > 0 && (uploadLimits.supported || uploadLimits.fileSupported !== !1), slashQuery = sessionId ? extractSlashQuery(tab.draft) : null, slashCandidates = slashQuery !== null ? (tab.commands ?? (backend === "harness" ? [{ name: "compact", description: "Compact conversation context" }] : [])).filter((cmd) => cmd.name.toLowerCase().startsWith(slashQuery)) : [], mentionOpen = mentionMatch !== null && acDismissed !== `m:${key}:${mentionMatch.query}` && fileRefs !== null && fileRefs.tabKey === key && fileRefs.query === mentionMatch.query, slashOpen = slashQuery !== null && acDismissed !== `s:${key}:${tab.draft}` && slashCandidates.length > 0 && !mentionOpen, applySlashCommand = (cmd) => {
         let nextDraft = cmd.name === "compact" && !cmd.hint ? "/compact" : `/${cmd.name} `;
         tab.draft = nextDraft, setCaret(nextDraft.length), setAcIndex(0), setAcDismissed(`s:${key}:${nextDraft}`), m.emit(), textareaRef.current?.focus();
       }, applyMention = (item) => {
@@ -14815,7 +14841,8 @@ ${text}` : text);
             }
           },
           onDragLeave: (e) => {
-            e.currentTarget === e.target && setDragOver(!1);
+            let current = e.currentTarget, related = e.relatedTarget;
+            (!current || !related || !current.contains(related)) && setDragOver(!1);
           },
           onDrop: (e) => {
             if (setDragOver(!1), !(Array.from(e.dataTransfer?.types ?? []).includes("Files") || (e.dataTransfer?.files?.length ?? 0) > 0) || (e.preventDefault(), !canPickAnyFile || frozen || hasUnknownUpload)) return;
@@ -14923,14 +14950,14 @@ ${text}` : text);
           },
           onKeyDown: (e) => {
             if (!e.isComposing) {
-              if (slashOpen && slashCandidates.length > 0 || mentionOpen && fileRefs && fileRefs.items.length > 0) {
+              if (slashOpen && slashCandidates.length > 0 || mentionOpen && fileRefs) {
                 let count = slashOpen ? slashCandidates.length : fileRefs.items.length;
                 if (e.key === "ArrowDown") {
-                  e.preventDefault(), setAcIndex((prev) => (prev + 1) % count);
+                  e.preventDefault(), count > 0 && setAcIndex((prev) => (prev + 1) % count);
                   return;
                 }
                 if (e.key === "ArrowUp") {
-                  e.preventDefault(), setAcIndex((prev) => (prev - 1 + count) % count);
+                  e.preventDefault(), count > 0 && setAcIndex((prev) => (prev - 1 + count) % count);
                   return;
                 }
                 if (e.key === "Escape") {
@@ -14938,7 +14965,7 @@ ${text}` : text);
                   return;
                 }
                 if ((e.key === "Enter" || e.key === "Tab") && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-                  e.preventDefault(), slashOpen ? applySlashCommand(slashCandidates[acIndex % slashCandidates.length]) : applyMention(fileRefs.items[acIndex % fileRefs.items.length]);
+                  e.preventDefault(), count > 0 && (slashOpen ? applySlashCommand(slashCandidates[acIndex % count]) : applyMention(fileRefs.items[acIndex % count]));
                   return;
                 }
               }
@@ -15790,7 +15817,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
               )
             );
           if (item.kind === "question") {
-            let draftKey = `${key}:${item.id}`, draft = questionDrafts[draftKey] ?? { selected: {}, custom: {} }, questions = item.questions ?? [], hasAnswer = questions.some((q) => (draft.selected[q.id]?.length ?? 0) > 0 || !!draft.custom[q.id]?.trim()), remaining = item.deadline !== void 0 ? Math.max(0, Math.ceil((item.deadline - now) / 1e3)) : void 0, expired = item.state === "open" && remaining === 0, attend = () => {
+            let draftKey = `${key}:${item.id}`, draft = questionDrafts[draftKey] ?? { selected: {}, custom: {} }, questions = item.questions ?? [], hasAnswer = questions.length > 0 && questions.every((q) => (draft.selected[q.id]?.length ?? 0) > 0 || !!draft.custom[q.id]?.trim()), remaining = item.deadline !== void 0 ? Math.max(0, Math.ceil((item.deadline - now) / 1e3)) : void 0, expired = item.state === "open" && remaining === 0, attend = () => {
               item.canHoldTimeout && item.deadline !== void 0 && item.state !== "continued" && m.holdQuestionTimeout(tab, item.id);
             };
             return h(
@@ -15826,7 +15853,14 @@ ${t("agentRenameInlineHint")}` : tab.title,
                           onClick: () => {
                             attend(), setQuestionDrafts((prev) => {
                               let cur = prev[draftKey] ?? { selected: {}, custom: {} }, prevList = cur.selected[q.id] ?? [], nextList = q.multiSelect ? prevList.includes(opt.label) ? prevList.filter((v) => v !== opt.label) : [...prevList, opt.label] : [opt.label];
-                              return { ...prev, [draftKey]: { ...cur, selected: { ...cur.selected, [q.id]: nextList } } };
+                              return {
+                                ...prev,
+                                [draftKey]: {
+                                  ...cur,
+                                  selected: { ...cur.selected, [q.id]: nextList },
+                                  custom: q.multiSelect ? cur.custom : { ...cur.custom, [q.id]: "" }
+                                }
+                              };
                             });
                           }
                         },
@@ -15851,7 +15885,14 @@ ${t("agentRenameInlineHint")}` : tab.title,
                       let val = e.target.value;
                       setQuestionDrafts((prev) => {
                         let cur = prev[draftKey] ?? { selected: {}, custom: {} };
-                        return { ...prev, [draftKey]: { ...cur, custom: { ...cur.custom, [q.id]: val } } };
+                        return {
+                          ...prev,
+                          [draftKey]: {
+                            ...cur,
+                            selected: !q.multiSelect && val.length > 0 ? { ...cur.selected, [q.id]: [] } : cur.selected,
+                            custom: { ...cur.custom, [q.id]: val }
+                          }
+                        };
                       });
                     }
                   })
@@ -16102,6 +16143,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
               onClick: () => props.onLoadDir(addWs.hostId, addWs.backend, entry.path, !0)
             }, icons.folder(12), h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.name))) : h("div", { className: "agSidebarEmpty", style: { padding: 8 } }, t("agentEmpty"))
           ),
+          addWs.listing?.truncated ? h("div", { className: "agSidebarEmpty", style: { padding: "4px 2px 0" } }, t("directoryTruncated")) : null,
           addWs.error ? h("div", { className: "agInteractionErr" }, addWs.error) : null,
           h(
             "div",
@@ -16418,7 +16460,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
               className: "agIconBtn",
               title: t("refreshRemoteShort"),
               "aria-label": t("refreshRemoteShort"),
-              onClick: () => void m.refreshAll()
+              onClick: () => void m.refreshAll(props.expandedHosts)
             }, icons.refresh(13)),
             h("button", {
               type: "button",
@@ -16498,7 +16540,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
             list && threads.length === 0 ? h("div", { className: "agSidebarEmpty" }, t("agentEmpty")) : null,
             ...shownThreads.map((row) => {
               let target = { hostId: ws.hostId, backend: ws.backend, workspaceId: ws.workspaceId, sessionId: row.sessionId }, rowKey = keyOf(target), rowTitle = row.title || row.sessionId, rowTab = m.tabs.get(rowKey), rowLocked = !!rowTab && (rowTab.busy || uncertain(rowTab.receipt)), menuOpts = [];
-              return caps.rename && menuOpts.push({
+              caps.rename && menuOpts.push({
                 id: "rename",
                 label: t("agentRenameSession"),
                 icon: icons.edit(12),
@@ -16532,7 +16574,8 @@ ${t("agentRenameInlineHint")}` : tab.title,
                 disabled: rowLocked || m.mutating.has(`archive:${rowKey}`),
                 separatorBefore: menuOpts.length > 0,
                 onSelect: () => props.onRequestArchive(target, rowTitle)
-              }), h(
+              });
+              let rowError = m.selected !== rowKey ? props.actionErrors[rowKey] : void 0, rowEl = h(
                 "div",
                 { key: row.sessionId, className: "agThreadRow" + (m.selected === rowKey ? " isSelected" : "") },
                 h(
@@ -16562,6 +16605,23 @@ ${t("agentRenameInlineHint")}` : tab.title,
                   })
                 ) : null
               );
+              return rowError ? h(
+                React.Fragment,
+                { key: row.sessionId },
+                rowEl,
+                h(
+                  "div",
+                  { className: "agSidebarError", role: "alert", style: { display: "flex", alignItems: "center", gap: 6, paddingLeft: 18 } },
+                  h("span", { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } }, rowError),
+                  h("button", {
+                    type: "button",
+                    className: "agIconBtn isSm",
+                    title: t("close"),
+                    "aria-label": t("close"),
+                    onClick: () => props.onActionError(rowKey, void 0)
+                  }, icons.close(10))
+                )
+              ) : rowEl;
             }),
             hasMoreLocal || hasMoreRemote ? h("button", {
               type: "button",
@@ -16736,7 +16796,17 @@ ${t("agentRenameInlineHint")}` : tab.title,
                 "div",
                 { className: "agHostChildren" },
                 hostLoading && !catalog ? h("div", { className: "agSidebarEmpty" }, t("agentThreadsLoading")) : null,
-                hostError || !online ? h("div", { className: "agSidebarError" }, t("agentUnavailable")) : null,
+                online ? hostError ? h(
+                  "div",
+                  { className: "agSidebarError", style: { display: "flex", alignItems: "center", gap: 6 } },
+                  h("span", null, t("agentUnavailable")),
+                  h("button", {
+                    type: "button",
+                    className: "agThreadPager",
+                    style: { color: "var(--ag-muted)" },
+                    onClick: () => void m.expand(hostId)
+                  }, t("refreshRemoteShort"))
+                ) : null : h("div", { className: "agSidebarError" }, t("agentUnavailable")),
                 ...shownWs.map(renderWorkspaceBlock),
                 allWs.length > 10 ? h(
                   "div",
@@ -16774,7 +16844,7 @@ ${t("agentRenameInlineHint")}` : tab.title,
               className: "agIconBtn isSm",
               title: t("refreshRemoteShort"),
               "aria-label": t("refreshRemoteShort"),
-              onClick: () => void m.refreshAll()
+              onClick: () => void m.refreshAll(props.expandedHosts)
             }, icons.refresh(12)),
             h("button", {
               type: "button",
@@ -17616,7 +17686,10 @@ body[data-ds-dark-theme]:not([data-ds-dark-theme="false"]) .dshAgents {
 .dshAgents .agProse h1 { font-size: 17px; }
 .dshAgents .agProse h2 { font-size: 15px; }
 .dshAgents .agProse h3, .dshAgents .agProse h4 { font-size: 13.5px; }
-.dshAgents .agProse ul, .dshAgents .agProse ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+.dshAgents .agProse ul, .dshAgents .agProse ol { margin: 0; padding-left: 20px; }
+.dshAgents .agProse ul { list-style-type: disc; }
+.dshAgents .agProse ol { list-style-type: decimal; }
+.dshAgents .agProse li + li { margin-top: 3px; }
 .dshAgents .agProse blockquote {
   margin: 0;
   padding: 4px 12px;
@@ -19447,7 +19520,9 @@ ${label}`;
               "aria-selected": isActive,
               className: "agTab" + (isActive ? " isActive" : ""),
               title: tooltip,
-              onClick: () => m.open(tab.target, tab.title),
+              onClick: () => {
+                isActive || m.open(tab.target, tab.title);
+              },
               onMouseDown: (e) => {
                 e.button === 1 && !locked && (e.preventDefault(), m.closeTab(tab));
               }
@@ -20048,8 +20123,29 @@ ${label}`;
   function cleanLabel(text) {
     return unquote(text.replace(/<br\s*\/?>/gi, " ")).slice(0, 80);
   }
+  var CLASS_SHORTHAND_RE = /(?::::[A-Za-z0-9_-]+)+$/;
+  function stripInlineComment(line) {
+    let quote;
+    for (let i = 0; i < line.length; i++) {
+      let ch = line[i];
+      if (quote) {
+        if (ch === "\\") {
+          i++;
+          continue;
+        }
+        ch === quote && (quote = void 0);
+        continue;
+      }
+      if (ch === '"' || ch === "'" && (i === 0 || !/[A-Za-z0-9]/.test(line[i - 1]))) {
+        quote = ch;
+        continue;
+      }
+      if (ch === "%" && line[i + 1] === "%") return line.slice(0, i);
+    }
+    return line;
+  }
   function parseNodeToken(raw) {
-    let token = raw.trim();
+    let token = raw.trim().replace(CLASS_SHORTHAND_RE, "").trim();
     if (!token) return;
     let patterns = [
       [/^([A-Za-z0-9_.-]+)\(\[([\s\S]*?)\]\)$/, "stadium"],
@@ -20201,7 +20297,7 @@ ${label}`;
     }
     return { kind, width, height, nodes: [...placed.values()], edges: layoutEdges, subgraphs };
   }
-  var stripSemi = (s) => s.trim().replace(/;+\s*$/, "").trim();
+  var stripSemi = (s) => stripInlineComment(s).trim().replace(/;+\s*$/, "").trim();
   function parseFlowchart(header, bodyLines) {
     let dirMatch = /^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\s*$/i.exec(header);
     if (!dirMatch) return { ok: !1 };
@@ -20274,14 +20370,14 @@ ${label}`;
           ensureState(alias[2]), nodes.get(alias[2]).label = cleanLabel(alias[1]);
           continue;
         }
-        let trans = /^(\[\*\]|[A-Za-z0-9_.-]+?)\s*-->\s*(\[\*\]|[A-Za-z0-9_.-]+)(?:\s*:\s*(.+))?$/.exec(line);
+        let trans = /^(\[\*\]|[A-Za-z0-9_.-]+?)(?::::[A-Za-z0-9_-]+)*\s*-->\s*(\[\*\]|[A-Za-z0-9_.-]+)(?::::[A-Za-z0-9_-]+)*(?:\s*:\s*(.+))?$/.exec(line);
         if (trans) {
           let fromId = ensureState(trans[1], !1), toId = ensureState(trans[2], trans[2] === "[*]");
           if (edges.length >= 160) throw new Error2("MERMAID_LIMIT");
           edges.push({ from: fromId, to: toId, style: "solid", arrow: !0, ...trans[3] ? { label: cleanLabel(trans[3]) } : {} });
           continue;
         }
-        let desc = /^([A-Za-z0-9_.-]+)\s*:\s*(.+)$/.exec(line);
+        let desc = /^([A-Za-z0-9_.-]+)(?::::[A-Za-z0-9_-]+)*\s*:\s*(.+)$/.exec(line);
         if (desc) {
           let id = ensureState(desc[1]);
           nodes.get(id).label = cleanLabel(desc[2]);
@@ -20303,8 +20399,8 @@ ${label}`;
     }, y = 74;
     try {
       for (let rawLine of bodyLines) {
-        let line = rawLine.trim();
-        if (!line || line.startsWith("%%") || /^(?:activate|deactivate|autonumber)\b/i.test(stripSemi(line))) continue;
+        let line = stripInlineComment(rawLine).trim();
+        if (!line || /^(?:activate|deactivate|autonumber)\b/i.test(stripSemi(line))) continue;
         let partMatch = /^(participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$/i.exec(stripSemi(line));
         if (partMatch) {
           ensurePart(partMatch[2], partMatch[3], partMatch[1].toLowerCase() === "actor");
@@ -20400,8 +20496,8 @@ ${label}`;
   function parsePie(header, bodyLines) {
     let showData = /\bshowData\b/i.test(header), title, raw = [];
     for (let rawLine of bodyLines) {
-      let line = rawLine.trim();
-      if (!line || line.startsWith("%%")) continue;
+      let line = stripInlineComment(rawLine).trim();
+      if (!line) continue;
       let tMatch = /^title\s+(.+)$/i.exec(line);
       if (tMatch) {
         title = cleanLabel(tMatch[1]);
@@ -20430,7 +20526,7 @@ ${label}`;
     let lines = source.replace(/\r\n/g, `
 `).split(`
 `), firstIdx = 0;
-    for (; firstIdx < lines.length && (!lines[firstIdx].trim() || lines[firstIdx].trim().startsWith("%%")); )
+    for (; firstIdx < lines.length && !stripInlineComment(lines[firstIdx]).trim(); )
       firstIdx += 1;
     let result = { ok: !1 };
     if (firstIdx < lines.length) {
@@ -21170,7 +21266,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
   function createTimeline(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), caps = sessionCapabilities(tab.target.backend), [stepToggles, setStepToggles] = React.useState({}), [openTools, setOpenTools] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), [searchQuery, setSearchQuery] = React.useState(""), [searchIdx, setSearchIdx] = React.useState(0), searchInputRef = React.useRef(null), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isReading = !!tab.reading, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
+      let { model: m, tab, status } = props, tabKey = keyOf(tab.target), caps = sessionCapabilities(tab.target.backend), [stepToggles, setStepToggles] = React.useState({}), [openTools, setOpenTools] = React.useState({}), [expandedPrompts, setExpandedPrompts] = React.useState({}), [mermaidSource, setMermaidSource] = React.useState({}), [showScrollBottom, setShowScrollBottom] = React.useState(!1), [elapsed, setElapsed] = React.useState({ key: tabKey, sec: 0 }), [loadingOlder, setLoadingOlder] = React.useState(!1), [searchQuery, setSearchQuery] = React.useState(""), [searchIdx, setSearchIdx] = React.useState(0), [pendingJump, setPendingJump] = React.useState(null), searchInputRef = React.useRef(null), scrollRef = React.useRef(null), stickyRef = React.useRef(!0), prevKeyRef = React.useRef(void 0), runStartRef = React.useRef(null), anchorRef = React.useRef(null), isLive = status === "running" || status !== "needs_user_input" && !!tab.liveDelta, isReading = !!tab.reading, isStepsActive = isLive || status === "needs_user_input", historyRecords = tab.history?.records, firstSeq = historyRecords?.[0]?.seq, latestSeq = historyRecords?.at(-1)?.seq, latestJsonLen = historyRecords?.at(-1)?.json.length ?? 0, liveTick = (tab.liveDelta?.text.length ?? 0) + (tab.liveDelta?.reasoning.length ?? 0);
       React.useEffect(() => {
         !tab.reading && loadingOlder && setLoadingOlder(!1);
       }, [tab.reading, loadingOlder]), React.useEffect(() => {
@@ -21232,23 +21328,34 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         setSearchIdx(0);
       }, [normalizedSearch, tabKey]);
       let jumpToTarget = React.useCallback((seq, itemKey, stepKey) => {
-        stickyRef.current = !1, stepKey && setStepToggles((prev) => prev[stepKey] === !0 ? prev : { ...prev, [stepKey]: !0 }), requestAnimationFrame(() => {
+        stickyRef.current = !1, stepKey && setStepToggles((prev) => prev[stepKey] === !0 ? prev : { ...prev, [stepKey]: !0 }), setPendingJump((prev) => ({ tabKey, seq, itemKey, stepKey, nonce: (prev?.nonce ?? 0) + 1 }));
+      }, [tabKey]);
+      React.useEffect(() => {
+        if (!pendingJump) return;
+        if (pendingJump.tabKey !== tabKey) {
+          setPendingJump(null);
+          return;
+        }
+        if (pendingJump.stepKey && stepToggles[pendingJump.stepKey] !== !0) return;
+        let target = pendingJump, raf = requestAnimationFrame(() => {
           let root = scrollRef.current;
           if (!root) return;
           let el = null;
-          if (itemKey) {
+          if (target.itemKey) {
             let candidates = root.querySelectorAll("[data-timeline-key]");
             for (let ci = 0; ci < candidates.length; ci++) {
               let candidate = candidates.item(ci);
-              if (candidate && candidate.getAttribute("data-timeline-key") === itemKey) {
+              if (candidate && candidate.getAttribute("data-timeline-key") === target.itemKey) {
                 el = candidate;
                 break;
               }
             }
           }
-          el || (el = root.querySelector(`[data-timeline-seq="${seq}"]`)), el && typeof el.scrollIntoView == "function" && el.scrollIntoView({ block: "center", behavior: "smooth" });
+          el || (el = root.querySelector(`[data-timeline-seq="${target.seq}"]`)), el && typeof el.scrollIntoView == "function" && el.scrollIntoView({ block: "center", behavior: "smooth" }), setPendingJump((cur) => cur?.nonce === target.nonce ? null : cur);
         });
-      }, []), activeMatchSeq = activeMatch?.seq, activeMatchKey = activeMatch?.itemKey, activeMatchStepKey = activeMatch?.stepKey;
+        return () => cancelAnimationFrame(raf);
+      }, [pendingJump, stepToggles, tabKey]);
+      let activeMatchSeq = activeMatch?.seq, activeMatchKey = activeMatch?.itemKey, activeMatchStepKey = activeMatch?.stepKey;
       React.useEffect(() => {
         activeMatchSeq !== void 0 && activeMatchKey !== void 0 && jumpToTarget(activeMatchSeq, activeMatchKey, activeMatchStepKey);
       }, [activeMatchSeq, activeMatchKey, activeMatchStepKey, clampedSearchIdx, jumpToTarget]);
@@ -21274,15 +21381,27 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           return;
         }
         if (anchorRef.current) {
-          let { prevHeight, prevTop } = anchorRef.current;
-          box.scrollHeight > prevHeight ? (box.scrollTop = box.scrollHeight - prevHeight + prevTop, anchorRef.current = null) : !isReading && !loadingOlder && (anchorRef.current = null);
+          let anchor = anchorRef.current;
+          if (firstSeq !== void 0 && anchor.prevFirstSeq !== void 0 && firstSeq < anchor.prevFirstSeq) {
+            let anchorEl = box.querySelector(`[data-timeline-seq="${anchor.prevFirstSeq}"]`), rect = anchorEl?.getBoundingClientRect();
+            anchorEl && rect && rect.height > 0 && anchor.anchorElTop !== void 0 ? box.scrollTop += rect.top - box.getBoundingClientRect().top - anchor.anchorElTop : box.scrollHeight > anchor.prevHeight && (box.scrollTop = box.scrollHeight - anchor.prevHeight + anchor.prevTop), anchorRef.current = null;
+          } else !isReading && !loadingOlder ? anchorRef.current = null : (anchor.prevHeight = box.scrollHeight, anchor.prevTop = box.scrollTop);
           return;
         }
         latestSeq === void 0 && liveTick === 0 || stickyRef.current && (box.scrollTop = box.scrollHeight, setShowScrollBottom(!1));
       }, [tabKey, firstSeq, latestSeq, latestJsonLen, liveTick, isLive, isReading, loadingOlder]);
       let handleLoadEarlier = () => {
         let box = scrollRef.current;
-        stickyRef.current = !1, box && (anchorRef.current = { prevHeight: box.scrollHeight, prevTop: box.scrollTop }), setLoadingOlder(!0), m.read(tab, !0).finally(() => setLoadingOlder(!1));
+        if (stickyRef.current = !1, box) {
+          let rect = (firstSeq !== void 0 ? box.querySelector(`[data-timeline-seq="${firstSeq}"]`) : null)?.getBoundingClientRect(), anchorElTop = rect && rect.height > 0 ? rect.top - box.getBoundingClientRect().top : void 0;
+          anchorRef.current = {
+            prevFirstSeq: firstSeq,
+            prevHeight: box.scrollHeight,
+            prevTop: box.scrollTop,
+            ...anchorElTop !== void 0 ? { anchorElTop } : {}
+          };
+        }
+        setLoadingOlder(!0), m.read(tab, !0).finally(() => setLoadingOlder(!1));
       }, renderInline = (text, prefix) => parseInlineMarkdown(text).map((tok, idx) => {
         let key = `${prefix}-${idx}`;
         return tok.type === "code" ? h("code", { key }, tok.value) : tok.type === "math" ? renderMathElement(React, tok.tex, !1, key) ?? h("code", { key, className: "agMathFallback" }, `$${tok.tex}$`) : tok.type === "bold" ? h("strong", { key }, tok.value) : tok.type === "italic" ? h("em", { key }, tok.value) : tok.type === "link" ? h("a", { key, href: tok.href, target: "_blank", rel: "noreferrer noopener" }, tok.label) : tok.value;
@@ -21830,11 +21949,11 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
   function createWorkspaceDrawer(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab, mode } = props, sessionId = tab.target.sessionId, tabKey = keyOf(tab.target), [changesView, setChangesView] = React.useState("workspace"), [scope, setScope] = React.useState("all"), [gitStatus, setGitStatus] = React.useState(null), [gitTurns, setGitTurns] = React.useState(null), [activeTurnId, setActiveTurnId] = React.useState(null), [gitLoading, setGitLoading] = React.useState(!1), [gitError, setGitError] = React.useState(null), [selectedFile, setSelectedFile] = React.useState(null), [gitDiff, setGitDiff] = React.useState(null), [diffLoading, setDiffLoading] = React.useState(!1), [diffError, setDiffError] = React.useState(null), [gitRev, setGitRev] = React.useState(0), [dirPath, setDirPath] = React.useState(""), [listing, setListing] = React.useState(null), [filesLoading, setFilesLoading] = React.useState(!1), [filesError, setFilesError] = React.useState(null), [openFilePath, setOpenFilePath] = React.useState(null), [fileContent, setFileContent] = React.useState(null), [fileLoading, setFileLoading] = React.useState(!1), [fileError, setFileError] = React.useState(null), [downloading, setDownloading] = React.useState(!1), [downloadError, setDownloadError] = React.useState(null), [filesRev, setFilesRev] = React.useState(0), gitStatusReqRef = React.useRef(0), gitDiffReqRef = React.useRef(0), filesListReqRef = React.useRef(0), fileReadReqRef = React.useRef(0), fileReadAbortRef = React.useRef(null), downloadAbortRef = React.useRef(null), cancelPendingFileRead = React.useCallback(() => {
+      let { model: m, tab, mode } = props, sessionId = tab.target.sessionId, tabKey = keyOf(tab.target), [changesView, setChangesView] = React.useState("workspace"), [scope, setScope] = React.useState("all"), [gitStatus, setGitStatus] = React.useState(null), [gitTurns, setGitTurns] = React.useState(null), [activeTurnId, setActiveTurnId] = React.useState(null), [gitLoading, setGitLoading] = React.useState(!1), [gitError, setGitError] = React.useState(null), [turnsLoading, setTurnsLoading] = React.useState(!1), [turnsError, setTurnsError] = React.useState(null), [selectedFile, setSelectedFile] = React.useState(null), [gitDiff, setGitDiff] = React.useState(null), [diffLoading, setDiffLoading] = React.useState(!1), [diffError, setDiffError] = React.useState(null), [gitRev, setGitRev] = React.useState(0), [dirPath, setDirPath] = React.useState(""), [listing, setListing] = React.useState(null), [filesLoading, setFilesLoading] = React.useState(!1), [filesError, setFilesError] = React.useState(null), [openFilePath, setOpenFilePath] = React.useState(null), [fileContent, setFileContent] = React.useState(null), [fileLoading, setFileLoading] = React.useState(!1), [fileError, setFileError] = React.useState(null), [downloading, setDownloading] = React.useState(!1), [downloadError, setDownloadError] = React.useState(null), [filesRev, setFilesRev] = React.useState(0), gitStatusReqRef = React.useRef(0), gitDiffReqRef = React.useRef(0), filesListReqRef = React.useRef(0), fileReadReqRef = React.useRef(0), fileReadAbortRef = React.useRef(null), downloadAbortRef = React.useRef(null), cancelPendingFileRead = React.useCallback(() => {
         fileReadReqRef.current += 1, fileReadAbortRef.current?.abort(), fileReadAbortRef.current = null;
       }, []), targetRef = React.useRef(null);
       if (targetRef.current = sessionId ? { hostId: tab.target.hostId, backend: tab.target.backend, workspaceId: tab.target.workspaceId, sessionId } : null, React.useEffect(() => {
-        cancelPendingFileRead(), downloadAbortRef.current?.abort(), downloadAbortRef.current = null, setChangesView("workspace"), setScope("all"), setGitStatus(null), setGitTurns(null), setActiveTurnId(null), setGitError(null), setSelectedFile(null), setGitDiff(null), setDiffError(null), setDirPath(""), setListing(null), setFilesError(null), setOpenFilePath(null), setFileContent(null), setFileError(null), setDownloading(!1), setDownloadError(null);
+        cancelPendingFileRead(), downloadAbortRef.current?.abort(), downloadAbortRef.current = null, setChangesView("workspace"), setScope("all"), setGitStatus(null), setGitTurns(null), setActiveTurnId(null), setGitLoading(!1), setGitError(null), setTurnsLoading(!1), setTurnsError(null), setSelectedFile(null), setGitDiff(null), setDiffError(null), setDirPath(""), setListing(null), setFilesError(null), setOpenFilePath(null), setFileContent(null), setFileError(null), setDownloading(!1), setDownloadError(null);
       }, [tabKey, cancelPendingFileRead]), React.useEffect(() => {
         mode !== "files" && cancelPendingFileRead();
       }, [mode, cancelPendingFileRead]), React.useEffect(() => () => {
@@ -21850,9 +21969,10 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       }, [m, mode, tabKey, sessionId, scope, gitRev]), React.useEffect(() => {
         if (mode !== "changes" || !sessionId || !targetRef.current) return;
         let ac = new AbortController(), target = targetRef.current;
-        return m.getGitTurns(target, ac.signal).then((turnsRes) => {
-          ac.signal.aborted || (setGitTurns(turnsRes), setActiveTurnId((prev) => prev && turnsRes.turns.some((tn) => tn.turnId === prev) ? prev : turnsRes.turns.at(-1)?.turnId ?? null));
+        return setTurnsLoading(!0), setTurnsError(null), m.getGitTurns(target, ac.signal).then((turnsRes) => {
+          ac.signal.aborted || (setGitTurns(turnsRes), setTurnsLoading(!1), setActiveTurnId((prev) => prev && turnsRes.turns.some((tn) => tn.turnId === prev) ? prev : turnsRes.turns.at(-1)?.turnId ?? null));
         }, () => {
+          ac.signal.aborted || (setTurnsError(t("agentDrawerError")), setTurnsLoading(!1));
         }), () => ac.abort();
       }, [m, mode, tabKey, sessionId, gitRev]), React.useEffect(() => {
         if (mode !== "changes" || !sessionId || !selectedFile || !targetRef.current) return;
@@ -21948,7 +22068,11 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       ), renderChangesBody = () => {
         let turns = gitTurns?.turns ?? [], activeTurn = changesView === "turns" ? turns.find((tn) => tn.turnId === activeTurnId) : void 0, files = changesView === "turns" ? activeTurn?.files ?? [] : gitStatus?.files ?? [], truncated = changesView === "turns" ? !!activeTurn?.truncated : !!gitStatus?.truncated;
         if (selectedFile) {
-          let diffLines = (gitDiff && !gitDiff.isBinary && gitDiff.diff ? parseDiffLines(gitDiff.diff, !0) : void 0) ?? [], badge = statusBadgeOf(selectedFile.status), fileAdd = selectedFile.additions ?? gitDiff?.additions, fileDel = selectedFile.deletions ?? gitDiff?.deletions, hasFileStats = !gitDiff?.isBinary && (fileAdd != null && fileAdd > 0 || fileDel != null && fileDel > 0), copyId = `drawer-git-path:${selectedFile.path}`;
+          let normalizedDiff = gitDiff && !gitDiff.isBinary && gitDiff.diff ? gitDiff.diff.replace(/\r\n/g, `
+`) : "", rawDiffLines = normalizedDiff ? normalizedDiff.split(`
+`) : [];
+          rawDiffLines.length > 1 && rawDiffLines.at(-1) === "" && rawDiffLines.pop();
+          let diffLines = (normalizedDiff ? parseDiffLines(normalizedDiff, !0, WORKSPACE_GIT_DIFF_MAX_LINES) : void 0) ?? [], diffTruncated = !!gitDiff?.truncated || rawDiffLines.length > diffLines.length, badge = statusBadgeOf(selectedFile.status), fileAdd = selectedFile.additions ?? gitDiff?.additions, fileDel = selectedFile.deletions ?? gitDiff?.deletions, hasFileStats = !gitDiff?.isBinary && (fileAdd != null && fileAdd > 0 || fileDel != null && fileDel > 0), copyId = `drawer-git-path:${selectedFile.path}`;
           return h(
             "div",
             { className: "agDrawerBody" },
@@ -21989,7 +22113,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
               "div",
               { className: "agDrawerScroll" },
               diffLoading ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : diffError ? h("div", { className: "agDrawerState isErr" }, diffError) : gitDiff?.isBinary ? h("div", { className: "agDrawerState" }, t("agentGitBinaryFile")) : diffLines.length === 0 ? h("div", { className: "agDrawerState" }, t("agentGitEmptyDiff")) : renderDiff(diffLines, `gd-${selectedFile.path}`),
-              gitDiff?.truncated ? h("div", { className: "agDrawerNote" }, t("agentGitTruncated")) : null
+              diffTruncated ? h("div", { className: "agDrawerNote" }, t("agentGitTruncated")) : null
             )
           );
         }
@@ -22060,7 +22184,30 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
           h(
             "div",
             { className: "agDrawerScroll" },
-            gitLoading && !gitStatus ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : gitError ? h("div", { className: "agDrawerState isErr" }, gitError) : gitStatus && !gitStatus.isGitRepo ? h("div", { className: "agDrawerState" }, t("agentGitNotRepo")) : files.length === 0 ? h("div", { className: "agDrawerState" }, t("agentGitNoChanges")) : h(
+            changesView === "turns" ? turnsLoading && !gitTurns ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : turnsError && turns.length === 0 ? h("div", { className: "agDrawerState isErr" }, turnsError) : files.length === 0 ? h("div", { className: "agDrawerState" }, t("agentGitNoChanges")) : h(
+              "div",
+              { className: "agDrawerList" },
+              ...files.map((entry) => {
+                let badge = statusBadgeOf(entry.status);
+                return h(
+                  "button",
+                  {
+                    key: `${entry.status}:${entry.path}`,
+                    type: "button",
+                    className: "agGitFileRow",
+                    onClick: () => setSelectedFile(entry)
+                  },
+                  h("span", { className: `agGitBadge ${badge.cls}` }, badge.code),
+                  h("span", { className: "agGitFilePath", title: entry.oldPath ? `${entry.oldPath} \u2192 ${entry.path}` : entry.path }, entry.path),
+                  entry.isBinary ? h("span", { className: "agTag" }, "BIN") : h(
+                    "span",
+                    { className: "agDiffStat" },
+                    entry.additions !== null && entry.additions > 0 ? h("span", { className: "agDiffAdd" }, `+${entry.additions}`) : null,
+                    entry.deletions !== null && entry.deletions > 0 ? h("span", { className: "agDiffDel" }, `-${entry.deletions}`) : null
+                  )
+                );
+              })
+            ) : gitLoading && !gitStatus ? h("div", { className: "agDrawerState" }, t("agentWaiting")) : gitError ? h("div", { className: "agDrawerState isErr" }, gitError) : gitStatus && !gitStatus.isGitRepo ? h("div", { className: "agDrawerState" }, t("agentGitNotRepo")) : files.length === 0 ? h("div", { className: "agDrawerState" }, t("agentGitNoChanges")) : h(
               "div",
               { className: "agDrawerList" },
               ...files.map((entry) => {
@@ -22286,12 +22433,10 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
   function createWorkspaceHome(React, t, icons) {
     let h = React.createElement;
     return function(props) {
-      let { model: m, tab } = props, { hostId, backend, workspaceId } = tab.target, wsKey = keyOf(tab.target), caps = sessionCapabilities(backend), isFav = m.favorites.has(wsKey), list = m.lists.get(wsKey), archivedState = m.archivedLists.get(wsKey), searchState = m.searchResults.get(wsKey), [filter, setFilter] = React.useState(""), [visibleCount, setVisibleCount] = React.useState(10), [archivedOpen, setArchivedOpen] = React.useState(!1);
-      React.useEffect(() => {
-        setFilter(""), setVisibleCount(10), setArchivedOpen(!1);
-      }, [wsKey]), React.useEffect(() => {
-        caps.unarchive && archivedOpen && !archivedState && !m.archivedLists.get(wsKey)?.loading && m.loadArchivedSessions(tab.target, !1);
-      }, [caps.unarchive, archivedOpen, archivedState, m, tab.target, wsKey]);
+      let { model: m, tab } = props, { hostId, backend, workspaceId } = tab.target, wsKey = keyOf(tab.target), caps = sessionCapabilities(backend), isFav = m.favorites.has(wsKey), list = m.lists.get(wsKey), archivedState = m.archivedLists.get(wsKey), searchState = m.searchResults.get(wsKey), [prevWsKey, setPrevWsKey] = React.useState(wsKey), [filter, setFilter] = React.useState(""), [visibleCount, setVisibleCount] = React.useState(10), [archivedOpen, setArchivedOpen] = React.useState(!1);
+      prevWsKey !== wsKey && (setPrevWsKey(wsKey), setFilter(""), setVisibleCount(10), setArchivedOpen(!1)), React.useEffect(() => {
+        prevWsKey === wsKey && caps.unarchive && archivedOpen && !archivedState && !m.archivedLists.get(wsKey)?.loading && m.loadArchivedSessions(tab.target, !1);
+      }, [prevWsKey, caps.unarchive, archivedOpen, archivedState, m, tab.target, wsKey]);
       let allSessions = list ? sortThreadsForSidebar(list.sessions) : [], q = filter.trim().toLowerCase(), filtered = q ? allSessions.filter((row) => (row.title ?? "").toLowerCase().includes(q) || row.sessionId.toLowerCase().includes(q) || (row.agentPreset ?? "").toLowerCase().includes(q)) : allSessions, shown = filtered.slice(0, visibleCount), hasRemoteMore = list?.nextOffset != null, canShowMore = filtered.length > visibleCount || hasRemoteMore, canShowLess = visibleCount > 10 && filtered.length > 10;
       return h(
         "div",
@@ -22539,12 +22684,12 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
               h("span", { className: "agToolChevron" }, icons.chevronRight(11)),
               icons.archive(12),
               h("span", null, t("agentArchivedSessions")),
-              archivedState && !archivedState.loading && !archivedState.error ? h("span", { className: "agNavBadge" }, `${archivedState.sessions.length}${archivedState.nextOffset != null ? "+" : ""}`) : null
+              archivedState && (archivedState.sessions.length > 0 || !archivedState.loading && !archivedState.error) ? h("span", { className: "agNavBadge" }, `${archivedState.sessions.length}${archivedState.nextOffset != null ? "+" : ""}`) : null
             ),
             h(
               "div",
               { className: "agArchivedBody" },
-              archivedState?.loading && archivedState.sessions.length === 0 ? h("div", { className: "agSidebarEmpty" }, t("agentWaiting")) : archivedState?.error ? h(
+              archivedState?.loading && archivedState.sessions.length === 0 ? h("div", { className: "agSidebarEmpty" }, t("agentWaiting")) : archivedState?.error && archivedState.sessions.length === 0 ? h(
                 "div",
                 { style: { display: "flex", alignItems: "center", gap: 8 } },
                 h("span", { className: "agSidebarError" }, t("agentActionFailed")),
@@ -22594,7 +22739,16 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
                     );
                   })
                 ),
-                archivedState.nextOffset != null ? h(
+                archivedState.error ? h(
+                  "div",
+                  { style: { display: "flex", alignItems: "center", gap: 8, paddingTop: 6 } },
+                  h("span", { className: "agSidebarError" }, t("agentActionFailed")),
+                  h("button", {
+                    type: "button",
+                    className: "agBtn isGhost isSm",
+                    onClick: () => void m.loadArchivedSessions(tab.target, !0)
+                  }, icons.refresh(11), t("refreshRemoteShort"))
+                ) : archivedState.nextOffset != null ? h(
                   "div",
                   { style: { paddingTop: 6 } },
                   h("button", {
@@ -22622,7 +22776,7 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
   function agentPage(React, t, remote) {
     let h = React.createElement, icons = createIcons(React), PopoverMenu = createPopover(React, icons), Sidebar = createSidebar(React, t, icons, PopoverMenu), TabBar = createTabBar(React, t, icons), Header = createHeader(React, t, icons, PopoverMenu), Timeline = createTimeline(React, t, icons), WorkspaceDrawer = createWorkspaceDrawer(React, t, icons), Interactions = createInteractions(React, t, icons), Composer = createComposer(React, t, icons, PopoverMenu), WorkspaceHome = createWorkspaceHome(React, t, icons), CommandPalette = createCommandPalette(React, t, icons), Modals = createModals(React, t, icons, PopoverMenu);
     return function({ model: m }) {
-      let version = React.useSyncExternalStore(m.subscribe, m.snapshot), [mobileDrawer, setMobileDrawer] = React.useState(!1), [cmdKOpen, setCmdKOpen] = React.useState(!1), [confirm, setConfirm] = React.useState(null), [copiedKey, setCopiedKey] = React.useState(""), [expandedHosts, setExpandedHosts] = React.useState(() => /* @__PURE__ */ new Set()), [expandedWorkspaces, setExpandedWorkspaces] = React.useState(() => /* @__PURE__ */ new Set()), [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY)), [sidebarWidth, setSidebarWidth] = React.useState(() => readSidebarWidth()), [sidebarResizing, setSidebarResizing] = React.useState(!1), [drawerWidth, setDrawerWidth] = React.useState(() => readDrawerWidth()), [drawerResizing, setDrawerResizing] = React.useState(!1), [sendKeyMode, setSendKeyMode] = React.useState(() => readSendKeyMode()), [addWs, setAddWs] = React.useState(null), [renameDlg, setRenameDlg] = React.useState(null), [lightbox, setLightbox] = React.useState(null), [actionErrors, setActionErrors] = React.useState({}), [searchOpen, setSearchOpen] = React.useState(!1), [outlineOpen, setOutlineOpen] = React.useState(!1), [drawerMode, setDrawerMode] = React.useState(null), baseTitleRef = React.useRef(null), dirReqRef = React.useRef(0), sidebarResizeCleanupRef = React.useRef(null), drawerResizeCleanupRef = React.useRef(null), composerTextareaRef = React.useRef(null), autoExpanded = React.useRef(!1), setTabActionError = React.useCallback((tabKey, msg) => {
+      let version = React.useSyncExternalStore(m.subscribe, m.snapshot), [mobileDrawer, setMobileDrawer] = React.useState(!1), [cmdKOpen, setCmdKOpen] = React.useState(!1), [confirm, setConfirm] = React.useState(null), [copiedKey, setCopiedKey] = React.useState(""), [expandedHosts, setExpandedHosts] = React.useState(() => /* @__PURE__ */ new Set()), [expandedWorkspaces, setExpandedWorkspaces] = React.useState(() => /* @__PURE__ */ new Set()), [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => readBoolStorage(SIDEBAR_COLLAPSED_KEY)), [sidebarWidth, setSidebarWidth] = React.useState(() => readSidebarWidth()), [sidebarResizing, setSidebarResizing] = React.useState(!1), [drawerWidth, setDrawerWidth] = React.useState(() => readDrawerWidth()), [drawerResizing, setDrawerResizing] = React.useState(!1), [sendKeyMode, setSendKeyMode] = React.useState(() => readSendKeyMode()), [addWs, setAddWs] = React.useState(null), [renameDlg, setRenameDlg] = React.useState(null), [lightbox, setLightbox] = React.useState(null), [actionErrors, setActionErrors] = React.useState({}), [searchOpen, setSearchOpen] = React.useState(!1), [outlineOpen, setOutlineOpen] = React.useState(!1), [drawerMode, setDrawerMode] = React.useState(null), baseTitleRef = React.useRef(null), bypassUnloadRef = React.useRef(!1), dirReqRef = React.useRef(0), sidebarResizeCleanupRef = React.useRef(null), drawerResizeCleanupRef = React.useRef(null), composerTextareaRef = React.useRef(null), autoExpanded = React.useRef(!1), setTabActionError = React.useCallback((tabKey, msg) => {
         setActionErrors((prev) => {
           if (!msg) {
             if (!(tabKey in prev)) return prev;
@@ -22654,13 +22808,13 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
       }, [titleAttentionCount]), React.useEffect(() => () => {
         typeof pageDocument < "u" && baseTitleRef.current !== null && (pageDocument.title = baseTitleRef.current);
       }, []);
-      let hasUnsavedWork = [...m.tabs.values()].some(
-        (tab) => tab.draft.trim().length > 0 || (tab.uploads?.some((u) => u.status === "uploading" || u.status === "ready" || u.status === "unknown") ?? !1) || (tab.localQueue?.length ?? 0) > 0
+      let tabHasUnsavedUploads = (tab) => tab.uploads?.some((u) => u.status === "uploading" || u.status === "ready" || u.status === "unknown") ?? !1, hasUnsavedWork = [...m.tabs.values()].some(
+        (tab) => tab.draft.trim().length > 0 || tabHasUnsavedUploads(tab) || (tab.localQueue?.length ?? 0) > 0
       );
       React.useEffect(() => {
         if (!hasUnsavedWork || typeof page > "u") return;
         let onBeforeUnload = (e) => {
-          e.preventDefault(), e.returnValue = "";
+          bypassUnloadRef.current || (e.preventDefault(), e.returnValue = "");
         };
         return page.addEventListener("beforeunload", onBeforeUnload), () => page.removeEventListener("beforeunload", onBeforeUnload);
       }, [hasUnsavedWork]), React.useEffect(() => {
@@ -22795,7 +22949,9 @@ ${item.outputText ?? ""}` : item.kind === "context" ? item.text : "";
         }).catch(() => {
         });
       }, requestNativeOpen = (target, meta, isNeeds) => {
-        let unsaved = [...m.tabs.values()].some((item) => item.draft || (item.localQueue?.length ?? 0) > 0 || uncertain(item.receipt)), baseBody = t("agentJumpNativeConfirm"), body = unsaved ? `${baseBody}
+        let unsaved = [...m.tabs.values()].some(
+          (item) => item.draft.trim().length > 0 || tabHasUnsavedUploads(item) || (item.localQueue?.length ?? 0) > 0 || uncertain(item.receipt)
+        ), baseBody = t("agentJumpNativeConfirm"), body = unsaved ? `${baseBody}
 
 ${t("agentLeave")}` : baseBody, targetKey = keyOf(target);
         wrapConfirm({
@@ -22806,7 +22962,13 @@ ${t("agentLeave")}` : baseBody, targetKey = keyOf(target);
           confirmLabel: t("agentConfirmRun"),
           tone: unsaved ? "warning" : "primary",
           tabKey: m.tabs.has(targetKey) ? targetKey : void 0,
-          onConfirm: () => void m.native(target)
+          onConfirm: () => {
+            bypassUnloadRef.current = !0, m.native(target).then((reloaded) => {
+              reloaded || (bypassUnloadRef.current = !1);
+            }, () => {
+              bypassUnloadRef.current = !1;
+            });
+          }
         });
       }, requestArchiveSession = (target, title, meta) => {
         let targetKey = keyOf(target), errKey = m.tabs.has(targetKey) ? targetKey : m.selected ?? targetKey;
@@ -22953,7 +23115,7 @@ ${t("agentLeave")}` : baseBody, targetKey = keyOf(target);
             group: "commands",
             title: t("agentCmdKRefreshAll"),
             keywords: "refresh reload hosts",
-            onSelect: () => void m.refreshAll()
+            onSelect: () => void m.refreshAll(expandedHosts)
           },
           {
             id: "cmd:sidebar",
@@ -23052,6 +23214,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
           })
         ),
         drawerMode ? h(WorkspaceDrawer, {
+          key: keyOf(active.target),
           model: m,
           tab: active,
           mode: drawerMode,
@@ -23064,6 +23227,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
           onResetResize: resetDrawerResize
         }) : null
       ) : h(WorkspaceHome, {
+        key: keyOf(active.target),
         model: m,
         tab: active,
         hostLabel: activeHostLabel,
@@ -23096,7 +23260,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
           "div",
           { className: "agEmptyActions" },
           h("button", { type: "button", className: hasUrgentJob ? "agBtn" : "agBtn isPrimary", onClick: () => setCmdKOpen(!0) }, icons.search(13), t("agentCmdKTrigger"), h("kbd", { className: "agKbd" }, "\u2318K")),
-          h("button", { type: "button", className: "agBtn", onClick: () => void m.refreshAll() }, icons.refresh(13), t("refreshRemoteShort")),
+          h("button", { type: "button", className: "agBtn", onClick: () => void m.refreshAll(expandedHosts) }, icons.refresh(13), t("refreshRemoteShort")),
           h("button", { type: "button", className: "agBtn", onClick: remote }, icons.settings(13), t("agentRemoteShort")),
           firstPriorityJob ? h("button", {
             type: "button",
@@ -23133,6 +23297,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
             onOpenAddWorkspace: openAddWorkspace,
             onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: !1 }),
             onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
+            actionErrors,
             onActionError: (targetKey, msg) => setTabActionError(targetKey, msg),
             onRemoteSettings: remote,
             hostLabel,
@@ -23801,11 +23966,11 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
             if (disposed || opening || selection === void 0) return;
             let pending = selection, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
             if (!workspacesReady(workspaceSnapshot) || !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
-            let sessionSnapshot = ctx.sessions.list.getSnapshot();
-            if (pending.sessionId !== void 0 && !sessionSnapshot.ids.includes(pending.sessionId) && (pending.exact || sessionSnapshot.phase !== "ready") || pending.exact && !workspaceSnapshot.items.some((w) => w.workspaceId === pending.workspaceId && pending.sessionId && w.sessionIds?.includes(pending.sessionId))) return;
+            let sessionSnapshot = ctx.sessions.list.getSnapshot(), listed = pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId);
+            if (pending.sessionId !== void 0 && !listed && sessionSnapshot.phase !== "ready" || pending.exact && listed && !workspaceSnapshot.items.some((w) => w.workspaceId === pending.workspaceId && pending.sessionId && w.sessionIds?.includes(pending.sessionId))) return;
             opening = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
             let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
-            (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
+            (listed ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId).then((connectedId) => pending.exact ? pending.sessionId : connectedId)).then(async (sessionId) => {
               if (!disposed) {
                 if (pending.exact) {
                   let latest = await control("status");

@@ -1,6 +1,6 @@
 import type { Translate } from '../client-locale.js'
 import type { ClientReact } from '../client/types.js'
-import { sessionCapabilities, uncertain, type AgentManager, type Workspace } from './model.js'
+import { sessionCapabilities, uncertain, type AgentManager, type Tab, type Workspace } from './model.js'
 import { keyOf, type Target } from './watch.js'
 import { createCommandPalette, type CommandPaletteProps } from './ui/command-palette.js'
 import { createComposer, type ComposerProps } from './ui/composer.js'
@@ -80,6 +80,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     const [outlineOpen, setOutlineOpen] = React.useState(false)
     const [drawerMode, setDrawerMode] = React.useState<DrawerMode | null>(null)
     const baseTitleRef = React.useRef<string | null>(null)
+    const bypassUnloadRef = React.useRef(false)
     const dirReqRef = React.useRef(0)
     const sidebarResizeCleanupRef = React.useRef<(() => void) | null>(null)
     const drawerResizeCleanupRef = React.useRef<(() => void) | null>(null)
@@ -156,15 +157,18 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
       }
     }, [])
 
+    const tabHasUnsavedUploads = (tab: Tab) =>
+      tab.uploads?.some(u => u.status === 'uploading' || u.status === 'ready' || u.status === 'unknown') ?? false
     // P4-A: Warn before page unload when any open tab holds unsent draft, active upload, or queued messages (in-memory only).
     const hasUnsavedWork = [...m.tabs.values()].some(tab =>
       tab.draft.trim().length > 0
-      || (tab.uploads?.some(u => u.status === 'uploading' || u.status === 'ready' || u.status === 'unknown') ?? false)
+      || tabHasUnsavedUploads(tab)
       || ((tab.localQueue?.length ?? 0) > 0),
     )
     React.useEffect(() => {
       if (!hasUnsavedWork || typeof window === 'undefined') return
       const onBeforeUnload = (e: BeforeUnloadEvent) => {
+        if (bypassUnloadRef.current) return
         e.preventDefault()
         e.returnValue = ''
       }
@@ -442,7 +446,12 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
     }
 
     const requestNativeOpen = (target: Target, meta: string, isNeeds: boolean) => {
-      const unsaved = [...m.tabs.values()].some(item => item.draft || (item.localQueue?.length ?? 0) > 0 || uncertain(item.receipt))
+      const unsaved = [...m.tabs.values()].some(item =>
+        item.draft.trim().length > 0
+        || tabHasUnsavedUploads(item)
+        || (item.localQueue?.length ?? 0) > 0
+        || uncertain(item.receipt),
+      )
       const baseBody = t('agentJumpNativeConfirm')
       const body = unsaved ? `${baseBody}\n\n${t('agentLeave')}` : baseBody
       const targetKey = keyOf(target)
@@ -454,7 +463,12 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
         confirmLabel: t('agentConfirmRun'),
         tone: unsaved ? 'warning' : 'primary',
         tabKey: m.tabs.has(targetKey) ? targetKey : undefined,
-        onConfirm: () => void m.native(target),
+        onConfirm: () => {
+          bypassUnloadRef.current = true
+          void m.native(target).then(reloaded => {
+            if (!reloaded) bypassUnloadRef.current = false
+          }, () => { bypassUnloadRef.current = false })
+        },
       })
     }
 
@@ -636,7 +650,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           group: 'commands',
           title: t('agentCmdKRefreshAll'),
           keywords: 'refresh reload hosts',
-          onSelect: () => void m.refreshAll(),
+          onSelect: () => void m.refreshAll(expandedHosts),
         },
         {
           id: 'cmd:sidebar',
@@ -705,7 +719,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
         allJobs.length > 0 ? h('p', { style: { fontSize: 11.5, color: 'var(--ag-dim)' } }, t('agentRestore')) : null,
         h('div', { className: 'agEmptyActions' },
           h('button', { type: 'button', className: hasUrgentJob ? 'agBtn' : 'agBtn isPrimary', onClick: () => setCmdKOpen(true) }, icons.search(13), t('agentCmdKTrigger'), h('kbd', { className: 'agKbd' }, '⌘K')),
-          h('button', { type: 'button', className: 'agBtn', onClick: () => void m.refreshAll() }, icons.refresh(13), t('refreshRemoteShort')),
+          h('button', { type: 'button', className: 'agBtn', onClick: () => void m.refreshAll(expandedHosts) }, icons.refresh(13), t('refreshRemoteShort')),
           h('button', { type: 'button', className: 'agBtn', onClick: remote }, icons.settings(13), t('agentRemoteShort')),
           firstPriorityJob ? h('button', {
             type: 'button',
@@ -714,28 +728,31 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
           }, hasUrgentJob ? t('agentHandle') : t('agentInbox')) : null))
       : !active.target.sessionId
         ? h(WorkspaceHome, {
-          model: m,
-          tab: active,
-          hostLabel: activeHostLabel,
-          workspaceLabel: activeWsLabel,
-          heroComposer: h(Composer, {
+          key: keyOf(active.target),
+          ...({
             model: m,
             tab: active,
-            status: activeStatus,
             hostLabel: activeHostLabel,
             workspaceLabel: activeWsLabel,
-            sendKeyMode,
-            isHero: true,
-            onRequestConfirm: wrapConfirm,
-            onRequestInterrupt: meta => requestInterrupt(active, meta),
-            textareaRef: composerTextareaRef,
-          } satisfies ComposerProps),
-          onOpenSession: openTarget,
-          onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: false }),
-          onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
-          actionError: actionErrors[keyOf(active.target)],
-          onActionError: msg => setTabActionError(keyOf(active.target), msg),
-        } satisfies WorkspaceHomeProps)
+            heroComposer: h(Composer, {
+              model: m,
+              tab: active,
+              status: activeStatus,
+              hostLabel: activeHostLabel,
+              workspaceLabel: activeWsLabel,
+              sendKeyMode,
+              isHero: true,
+              onRequestConfirm: wrapConfirm,
+              onRequestInterrupt: meta => requestInterrupt(active, meta),
+              textareaRef: composerTextareaRef,
+            } satisfies ComposerProps),
+            onOpenSession: openTarget,
+            onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: false }),
+            onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
+            actionError: actionErrors[keyOf(active.target)],
+            onActionError: msg => setTabActionError(keyOf(active.target), msg),
+          } satisfies WorkspaceHomeProps),
+        })
         : h('div', {
           className: 'agBodySplit' + (drawerMode ? ' hasDrawer' : '') + (drawerResizing ? ' isDrawerResizing' : ''),
           style: drawerMode ? ({ '--drawer-w': `${drawerWidth}px` } as Record<string, string>) : undefined,
@@ -788,17 +805,20 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
               textareaRef: composerTextareaRef,
             } satisfies ComposerProps)),
           drawerMode ? h(WorkspaceDrawer, {
-            model: m,
-            tab: active,
-            mode: drawerMode,
-            copiedKey,
-            onChangeMode: setDrawerMode,
-            onClose: () => setDrawerMode(null),
-            onCopy: copyText,
-            onQuotePath: quotePathIntoComposer,
-            onStartResize: startDrawerResize,
-            onResetResize: resetDrawerResize,
-          } satisfies WorkspaceDrawerProps) : null)
+            key: keyOf(active.target),
+            ...({
+              model: m,
+              tab: active,
+              mode: drawerMode,
+              copiedKey,
+              onChangeMode: setDrawerMode,
+              onClose: () => setDrawerMode(null),
+              onCopy: copyText,
+              onQuotePath: quotePathIntoComposer,
+              onStartResize: startDrawerResize,
+              onResetResize: resetDrawerResize,
+            } satisfies WorkspaceDrawerProps),
+          }) : null)
 
     return h('div', { className: 'dshAgents' },
       h('style', null, agentStylesCss),
@@ -824,6 +844,7 @@ export function agentPage(React: ClientReact, t: Translate, remote: () => void) 
         onOpenAddWorkspace: openAddWorkspace,
         onRequestRename: (target, currentTitle) => setRenameDlg({ ...target, title: currentTitle, busy: false }),
         onRequestArchive: (target, title) => requestArchiveSession(target, title, `${hostLabel(target.hostId)} / ${target.backend} / ${title}`),
+        actionErrors,
         onActionError: (targetKey, msg) => setTabActionError(targetKey, msg),
         onRemoteSettings: remote,
         hostLabel,

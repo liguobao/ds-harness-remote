@@ -533,9 +533,19 @@ export class AgentManager {
     return this.load('hosts', async () => { this.hosts = await this.call<Host[]>('hosts', {}) })
   }
 
-  refreshAll() {
+  refreshAll(expandedHosts?: Iterable<string>) {
     this.watch.refreshAll()
-    for (const hostId of this.catalogs.keys()) void this.expand(hostId)
+    const onlineById = new Map((this.hosts ?? []).map(row => [row.hostId, row.online]))
+    const toExpand = new Set<string>(this.catalogs.keys())
+    if (expandedHosts) {
+      for (const hostId of expandedHosts) {
+        if (onlineById.get(hostId) !== false) toExpand.add(hostId)
+      }
+    }
+    for (const [hostId, online] of onlineById) {
+      if (online && this.errors.has(hostId)) toExpand.add(hostId)
+    }
+    for (const hostId of toExpand) void this.expand(hostId)
     return this.discover()
   }
 
@@ -1121,6 +1131,10 @@ export class AgentManager {
       return { ok: false, reason: 'UNSUPPORTED_MIME' }
     }
     const limits = this.uploadLimitsFor(tab)
+    if (!limits.supported) {
+      revoke(input.previewUrl)
+      return { ok: false, reason: 'UPLOAD_UNAVAILABLE' }
+    }
     const activeUploads = existing.filter(u => u.status === 'ready' || u.status === 'uploading')
     if (activeUploads.length >= limits.maxFiles) {
       revoke(input.previewUrl)
@@ -1818,6 +1832,19 @@ export class AgentManager {
     this.peeks.delete(key)
   }
 
+  private mergeHistoryTail(old: History | undefined, page: History): History {
+    // Keep earlier pages only when the fresh tail overlaps the loaded window.
+    const first = page.records[0]?.seq
+    if (old && first !== undefined && page.nextCursor && old.records.some(row => row.seq === first)) {
+      return {
+        ...page,
+        records: [...old.records.filter(row => row.seq < first), ...page.records],
+        nextCursor: old.nextCursor,
+      }
+    }
+    return page
+  }
+
   private async peek(target: SessionTarget): Promise<void> {
     const key = keyOf(target)
     const job = this.watch.jobs.get(key)
@@ -1832,14 +1859,7 @@ export class AgentManager {
         || this.tabs.get(key) !== tab || tab?.request !== request) return
       this.recordReply(key, page)
       if (tab && this.viewing(key)) {
-        // Keep earlier pages only when the fresh tail overlaps the loaded window.
-        const first = page.records[0]?.seq
-        const old = tab.history
-        if (old && first !== undefined && page.nextCursor && old.records.some(row => row.seq === first)) {
-          page.records.unshift(...old.records.filter(row => row.seq < first))
-          page.nextCursor = old.nextCursor
-        }
-        tab.history = page
+        tab.history = this.mergeHistoryTail(tab.history, page)
         tab.error = false
       }
       if (tab && page.status === 'failed' && tab.localQueue?.length) tab.queuePaused = true
@@ -1885,12 +1905,13 @@ export class AgentManager {
         for (const row of tab.history.records) merged.set(row.seq, row)
         page.records = [...merged.values()].sort((a, b) => a.seq - b.seq)
         page.status = tab.history.status
+        tab.history = page
       } else {
         this.recordReply(key, page)
+        tab.history = this.mergeHistoryTail(tab.history, page)
       }
-      tab.history = page
       tab.error = false
-      if (page.status === 'failed' && tab.localQueue?.length) tab.queuePaused = true
+      if (tab.history.status === 'failed' && tab.localQueue?.length) tab.queuePaused = true
     } catch { if (current() && !supersededByStream()) tab.error = true }
     finally { if (current()) tab.reading = undefined }
     this.emit()
@@ -1901,12 +1922,15 @@ export class AgentManager {
     return [...this.tabs.values()].some(tab => tab.busy)
   }
 
-  async native(target: Target): Promise<void> {
-    if (this.disposed || this.writing) return
+  async native(target: Target): Promise<boolean> {
+    if (this.disposed || this.writing) return false
+    let reloaded = false
     await this.load('native', async () => {
       await this.call('open', targetOf(target))
+      reloaded = true
       window.location.reload()
     })
+    return reloaded
   }
 
   private async write(tab: Tab, route: 'create' | 'send' | 'interrupt'): Promise<Receipt> {
@@ -2024,9 +2048,9 @@ export class AgentManager {
       queuedItem.operationId = crypto.randomUUID()
     } else if (action === 'queue_edit') {
       tab.pendingQueueText = undefined
-    } else {
+    } else if (action === 'send') {
       tab.draft = ''
-      if (action === 'send') this.consumeSentUploads(tab)
+      this.consumeSentUploads(tab)
     }
     this.emit()
   }
@@ -2185,7 +2209,7 @@ export class AgentManager {
     const idx = list.findIndex(entry => entry.id === itemId)
     if (idx < 0) return false
     const item = list[idx]!
-    if (item.sending) return false
+    if (item.sending || item.unconfirmed) return false
     this.revokeUploadList(tab, item.uploads, true)
     const next = list.slice(0, idx).concat(list.slice(idx + 1))
     tab.localQueue = next.length > 0 ? next : undefined

@@ -45,7 +45,7 @@ export function createTabBar(React: ClientReact, t: Translate, icons: IconSet) {
           'aria-selected': isActive,
           className: 'agTab' + (isActive ? ' isActive' : ''),
           title: tooltip,
-          onClick: () => m.open(tab.target, tab.title),
+          onClick: () => { if (!isActive) m.open(tab.target, tab.title) },
           onMouseDown: (e: MouseEvent) => {
             if (e.button === 1 && !locked) {
               e.preventDefault()
