@@ -54,11 +54,10 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteSidebarEntry{position:relative}',
     '.dshRemoteScopeBadge{flex:0 1 auto;min-width:0;max-width:100%;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.dshRemoteScopeDot{position:absolute;top:6px;inset-inline-end:6px;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1);pointer-events:none}',
-    '.dshRemoteSidebarEntry[data-scope-hint]:is(:hover,:focus-within)::after,.dshRemoteSessionTarget[data-scope-hint]:is(:hover,:focus-visible)::after{content:attr(data-scope-hint);position:absolute;z-index:40;width:min(340px,calc(100vw - 32px));padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;font-weight:400;line-height:1.5;white-space:normal;text-align:start;box-shadow:0 8px 24px rgba(0,0,0,.18);pointer-events:none}',
+    '.dshRemoteScopeAnchor{position:relative;display:inline-flex;min-width:0;max-width:260px}',
+    '.dshRemoteSidebarEntry[data-scope-hint]:is(:hover,:focus-within)::after,.dshRemoteScopeAnchor[data-scope-hint]:is(:hover,:focus-within)::after{content:attr(data-scope-hint);position:absolute;z-index:40;width:min(340px,calc(100vw - 32px));padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;font-weight:400;line-height:1.5;white-space:normal;text-align:start;box-shadow:0 8px 24px rgba(0,0,0,.18);pointer-events:none}',
     '.dshRemoteSidebarEntry[data-scope-hint]:is(:hover,:focus-within)::after{bottom:calc(100% + 6px);left:0}',
-    '.dshRemoteSessionTarget[data-scope-hint]{position:relative}',
-    '.dshRemoteSessionTarget[data-scope-hint]:is(:hover,:focus-visible){overflow:visible}',
-    '.dshRemoteSessionTarget[data-scope-hint]:is(:hover,:focus-visible)::after{top:calc(100% + 6px);right:0}',
+    '.dshRemoteScopeAnchor[data-scope-hint]:is(:hover,:focus-within)::after{top:calc(100% + 6px);right:0}',
     '.dshRemoteSessionTarget:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:4px}',
     // Keep Exit in flow: an absolute action and reserved padding can overlap
     // the icon or adjacent plugins when the host shrinks this flex item.

@@ -1478,7 +1478,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           onClick: () => void (remoteActive && !reauth && !entryLabelled ? openLocalWorkspaces() : show()),
           className: 'dshRemoteModeButton',
           title: remoteActive
-            ? (entryLabelled ? remoteScopeHint : remoteExitLabel)
+            ? (entryLabelled ? remoteLabel : remoteExitLabel)
             : (entryLabelled ? remoteLabel : remoteActionLabel),
           'aria-label': remoteActive
             ? (entryLabelled ? remoteActionLabel : remoteExitLabel)
@@ -1488,7 +1488,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             React.createElement('span', { className: 'dshRemoteSidebarLabel' }, remoteLabel),
             remoteActive ? React.createElement('span', { className: 'dshRemoteScopeBadge' }, t('remoteScopeBadge')) : null)
           : null, entryLabelled ? updateSuffix : updateDot,
-        remoteActive && !entryLabelled
+        remoteActive && !entryLabelled && !localUpdateAvailable
           ? React.createElement('span', { className: 'dshRemoteScopeDot', 'aria-hidden': true })
           : null),
         remoteActive && entryLabelled ? React.createElement('button', {
