@@ -9029,6 +9029,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
       .dshRemoteLoginHeading+.dshRemoteLoginContent,.dshRemoteInlineSignIn>.dshRemoteLoginContent:first-child { min-height:409px; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) { justify-content:flex-start; align-items:stretch; min-height:0; padding-block:18px 12px; text-align:start; }
+      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; text-align:start; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p { justify-content:flex-start; }
       .dshRemoteLoginContent>[role=tabpanel] { width:100%; min-width:0; }
       .dshRemoteLoginContent p { margin:0; line-height:1.5; }
@@ -9094,13 +9095,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
       .dshRemotePairingActions:empty { display:none; }
       .dshRemotePairingQrActions { min-height:36px; }
-      .dshRemotePairingCountdown { font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-secondary); }
+      .dshRemotePairingCountdown { font-size:12px; font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-secondary); }
       .dshRemotePairingInstructions,.dshRemotePairingIdentity { display:grid; gap:4px; min-width:0; max-width:100%; }
       .dshRemotePairingInstructionPrimary,.dshRemotePairingIdentity>strong { font-size:14px; font-weight:500; color:var(--dsw-alias-label-primary); }
       .dshRemotePairingInstructions a { color:inherit; text-underline-offset:3px; }
       .dshRemotePairingIdentity code { font:13px/1.5 var(--dsw-font-mono,ui-monospace,monospace); color:var(--dsw-alias-label-secondary); }
       .dshRemotePairing:has(.dshRemotePairingIdentity) { align-items:stretch; text-align:start; }
-      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingHeading { justify-content:space-between; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingHeading { justify-content:center; }
       .dshRemotePairingIdentity { padding:12px 14px; border-radius:10px; background:var(--dsw-alias-bg-layer-2); }
       .dshRemotePairingCodeForm { width:100%; display:grid; gap:10px; text-align:start; }
       .dshRemotePairingCodeForm label { display:grid; gap:6px; font-weight:500; }
