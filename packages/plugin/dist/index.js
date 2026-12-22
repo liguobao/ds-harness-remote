@@ -97045,8 +97045,8 @@ var STUN_MAGIC_COOKIE = 554869826;
 function buildWeriftFactory(werift, options = {}) {
   return {
     create(configuration) {
-      const orderedIceServers = orderIceServersForWerift(configuration.iceServers ?? []);
-      if (collectProbeableStunUrls(orderedIceServers).length <= 1) {
+      const orderedIceServers = stripIpv6StunUrls(orderIceServersForWerift(configuration.iceServers ?? []));
+      if (configuration.iceTransportPolicy === "relay" || collectProbeableStunUrls(orderedIceServers).length <= 1) {
         return buildWeriftPeerConnection(werift, orderedIceServers, configuration, options);
       }
       const controller = new AbortController();
@@ -97108,7 +97108,7 @@ function buildWeriftPeerConnection(werift, orderedIceServers, configuration, opt
     onIceCandidate({ candidate });
   };
   raw.onicegatheringstatechange = () => {
-    if (raw.iceGatheringState === "complete" && configuredStunUrls.length > 0 && !sawReflexiveCandidate && !warnedNoReflexiveCandidate) {
+    if (raw.iceGatheringState === "complete" && configuredStunUrls.length > 0 && configuration.iceTransportPolicy !== "relay" && !sawReflexiveCandidate && !warnedNoReflexiveCandidate) {
       warnedNoReflexiveCandidate = true;
       options.logger?.warn("STUN configured but no srflx ICE candidate gathered", {
         stunUrls: configuredStunUrls
@@ -97234,17 +97234,30 @@ function collectProbeableStunUrls(iceServers) {
   }
   return urls;
 }
+function stripIpv6StunUrls(iceServers) {
+  const result = [];
+  for (const server of iceServers) {
+    const source = Array.isArray(server.urls) ? server.urls : [server.urls];
+    const urls = source.filter((url2) => {
+      const parsed = parseStunServerUrl(url2.trim());
+      return parsed === void 0 || !parsed.ipv6;
+    });
+    if (urls.length === 0) continue;
+    result.push({ ...server, urls: Array.isArray(server.urls) ? urls : urls[0] });
+  }
+  return result;
+}
 async function resolveWeriftStunIceServers(iceServers, options = {}) {
-  const stunUrls = collectProbeableStunUrls(iceServers);
-  if (stunUrls.length <= 1) return [...iceServers];
+  const usableIceServers = stripIpv6StunUrls(iceServers);
+  const stunUrls = collectProbeableStunUrls(usableIceServers);
+  if (stunUrls.length <= 1) return usableIceServers;
   const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal);
-  if (options.signal?.aborted) return [...iceServers];
+  if (options.signal?.aborted) return usableIceServers;
   if (reachable === void 0) {
     options.logger?.warn("no configured STUN server responded; keeping configured order", { stunUrls });
-    return [...iceServers];
+    return usableIceServers;
   }
-  if (reachable === stunUrls[0]) return [...iceServers];
-  return prioritizeStunUrl(iceServers, reachable);
+  return prioritizeStunUrl(usableIceServers, reachable);
 }
 function prioritizeStunUrl(iceServers, targetUrl) {
   const result = [];

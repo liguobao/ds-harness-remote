@@ -1374,6 +1374,42 @@ describe('werift STUN reachability fallback (#1116)', () => {
     }])).toEqual(['stun:stun.example.test:3478', 'stun:203.0.113.1:3478'])
   })
 
+  it('strips IPv6 STUN URLs so a lone IPv4 STUN becomes werift’s first server', async () => {
+    const resolved = await resolveWeriftStunIceServers([{
+      urls: ['stun:[2001:db8::1]:3478', 'stun:203.0.113.1:3478'],
+    }])
+    expect(resolved).toEqual([{ urls: ['stun:203.0.113.1:3478'] }])
+  })
+
+  it('skips STUN probing and srflx warnings in relay-only mode', async () => {
+    const first = await startUdpStunTestServer(false)
+    const second = await startUdpStunTestServer(false)
+    const warn = vi.fn()
+    const logger = new SafeLogger({ warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() })
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    try {
+      const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection }, {
+        interfaces: { en7: [ipv4('192.168.50.10')] },
+        stunProbeTimeoutMs: 5_000,
+        logger,
+      })
+      const pc = factory.create({
+        iceServers: [{ urls: [first.url, second.url] }],
+        iceTransportPolicy: 'relay',
+      })
+      expect(CapturingWeriftPeerConnection.instances).toHaveLength(1)
+      const raw = CapturingWeriftPeerConnection.instances[0]!
+      raw.iceGatheringState = 'complete'
+      raw.onicegatheringstatechange?.()
+      expect(warn).not.toHaveBeenCalled()
+      pc.close()
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+
   it('cancels pending STUN probes and skips peer creation when closed early', async () => {
     const first = await startUdpStunTestServer(false)
     const second = await startUdpStunTestServer(false)
