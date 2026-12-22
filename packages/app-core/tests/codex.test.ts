@@ -299,8 +299,13 @@ describe('Android CodeX Remote projection', () => {
       expect(method).toBe('thread/list')
       expect(params).toMatchObject({ modelProviders: [], archived: false })
       const page = Number(params.cursor ?? 0)
+      const stateDb = params.useStateDbOnly === true
+      const sourceKinds = params.sourceKinds
+      const fullLineage = Array.isArray(sourceKinds)
+        && ['cli', 'vscode', 'exec', 'appServer', 'unknown'].every(kind => sourceKinds.includes(kind))
+      const complete = stateDb && fullLineage
       return page < 32 ? { data: [], nextCursor: String(page + 1) }
-        : { data: [{ id: 'other-provider', name: 'Earlier chat', cwd: '/project' }] }
+        : { data: complete ? [{ id: 'other-provider', name: 'Earlier chat', cwd: '/project' }] : [] }
     })
     const client = { request } as unknown as CodexRemoteClient
     expect((await loadCodexCatalog(client)).workspaces[0]?.sessionIds).toEqual(['codex:other-provider'])

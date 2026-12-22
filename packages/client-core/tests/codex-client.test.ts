@@ -67,6 +67,20 @@ describe('Codex display projection', () => {
     expect(imageOnly.session.preview).toBeUndefined()
   })
 
+  it('lists threads from the complete state-db catalog while keeping caller filters', async () => {
+    const rpc = vi.fn(async () => ({ data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: null }))
+    const client = new CodexRemoteClient({ rpc } as never)
+    await client.threads({ limit: 20 })
+    expect(rpc).toHaveBeenCalledWith('codex.app.call', {
+      method: 'thread/list',
+      params: {
+        useStateDbOnly: true,
+        sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+        limit: 20,
+      },
+    }, undefined)
+  })
+
   it('uses the bounded Codex transfer path for image prompt input', async () => {
     const rpc = vi.fn(async (method: string) => {
       if (method === 'codex.app.transfer.commit') return { kind: 'inline', response: { turn: { id: 'turn_1' } } }

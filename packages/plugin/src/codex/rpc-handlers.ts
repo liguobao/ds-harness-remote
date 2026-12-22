@@ -7,6 +7,7 @@ import {
 } from '../virtual-history-pagination.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import { CODEX_THREAD_LIST_SOURCE_KINDS } from './thread-pages.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
 import { findImageBlock, findProjectedImageAttachment, type CodexHistoryReader } from './history-reader.js'
@@ -248,7 +249,11 @@ async function handleThreadList(
   _connectionId: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', params)) as {
+  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', {
+    useStateDbOnly: true,
+    sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
+    ...params,
+  })) as {
     data: Record<string, unknown>[]
   }
   return filterThreadListByWorkspaceAuthority(

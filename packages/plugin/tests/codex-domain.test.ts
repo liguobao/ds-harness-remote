@@ -188,6 +188,22 @@ describe('CodexRemoteDomain', () => {
     await domain.close()
   })
 
+  it('requests the complete state-db catalog for peer thread lists', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    try {
+      await domain.call('connection-1', { method: 'thread/list', params: {} })
+      expect(app.calls.find(call => call.method === 'thread/list')?.params).toMatchObject({
+        useStateDbOnly: true,
+        sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+      })
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('enforces CodeX workspace authority for thread and project operations', async () => {
     await runScenarios(
       [

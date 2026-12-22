@@ -592,8 +592,11 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
     const result = record(await client.request('thread/list', {
       limit: PAGE_LIMIT,
       // Omitting this filter restricts local App Server history to the
-      // current provider. Keep the default interactive source filter.
+      // current provider. The default view also hides writer-locked threads
+      // and non-vscode lineages; read the state db and request every lineage.
       modelProviders: [],
+      sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+      useStateDbOnly: true,
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,

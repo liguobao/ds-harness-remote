@@ -192,6 +192,23 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
     await expect(service.readKnownThread('unknown')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
   })
 
+  it('lists writer-locked and exec-lineage threads by requesting the complete state-db catalog', async () => {
+    const cwd = makeTempDir('codex-visibility-')
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      expect(method).toBe('thread/list')
+      const stateDb = (params as Record<string, unknown>).useStateDbOnly === true
+      const sourceKinds = (params as Record<string, unknown>).sourceKinds
+      const fullLineage = Array.isArray(sourceKinds)
+        && ['cli', 'vscode', 'exec', 'appServer', 'unknown'].every(kind => sourceKinds.includes(kind))
+      return { data: [
+        ...(stateDb ? [{ id: 'writer-locked', cwd }] : []),
+        ...(fullLineage ? [{ id: 'exec-lineage', cwd }] : []),
+      ] }
+    })
+    expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+  })
+
   it('rejects cyclic or incomplete thread scans without granting partial workspace authority', async () => {
     const cwd = makeTempDir('codex-pages-')
     await runScenarios([

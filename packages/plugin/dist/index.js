@@ -81549,7 +81549,11 @@ var CodexRemoteClient = class {
     return this.call("model/list", {}, false, signal);
   }
   async threads(params = {}, signal) {
-    const result = await this.call("thread/list", params, false, signal);
+    const result = await this.call("thread/list", {
+      useStateDbOnly: true,
+      sourceKinds: ["cli", "vscode", "exec", "appServer", "unknown"],
+      ...params
+    }, false, signal);
     if (!isRecord2(result) || !Array.isArray(result.data))
       throw invalidResponse("thread list");
     return {
@@ -90610,6 +90614,7 @@ function record7(value) {
 
 // packages/plugin/src/codex/thread-pages.ts
 var MAX_THREAD_PAGES = 256;
+var CODEX_THREAD_LIST_SOURCE_KINDS = ["cli", "vscode", "exec", "appServer", "unknown"];
 async function* codexThreadPages(request2) {
   const seen = /* @__PURE__ */ new Set();
   let cursor3;
@@ -90617,6 +90622,8 @@ async function* codexThreadPages(request2) {
     const result = await request2({
       limit: 100,
       modelProviders: [],
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
+      useStateDbOnly: true,
       sortKey: "updated_at",
       sortDirection: "desc",
       archived: false,
@@ -117013,7 +117020,11 @@ async function handleDirectoryList(ctx, _connectionId, params) {
   return ctx.workspaceAuthority.listCodexDirectory(params.path);
 }
 async function handleThreadList(ctx, _connectionId, params) {
-  const result = sanitizeThreadList(await ctx.callUpstream("thread/list", params));
+  const result = sanitizeThreadList(await ctx.callUpstream("thread/list", {
+    useStateDbOnly: true,
+    sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
+    ...params
+  }));
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data)

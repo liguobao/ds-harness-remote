@@ -156,7 +156,11 @@ export class CodexRemoteClient {
   }
 
   async threads(params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<CodexThreadListPage> {
-    const result = await this.call('thread/list', params, false, signal)
+    const result = await this.call('thread/list', {
+      useStateDbOnly: true,
+      sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+      ...params,
+    }, false, signal)
     if (!isRecord(result) || !Array.isArray(result.data)) throw invalidResponse('thread list')
     return {
       sessions: result.data.map(projectCodexThread).filter((value): value is DisplaySession => value !== undefined),
