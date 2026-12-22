@@ -797,12 +797,15 @@ export function installStyle(clientModuleId: string): () => void {
       }
       .dshRemoteHostList.isCollapsed { max-height:none; overflow-y:visible; }
       .dshRemoteHostList>p { margin:12px 4px; }
+      .dshRemoteHostList:has(>p:only-child) { box-sizing:border-box; min-height:180px; padding:24px 16px; display:flex; align-items:center; justify-content:center; }
+      .dshRemoteHostList:has(>p:only-child)>p { max-width:100%; margin:0; text-align:center; }
       .dshRemoteHostList>button {
         width:100%; min-height:58px; flex:0 0 auto; box-sizing:border-box;
         display:flex; align-items:center; justify-content:space-between; gap:16px;
         padding:10px 4px; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); border-radius:0;
         background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
+      .dshRemoteHostList>button:last-child { border-bottom:0; }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
       .dshRemoteHostList>button[aria-current=true] { background:var(--dsw-alias-interactive-bg-hover); }
       .dshRemoteHostList>button:enabled:active { background:var(--dsw-alias-interactive-bg-active); }
@@ -841,6 +844,7 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteLoginTabs>button:only-child { flex:none; padding-inline:10px; justify-content:center; text-align:center; }
       .dshRemoteLoginTabs>button:only-child.isActive { background-image:none; }
       .dshRemoteLoginContent>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
+      .dshRemoteLoginContent>p.dshRemoteLoginFailure { flex-direction:column; gap:10px; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) {
         justify-content:flex-start; align-items:stretch; min-height:360px; padding-block:18px 12px; text-align:start;

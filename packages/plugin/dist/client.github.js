@@ -7910,7 +7910,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           savingServer ? loginLoading(React, t("saving")) : serverDirty && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status" }, t("saveServerBeforeLogin")) : providersLoading && loginMethod !== "device_pairing" ? loginLoading(React, t("loadingLoginProviders")) : null,
           providersFailed && !savingServer && !serverDirty ? React.createElement(
             "p",
-            { role: "status", className: "dshRemoteLoginNote" },
+            { role: "status", className: "dshRemoteLoginNote dshRemoteLoginFailure" },
             t("loginProvidersLoadFailed"),
             " ",
             React.createElement("button", {
@@ -9157,12 +9157,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
       .dshRemoteHostList.isCollapsed { max-height:none; overflow-y:visible; }
       .dshRemoteHostList>p { margin:12px 4px; }
+      .dshRemoteHostList:has(>p:only-child) { box-sizing:border-box; min-height:180px; padding:24px 16px; display:flex; align-items:center; justify-content:center; }
+      .dshRemoteHostList:has(>p:only-child)>p { max-width:100%; margin:0; text-align:center; }
       .dshRemoteHostList>button {
         width:100%; min-height:58px; flex:0 0 auto; box-sizing:border-box;
         display:flex; align-items:center; justify-content:space-between; gap:16px;
         padding:10px 4px; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); border-radius:0;
         background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
+      .dshRemoteHostList>button:last-child { border-bottom:0; }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
       .dshRemoteHostList>button[aria-current=true] { background:var(--dsw-alias-interactive-bg-hover); }
       .dshRemoteHostList>button:enabled:active { background:var(--dsw-alias-interactive-bg-active); }
@@ -9201,6 +9204,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteLoginTabs>button:only-child { flex:none; padding-inline:10px; justify-content:center; text-align:center; }
       .dshRemoteLoginTabs>button:only-child.isActive { background-image:none; }
       .dshRemoteLoginContent>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
+      .dshRemoteLoginContent>p.dshRemoteLoginFailure { flex-direction:column; gap:10px; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) {
         justify-content:flex-start; align-items:stretch; min-height:360px; padding-block:18px 12px; text-align:start;
@@ -10527,7 +10531,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   savingServer ? loginLoading(React, t("saving")) : serverDirty && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status" }, t("saveServerBeforeLogin")) : providersLoading && loginMethod !== "device_pairing" ? loginLoading(React, t("loadingLoginProviders")) : null,
                   providersFailed ? React.createElement(
                     "p",
-                    { role: "status", className: "dshRemoteLoginNote" },
+                    { role: "status", className: "dshRemoteLoginNote dshRemoteLoginFailure" },
                     t("loginProvidersLoadFailed"),
                     " ",
                     React.createElement("button", {

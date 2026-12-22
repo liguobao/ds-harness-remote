@@ -1477,7 +1477,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       savingServer ? loginLoading(React, t('saving'))
         : serverDirty && loginMethod !== 'device_pairing' ? React.createElement('p', { role: 'status' }, t('saveServerBeforeLogin'))
         : providersLoading && loginMethod !== 'device_pairing' ? loginLoading(React, t('loadingLoginProviders')) : null,
-      providersFailed && !savingServer && !serverDirty ? React.createElement('p', { role: 'status', className: 'dshRemoteLoginNote' },
+      providersFailed && !savingServer && !serverDirty ? React.createElement('p', { role: 'status', className: 'dshRemoteLoginNote dshRemoteLoginFailure' },
         t('loginProvidersLoadFailed'), ' ', React.createElement('button', {
           type: 'button', disabled: busy || savingServer || serverDirty,
           onClick: () => setProviderReload(value => value + 1),
