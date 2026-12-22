@@ -822,6 +822,7 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteClientOnline::before { background:var(--dsw-alias-state-success-primary); }
 
       .dshRemoteEnable,.dshRemoteInlineSignIn { width:min(480px,calc(100% - 32px)); }
+      .dshRemoteInlineSignIn:has(.dshRemotePairing) { margin-left:0; margin-right:auto; }
       .dshRemoteLoginHeading { color:var(--dsw-alias-label-primary); font-weight:700; text-align:center; font-size:14px; }
       .dshRemoteLoginHeading>a { color:inherit; font-weight:inherit; }
       .dshRemoteLoginHeading>a>strong { font-weight:700; }

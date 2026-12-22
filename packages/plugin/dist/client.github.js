@@ -9180,6 +9180,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteClientOnline::before { background:var(--dsw-alias-state-success-primary); }
 
       .dshRemoteEnable,.dshRemoteInlineSignIn { width:min(480px,calc(100% - 32px)); }
+      .dshRemoteInlineSignIn:has(.dshRemotePairing) { margin-left:0; margin-right:auto; }
       .dshRemoteLoginHeading { color:var(--dsw-alias-label-primary); font-weight:700; text-align:center; font-size:14px; }
       .dshRemoteLoginHeading>a { color:inherit; font-weight:inherit; }
       .dshRemoteLoginHeading>a>strong { font-weight:700; }
