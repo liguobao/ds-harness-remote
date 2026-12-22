@@ -120087,6 +120087,7 @@ function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
     return rel === ".." || rel.startsWith(`..${pathSeparator}`) || isAbsolute8(rel);
   };
   if (!outside(workspaceRoot) || !outside(cwd2)) return;
+  if (process.platform !== "win32" && !outside("/mnt/data")) return "/mnt/data";
   const home = homedir5();
   if (isAbsolute8(home) && home !== parsePath(home).root) return home;
 }

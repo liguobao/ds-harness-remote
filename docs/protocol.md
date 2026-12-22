@@ -1456,7 +1456,8 @@ Harness `0.1.6-alpha.2` 原生侧栏通过现有 `harness.remote.*` carrier 传�
 Remote Host 对所有原生 Harness 版本的 `workspaceFiles/list` / `workspaceFiles/changes` 统一以物理工作区为边界，仅转发解析到工作区内的规范路径（包括 Harness 0.2.3-alpha.3 起上游目录树可跟随外部链接的场景，以及旧版 Host 忽略非目录目标边界的场景）。原生 `workspaceFiles/read*`（含 `readRelated`）、`stat`
 与非消息附件的 `officeKit/render` / `officeToPdf/render` 可读取会话工作区中的普通文件。POSIX Host 还允许按绝对路径读取 `/tmp` 中的文件（macOS 也接受 `/private/tmp`）。
 原生 Harness、ACP 和 Codex 的文件只读权限独立于执行预设。Web 和 App 使用当前会话请求预览或下载，由 Host 校验授权。
-已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。工作区外的读取范围限于该主目录和上述 POSIX 临时目录，
+已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。POSIX Host 也允许按绝对路径读取 `/mnt/data/` 下的普通文件。
+工作区外的读取范围限于该主目录、上述 POSIX 临时目录和 `/mnt/data/`，
 拒绝隐藏路径、系统和应用数据目录、常见凭据和密钥、受保护存储及符号链接。目录列表、变更订阅、写入和终端仍受原工作区约束。
 Host 在每次文件读取和原文件下载分块时重新校验会话、工作区和路径。各入口沿用原有大小限制。
 路径包含性以 `realpath` 后的规范根目录计算。当 Host 尚未迁移或已迁移包名时，桥接层仅在收到 `gateway/invocation-unavailable` 时在 `officeKit/*` 与 `officeToPdf/*` 之间做只读回退。拒绝结果可在
@@ -1468,7 +1469,7 @@ Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/pa
 再通过 Host 附件服务定位原件并复用只读文件预览。浏览器提交的本机路径和消息正文中的路径均不能授予附件访问权限。
 附件引用索引随连接回收。该预览沿用现有 Typert 请求与文件大小限制。
 
-对 `codex:<threadId>` scope，Host 使用 CodeX thread 当前 `cwd` 作为独立根目录，并与 ACP 会话一样允许显式读取 POSIX /tmp 内的文件；
+对 `codex:<threadId>` scope，Host 使用 CodeX thread 当前 `cwd` 作为独立根目录，并与 ACP 会话一样允许显式读取 POSIX `/tmp/` 和 `/mnt/data/` 内的普通文件；
 该映射不改变 Harness Session 的既有工作区权限。CodeX 终端同样按 thread 建立独立 context。
 ACP 和 Codex 通过当前连接及会话归属校验后，适用上述只读规则。预览无需恢复线程或切换执行预设。
 

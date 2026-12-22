@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -122,6 +123,13 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
         method: 'dsh/selectPermission', params: { backend, sessionId: 'native-1', preset },
       })
       const denied = { code: 'ACP_WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
+      if (process.platform !== 'win32') {
+        const sandbox = { workspaceFileScopeId: scope, path: '/mnt/data/' + randomUUID() + '.png' }
+        await expect(call('workspaceFiles/readBytes', sandbox)).rejects.toMatchObject({ details: { reason: 'not-found' } })
+        await expect(other.call({ method: 'dsh/toolCall', params: {
+          backend, sessionId: 'native-1', endpoint: 'workspaceFiles/readBytes', args: sandbox,
+        } })).rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      }
       await expect(call('workspaceFiles/stat', outsideArgs)).resolves.toMatchObject({ bytes: 12 })
       await expect(other.call({ method: 'dsh/toolCall', params: {
         backend, sessionId: 'native-1', endpoint: 'workspaceFiles/readAll', args: outsideArgs,
