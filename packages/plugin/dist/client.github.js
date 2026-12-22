@@ -9031,7 +9031,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
       .dshRemoteLoginHeading+.dshRemoteLoginContent,.dshRemoteInlineSignIn>.dshRemoteLoginContent:first-child { min-height:409px; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) { justify-content:flex-start; align-items:stretch; min-height:0; padding-block:18px 12px; text-align:start; }
-      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; min-height:0; text-align:start; }
+      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; min-height:0; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p { justify-content:flex-start; }
       .dshRemoteLoginContent>[role=tabpanel] { width:100%; min-width:0; }
       .dshRemoteLoginContent p { margin:0; line-height:1.5; }
@@ -9057,7 +9057,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     `,
       '.dshRemoteLoginProgress{display:flex;align-items:center;justify-content:center;gap:8px;min-height:24px;color:var(--dsw-alias-label-secondary);font-size:12px}.dshRemoteLoginSpinner{order:1;display:inline-flex;align-items:center;justify-content:center;gap:12px;width:24px;height:16px;flex:0 0 auto}.dshRemoteLoginSpinner::before,.dshRemoteLoginSpinner::after{content:"";width:4px;height:4px;border-radius:50%;background:currentColor;animation:dshRemoteLoginPulse 1.2s ease-in-out infinite}.dshRemoteLoginSpinner::after{animation-delay:.2s}.dshRemoteLoginSpinner{background:radial-gradient(circle,currentColor 2px,transparent 2.5px) center/4px 4px no-repeat;animation:dshRemoteLoginPulse 1.2s ease-in-out .1s infinite}@keyframes dshRemoteLoginPulse{0%,80%,100%{opacity:.35}40%{opacity:1}}@media(prefers-reduced-motion:reduce){.dshRemoteLoginSpinner,.dshRemoteLoginSpinner::before,.dshRemoteLoginSpinner::after{animation:none;opacity:.65}}',
       `
-      .dshRemoteQrLogin,.dshRemotePairing { display:flex; flex-direction:column; width:100%; align-items:center; gap:14px; }
+      .dshRemoteQrLogin,.dshRemotePairing { display:flex; flex-direction:column; width:100%; align-items:center; gap:14px; text-align:center; }
       .dshRemoteQrLogin { --browser-link-space:28px; }
       .dshRemoteQrOpen {
         display:flex; flex-direction:column; align-items:center; width:min(200px,100%); border-radius:12px;
