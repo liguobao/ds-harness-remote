@@ -91,6 +91,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     wide: boolean
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
     statusFeed: StatusFeed<RemoteStatus>
+    openAgents?: () => void
     subscribeOpen: (listener: () => void) => () => void
     preferredQrProvider: OAuthProvider
     sidebarEntry: SidebarEntryPreference
@@ -1532,6 +1533,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               React.createElement('i', { 'aria-hidden': true }),
               selectedHostStatus.label) : null),
           React.createElement('div', { className: 'dshRemotePageActions' },
+            props.openAgents ? React.createElement('button', {
+              type: 'button', className: 'dshRemotePageBack',
+              onClick: () => { setOpen(false); props.openAgents?.() },
+            }, t('agents')) : null,
             selectedHost === undefined ? null : React.createElement('button', {
               type: 'button',
               className: 'dshRemotePageBack',
