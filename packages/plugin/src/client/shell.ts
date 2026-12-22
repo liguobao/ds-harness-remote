@@ -671,7 +671,7 @@ export function installStyle(clientModuleId: string): () => void {
       }
       .dshRemoteLoginHeading+.dshRemoteLoginContent,.dshRemoteInlineSignIn>.dshRemoteLoginContent:first-child { min-height:409px; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) { justify-content:flex-start; align-items:stretch; min-height:0; padding-block:18px 12px; text-align:start; }
-      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; text-align:start; }
+      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; min-height:0; text-align:start; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p { justify-content:flex-start; }
       .dshRemoteLoginContent>[role=tabpanel] { width:100%; min-width:0; }
       .dshRemoteLoginContent p { margin:0; line-height:1.5; }
@@ -742,12 +742,22 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemotePairingInstructionPrimary,.dshRemotePairingIdentity>strong { font-size:14px; font-weight:500; color:var(--dsw-alias-label-primary); }
       .dshRemotePairingInstructions a { color:inherit; text-underline-offset:3px; }
       .dshRemotePairingIdentity code { font:13px/1.5 var(--dsw-font-mono,ui-monospace,monospace); color:var(--dsw-alias-label-secondary); }
-      .dshRemotePairing:has(.dshRemotePairingIdentity) { align-items:stretch; text-align:start; }
-      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingHeading { justify-content:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) { align-items:stretch; gap:8px; text-align:start; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingHeading { flex-direction:column; justify-content:flex-start; gap:2px; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingInstructions { justify-items:center; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingInstructionPrimary { font-size:15px; font-weight:600; line-height:22px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingIdentity { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:center; gap:2px 10px; padding:0; border-radius:0; background:transparent; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingIdentity>strong { font-size:14px; font-weight:600; line-height:22px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingIdentity code { font-size:12px; line-height:18px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingCodeForm { gap:6px; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingCodeForm label { justify-items:center; gap:4px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingCodeWarning { font-size:12px; text-align:center; line-height:18px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) :is(.dshRemotePairingActions,.dshRemotePairingCodeActions) { margin-top:0; }
       .dshRemotePairingIdentity { padding:12px 14px; border-radius:10px; background:var(--dsw-alias-bg-layer-2); }
       .dshRemotePairingCodeForm { width:100%; display:grid; gap:10px; text-align:start; }
       .dshRemotePairingCodeForm label { display:grid; gap:6px; font-weight:500; }
       .dshRemotePairingCodeForm input { text-align:center; font-size:18px; letter-spacing:.18em; font-variant-numeric:tabular-nums; }
+      .dshRemotePairingCodeForm input::placeholder { font-size:13px; letter-spacing:normal; color:var(--dsw-alias-label-secondary); opacity:1; }
       .dshRemotePairingCodeActions,.dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingActions { justify-content:flex-start; margin-top:4px; }
       .dshRemotePairingCodeActions button { flex:1; }
       .dshRemotePairing button,.dshRemoteLoginContent .dshRemoteReconnect { min-height:36px; white-space:normal; font-size:13px; line-height:1.5; }
@@ -823,7 +833,6 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteClientOnline::before { background:var(--dsw-alias-state-success-primary); }
 
       .dshRemoteEnable,.dshRemoteInlineSignIn { width:min(480px,calc(100% - 32px)); }
-      .dshRemoteInlineSignIn:has(.dshRemotePairingIdentity) { margin-left:0; margin-right:auto; }
       .dshRemoteLoginHeading { color:var(--dsw-alias-label-primary); font-weight:700; text-align:center; font-size:14px; }
       .dshRemoteLoginHeading>a { color:inherit; font-weight:inherit; }
       .dshRemoteLoginHeading>a>strong { font-weight:700; }

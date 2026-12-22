@@ -196,8 +196,9 @@ export function createHostPairingPanel(React: ClientReact) {
         event.preventDefault()
         // Reject synthetic dispatch; this is not a claim of protection from OS automation.
         if (event.nativeEvent?.isTrusted && /^[0-9]{8}$/.test(code)) void run('confirm')
-      } }, React.createElement('label', null, t('pairingCode'), React.createElement('input', {
+      } }, React.createElement('label', null, React.createElement('input', {
         type: 'text', inputMode: 'numeric', autoComplete: 'off', pattern: '[0-9]{8}', maxLength: 8, value: code, disabled: busy,
+        placeholder: t('pairingCode'), 'aria-label': t('pairingCode'),
         onChange: (event: Event) => setCode((event.target as HTMLInputElement).value.replace(/[^0-9]/g, '').slice(0, 8)),
       })), React.createElement('p', { className: 'dshRemotePairingCodeWarning' }, t('pairingWarning')),
       React.createElement('div', { className: 'dshRemotePairingCodeActions' }, React.createElement('button', { type: 'submit', className: 'dshRemoteSave', disabled: busy || props.disabled || !/^[0-9]{8}$/.test(code) }, t('pairingConfirm')), React.createElement('button', { type: 'button', className: 'dshRemoteDiscard', disabled: busy || props.disabled, onClick: () => void run('cancel') }, t('pairingCancel')))),
