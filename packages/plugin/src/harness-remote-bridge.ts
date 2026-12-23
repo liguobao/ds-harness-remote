@@ -1,4 +1,5 @@
 import type { HiveHost } from './hive/host.js'
+import { NotLive } from './hive/not-live.js'
 import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
 import { tmpFileRoot } from './tmp-file-root.js'
 import { WorkspaceDownloadPeer } from './workspace-download-peer.js'
@@ -984,7 +985,7 @@ export class HarnessRemoteBridge {
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal)
       }
-      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
+      const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
       if (virtualSource === undefined && params.endpoint === 'workspaceFiles/changes' && !messageFileWatch
         && this.resolveWorkspaceRoot !== undefined) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal)
@@ -995,8 +996,17 @@ export class HarnessRemoteBridge {
           : this.gateway.open(params.endpoint, payload, signal))
       signal.throwIfAborted()
     } catch (error) {
+      const cancelled = signal.aborted
       this.streams.delete(params.streamId)
       controller.abort()
+      // An optional startup recovery watch may be absent on a stock Host.
+      // Preserve only the exact Gateway absence that Go treats as unsupported.
+      if (!cancelled && params.endpoint === 'sessionAutoResume/watch') {
+        const failure = this.gateway.failure(error)
+        if (failure.code === 'gateway/invocation-unavailable' && failure.details.endpoint === params.endpoint) {
+          throw new RpcError(failure.code, 'Session recovery watch is not available on this Host.', { endpoint: params.endpoint })
+        }
+      }
       throw error
     }
     if (params.endpoint === 'dsBot/feed' && this.botAllowed) source = this.authorizedBotFeed(source)
@@ -1284,7 +1294,13 @@ export class HarnessRemoteBridge {
       if (signal.aborted) reason = 'cancelled'
     } catch (error) {
       reason = signal.aborted ? 'cancelled' : 'failed'
-      if (!signal.aborted) failure = this.gateway.failure(error)
+      if (!signal.aborted) {
+        // A private Go watch can discover a stopped session before its
+        // first frame. Only this explicit refusal permits a saved preview.
+        failure = this.streams.get(streamId)?.hive && error instanceof NotLive
+          ? { code: 'agent-backends/not-live', message: 'This session is not running on the Host.', details: {} }
+          : this.gateway.failure(error)
+      }
     } finally {
       if (forwardedEvents) {
         signal.removeEventListener('abort', notifyClosed)

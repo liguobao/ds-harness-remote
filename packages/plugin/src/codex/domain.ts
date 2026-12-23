@@ -32,6 +32,9 @@ import { setBoundedLru } from '../attention-tracker/helpers.js'
 import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './binary-discovery.js'
 import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
+import { CodexDrafts } from './visible-drafts.js'
+import { desktopActivity, desktopCandidate, type DesktopActivity } from './desktop-activity.js'
+import { goCodexThreadHistory, goTextItem, type GoCodexHistory } from '../hive/history.js'
 import { codexThreadGoal, parseCodexCall, threadIdFromParams } from './method-policy.js'
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
@@ -73,6 +76,7 @@ export class CodexRemoteDomain {
   private readonly inboundChains = new Map<string, Promise<void>>()
   private readonly pendingRequestThreads = new Map<string | number, { id: string | number; threadId: string }>()
   private readonly workspaceAuthority: CodexWorkspaceAuthorityService
+  private readonly drafts = new CodexDrafts()
   private readonly historyReader: CodexHistoryReader
   private readonly frameBuffer: CodexFrameBuffer
   private readonly approvalsAndTurns: CodexApprovalTurnCoordinator
@@ -287,6 +291,76 @@ export class CodexRemoteDomain {
       }
     }
     return threadId === undefined ? action() : this.threadLifecycle.use(threadId, action)
+  }
+
+  async hiveRevision(connectionId: string, peer: CodexPeerBridge, threadId: string) {
+    if (this.peers.get(connectionId) !== peer) throw new RpcError('CODEX_CONNECTION_CLOSED', 'The Codex connection is closed.')
+    parseCodexCall('dsh/sessionHistory', { threadId })
+    const check = this.captureCallScope(connectionId)
+    const revision = await this.historyReader.revision(threadId)
+    check()
+    return revision
+  }
+
+  // Private to the authenticated Go reader. This is not a client RPC.
+  async probeHiveDesktop(connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, cursor: DesktopActivity) {
+    if (process.env.DSH_GO_OWNER_WATCH !== '1' || this.peers.get(connectionId) !== peer) return
+    parseCodexCall('dsh/sessionHistory', { threadId })
+    const check = this.captureCallScope(connectionId)
+    const result = await this.historyReader.probeDesktop(threadId, cwd, cursor, check)
+    check()
+    return result
+  }
+
+  /** Internal Go reader. Do not apply native tool/image pagination to a text-only feed. */
+  async readHiveHistory(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd?: string, limit?: number, prepareResume = false,
+  ): Promise<GoCodexHistory> {
+    if (this.peers.get(connectionId) !== peer) {
+      throw new RpcError('CODEX_CONNECTION_CLOSED', 'The Codex connection is closed.')
+    }
+    parseCodexCall('dsh/sessionHistory', { threadId })
+    const assertCurrent = this.captureCallScope(connectionId)
+    const history = await this.useThread(threadId, async () => {
+      assertCurrent()
+      const watermark = prepareResume ? this.frameBuffer.currentSeq() : undefined
+      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem)
+      assertCurrent()
+      if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1')) {
+        throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Archived threads are available for preview only.')
+      }
+      const candidate = process.env.DSH_GO_OWNER_WATCH === '1' && limit === undefined &&
+        (!cwd || thread.cwd === cwd) ? desktopCandidate(thread) : undefined
+      const activity = candidate ? await desktopActivity(
+        (method, params, timeout) => this.callUpstream(method, params, timeout), assertCurrent, threadId, candidate,
+      ).catch(() => undefined) : undefined
+      assertCurrent()
+      const turns = thread.turns
+      const projected = activity && Array.isArray(turns)
+        ? { ...thread, turns: [...turns.slice(0, -1), { ...turns.at(-1), status: 'inProgress' }] } : thread
+      const result = goCodexThreadHistory(projected, threadId, cwd, limit, true)
+      if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd, limit, true)
+      if (activity) result.desktopActivity = activity
+      if (process.env.DSH_GO_OWNER_WATCH === '1' && !prepareResume && limit === undefined &&
+        !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true &&
+        isRecord(thread.status) && thread.status.type === 'active') {
+        result.draft = this.drafts.source(threadId, result.activeTurnId, assertCurrent)
+      }
+      if (watermark !== undefined && !result.historyOnly) {
+        // Only a writer preparing its own stream may retire already persisted
+        // frames. An observer must not consume another connection's replay.
+        const status = isRecord(thread.status) ? thread.status.type : undefined
+        if (status === 'notLoaded') this.rememberPermission(threadId, undefined)
+        const owner = this.approvalsAndTurns.getTurnOwner(threadId)
+        const unpersisted = (status === 'active' || owner) && !result.activeTurnId
+        if (!unpersisted) this.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
+      }
+      return result
+    })
+    assertCurrent()
+    // An accepted turn can precede its first persisted item in the App Server.
+    history.activeTurnId ??= this.approvalsAndTurns.getTurnOwner(threadId)?.turnId
+    return history
   }
 
   useThread<T>(threadId: string, action: () => Promise<T>): Promise<T> {
@@ -544,6 +618,7 @@ export class CodexRemoteDomain {
     this.permissionPresets.clear()
     this.lastConfirmedPresets.clear()
     this.frameBuffer.clear()
+    this.drafts.clear()
     this.workspaceAuthority.reset()
     if (this.rpcContext.workspaceAuthority !== this.workspaceAuthority) this.rpcContext.workspaceAuthority.reset()
     return this.approvalsAndTurns.resetAndCollectPending()
@@ -840,6 +915,7 @@ export class CodexRemoteDomain {
       method: rawFrame.method,
       params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params),
     }
+    if (process.env.DSH_GO_OWNER_WATCH === '1') this.drafts.accept(threadId, frame.method, frame.params)
     const subscribers = [...this.peers.values()].filter(peer => peer.hasThreadSubscription(threadId))
     if (subscribers.length === 0) {
       this.frameBuffer.bufferFrame(threadId, frame, receivedAt)

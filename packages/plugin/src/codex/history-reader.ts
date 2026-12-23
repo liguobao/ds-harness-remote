@@ -1,3 +1,4 @@
+import { desktopActivity, type DesktopActivity } from './desktop-activity.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import {
@@ -15,6 +16,23 @@ import type { KnownCodexThread } from './workspace-authority.js'
 const CODEX_HISTORY_PAGE_LIMIT = 25
 const MAX_CODEX_HISTORY_PAGES = 64
 
+// The native history RPC keeps its existing page budget. A private Go
+// transcript can walk a longer cursor chain, but must recheck the connection
+// for every page and discard tool/image bodies before retaining another page.
+interface TextScan {
+  check: () => void
+  project: (item: Record<string, unknown>) => Record<string, unknown>
+}
+
+function nextPage(value: unknown, seen?: Set<string>) {
+  const cursor = historyNextCursor(value)
+  if (cursor !== undefined && seen) {
+    if (seen.has(cursor)) throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex history cursor did not advance.')
+    seen.add(cursor)
+  }
+  return cursor
+}
+
 export class CodexHistoryReader {
   constructor(
     private readonly readKnownThread: (threadId: string) => Promise<KnownCodexThread>,
@@ -22,30 +40,50 @@ export class CodexHistoryReader {
     private readonly logger: SafeLogger,
   ) {}
 
+  async revision(threadId: string) {
+    const { thread } = await this.readKnownThread(threadId)
+    return { thread: { id: thread.id, cwd: thread.cwd, updatedAt: thread.updatedAt, archived: thread.archived } }
+  }
+
+  async probeDesktop(threadId: string, cwd: string, cursor: DesktopActivity, check: () => void) {
+    const { thread } = await this.readKnownThread(threadId)
+    check()
+    if (thread.id !== threadId || thread.cwd !== cwd || thread.historyMode !== 'paginated' ||
+      thread.archived === true || !isRecord(thread.status) || thread.status.type !== 'notLoaded') return
+    return desktopActivity(this.callUpstream, check, threadId, cursor, cursor)
+  }
+
   async readThreadForHistory(
     connectionId: string,
     threadId: string,
     onAuthorized?: () => void,
+    projectTextItem?: TextScan['project'],
   ): Promise<Record<string, unknown>> {
     const { thread: metadata } = await this.readKnownThread(threadId)
     onAuthorized?.()
+    const scan = onAuthorized && projectTextItem ? { check: onAuthorized, project: projectTextItem } : undefined
     try {
-      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, 'full') }
+      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, 'full', scan) }
     } catch (fullError) {
       if (!isHistoryFormatFallback(fullError)) throw fullError
       this.logHistoryFallback(connectionId, 'turns-full', fullError)
     }
     try {
-      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, 'summary') }
+      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, 'summary', scan) }
     } catch (summaryError) {
       if (!isHistoryFormatFallback(summaryError)) throw summaryError
       this.logHistoryFallback(connectionId, 'turns-summary', summaryError)
     }
     try {
+      scan?.check()
       const legacyResult = await this.callUpstream('thread/read', { threadId, includeTurns: true })
+      scan?.check()
       const legacyThread = extractThread(legacyResult)
       if (legacyThread === undefined || legacyThread.id !== threadId || !Array.isArray(legacyThread.turns)) {
         throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid Thread history.')
+      }
+      if (scan && (metadata.cwd !== legacyThread.cwd || (metadata.archived === true) !== (legacyThread.archived === true))) {
+        throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Thread scope changed while reading history.')
       }
       if (legacyThread.turns.some(turn => !isRecord(turn) || typeof turn.id !== 'string'
         || !Array.isArray(turn.items) || turn.items.some(item => !isRecord(item)))) {
@@ -71,10 +109,13 @@ export class CodexHistoryReader {
     connectionId: string,
     threadId: string,
     itemsView: 'full' | 'summary',
+    scan?: TextScan,
   ): Promise<Record<string, unknown>[]> {
     const turns: Record<string, unknown>[] = []
+    const seen = scan ? new Set<string>() : undefined
     let cursor: string | undefined
-    for (let page = 0; page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+    for (let page = 0; scan || page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+      scan?.check()
       let result: unknown
       try {
         result = await this.callUpstream('thread/turns/list', {
@@ -94,10 +135,11 @@ export class CodexHistoryReader {
         }
         throw error
       }
+      scan?.check()
       if (!isRecord(result) || !Array.isArray(result.data)) {
         throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid Turn page.')
       }
-      const pageResult = result
+      cursor = nextPage(result.nextCursor, seen)
       // Turn item pages are independent once the turn page is available. Fetch
       // them together to avoid making a long history wait for every prior turn;
       // Promise.all preserves the upstream turn order in the resulting array.
@@ -108,23 +150,24 @@ export class CodexHistoryReader {
         }
         const inlineFull = rawTurn.itemsView === 'full'
           || rawTurn.itemsView === undefined && itemsView === 'full' && Array.isArray(rawTurn.items)
-        const items = inlineFull ? rawTurn.items as unknown[] : await this.readThreadItems(threadId, rawTurn.id)
+        const items = inlineFull ? rawTurn.items as unknown[] : await this.readThreadItems(threadId, rawTurn.id, scan)
         if (items.some(item => !isRecord(item))) {
           throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid history Item.')
         }
-        return { ...rawTurn, items }
+        return { ...rawTurn, items: inlineFull && scan ? items.map(item => scan.project(item as Record<string, unknown>)) : items }
       }))
       turns.push(...pageTurns)
-      cursor = historyNextCursor(pageResult.nextCursor)
       if (cursor === undefined) return turns
     }
     throw new RpcError('PAYLOAD_TOO_LARGE', 'Codex history exceeds the Turn page limit.')
   }
 
-  private async readThreadItems(threadId: string, turnId: string): Promise<unknown[]> {
+  private async readThreadItems(threadId: string, turnId: string, scan?: TextScan): Promise<unknown[]> {
     const items: unknown[] = []
+    const seen = scan ? new Set<string>() : undefined
     let cursor: string | undefined
-    for (let page = 0; page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+    for (let page = 0; scan || page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+      scan?.check()
       const result = await this.callUpstream('thread/items/list', {
         threadId,
         turnId,
@@ -132,6 +175,7 @@ export class CodexHistoryReader {
         sortDirection: 'asc',
         ...(cursor === undefined ? {} : { cursor }),
       })
+      scan?.check()
       if (!isRecord(result) || !Array.isArray(result.data)) {
         throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid Item page.')
       }
@@ -139,9 +183,9 @@ export class CodexHistoryReader {
         if (!isRecord(entry) || !isRecord(entry.item)) {
           throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid history Item.')
         }
-        items.push(entry.item)
+        items.push(scan ? scan.project(entry.item) : entry.item)
       }
-      cursor = historyNextCursor(result.nextCursor)
+      cursor = nextPage(result.nextCursor, seen)
       if (cursor === undefined) return items
     }
     // Summary inline Items cannot replace a failed full read: tool output and

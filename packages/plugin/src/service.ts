@@ -65,6 +65,7 @@ import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
 import { HiveHost } from './hive/host.js'
+import { CodexSubmissions } from './hive/codex-submissions.js'
 import type { HiveChange } from './hive/settings.js'
 
 export interface HostConnectedClient {
@@ -96,6 +97,7 @@ export class HostPluginRuntime {
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
   private readonly loopbackHosts = new Set<LoopbackHost>()
+  private readonly codexSubmissions = new CodexSubmissions()
   private readonly hivePeers = new Map<(enabled: boolean) => void, () => HiveHost | undefined>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
@@ -318,7 +320,7 @@ export class HostPluginRuntime {
         const toggle = (enabled: boolean) => {
           if (enabled === Boolean(hive)) return
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh,
-            () => this.codex.hiveWorkspaceRoots(context.connectionId)) : undefined
+            () => this.codex.hiveWorkspaceRoots(context.connectionId), this.codexSubmissions, context.peerDeviceId) : undefined
           harnessRemote.setHive(hive)
         }
         this.hivePeers.set(toggle, () => hive)
