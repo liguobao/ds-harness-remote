@@ -309,20 +309,20 @@ export class RemoteServerApi {
   }
 
   /** Hosts visible through same-account membership. */
-  async listDevices(): Promise<RemoteDevice[]> {
-    const body = await this.request<unknown>('/api/v1/devices')
+  async listDevices(signal?: AbortSignal): Promise<RemoteDevice[]> {
+    const body = await this.request<unknown>('/api/v1/devices', { signal })
     if (!isRecord(body) || !Array.isArray(body.items)) invalidResponse('device list')
     return body.items.flatMap(parseHostDevice)
   }
 
   /** Authorized peer descriptor including the identity key used for Noise pinning. */
-  async deviceFor(deviceId: string): Promise<AuthorizedPeerDevice> {
-    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}`)
+  async deviceFor(deviceId: string, signal?: AbortSignal): Promise<AuthorizedPeerDevice> {
+    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, { signal })
     return parseAuthorizedPeer(body)
   }
 
-  async getPresence(deviceId: string): Promise<DevicePresence> {
-    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/presence`)
+  async getPresence(deviceId: string, signal?: AbortSignal): Promise<DevicePresence> {
+    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/presence`, { signal })
     if (!isRecord(body)
       || typeof body.deviceId !== 'string'
       || typeof body.online !== 'boolean'
@@ -372,7 +372,10 @@ export class RemoteServerApi {
       throw new RemoteApiError('AUTH_REQUIRED', 'This device is not registered with the server.')
     }
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    const abort = () => controller.abort()
+    if (init.signal?.aborted) abort()
+    else init.signal?.addEventListener('abort', abort, { once: true })
+    const timer = setTimeout(abort, this.timeoutMs)
     const requestGroup = path.split('/')[3]
     const request = ['auth', 'devices', 'account', 'turn', 'routing'].includes(requestGroup ?? '') ? requestGroup : 'other'
     const startedAt = Date.now()
@@ -389,6 +392,7 @@ export class RemoteServerApi {
         },
       })
     } catch (error) {
+      if (init.signal?.aborted) throw error
       const timedOut = error instanceof Error && error.name === 'AbortError'
       connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method: init.method ?? 'GET', reason: timedOut ? 'timeout' : 'network', durationMs: Date.now() - startedAt })
       throw new RemoteApiError(
@@ -399,6 +403,7 @@ export class RemoteServerApi {
       )
     } finally {
       clearTimeout(timer)
+      init.signal?.removeEventListener('abort', abort)
     }
 
     const report = (code?: string, retryable?: boolean) => {

@@ -13,6 +13,18 @@ const identity: DeviceIdentity = {
 }
 
 describe('Remote Server API compatibility', () => {
+  it('aborts ongoing directory reads when a refresh is replaced', async () => {
+    const controller = new AbortController()
+    const fetcher = vi.fn<typeof fetch>((_, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('cancelled')))
+    }))
+    const api = new RemoteServerApi('https://server.example', 'test', fetcher)
+    const reads = [api.listDevices(controller.signal), api.deviceFor('host', controller.signal), api.getPresence('host', controller.signal)]
+    controller.abort()
+    await Promise.all(reads.map(read => expect(read).rejects.toThrow('cancelled')))
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps routing failures and slow device reads without filling the log with fast presence reads', async () => {
     vi.useFakeTimers()
     try {

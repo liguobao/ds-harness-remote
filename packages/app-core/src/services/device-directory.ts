@@ -4,9 +4,9 @@ import type { AuthorizedPeerDevice } from './api'
 import { connectionLog } from './connection-log'
 
 export interface DeviceDirectoryApi {
-  listDevices(): Promise<RemoteDevice[]>
-  deviceFor(deviceId: string): Promise<AuthorizedPeerDevice>
-  getPresence(deviceId: string): Promise<DevicePresence>
+  listDevices(signal?: AbortSignal): Promise<RemoteDevice[]>
+  deviceFor(deviceId: string, signal?: AbortSignal): Promise<AuthorizedPeerDevice>
+  getPresence(deviceId: string, signal?: AbortSignal): Promise<DevicePresence>
 }
 
 export interface ReconciledDevices {
@@ -35,9 +35,15 @@ export interface ReconciledDevices {
 export async function reconcileTrustedDevices(
   api: DeviceDirectoryApi,
   trusted: RemoteDevice[],
+  { preferredId, signal }: { preferredId?: string; signal?: AbortSignal } = {},
 ): Promise<ReconciledDevices> {
   const startedAt = Date.now()
-  const memberships = await api.listDevices()
+  const checkCurrent = () => {
+    if (signal?.aborted) throw new Error('Directory refresh was superseded.')
+  }
+  checkCurrent()
+  const memberships = await api.listDevices(signal)
+  checkCurrent()
   const byId = new Map(memberships.map(device => [device.deviceId, device]))
   const missingTrustedDeviceIds = trusted
     .filter(device => !byId.has(device.deviceId))
@@ -49,65 +55,64 @@ export async function reconcileTrustedDevices(
   const lookupFailedDeviceIds: string[] = []
   let lookupError: unknown
 
-  const lookup = async (deviceId: string): Promise<AuthorizedPeerDevice | undefined> => {
+  // Prioritize the remembered Host, but publish one consistent directory
+  // in membership order. Never query presence for a mismatched identity.
+  const pinned = new Map(trusted.map(device => [device.deviceId, device]))
+  const resolve = async (membership: RemoteDevice) => {
+    const { deviceId } = membership
+    const local = pinned.get(deviceId)
+    if (local?.identityKey.length === 0) return { unpinned: true }
+    let descriptor: AuthorizedPeerDevice | undefined
+    let failed: { error: unknown } | undefined
     try {
-      return await api.deviceFor(deviceId)
+      descriptor = await api.deviceFor(deviceId, signal)
     } catch (error) {
-      lookupError ??= error
-      lookupFailedDeviceIds.push(deviceId)
-      return undefined
+      failed = { error }
     }
-  }
-
-  for (const membership of memberships) {
-    const local = trusted.find(device => device.deviceId === membership.deviceId)
-    if (local !== undefined) {
-      if (local.identityKey.length === 0) {
-        unpinnedDeviceIds.push(membership.deviceId)
-        continue
-      }
-      const descriptor = await lookup(membership.deviceId)
-      if (descriptor !== undefined && descriptor.identityKey !== local.identityKey) {
-        // The Host re-registered with a different key: refuse to trust it.
-        keyMismatchDeviceIds.push(membership.deviceId)
-        continue
-      }
-      const presence = await api.getPresence(membership.deviceId).catch(() => undefined)
-      const online = presence?.online ?? membership.online === true
-      const attentionDigest = online
-        ? (presence?.attentionDigest ?? descriptor?.attentionDigest ?? membership.attentionDigest)
-        : undefined
-      devices.push({
-        ...local,
-        ...membership,
-        identityKey: local.identityKey,
-        fingerprint: local.fingerprint ?? formatFingerprint(identityFingerprint(local.identityKey)),
-        online,
-        lastSeenAt: presence?.lastSeenAt ?? local.lastSeenAt ?? membership.lastSeenAt,
-        trusted: true,
-        attentionDigest,
-      })
-      continue
-    }
-    const descriptor = await lookup(membership.deviceId)
-    if (descriptor === undefined || descriptor.role !== 'host' || descriptor.identityKey.length === 0) {
-      unpinnedDeviceIds.push(membership.deviceId)
-      continue
-    }
-    const presence = await api.getPresence(membership.deviceId).catch(() => undefined)
+    checkCurrent()
+    if (local && descriptor && descriptor.identityKey !== local.identityKey) return { mismatch: true }
+    if (!local && (!descriptor || descriptor.role !== 'host' || !descriptor.identityKey)) return { unpinned: true, failed }
+    const identityKey = local?.identityKey ?? descriptor!.identityKey
+    const presence = await api.getPresence(deviceId, signal).catch(() => undefined)
+    checkCurrent()
     const online = presence?.online ?? membership.online === true
     const attentionDigest = online
-      ? (presence?.attentionDigest ?? descriptor.attentionDigest ?? membership.attentionDigest)
+      ? (presence?.attentionDigest ?? descriptor?.attentionDigest ?? membership.attentionDigest)
       : undefined
-    devices.push({
+    const device: RemoteDevice = {
+      ...local,
       ...membership,
-      identityKey: descriptor.identityKey,
-      fingerprint: formatFingerprint(identityFingerprint(descriptor.identityKey)),
+      identityKey,
+      fingerprint: local?.fingerprint ?? formatFingerprint(identityFingerprint(identityKey)),
       online,
-      lastSeenAt: presence?.lastSeenAt ?? membership.lastSeenAt,
-      trusted: false,
-      ...(attentionDigest !== undefined ? { attentionDigest } : {}),
-    })
+      lastSeenAt: presence?.lastSeenAt ?? membership.lastSeenAt ?? local?.lastSeenAt,
+      trusted: local !== undefined,
+      attentionDigest,
+    }
+    return { device, failed }
+  }
+  const results: Awaited<ReturnType<typeof resolve>>[] = []
+  const indices = memberships.map((_, i) => i)
+  const preferred = memberships.findIndex(device => device.deviceId === preferredId)
+  if (preferred > 0) indices.unshift(...indices.splice(preferred, 1))
+  let next = 0
+  const worker = async () => {
+    while (next < indices.length) {
+      checkCurrent()
+      const index = indices[next++]!
+      results[index] = await resolve(memberships[index]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, indices.length) }, worker))
+  for (const [index, result] of results.entries()) {
+    const id = memberships[index]!.deviceId
+    if (result.failed) {
+      lookupFailedDeviceIds.push(id)
+      lookupError ??= result.failed.error
+    }
+    if (result.mismatch) keyMismatchDeviceIds.push(id)
+    if (result.unpinned) unpinnedDeviceIds.push(id)
+    if (result.device) devices.push(result.device)
   }
   connectionLog('devices', {
     durationMs: Date.now() - startedAt,

@@ -4,6 +4,45 @@ import { reconcileTrustedDevices, type DeviceDirectoryApi } from '../src/service
 import type { RemoteDevice } from '../src/types'
 
 describe('trusted device reconciliation', () => {
+  it('prioritizes the last Host, bounds concurrent queries and drops superseded work', async () => {
+    await runScenarios(['complete', 'aborted'].map(outcome => ({ name: outcome, run: async () => {
+      const controller = new AbortController()
+      const devices: RemoteDevice[] = Array.from({ length: 15 }, (_, index) => ({
+        deviceId: String(index), platform: 'linux', name: 'Host', identityKey: 'pinned-key',
+        membershipId: String(index), trusted: true, online: true,
+      }))
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const ids: string[] = []
+      const presence = vi.fn(async (deviceId: string) => ({ deviceId, online: true }))
+      const refresh = reconcileTrustedDevices({
+        listDevices: async () => devices,
+        deviceFor: async (deviceId, signal) => {
+          expect(signal).toBe(controller.signal)
+          ids.push(deviceId)
+          await gate
+          return { ...devices[Number(deviceId)]!, role: 'host' as const, identityKey: deviceId === '7' ? 'changed' : 'pinned-key' }
+        },
+        getPresence: presence,
+      }, devices, { preferredId: '14', signal: controller.signal })
+      await Promise.resolve()
+      expect(ids).toEqual(['14', '0', '1', '2'])
+      if (outcome === 'aborted') controller.abort()
+      release()
+      if (outcome === 'aborted') {
+        await expect(refresh).rejects.toThrow('superseded')
+        expect(ids).toHaveLength(4)
+        expect(presence).not.toHaveBeenCalled()
+      } else {
+        const result = await refresh
+        expect(result.devices.map(device => device.deviceId)).toEqual(devices.map(device => device.deviceId).filter(id => id !== '7'))
+        expect(result.keyMismatchDeviceIds).toEqual(['7'])
+        expect(presence).toHaveBeenCalledTimes(14)
+        expect(presence.mock.calls.some(([id]) => id === '7')).toBe(false)
+      }
+    } })))
+  })
+
   it('reconciles authorized Host descriptors with pinned identities', async () => {
     await runScenarios([
       {
