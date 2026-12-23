@@ -86920,7 +86920,7 @@ var AcpVirtualHistory = class {
   async hydrateSession(session2) {
     if (session2.blank || session2.events.length > 0 && !session2.staleHistory) return;
     const cached2 = this.ctx.historyCache.getFresh(session2.sessionId);
-    if (cached2 !== void 0 && (!Number.isFinite(session2.updatedAt) || session2.updatedAt === cached2.hostUpdatedAt)) {
+    if (cached2 !== void 0 && (!Number.isFinite(session2.updatedAt) || session2.updatedAt > 0 && session2.updatedAt === cached2.hostUpdatedAt)) {
       this.restoreCachedSession(session2, cached2, false, this.ctx.historyCache.getVersion(session2.sessionId));
       return;
     }
@@ -95697,13 +95697,31 @@ function historyRecords(page) {
     return row;
   });
 }
+function compactRecordForHistory(row) {
+  const event2 = record9(row.event);
+  if (event2.type === "assistant/message") {
+    const data2 = record9(event2.data);
+    if ("stream" in data2 && Array.isArray(data2.stream) && data2.stream.length > 0) {
+      const { stream: _stream, ...restData } = data2;
+      return { ...row, event: { ...event2, data: restData } };
+    }
+  } else if (event2.type === "request/header") {
+    const data2 = record9(event2.data);
+    const header = record9(data2.header);
+    if ("system" in header || "tools" in header) {
+      const { system: _system, tools: _tools, ...restHeader } = header;
+      return { ...row, event: { ...event2, data: { ...data2, header: restHeader } } };
+    }
+  }
+  return row;
+}
 function boundedHistory(records, hasMore, throughSeq) {
   if (!Number.isSafeInteger(throughSeq) || Number(throughSeq) < -1) fail3("INVALID_HISTORY_CURSOR");
   if (records.some((row) => Number(record9(row.event).seq) > Number(throughSeq))) fail3("INVALID_HISTORY_CURSOR");
   const selected = [];
   let budget = 48e3;
   for (const row of [...records].reverse()) {
-    const event2 = record9(row.event), json2 = JSON.stringify(row);
+    const event2 = record9(row.event), json2 = JSON.stringify(compactRecordForHistory(row));
     if (selected.length > 0 && json2.length > budget) break;
     const text = json2.slice(0, Math.min(budget, 16e3));
     selected.unshift({ seq: Number(event2.seq), type: String(event2.type), json: text, truncated: text.length < json2.length });
