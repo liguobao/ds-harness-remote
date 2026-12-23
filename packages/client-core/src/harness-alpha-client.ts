@@ -380,9 +380,13 @@ export class HarnessAlphaClient {
     startedAt: number
     promise: Promise<HarnessRemoteSession[]>
   }>()
+  private refreshAfterEventsRestart = false
   private eventClientId?: string
   private eventHostHome?: string
   private hasLoadedSessionList = false
+  /** Local notification. The follow guard is for matching the active view only. */
+  onStreamEnd?: (stream: 'events' | 'control' | 'follow', outcome: 'completed' | 'failed', code?: string,
+    context?: { matchesFollow?: (sessionId: string) => boolean; retryable?: boolean }) => void
 
   constructor(
     core: RemoteClientCore,
@@ -396,13 +400,13 @@ export class HarnessAlphaClient {
     this.questions = new HarnessQuestions(this.gateway, (id, outcome) => this.respondEvent(id, outcome), frame => this.emitFrame(frame))
   }
 
-  start(): void {
-    if (this.events === undefined) {
+  start(only?: 'events' | 'control'): void {
+    if (only !== 'control' && this.events === undefined) {
       const handle = { controller: new AbortController() }
       this.events = handle
       void this.pumpEvents(handle).catch(error => this.emitStreamFailure(handle, this.events, error))
     }
-    if (this.control === undefined) {
+    if (only !== 'events' && this.control === undefined) {
       const handle = { controller: new AbortController() }
       this.control = handle
       void this.pumpControl(handle).catch(error => this.emitStreamFailure(handle, this.control, error))
@@ -1348,7 +1352,18 @@ export class HarnessAlphaClient {
 
   async respondApproval(frameRpcId: string, sessionId: string, approvalId: string, outcome: 'allowed-once' | 'rejected'): Promise<void> {
     const eventId = this.pendingEvents.has(frameRpcId) ? frameRpcId : approvalId
-    await this.respondEvent(eventId, { kind: 'result', value: outcome })
+    const pending = this.pendingEvents.get(eventId)
+    if (pending?.event !== 'approval/request' || pending.sessionId !== sessionId || pending.answering) {
+      throw new RemoteGatewayError('PERMISSION_NOT_PENDING', 'That approval is no longer pending.')
+    }
+    pending.answering = true
+    try {
+      await this.respondEvent(eventId, { kind: 'result', value: outcome })
+    } catch (error) {
+      if (this.pendingEvents.get(eventId) === pending) this.cancelRemoteEvent(eventId)
+      throw error
+    }
+    if (this.pendingEvents.get(eventId) !== pending) return
     this.pendingEvents.delete(eventId)
     this.emitFrame({
       rpcId: '',
@@ -1424,12 +1439,13 @@ export class HarnessAlphaClient {
         if (this.events === handle) {
           this.events = undefined
           if (!handle.controller.signal.aborted) {
+            this.reportStreamEnd('events', 'completed')
             this.emitFrame({ rpcId: '', payload: { type: 'stream/closed', reason: 'completed' } })
           }
         }
         return
       }
-      this.routeEventFrame(next.value)
+      if (this.events === handle && !handle.controller.signal.aborted) this.routeEventFrame(next.value)
     }
   }
 
@@ -1444,12 +1460,13 @@ export class HarnessAlphaClient {
         if (this.control === handle) {
           this.control = undefined
           if (!handle.controller.signal.aborted) {
+            this.reportStreamEnd('control', 'completed')
             this.emitFrame({ rpcId: '', payload: { type: 'stream/closed', reason: 'completed' } })
           }
         }
         return
       }
-      this.routeControlFrame(next.value)
+      if (this.control === handle && !handle.controller.signal.aborted) this.routeControlFrame(next.value)
     }
   }
 
@@ -1460,7 +1477,11 @@ export class HarnessAlphaClient {
     while (this.sessionFollow === handle) {
       const next = await iterator.next()
       if (this.sessionFollow !== handle || handle.controller.signal.aborted) return
-      if (next.done) return
+      if (next.done) {
+        this.sessionFollow = undefined
+        this.reportStreamEnd('follow', 'completed', undefined, handle)
+        return
+      }
       for (const entry of this.entriesFromSessionFollow(handle, next.value)) {
         this.emitFrame({
           rpcId: '',
@@ -1531,6 +1552,11 @@ export class HarnessAlphaClient {
       this.eventClientId = typeof value.clientId === 'string' ? value.clientId : undefined
       const host = isRecord(value.host) ? value.host : undefined
       this.eventHostHome = typeof host?.home === 'string' ? host.home : undefined
+      if (this.refreshAfterEventsRestart) {
+        this.refreshAfterEventsRestart = false
+        this.invalidateSessionListInFlight()
+        this.emitCatalogChanged('events-restarted')
+      }
       return
     }
     if (value.type === 'emit' && typeof value.event === 'string' && Array.isArray(value.args)) {
@@ -1814,12 +1840,38 @@ export class HarnessAlphaClient {
     })
   }
 
+  private reportStreamEnd(stream: 'events' | 'control' | 'follow', outcome: 'completed' | 'failed', code?: string,
+    handle?: SessionFollowHandle, retryable?: boolean): void {
+    if (stream === 'events') {
+      // A replacement subscription has a new clientId. Never submit an old
+      // approval or question against that new event client.
+      this.eventClientId = undefined
+      for (const id of this.pendingEvents.keys()) this.cancelRemoteEvent(id)
+      this.questions.detachEvents()
+      this.refreshAfterEventsRestart = true
+      this.invalidateSessionListInFlight()
+    }
+    try {
+      if (handle || retryable !== undefined) {
+        const generation = this.followGeneration
+        this.onStreamEnd?.(stream, outcome, code, {
+          retryable,
+          matchesFollow: handle && (id => generation === this.followGeneration && id === handle.sessionId),
+        })
+      } else this.onStreamEnd?.(stream, outcome, code)
+    } catch { /* A local observer must not prevent stream/closed delivery. */ }
+  }
+
   private emitStreamFailure(handle: StreamHandle, active: StreamHandle | undefined, error: unknown): void {
+    const stream = this.events === handle ? 'events' : this.control === handle ? 'control' : 'follow'
     if (this.events === handle) this.events = undefined
     if (this.control === handle) this.control = undefined
     if (this.sessionFollow === handle) this.sessionFollow = undefined
     if (active !== handle || handle.controller.signal.aborted) return
     const failure = this.gateway.failure(error)
+    const retryable = error instanceof Error && 'retryable' in error && typeof error.retryable === 'boolean'
+      ? error.retryable : undefined
+    this.reportStreamEnd(stream, 'failed', failure.code, stream === 'follow' ? handle as SessionFollowHandle : undefined, retryable)
     this.emitFrame({ rpcId: '', payload: { type: 'stream/closed', reason: 'failed', error: failure } })
   }
 

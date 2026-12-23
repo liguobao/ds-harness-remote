@@ -309,20 +309,20 @@ export class RemoteServerApi {
   }
 
   /** Hosts visible through same-account membership. */
-  async listDevices(): Promise<RemoteDevice[]> {
-    const body = await this.request<unknown>('/api/v1/devices')
+  async listDevices(signal?: AbortSignal): Promise<RemoteDevice[]> {
+    const body = await this.request<unknown>('/api/v1/devices', { signal })
     if (!isRecord(body) || !Array.isArray(body.items)) invalidResponse('device list')
     return body.items.flatMap(parseHostDevice)
   }
 
   /** Authorized peer descriptor including the identity key used for Noise pinning. */
-  async deviceFor(deviceId: string): Promise<AuthorizedPeerDevice> {
-    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}`)
+  async deviceFor(deviceId: string, signal?: AbortSignal): Promise<AuthorizedPeerDevice> {
+    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, { signal })
     return parseAuthorizedPeer(body)
   }
 
-  async getPresence(deviceId: string): Promise<DevicePresence> {
-    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/presence`)
+  async getPresence(deviceId: string, signal?: AbortSignal): Promise<DevicePresence> {
+    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/presence`, { signal })
     if (!isRecord(body)
       || typeof body.deviceId !== 'string'
       || typeof body.online !== 'boolean'
@@ -372,7 +372,10 @@ export class RemoteServerApi {
       throw new RemoteApiError('AUTH_REQUIRED', 'This device is not registered with the server.')
     }
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    const abort = () => controller.abort()
+    if (init.signal?.aborted) abort()
+    else init.signal?.addEventListener('abort', abort, { once: true })
+    const timer = setTimeout(abort, this.timeoutMs)
     const requestGroup = path.split('/')[3]
     const request = ['auth', 'devices', 'account', 'turn', 'routing'].includes(requestGroup ?? '') ? requestGroup : 'other'
     const startedAt = Date.now()
@@ -389,6 +392,7 @@ export class RemoteServerApi {
         },
       })
     } catch (error) {
+      if (init.signal?.aborted) throw error
       const timedOut = error instanceof Error && error.name === 'AbortError'
       connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method: init.method ?? 'GET', reason: timedOut ? 'timeout' : 'network', durationMs: Date.now() - startedAt })
       throw new RemoteApiError(
@@ -399,10 +403,21 @@ export class RemoteServerApi {
       )
     } finally {
       clearTimeout(timer)
+      init.signal?.removeEventListener('abort', abort)
     }
 
-    connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method: init.method ?? 'GET', status: response.status, durationMs: Date.now() - startedAt })
-    const text = await response.text()
+    const report = (code?: string, retryable?: boolean) => {
+      const durationMs = Date.now() - startedAt
+      const method = init.method ?? 'GET'
+      // A directory refresh can produce dozens of short GETs. Keep the aggregate,
+      // slow calls, failures and mutations in the bounded diagnostics buffer.
+      if (request === 'devices' && method === 'GET' && response.ok && !code && durationMs < 1_000) return
+      connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method, status: response.status, durationMs, code, retryable })
+    }
+    const text = await response.text().catch(error => {
+      report('CONNECTION_FAILED')
+      throw error
+    })
     let body: unknown = undefined
     if (text.length > 0) {
       try {
@@ -411,12 +426,15 @@ export class RemoteServerApi {
         // Proxies can return HTML or plain text when throttling. Preserve the
         // HTTP rate limit instead of disguising it as a protocol failure.
         if (response.status === 429) {
+          report('RATE_LIMITED', true)
           throw new RemoteApiError('RATE_LIMITED', 'Too many requests. Please try again later.', 429, true)
         }
         // During gateway replacement the proxy can serve an HTML 503 page.
         if (response.status >= 500) {
+          report('CONNECTION_FAILED', true)
           throw new RemoteApiError('CONNECTION_FAILED', 'Server temporarily unavailable.', response.status, true)
         }
+        report('INVALID_MESSAGE', false)
         throw new RemoteApiError('INVALID_MESSAGE', 'The server returned invalid JSON.', response.status)
       }
     }
@@ -428,8 +446,11 @@ export class RemoteServerApi {
       const serverCode = errorBody.error?.code ?? errorBody.code
       const code = response.status === 404 && requestGroup === 'routing' && !serverCode
         ? 'NOT_FOUND' : mapStatus(response.status, serverCode)
-      throw new RemoteApiError(code, detail, response.status, errorBody.error?.retryable === true || response.status >= 500 || response.status === 429)
+      const retryable = errorBody.error?.retryable === true || response.status >= 500 || response.status === 429
+      report(code, retryable)
+      throw new RemoteApiError(code, detail, response.status, retryable)
     }
+    report()
     return body as TResult
   }
 }

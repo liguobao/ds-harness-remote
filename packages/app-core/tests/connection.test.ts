@@ -660,6 +660,117 @@ afterEach(async () => {
     await connection.close()
   })
 
+  it('learns only a confirmed WebRTC data-channel loss even when control diagnostics include a transport', async () => {
+    await runScenarios((['control-error', 'webrtc-closed'] as const).map(reason => ({ name: reason, run: async () => {
+      const connection = new AndroidRemoteConnection()
+      const closed = vi.fn()
+      await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
+      testState.transportOptions[0]!.onDisconnect?.({ reason, transport: 'p2p' })
+      await testState.cores[0]!.close()
+      expect(closed.mock.calls).toEqual([[reason === 'control-error' ? { retryable: true } : { retryable: true, lastTransport: 'p2p' }]])
+      await connection.close()
+    } })), prepareScenario1)
+  })
+
+  it('respects an explicit refusal to retry a normally transient subscription open failure', async () => {
+    vi.useFakeTimers()
+    const connection = new AndroidRemoteConnection()
+    const closed = vi.fn()
+    testState.connectGate = async () => {
+      const core = testState.cores[0]!
+      const rpc = core.rpc.bind(core)
+      vi.spyOn(core, 'rpc').mockImplementation(async (method, params) => {
+        if (method === 'harness.remote.stream.open') {
+          throw Object.assign(new Error('refused'), { code: 'CONNECTION_FAILED', retryable: false })
+        }
+        return rpc(method, params)
+      })
+    }
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(closed.mock.calls).toEqual([[{ retryable: false }]])
+    await connection.close()
+  })
+
+  it('restarts only interrupted read streams on a healthy carrier and bounds repeated failures', async () => {
+    await runScenarios(['events', 'control', 'refused', 'replaced', 'unhealthy', 'close', 'exhausted'].map(outcome => ({
+      name: outcome, run: async () => {
+        vi.useFakeTimers()
+        const connection = new AndroidRemoteConnection()
+        const closed = vi.fn()
+        await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
+        const core = testState.cores[0]!
+        const opened = (endpoint: string) => core.rpcCalls.filter(call => call.method === 'harness.remote.stream.open'
+          && (call.params as { endpoint: string }).endpoint === endpoint)
+        const target = outcome === 'control' ? 'session/control' : '$events'
+        const interrupt = () => {
+          const streamId = (opened(target).at(-1)!.params as { streamId: string }).streamId
+          const code = outcome === 'refused' ? 'MEMBERSHIP_REQUIRED' : outcome === 'replaced' ? 'CONNECTION_REPLACED' : 'gateway/service-unavailable'
+          core.emit({ event: 'harness.remote.stream.closed', data: { streamId, reason: outcome === 'control' ? 'completed' : 'failed',
+            failure: { code, message: 'failed', details: {} } } })
+        }
+        if (outcome === 'unhealthy') vi.spyOn(connection, 'checkHealth').mockResolvedValue(false)
+        interrupt()
+        await vi.advanceTimersByTimeAsync(100)
+        if (outcome === 'close') await connection.close()
+        await vi.advanceTimersByTimeAsync(2_000)
+        const recovered = ['events', 'control', 'exhausted'].includes(outcome)
+        expect(opened(target)).toHaveLength(recovered ? 2 : 1)
+        expect(opened(outcome === 'control' ? '$events' : 'session/control')).toHaveLength(1)
+        if (recovered) {
+          expect(closed).not.toHaveBeenCalled()
+          expect(connection.requireProxy()).toBeDefined()
+          expect(core.rpcCalls.filter(call => call.method === 'harness.transport.describe')).toHaveLength(2)
+          if (outcome === 'exhausted') {
+            interrupt()
+            await vi.advanceTimersByTimeAsync(5_000)
+            interrupt()
+            await vi.advanceTimersByTimeAsync(5_000)
+            expect(opened(target)).toHaveLength(3)
+            expect(closed.mock.calls).toEqual([[{ retryable: true }]])
+          }
+        } else if (outcome === 'close') expect(closed).not.toHaveBeenCalled()
+        else expect(closed.mock.calls).toEqual([[{ retryable: outcome === 'unhealthy' }]])
+        expect(core.rpcCalls.some(call => call.method === 'harness.remote.call')).toBe(false)
+        await connection.close()
+      },
+    })), prepareScenario1)
+  })
+
+  it('restores a failed follow only for the original selection and never retries a prompt', async () => {
+    vi.useFakeTimers()
+    const connection = new AndroidRemoteConnection()
+    const closed = vi.fn()
+    const restore = vi.fn<(matches: (id: string) => boolean) => void>()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      onClose: closed, onFollowInterrupted: restore,
+    })
+    const core = testState.cores[0]!
+    const select = async (id: string) => {
+      const reading = connection.requireProxy().sessionHistory(id)
+      await vi.advanceTimersByTimeAsync(0)
+      const opening = core.rpcCalls.filter(call => call.method === 'harness.remote.stream.open').at(-1)!
+      const { streamId } = opening.params as { streamId: string }
+      core.emit({ event: 'harness.remote.frame', data: {
+        streamId, hasValue: true, value: { type: 'snapshot', cursor: 1, records: [] },
+      } })
+      await reading
+      return streamId
+    }
+    const streamId = await select('s1')
+    core.emit({ event: 'harness.remote.stream.closed', data: { streamId, reason: 'completed' } })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(restore).toHaveBeenCalledOnce()
+    const matches = restore.mock.calls[0]![0]
+    expect(matches('s1')).toBe(true)
+    expect(matches('other')).toBe(false)
+    await select('s1')
+    expect(matches('s1')).toBe(false)
+    expect(closed).not.toHaveBeenCalled()
+    expect(core.rpcCalls.some(call => call.method === 'harness.remote.call')).toBe(false)
+    await connection.close()
+  })
+
   it('marks a failed native event stream offline instead of keeping a silent connected channel', async () => {
     testState.capabilities = ['harness.remote.v1', 'harness.remote.transfer.v1']
     const connection = new AndroidRemoteConnection()
@@ -670,11 +781,31 @@ afterEach(async () => {
       && (call.params as { endpoint?: string }).endpoint === '$events')!
     core.emit({ event: 'harness.remote.stream.closed', data: {
       streamId: (opening.params as { streamId: string }).streamId, reason: 'failed',
-      failure: { code: 'TRANSPORT_CLOSED', message: 'synthetic', details: {} },
+      failure: { code: 'TRANSPORT_CLOSED', message: 'private-stream-message', details: { sessionId: 'private-session' } },
     } })
     await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    const diagnostic = connectionLogEntries().filter(line => line.includes(' stream-failed ')).at(-1)
+    expect(diagnostic).toContain('"stream":"events"')
+    expect(diagnostic).toContain('"code":"TRANSPORT_CLOSED"')
+    expect(diagnostic).not.toContain('private-')
     expect(() => connection.requireProxy()).toThrow()
     await connection.close()
+  })
+
+  it('reports the connection stage and duration when the control wait times out', async () => {
+    vi.useFakeTimers()
+    testState.connectGate = async () => {
+      vi.setSystemTime(Date.now() + 15_700)
+      throw Object.assign(new Error('private timeout message'), { code: 'TRANSPORT_SETUP_FAILED' })
+    }
+    const connection = new AndroidRemoteConnection()
+    await expect(connection.connect('https://server.example.com', identity, host, 'access-token', () => undefined))
+      .rejects.toMatchObject({ code: 'TRANSPORT_SETUP_FAILED' })
+    const line = connectionLogEntries().filter(entry => entry.includes(' connect ')).at(-1)!
+    expect(line).toContain('"stage":"control"')
+    expect(line).toContain('"stageMs":15700')
+    expect(line).toContain('"reason":"timeout"')
+    expect(line).not.toContain('private')
   })
 
   it('requires independent backend capability and readiness and refreshes Host switches live', async () => {

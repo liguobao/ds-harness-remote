@@ -10,6 +10,7 @@ import { readAcpBackendHistory } from '../services/acp-backends'
 import { normalizeAcpModels, selectAcpModel } from '../services/acp-models'
 import { createCodexTimelineState, projectCodexThread } from '@ds-harness-remote/client-core'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
+import { connectionErrorCode, connectionLog } from '../services/connection-log'
 import { strings as zhCN } from '../locales/i18n'
 import {
   CODEX_HISTORY_PAGE_SIZE,
@@ -57,6 +58,7 @@ function transientRestoreFailure(error: unknown): boolean {
   if (!('code' in error) || error.code === undefined) return isRpcTimeoutError(error)
   return isRecoverableTransportError(error) || isStreamTimeoutError(error)
     || error.code === 'RPC_TIMEOUT' || error.code === 'CONNECTION_FAILED'
+    || error.code === 'gateway/service-unavailable' || error.code === 'gateway/invocation-unavailable'
 }
 const CODEX_CONTEXT_PROMPTS = 8
 export const cachedSnapshotItems = new WeakSet<ChatItem>()
@@ -1296,11 +1298,17 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         })
         void runtime.refreshSessionModels(session.sessionId)
       }
+      const restoreStartedAt = Date.now()
+      const attempt = options?.recoveryAttempt
+      if (attempt !== undefined) connectionLog('session-restore', { generation: connectionGeneration, phase: 'starting', attempt })
       try {
         await load()
         if (!current()) return false
         runtime.offlineOnlySessionIds.delete(session.sessionId)
         const opened = await finishOpen()
+        if (attempt !== undefined && opened && current()) connectionLog('session-restore', {
+          generation: connectionGeneration, phase: 'ready', attempt, durationMs: Date.now() - restoreStartedAt,
+        })
         const fillTurn = completed && (!hasPrompt || needsCodexContext(get(), session.sessionId))
           && canFillTurn(get(), session.sessionId)
         if (opened && current() && options?.fillCompletedTurn !== false && get().historyHasMore
@@ -1316,22 +1324,16 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (!current()) return false
         // A new carrier is already authenticated. Retry only the read and
         // subscription path, outside reconnectFlight, never another dial.
-        const attempt = options?.recoveryAttempt
         if (attempt !== undefined) {
           set({ busyAction: undefined, error: friendlyError(error) })
           const window = RESTORE_READ_WINDOWS_MS[attempt]
-          if (!window || !transientRestoreFailure(error)
-            || (isStreamTimeoutError(error) && isSubagentSession(session))) return false
+          const retryable = transientRestoreFailure(error) && !(isStreamTimeoutError(error) && isSubagentSession(session))
+          connectionLog('session-restore', { generation: connectionGeneration, phase: 'failed', attempt,
+            code: connectionErrorCode(error), retryable, durationMs: Date.now() - restoreStartedAt })
+          if (!window || !retryable) return false
           const [start, end] = window
-          const timer = setTimeout(() => {
-            const state = get()
-            const selected = state.selectedSession
-            if (!current() || state.reauthRequired || state.connection.phase !== 'connected'
-              || state.selectedDevice?.deviceId !== hostId || selected?.sessionId !== session.sessionId
-              || selected.backend !== session.backend || state.busyAction || runtime.reconnectFlight) return
-            void state.openSession(selected, { fillCompletedTurn: false, recoveryAttempt: attempt + 1 })
-          }, Math.round(start + Math.random() * (end - start)))
-          readAbort.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+          const delayMs = Math.round(start + Math.random() * (end - start))
+          runtime.scheduleSessionRestore(session, attempt + 1, delayMs)
           return false
         }
         // A subagent address that never answers must not burn a full reconnect

@@ -17,7 +17,6 @@ import {
   classifyControlClose,
   dshWebLanGrantSchema,
   sameLinkIpv6PairSchema,
-  wireFromTransportTier,
 } from '@ds-harness-remote/protocol'
 import { LanUploadRoutes } from './lan-upload'
 import { nativeWebSocketSender } from './native-websocket-binary'
@@ -40,7 +39,7 @@ import {
 import { AdaptiveTransport, type AdaptiveConnectionDetails, type RtcIceServer } from '@ds-harness-remote/webrtc'
 import { websocketUrl } from '../lib/server-url'
 import { registerAcpBackendId } from '../lib/session-backend'
-import { connectionFailure, connectionLog } from './connection-log'
+import { connectionErrorCode, connectionFailure, connectionLog } from './connection-log'
 import { strings } from '../locales/i18n'
 import type { ConnectionNetworkDetails, DeviceIdentity, MuxStreamFrame, RemoteDevice } from '../types'
 import { AcpSessionTools, HarnessSessionTools, type SessionTools } from './session-tools'
@@ -70,6 +69,10 @@ function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
 // schedule period so probes never overlap, and still retires a truly silent
 // carrier after the confirmation probe.
 const HEALTH_PROBE_TIMEOUT_MS = 15_000
+const TRANSIENT_STREAM_FAILURES = new Set([
+  'RPC_TIMEOUT', 'STREAM_TIMEOUT', 'CONNECTION_FAILED', 'DISCONNECTED', 'internal',
+  'gateway/service-unavailable', 'gateway/invocation-unavailable',
+])
 const SUSPENDED_PROBE_TIMEOUT_MS = 2_000
 // A health timer delayed this far past its deadline means the JS runtime was
 // suspended; the carrier it guards cannot be trusted to have survived.
@@ -80,6 +83,9 @@ export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: 
 type RemoteHarnessClient = HarnessAlphaClient
 
 export interface AndroidConnectionOptions {
+  /** Process-local counter only, unrelated to device or connection IDs. */
+  generation?: number
+  onFollowInterrupted?: (matches: (sessionId: string) => boolean) => void
   onOpencodeArchived?: (sessionId: string) => void
   preferredTransports?: Array<'lan' | 'p2p' | 'turn' | 'relay'>
   forceRelay?: boolean
@@ -158,12 +164,29 @@ export class AndroidRemoteConnection {
     // Replacing a connection must not wait for a graceful stream-close RPC:
     // the old data path may be exactly what is being recovered from.
     const attempt = ++this.connectionAttempt
-    connectionLog('connect', { attempt, phase: 'starting', forceRelay: options.forceRelay === true })
-    await this.clearConnection()
-    if (attempt !== this.connectionAttempt) throw new Error('The connection attempt was superseded.')
+    const startedAt = Date.now()
+    let stage = 'cleanup'
+    let stageStart = startedAt
+    const timing = () => ({ attempt, stage, stageMs: Date.now() - stageStart, durationMs: Date.now() - startedAt })
+    const advance = (next: string) => {
+      connectionLog('connect-stage', { ...timing(), to: next })
+      stage = next
+      stageStart = Date.now()
+    }
+    const failed = (error: unknown) => connectionLog('connect', {
+      ...timing(), phase: 'failed', reason: connectionFailure(error), code: connectionErrorCode(error),
+    })
+    connectionLog('connect', { attempt, generation: options.generation, phase: 'starting', forceRelay: options.forceRelay === true })
+    try {
+      await this.clearConnection()
+      if (attempt !== this.connectionAttempt) throw new Error('The connection attempt was superseded.')
+    } catch (error) {
+      failed(error)
+      throw error
+    }
+    advance('control')
     this.onOpencodeArchived = options.onOpencodeArchived
     this.muxHandler = onFrame
-    let webRtcFallback = false
     let retryableClose = true
     let rediscoverGateway = false
     let lastTransport: 'lan' | 'p2p' | 'turn' | 'relay' | undefined
@@ -200,6 +223,7 @@ export class AndroidRemoteConnection {
         : 6_000,
       iceServersTimeoutMs: 5_000,
       fetchIceServers: options.fetchIceServers,
+      onConnectAccepted: () => advance('negotiation'),
       onDisconnect: event => {
         rediscoverGateway = event.rediscoverGateway === true
         // Refused/replaced credentials, protocol errors and malformed frames
@@ -210,17 +234,18 @@ export class AndroidRemoteConnection {
         retryableClose = event.reason !== 'invalid-control-frame'
           && !(event.closeCode !== undefined && !retryableControlClose && (event.closeCode >= 4000
             || [1002, 1003, 1007, 1008, 1009].includes(event.closeCode)))
-        if (event.transport !== undefined) lastTransport = event.transport
+        // Only a data-channel loss can teach the route a WebRTC cooldown.
+        lastTransport = event.reason === 'webrtc-closed' ? event.transport : undefined
         connectionLog('disconnect', {
-          reason: event.reason, closeCode: event.closeCode, transport: event.transport,
+          attempt, reason: event.reason, closeCode: event.closeCode, transport: event.transport,
+          code: event.errorCode, retryable: retryableClose, durationMs: Date.now() - startedAt,
           ...(classification && { heartbeatTimeout: classification.heartbeatTimeout, serverShutdown: classification.serverShutdown }),
         })
       },
       onWebRtcFallback: (error, diagnostics) => {
-        webRtcFallback = true
         options.onWebRtcFallback?.()
         // Do not include credentials, SDP, prompts, or tunnel payloads.
-        connectionLog('fallback', { reason: connectionFailure(error),
+        connectionLog('fallback', { attempt, reason: connectionFailure(error),
           connectionState: diagnostics?.connectionState,
           iceConnectionState: diagnostics?.iceConnectionState,
           localCandidates: diagnostics?.localCandidates.byType,
@@ -231,7 +256,11 @@ export class AndroidRemoteConnection {
         if (event.type !== 'selected-path') return
         // Selected-path telemetry contains candidate types and address scopes,
         // never the candidate IPs, SDP, credentials, or tunnel payloads.
-        connectionLog('selected-path', { transport: event.selectedPath.mode, protocol: event.selectedPath.protocol, localCandidateType: event.selectedPath.localCandidateType, remoteCandidateType: event.selectedPath.remoteCandidateType, localCandidates: event.diagnostics.localCandidates.byType,
+        const path = event.selectedPath
+        connectionLog('selected-path', { attempt, transport: path.mode, protocol: path.protocol,
+          localCandidateType: path.localCandidateType, remoteCandidateType: path.remoteCandidateType,
+          localScope: path.localAddressScope, remoteScope: path.remoteAddressScope, rttMs: path.currentRoundTripTimeMs,
+          localCandidates: event.diagnostics.localCandidates.byType,
           remoteCandidates: event.diagnostics.remoteCandidates.byType })
       },
     })
@@ -243,7 +272,10 @@ export class AndroidRemoteConnection {
     const connectCore = async () => {
       const transport = createTransport()
       this.transport = transport
-      const secure = new SecureTransport(transport, identity, host, options.onSecureHandshake)
+      const secure = new SecureTransport(transport, identity, host, () => {
+        advance('handshake')
+        options.onSecureHandshake?.()
+      })
       this.secureChannel = secure
       // Host-side Typert calls are capped at 30s. Leave a small delivery
       // margin, then treat silence as an unhealthy business channel.
@@ -284,6 +316,7 @@ export class AndroidRemoteConnection {
         this.onOpencodeArchived = undefined
         this.acpBackends.clear()
         this.sessionTools = undefined
+        lastTransport ??= secure.failedUpgradeTransport
         options.onClose?.({ retryable: retryableClose, ...(rediscoverGateway && { rediscoverGateway }), ...(lastTransport !== undefined ? { lastTransport } : {}) })
       })
       await core.connect()
@@ -296,12 +329,15 @@ export class AndroidRemoteConnection {
       // second relay-only connection doubled every fallback into two full
       // handshakes and added 10s+ to mobile connections.
       const core = await connectCore()
+      advance('path')
       const initialDetails = typeof this.transport?.connectionDetails === 'function'
         ? await this.transport.connectionDetails().catch(() => undefined)
         : undefined
       this.pushWakeSupported = Array.isArray(initialDetails?.negotiatedCapabilities)
         && initialDetails.negotiatedCapabilities.includes(PUSH_WAKE_CAPABILITY)
+      advance('capabilities')
       const features = await probeRemoteHostFeatures(core, host.clientVersion)
+      advance('subscriptions')
       if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')
       // Only Relay fallback needs an in-band upgrade. Initial WebRTC legs use
       // unsequenced framing and must not enter the sequenced upgrade path.
@@ -316,14 +352,14 @@ export class AndroidRemoteConnection {
           rtcFactory,
           fetchIceServers: options.fetchIceServers,
           negotiateTimeoutMs: 6_000,
-          onUpgraded: mode => {
+          onUpgraded: () => {
             if (this.core !== core) return
-            lastTransport = wireFromTransportTier(mode)
             options.onTransportUpgraded?.()
           },
           onTelemetry: t => {
             if (this.core !== core) return
             connectionLog('transport-upgrade', {
+              attempt,
               from: t.from,
               to: t.to,
               outcome: t.outcome,
@@ -346,14 +382,8 @@ export class AndroidRemoteConnection {
       }
       const emitFrame = (frame: MuxStreamFrame) => {
         if (this.core !== core) return
-        if (frame.payload.type === 'stream/closed' && frame.payload.reason === 'failed') {
-          connectionLog('stream-failed')
-          // A live carrier failure is an offline channel, even if its socket
-          // still answers. Reconnect will create a fresh follow subscription.
-          void this.close()
-          options.onClose?.()
-          return
-        }
+        // The typed stream observer below owns recovery, including unexpected completion.
+        if (frame.payload.type === 'stream/closed') return
         this.muxHandler?.(frame)
       }
       this.compactHistorySupported = features.capabilities.includes('remote.history.compact.v1')
@@ -384,19 +414,64 @@ export class AndroidRemoteConnection {
           { store: compactionStore, scope: host.deviceId },
           'timeline',
         )
+        const retries = new Map<string, number[]>()
+        const timers = new Set<ReturnType<typeof setTimeout>>()
+        const retire = (retryable: boolean) => {
+          if (this.core !== core) return
+          void this.close().catch(() => undefined)
+          options.onClose?.({ retryable })
+        }
+        alpha.onStreamEnd = (stream, outcome, code, context) => {
+          if (this.core !== core) return
+          connectionLog(outcome === 'failed' ? 'stream-failed' : 'stream-ended', {
+            attempt, stream, outcome, code, retryable: context?.retryable, durationMs: Date.now() - startedAt,
+          })
+          // Do not redial on a refusal, replaced identity or protocol failure.
+          if (context?.retryable === false) return retire(false)
+          if (outcome === 'failed' && !TRANSIENT_STREAM_FAILURES.has(code ?? '')) {
+            retire(code === 'TRANSPORT_CLOSED' || code === 'CLIENT_CLOSED' || code === 'RATE_LIMITED')
+            return
+          }
+          const now = Date.now()
+          const recent = (retries.get(stream) ?? []).filter(time => now - time < 60_000)
+          if (recent.length >= 2) {
+            retire(true)
+            return
+          }
+          const delayMs = Math.round((recent.length ? 3_000 : 500) + Math.random() * 1_000)
+          retries.set(stream, [...recent, now])
+          connectionLog('recovery', { phase: 'scheduled', stream, attempt: recent.length + 1, delayMs })
+          const timer = setTimeout(() => {
+            timers.delete(timer)
+            if (this.core !== core) return
+            void this.checkHealth().then(healthy => {
+              if (this.core !== core) return
+              if (!healthy) return retire(true)
+              connectionLog('recovery', { phase: 'starting', stream, attempt: recent.length + 1 })
+              if (stream !== 'follow') alpha.start(stream)
+              else if (context?.matchesFollow && options.onFollowInterrupted) options.onFollowInterrupted(context.matchesFollow)
+              else retire(true)
+            }).catch(() => retire(true))
+          }, delayMs)
+          timers.add(timer)
+        }
         alpha.start()
         // Reconcile attempts persisted before the disconnect. This only queries
         // the Host; it never submits a new compaction.
         void alpha.resumeCompactions().catch(() => undefined)
         this.proxy = alpha
-        this.closeMux = async (notifyRemote = true) => { await alpha.close(notifyRemote) }
+        this.closeMux = async (notifyRemote = true) => {
+          for (const timer of timers) clearTimeout(timer)
+          timers.clear()
+          await alpha.close(notifyRemote)
+        }
       } else if (!features.agentsOnly || features.apiProxy) {
         throw new Error('The remote Host exposes no supported Harness transport.')
       }
       this.scheduleHealthCheck(core)
-      connectionLog('connect', { attempt, phase: 'ready' })
+      connectionLog('connect', { ...timing(), phase: 'ready' })
     } catch (error) {
-      connectionLog('connect', { attempt, phase: 'failed', reason: connectionFailure(error) })
+      failed(error)
       if (attempt === this.connectionAttempt) await this.clearConnection()
       throw error
     }
@@ -738,6 +813,7 @@ export class AndroidRemoteConnection {
   }
 
   private async probeHealth(core: RemoteClientCore, timeoutMs: number, confirm = false): Promise<boolean> {
+    const startedAt = Date.now()
     const before = this.secureChannel?.authenticatedReceiveCount
     try {
       // Existing authenticated, encrypted capability RPC; no new wire heartbeat.
@@ -747,6 +823,10 @@ export class AndroidRemoteConnection {
       this.healthCheckFailures = 0
       return true
     } catch (error) {
+      if (this.core === core) connectionLog('carrier-check', {
+        attempt: this.connectionAttempt, outcome: 'failed', stage: 'capabilities', timeoutMs,
+        durationMs: Date.now() - startedAt, code: connectionErrorCode(error), reason: connectionFailure(error),
+      })
       // One-way traffic buys one bounded read-only check, never a successful
       // verdict, a lease renewal or an unlimited extension of a silent uplink.
       if (confirm && error instanceof RemoteClientError && error.code === 'RPC_TIMEOUT'
@@ -773,7 +853,8 @@ export class AndroidRemoteConnection {
       // A timer that fires well past its deadline proves the JS runtime was
       // suspended (Android screen-off freeze): the guarded socket is stale, so
       // confirm it with a short budget instead of two full relay deadlines.
-      const probeTimeoutMs = Date.now() - dueAt >= SUSPENDED_TIMER_GAP_MS
+      const lateMs = Math.max(0, Date.now() - dueAt)
+      const probeTimeoutMs = lateMs >= SUSPENDED_TIMER_GAP_MS
         ? SUSPENDED_PROBE_TIMEOUT_MS
         : timeoutMs
       const successes = this.healthSuccesses
@@ -791,12 +872,12 @@ export class AndroidRemoteConnection {
         // streaming resumes. Confirm with one fast retry first.
         this.healthCheckFailures += 1
         if (this.healthCheckFailures >= 2) {
-          connectionLog('health-failed', { phase: 'closed', reason: 'periodic', attempt: this.healthCheckFailures })
+          connectionLog('health-failed', { phase: 'closed', reason: 'periodic', attempt: this.healthCheckFailures, lateMs, timeoutMs: probeTimeoutMs })
           // close() on the core publishes the same offline/recovery transition
           // as a socket close, including when the OS never delivered onclose.
           void core.close().catch(() => undefined)
         } else {
-          connectionLog('health-failed', { phase: 'checking', reason: 'periodic', attempt: this.healthCheckFailures, delayMs: 5_000 })
+          connectionLog('health-failed', { phase: 'checking', reason: 'periodic', attempt: this.healthCheckFailures, delayMs: 5_000, lateMs, timeoutMs: probeTimeoutMs })
           this.scheduleHealthCheck(core, 5_000, probeTimeoutMs)
         }
       })

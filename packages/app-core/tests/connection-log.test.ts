@@ -1,7 +1,26 @@
 import { describe, expect, it, vi } from 'vitest'
-import { connectionLog, connectionLogEntries, connectionLogText, subscribeConnectionLog } from '../src/services/connection-log'
+import { connectionFailure, connectionLog, connectionLogEntries, connectionLogText, subscribeConnectionLog } from '../src/services/connection-log'
 
 describe('connection diagnostics', () => {
+  it('classifies localized timeouts and filters untrusted codes before export and console delivery', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      expect(connectionFailure(Object.assign(new Error('建立安全连接超时'), { name: 'TimeoutError' }))).toBe('timeout')
+      expect(connectionFailure(Object.assign(new Error('private details'), { code: 'RPC_TIMEOUT' }))).toBe('timeout')
+      connectionLog('stream-failed', { code: 'private-string', stream: 'private-session', message: 'private text' })
+      connectionLog('disconnect', { closeCode: undefined, transport: undefined, code: { host: 123 } })
+      connectionLog('selected-path', { localScope: 'cgnat', remoteScope: '192.168.0.1', relayUrl: 'turn:private-host', rttMs: 60 })
+      const logs = connectionLogEntries().slice(-3).join()
+      expect(logs).toContain('"localScope":"cgnat"')
+      expect(logs).not.toContain('192.168.')
+      expect(logs).toContain('"code":"unknown"')
+      expect(logs).not.toContain('closeCode')
+      expect(logs).not.toContain('123}')
+      expect(logs).not.toContain('private')
+      expect(info.mock.calls.flat().join()).not.toContain('private')
+    } finally { info.mockRestore() }
+  })
+
   it('bounds the buffer and excludes credentials, arbitrary text and payloads', () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined)
     for (let attempt = 0; attempt < 501; attempt++) connectionLog('connect', { attempt })
