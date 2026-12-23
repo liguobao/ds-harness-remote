@@ -2058,7 +2058,9 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
 
   async sendEncoded(message: RemoteMessage, encoded: Uint8Array): Promise<void> {
     if (this.closed) throw new Error('secure channel is closed')
-    const priority = this.mode === 'Relay' && (message.type !== 'rpc.response' || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES)
+    // Schedule only whole messages before encryption. Never interleave Noise fragments.
+    const prioritizeInteractive = this.mode === 'Relay' || this.mode === 'P2P'
+    const priority = prioritizeInteractive && (message.type !== 'rpc.response' || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES)
       ? 'high'
       : 'normal'
     await this.sends.run(encoded.byteLength, async () => {

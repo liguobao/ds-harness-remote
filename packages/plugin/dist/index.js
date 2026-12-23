@@ -135062,7 +135062,8 @@ var ServerNoiseChannel = class {
   }
   async sendEncoded(message, encoded) {
     if (this.closed) throw new Error("secure channel is closed");
-    const priority = this.mode === "Relay" && (message.type !== "rpc.response" || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES) ? "high" : "normal";
+    const prioritizeInteractive = this.mode === "Relay" || this.mode === "P2P";
+    const priority = prioritizeInteractive && (message.type !== "rpc.response" || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES) ? "high" : "normal";
     await this.sends.run(encoded.byteLength, async () => {
       try {
         if (this.closed) throw new Error("secure channel is closed");
