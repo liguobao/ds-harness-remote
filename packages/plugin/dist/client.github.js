@@ -9484,6 +9484,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     if (typeof sessions.open == "function") return sessions.open(sessionId);
     throw new Error2("Session navigation unavailable");
   }
+  function closeNotice(notice) {
+    try {
+      typeof notice?.close == "function" && notice.close();
+    } catch {
+    }
+  }
   function isAttentionItem(value) {
     if (typeof value != "object" || value === null) return !1;
     let item = value;
@@ -9494,7 +9500,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       clearTimeout(bannerTimer), bannerKey = void 0, banner?.remove(), banner = void 0;
     }, closeNotices = () => {
       generation += 1;
-      for (let notice of notices.values()) notice.close();
+      for (let notice of notices.values()) closeNotice(notice);
       notices.clear(), closeBanner();
     }, openItem = (item) => {
       let status = statusFeed.getSnapshot();
@@ -9531,14 +9537,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (typeof NotificationCtor != "function" || NotificationCtor.permission === "denied" || NotificationCtor.permission !== "granted" && (permission ??= NotificationCtor.requestPermission().finally(() => {
           permission = void 0;
         }), await permission !== "granted") || disposed || at !== generation || !preference.read() || !seen.has(key)) return;
-        notices.get(key)?.close();
+        closeNotice(notices.get(key));
         let notice = new NotificationCtor(item.sessionTitle, { body: taskNotificationBody(item, t), tag: key });
         notices.set(key, notice);
         let forget = () => {
           notices.get(key) === notice && notices.delete(key);
         };
         notice.onclose = forget, notice.onerror = forget, notice.onclick = () => {
-          at !== generation || notices.get(key) !== notice || (forget(), notice.close(), closeBanner(), openItem(item));
+          at !== generation || notices.get(key) !== notice || (forget(), closeNotice(notice), closeBanner(), openItem(item));
         };
       } catch {
       }
@@ -9557,7 +9563,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       });
       (decision.clear || !preference.read()) && closeNotices(), previousSnapshot = snapshot, hostId = decision.hostId, baselined = decision.baselined, seen = decision.seen, bannerKey && !seen.has(bannerKey) && closeBanner();
       for (let [key, notice] of notices)
-        seen.has(key) || (notice.close(), notices.delete(key));
+        seen.has(key) || (closeNotice(notice), notices.delete(key));
       decision.banner && showBanner(decision.banner);
       for (let item of decision.alerts)
         notify(item, attentionAlertKey(snapshot.hostId, item));
