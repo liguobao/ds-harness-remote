@@ -1286,6 +1286,45 @@ describe('RtcDataChannelTransport send backpressure', () => {
         },
       },
       {
+        name: 'fails closed and rejects queued sends when channel.send() throws mid-chunk while channel stays open',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const { transport, channel } = await openTestTransport({
+              sendHighWaterBytes: 16 * 1024,
+              sendLowWaterBytes: 8 * 1024,
+              sendPollIntervalMs: 10,
+            })
+            channel.trackBuffered = true
+            const origSend = channel.send.bind(channel)
+            let calls = 0
+            channel.send = data => {
+              calls += 1
+              if (calls === 3) throw new Error('native send failed')
+              origSend(data)
+            }
+
+            const p1 = transport.send(new Uint8Array(32 * 1024).fill(9))
+            const p2 = transport.send(new Uint8Array([7]))
+            // Attach rejection handlers before drain triggers synchronous throw on chunk 3.
+            const p1Result = expect(p1).rejects.toThrow('native send failed')
+            const p2Result = expect(p2).rejects.toThrow('WebRTC data channel is not open.')
+            await Promise.resolve()
+            expect(channel.sent).toHaveLength(2)
+
+            channel.drain(channel.bufferedAmount, true)
+            await p1Result
+            await p2Result
+            expect(transport.getStats().connected).toBe(false)
+            expect(transport.getStats().bytesSent).toBe(0)
+            expect(channel.readyState).toBe('closed')
+            expect(vi.getTimerCount()).toBe(0)
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
         name: 'rejects both active backpressured send and queued sends immediately on close()',
         run: async () => {
           vi.useFakeTimers()

@@ -78734,7 +78734,7 @@ var RtcDataChannelTransport = class {
       this.bytesSent += data2.byteLength;
       this.armWatchdog(current);
     } catch (error62) {
-      if (sentFrames > 0 && error62 instanceof RtcConnectError && error62.code === "RTC_SEND_ABORTED") {
+      if (sentFrames > 0) {
         void this.close();
       } else if (!this.closed && this.channel?.readyState === "open") {
         this.armWatchdog(this.channel);

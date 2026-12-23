@@ -355,7 +355,7 @@ export class RtcDataChannelTransport {
       this.bytesSent += data.byteLength
       this.armWatchdog(current)
     } catch (error) {
-      if (sentFrames > 0 && error instanceof RtcConnectError && error.code === 'RTC_SEND_ABORTED') {
+      if (sentFrames > 0) {
         // Partial chunked message was already written to the ordered channel;
         // fail closed so peers cannot observe torn frames or desynced Noise nonces.
         void this.close()
