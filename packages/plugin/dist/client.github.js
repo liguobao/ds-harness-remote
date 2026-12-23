@@ -2177,6 +2177,8 @@ If a code was sent, recover the original submission without changing it.`,
     candidatePrflx: "Peer address \xB7 prflx",
     candidateRelay: "TURN address \xB7 relay",
     openLocalWorkspaces: "Open local workspaces",
+    remoteScopeBadge: "Local plugins",
+    remotePluginScopeHint: "Sidebar plugins load on this device. Standard Harness workspace, session, and plugin-manager calls follow {name}. Extra Typert/HTTP endpoints registered here only reach {name} after Host authorization and fail without local fallback; unregistered HTTP routes, dynamicCordisRunner, and desktop actions stay local. Enable third-party sidebar plugins such as recent activity here too.",
     clientSignInHint: "Sign in to this Server to list your remote Hosts.",
     signInClient: "DS Harness Remote:",
     signInClientDescription: "Connect once. Available anytime.",
@@ -2703,6 +2705,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     candidatePrflx: "\u5BF9\u7AEF\u5730\u5740 \xB7 prflx",
     candidateRelay: "TURN \u5730\u5740 \xB7 relay",
     openLocalWorkspaces: "\u6253\u5F00\u672C\u5730\u5DE5\u4F5C\u533A",
+    remoteScopeBadge: "\u672C\u673A\u63D2\u4EF6",
+    remotePluginScopeHint: "\u4FA7\u8FB9\u680F\u63D2\u4EF6\u7531\u672C\u673A\u52A0\u8F7D\u3002\u6807\u51C6 Harness \u5DE5\u4F5C\u533A\u3001\u4F1A\u8BDD\u548C\u63D2\u4EF6\u7BA1\u7406\u8C03\u7528\u4F5C\u7528\u4E8E {name}\u3002\u672C\u673A\u5DF2\u767B\u8BB0\u7684\u989D\u5916 Typert/HTTP \u63A5\u53E3\u4EC5\u5728 Host \u6388\u6743\u540E\u8F6C\u53D1\u5230 {name}\uFF0C\u672A\u6388\u6743\u4F1A\u5931\u8D25\u4E14\u4E0D\u56DE\u843D\u672C\u673A\uFF1B\u672A\u767B\u8BB0\u7684 HTTP \u8DEF\u7531\u3001dynamicCordisRunner \u4E0E\u684C\u9762\u64CD\u4F5C\u4ECD\u7559\u5728\u672C\u673A\u3002\u7B2C\u4E09\u65B9\u4FA7\u8FB9\u680F\u63D2\u4EF6\uFF08\u5982\u6700\u8FD1\u6D3B\u52A8\uFF09\u4E5F\u9700\u8981\u5728\u672C\u673A\u542F\u7528\u3002",
     clientSignInHint: "\u767B\u5F55 Server \u540E\u5373\u53EF\u67E5\u770B\u81EA\u5DF1\u7684\u8FDC\u7AEF\u4E3B\u673A\u3002",
     signInClient: "DS Harness Remote\uFF1A",
     signInClientDescription: "\u4E00\u6B21\u8FDE\u63A5\uFF0C\u968F\u65F6\u53EF\u7528\u3002",
@@ -3229,6 +3233,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     candidatePrflx: "\u0410\u0434\u0440\u0435\u0441 \u043F\u0438\u0440\u0430 \xB7 prflx",
     candidateRelay: "\u0410\u0434\u0440\u0435\u0441 TURN \xB7 relay",
     openLocalWorkspaces: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    remoteScopeBadge: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u043F\u043B\u0430\u0433\u0438\u043D\u044B",
+    remotePluginScopeHint: "\u041F\u043B\u0430\u0433\u0438\u043D\u044B \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0437\u0430\u0433\u0440\u0443\u0436\u0430\u044E\u0442\u0441\u044F \u043D\u0430 \u044D\u0442\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435. \u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0435 \u0432\u044B\u0437\u043E\u0432\u044B \u0440\u0430\u0431\u043E\u0447\u0438\u0445 \u043E\u0431\u043B\u0430\u0441\u0442\u0435\u0439, \u0441\u0435\u0430\u043D\u0441\u043E\u0432 \u0438 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 Harness \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u044E\u0442\u0441\u044F \u043D\u0430 {name}. \u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 Typert/HTTP-\u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B, \u0437\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u0437\u0434\u0435\u0441\u044C, \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u0441 {name} \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u043E\u0441\u043B\u0435 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u0438 \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u0438 \u043F\u0440\u0438 \u043E\u0442\u043A\u0430\u0437\u0435 \u043D\u0435 \u043E\u0442\u043A\u0430\u0442\u044B\u0432\u0430\u044E\u0442\u0441\u044F \u043A \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u043C; \u043D\u0435\u0437\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 HTTP-\u043C\u0430\u0440\u0448\u0440\u0443\u0442\u044B, dynamicCordisRunner \u0438 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u043D\u0430 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u0435 \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u043C\u0438. \u0421\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0435 \u043F\u043B\u0430\u0433\u0438\u043D\u044B \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438, \u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440 \u043D\u0435\u0434\u0430\u0432\u043D\u044F\u044F \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0441\u0442\u044C, \u0442\u043E\u0436\u0435 \u043D\u0443\u0436\u043D\u043E \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0437\u0434\u0435\u0441\u044C.",
     clientSignInHint: "\u0412\u043E\u0439\u0434\u0438\u0442\u0435 \u043D\u0430 \u044D\u0442\u043E\u0442 \u0441\u0435\u0440\u0432\u0435\u0440, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A \u0441\u0432\u043E\u0438\u0445 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0445\u043E\u0441\u0442\u043E\u0432.",
     signInClient: "DS Harness Remote:",
     signInClientDescription: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435\u0441\u044C \u043E\u0434\u0438\u043D \u0440\u0430\u0437 \u2014 \u0434\u043E\u0441\u0442\u0443\u043F \u0432 \u043B\u044E\u0431\u043E\u0435 \u0432\u0440\u0435\u043C\u044F.",
@@ -3755,6 +3761,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     candidatePrflx: "\u0410\u0434\u0440\u0435\u0441\u0430 \u0432\u0443\u0437\u043B\u0430 \xB7 prflx",
     candidateRelay: "\u0410\u0434\u0440\u0435\u0441\u0430 TURN \xB7 relay",
     openLocalWorkspaces: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438",
+    remoteScopeBadge: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 \u043F\u043B\u0430\u0433\u0456\u043D\u0438",
+    remotePluginScopeHint: "\u041F\u043B\u0430\u0433\u0456\u043D\u0438 \u0431\u0456\u0447\u043D\u043E\u0457 \u043F\u0430\u043D\u0435\u043B\u0456 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u044E\u0442\u044C\u0441\u044F \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457. \u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u0456 \u0432\u0438\u043A\u043B\u0438\u043A\u0438 \u0440\u043E\u0431\u043E\u0447\u0438\u0445 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0456\u0432, \u0441\u0435\u0430\u043D\u0441\u0456\u0432 \u0456 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432 Harness \u0432\u0438\u043A\u043E\u043D\u0443\u044E\u0442\u044C\u0441\u044F \u043D\u0430 {name}. \u0414\u043E\u0434\u0430\u0442\u043A\u043E\u0432\u0456 Typert/HTTP-\u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438, \u0437\u0430\u0440\u0435\u0454\u0441\u0442\u0440\u043E\u0432\u0430\u043D\u0456 \u0442\u0443\u0442, \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C \u0456\u0437 {name} \u043B\u0438\u0448\u0435 \u043F\u0456\u0441\u043B\u044F \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0456\u0457 \u043D\u0430 \u0445\u043E\u0441\u0442\u0456 \u0439 \u0443 \u0440\u0430\u0437\u0456 \u0432\u0456\u0434\u043C\u043E\u0432\u0438 \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u044E\u0442\u044C\u0441\u044F \u0434\u043E \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0445; \u043D\u0435\u0437\u0430\u0440\u0435\u0454\u0441\u0442\u0440\u043E\u0432\u0430\u043D\u0456 HTTP-\u043C\u0430\u0440\u0448\u0440\u0443\u0442\u0438, dynamicCordisRunner \u0456 \u0434\u0456\u0457 \u043D\u0430 \u043A\u043E\u043C\u043F\u2019\u044E\u0442\u0435\u0440\u0456 \u0437\u0430\u043B\u0438\u0448\u0430\u044E\u0442\u044C\u0441\u044F \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u043C\u0438. \u0421\u0442\u043E\u0440\u043E\u043D\u043D\u0456 \u043F\u043B\u0430\u0433\u0456\u043D\u0438 \u0431\u0456\u0447\u043D\u043E\u0457 \u043F\u0430\u043D\u0435\u043B\u0456, \u044F\u043A-\u043E\u0442 \u043D\u0435\u0449\u043E\u0434\u0430\u0432\u043D\u044F \u0430\u043A\u0442\u0438\u0432\u043D\u0456\u0441\u0442\u044C, \u0442\u0430\u043A\u043E\u0436 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E \u0432\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u0442\u0443\u0442.",
     clientSignInHint: "\u0423\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0456, \u0449\u043E\u0431 \u043F\u043E\u0431\u0430\u0447\u0438\u0442\u0438 \u0441\u0432\u043E\u0457 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456 \u0445\u043E\u0441\u0442\u0438.",
     signInClient: "DS Harness Remote:",
     signInClientDescription: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0456\u0442\u044C\u0441\u044F \u043E\u0434\u0438\u043D \u0440\u0430\u0437. \u0414\u043E\u0441\u0442\u0443\u043F \u0431\u0443\u0434\u044C-\u043A\u043E\u043B\u0438.",
@@ -4383,7 +4391,15 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
           strokeLinejoin: "round",
           "aria-hidden": !0
         }, React.createElement("rect", { x: 3, y: 4, width: 18, height: 13, rx: 2 }), React.createElement("path", { d: "M8 21h8M12 17v4" })),
-        React.createElement("span", { className: "dshRemoteSessionTarget" }, t("remoteModeLabel", { name: status.target?.name ?? t("host") })),
+        React.createElement("span", {
+          className: "dshRemoteScopeAnchor",
+          "data-scope-hint": t("remotePluginScopeHint", { name: status.target?.name ?? t("host") })
+        }, React.createElement("span", {
+          className: "dshRemoteSessionTarget",
+          role: "note",
+          tabIndex: 0,
+          "aria-label": `${t("remoteModeLabel", { name: status.target?.name ?? t("host") })}. ${t("remotePluginScopeHint", { name: status.target?.name ?? t("host") })}`
+        }, t("remoteModeLabel", { name: status.target?.name ?? t("host") }))),
         status.clientAuthRequired ? React.createElement("button", {
           type: "button",
           className: "dshRemoteNetwork isOffline",
@@ -7514,6 +7530,14 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       // Segmented control for the entry style; scoped through the group because the
       // page body rule for bare buttons outranks a single class.
       ".dshRemoteEntryStyleChoices{box-sizing:border-box;height:30px;flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3)}.dshRemoteEntryStyleChoices>button{box-sizing:border-box;height:24px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:1;padding:0 10px;border-radius:6px;white-space:nowrap;cursor:pointer;transition:color .14s,background .14s}.dshRemoteEntryStyleChoices>button:hover:not(:disabled):not(.isSelected){color:var(--dsw-alias-label-primary)}.dshRemoteEntryStyleChoices>button.isSelected{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}.dshRemoteEntryStyleChoices>button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.dshRemoteEntryStyleChoices>button:disabled{opacity:.45;cursor:default}",
+      ".dshRemoteSidebarEntry{position:relative}",
+      ".dshRemoteScopeBadge{flex:0 1 auto;min-width:0;max-width:100%;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+      ".dshRemoteScopeDot{position:absolute;top:6px;inset-inline-end:6px;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1);pointer-events:none}",
+      ".dshRemoteScopeAnchor{position:relative;display:inline-flex;min-width:0;max-width:260px}",
+      ".dshRemoteSidebarEntry[data-scope-hint]:is(:hover,:focus-within)::after,.dshRemoteScopeAnchor[data-scope-hint]:is(:hover,:focus-within)::after{content:attr(data-scope-hint);position:absolute;z-index:40;width:min(340px,calc(100vw - 32px));padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;font-weight:400;line-height:1.5;white-space:normal;text-align:start;box-shadow:0 8px 24px rgba(0,0,0,.18);pointer-events:none}",
+      ".dshRemoteSidebarEntry[data-scope-hint]:is(:hover,:focus-within)::after{bottom:calc(100% + 6px);left:0}",
+      ".dshRemoteScopeAnchor[data-scope-hint]:is(:hover,:focus-within)::after{top:calc(100% + 6px);right:0}",
+      ".dshRemoteSessionTarget:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:4px}",
       ".dshRemoteComposerKeySelect{box-sizing:border-box;max-width:100%;min-width:200px;height:30px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:1.4;cursor:pointer}.dshRemoteComposerKeySelect:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed)}.dshRemoteComposerKeySelect:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}",
       // Keep Exit in flow: an absolute action and reserved padding can overlap
       // the icon or adjacent plugins when the host shrinks this flex item.
@@ -9349,7 +9373,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             setError(messageOf(reason, t)), setBusy(!1);
           }
         }
-      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
+      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteScopeHint = status?.mode === "remote" ? t("remotePluginScopeHint", { name: status.target?.name ?? t("host") }) : void 0, remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("remoteScopeBadge")}` : remoteLabel, remoteExitLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
         if (!(!canUpgradeInPlace || updateInfo === void 0)) {
           setUpgradePhase("running"), setUpgradeError(void 0);
           try {
@@ -9475,18 +9499,29 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
           "div",
           {
             ...options.ref === void 0 ? {} : { ref: options.ref },
-            className: `dshRemoteSidebarEntry${remoteActive ? " isActive" : ""}${entryLabelled ? " isWide" : " isRail"}${localUpdateAvailable ? " hasUpdate" : ""}${options.inAccountRow ? " isAccountRow" : ""}`
+            className: `dshRemoteSidebarEntry${remoteActive ? " isActive" : ""}${entryLabelled ? " isWide" : " isRail"}${localUpdateAvailable ? " hasUpdate" : ""}${options.inAccountRow ? " isAccountRow" : ""}`,
+            ...remoteScopeHint === void 0 || !entryLabelled ? {} : { "data-scope-hint": remoteScopeHint }
           },
-          React.createElement(remoteActive && entryLabelled && !reauth ? "div" : "button", {
-            ...remoteActive && entryLabelled && !reauth ? {} : {
+          React.createElement(
+            "button",
+            {
               type: "button",
               disabled: remoteActive && busy,
-              onClick: () => void (remoteActive && !reauth ? openLocalWorkspaces() : show())
+              onClick: () => void (remoteActive && !reauth && !entryLabelled ? openLocalWorkspaces() : show()),
+              className: "dshRemoteModeButton",
+              title: remoteActive ? entryLabelled ? remoteLabel : remoteExitLabel : entryLabelled ? remoteLabel : remoteActionLabel,
+              "aria-label": remoteActive ? entryLabelled ? remoteActionLabel : remoteExitLabel : entryLabelled ? remoteLabel : remoteActionLabel
             },
-            className: "dshRemoteModeButton",
-            title: entryLabelled ? remoteLabel : remoteActionLabel,
-            "aria-label": entryLabelled ? remoteLabel : remoteActionLabel
-          }, computerIcon, entryLabelled ? React.createElement("span", { className: "dshRemoteSidebarLabel" }, remoteLabel) : null, entryLabelled ? updateSuffix : updateDot),
+            computerIcon,
+            entryLabelled ? React.createElement(
+              React.Fragment,
+              null,
+              React.createElement("span", { className: "dshRemoteSidebarLabel" }, remoteLabel),
+              remoteActive ? React.createElement("span", { className: "dshRemoteScopeBadge" }, t("remoteScopeBadge")) : null
+            ) : null,
+            entryLabelled ? updateSuffix : updateDot,
+            remoteActive && !entryLabelled && !localUpdateAvailable ? React.createElement("span", { className: "dshRemoteScopeDot", "aria-hidden": !0 }) : null
+          ),
           remoteActive && entryLabelled ? React.createElement("button", {
             type: "button",
             className: "dshRemoteExitLink",
@@ -9614,6 +9649,10 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
               disabled: busy,
               onClick: () => void openLocalWorkspaces()
             }, t("openLocalWorkspaces")) : null,
+            status?.mode === "remote" ? React.createElement("p", {
+              className: "dshRemoteNotice",
+              role: "note"
+            }, t("remotePluginScopeHint", { name: status.target?.name ?? t("host") })) : null,
             React.createElement(
               React.Fragment,
               null,

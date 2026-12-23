@@ -255,6 +255,10 @@ CodeX/ACP 保留独立数据面，Desktop 内存投影统一使用 Typert。
 
 目前是 TestFlight 内测，未公开上架，入口见 [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20)。
 
+**远程模式下侧边栏插件为什么和直接打开 Host 不一样？**
+
+Harness 界面和侧边栏插件由你打开 Harness 的本机加载。切换到远端 Host 后，标准的 Harness 工作区、会话和插件管理调用会转发到该 Host，但不会加载 Host 上的插件前端。本机插件已登记的额外 Typert/HTTP 接口仅在 Host 授权后转发到远端，未授权会失败且不会回落到本机路由；未登记的 HTTP 路由、`dynamicCordisRunner` 与桌面操作仍留在本机。要像「最近活动」这样的侧边栏插件在远程连接时显示，需要在本机也启用它。只在本机运行的入口仍会显示，因为它们确实作用于本机。
+
 **Web 输入框可以改 Enter 发送键吗？**
 
 可以。在 Web 端的 **插件 → Remote 设置 → Web 输入框按键** 中选择 Enter 发送、Enter 换行（Ctrl/Cmd+Enter 发送）或 Ctrl/Cmd+Enter 换行。该设置保存在当前浏览器，只影响当前设备。
