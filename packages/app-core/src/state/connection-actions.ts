@@ -5,7 +5,7 @@ import { invalidateCatalogMetadata, registerAcpBackendId } from '../lib/session-
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
 import { isAppActive, resolveAutomaticPreferredTransports } from '../services/network-route'
-import { connectionLog } from '../services/connection-log'
+import { connectionFailure, connectionLog } from '../services/connection-log'
 import { serverSession } from '../services/server-session'
 import { sessionFileStatCache } from '../services/file-stat-cache'
 import { isGatewayOrigin } from '@ds-harness-remote/protocol'
@@ -66,6 +66,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       if (config === undefined || identity === undefined) return false
       const routeKey = JSON.stringify([config.baseUrl, config.account, identity.deviceId, device.deviceId])
       const generation = ++runtime.connectionGeneration
+      const startedAt = Date.now()
       ++runtime.sessionLoadGeneration
       runtime.sessionReadAbort?.abort()
       runtime.clearHarnessCatalogSync()
@@ -146,7 +147,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (generation !== runtime.connectionGeneration) return false
         const gateway = isGatewayOrigin(config.baseUrl, stored)
           ? stored : await api.discoverHostGateway(device.deviceId)
-        connectionLog('connect', { phase: 'starting', lane: gatewayLane(config.baseUrl, gateway) })
         const preference = get().transportPreference
         const requestedTransports: readonly PreferredTransport[] = preference === 'turn'
           ? ['turn', 'relay'] as const
@@ -162,6 +162,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         const forceRelay = options.forceRelay === true || preference === 'relay' || relayOnlyActive
         const preferredTransports = forceRelay ? ['relay'] as const : requestedTransports
         if (generation !== runtime.connectionGeneration) return false
+        connectionLog('route', {
+          generation, lane: gatewayLane(config.baseUrl, gateway), forceRelay,
+          reason: preference === 'relay' ? 'preference' : relayOnlyActive ? 'cooldown'
+            : options.forceRelay ? 'recovery' : preference,
+          cooldownMs: Math.max(0, cooldownUntil - Date.now()), durationMs: Date.now() - startedAt,
+        })
         set({ connectionStage: 'transport', connectionProbeOrder: initialProbeTransports(preferredTransports) })
         await runtime.connection.connect(
           gateway,
@@ -170,6 +176,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           credentials.accessToken,
           frame => runtime.enqueueMuxFrame(generation, frame),
           {
+            generation,
             refreshAccessToken: async () => {
               const session = await serverSession.authenticate(config.baseUrl, identity)
               return session.credentials.accessToken
@@ -218,6 +225,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             onClose: closeOptions => {
               if (generation !== runtime.connectionGeneration) return
               const stage = get().connectionStage
+              connectionLog('route', { generation, phase: 'closed', stage, transport: closeOptions?.lastTransport,
+                retryable: closeOptions?.retryable !== false, durationMs: Date.now() - startedAt })
               if (closeOptions?.rediscoverGateway || stage === 'transport' || stage === 'secure') void persistGateway(routeKey, null)
               // Drop local stream handles so reconnect opens a fresh stream.
               void useAttentionStore.getState().detachConnection(generation)
@@ -319,6 +328,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           ...(connectedStats.mode !== 'Relay' && connectedStats.mode !== 'Disconnected' ? { relayDowngrades: clearedDowngrades } : {}),
         })
         runtime.connectionStartedAt = Date.now()
+        connectionLog('route', { generation, phase: 'ready', transport: connectedStats.mode, durationMs: Date.now() - startedAt })
         void useAttentionStore.getState().attachConnection({
           hostId: device.deviceId,
           generation,
@@ -344,6 +354,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (generation !== runtime.connectionGeneration) return false
         // Capture before close(): the carrier's close handler clears it.
         const failedStage = get().connectionStage
+        const errorCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+        const retryable = error instanceof Error && 'retryable' in error && typeof error.retryable === 'boolean' ? error.retryable : undefined
+        connectionLog('route', {
+          generation, phase: 'failed', stage: failedStage, durationMs: Date.now() - startedAt,
+          reason: connectionFailure(error), code: errorCode, retryable,
+        })
         if (failedStage === 'transport' || failedStage === 'secure') await persistGateway(routeKey, null)
         if (generation !== runtime.connectionGeneration) return false
         await runtime.connection.close({ preserveRecovery: recovering && !isSessionAuthError(error) })
@@ -353,12 +369,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           return false
         }
         const message = friendlyError(error)
-        const errorCode = error instanceof Error && typeof (error as Error & { code?: unknown }).code === 'string'
-          ? (error as Error & { code: string }).code
-          : undefined
-        const retryable = error instanceof Error && typeof (error as Error & { retryable?: unknown }).retryable === 'boolean'
-          ? (error as Error & { retryable: boolean }).retryable
-          : undefined
         // Failure inside transport negotiation means P2P/TURN could not
         // establish: remember relay-only so the automatic retry (and the next
         // manual attempt) skips the multi-second WebRTC wait entirely.

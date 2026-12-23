@@ -187,6 +187,7 @@ export function useAppLifecycle({
     // Android's headless task can run a bounded retry ladder. iOS only
     // has a short grace period, so leave recovery to the foreground probe.
     const syncRecovery = (background: boolean) => {
+      connectionLog('app-state', { phase: background ? 'background' : 'foreground', generation: getConnectionGeneration() })
       if (Platform.OS === 'ios') recovery.setActive(!background)
       else {
         recovery.setBackground(background)

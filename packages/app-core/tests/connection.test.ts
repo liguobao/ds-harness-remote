@@ -670,11 +670,31 @@ afterEach(async () => {
       && (call.params as { endpoint?: string }).endpoint === '$events')!
     core.emit({ event: 'harness.remote.stream.closed', data: {
       streamId: (opening.params as { streamId: string }).streamId, reason: 'failed',
-      failure: { code: 'TRANSPORT_CLOSED', message: 'synthetic', details: {} },
+      failure: { code: 'TRANSPORT_CLOSED', message: 'private-stream-message', details: { sessionId: 'private-session' } },
     } })
     await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    const diagnostic = connectionLogEntries().filter(line => line.includes(' stream-failed ')).at(-1)
+    expect(diagnostic).toContain('"stream":"events"')
+    expect(diagnostic).toContain('"code":"TRANSPORT_CLOSED"')
+    expect(diagnostic).not.toContain('private-')
     expect(() => connection.requireProxy()).toThrow()
     await connection.close()
+  })
+
+  it('reports the connection stage and duration when the control wait times out', async () => {
+    vi.useFakeTimers()
+    testState.connectGate = async () => {
+      vi.setSystemTime(Date.now() + 15_700)
+      throw Object.assign(new Error('private timeout message'), { code: 'TRANSPORT_SETUP_FAILED' })
+    }
+    const connection = new AndroidRemoteConnection()
+    await expect(connection.connect('https://server.example.com', identity, host, 'access-token', () => undefined))
+      .rejects.toMatchObject({ code: 'TRANSPORT_SETUP_FAILED' })
+    const line = connectionLogEntries().filter(entry => entry.includes(' connect ')).at(-1)!
+    expect(line).toContain('"stage":"control"')
+    expect(line).toContain('"stageMs":15700')
+    expect(line).toContain('"reason":"timeout"')
+    expect(line).not.toContain('private')
   })
 
   it('requires independent backend capability and readiness and refreshes Host switches live', async () => {

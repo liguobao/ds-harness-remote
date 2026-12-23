@@ -1,4 +1,5 @@
 import type { ConnectionPhase, TransportPreference } from '../types'
+import { connectionLog } from './connection-log'
 
 interface RecoveryState {
   connection: { phase: ConnectionPhase; stats: { mode: string }; retryable?: boolean; errorCode?: string }
@@ -51,6 +52,7 @@ export class ForegroundConnectionRecovery {
   setNetworkAvailable(available: boolean, routeChanged = false): void {
     if (this.networkAvailable === available && (!routeChanged || this.background)) return
     this.networkAvailable = available
+    connectionLog('network-change', { available, routeChanged, background: this.background })
     this.cancelTimer()
     this.update(available)
   }
@@ -144,6 +146,7 @@ export class ForegroundConnectionRecovery {
         : Math.max(1_000, start - elapsed) + Math.random() * (end - start)
       const remaining = BACKGROUND_DEADLINE_MS - elapsed
       if (!this.networkAvailable || delay >= remaining) {
+        connectionLog('recovery', { phase: 'paused', background: true, available: this.networkAvailable, delayMs: remaining })
         this.timer = setTimeout(() => { this.timer = undefined; this.exhaust() }, remaining)
         return
       }
@@ -180,6 +183,8 @@ export class ForegroundConnectionRecovery {
 
   private schedule(hostId: string, delayMs: number): void {
     const dueAt = Date.now() + delayMs
+    const attempt = (this.background ? this.backgroundAttempts : this.attempts) + 1
+    connectionLog('recovery', { phase: 'scheduled', background: this.background, attempt, delayMs, code: this.read().connection.errorCode })
     this.timer = setTimeout(() => {
       this.timer = undefined
       // Recheck after the delay: logout, manual connection or a Host change
@@ -195,6 +200,7 @@ export class ForegroundConnectionRecovery {
       // OS suspension can deliver an entire jitter window in one tick.
       // Spread that slot again without spending a dial or moving the deadline.
       if (now - dueAt >= LATE_TIMER_MS) {
+        connectionLog('recovery', { phase: 'delayed', background: this.background, attempt, lateMs: now - dueAt })
         const remaining = this.backgroundStartedAt === undefined ? Infinity
           : this.backgroundStartedAt + BACKGROUND_DEADLINE_MS - now
         this.schedule(hostId, Math.min(remaining, Math.round(1_000 + Math.random() * 9_000)))
@@ -205,6 +211,7 @@ export class ForegroundConnectionRecovery {
       const forceRelay = current.transportPreference === 'auto'
         && (this.lastMode !== 'Relay' || this.attempts > 1)
       this.inFlight = true
+      connectionLog('recovery', { phase: 'starting', background: this.background, attempt, lateMs: Math.max(0, now - dueAt), forceRelay })
       void this.reconnect({ ...(forceRelay ? { forceRelay: true } : {}) })
         .catch(() => false)
         .finally(() => {
@@ -217,6 +224,8 @@ export class ForegroundConnectionRecovery {
   private exhaust(): void {
     if (this.exhausted) return
     this.exhausted = true
+    connectionLog('recovery', { phase: 'exhausted', background: this.background,
+      attempt: this.background ? this.backgroundAttempts : this.attempts, retryable: this.read().connection.retryable })
     this.onExhausted()
   }
 

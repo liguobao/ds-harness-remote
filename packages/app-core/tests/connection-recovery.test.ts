@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ForegroundConnectionRecovery } from '../src/services/connection-recovery'
+import { connectionLogEntries } from '../src/services/connection-log'
 
 type RecoveryState = ReturnType<ConstructorParameters<typeof ForegroundConnectionRecovery>[0]>
 
@@ -119,6 +120,12 @@ describe('foreground carrier recovery', () => {
       // Jump wall time without running timers, then deliver the overdue callback.
       vi.setSystemTime(Date.now() + wake - 12_500)
       await vi.advanceTimersByTimeAsync(12_500)
+      if (wake === 180_000) {
+        const logs = connectionLogEntries().slice(-2)
+        expect(logs[0]).toContain('"lateMs":167500')
+        expect(logs[1]).toContain('"delayMs":5500')
+        expect(logs.join()).not.toContain('host-1')
+      }
       expect(reconnect).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(5_499)
       expect(reconnect).not.toHaveBeenCalled()

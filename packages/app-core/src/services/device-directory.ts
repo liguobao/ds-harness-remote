@@ -36,6 +36,7 @@ export async function reconcileTrustedDevices(
   api: DeviceDirectoryApi,
   trusted: RemoteDevice[],
 ): Promise<ReconciledDevices> {
+  const startedAt = Date.now()
   const memberships = await api.listDevices()
   const byId = new Map(memberships.map(device => [device.deviceId, device]))
   const missingTrustedDeviceIds = trusted
@@ -109,6 +110,7 @@ export async function reconcileTrustedDevices(
     })
   }
   connectionLog('devices', {
+    durationMs: Date.now() - startedAt,
     listed: memberships.length,
     resolved: devices.length,
     unpinned: unpinnedDeviceIds.length,

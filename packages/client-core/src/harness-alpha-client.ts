@@ -383,6 +383,8 @@ export class HarnessAlphaClient {
   private eventClientId?: string
   private eventHostHome?: string
   private hasLoadedSessionList = false
+  /** Local diagnostics only. Never expose a stream ID, session address or error body. */
+  onStreamEnd?: (stream: 'events' | 'control' | 'follow', outcome: 'completed' | 'failed', code?: string) => void
 
   constructor(
     core: RemoteClientCore,
@@ -1424,6 +1426,7 @@ export class HarnessAlphaClient {
         if (this.events === handle) {
           this.events = undefined
           if (!handle.controller.signal.aborted) {
+            this.reportStreamEnd('events', 'completed')
             this.emitFrame({ rpcId: '', payload: { type: 'stream/closed', reason: 'completed' } })
           }
         }
@@ -1444,6 +1447,7 @@ export class HarnessAlphaClient {
         if (this.control === handle) {
           this.control = undefined
           if (!handle.controller.signal.aborted) {
+            this.reportStreamEnd('control', 'completed')
             this.emitFrame({ rpcId: '', payload: { type: 'stream/closed', reason: 'completed' } })
           }
         }
@@ -1460,7 +1464,10 @@ export class HarnessAlphaClient {
     while (this.sessionFollow === handle) {
       const next = await iterator.next()
       if (this.sessionFollow !== handle || handle.controller.signal.aborted) return
-      if (next.done) return
+      if (next.done) {
+        this.reportStreamEnd('follow', 'completed')
+        return
+      }
       for (const entry of this.entriesFromSessionFollow(handle, next.value)) {
         this.emitFrame({
           rpcId: '',
@@ -1814,12 +1821,18 @@ export class HarnessAlphaClient {
     })
   }
 
+  private reportStreamEnd(stream: 'events' | 'control' | 'follow', outcome: 'completed' | 'failed', code?: string): void {
+    try { this.onStreamEnd?.(stream, outcome, code) } catch { /* Diagnostics cannot interrupt stream delivery. */ }
+  }
+
   private emitStreamFailure(handle: StreamHandle, active: StreamHandle | undefined, error: unknown): void {
+    const stream = this.events === handle ? 'events' : this.control === handle ? 'control' : 'follow'
     if (this.events === handle) this.events = undefined
     if (this.control === handle) this.control = undefined
     if (this.sessionFollow === handle) this.sessionFollow = undefined
     if (active !== handle || handle.controller.signal.aborted) return
     const failure = this.gateway.failure(error)
+    this.reportStreamEnd(stream, 'failed', failure.code)
     this.emitFrame({ rpcId: '', payload: { type: 'stream/closed', reason: 'failed', error: failure } })
   }
 

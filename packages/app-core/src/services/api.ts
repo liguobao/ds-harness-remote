@@ -401,8 +401,18 @@ export class RemoteServerApi {
       clearTimeout(timer)
     }
 
-    connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method: init.method ?? 'GET', status: response.status, durationMs: Date.now() - startedAt })
-    const text = await response.text()
+    const report = (code?: string, retryable?: boolean) => {
+      const durationMs = Date.now() - startedAt
+      const method = init.method ?? 'GET'
+      // A directory refresh can produce dozens of short GETs. Keep the aggregate,
+      // slow calls, failures and mutations in the bounded diagnostics buffer.
+      if (request === 'devices' && method === 'GET' && response.ok && !code && durationMs < 1_000) return
+      connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method, status: response.status, durationMs, code, retryable })
+    }
+    const text = await response.text().catch(error => {
+      report('CONNECTION_FAILED')
+      throw error
+    })
     let body: unknown = undefined
     if (text.length > 0) {
       try {
@@ -411,12 +421,15 @@ export class RemoteServerApi {
         // Proxies can return HTML or plain text when throttling. Preserve the
         // HTTP rate limit instead of disguising it as a protocol failure.
         if (response.status === 429) {
+          report('RATE_LIMITED', true)
           throw new RemoteApiError('RATE_LIMITED', 'Too many requests. Please try again later.', 429, true)
         }
         // During gateway replacement the proxy can serve an HTML 503 page.
         if (response.status >= 500) {
+          report('CONNECTION_FAILED', true)
           throw new RemoteApiError('CONNECTION_FAILED', 'Server temporarily unavailable.', response.status, true)
         }
+        report('INVALID_MESSAGE', false)
         throw new RemoteApiError('INVALID_MESSAGE', 'The server returned invalid JSON.', response.status)
       }
     }
@@ -428,8 +441,11 @@ export class RemoteServerApi {
       const serverCode = errorBody.error?.code ?? errorBody.code
       const code = response.status === 404 && requestGroup === 'routing' && !serverCode
         ? 'NOT_FOUND' : mapStatus(response.status, serverCode)
-      throw new RemoteApiError(code, detail, response.status, errorBody.error?.retryable === true || response.status >= 500 || response.status === 429)
+      const retryable = errorBody.error?.retryable === true || response.status >= 500 || response.status === 429
+      report(code, retryable)
+      throw new RemoteApiError(code, detail, response.status, retryable)
     }
+    report()
     return body as TResult
   }
 }

@@ -254,6 +254,10 @@ Client 可以把当前模式显示为 `LAN`、`P2P`、`TURN`、`Relay` 或 `Disc
 
 这些诊断不得包含 token、私钥、Noise secret、Prompt、源码、工具输出或解密后的业务 payload。IP、candidate、连接时间和字节数本身仍属于敏感网络元数据，导出或上传日志前应脱敏。
 
+Android 和 iOS 的连接诊断保留当前进程最近 500 条事件。排查恢复失败时，先看 `app-state` 与 `recovery` 的计划等待时间和定时器迟到时间，再看 `route` 的选路原因和剩余冷却时间。`connect` 开始事件关联本次连接代次 `generation` 与拨号编号 `attempt`。这两个数字只在当前进程内有效，重试和健康检查事件中的 `attempt` 则是各自的尝试次数。
+
+`connect-stage` 的 `stageMs` 表示刚结束的阶段耗时，`to` 表示下一阶段。`connect` 就绪后仍需确认 `route` 就绪。如果正在恢复已选会话，还要检查 `session-restore`。`stream-failed` 和 `stream-ended` 区分全局事件、控制订阅和当前会话跟随。错误码只保留白名单值。耗时不足一秒的成功设备 GET 不逐条记录，设备目录刷新统一查看 `devices` 汇总。
+
 ## 10. 当前实现状态
 
 已实现的基础能力：

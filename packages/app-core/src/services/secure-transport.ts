@@ -404,7 +404,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
 async function waitForResponder(inner: SecureHandshakeTransport, noise: NoiseIkSession): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false
-    const timer = setTimeout(() => finish(new Error(strings.runtime.secureHandshakeTimedOut)), 10_000)
+    const timer = setTimeout(() => finish(Object.assign(new Error(strings.runtime.secureHandshakeTimedOut), { name: 'TimeoutError' })), 10_000)
     const unsubscribe = inner.onHandshake((step, data) => {
       if (settled) return
       try {

@@ -1777,6 +1777,8 @@ describe('HarnessAlphaClient', () => {
             expect(openedIds('session/control')).toHaveLength(1)
           })
 
+          const ended = vi.fn()
+          client.onStreamEnd = ended
           // Complete $events -> should emit stream/closed(completed) and restart $events only.
           core.emit({ event: 'harness.remote.stream.closed', data: { streamId: openedIds('$events')[0], reason: 'completed' } })
           await vi.waitFor(() => expect(openedIds('$events')).toHaveLength(2))
@@ -1790,6 +1792,7 @@ describe('HarnessAlphaClient', () => {
           // client.close() must not emit spurious stream/closed.
           await client.close()
           expect(frames.filter(f => f.payload.type === 'stream/closed')).toHaveLength(2)
+          expect(ended.mock.calls).toEqual([['events', 'completed', undefined], ['control', 'completed', undefined]])
         },
       },
       {
@@ -1818,12 +1821,16 @@ describe('HarnessAlphaClient', () => {
             expect(openedIds('session/control')).toHaveLength(1)
           })
 
+          // Even a broken diagnostics observer must not swallow the failure or prevent restart.
+          const ended = vi.fn(() => { throw new Error('diagnostic observer unavailable') })
+          client.onStreamEnd = ended
           // Fail session/control mid-stream as well.
           core.emit({
             event: 'harness.remote.stream.closed',
             data: { streamId: openedIds('session/control')[0], reason: 'failed', failure: { code: 'DISCONNECTED', message: 'dropped', details: {} } },
           })
           await vi.waitFor(() => expect(frames.filter(f => f.payload.type === 'stream/closed' && f.payload.reason === 'failed')).toHaveLength(2))
+          expect(ended).toHaveBeenCalledWith('control', 'failed', 'DISCONNECTED')
 
           // start() must now reopen both $events and session/control.
           client.start()

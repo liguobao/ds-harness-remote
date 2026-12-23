@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ANDROID_CLIENT_VERSION, RemoteServerApi } from '../src/services/api'
+import { connectionLogEntries } from '../src/services/connection-log'
 import type { DeviceIdentity } from '../src/types'
 
 const identity: DeviceIdentity = {
@@ -12,6 +13,31 @@ const identity: DeviceIdentity = {
 }
 
 describe('Remote Server API compatibility', () => {
+  it('keeps routing failures and slow device reads without filling the log with fast presence reads', async () => {
+    vi.useFakeTimers()
+    try {
+      const presence = { deviceId: 'private-device', online: true }
+      const fetcher = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(presence))
+        .mockImplementationOnce(async () => {
+          vi.setSystemTime(Date.now() + 1_200)
+          return Response.json(presence)
+        })
+        .mockResolvedValueOnce(Response.json({ error: { code: 'HOST_OFFLINE', retryable: true, message: 'private-error' } }, { status: 409 }))
+      const api = new RemoteServerApi('https://server.example', 'test', fetcher)
+      const start = connectionLogEntries().length
+      await api.getPresence(presence.deviceId)
+      await api.getPresence(presence.deviceId)
+      await expect(api.discoverHostGateway(presence.deviceId)).rejects.toMatchObject({ status: 409, retryable: true })
+      const lines = connectionLogEntries().slice(start)
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toContain('"durationMs":1200')
+      expect(lines[1]).toContain('"code":"HOST_OFFLINE"')
+      expect(lines[1]).toContain('"retryable":true')
+      expect(lines.join()).not.toContain('private-')
+    } finally { vi.useRealTimers() }
+  })
+
   it('keeps proxy maintenance failures retryable without accepting a malformed successful route', async () => {
     await runScenarios([502, 503, 504, 200].map(status => ({ name: String(status), run: async () => {
       const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('<html>maintenance</html>', { status }))
