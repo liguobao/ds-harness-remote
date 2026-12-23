@@ -1454,7 +1454,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       return client.platform === 'web' && isRemoteWebDefaultBrowserName(name) ? t('webBrowserDevice') : name
     }
     const connectedCount = connectedClients.length
-    const connectedCountLabel = t('connectedClientCount', { count: connectedCount })
+    const connectedCountLabel = connectedCount === 0 ? t('noConnectedDevices') : t('connectedClientCount', { count: connectedCount })
     const connectedMenu = !needsAuthorization && status?.hostAuthorizationAvailable === true
       ? React.createElement('div', {
         className: 'dshRemoteConnectedMenu',
@@ -1818,10 +1818,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     target: '_blank', rel: 'noreferrer', title: t('manageHosts'),
                   }, t('manageHosts'), React.createElement('span', { 'aria-hidden': true }, ' ↗')) : null,
                   status?.hostAuthorizationAvailable ? React.createElement('div', { className: 'dshRemoteHostControlToggle' },
-                    React.createElement('span', {
-                      'aria-disabled': busy ? true : undefined,
-                      onClick: () => { if (!busy) void setCurrentDeviceControl(status.host?.authorized !== true) },
-                    }, t('allowControlDevice')),
+                    React.createElement('span', null, t('allowControlDevice')),
                     React.createElement(Switch, {
                       label: t('allowControlDevice'), disabled: busy,
                       checked: status.host?.authorized === true,
@@ -1858,15 +1855,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   alert,
                   React.createElement('footer', { className: 'dshRemoteAccountFooter' },
                     React.createElement('div', { className: 'dshRemoteAccountProfile' },
-                      React.createElement('span', { className: 'dshRemoteHostNameLine' },
-                        React.createElement('span', null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === undefined ? t('account') : displayRemoteAccount(status.host.account))),
-                        React.createElement(ServerNotice, {
-                          offline: discoveryUnavailable || (status?.host?.online === false && status.host.reconnecting),
-                          linked: connectedCount > 0 || status?.connected === true,
-                          expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt, t,
-                        }),
-                        refreshingHosts ? React.createElement('span', { className: 'dshRemoteHostLoading', role: 'status', 'aria-label': t('checkingConnection') },
-                          React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true })) : null),
+                      React.createElement('span', null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === undefined ? t('account') : displayRemoteAccount(status.host.account))),
                       status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly
                         ? React.createElement('span', { className: 'dshRemoteAccountPlanHint' },
                           React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansIntro')),
@@ -1877,7 +1866,16 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             rel: 'noreferrer',
                           }, t('membershipPlans')),
                           React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansOutro')))
-                        : null),
+                        : null,
+                      React.createElement('span', { className: 'dshRemoteFooterStatus' },
+                        React.createElement(ServerNotice, {
+                          offline: discoveryUnavailable || (status?.host?.online === false && status.host.reconnecting),
+                          linked: connectedCount > 0 || status?.connected === true,
+                          expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt, t,
+                        }),
+                        refreshingHosts ? React.createElement('span', {
+                          className: 'dshRemoteLoginSpinner', role: 'status', 'aria-label': t('checkingConnection'),
+                        }) : null)),
                     React.createElement('div', { className: 'dshRemoteAccountActions' },
                       updateNotice === undefined ? null : canUpgradeInPlace
                         ? React.createElement(React.Fragment, null,
