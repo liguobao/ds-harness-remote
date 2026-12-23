@@ -221,7 +221,8 @@ describe('RelayTransport control handshake', () => {
 describe('AdaptiveTransport capability negotiation', () => {
   it('moves Relay ciphertext to the assigned data socket while keeping handshake on control', async () => {
     vi.stubGlobal('WebSocket', FakeWebSocket)
-    const transport = createAdaptiveTransport({ forceRelay: true })
+    const onRelayPath = vi.fn(() => { throw new Error('diagnostic observer failed') })
+    const transport = createAdaptiveTransport({ forceRelay: true, onRelayPath })
     const connecting = transport.connect()
     const control = FakeWebSocket.latest!
     control.open()
@@ -238,15 +239,38 @@ describe('AdaptiveTransport capability negotiation', () => {
     const data = FakeWebSocket.instances[1]!
     data.open()
     expect((await transport.connectionDetails()).relay).toBeUndefined()
+    const node = { path: 'node', host: 'relay.example', id: 'relay-1' }
+    expect(onRelayPath.mock.calls).toEqual([['starting', node]])
     expect(JSON.parse(data.sent[0]!)).toMatchObject({ type: 'relay.attach', payload: { connectionId: 'connection-1' } })
     data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-1', epoch: 4 } })
     await connecting
-    expect((await transport.connectionDetails()).relay).toEqual({ path: 'node', host: 'relay.example', id: 'relay-1' })
+    expect((await transport.connectionDetails()).relay).toEqual(node)
+    expect(onRelayPath.mock.calls).toEqual([['starting', node], ['ready', node]])
     await transport.sendHandshake(1, new Uint8Array([7]))
     await transport.send(new Uint8Array([8, 9]))
     expect(lastSentPayload(control, 'secure.handshake')).toMatchObject({ connectionId: 'connection-1' })
     expect(JSON.parse(data.sent[1]!)).toMatchObject({ type: 'relay', payload: { connectionId: 'connection-1', counter: 0 } })
     expect(lastSentPayload(control, 'transport.selected')).toMatchObject({ transport: 'relay' })
+  })
+
+  it('does not report a Relay as ready when the node acknowledges a different assignment', async () => {
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    const onRelayPath = vi.fn()
+    const transport = createAdaptiveTransport({ forceRelay: true, onRelayPath })
+    const connecting = transport.connect()
+    const control = FakeWebSocket.latest!
+    control.open()
+    control.receive(helloAck({ capabilities: ['transport.relay', 'transport.relay.attach'] }))
+    control.receive(createControlFrame('connect.accepted', {
+      connectionId: 'connection-1', relayEndpoint: 'wss://relay.example:9443/ws?opaque=value',
+      relayTicket: 'dshrt.payload.signature', relayNodeId: 'relay-1', relayEpoch: 4,
+    }))
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
+    const data = FakeWebSocket.instances[1]!
+    data.open()
+    data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-1', epoch: 5 } })
+    await expect(connecting).rejects.toThrow('assignment mismatch')
+    expect(onRelayPath.mock.calls).toEqual([['starting', { path: 'node', host: 'relay.example:9443', id: 'relay-1' }]])
   })
 
   it('retains a confirmed independent Relay socket across control loss without resetting the relay counter', async () => {
@@ -866,7 +890,8 @@ describe('AdaptiveTransport capability negotiation', () => {
       vi.spyOn(RtcDataChannelTransport.prototype, 'selectedTransport').mockReturnValue('lan')
       vi.spyOn(RtcDataChannelTransport.prototype, 'diagnostics').mockReturnValue({} as never)
       vi.spyOn(RtcDataChannelTransport.prototype, 'close').mockResolvedValue()
-      const transport = createAdaptiveTransport({ relayFirst: true })
+      const onRelayPath = vi.fn()
+      const transport = createAdaptiveTransport({ relayFirst: true, onRelayPath })
       const connecting = transport.connect()
       const socket = FakeWebSocket.latest!
       socket.open()
@@ -878,6 +903,7 @@ describe('AdaptiveTransport capability negotiation', () => {
       }))
       await connecting
       expect(lastSentPayload(socket, 'transport.selected')).toMatchObject({ transport: row.selected })
+      expect(onRelayPath).not.toHaveBeenCalled()
       expect(FakeWebSocket.instances).toHaveLength(1)
       expect(socket.sent.map(frame => JSON.parse(frame).type)).not.toContain('relay')
       await transport.close()
@@ -886,8 +912,10 @@ describe('AdaptiveTransport capability negotiation', () => {
 
   it('requests only transports present in hello.ack capabilities', async () => {
     vi.stubGlobal('WebSocket', FakeWebSocket)
+    const onRelayPath = vi.fn()
     const transport = new AdaptiveTransport('wss://remote.example/ws/v1/connect', {
       role: 'client',
+      onRelayPath,
       deviceId: 'client-1',
       accessToken: 'access-token',
       targetDeviceId: 'host-1',
@@ -912,6 +940,7 @@ describe('AdaptiveTransport capability negotiation', () => {
     socket.receive(createControlFrame('connect.accepted', { connectionId: 'connection-1' }))
     await connecting
     expect((await transport.connectionDetails()).relay).toEqual({ path: 'control' })
+    expect(onRelayPath.mock.calls).toEqual([['ready', { path: 'control' }]])
   })
 
   it('rejects selected transports outside negotiated capabilities', async () => {

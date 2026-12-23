@@ -79815,19 +79815,32 @@ var AdaptiveTransport = class extends BaseTransport {
   getParallelConnectionsSupported() {
     return this.parallelConnectionsSupported;
   }
+  relayPath(phase) {
+    if (this.selected !== "relay")
+      return;
+    const assignment = this.relayAssignment;
+    if (assignment?.relayEndpoint === void 0) {
+      return this.socket?.readyState === WebSocket.OPEN ? { path: "control" } : void 0;
+    }
+    if (phase === "ready" && (!this.dataReady || this.dataSocket?.readyState !== WebSocket.OPEN))
+      return;
+    const host = assignment.relayEndpoint.match(/^wss?:\/\/(?:[^/?#]*@)?([^@/?#]+)/i)?.[1];
+    return { path: "node", host, id: assignment.relayNodeId };
+  }
+  reportRelayPath(phase) {
+    if (!this.options.onRelayPath)
+      return;
+    const relay = this.relayPath(phase);
+    if (!relay)
+      return;
+    try {
+      this.options.onRelayPath(phase, relay);
+    } catch {
+    }
+  }
   async connectionDetails() {
     const remainingMs = this.lease?.remainingMs();
-    const assignment = this.relayAssignment;
-    let relay;
-    if (this.selected === "relay") {
-      if (assignment?.relayEndpoint === void 0) {
-        if (this.socket?.readyState === WebSocket.OPEN)
-          relay = { path: "control" };
-      } else if (this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN) {
-        const host = assignment.relayEndpoint.match(/^wss?:\/\/(?:[^/?#]*@)?([^@/?#]+)/i)?.[1];
-        relay = { path: "node", host, id: assignment.relayNodeId };
-      }
-    }
+    const relay = this.relayPath("ready");
     return {
       ...this.connectionId === void 0 ? {} : { connectionId: this.connectionId },
       ...this.connectedAt === void 0 ? {} : { connectedAt: this.connectedAt },
@@ -80077,6 +80090,7 @@ var AdaptiveTransport = class extends BaseTransport {
     }
     this.selected = selected;
     if (selected === "relay" && this.relayAssignment !== void 0) {
+      this.reportRelayPath("starting");
       await this.openDataSocket(this.relayAssignment);
     }
     const turnNode = selected === "turn" ? this.rtc?.selectedRelayUrl() : void 0;
@@ -80087,6 +80101,8 @@ var AdaptiveTransport = class extends BaseTransport {
       ...turnNode === void 0 ? {} : { turnNode }
     });
     this.finishConnection();
+    if (selected === "relay")
+      this.reportRelayPath("ready");
   }
   negotiatedTransports() {
     const preferred = this.options.forceRelay === true ? ["relay"] : this.options.preferredTransports ?? DEFAULT_PREFERRED_TRANSPORTS;

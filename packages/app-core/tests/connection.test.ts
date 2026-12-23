@@ -845,6 +845,40 @@ afterEach(async () => {
     await connection.close()
   })
 
+  it('correlates Relay attachment, connection and disconnect without carrying old nodes to a new dial', async () => {
+    const connection = new AndroidRemoteConnection()
+    const relay = { path: 'node' as const, host: 'node.example.com:9443', id: 'private-node' }
+    testState.connectGate = async () => {
+      testState.transportOptions[0]!.onRelayPath?.('starting', relay)
+      testState.transportOptions[0]!.onRelayPath?.('ready', relay)
+    }
+    await connection.connect('https://gw.example.com', identity, host, 'access-token', () => undefined, { generation: 42 })
+    testState.transportOptions[0]!.onDisconnect?.({ reason: 'control-error' })
+    const lines = connectionLogEntries().filter(line => / (relay-path|connect|disconnect) /.test(line)).slice(-5)
+    const events = lines.map(line => JSON.parse(line.slice(line.indexOf('{'))))
+    expect(events.map(event => event.phase ?? event.reason)).toEqual(['starting', 'starting', 'ready', 'ready', 'control-error'])
+    expect(events[0]).not.toHaveProperty('relayHost')
+    for (const event of events.slice(1)) {
+      expect(event).toMatchObject({ attempt: 1, generation: 42, gatewayHost: 'gw.example.com', transport: 'Relay',
+        relayPath: 'node', relayHost: relay.host, relayNodeRef: events[1].relayNodeRef })
+    }
+    expect(lines.join()).not.toMatch(/private-node|access-token/)
+    testState.connectGate = async () => {
+      testState.transportOptions[0]!.onRelayPath?.('ready', relay)
+      testState.transportOptions[1]!.onRelayPath?.('starting', { path: 'node', host: 'other.example.com' })
+      throw new Error('Relay attach timed out')
+    }
+    await expect(connection.connect('https://new.example.com', identity, host, 'access-token', () => undefined, { generation: 43 }))
+      .rejects.toThrow('timed out')
+    const latest = connectionLogEntries()
+    const retry = latest.slice(latest.lastIndexOf(lines.at(-1)!) + 1).filter(line => line.includes(' relay-path '))
+    expect(retry).toHaveLength(1)
+    expect(retry[0]).toContain('"relayHost":"other.example.com"')
+    const failure = connectionLogEntries().filter(line => line.includes(' connect ')).at(-1)!
+    expect(failure).toContain('"gatewayHost":"new.example.com"')
+    expect(failure).not.toContain('relayHost')
+  })
+
   it('reports the connection stage and duration when the control wait times out', async () => {
     vi.useFakeTimers()
     testState.connectGate = async () => {

@@ -257,9 +257,13 @@ Client 可以把当前模式显示为 `LAN`、`P2P`、`TURN`、`Relay` 或 `Disc
 
 这些诊断不得包含 token、私钥、Noise secret、Prompt、源码、工具输出或解密后的业务 payload。IP、candidate、连接时间和字节数本身仍属于敏感网络元数据，导出或上传日志前应脱敏。
 
-Android 和 iOS 的连接诊断保留当前进程最近 500 条事件。排查恢复失败时，先看 `app-state` 与 `recovery` 的计划等待时间和定时器迟到时间，再看 `route` 的选路原因和剩余冷却时间。`connect` 开始事件关联本次连接代次 `generation` 与拨号编号 `attempt`。这两个数字只在当前进程内有效，重试和健康检查事件中的 `attempt` 则是各自的尝试次数。
+Android 和 iOS 的连接日志保留当前进程最近 500 条事件。排查恢复失败时，先看 `app-state` 与 `recovery` 的计划等待时间和定时器迟到时间，再看 `route` 的选路原因、实际网关 `gatewayHost` 和是否命中网关缓存 `gatewayCached`。`connect` 开始事件关联本次连接代次 `generation` 与拨号编号 `attempt`。这两个数字只在当前进程内有效，重试和健康检查事件中的 `attempt` 则是各自的尝试次数。
 
-`connect-stage` 的 `stageMs` 表示刚结束的阶段耗时，`to` 表示下一阶段。`connect` 就绪后仍需确认 `route` 就绪。如果正在恢复已选会话，还要检查 `session-restore`。`stream-failed` 和 `stream-ended` 区分全局事件、控制订阅和当前会话跟随。错误码只保留白名单值。耗时不足一秒的成功设备 GET 不逐条记录，设备目录刷新统一查看 `devices` 汇总。
+选中 Relay 后，`relay-path` 记录转发方式 `relayPath` 和端点 `relayHost`。独立节点（`node`）开始接入时记录 `starting`，校验 `relay.ready` 成功并完成传输选择后记录 `ready`。控制通道转发（`control`）直接记录 `ready`，端点与网关相同。LAN、P2P 或 TURN 成功时不会记录备用 Relay。传输就绪后，还要看 `connect` 和 `route` 是否就绪。
+
+网关和 Relay 端点只显示域名与显式端口，IP 和常见内网名称使用进程内别名。同一域名下的不同节点可通过 `relayNodeRef` 区分。别名和节点编号仅供当前进程内比对，达到数量上限后不再分配。日志不含原始节点 ID、URL 路径、查询参数或接入票据。
+
+`connect-stage` 的 `stageMs` 表示刚结束的阶段耗时，`to` 表示下一阶段。如果正在恢复已选会话，还要检查 `session-restore`。`stream-failed` 和 `stream-ended` 区分全局事件、控制订阅和当前会话跟随。错误码只保留白名单值。耗时不足一秒的成功设备 GET 不逐条记录，设备目录刷新统一查看 `devices` 汇总。
 
 ## 10. 当前实现状态
 

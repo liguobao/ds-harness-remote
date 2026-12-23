@@ -116,8 +116,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         await gatewayWrite
         const stored = failedGatewayDeletes.has(routeKey) ? null : await loadHostGateway(routeKey).catch(() => null)
         if (generation !== runtime.connectionGeneration) return false
-        const gateway = isGatewayOrigin(config.baseUrl, stored)
-          ? stored : await api.discoverHostGateway(device.deviceId)
+        const gatewayCached = isGatewayOrigin(config.baseUrl, stored)
+        const gateway = gatewayCached ? stored : await api.discoverHostGateway(device.deviceId)
         const preference = get().transportPreference
         // Only the current recovery attempt may bypass automatic selection.
         const quickRelay = preference === 'auto' && options.forceRelay === true
@@ -126,10 +126,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           : preference === 'turn' ? ['turn', 'relay'] : await resolveAutomaticPreferredTransports()
         if (generation !== runtime.connectionGeneration) return false
         connectionLog('route', {
-          generation, lane: gatewayLane(config.baseUrl, gateway), forceRelay,
+          generation, lane: gatewayLane(config.baseUrl, gateway), gatewayCached, forceRelay,
           reason: preference === 'relay' ? 'preference' : quickRelay ? 'recovery' : preference,
           durationMs: Date.now() - startedAt,
-        })
+        }, { gateway })
         set(state => ({
           connectionStage: 'transport',
           connectionProbeOrder: initialProbeTransports(preferredTransports),
@@ -181,9 +181,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             },
             onClose: closeOptions => {
               if (generation !== runtime.connectionGeneration) return
-              const stage = get().connectionStage
-              connectionLog('route', { generation, phase: 'closed', stage, transport: closeOptions?.lastTransport,
-                retryable: closeOptions?.retryable !== false, durationMs: Date.now() - startedAt })
+              const { connectionStage: stage, connection, connectionNetworkDetails } = get()
+              const mode = connection.phase === 'connected' ? connection.stats.mode : undefined
+              connectionLog('route', {
+                generation, phase: 'closed', stage, transport: closeOptions?.lastTransport ?? mode,
+                retryable: closeOptions?.retryable !== false, durationMs: Date.now() - startedAt,
+              }, { gateway, relay: mode === 'Relay' ? connectionNetworkDetails?.relay : undefined })
               if (closeOptions?.rediscoverGateway || stage === 'transport' || stage === 'secure') void persistGateway(routeKey, null)
               // Drop local stream handles so reconnect opens a fresh stream.
               void useAttentionStore.getState().detachConnection(generation)
@@ -263,7 +266,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           connection: { phase: 'connected', stats: connectedStats },
         })
         runtime.connectionStartedAt = Date.now()
-        connectionLog('route', { generation, phase: 'ready', transport: connectedStats.mode, durationMs: Date.now() - startedAt })
+        connectionLog('route', { generation, phase: 'ready', transport: connectedStats.mode, durationMs: Date.now() - startedAt },
+          { gateway, relay: connectedStats.mode === 'Relay' ? connectionNetworkDetails?.relay : undefined })
         void useAttentionStore.getState().attachConnection({
           hostId: device.deviceId,
           generation,

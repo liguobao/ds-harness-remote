@@ -8,6 +8,7 @@ import { mergeAcpHistoryAndLive } from '../src/services/cursor'
 import { inboxQueuedItems, mergeHistoryAndLive, prependHistory, reconcileDeliveryStates } from '../src/state/message-helpers'
 import { workspaceStableKey } from '../src/lib/workspace-key'
 import { ForegroundConnectionRecovery } from '../src/services/connection-recovery'
+import { connectionLogEntries } from '../src/services/connection-log'
 import { readTimeline } from '../src/lib/harness-timeline'
 import { browseScope, getCachedSessionMessages, saveSessionMessagesSnapshot, useBrowseMemory } from '../src/services/browse-memory'
 
@@ -1110,6 +1111,7 @@ describe('session restore state machine', () => {
   it('reuses the assigned Host gateway until a connection attempt fails', async () => {
     const primary = 'https://test-dsh.r2049.cn'
     const pro = 'https://test-pro.r2049.cn'
+    transport.getNetworkDetails.mockResolvedValue({ relay: { path: 'node', host: 'relay.example.com' } })
     // Seed a route written by a prior process; the new connection starts cold.
     const saved = new Map([[JSON.stringify([primary, null, null, 'host']), pro]])
     storage.loadHostGateway.mockImplementation(async key => saved.get(key) ?? null)
@@ -1147,6 +1149,16 @@ describe('session restore state machine', () => {
     expect(transport.connect.mock.calls[4]![0]).toBe(pro)
     expect(api.discoverHostGateway).toHaveBeenCalledTimes(2)
     expect(authenticate.mock.calls.every(([origin]) => origin === primary)).toBe(true)
+    const routes = connectionLogEntries().filter(line => line.includes(' route '))
+      .map(line => JSON.parse(line.slice(line.indexOf('{'))))
+    const dials = routes.filter(route => route.gatewayCached !== undefined).slice(-5)
+    expect(dials.map(route => [route.gatewayHost, route.gatewayCached])).toEqual([
+      ['test-pro.r2049.cn', true], ['test-pro.r2049.cn', true], ['test-pro.r2049.cn', true],
+      ['test-dsh.r2049.cn', false], ['test-pro.r2049.cn', false],
+    ])
+    expect(routes.filter(route => route.phase === 'closed').at(-1)).toMatchObject({
+      generation: dials[3].generation, gatewayHost: 'test-dsh.r2049.cn', relayPath: 'node', relayHost: 'relay.example.com',
+    })
   })
 
   it.each(['https://dsh.r2049.cn', 'https://self.example'])('caches shared hosts on %s until a rediscovery hint and keeps TURN on the selected route', async primary => {

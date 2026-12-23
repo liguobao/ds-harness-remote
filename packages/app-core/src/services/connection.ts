@@ -36,10 +36,10 @@ import {
   type RemoteAttentionClient,
   type RemoteHostFeatures,
 } from '@ds-harness-remote/client-core'
-import { AdaptiveTransport, type AdaptiveConnectionDetails, type RtcIceServer } from '@ds-harness-remote/webrtc'
+import { AdaptiveTransport, type RtcIceServer } from '@ds-harness-remote/webrtc'
 import { websocketUrl } from '../lib/server-url'
 import { registerAcpBackendId } from '../lib/session-backend'
-import { connectionErrorCode, connectionFailure, connectionLog } from './connection-log'
+import { connectionErrorCode, connectionFailure, connectionLog, type ConnectionLogEndpoints } from './connection-log'
 import { strings } from '../locales/i18n'
 import type { ConnectionNetworkDetails, DeviceIdentity, MuxStreamFrame, RemoteDevice } from '../types'
 import { AcpSessionTools, HarnessSessionTools, type SessionTools } from './session-tools'
@@ -166,9 +166,11 @@ export class AndroidRemoteConnection {
     // the old data path may be exactly what is being recovered from.
     const attempt = ++this.connectionAttempt
     const startedAt = Date.now()
+    const dial = { attempt, generation: options.generation }
+    const endpoints: ConnectionLogEndpoints = { gateway: baseUrl }
     let stage = 'cleanup'
     let stageStart = startedAt
-    const timing = () => ({ attempt, stage, stageMs: Date.now() - stageStart, durationMs: Date.now() - startedAt })
+    const timing = () => ({ ...dial, stage, stageMs: Date.now() - stageStart, durationMs: Date.now() - startedAt })
     const advance = (next: string) => {
       connectionLog('connect-stage', { ...timing(), to: next })
       stage = next
@@ -176,8 +178,8 @@ export class AndroidRemoteConnection {
     }
     const failed = (error: unknown) => connectionLog('connect', {
       ...timing(), phase: 'failed', reason: connectionFailure(error), code: connectionErrorCode(error),
-    })
-    connectionLog('connect', { attempt, generation: options.generation, phase: 'starting', forceRelay: options.forceRelay === true })
+    }, endpoints)
+    connectionLog('connect', { ...dial, phase: 'starting', forceRelay: options.forceRelay === true }, endpoints)
     try {
       await this.clearConnection()
       if (attempt !== this.connectionAttempt) throw new Error('The connection attempt was superseded.')
@@ -225,6 +227,12 @@ export class AndroidRemoteConnection {
       iceServersTimeoutMs: 5_000,
       fetchIceServers: options.fetchIceServers,
       onConnectAccepted: () => advance('negotiation'),
+      onRelayPath: (phase, relay) => {
+        if (attempt !== this.connectionAttempt) return
+        if (phase === 'ready') endpoints.relay = relay
+        connectionLog('relay-path', { ...dial, phase, transport: 'Relay', durationMs: Date.now() - startedAt },
+          { gateway: baseUrl, relay })
+      },
       onDisconnect: event => {
         rediscoverGateway = event.rediscoverGateway === true
         // Refused/replaced credentials, protocol errors and malformed frames
@@ -235,34 +243,34 @@ export class AndroidRemoteConnection {
         retryableClose = event.reason !== 'invalid-control-frame'
           && !(event.closeCode !== undefined && !retryableControlClose && (event.closeCode >= 4000
             || [1002, 1003, 1007, 1008, 1009].includes(event.closeCode)))
-        // Only a data-channel loss can teach the route a WebRTC cooldown.
+        // Keep the recovery hint separate from the transport displayed in diagnostics.
         lastTransport = event.reason === 'webrtc-closed' ? event.transport : undefined
         connectionLog('disconnect', {
-          attempt, reason: event.reason, closeCode: event.closeCode, transport: event.transport,
+          ...dial, reason: event.reason, closeCode: event.closeCode, transport: event.transport ?? (endpoints.relay && 'Relay'),
           code: event.errorCode, retryable: retryableClose, durationMs: Date.now() - startedAt,
           ...(classification && { heartbeatTimeout: classification.heartbeatTimeout, serverShutdown: classification.serverShutdown }),
-        })
+        }, endpoints)
       },
       onWebRtcFallback: (error, diagnostics) => {
         options.onWebRtcFallback?.()
         // Do not include credentials, SDP, prompts, or tunnel payloads.
-        connectionLog('fallback', { attempt, reason: connectionFailure(error),
+        connectionLog('fallback', { ...dial, reason: connectionFailure(error),
           connectionState: diagnostics?.connectionState,
           iceConnectionState: diagnostics?.iceConnectionState,
           localCandidates: diagnostics?.localCandidates.byType,
           remoteCandidates: diagnostics?.remoteCandidates.byType,
-        })
+        }, { gateway: baseUrl })
       },
       onWebRtcDiagnostic: event => {
         if (event.type !== 'selected-path') return
         // Selected-path telemetry contains candidate types and address scopes,
         // never the candidate IPs, SDP, credentials, or tunnel payloads.
         const path = event.selectedPath
-        connectionLog('selected-path', { attempt, transport: path.mode, protocol: path.protocol,
+        connectionLog('selected-path', { ...dial, transport: path.mode, protocol: path.protocol,
           localCandidateType: path.localCandidateType, remoteCandidateType: path.remoteCandidateType,
           localScope: path.localAddressScope, remoteScope: path.remoteAddressScope, rttMs: path.currentRoundTripTimeMs,
           localCandidates: event.diagnostics.localCandidates.byType,
-          remoteCandidates: event.diagnostics.remoteCandidates.byType })
+          remoteCandidates: event.diagnostics.remoteCandidates.byType }, { gateway: baseUrl })
       },
     })
     const rtcFactory = nativeRtcFactory()
@@ -476,7 +484,7 @@ export class AndroidRemoteConnection {
         throw new Error('The remote Host exposes no supported Harness transport.')
       }
       this.scheduleHealthCheck(core)
-      connectionLog('connect', { ...timing(), phase: 'ready' })
+      connectionLog('connect', { ...timing(), phase: 'ready', transport: core.getStats().mode }, endpoints)
     } catch (error) {
       failed(error)
       if (attempt === this.connectionAttempt) await this.clearConnection()
