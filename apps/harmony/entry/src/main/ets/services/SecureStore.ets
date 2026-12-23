@@ -58,6 +58,11 @@ function identitySecretAlias(deviceId: string): string {
   return 'dshremote.identity.' + deviceId;
 }
 
+/** Asset aliases have size limits; hash the canonical admission storage key without changing its isolation. */
+function admissionSecretAlias(storageKey: string): string {
+  return 'dshremote.admission.v1.' + bytesToHex(sha256(utf8Encode(storageKey)));
+}
+
 function encodeUtf8(text: string): Uint8Array {
   const encoder: util.TextEncoder = new util.TextEncoder();
   return encoder.encodeInto(text);
@@ -319,6 +324,46 @@ export class SecureStore {
     await this.scrubLegacyProfiles();
     await this.deleteSecret(ASSET_ALIAS_CREDENTIALS);
     await this.removeCredentialPreferences();
+  }
+
+  /** Probe only Asset Store availability; an absent record proves the kit is usable. */
+  async isAdmissionStorageAvailable(): Promise<boolean> {
+    try {
+      const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
+      query.set(asset.Tag.ALIAS, encodeUtf8('dshremote.admission.storage-probe.v1'));
+      query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
+      await asset.query(query);
+      this.assetOk = true;
+      return true;
+    } catch (error) {
+      const code: number = (error as Record<string, Object>)['code'] as number;
+      this.lastAssetErrorCode = code;
+      this.assetOk = code === 24000002;
+      return this.assetOk;
+    }
+  }
+
+  /** Admission bearers use the same locked, non-synced system asset vault as device credentials. */
+  async loadAdmissionToken(storageKey: string): Promise<string | undefined> {
+    if (storageKey.length === 0) return undefined;
+    return await this.readSecret(admissionSecretAlias(storageKey), false);
+  }
+
+  async saveAdmissionToken(storageKey: string, token: string): Promise<void> {
+    if (storageKey.length === 0 || token.length === 0) throw new Error('Missing admission token scope.');
+    if (!await this.writeSecretVerified(admissionSecretAlias(storageKey), token)) {
+      throw new SecureStorageUnavailableError(
+        '连接准入凭据无法写入系统安全存储，已放弃记住本次凭据（未写入明文）。');
+    }
+  }
+
+  async deleteAdmissionToken(storageKey: string): Promise<void> {
+    if (storageKey.length === 0) return;
+    await this.deleteSecret(admissionSecretAlias(storageKey));
+  }
+
+  admissionTokenStore(): AdmissionAssetStore {
+    return new AdmissionAssetStore(this);
   }
 
   /** Load the persisted device identity or create + persist a fresh one. */
@@ -1138,5 +1183,26 @@ export class SecureStore {
     }
     prefs.putSync(key, value);
     await prefs.flush();
+  }
+}
+
+/** Adapter consumed by ConnectionAdmission; it only ever addresses the locked Asset Store. */
+export class AdmissionAssetStore {
+  private store: SecureStore;
+
+  constructor(store: SecureStore) {
+    this.store = store;
+  }
+
+  get(key: string): Promise<string | undefined> {
+    return this.store.loadAdmissionToken(key);
+  }
+
+  set(key: string, token: string): Promise<void> {
+    return this.store.saveAdmissionToken(key, token);
+  }
+
+  delete(key: string): Promise<void> {
+    return this.store.deleteAdmissionToken(key);
   }
 }

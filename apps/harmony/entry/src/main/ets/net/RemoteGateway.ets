@@ -1,4 +1,5 @@
-import { RemoteClientCore, RemoteClientError, RemoteEvent } from './RemoteClientCore';
+import { RemoteClientCore, RemoteEvent } from './RemoteClientCore';
+import { RemoteClientError } from './RemoteClientError';
 import { jsonStr, jsonNum, jsonValue, asRecord, asBool } from '../protocol/Types';
 import { util } from '@kit.ArkTS';
 import { randomId } from '../crypto/Bytes';

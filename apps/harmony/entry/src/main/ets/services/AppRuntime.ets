@@ -7,9 +7,25 @@ import { TerminalSession } from '../net/TerminalSession';
 import { HostPluginBundle } from '../net/PluginInventory';
 import { common, wantAgent } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { util } from '@kit.ArkTS';
+import { url, util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
 import { SecureStore, StoredServerConfig } from './SecureStore';
+import {
+  ADMISSION_PHASE_APPROVAL_PENDING,
+  ADMISSION_PHASE_CHECKING_TOKEN,
+  ADMISSION_PHASE_CHOOSING,
+  ADMISSION_PHASE_DESCRIBING,
+  ADMISSION_PHASE_PASSWORD,
+  ADMISSION_PHASE_VERIFYING_PASSWORD,
+  AdmissionChoiceContext,
+  AdmissionPasswordChoice,
+  AdmissionPasswordContext,
+  AdmissionTarget,
+  AdmissionTokenStore,
+  RemoteAdmissionHandler,
+  RemoteClientAdmissionOptions,
+  canonicalConnectionAdmissionOrigin,
+} from '../net/ConnectionAdmission';
 import { RemoteServerApi, RemoteApiError, normalizeServerUrl, isGatewayOrigin, websocketUrl, QrLoginSession, QrLoginPoll,
   AccountMembership, OAuthProvider, HostPresence, initClientVersion } from '../net/ServerApi';
 import { CloseVerdict, RelayConnectionInfo, RelayTransport, RelayTransportOptions } from '../net/RelayTransport';
@@ -17,7 +33,8 @@ import { SecureTransport } from '../net/SecureTransport';
 import { TransportUpgrader, TransportUpgraderOptions, TransportUpgradeTelemetry } from '../net/TransportUpgrader';
 import { TRANSPORT_UPGRADE_CAPABILITY } from '../protocol/TransportUpgrade';
 import { normalizeTransportPreference, TRANSPORT_AUTO, TRANSPORT_RELAY, TransportPlan, transportPlan } from '../net/TransportPreference';
-import { RemoteClientCore, RemoteClientError } from '../net/RemoteClientCore';
+import { RemoteClientCore } from '../net/RemoteClientCore';
+import { RemoteClientError } from '../net/RemoteClientError';
 import { RemoteGateway, RemoteGatewayError, RemoteHostFeatures, toGatewayError } from '../net/RemoteGateway';
 import { HarnessAlphaClient, HarnessClientFrame, HarnessHistoryEntry, HarnessRemoteSession,
   DirectoryEntry, HarnessSchedule, HarnessScheduleDelivery, HarnessSessionEvent, HarnessWorkspace,
@@ -481,6 +498,14 @@ export class AppRuntime {
   /** 连接过程中的阶段文案（连接页显示，让等待有进度感）。 */
   connectStage: string = '';
   connectStageIndex: number = 0;
+  /** Post-Noise admission UI state: checking / choose / password / verifying-password / approval-pending. */
+  admissionMode: string = '';
+  admissionCanRemember: boolean = false;
+  admissionTokenRejected: boolean = false;
+  private admissionAttempt: number = -1;
+  private admissionEngaged: boolean = false;
+  private admissionChoiceResolver: ((method: string) => void) | undefined = undefined;
+  private admissionPasswordResolver: ((choice: AdmissionPasswordChoice | undefined) => void) | undefined = undefined;
   /** System dark-mode flag, kept fresh by EntryAbility configuration updates. */
   systemDark: boolean = false;
   /** System orientation flag, kept fresh by EntryAbility configuration updates. */
@@ -983,7 +1008,10 @@ export class AppRuntime {
       this.keepAliveDeviceId = '';
     }
     const attempt: number = this.connectAttempts.begin();
+    this.clearAdmissionState(true);
     this.activeConnectAttempt = attempt;
+    this.admissionAttempt = attempt;
+    this.admissionEngaged = false;
     this.connectCancelled = false;
     this.lastDeviceId = deviceId;
     this.phase = PHASE_CONNECTING;
@@ -1137,7 +1165,23 @@ export class AppRuntime {
       // 留着引用只为断线时读关闭判词（RelayTransport.closeVerdict）：
       // 4003/授权失败要靠它决定「停止自动重连」。
       this.activeRelay = relay;
-      const core: RemoteClientCore = new RemoteClientCore(secure, 45000);
+      const admissionOptions: RemoteClientAdmissionOptions = this.admissionOptionsFor(config, identity, host, attempt);
+      let admissionStoreAvailable: boolean = false;
+      try {
+        admissionStoreAvailable = await this.store.isAdmissionStorageAvailable();
+      } catch (error) {
+        // Missing or failed secure-vault probes disable remembering; admission still works without a token store.
+        admissionStoreAvailable = false;
+      }
+      if (admissionStoreAvailable) {
+        const tokenStore: AdmissionTokenStore = this.store.admissionTokenStore();
+        admissionOptions.tokenStore = tokenStore;
+      }
+      if (!this.isCurrentConnectAttempt(attempt)) {
+        relay.close();
+        throw new Error('Connection cancelled');
+      }
+      const core: RemoteClientCore = new RemoteClientCore(secure, 45000, admissionOptions);
       attemptCore = core;
       if (!this.isCurrentConnectAttempt(attempt)) {
         core.close();
@@ -1154,6 +1198,7 @@ export class AppRuntime {
       openingGateway = true;
       await core.connect();
       openingGateway = false;
+      this.clearAdmissionState(false);
       if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
       if (stored !== gatewayOrigin) await this.store.saveHostGateway(routeKey, gatewayOrigin).catch(() => undefined);
       const tSecure: number = Date.now();
@@ -1326,6 +1371,7 @@ export class AppRuntime {
         return;
       }
       const rediscover: boolean = verdict?.rediscoverGateway === true;
+      const admissionFailure: boolean = this.admissionEngaged;
       logError('connect failed');
       LinkLog.write('conn', '连接失败 device');
       // 「主机不在线」= 服务器已经回来了、只是主机插件还没重新注册：这不是连接失败，
@@ -1334,7 +1380,7 @@ export class AppRuntime {
       const hostOffline: boolean = failureText.toLowerCase().indexOf('host is offline') >= 0
         || failureText.indexOf('设备不在线') >= 0;
       const staleRoute: boolean = rediscover || (usedCachedGateway && hostOffline);
-      if (openingGateway || staleRoute) {
+      if ((openingGateway && !admissionFailure) || staleRoute) {
         await this.store.saveHostGateway(routeKey, '').catch(() => undefined);
         if (!this.isCurrentConnectAttempt(attempt)) {
           discardStaleAttempt();
@@ -1353,6 +1399,7 @@ export class AppRuntime {
         }
       }
       const autoRetry: boolean = this.isCurrentConnectAttempt(attempt) && deviceId === this.lastDeviceId
+        && !admissionFailure
         && (staleRoute || this.reconnectAttempt > 0 || this.autoRecovering)
         && this.reconnectAttempt < AppRuntime.MAX_RECONNECT_ATTEMPTS;
       if (this.isCurrentConnectAttempt(attempt) && !autoRetry) {
@@ -1462,6 +1509,141 @@ export class AppRuntime {
     }).catch((error: Error) => {
       logWarn('reuse verify failed');
     });
+  }
+
+  private admissionOptionsFor(config: StoredServerConfig, identity: DeviceIdentity,
+    host: AuthorizedPeerDevice, attempt: number): RemoteClientAdmissionOptions {
+    const target = new AdmissionTarget();
+    try {
+      target.origin = canonicalConnectionAdmissionOrigin(url.URL.parseURL(config.baseUrl).origin);
+    } catch (error) {
+      throw new Error('服务器地址无法用于连接验证，请检查服务器地址。');
+    }
+    target.hostDeviceId = host.deviceId;
+    target.hostIdentityKey = host.identityKey;
+    target.clientDeviceId = identity.deviceId;
+    target.clientIdentityKey = identity.publicKey;
+    const options = new RemoteClientAdmissionOptions();
+    options.target = target;
+    // Per-attempt encrypted RPC budget. Waiting for the user or the Host's local approval is not counted here.
+    options.timeoutMs = 45000;
+    const handler = new RemoteAdmissionHandler();
+    handler.choose = (context: AdmissionChoiceContext): Promise<string | undefined> =>
+      this.requestAdmissionChoice(attempt, context);
+    handler.password = (context: AdmissionPasswordContext): Promise<AdmissionPasswordChoice | undefined> =>
+      this.requestAdmissionPassword(attempt, context);
+    options.handler = handler;
+    options.onPhase = (phase: string): void => {
+      this.handleAdmissionPhase(attempt, phase);
+    };
+    return options;
+  }
+
+  private handleAdmissionPhase(attempt: number, phase: string): void {
+    if (!this.isCurrentConnectAttempt(attempt) || this.admissionAttempt !== attempt) {
+      return;
+    }
+    this.admissionEngaged = true;
+    if (phase === ADMISSION_PHASE_DESCRIBING) {
+      this.admissionMode = 'checking';
+      this.admissionCanRemember = false;
+      this.admissionTokenRejected = false;
+      this.connectStage = '检查主机连接要求…';
+    } else if (phase === ADMISSION_PHASE_CHECKING_TOKEN) {
+      this.admissionMode = 'checking';
+      this.connectStage = '检查已记住的连接凭据…';
+    } else if (phase === ADMISSION_PHASE_CHOOSING) {
+      this.admissionMode = 'checking';
+      this.connectStage = '等待选择连接验证方式…';
+    } else if (phase === ADMISSION_PHASE_PASSWORD) {
+      this.admissionMode = 'checking';
+      this.connectStage = '等待输入主机访问密码…';
+    } else if (phase === ADMISSION_PHASE_VERIFYING_PASSWORD) {
+      this.admissionMode = 'verifying-password';
+      this.connectStage = '正在验证主机访问密码…';
+    } else if (phase === ADMISSION_PHASE_APPROVAL_PENDING) {
+      this.admissionMode = 'approval-pending';
+      this.connectStage = '等待主机本地批准本次连接…';
+    }
+    this.notify();
+  }
+
+  private requestAdmissionChoice(attempt: number, context: AdmissionChoiceContext): Promise<string | undefined> {
+    if (!this.isCurrentConnectAttempt(attempt) || this.admissionAttempt !== attempt || context.signal.aborted) {
+      return Promise.resolve(undefined);
+    }
+    // A human decision or a Host-side approval may take arbitrarily long; RPC attempts keep their own timeout.
+    this.clearConnectDeadline(attempt);
+    this.admissionEngaged = true;
+    return new Promise<string | undefined>((resolve) => {
+      this.admissionChoiceResolver = resolve;
+      this.admissionMode = 'choose';
+      this.admissionCanRemember = false;
+      this.admissionTokenRejected = context.tokenRejected;
+      this.connectStage = '等待选择连接验证方式…';
+      this.notify();
+    });
+  }
+
+  private requestAdmissionPassword(attempt: number, context: AdmissionPasswordContext): Promise<AdmissionPasswordChoice | undefined> {
+    if (!this.isCurrentConnectAttempt(attempt) || this.admissionAttempt !== attempt || context.signal.aborted) {
+      return Promise.resolve(undefined);
+    }
+    this.clearConnectDeadline(attempt);
+    this.admissionEngaged = true;
+    return new Promise<AdmissionPasswordChoice | undefined>((resolve) => {
+      this.admissionPasswordResolver = resolve;
+      this.admissionMode = 'password';
+      this.admissionCanRemember = context.canRemember;
+      this.admissionTokenRejected = context.tokenRejected;
+      this.connectStage = '等待输入主机访问密码…';
+      this.notify();
+    });
+  }
+
+  /** UI adapter for a password+approval policy. Unknown or late selections are ignored. */
+  chooseAdmissionMethod(method: string): void {
+    const resolve: ((method: string) => void) | undefined = this.admissionChoiceResolver;
+    if (resolve === undefined || (method !== 'password' && method !== 'approval')) {
+      return;
+    }
+    this.admissionChoiceResolver = undefined;
+    this.admissionMode = 'checking';
+    this.connectStage = method === 'password' ? '等待输入主机访问密码…' : '准备请求主机批准本次连接…';
+    this.notify();
+    resolve(method);
+  }
+
+  /** UI adapter for password input. The plaintext only lives in the pending admission callback. */
+  submitAdmissionPassword(password: string, remember: boolean): void {
+    const resolve: ((choice: AdmissionPasswordChoice | undefined) => void) | undefined = this.admissionPasswordResolver;
+    if (resolve === undefined) {
+      return;
+    }
+    this.admissionPasswordResolver = undefined;
+    this.admissionMode = 'verifying-password';
+    this.connectStage = '正在验证主机访问密码…';
+    this.notify();
+    const choice = new AdmissionPasswordChoice();
+    choice.password = password;
+    choice.remember = remember && this.admissionCanRemember;
+    resolve(choice);
+  }
+
+  /** Clear transient prompt state and release any pending user prompt without retaining its secret. */
+  private clearAdmissionState(resolvePending: boolean): void {
+    const choose = this.admissionChoiceResolver;
+    const password = this.admissionPasswordResolver;
+    this.admissionChoiceResolver = undefined;
+    this.admissionPasswordResolver = undefined;
+    this.admissionMode = '';
+    this.admissionCanRemember = false;
+    this.admissionTokenRejected = false;
+    this.admissionEngaged = false;
+    if (resolvePending) {
+      if (choose !== undefined) choose('');
+      if (password !== undefined) password(undefined);
+    }
   }
 
   cancelConnect(): void {
@@ -4888,6 +5070,7 @@ export class AppRuntime {
     if (ownerAttempt !== undefined && !this.isCurrentConnectAttempt(ownerAttempt)) {
       return;
     }
+    this.clearAdmissionState(true);
     // 先清当前代的看门狗，再使旧异步尝试失效；其 finally 不能清理后来者的 deadline。
     this.clearConnectDeadline();
     if (cancelAttempt) {
@@ -6276,6 +6459,18 @@ function friendlyCode(code: string, fallback: string): string {
   }
   if (code === 'RATE_LIMITED') {
     return '请求过于频繁，请稍后再试';
+  }
+  if (code === 'ADMISSION_REJECTED') {
+    return '主机拒绝了本次连接验证，请重试。';
+  }
+  if (code === 'ADMISSION_REQUIRED') {
+    return '此主机要求连接验证，当前客户端无法提供所需的验证方式。';
+  }
+  if (code === 'ADMISSION_FAILED') {
+    return '连接验证失败：主机返回了无效或无法识别的响应，请重试。';
+  }
+  if (code === 'ADMISSION_PENDING') {
+    return '连接尚未通过主机验证。';
   }
   if (code === 'CONTEXT_WINDOW_EXCEEDED' || code === 'CONTEXT_LENGTH_EXCEEDED'
     || code === 'CONTEXT_OVERFLOW') {

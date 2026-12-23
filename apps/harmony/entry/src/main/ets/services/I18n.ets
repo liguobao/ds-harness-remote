@@ -674,7 +674,26 @@ function buildEnglish(): Map<string, string> {
   map.set('展开引用', 'Expand quote');
   map.set('收起引用', 'Collapse quote');
   map.set('移除引用', 'Remove quote');
-
+  // —— 连接准入 ——
+  map.set('主机要求连接验证，请选择验证方式', 'This host requires connection verification. Choose how to verify.');
+  map.set('之前记住的连接凭据已失效，请重新验证。', 'The remembered credential is no longer valid. Verify again.');
+  map.set('使用密码验证', 'Verify with password');
+  map.set('请求主机批准', 'Ask the host to approve');
+  map.set('批准仅对本次连接有效，不会生成可重复使用的凭据。', 'Approval applies only to this connection and never creates a reusable credential.');
+  map.set('之前的记住凭据已失效，请输入主机访问密码', 'The remembered credential was rejected. Enter the host access password.');
+  map.set('请输入主机访问密码', 'Enter the host access password');
+  map.set('主机访问密码', 'Host access password');
+  map.set('记住此主机（使用系统安全存储）', 'Remember this host (system secure storage)');
+  map.set('验证并连接', 'Verify and connect');
+  map.set('等待主机本地批准…', 'Waiting for local approval on the host…');
+  map.set('请在主机上确认本次连接；批准只对本次连接有效。', 'Confirm this connection on the host. This approval applies only to this connection.');
+  map.set('正在验证主机访问密码…', 'Verifying the host access password…');
+  map.set('检查主机连接要求…', 'Checking the host connection policy…');
+  map.set('检查已记住的连接凭据…', 'Checking the remembered credential…');
+  map.set('等待选择连接验证方式…', 'Waiting for you to choose a verification method…');
+  map.set('等待输入主机访问密码…', 'Waiting for the host access password…');
+  map.set('等待主机本地批准本次连接…', 'Waiting for local approval of this connection on the host…');
+  map.set('准备请求主机批准本次连接…', 'Requesting local approval on the host…');
   return map;
 }
 

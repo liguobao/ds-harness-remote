@@ -10,6 +10,8 @@
 
 本客户端是独立实现，不代表与 Android、Codex 或 ACP 客户端完全等价。它不在手机上运行 Host，不改写 Host 的会话存储。协议以 [protocol.md](protocol.md)、共享包及 `packages/protocol/fixtures/` 为准。
 
+Host 若在 Noise 身份校验之外要求连接级本地准入，客户端在完成 Noise 后、发出任何业务 RPC 前执行 `connection.admission.describe/password/token/approval`（见 [protocol.md §16.5](protocol.md)）。连接页可输入主机访问密码或请求 Host 本地单次批准；密码与批准策略同时启用时由用户选择方式。仅密码策略且系统安全存储可用时显示「记住」开关并只保存 Host 在密码成功后签发的 token，后续连接先静默使用；批准永不记住。旧 Host 对 `describe` 返回 `METHOD_NOT_FOUND` 时保持原行为；策略启用后其余错误、畸形结果、超时和取消均失败关闭，不继续业务请求。
+
 鸿蒙原生 WebSocket 生成的 `Origin` 可能省略端口。自部署 Server 使用非默认端口时，鸿蒙客户端会在 `X-DSH-Native-Origin` 提供完整 origin。Server 仅在该值与配置完全一致，且系统生成的 `Origin` 仅省略端口时接受连接。请将 `DSH_SERVER_PUBLIC_URL` 配成设备使用的完整地址。
 
 ## 工程结构
@@ -100,6 +102,7 @@ runner 可通过 `~/.config/harmony-env.sh` 导出 `HARMONY_CLT`、`DEVECO_SDK_H
 ## 安全与维护
 
 - 设备私钥与账号 token 使用系统 Asset Store Kit，配置 `DEVICE_UNLOCKED` 与 `NEVER` 同步。写入失败时拒绝明文降级；旧明文私钥仅在安全写入并回读确认后移除。Host 公钥固定记录在 Asset Store 不可用时允许保存于应用沙箱 KV，其内容是公钥，不是凭据。
+- 连接准入 token 复用同一 Asset Store 安全存储原语，不进入 preferences 或普通日志。逻辑键严格按规范化 origin、Host/Client 的 deviceId 与 Noise 公开身份、Host 当前 `passwordEpoch` 六元组生成；落盘 alias 仅为其 SHA-256 摘要，不改变作用域隔离。资产存储探测失败时不提供「记住」，读写或删除失败也不会退回明文或其他存储。密码只在待处理的加密 RPC 回调中存在，不在运行时状态、日志或持久化中保留；批准 RPC 每次重新发起，不复用任何记住凭据。
 - Host 公钥按设备固定，发生变化即拒绝握手。只有用户确认后才可忘记该记录。
 - 业务经 Noise IK 加密；安全消息使用 48 KiB 分片、4 MiB 上限。密码学为独立 ArkTS 实现，修改时必须同步运行共享向量、篡改与重放测试。
 - 带内传输升级遵循 [protocol.md](protocol.md) 的同名章节：升级帧在 RTCH 分块前加 `DSHU` + 8 字节大端序号头，序号空间与 Noise 计数器一致；乱序帧进有界重排缓冲（256 帧 / 4 MiB / 5 s 空洞超时），旧腿按 Host 下发水位与 3 s 兜底 drain。传输级别只信 Host 自己验证的 ICE 候选对（`LAN > P2P > TURN > Relay`），客户端提示不能抬高级别；激活后 DataChannel 丢失即关闭隧道交由正常重连恢复。

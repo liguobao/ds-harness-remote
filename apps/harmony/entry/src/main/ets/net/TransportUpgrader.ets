@@ -28,6 +28,7 @@ import { asBool, asNum, asRecord, asStr, jsonStr } from '../protocol/Types';
 import { logInfo, logWarn } from '../util/Log';
 import { RtcBridge } from '../services/RtcBridge';
 import { RemoteClientCore, RemoteEvent } from './RemoteClientCore';
+import { RemoteClientError } from './RemoteClientError';
 import { RelayTrafficBytes, UpgradeableSecureChannel } from './UpgradeableChannel';
 import { SequencedOutboundTransport } from './TransportLeg';
 

@@ -3,16 +3,14 @@ import { buildRpcRequestMessage, decodeRemoteMessage } from '../protocol/Protoco
 import { ParsedFrame, jsonStr, jsonValue } from '../protocol/Types';
 import { randomId } from '../crypto/Bytes';
 import { NetTrace } from '../util/NetTrace';
-
-/** Wire-protocol level error raised by RemoteClientCore. */
-export class RemoteClientError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
+import { RemoteClientError } from './RemoteClientError';
+import {
+  AdmissionAbortController,
+  AdmissionRpc,
+  AdmissionRunOptions,
+  RemoteClientAdmissionOptions,
+  runConnectionAdmission,
+} from './ConnectionAdmission';
 
 /** One `event` message decoded from the authenticated channel. */
 export class RemoteEvent {
@@ -46,17 +44,37 @@ export class RemoteClientCore {
   private closeHandlers: ((error: Error | undefined) => void)[] = [];
   private closeNotified: boolean = false;
   private connected: boolean = false;
+  private admission: RemoteClientAdmissionOptions | undefined = undefined;
+  private admissionReady: boolean = false;
+  private admissionAbort: AdmissionAbortController | undefined = undefined;
+  private connectPromise: Promise<void> | undefined = undefined;
 
-  constructor(transport: SecureTransport, timeoutMs: number = 30000) {
+  constructor(transport: SecureTransport, timeoutMs: number = 30000,
+    admission?: RemoteClientAdmissionOptions) {
     this.transport = transport;
     this.timeoutMs = timeoutMs;
+    this.admission = admission;
   }
 
-  async connect(): Promise<void> {
+  connect(): Promise<void> {
     if (this.connected) {
-      return;
+      return Promise.resolve();
     }
+    if (this.connectPromise !== undefined) {
+      return this.connectPromise;
+    }
+    const run: Promise<void> = this.performConnect();
+    this.connectPromise = run;
+    const clear: () => void = (): void => {
+      if (this.connectPromise === run) this.connectPromise = undefined;
+    };
+    run.then(clear, clear);
+    return run;
+  }
+
+  private async performConnect(): Promise<void> {
     this.closeNotified = false;
+    this.admissionReady = this.admission === undefined;
     this.transport.setMessageHandler((data: Uint8Array) => {
       this.handleMessage(data);
     });
@@ -65,6 +83,29 @@ export class RemoteClientCore {
     };
     await this.transport.connect();
     this.connected = true;
+    const admission: RemoteClientAdmissionOptions | undefined = this.admission;
+    if (admission === undefined) {
+      return;
+    }
+    const abort: AdmissionAbortController = new AdmissionAbortController();
+    this.admissionAbort = abort;
+    const rpc: AdmissionRpc = (method: string, params: Record<string, Object>): Promise<Object> => {
+      return this.requestRpc(method, params, admission.timeoutMs, method);
+    };
+    const run = new AdmissionRunOptions();
+    run.options = admission;
+    run.rpc = rpc;
+    run.signal = abort;
+    try {
+      await runConnectionAdmission(run);
+      if (abort.signal.aborted || !this.connected || this.admissionAbort !== abort) {
+        throw new RemoteClientError(abort.signal.reason, 'Remote connection admission was aborted.');
+      }
+      this.admissionReady = true;
+    } finally {
+      if (this.admissionAbort === abort) this.admissionAbort = undefined;
+      abort.abort('RPC_ABORTED');
+    }
   }
 
   /**
@@ -72,6 +113,15 @@ export class RemoteClientCore {
    * 缺省就用 method：'harness.remote.call' 这个外号对排障没意义。
    */
   rpc(method: string, params: Record<string, Object>, timeoutMs?: number,
+    traceLabel?: string): Promise<Object> {
+    if (this.admission !== undefined && !this.admissionReady) {
+      return Promise.reject(new RemoteClientError('ADMISSION_PENDING',
+        'Business RPC is blocked until connection admission completes.'));
+    }
+    return this.requestRpc(method, params, timeoutMs, traceLabel);
+  }
+
+  private requestRpc(method: string, params: Record<string, Object>, timeoutMs?: number,
     traceLabel?: string): Promise<Object> {
     const startedAt: number = Date.now();
     const label: string = traceLabel !== undefined && traceLabel.length > 0 ? traceLabel : method;
@@ -156,6 +206,8 @@ export class RemoteClientCore {
   close(): void {
     this.connected = false;
     this.rejectAllPending('CLIENT_CLOSED', 'terminated because the remote client closed');
+    const abort: AdmissionAbortController | undefined = this.admissionAbort;
+    if (abort !== undefined) abort.abort('CLIENT_CLOSED');
     this.notifyClose(undefined);
     this.transport.close();
   }
@@ -163,6 +215,8 @@ export class RemoteClientCore {
   private handleTransportClose(): void {
     this.connected = false;
     this.rejectAllPending('TRANSPORT_CLOSED', 'terminated because the remote transport closed');
+    const abort: AdmissionAbortController | undefined = this.admissionAbort;
+    if (abort !== undefined) abort.abort('TRANSPORT_CLOSED');
     this.notifyClose(undefined);
   }
 

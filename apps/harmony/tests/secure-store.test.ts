@@ -21,6 +21,7 @@ export const assetState = {
   failAdd: false,
   failRemoveAlias: "",
   failAddsLeft: 0,
+  failQuery: false,
   rows: new Map<string, string>()
 }
 const decode = (value: any): string => new TextDecoder().decode(value)
@@ -46,6 +47,7 @@ export const asset = {
     assetState.rows.set(alias, decode(attrs.get('SECRET')))
   },
   async query(query: Map<string, any>) {
+    if (assetState.failQuery) throw Object.assign(new Error('locked'), { code: 24000005 })
     const alias = decode(query.get('ALIAS'))
     if (!assetState.rows.has(alias)) {
       const error: any = new Error('not found')
@@ -121,6 +123,15 @@ interface StoreModule {
     loadDrafts(): Record<string, string>
     loadDraftQuotes(): Record<string, string[]>
     saveDraftQuotes(draftQuotes: Record<string, string[]>): void
+    isAdmissionStorageAvailable(): Promise<boolean>
+    loadAdmissionToken(storageKey: string): Promise<string | undefined>
+    saveAdmissionToken(storageKey: string, token: string): Promise<void>
+    deleteAdmissionToken(storageKey: string): Promise<void>
+    admissionTokenStore(): {
+      get(key: string): Promise<string | undefined>
+      set(key: string, token: string): Promise<void>
+      delete(key: string): Promise<void>
+    }
   }
   AppRuntime: new () => {
     store: InstanceType<StoreModule['SecureStore']>
@@ -149,7 +160,7 @@ interface StoreModule {
     startQrLogin(): Promise<{ qrId: string; scanUrl: string; expiresIn: number }>
   } }
   SecureStorageUnavailableError: new (...args: any[]) => Error
-  assetState: { failAdd: boolean; failRemoveAlias: string; failAddsLeft: number; rows: Map<string, string> }
+  assetState: { failAdd: boolean; failRemoveAlias: string; failAddsLeft: number; failQuery: boolean; rows: Map<string, string> }
   preferenceRows: Map<string, Map<string, any>>
 }
 
@@ -217,6 +228,7 @@ beforeEach(() => {
   mod.assetState.failRemoveAlias = ''
   mod.assetState.failAdd = false
   mod.assetState.failAddsLeft = 0
+  mod.assetState.failQuery = false
   mod.preferenceRows.clear()
 })
 
@@ -616,5 +628,74 @@ describe('draft quotes persistence', () => {
     expect(runtime.draftRevision).toBe(revisionBeforeClear + 1)
     expect(runtime.hasDraft('sess-2')).toBe(false)
     expect(runtime.store.loadDraftQuotes()).toEqual({})
+  })
+})
+
+describe('admission bearer secure storage', () => {
+  const keyA = 'dsh-remote:connection-admission:v1:["https://host.test","host-a","client-a","host-key-a","client-key-a","epoch-1"]'
+  const keyB = 'dsh-remote:connection-admission:v1:["https://host.test","host-b","client-a","host-key-a","client-key-a","epoch-1"]'
+  const token = 'admission-bearer_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+  it('stores only in locked non-synced Asset Store rows and isolates canonical keys', async () => {
+    const store = new mod.SecureStore()
+    await store.init({})
+    expect(await store.isAdmissionStorageAvailable()).toBe(true)
+    await store.saveAdmissionToken(keyA, token)
+    await store.saveAdmissionToken(keyB, token + '-B')
+    expect(await store.loadAdmissionToken(keyA)).toBe(token)
+    expect(await store.loadAdmissionToken(keyB)).toBe(token + '-B')
+    expect(await store.loadAdmissionToken(keyA + ':other')).toBeUndefined()
+    const rawKeys = [...mod.assetState.rows.keys()]
+    expect(rawKeys.filter((alias) => alias.startsWith('dshremote.admission.v1.'))).toHaveLength(2)
+    expect(rawKeys).not.toContain(keyA)
+    expect(JSON.stringify([...prefs()])).not.toContain(token)
+    await store.deleteAdmissionToken(keyA)
+    expect(await store.loadAdmissionToken(keyA)).toBeUndefined()
+    expect(await store.loadAdmissionToken(keyB)).toBe(token + '-B')
+    expect(JSON.stringify([...prefs()])).not.toContain(token)
+  })
+
+  it('reports an unavailable vault, refuses remember storage, and never falls back to preferences', async () => {
+    const store = new mod.SecureStore()
+    await store.init({})
+    mod.assetState.failQuery = true
+    mod.assetState.failAdd = true
+    expect(await store.isAdmissionStorageAvailable()).toBe(false)
+    expect(await store.loadAdmissionToken(keyA)).toBeUndefined()
+    await expect(store.saveAdmissionToken(keyA, token)).rejects.toBeInstanceOf(mod.SecureStorageUnavailableError)
+    expect([...mod.assetState.rows.keys()].some((alias) => alias.startsWith('dshremote.admission.v1.'))).toBe(false)
+    expect(JSON.stringify([...prefs()])).not.toContain(token)
+    mod.assetState.failQuery = false
+    mod.assetState.failAdd = false
+    expect(await store.isAdmissionStorageAvailable()).toBe(true)
+  })
+
+  it('keeps an older scoped token intact when overwrite fails verification and surfaces deletion failure', async () => {
+    const store = new mod.SecureStore()
+    await store.init({})
+    await store.saveAdmissionToken(keyA, token)
+    mod.assetState.failAdd = true
+    await expect(store.saveAdmissionToken(keyA, token + '-replacement')).rejects.toBeInstanceOf(mod.SecureStorageUnavailableError)
+    expect(await store.loadAdmissionToken(keyA)).toBe(token)
+    expect(JSON.stringify([...prefs()])).not.toContain(token)
+    mod.assetState.failAdd = false
+    const alias = [...mod.assetState.rows.keys()].find((name) => name.startsWith('dshremote.admission.v1.')) as string
+    mod.assetState.failRemoveAlias = alias
+    await expect(store.deleteAdmissionToken(keyA)).rejects.toBeInstanceOf(mod.SecureStorageUnavailableError)
+    expect(await store.loadAdmissionToken(keyA)).toBe(token)
+    mod.assetState.failRemoveAlias = ''
+    await store.deleteAdmissionToken(keyA)
+    expect(await store.loadAdmissionToken(keyA)).toBeUndefined()
+  })
+
+  it('exposes an Asset Store adapter without retaining plaintext in preferences', async () => {
+    const store = new mod.SecureStore()
+    await store.init({})
+    const adapter = store.admissionTokenStore()
+    await adapter.set(keyA, token)
+    expect(await adapter.get(keyA)).toBe(token)
+    await adapter.delete(keyA)
+    expect(await adapter.get(keyA)).toBeUndefined()
+    expect([...prefs()].some(([key, value]) => String(key).includes('admission') || String(value).includes(token))).toBe(false)
   })
 })

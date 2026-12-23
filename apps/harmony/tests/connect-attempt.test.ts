@@ -58,7 +58,8 @@ beforeAll(async () => {
               decodeSync(value) { return Buffer.from(value, 'base64') }
               encodeToStringSync(value) { return Buffer.from(value).toString('base64') }
             } };
-            export const url = { URL }; export const http = {}; export const bundleManager = {};
+            class HarmonyURL extends URL { static parseURL(value) { return new HarmonyURL(value) } }
+            export const url = { URL: HarmonyURL }; export const http = {}; export const bundleManager = {};
             export const preferences = {}; export const asset = {}; export const i18n = {};
             export const webSocket = {}; export const webview = { WebviewController: class {} };
             export const connection = {}; export const backgroundTaskManager = {}; export const wantAgent = {};

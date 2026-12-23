@@ -184,6 +184,9 @@ struct Index {
   @State uploadingFile: boolean = false;
   @State connectStage: string = '';
   @State connectStageIndex: number = 0;
+  @State admissionMode: string = '';
+  @State admissionCanRemember: boolean = false;
+  @State admissionTokenRejected: boolean = false;
   /** 诊断用：设备型号（读不到就给 unknown）。 */
   private deviceModelLabel(): string {
     try {
@@ -852,6 +855,9 @@ struct Index {
     this.connectedTransport = this.runtime.transportLabel;
     this.connectStage = this.runtime.connectStage;
     this.connectStageIndex = this.runtime.connectStageIndex;
+    this.admissionMode = this.runtime.admissionMode;
+    this.admissionCanRemember = this.runtime.admissionCanRemember;
+    this.admissionTokenRejected = this.runtime.admissionTokenRejected;
     // 重连文案原来只用于给状态点染色，用户看不到「几秒后重连第几次」。
     this.reconnectNotice = this.runtime.reconnectStatus;
     this.reconnecting = this.runtime.reconnecting;
@@ -4516,6 +4522,13 @@ struct Index {
       elapsed: this.connectElapsedSec,
       embedded: true,
       error: this.errorMsg,
+      admissionMode: this.admissionMode,
+      admissionCanRemember: this.admissionCanRemember,
+      admissionTokenRejected: this.admissionTokenRejected,
+      onAdmissionChoose: (method: string) => { this.runtime.chooseAdmissionMethod(method); },
+      onAdmissionPassword: (password: string, remember: boolean) => {
+        this.runtime.submitAdmissionPassword(password, remember);
+      },
       onCancel: () => { this.runtime.cancelConnect(); }
     })
   }
