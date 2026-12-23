@@ -2,7 +2,12 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { accountDeviceDescriptorSchema, type AccountDeviceDescriptor } from '@ds-harness-remote/protocol'
+import {
+  accountDeviceDescriptorSchema,
+  MAX_DEVICE_NAME_LENGTH,
+  MAX_DEVICE_VERSION_LENGTH,
+  type AccountDeviceDescriptor,
+} from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import type { PairingSession } from './pairing.js'
 
@@ -10,6 +15,20 @@ const TOKEN_SERIALIZE_CHUNK_SIZE = 512
 const TOUCH_DEBOUNCE_MS = 250
 const SAFE_ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,31}$/
 const SAFE_ERROR_CODE = /^[A-Z0-9_]{1,32}$/
+const MAX_SPENT_REFRESH_ANCESTORS = 4
+
+function truncateUtf8(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value
+  let end = 0
+  let bytes = 0
+  for (const ch of value) {
+    const charBytes = Buffer.byteLength(ch, 'utf8')
+    if (bytes + charBytes > maxBytes) break
+    end += ch.length
+    bytes += charBytes
+  }
+  return value.slice(0, end)
+}
 
 export function redactPersistError(error: unknown): { errorName: string; errorCode?: string } {
   let errorName = 'Error'
@@ -629,6 +648,29 @@ export class Store {
       for (const key of spent) delete tokens[key]
       tokenCount -= spent.length
     }
+    if (previous && otherLiveChain) {
+      // Legacy chains skip the normal compaction above. Bound rejection-only
+      // digests, but preserve every recovery record: another live chain may
+      // still need its immediate predecessor to recover a lost response.
+      const prevHash = hash(previous.token)
+      const spentAncestors: Array<[string, SavedToken]> = []
+      for (const key in tokens) {
+        if (!Object.hasOwn(tokens, key)) continue
+        const value = tokens[key]!
+        if (key !== prevHash && value.kind === 'refresh' && value.deviceId === deviceId
+          && value.used && value.recovery === undefined) {
+          spentAncestors.push([key, value])
+        }
+      }
+      if (spentAncestors.length >= MAX_SPENT_REFRESH_ANCESTORS) {
+        spentAncestors.sort((a, b) => (a[1].recovery?.accessExpires ?? a[1].expires) - (b[1].recovery?.accessExpires ?? b[1].expires))
+        const removeCount = spentAncestors.length - MAX_SPENT_REFRESH_ANCESTORS
+        for (let i = 0; i < removeCount; i++) {
+          delete tokens[spentAncestors[i]![0]]
+          tokenCount--
+        }
+      }
+    }
     if (tokenCount + 2 > 16384) throw new ApiError('RATE_LIMITED', 429)
     const accessTokenExpiresAt = now + 60 * 60_000
     const nonce = secret()
@@ -712,21 +754,29 @@ export class Store {
   async rename(id: string, name: string, options?: { authorize?: () => void }): Promise<SavedDevice> {
     return this.enqueue(async () => {
       options?.authorize?.()
+      const bounded = truncateUtf8(name.trim(), MAX_DEVICE_NAME_LENGTH)
+      if (bounded.length === 0) throw new ApiError('INVALID_MESSAGE', 400)
       const device = this.get(id)
       const candidateDevices: Record<string, SavedDevice> = {
         ...this.state.devices,
-        [id]: { ...device, descriptor: { ...device.descriptor, name } },
+        [id]: { ...device, descriptor: { ...device.descriptor, name: bounded } },
       }
       await this.save({ devices: candidateDevices })
-      device.descriptor.name = name
+      device.descriptor.name = bounded
       return { ...device, descriptor: { ...device.descriptor } }
     })
   }
   touch(id: string, clientVersion?: string, harnessVersion?: string): void {
     const d = this.get(id)
     d.lastSeenAt = Date.now()
-    if (clientVersion) d.descriptor.clientVersion = clientVersion.slice(0, 64)
-    if (d.descriptor.role === 'host' && harnessVersion) d.descriptor.harnessVersion = harnessVersion.slice(0, 64)
+    if (clientVersion) {
+      const bounded = truncateUtf8(clientVersion, MAX_DEVICE_VERSION_LENGTH)
+      if (bounded.length > 0) d.descriptor.clientVersion = bounded
+    }
+    if (d.descriptor.role === 'host' && harnessVersion) {
+      const bounded = truncateUtf8(harnessVersion, MAX_DEVICE_VERSION_LENGTH)
+      if (bounded.length > 0) d.descriptor.harnessVersion = bounded
+    }
     this.touchDirty = true
     this.scheduleTouchFlush()
   }

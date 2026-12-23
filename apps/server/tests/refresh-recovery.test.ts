@@ -99,6 +99,73 @@ it('bounds hourly refresh history while preserving recovery across a restart', a
   expect(store.authenticate(current.accessToken).descriptor.deviceId).toBe(d.deviceId)
 })
 
+it('bounds rejection-only ancestors while preserving recovery predecessors in other live legacy chains', async () => {
+  const d = descriptor()
+  const first = await store.register(d)
+  const recovered = await store.refresh(d.deviceId, first.refreshToken)
+  const legacyChain = saved().tokens
+  const second = await store.register(d)
+  rewrite(state => {
+    Object.assign(state.tokens, legacyChain)
+    for (let index = 0; index < 8; index++) state.tokens[hash(`legacy-spent-${index}`)] = {
+      kind: 'refresh', deviceId: d.deviceId, expires: recovered.refreshTokenExpiresAt, used: true,
+    }
+  })
+
+  let active = second, previous = second
+  for (let hour = 0; hour < 10; hour++) {
+    now += 3_600_000
+    previous = active
+    active = await store.refresh(d.deviceId, active.refreshToken)
+  }
+  const spent = Object.values(saved().tokens).filter((token: any) => token.kind === 'refresh' && token.used)
+  expect(spent.filter((token: any) => token.recovery === undefined)).toHaveLength(4)
+  expect(spent.filter((token: any) => token.recovery !== undefined).length).toBeGreaterThan(4)
+  expect(await store.refresh(d.deviceId, first.refreshToken)).toEqual(recovered)
+
+  store = new Store(file, account, password)
+  expect(await store.refresh(d.deviceId, first.refreshToken)).toEqual(recovered)
+  expect(await store.refresh(d.deviceId, previous.refreshToken)).toEqual(active)
+  expect(store.authenticate(active.accessToken).descriptor.deviceId).toBe(d.deviceId)
+  const legacyNext = await store.refresh(d.deviceId, recovered.refreshToken)
+  expect(legacyNext.refreshToken).not.toBe(recovered.refreshToken)
+  expect(store.authenticate(legacyNext.accessToken).descriptor.deviceId).toBe(d.deviceId)
+  expect(store.authenticate(active.accessToken).descriptor.deviceId).toBe(d.deviceId)
+})
+
+it('truncates device names and versions on UTF-8 byte boundaries and rejects blank names without corrupting state', async () => {
+  const host = { ...descriptor(), role: 'host' as const, name: 'host' }
+  await store.register(host)
+  const longName = '  a' + '😀'.repeat(40) + '  '
+  const expectedName = 'a' + '😀'.repeat(31)
+  const renamed = await store.rename(host.deviceId, longName)
+  expect(Buffer.byteLength(expectedName, 'utf8')).toBe(125)
+  expect(renamed.descriptor.name).toBe(expectedName)
+  expect(saved().devices[host.deviceId].descriptor.name).toBe(expectedName)
+
+  const beforeBlank = readFileSync(file, 'utf8')
+  await expect(store.rename(host.deviceId, ' \t\n　 ')).rejects.toMatchObject({ code: 'INVALID_MESSAGE', status: 400 })
+  expect(store.get(host.deviceId).descriptor.name).toBe(expectedName)
+  expect(readFileSync(file, 'utf8')).toBe(beforeBlank)
+
+  const clientVersion = 'v' + '😀'.repeat(20)
+  const harnessVersion = '版'.repeat(30)
+  const expectedClientVersion = 'v' + '😀'.repeat(15)
+  const expectedHarnessVersion = '版'.repeat(21)
+  store.touch(host.deviceId, clientVersion, harnessVersion)
+  await store.flush()
+  expect(Buffer.byteLength(expectedClientVersion, 'utf8')).toBe(61)
+  expect(Buffer.byteLength(expectedHarnessVersion, 'utf8')).toBe(63)
+
+  store = new Store(file, account, password)
+  const reloaded = store.get(host.deviceId).descriptor
+  expect(reloaded.name).toBe(expectedName)
+  expect(reloaded.role).toBe('host')
+  if (reloaded.role !== 'host') throw new Error('expected host descriptor')
+  expect(reloaded.clientVersion).toBe(expectedClientVersion)
+  expect(reloaded.harnessVersion).toBe(expectedHarnessVersion)
+})
+
 it('reclaims obsolete refresh records at capacity in the same commit as rotation', async () => {
   const d = descriptor(), initial = await store.register(d)
   const pair = await store.refresh(d.deviceId, initial.refreshToken)
