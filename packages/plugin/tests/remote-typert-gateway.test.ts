@@ -721,6 +721,33 @@ describe('RemoteTypertGateway', () => {
     })
   })
 
+  it('keeps the previous snapshot for fallback only after a fresh projection read', async () => {
+    const cache = new RemoteSessionHistoryCache()
+    const row = (seq: number) => ({ type: 'event', event: { seq, type: 'assistant/message', data: { text: String(seq) } } })
+    const old = { type: 'snapshot', cursor: 0, hasMore: false, records: [row(0)] }
+    cache.recordFollowSnapshot({}, 's', old)
+
+    const latest = { cursor: 2, hasMore: false, records: [row(0), row(1), row(2)] }
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ ok: true, value: { kind: 'sequenced', asOfSeq: 2, values: {} } })
+      .mockResolvedValueOnce({ ok: true, value: latest })
+    const client = { rpc } as unknown as RemoteClientCore
+    const gateway = new RemoteTypertGateway(client, undefined, undefined, false, cache)
+    const payload = { args: { request: { sessionId: 's' } } }
+    const signal = new AbortController().signal
+    await gateway.dispatch('session/projections', payload, signal)
+    expect(cache.getFollowSnapshot(client, 's')).toMatchObject({ sameClient: false, cursor: 0 })
+    cache.recordFollowFrame(client, 's', row(1))
+    cache.prependBackfilledRecords(client, 's', [row(1)])
+    expect(cache.getFallbackUnary('s', 'session/page', 'missing', payload)).toMatchObject({ cursor: 0 })
+    await expect(gateway.dispatch('session/page', payload, signal)).resolves.toEqual({ ok: true, value: latest })
+    expect(rpc).toHaveBeenCalledTimes(2)
+
+    cache.recordFollowSnapshot(client, 's', { type: 'snapshot', ...latest })
+    expect(cache.getFollowSnapshot(client, 's')).toMatchObject({ sameClient: true, cursor: 2 })
+    expect(cache.slicePageFromSnapshot(client, 's', payload)).toEqual(latest)
+  })
+
   it('reuses cached session follow snapshots, delta events, and unary pages across project switches and transient failures', async () => {
     const handlers = new Set<(event: EventPayload) => void>()
     const openedStreams: string[] = []
