@@ -990,6 +990,37 @@ describe('RemoteTypertGateway', () => {
     )
   }, 20000)
 
+  it('publishes a Host stream failure immediately and bounds local close acknowledgements', async () => {
+    vi.useFakeTimers()
+    const transport = new LoopbackTransport()
+    const client = new RemoteClientCore(transport, 35_000)
+    await client.connect()
+    const gateway = new RemoteTypertGateway(client)
+    const open = async () => {
+      const opening = gateway.open('session/control', { args: {} })
+      const request = JSON.parse(new TextDecoder().decode(transport.sent.at(-1)!))
+      transport.push(encodeMessage(createRpcResponse(request.id, {})))
+      return { stream: await opening, streamId: request.payload.params.streamId }
+    }
+    const { stream, streamId } = await open()
+    const next = stream[Symbol.asyncIterator]().next()
+    transport.push(encodeMessage(createEvent('harness.remote.stream.closed', {
+      streamId, reason: 'failed', failure: { code: 'DISCONNECTED', message: 'closed', details: {} },
+    })))
+    await expect(next).rejects.toMatchObject({ code: 'DISCONNECTED' })
+    expect(transport.sent).toHaveLength(1)
+    const local = await open()
+    const done = vi.fn()
+    const closing = local.stream.close().then(done)
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toHaveBeenCalledOnce()
+    await closing
+    expect(transport.sent).toHaveLength(3)
+    await client.close()
+  })
+
   it('routes Remote stream frames and closes the stream on iterator return', async () => {
     const transport = new LoopbackTransport()
     const client = new RemoteClientCore(transport)
@@ -1544,6 +1575,30 @@ describe('HarnessAlphaClient', () => {
       },
     )
   }, 10000)
+
+  it('invalidates prior approvals before replacing an interrupted event subscription', async () => {
+    const core = new ScriptedCore()
+    const emit = vi.fn()
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, emit)
+    client.start()
+    const streamId = core.streamIdFor('$events')
+    const send = (id: string, value: unknown) => core.emit({ event: 'harness.remote.frame', data: { streamId: id, hasValue: true, value } })
+    send(streamId, { type: 'ready', clientId: 'first' })
+    send(streamId, { type: 'waterfall', event: 'approval/request', eventId: 'one', agentId: 's1', request: {} })
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledOnce())
+    core.emit({ event: 'harness.remote.stream.closed', data: { streamId, reason: 'completed' } })
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ type: 'approval/resolved', outcome: 'cancelled' }),
+    })))
+    client.start('events')
+    send((core.rpcCalls.at(-1)!.params as { streamId: string }).streamId, { type: 'ready', clientId: 'second' })
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ type: 'session/catalog-changed' }),
+    })))
+    await expect(client.respondApproval('one', 's1', 'one', 'allowed-once')).rejects.toMatchObject({ code: 'PERMISSION_NOT_PENDING' })
+    expect(core.rpcCalls.some(call => call.method === 'harness.remote.call')).toBe(false)
+    await client.close()
+  })
 
   it('maps alpha approval waterfalls to legacy client frames and answers through $events/result', async () => {
     const core = new ScriptedCore()
