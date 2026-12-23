@@ -96319,6 +96319,7 @@ import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir as nodeHomeDir } from "node:os";
 import { delimiter, dirname as dirname4, isAbsolute as isAbsolutePath, join as join5 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
+var MAX_HELPER_IPC_BUFFER_BYTES = 1024 * 1024;
 var externalNativeDisabled = false;
 function isExternalNativeRtcDisabled() {
   return externalNativeDisabled;
@@ -96490,6 +96491,10 @@ var ExternalNativePeerConnection = class {
       error: new Error(`native rtc helper stdin is closed: ${error62.message}`),
       reportCrash: false
     }));
+    this.child.stdin.on("drain", () => {
+      this.stdinBlocked = false;
+      this.flushWrites();
+    });
     this.ready = this.request("init", { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => void 0);
     void this.ready.catch(() => void 0);
   }
@@ -96505,6 +96510,10 @@ var ExternalNativePeerConnection = class {
   child;
   pending = /* @__PURE__ */ new Map();
   channels = /* @__PURE__ */ new Map();
+  writes = [];
+  pendingSends = /* @__PURE__ */ new Map();
+  pendingWriteBytes = 0;
+  stdinBlocked = false;
   nextRequestId = 1;
   nextChannelId = 1;
   stdout = "";
@@ -96551,15 +96560,23 @@ var ExternalNativePeerConnection = class {
     const alreadyClosed = this.closed;
     if (!alreadyClosed) this.closeRequestedByCaller = true;
     this.closed = true;
-    if (!alreadyClosed) this.notify("close", {});
+    if (!alreadyClosed) {
+      for (const channel of this.channels.values()) channel.updateState("closed", 0);
+      this.clearQueuedWrites();
+      for (const send of this.pendingSends.values()) send.channel.releaseIpcBytes(send.bytes);
+      this.pendingSends.clear();
+      this.pendingWriteBytes = 0;
+      this.notify("close", {});
+    }
     const timer2 = setTimeout(() => {
       if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill();
     }, 1e3);
     timer2.unref?.();
   }
   sendChannelData(channelId, data2) {
+    if (this.closed) throw new Error("native rtc helper is closed");
     const payload = typeof data2 === "string" ? { channelId, text: data2 } : { channelId, base64: Buffer.from(data2).toString("base64") };
-    this.notify("channelSend", payload);
+    this.write({ id: this.nextRequestId++, method: "channelSend", payload }, this.channels.get(channelId));
   }
   closeChannel(channelId) {
     this.notify("channelClose", { channelId });
@@ -96577,13 +96594,49 @@ var ExternalNativePeerConnection = class {
     if (this.closed && method !== "close") return;
     this.write({ method, payload });
   }
-  write(message) {
+  write(message, channel) {
+    if (this.closed && message.method !== "close") return;
     try {
-      this.child.stdin.write(`${JSON.stringify(message)}
-`);
+      const line = `${JSON.stringify(message)}
+`;
+      const bytes = Buffer.byteLength(line);
+      if (this.pendingWriteBytes + bytes > MAX_HELPER_IPC_BUFFER_BYTES) {
+        this.handleExit({ error: new Error("native rtc helper IPC buffer limit exceeded") });
+        this.child.kill();
+        return;
+      }
+      this.pendingWriteBytes += bytes;
+      channel?.addIpcBytes(bytes);
+      const sendId = channel === void 0 ? void 0 : message.id;
+      if (channel !== void 0 && sendId !== void 0) this.pendingSends.set(sendId, { channel, bytes });
+      this.writes.push({ line, bytes, channel, sendId });
+      this.flushWrites();
     } catch {
       this.handleExit({ error: new Error("native rtc helper stdin is closed") });
     }
+  }
+  flushWrites() {
+    if (this.closed && !this.closeRequestedByCaller || this.stdinBlocked) return;
+    while (this.writes.length > 0 && (!this.closed || this.closeRequestedByCaller)) {
+      const write3 = this.writes.shift();
+      try {
+        this.stdinBlocked = !this.child.stdin.write(write3.line, () => {
+          if (write3.sendId === void 0) this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - write3.bytes);
+        });
+      } catch {
+        this.handleExit({ error: new Error("native rtc helper stdin is closed") });
+        return;
+      }
+      if (this.stdinBlocked) return;
+    }
+  }
+  clearQueuedWrites() {
+    for (const write3 of this.writes) {
+      if (write3.sendId !== void 0) this.pendingSends.delete(write3.sendId);
+      write3.channel?.releaseIpcBytes(write3.bytes);
+      this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - write3.bytes);
+    }
+    this.writes.length = 0;
   }
   handleStdout(chunk) {
     this.stdout += chunk;
@@ -96602,6 +96655,14 @@ var ExternalNativePeerConnection = class {
   }
   handleMessage(message) {
     if ("id" in message) {
+      const send = this.pendingSends.get(message.id);
+      if (send !== void 0) {
+        this.pendingSends.delete(message.id);
+        this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - send.bytes);
+        send.channel.releaseIpcBytes(send.bytes);
+        if (!message.ok) send.channel.emitError();
+        return;
+      }
       const pending = this.pending.get(message.id);
       if (pending === void 0) return;
       this.pending.delete(message.id);
@@ -96663,6 +96724,10 @@ var ExternalNativePeerConnection = class {
     for (const pending of this.pending.values()) pending.reject(reason);
     this.pending.clear();
     for (const channel of this.channels.values()) channel.updateState("closed", 0);
+    this.clearQueuedWrites();
+    for (const send of this.pendingSends.values()) send.channel.releaseIpcBytes(send.bytes);
+    this.pendingSends.clear();
+    this.pendingWriteBytes = 0;
     if (unexpected && !this.failedNotified) {
       this.failedNotified = true;
       this.connectionState = "failed";
@@ -96681,7 +96746,12 @@ var ExternalNativeDataChannel = class {
     this.ordered = ordered;
   }
   readyState = "connecting";
-  bufferedAmount = 0;
+  nativeBufferedAmount = 0;
+  ipcBytes = 0;
+  bufferedAmountLowThreshold = 0;
+  get bufferedAmount() {
+    return this.nativeBufferedAmount + this.ipcBytes;
+  }
   binaryType = "arraybuffer";
   onopen = null;
   onmessage = null;
@@ -96696,11 +96766,25 @@ var ExternalNativeDataChannel = class {
   }
   updateState(readyState, bufferedAmount) {
     const previous = this.readyState;
+    const before = this.bufferedAmount;
     this.readyState = readyState;
-    this.bufferedAmount = bufferedAmount;
+    this.nativeBufferedAmount = bufferedAmount;
     if (previous !== "open" && readyState === "open") this.onopen?.();
     if (previous !== "closed" && readyState === "closed") this.onclose?.();
-    if (bufferedAmount === 0) this.onbufferedamountlow?.();
+    this.emitBufferedAmountLow(before);
+  }
+  addIpcBytes(bytes) {
+    this.ipcBytes += bytes;
+  }
+  releaseIpcBytes(bytes) {
+    const before = this.bufferedAmount;
+    this.ipcBytes = Math.max(0, this.ipcBytes - bytes);
+    this.emitBufferedAmountLow(before);
+  }
+  emitBufferedAmountLow(before) {
+    if (this.readyState === "open" && before > this.bufferedAmountLowThreshold && this.bufferedAmount <= this.bufferedAmountLowThreshold) {
+      this.onbufferedamountlow?.();
+    }
   }
   emitMessage(data2) {
     this.onmessage?.({ data: data2 });
