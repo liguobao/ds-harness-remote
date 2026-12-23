@@ -28,6 +28,7 @@ const { client, proxy } = vi.hoisted(() => ({
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Light: 'light' } }))
 vi.mock('../src/services/storage', () => ({ saveRecentWorkspaces: vi.fn() }))
 vi.mock('../src/services/remote-runtime', () => ({ AndroidRemoteRuntime: class {
+  async checkHealth() { return false }
   async configureHistory(value: boolean) { await client.configureHistory(value) }
   requireCodex() { return client }
   requireProxy() { return proxy }
@@ -519,8 +520,8 @@ describe('fast browsing without changing writer ownership', () => {
     const reconnect = deferred<boolean>(), timeout = Object.assign(new Error('RPC timed out'), { code: 'RPC_TIMEOUT' })
     client.request.mockRejectedValue(timeout)
     state.reconnect = vi.fn(() => reconnect.promise)
-    const old = state.openSession(session('a')); await tick()
-    expect(state.reconnect).toHaveBeenCalledOnce()
+    const old = state.openSession(session('a'))
+    await vi.waitFor(() => expect(state.reconnect).toHaveBeenCalledOnce())
     client.request.mockImplementation(async (method, args) => method === 'thread/read' ? { thread: thread(args.threadId) } : page(args.threadId))
     expect(await state.openSession(session('b'))).toBe(true)
     reconnect.resolve(true); expect(await old).toBe(false)

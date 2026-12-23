@@ -14,6 +14,8 @@ interface FakeStyle {
 class FakeNode {
   parentElement: FakeNode | null = null
   children: FakeNode[] = []
+  isConnected = true
+  slotItem = false
   clientWidth = 0
   width = 36
   height = 36
@@ -22,8 +24,22 @@ class FakeNode {
 
   append(child: FakeNode): FakeNode {
     child.parentElement = this
+    child.isConnected = true
     this.children.push(child)
     return child
+  }
+
+  hasAttribute(name: string): boolean {
+    return name === 'data-slot-item' && this.slotItem
+  }
+
+  get childElementCount(): number { return this.children.length }
+
+  detach(): void {
+    const parent = this.parentElement!
+    parent.children.splice(parent.children.indexOf(this), 1)
+    this.parentElement = null
+    this.isConnected = false
   }
 
   contains(target: unknown): boolean {
@@ -64,12 +80,26 @@ describe('watchFooterLane', () => {
       const peerB = new FakeNode()
       const container = new FakeNode({ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', position: 'static' })
       container.clientWidth = 268
-      const anchor = new FakeNode()
-      container.append(anchor)
+      const slot = container.append(new FakeNode({ ...container.style, display: 'contents' }))
+      slot.slotItem = true
+      const anchor = slot.append(new FakeNode())
       container.append(peerA)
       const forms: string[] = []
       const stop = watchFooterLane(anchor as unknown as Element, () => true, form => forms.push(form), view)
       expect(forms).toEqual(['label'])
+
+      // A transient layout pass is not a request to collapse the controls.
+      container.clientWidth = 0
+      for (const fire of resizeCallbacks) fire()
+      expect(forms).toEqual(['label'])
+      container.clientWidth = 268
+
+      // The shell can empty a still-mounted slot. Restore the same element
+      // (including its handlers) and keep tracking the surrounding lane.
+      anchor.detach()
+      for (const fire of mutationCallbacks) fire()
+      expect(slot.children).toEqual([anchor])
+      expect(anchor.parentElement).toBe(slot)
 
       // Third occupant mounts -> collapses to icon.
       container.append(peerB)
@@ -89,10 +119,20 @@ describe('watchFooterLane', () => {
       for (const fire of resizeCallbacks) fire()
       expect(forms).toEqual(['label', 'icon', 'label', 'icon'])
 
+      anchor.detach()
+      const replacement = slot.append(new FakeNode())
+      for (const fire of mutationCallbacks) fire()
+      expect(slot.children).toEqual([replacement])
+      replacement.detach()
+      for (const fire of mutationCallbacks) fire()
+      expect(slot.children[0]).toBe(anchor)
       stop()
       container.clientWidth = 320
       for (const fire of resizeCallbacks) fire()
       expect(forms).toEqual(['label', 'icon', 'label', 'icon'])
+      anchor.detach()
+      for (const fire of mutationCallbacks) fire()
+      expect(slot.children).toEqual([])
     } finally {
       vi.unstubAllGlobals()
     }

@@ -161,6 +161,8 @@ function attachSharedInFlight<T>(
       finished = true
       entry.waiters = Math.max(0, entry.waiters - 1)
       if (entry.waiters === 0 && !entry.settled) {
+        // Stop sharing this read before abort listeners can start a replacement.
+        entry.settled = true
         entry.controller.abort(signal?.reason)
       }
       reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'))
@@ -234,6 +236,7 @@ export function canonicalUnaryHistoryKey(endpoint: string, payload: unknown): st
 interface CachedRemoteSessionEntry {
   client?: object
   snapshot?: JsonRecord
+  snapshotClient?: object
   unary: Map<string, { client: object; value: unknown }>
 }
 
@@ -270,7 +273,7 @@ export class RemoteSessionHistoryCache {
         ...snapshot,
         ...(isRecord(snapshot.assistantStream) ? { assistantStream: { ...snapshot.assistantStream, revision: 0 } } : {}),
       },
-      sameClient: entry.client === client,
+      sameClient: entry.snapshotClient === client,
       cursor,
     }
   }
@@ -295,13 +298,14 @@ export class RemoteSessionHistoryCache {
     const cloned = cloneStructured(sourceFrame)
     this.invalidateUnary(id, existing)
     existing.client = client
+    existing.snapshotClient = client
     existing.snapshot = cloned
     touchLru(this.sessions, id, existing, MAX_CACHED_SESSIONS)
   }
 
   prependBackfilledRecords(client: object, sessionId: string, backfilled: unknown[]): void {
     const entry = this.sessions.get(sessionId)
-    if (entry === undefined || entry.client !== client || entry.snapshot === undefined || !Array.isArray(entry.snapshot.records)) return
+    if (entry === undefined || entry.snapshotClient !== client || entry.snapshot === undefined || !Array.isArray(entry.snapshot.records)) return
     const bySeq = new Map<number, unknown>()
     for (let i = 0; i < backfilled.length; i += 1) {
       const item = backfilled[i]
@@ -335,7 +339,7 @@ export class RemoteSessionHistoryCache {
   recordFollowFrame(client: object, sessionId: string, frame: unknown): void {
     if (sessionId.length === 0 || !isRecord(frame)) return
     const entry = this.sessions.get(sessionId)
-    if (entry === undefined || entry.client !== client || entry.snapshot === undefined) return
+    if (entry === undefined || entry.snapshotClient !== client || entry.snapshot === undefined) return
     if (frame.type === 'event' && isRecord(frame.event) && typeof frame.event.seq === 'number') {
       const seq = frame.event.seq
       const currentCursor = typeof entry.snapshot.cursor === 'number' ? entry.snapshot.cursor : -1
@@ -403,6 +407,8 @@ export class RemoteSessionHistoryCache {
     const entry: CachedRemoteSessionEntry = existing ?? { unary: new Map() }
     if (entry.client !== undefined && entry.client !== client) {
       entry.unary.clear()
+      // A unary read on a new connection does not refresh the previous snapshot.
+      entry.snapshotClient = undefined
     }
     entry.client = client
     touchLru(entry.unary, key, { client, value: cloned }, MAX_UNARY_PAGES_PER_SESSION)
@@ -435,7 +441,7 @@ export class RemoteSessionHistoryCache {
 
   slicePageFromSnapshot(client: object, sessionId: string, payload: unknown): unknown | undefined {
     const entry = this.sessions.get(sessionId)
-    if (entry === undefined || entry.client !== client || entry.snapshot === undefined) return undefined
+    if (entry === undefined || entry.snapshotClient !== client || entry.snapshot === undefined) return undefined
     if (entry.snapshot.hasMore === true) return undefined
     return this.sliceSnapshotRecords(entry.snapshot, payload)
   }

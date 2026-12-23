@@ -9,7 +9,9 @@ import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
 import { readAcpBackendHistory } from '../services/acp-backends'
 import { normalizeAcpModels, selectAcpModel } from '../services/acp-models'
 import { createCodexTimelineState, projectCodexThread } from '@ds-harness-remote/client-core'
+import { checkCarrierHealth } from '../services/connection-recovery'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
+import { connectionErrorCode, connectionLog } from '../services/connection-log'
 import { strings as zhCN } from '../locales/i18n'
 import {
   CODEX_HISTORY_PAGE_SIZE,
@@ -57,6 +59,7 @@ function transientRestoreFailure(error: unknown): boolean {
   if (!('code' in error) || error.code === undefined) return isRpcTimeoutError(error)
   return isRecoverableTransportError(error) || isStreamTimeoutError(error)
     || error.code === 'RPC_TIMEOUT' || error.code === 'CONNECTION_FAILED'
+    || error.code === 'gateway/service-unavailable' || error.code === 'gateway/invocation-unavailable'
 }
 const CODEX_CONTEXT_PROMPTS = 8
 export const cachedSnapshotItems = new WeakSet<ChatItem>()
@@ -1296,11 +1299,17 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         })
         void runtime.refreshSessionModels(session.sessionId)
       }
+      const restoreStartedAt = Date.now()
+      const attempt = options?.recoveryAttempt
+      if (attempt !== undefined) connectionLog('session-restore', { generation: connectionGeneration, phase: 'starting', attempt })
       try {
         await load()
         if (!current()) return false
         runtime.offlineOnlySessionIds.delete(session.sessionId)
         const opened = await finishOpen()
+        if (attempt !== undefined && opened && current()) connectionLog('session-restore', {
+          generation: connectionGeneration, phase: 'ready', attempt, durationMs: Date.now() - restoreStartedAt,
+        })
         const fillTurn = completed && (!hasPrompt || needsCodexContext(get(), session.sessionId))
           && canFillTurn(get(), session.sessionId)
         if (opened && current() && options?.fillCompletedTurn !== false && get().historyHasMore
@@ -1316,28 +1325,23 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (!current()) return false
         // A new carrier is already authenticated. Retry only the read and
         // subscription path, outside reconnectFlight, never another dial.
-        const attempt = options?.recoveryAttempt
         if (attempt !== undefined) {
           set({ busyAction: undefined, error: friendlyError(error) })
           const window = RESTORE_READ_WINDOWS_MS[attempt]
-          if (!window || !transientRestoreFailure(error)
-            || (isStreamTimeoutError(error) && isSubagentSession(session))) return false
+          const retryable = transientRestoreFailure(error) && !(isStreamTimeoutError(error) && isSubagentSession(session))
+          connectionLog('session-restore', { generation: connectionGeneration, phase: 'failed', attempt,
+            code: connectionErrorCode(error), retryable, durationMs: Date.now() - restoreStartedAt })
+          if (!window || !retryable) return false
           const [start, end] = window
-          const timer = setTimeout(() => {
-            const state = get()
-            const selected = state.selectedSession
-            if (!current() || state.reauthRequired || state.connection.phase !== 'connected'
-              || state.selectedDevice?.deviceId !== hostId || selected?.sessionId !== session.sessionId
-              || selected.backend !== session.backend || state.busyAction || runtime.reconnectFlight) return
-            void state.openSession(selected, { fillCompletedTurn: false, recoveryAttempt: attempt + 1 })
-          }, Math.round(start + Math.random() * (end - start)))
-          readAbort.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+          const delayMs = Math.round(start + Math.random() * (end - start))
+          runtime.scheduleSessionRestore(session, attempt + 1, delayMs)
           return false
         }
-        // A subagent address that never answers must not burn a full reconnect
-        // cycle on every open; top-level session stalls still fall back to
-        // forceRelay once (the pre-bounding recovery path).
-        const transportRetry = (isRpcTimeoutError(error) || isRecoverableTransportError(error))
+        // A stalled subscription can be local to this session. Confirm the
+        // carrier independently before retiring other live subscriptions.
+        const transportRetry = transientRestoreFailure(error)
+          && (connectionErrorCode(error) === 'RPC_TIMEOUT' || isRpcTimeoutError(error)
+            || isStreamTimeoutError(error) || isRecoverableTransportError(error))
           && !(isStreamTimeoutError(error) && isSubagentSession(session))
           && !runtime.sessionReadRetry
         if (transportRetry) {
@@ -1345,14 +1349,15 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             set({ busyAction: undefined, error: friendlyError(error) })
             return false
           }
-          // session.history is read-only, so it is safe to recover the stale
-          // path with a fresh Relay-only connection and retry exactly once.
-          // Mutating Harness calls deliberately do not use this path because a
-          // timeout leaves their result unknown.
-          const recovered = await get().reconnect({ forceRelay: true, restoreSession: false })
+          const canRetry = () => current() && !get().reauthRequired && !runtime.reconnectFlight
+            && get().selectedDevice?.deviceId === hostId && get().connection.phase === 'connected'
+          if (!canRetry()) return false
+          const result = await checkCarrierHealth(runtime.connection, canRetry, true)
+          if (!result || !canRetry()) return false
+          // Retry only the bounded session read, never a Prompt or mutation.
+          const recovered = result.healthy || await get().reconnect({ forceRelay: true, restoreSession: false })
           if (runtime.sessionReadAbort !== readAbort || get().selectedDevice?.deviceId !== hostId) return false
           if (recovered) {
-            // The replaced connection owns a new abort/generation scope.
             // Mark this bounded retry so another failed read cannot reconnect in a loop.
             runtime.sessionReadRetry = true
             try { return await get().openSession(session, options) }

@@ -266,6 +266,30 @@ describe('AcpVirtualHarness', () => {
     } })))
   })
 
+  it('reloads ACP history after switching workspaces when the catalog has no update time', async () => {
+    const first = { type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'Hello' }] } } }
+    const reply = { type: 'event', event: { type: 'assistant/message', seq: 2, time: 2, data: { content: [{ type: 'text', text: 'Hi' }] } } }
+    const client = {
+      ...fakeAcp(),
+      listSessions: vi.fn(async () => [{ conversationId: 's1', cwd: '/repo-a', title: 'Repo A', createdAt: 0, updatedAt: 0 }]),
+      loadSessionHistory: vi.fn().mockResolvedValueOnce([first]).mockResolvedValueOnce([first, reply]),
+    }
+    const cache = new AcpSessionHistoryCache()
+    for (const records of [[first], [first, reply]]) {
+      const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'claude', undefined, cache)
+      try {
+        const workspace = await target.selectWorkspace(acpCwdWorkspaceId('/repo-a', 'claude'))
+        const sessionId = workspace.sessionIds[0]!
+        const request = { sessionId, address: { sessionId } }
+        await expect(target.dispatch('session/history', { args: { request } }, new AbortController().signal))
+          .resolves.toMatchObject({ ok: true, value: { records } })
+      } finally {
+        await target.close()
+      }
+    }
+    expect(client.loadSessionHistory).toHaveBeenCalledTimes(2)
+  })
+
   it('commits ACP model projections only after Host confirmation and fails closed on discovery errors', async () => {
     await runScenarios((['cursor', 'claude', 'pi', 'opencode', 'antigravity'] as const).map(backend => ({ name: backend, run: async () => {
       const current = { provider: backend, model: 'host/a' }
