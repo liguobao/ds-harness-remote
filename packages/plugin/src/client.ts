@@ -2,6 +2,14 @@ import { installRemoteUploadCarrier, type UploadService } from './remote-upload-
 import { renderBodyPortal } from './client/portal.js'
 import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
+import {
+  installComposerKeyHandler,
+  parseComposerKeyMode,
+  readStoredComposerKeyMode,
+  writeStoredComposerKeyMode,
+  type ComposerKeyMode,
+  type ComposerKeyPreference,
+} from './client/composer-keys.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, coalesceControlReads, unwrapControlResult } from './client/control-result.js'
@@ -381,6 +389,22 @@ window.__ModuleLoader__.load({
           for (const listener of sidebarEntryListeners) listener()
         },
       }
+      let composerKeyMode: ComposerKeyMode = readStoredComposerKeyMode()
+      const composerKeyListeners = new Set<() => void>()
+      const composerKeys: ComposerKeyPreference | undefined = isDesktopShell ? undefined : {
+        read: () => composerKeyMode,
+        subscribe: listener => {
+          composerKeyListeners.add(listener)
+          return () => { composerKeyListeners.delete(listener) }
+        },
+        publish: mode => {
+          const next = parseComposerKeyMode(mode)
+          if (next === composerKeyMode) return
+          composerKeyMode = next
+          writeStoredComposerKeyMode(next)
+          for (const listener of [...composerKeyListeners]) listener()
+        },
+      }
       let taskNotificationsEnabled = true
       const taskNotificationListeners = new Set<() => void>()
       const taskNotifications: TaskNotificationsPreference = {
@@ -592,6 +616,9 @@ window.__ModuleLoader__.load({
       })
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
+      if (composerKeys !== undefined) {
+        ctx.effect(() => installComposerKeyHandler(composerKeys), 'ds-harness-remote: composer keys')
+      }
       ctx.effect(() => installHeaderOverlayClearance(), 'ds-harness-remote: titlebar overlay clearance')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
       if (!isHostcTunnel) {
@@ -699,6 +726,7 @@ window.__ModuleLoader__.load({
           sidebarEntry,
           remoteTools,
           taskNotifications,
+          composerKeys,
         }),
       }, RemotePluginOptions))
       // Bundle-scoped: installed-bundle details resolve configuration by
@@ -715,6 +743,7 @@ window.__ModuleLoader__.load({
           sidebarEntry,
           remoteTools,
           taskNotifications,
+          composerKeys,
         }),
       }, RemotePluginOptions))
       // Top-of-page shortcut to the configuration card. Reused on a bundle's
