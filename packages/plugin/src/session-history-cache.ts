@@ -161,6 +161,8 @@ function attachSharedInFlight<T>(
       finished = true
       entry.waiters = Math.max(0, entry.waiters - 1)
       if (entry.waiters === 0 && !entry.settled) {
+        // Stop sharing this read before abort listeners can start a replacement.
+        entry.settled = true
         entry.controller.abort(signal?.reason)
       }
       reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'))

@@ -83645,6 +83645,7 @@ function attachSharedInFlight(entry2, signal) {
       finished = true;
       entry2.waiters = Math.max(0, entry2.waiters - 1);
       if (entry2.waiters === 0 && !entry2.settled) {
+        entry2.settled = true;
         entry2.controller.abort(signal?.reason);
       }
       reject(signal?.reason ?? new DOMException("The operation was aborted.", "AbortError"));
