@@ -68,7 +68,7 @@ var require_buffer_util = __commonJS({
     "use strict";
     var { EMPTY_BUFFER } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
-    function concat3(list2, totalLength) {
+    function concat2(list2, totalLength) {
       if (list2.length === 0) return EMPTY_BUFFER;
       if (list2.length === 1) return list2[0];
       const target3 = Buffer.allocUnsafe(totalLength);
@@ -114,7 +114,7 @@ var require_buffer_util = __commonJS({
       return buf;
     }
     module.exports = {
-      concat: concat3,
+      concat: concat2,
       mask: _mask,
       toArrayBuffer: toArrayBuffer3,
       toBuffer,
@@ -783,7 +783,7 @@ var require_receiver = __commonJS({
       kStatusCode,
       kWebSocket
     } = require_constants();
-    var { concat: concat3, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
+    var { concat: concat2, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
     var { isValidStatusCode, isValidUTF8 } = require_validation();
     var FastBuffer = Buffer[Symbol.species];
     var GET_INFO = 0;
@@ -1260,9 +1260,9 @@ var require_receiver = __commonJS({
         if (this._opcode === 2) {
           let data2;
           if (this._binaryType === "nodebuffer") {
-            data2 = concat3(fragments, messageLength);
+            data2 = concat2(fragments, messageLength);
           } else if (this._binaryType === "arraybuffer") {
-            data2 = toArrayBuffer3(concat3(fragments, messageLength));
+            data2 = toArrayBuffer3(concat2(fragments, messageLength));
           } else if (this._binaryType === "blob") {
             data2 = new Blob(fragments);
           } else {
@@ -1280,7 +1280,7 @@ var require_receiver = __commonJS({
             });
           }
         } else {
-          const buf = concat3(fragments, messageLength);
+          const buf = concat2(fragments, messageLength);
           if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
             const error62 = this.createError(
               Error,
@@ -81732,6 +81732,69 @@ function isInlineImageUrl(value, mediaTypes) {
   return false;
 }
 
+// packages/client-core/dist/chunked-transfer.js
+var utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+async function executeChunkedRpcTransfer(options) {
+  const { core, methods: methods2, transferId: transferId2, requestBytes, chunkBytes: chunkBytes2, maxBytes: maxBytes2, signal } = options;
+  if (requestBytes.byteLength === 0 || requestBytes.byteLength > maxBytes2) {
+    throw options.onRequestTooLarge();
+  }
+  const totalChunks = Math.ceil(requestBytes.byteLength / chunkBytes2);
+  const maxChunkB64Len = Math.ceil(chunkBytes2 / 3) * 4;
+  let opened = false;
+  try {
+    await core.rpc(methods2.open, {
+      transferId: transferId2,
+      totalBytes: requestBytes.byteLength,
+      totalChunks
+    }, signal);
+    opened = true;
+    for (let index = 0; index < totalChunks; index += 1) {
+      const start = index * chunkBytes2;
+      const end = Math.min(start + chunkBytes2, requestBytes.byteLength);
+      await core.rpc(methods2.chunk, {
+        transferId: transferId2,
+        index,
+        data: bytesToBase64(requestBytes.subarray(start, end))
+      }, signal);
+    }
+    const commit = options.commitTimeoutMs === void 0 ? await core.rpc(methods2.commit, { transferId: transferId2 }, signal) : await core.rpc(methods2.commit, { transferId: transferId2 }, signal, options.commitTimeoutMs);
+    if (commit.kind === "inline")
+      return commit.response;
+    const invalidDescriptor = options.strictDescriptor === false ? commit.transferId !== transferId2 || commit.totalBytes <= 0 || commit.totalBytes > maxBytes2 || commit.totalChunks !== Math.ceil(commit.totalBytes / chunkBytes2) : commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > maxBytes2 || commit.totalChunks !== Math.ceil(commit.totalBytes / chunkBytes2);
+    if (invalidDescriptor)
+      throw options.onInvalidDescriptor();
+    const response = new Uint8Array(commit.totalBytes);
+    let offset2 = 0;
+    for (let index = 0; index < commit.totalChunks; index += 1) {
+      const part = await core.rpc(methods2.read, { transferId: transferId2, index }, signal);
+      if (part.transferId !== transferId2 || part.index !== index) {
+        throw options.onInvalidChunk("ordering");
+      }
+      if (typeof part.data !== "string" || options.enforceEncodedChunkLength !== false && part.data.length > maxChunkB64Len || options.rejectEmptyChunk === true && part.data.length === 0) {
+        throw options.onInvalidChunk("encoding");
+      }
+      let chunk;
+      try {
+        chunk = options.canonicalBase64 ? base64ToBytes(part.data, { canonical: true }) : base64ToBytes(part.data);
+      } catch {
+        throw options.onInvalidChunk("encoding");
+      }
+      const expected = Math.min(chunkBytes2, commit.totalBytes - offset2);
+      if (chunk.byteLength !== expected) {
+        throw options.onInvalidChunk("size");
+      }
+      response.set(chunk, offset2);
+      offset2 += chunk.byteLength;
+    }
+    return JSON.parse(utf8Decoder.decode(response));
+  } finally {
+    if (!options.closeOnlyIfOpened || opened) {
+      await core.rpc(methods2.close, { transferId: transferId2 }).catch(() => void 0);
+    }
+  }
+}
+
 // packages/client-core/dist/codex-client.js
 var codexGoalStatuses = ["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"];
 function parseCodexThreadGoal(value, threadId) {
@@ -81936,44 +81999,28 @@ var CodexRemoteClient = class {
     return this.callTransferred(new TextEncoder().encode(JSON.stringify(envelope)), signal);
   }
   async callTransferred(encoded, signal) {
-    if (encoded.byteLength === 0 || encoded.byteLength > MAX_CODEX_APP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit.");
-    }
-    const transferId2 = createCodexTransferId();
-    const totalChunks = Math.ceil(encoded.byteLength / CODEX_APP_TRANSFER_CHUNK_BYTES);
-    let opened = false;
-    try {
-      await this.core.rpc("codex.app.transfer.open", { transferId: transferId2, totalBytes: encoded.byteLength, totalChunks }, signal);
-      opened = true;
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * CODEX_APP_TRANSFER_CHUNK_BYTES;
-        const chunk = encoded.subarray(start, Math.min(start + CODEX_APP_TRANSFER_CHUNK_BYTES, encoded.byteLength));
-        await this.core.rpc("codex.app.transfer.chunk", { transferId: transferId2, index, data: bytesToBase64(chunk) }, signal);
-      }
-      const committed = await this.core.rpc("codex.app.transfer.commit", { transferId: transferId2 }, signal);
-      if (committed.kind === "inline")
-        return committed.response;
-      if (committed.transferId !== transferId2 || committed.totalBytes <= 0 || committed.totalBytes > MAX_CODEX_APP_TRANSFER_BYTES || committed.totalChunks !== Math.ceil(committed.totalBytes / CODEX_APP_TRANSFER_CHUNK_BYTES)) {
-        throw invalidResponse("transfer descriptor");
-      }
-      const response = new Uint8Array(committed.totalBytes);
-      let offset2 = 0;
-      for (let index = 0; index < committed.totalChunks; index += 1) {
-        const result = await this.core.rpc("codex.app.transfer.read", { transferId: transferId2, index }, signal);
-        if (result.transferId !== transferId2 || result.index !== index)
-          throw invalidResponse("transfer ordering");
-        const chunk = base64ToBytes2(result.data);
-        const expected = Math.min(CODEX_APP_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
-        if (chunk.byteLength !== expected)
-          throw invalidResponse("transfer chunk");
-        response.set(chunk, offset2);
-        offset2 += chunk.byteLength;
-      }
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response));
-    } finally {
-      if (opened)
-        await this.core.rpc("codex.app.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "codex.app.transfer.open",
+        chunk: "codex.app.transfer.chunk",
+        commit: "codex.app.transfer.commit",
+        read: "codex.app.transfer.read",
+        close: "codex.app.transfer.close"
+      },
+      transferId: createCodexTransferId(),
+      requestBytes: encoded,
+      chunkBytes: CODEX_APP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_CODEX_APP_TRANSFER_BYTES,
+      canonicalBase64: true,
+      closeOnlyIfOpened: true,
+      enforceEncodedChunkLength: false,
+      strictDescriptor: false,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit."),
+      onInvalidDescriptor: () => invalidResponse("transfer descriptor"),
+      onInvalidChunk: (reason) => invalidResponse(reason === "ordering" ? "transfer ordering" : reason === "encoding" ? "transfer data" : "transfer chunk")
+    });
   }
 };
 function hasImageInput(params) {
@@ -82352,9 +82399,6 @@ function normalizeTimestamp(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return 0;
   return value < 1e10 ? value * 1e3 : value;
-}
-function base64ToBytes2(value) {
-  return base64ToBytes(value, { canonical: true, createError: () => invalidResponse("transfer data") });
 }
 function invalidResponse(part) {
   return new RemoteGatewayError("INVALID_MESSAGE", `The Host returned an invalid Codex ${part}.`);
@@ -82826,49 +82870,27 @@ var AgentAcpClient = class {
     };
   }
   async transferCall(method, params, signal) {
-    const requestBytes = new TextEncoder().encode(JSON.stringify({ method, params }));
-    if (requestBytes.byteLength > MAX_AGENT_ACP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit.");
-    }
-    const transferId2 = createRemoteId();
-    const totalChunks = Math.ceil(requestBytes.byteLength / AGENT_ACP_TRANSFER_CHUNK_BYTES);
-    try {
-      await this.core.rpc("agent.acp.transfer.open", {
-        transferId: transferId2,
-        totalBytes: requestBytes.byteLength,
-        totalChunks
-      }, signal);
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * AGENT_ACP_TRANSFER_CHUNK_BYTES;
-        const end = Math.min(start + AGENT_ACP_TRANSFER_CHUNK_BYTES, requestBytes.byteLength);
-        await this.core.rpc("agent.acp.transfer.chunk", {
-          transferId: transferId2,
-          index,
-          data: bytesToCanonicalBase64(requestBytes.subarray(start, end))
-        }, signal);
-      }
-      const commit = await this.core.rpc("agent.acp.transfer.commit", { transferId: transferId2 }, signal, rpcTimeoutForMethod(method));
-      if (commit.kind === "inline")
-        return commit.response;
-      if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > MAX_AGENT_ACP_TRANSFER_BYTES || commit.totalChunks !== Math.ceil(commit.totalBytes / AGENT_ACP_TRANSFER_CHUNK_BYTES))
-        throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor.");
-      const chunks = [];
-      for (let index = 0; index < commit.totalChunks; index += 1) {
-        const part = await this.core.rpc("agent.acp.transfer.read", { transferId: transferId2, index }, signal);
-        if (part.transferId !== transferId2 || part.index !== index || typeof part.data !== "string" || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4 || !isImageBase64(part.data) || !CANONICAL_TAIL.test(part.data.slice(-4))) {
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk.");
-        }
-        const chunk = canonicalBase64ToBytes(part.data);
-        const expected = Math.min(AGENT_ACP_TRANSFER_CHUNK_BYTES, commit.totalBytes - index * AGENT_ACP_TRANSFER_CHUNK_BYTES);
-        if (chunk.length !== expected)
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk size or encoding.");
-        chunks.push(chunk);
-      }
-      const bytes = concat2(chunks, commit.totalBytes);
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    } finally {
-      await this.core.rpc("agent.acp.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "agent.acp.transfer.open",
+        chunk: "agent.acp.transfer.chunk",
+        commit: "agent.acp.transfer.commit",
+        read: "agent.acp.transfer.read",
+        close: "agent.acp.transfer.close"
+      },
+      transferId: createRemoteId(),
+      requestBytes: new TextEncoder().encode(JSON.stringify({ method, params })),
+      chunkBytes: AGENT_ACP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_AGENT_ACP_TRANSFER_BYTES,
+      commitTimeoutMs: rpcTimeoutForMethod(method),
+      canonicalBase64: true,
+      rejectEmptyChunk: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit."),
+      onInvalidDescriptor: () => new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor."),
+      onInvalidChunk: (reason) => new RemoteGatewayError("INVALID_RESPONSE", reason === "size" ? "Invalid ACP transfer chunk size or encoding." : "Invalid ACP transfer chunk.")
+    });
   }
 };
 function rpcTimeoutForMethod(method) {
@@ -82900,30 +82922,6 @@ function frameMatchesSubscription(data2, streamId, sessionId) {
 }
 function sessionScopedStreamId(sessionId) {
   return `session:${sessionId}`;
-}
-function concat2(chunks, totalBytes) {
-  const output2 = new Uint8Array(totalBytes);
-  let offset2 = 0;
-  for (const chunk of chunks) {
-    output2.set(chunk, offset2);
-    offset2 += chunk.byteLength;
-  }
-  return output2;
-}
-var CANONICAL_TAIL = /^(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)$/;
-function bytesToCanonicalBase64(bytes) {
-  const parts = [];
-  for (let offset2 = 0; offset2 < bytes.length; offset2 += 32768) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset2, offset2 + 32768)));
-  }
-  return btoa(parts.join(""));
-}
-function canonicalBase64ToBytes(value) {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 // packages/client-core/dist/attention-client.js
@@ -94742,7 +94740,7 @@ var RemoteTypertGateway2 = class {
       if (result.transferId !== transferId2 || result.index !== index) {
         throw new Error("The remote Host returned an out-of-order Harness Remote transfer chunk.");
       }
-      const chunk = base64ToBytes3(result.data);
+      const chunk = base64ToBytes2(result.data);
       const expectedBytes = Math.min(HARNESS_API_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
       if (chunk.byteLength !== expectedBytes) {
         throw new Error("The remote Host returned an invalid Harness Remote transfer chunk.");
@@ -94845,7 +94843,7 @@ function remoteFailure(failure4) {
     details: failure4.details
   });
 }
-function base64ToBytes3(value) {
+function base64ToBytes2(value) {
   return base64ToBytes(value, {
     canonical: true,
     createError: (reason) => new Error(
@@ -94856,7 +94854,7 @@ function base64ToBytes3(value) {
 function normalizeWorkspaceBinaryResult(endpoint, value) {
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value;
   if (!isRecord10(value) || typeof value.data !== "string") return value;
-  return { ...value, data: base64ToBytes3(value.data) };
+  return { ...value, data: base64ToBytes2(value.data) };
 }
 function foregroundOfficeRequest(endpoint, payload) {
   if (endpoint !== "officeKit/render" && endpoint !== "officeToPdf/render") return;
