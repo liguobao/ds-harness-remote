@@ -166,9 +166,9 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
     const login = await openLogin(providers)
     rejectDiscovery(new Error('provider network failed'))
     let tree = await login.settle()
-    const panel = () => findElement(tree, (node: any) => node.props?.role === 'tabpanel'
-      && node.props?.id?.endsWith('password-panel'))
+    const panel = () => findElement(tree, (node: any) => node.props?.id?.endsWith('password-panel'))
     expect(panel()).toBeTruthy()
+    expect(findElement(tree, (node: any) => node.props?.role === 'tablist')).toBeNull()
     expect(findElement(tree, (node: any) => node.type === 'p'
       && node.props?.className === 'dshRemoteError' && node.props.role === 'alert')).toBeNull()
     expect(findElement(tree, (node: any) => node.type === 'button' && node.children.includes('retryLoginProviders'))).toBeTruthy()
@@ -204,7 +204,7 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
     tree = await login.settle()
     expect(providers).toHaveBeenCalledTimes(2)
     expect(findElement(tree, (node: any) => node.props?.role === 'tab' && node.children.includes('pairingLoginTab'))).toBeNull()
-    expect(findElement(tree, (node: any) => node.props?.role === 'tabpanel' && node.props?.id?.endsWith('password-panel'))).toBeTruthy()
+    expect(findElement(tree, (node: any) => node.props?.id?.endsWith('password-panel'))).toBeTruthy()
   })
 
   it('unmounts pairing when another window changes server before discovery settles', async () => {
@@ -223,7 +223,7 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
     rejectDiscovery(new Error('new server provider network failed'))
     tree = await login.settle()
     expect(findElement(tree, (node: any) => node.props?.role === 'tab' && node.children.includes('pairingLoginTab'))).toBeNull()
-    expect(findElement(tree, (node: any) => node.props?.role === 'tabpanel' && node.props?.id?.endsWith('password-panel'))).toBeTruthy()
+    expect(findElement(tree, (node: any) => node.props?.id?.endsWith('password-panel'))).toBeTruthy()
   })
 
   it('retries discovery and keeps pairing selected while a later discovery fails', async () => {
@@ -798,7 +798,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
     // Wait for poll completion -> triggers settings.get which will fail -> shows retry button
     const { el: retryBtn } = await waitForElement(
       render,
-      (n: any) => n.props?.className?.includes('dshRemoteReconnect') && n.children?.[0] === 'retryLoginProviders',
+      (n: any) => n.props?.className?.includes('dshRemoteReconnect') && n.children?.[0] === 'reloadSettings',
       4000
     )
     expect(startCalls).toBe(1)
