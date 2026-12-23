@@ -90820,6 +90820,20 @@ function record7(value) {
 
 // packages/plugin/src/codex/thread-pages.ts
 var MAX_THREAD_PAGES = 256;
+function codexHistoryPages(request2) {
+  let useStateDbOnly = true;
+  return codexThreadPages(async (params) => {
+    if (useStateDbOnly) {
+      try {
+        return await request2({ ...params, useStateDbOnly: true });
+      } catch (error62) {
+        if (params.cursor !== void 0 || !(error62 instanceof RpcError) || error62.code !== "CODEX_UPSTREAM_ERROR") throw error62;
+        useStateDbOnly = false;
+      }
+    }
+    return request2(params);
+  });
+}
 async function* codexThreadPages(request2) {
   const seen = /* @__PURE__ */ new Set();
   let cursor3;
@@ -116473,6 +116487,7 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
 
 // packages/plugin/src/codex/workspace-authority.ts
 import { readdir as readdir4, realpath as realpath4, stat as stat8 } from "node:fs/promises";
+import { homedir as codexHostHome } from "node:os";
 import { basename as basename7, isAbsolute as isAbsolute7, posix as posix4, relative as relative2, resolve as resolve6, win32 as win325 } from "node:path";
 
 // packages/plugin/src/workspace-path-guard.ts
@@ -116755,8 +116770,9 @@ var CODEX_PATH_GUARD_OPTIONS = {
   deniedCode: "CODEX_PATH_NOT_ALLOWED"
 };
 var CodexWorkspaceAuthorityService = class {
-  constructor(callUpstream) {
+  constructor(callUpstream, includeProjectless = false) {
     this.callUpstream = callUpstream;
+    this.includeProjectless = includeProjectless;
   }
   /**
    * Workspace authority is intentionally not cached after a request finishes:
@@ -116807,7 +116823,7 @@ var CodexWorkspaceAuthorityService = class {
     if (thread === void 0 || typeof thread.id !== "string") {
       throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread.");
     }
-    if (!await isAllowedCodexThread(thread, await this.readWorkspaceAuthority())) {
+    if (!await this.isKnownThreadAllowed(thread, await this.readWorkspaceAuthority())) {
       throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
     }
   }
@@ -116933,33 +116949,44 @@ var CodexWorkspaceAuthorityService = class {
     }
     return { projectIds, roots };
   }
-  async readKnownThreadUncached(threadId) {
+  readHistoryThread(threadId) {
+    return this.includeProjectless ? this.readKnownThreadUncached(threadId, true) : this.readKnownThread(threadId);
+  }
+  async readKnownThreadUncached(threadId, historyOnly = false) {
     const authority = await this.readWorkspaceAuthority();
     let result;
     try {
       result = await this.callUpstream("thread/read", { threadId, includeTurns: false });
     } catch (error62) {
       if (!isHistoryReadRecoverable(error62)) throw error62;
-      const listed = await this.findKnownThreadInList(threadId, authority);
+      const listed = await this.findKnownThreadInList(threadId, authority, historyOnly);
       if (listed === void 0) {
         throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
       }
       return { thread: listed, ...typeof listed.cwd === "string" && listed.cwd.length > 0 ? { cwd: listed.cwd } : {} };
     }
     const thread = extractThread(result);
-    if (thread === void 0 || thread.id !== threadId || !await isAllowedCodexThread(thread, authority)) {
+    if (thread === void 0 || thread.id !== threadId || !await this.isKnownThreadAllowed(thread, authority, historyOnly)) {
       throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
     }
     return { thread, ...typeof thread.cwd === "string" && thread.cwd.length > 0 ? { cwd: thread.cwd } : {} };
   }
+  async isKnownThreadAllowed(thread, authority, historyOnly = false) {
+    if (isThreadAllowedByWorkspaceAuthority(thread, authority)) return isAllowedCodexThread(thread, authority);
+    if (!this.includeProjectless || !isProjectlessThread(thread)) return false;
+    const listed = await this.findKnownThreadInList(thread.id, authority, historyOnly);
+    return listed !== void 0 && isProjectlessThread(listed) && listed.cwd === thread.cwd;
+  }
   threadPages() {
     return codexThreadPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params)));
   }
-  async findKnownThreadInList(threadId, authority) {
-    for await (const page of this.threadPages()) {
+  async findKnownThreadInList(threadId, authority, historyOnly) {
+    const pages = this.includeProjectless ? codexHistoryPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params))) : this.threadPages();
+    for await (const page of pages) {
       const thread = page.find((item) => item.id === threadId);
       if (thread !== void 0) {
-        return await isAllowedCodexThread(thread, authority) ? thread : void 0;
+        if (historyOnly && this.includeProjectless && isHomeHistory(thread)) return thread;
+        return await isAllowedCodexThread(thread, authority, void 0, this.includeProjectless) ? thread : void 0;
       }
     }
     return void 0;
@@ -117044,24 +117071,35 @@ async function filterProjectListByWorkspaceGuard(result, pathCheckCache) {
     data: filtered.filter((project2) => project2 !== void 0)
   };
 }
-async function isAllowedCodexThread(thread, authority, pathCheckCache) {
-  if (!isThreadAllowedByWorkspaceAuthority(thread, authority)) return false;
+function isProjectlessThread(thread) {
+  return typeof thread.id === "string" && thread.id.length > 0 && thread.projectId == null && thread.archived !== true && typeof thread.cwd === "string" && isAbsolute7(thread.cwd);
+}
+function isHomeHistory(thread) {
+  return isProjectlessThread(thread) && normalizeCodexPathForCompare(thread.cwd) === normalizeCodexPathForCompare(codexHostHome());
+}
+async function isAllowedCodexThread(thread, authority, pathCheckCache, includeProjectless = false) {
+  if (!isThreadAllowedByWorkspaceAuthority(thread, authority) && !(includeProjectless && isProjectlessThread(thread))) return false;
   const cwd2 = typeof thread.cwd === "string" && thread.cwd.length > 0 ? thread.cwd : void 0;
   if (cwd2 !== void 0 && !await isAllowedCodexWorkspacePath(cwd2, pathCheckCache)) return false;
   return true;
 }
-async function filterThreadListByWorkspaceAuthority(result, authority) {
+async function filterThreadListByWorkspaceAuthority(result, authority, includeProjectless = false) {
   if (!isRecord16(result) || !Array.isArray(result.data)) {
     throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread list.");
   }
   const records = result.data.filter((record15) => isRecord16(record15));
   const pathCheckCache = /* @__PURE__ */ new Map();
   const allowedFlags = await Promise.all(
-    records.map((record15) => isAllowedCodexThread(record15, authority, pathCheckCache))
+    records.map((record15) => isAllowedCodexThread(record15, authority, pathCheckCache, includeProjectless))
   );
   return {
     ...result,
-    data: records.filter((_, index) => allowedFlags[index] === true)
+    data: records.flatMap((thread, index) => {
+      if (allowedFlags[index]) return [thread];
+      if (!includeProjectless || !isHomeHistory(thread)) return [];
+      const { id: id7, name: name2, preview, updatedAt } = thread;
+      return [{ id: id7, name: name2, preview, updatedAt, historyOnly: true }];
+    })
   };
 }
 function isThreadAllowedByWorkspaceAuthority(thread, authority) {
@@ -117244,7 +117282,8 @@ async function handleThreadList(ctx, _connectionId, params) {
   const result = sanitizeThreadList(await ctx.callUpstream("thread/list", params));
   return filterThreadListByWorkspaceAuthority(
     result,
-    await ctx.workspaceAuthority.readWorkspaceAuthority(result.data)
+    await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && params.sourceKinds === void 0
   );
 }
 async function handleThreadStart(ctx, connectionId, params, assertCurrent, diagnosticScope) {
@@ -117723,8 +117762,9 @@ var CodexRemoteDomain = class {
     this.probeCache = probeCache;
     const callUpstream = (method, params, timeoutMs) => this.callUpstream(method, params, timeoutMs);
     this.workspaceAuthority = new CodexWorkspaceAuthorityService(callUpstream);
+    const chatAuthority = process.env.DSH_REMOTE_CODEX_INCLUDE_PROJECTLESS === "1" ? new CodexWorkspaceAuthorityService(callUpstream, true) : this.workspaceAuthority;
     this.historyReader = new CodexHistoryReader(
-      (threadId) => this.workspaceAuthority.readKnownThread(threadId),
+      (threadId) => chatAuthority.readHistoryThread(threadId),
       callUpstream,
       this.logger
     );
@@ -117764,7 +117804,7 @@ var CodexRemoteDomain = class {
       getPeerDeviceId: (connectionId) => this.peerDeviceIds.get(connectionId) ?? connectionId,
       hasSubscriber: (threadId) => this.hasSubscriber(threadId),
       callUpstream,
-      workspaceAuthority: this.workspaceAuthority,
+      workspaceAuthority: chatAuthority,
       historyReader: this.historyReader,
       frameBuffer: this.frameBuffer,
       approvalsAndTurns: this.approvalsAndTurns,
@@ -118144,6 +118184,7 @@ var CodexRemoteDomain = class {
     this.lastConfirmedPresets.clear();
     this.frameBuffer.clear();
     this.workspaceAuthority.reset();
+    if (this.rpcContext.workspaceAuthority !== this.workspaceAuthority) this.rpcContext.workspaceAuthority.reset();
     return this.approvalsAndTurns.resetAndCollectPending();
   }
   clearRestartTimer() {
@@ -139295,6 +139336,7 @@ var GuestRooms = class {
 
 // packages/plugin/src/hive/host.ts
 var maxDirectSessions = 8;
+var archivedCodexPrefix = "archived:";
 var hiveKey = external_exports.string().min(1).max(256);
 var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
 var hiveFolder = external_exports.string().min(1).max(4096);
@@ -139896,12 +139938,19 @@ var HiveHost = class {
     return goAcpHistory(page, workspacePath);
   }
   async codexHistory(threadId, cwd2, limit = 100) {
+    if (threadId.startsWith(archivedCodexPrefix)) {
+      if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== "1") throw new Error("unavailable");
+      threadId = threadId.slice(archivedCodexPrefix.length);
+    }
     const page = await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } });
     if (this.closed) throw new Error("closed");
     return goCodexHistory(page, threadId, cwd2);
   }
   async open(agent, target3, mode2, forRoom = false) {
     if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
+    if (agent.id === "codex" && target3.kind === "resume" && target3.sessionId.startsWith(archivedCodexPrefix)) {
+      throw new Error("history-only");
+    }
     if (this.closed || this.opening) throw new Error("busy");
     this.opening = true;
     try {
@@ -140045,7 +140094,8 @@ var HiveHost = class {
   async dispatch(req, visitor) {
     if (this.closed) throw new Error("closed");
     if (req.op === "list") return {
-      backends: this.agents().filter((a) => !req.only || req.only.includes(a.id)).map((a) => ({
+      // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
+      backends: this.agents().filter((a) => req.only ? req.only.includes(a.id) : !req.mode || a.id !== "dsh").map((a) => ({
         id: a.id,
         label: a.label,
         kind: a.id.startsWith("acp:") ? "acp" : "native",
@@ -140069,22 +140119,30 @@ var HiveHost = class {
       if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) };
       if (agent.id !== "codex") return { sessions: [] };
       const filter = req.cwd && req.cwd !== "~" ? { cwd: req.cwd } : {};
-      const threads = /* @__PURE__ */ new Map();
-      for await (const page of codexThreadPages((params) => this.peer.call({ method: "thread/list", params: { ...params, ...filter } }))) {
-        if (this.closed) throw new Error("closed");
-        for (const thread of page) {
-          const id7 = string4(thread.id);
-          if (id7 && !threads.has(id7)) threads.set(id7, thread);
-          if (threads.size === 100) break;
+      const sessions = /* @__PURE__ */ new Map();
+      const collect = async (archived) => {
+        for await (const page of codexHistoryPages((params) => this.peer.call({ method: "thread/list", params: { ...params, ...filter, archived } }))) {
+          if (this.closed) throw new Error("closed");
+          for (const thread of page) {
+            const id7 = string4(thread.id);
+            if (!id7) continue;
+            const updatedAt = goCodexUpdatedAt(thread.updatedAt);
+            const previous = sessions.get(id7);
+            if (previous && (archived || (previous.updatedAt ?? -1) >= (updatedAt ?? -1))) continue;
+            const label = string4(thread.name) || string4(thread.preview)?.slice(0, 256);
+            const prefix = archived ? req.lang === "zh" ? "[\u5F52\u6863\xB7\u53EA\u8BFB] " : "[Archived] " : thread.historyOnly === true ? req.lang === "zh" ? "[\u53EA\u8BFB] " : "[Read only] " : "";
+            sessions.set(id7, {
+              id: archived ? archivedCodexPrefix + id7 : id7,
+              cwd: thread.cwd,
+              title: prefix ? prefix + (label || id7) : label,
+              updatedAt
+            });
+          }
         }
-        if (threads.size === 100) break;
-      }
-      return { sessions: Array.from(threads, ([id7, thread]) => ({
-        id: id7,
-        cwd: thread.cwd,
-        title: thread.name ?? thread.preview,
-        updatedAt: goCodexUpdatedAt(thread.updatedAt)
-      })) };
+      };
+      await collect(false);
+      if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS === "1") await collect(true);
+      return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) };
     }
     if (req.op === "open") {
       return (await this.open(this.agent(req.backend), req.target, req.mode)).view();
