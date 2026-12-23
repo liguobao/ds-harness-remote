@@ -21,6 +21,13 @@ import { disconnected } from './store-state'
 /** Connection actions use the store's single connection/session runtime. */
 const RELAY_DOWNGRADE_MS = 10 * 60_000
 
+function clearRelayDowngrade(current: AppState['relayDowngrades'], signature: string): AppState['relayDowngrades'] {
+  if (!current || !(signature in current)) return current
+  const next = { ...current }
+  delete next[signature]
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
 // A relay downgrade is remembered per route signature (the transport table the
 // network resolves to), so a failure learned on cellular cannot suppress LAN
 // negotiation back on Wi-Fi, while one learned on Wi-Fi applies on Wi-Fi. The
@@ -131,11 +138,13 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         sessionModels: undefined,
         error: undefined,
       }))
-      // Signature of the route this attempt rides, captured when the transport
-      // table is resolved below and reused by the failure handler, which runs
-      // outside the try scope. Empty until resolved; a transport-stage failure
-      // can only happen after resolution.
       let routeSignature = ''
+      let relayOnly = false
+      const releaseFailedRelay = () => {
+        if (relayOnly && get().relayDowngrades?.[routeSignature]) {
+          set(state => ({ relayDowngrades: clearRelayDowngrade(state.relayDowngrades, routeSignature) }))
+        }
+      }
       try {
         await runtime.connection.prepareConnection(recovering)
         if (generation !== runtime.connectionGeneration) return false
@@ -158,8 +167,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         // can replace this route before close, never a transient NetInfo event.
         routeSignature = requestedTransports.join('+')
         const cooldownUntil = get().relayDowngrades?.[routeSignature]?.until ?? 0
-        const relayOnlyActive = cooldownUntil > Date.now()
-        const forceRelay = options.forceRelay === true || preference === 'relay' || relayOnlyActive
+        const relayOnlyActive = preference === 'auto' && cooldownUntil > Date.now()
+        const forceRelay = (preference === 'auto' && options.forceRelay === true) || preference === 'relay' || relayOnlyActive
+        relayOnly = forceRelay && preference === 'auto'
         const preferredTransports = forceRelay ? ['relay'] as const : requestedTransports
         if (generation !== runtime.connectionGeneration) return false
         connectionLog('route', {
@@ -203,6 +213,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               if (generation !== runtime.connectionGeneration) return
               void get().refreshConnectionNetworkDetails()
             },
+            onFollowInterrupted: matches => {
+              const selected = get().selectedSession
+              if (generation !== runtime.connectionGeneration || !selected || !matches(selected.sessionId)
+                || selected.backend === 'codex' || isAcpManagedBackend(selected.backend)) return
+              runtime.scheduleSessionRestore(selected, 0, 0)
+            },
             onOpencodeArchived: nativeId => {
               if (generation !== runtime.connectionGeneration) return
               const sessionId = `opencode:${nativeId}`
@@ -225,6 +241,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             onClose: closeOptions => {
               if (generation !== runtime.connectionGeneration) return
               const stage = get().connectionStage
+              if (stage === 'transport' || stage === 'secure' || stage === 'loading') releaseFailedRelay()
               connectionLog('route', { generation, phase: 'closed', stage, transport: closeOptions?.lastTransport,
                 retryable: closeOptions?.retryable !== false, durationMs: Date.now() - startedAt })
               if (closeOptions?.rediscoverGateway || stage === 'transport' || stage === 'secure') void persistGateway(routeKey, null)
@@ -243,7 +260,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                 // reconnects instantly over the relay instead of re-climbing
                 // LAN -> P2P -> TURN every time.
                 const learnedTransport = closeOptions?.lastTransport
-                if (learnedTransport === 'lan' || learnedTransport === 'p2p' || learnedTransport === 'turn') {
+                if (closeOptions?.retryable !== false && !closeOptions?.rediscoverGateway
+                  && (learnedTransport === 'lan' || learnedTransport === 'p2p' || learnedTransport === 'turn')) {
                   set(state => ({
                     relayDowngrades: recordRelayDowngrade(state.relayDowngrades,
                       confirmedRoute?.generation === generation ? confirmedRoute.signature : routeSignature, learnedTransport),
@@ -294,15 +312,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         const connectedStats = runtime.connection.getStats() ?? { mode: 'Relay', connected: true }
         // A non-Relay success proves this route works again: drop only this
         // route's downgrade memory. Other routes keep theirs.
-        const clearedDowngrades = (() => {
-          const current = get().relayDowngrades
-          // No entry for this route: leave the record exactly as it is. Returning
-          // undefined here would erase every other route's memory along with it.
-          if (current === undefined || !(routeSignature in current)) return current
-          const next = { ...current }
-          delete next[routeSignature]
-          return Object.keys(next).length > 0 ? next : undefined
-        })()
+        const clearedDowngrades = clearRelayDowngrade(get().relayDowngrades, routeSignature)
         set({
           hostDescriptor,
           agentsOnly,
@@ -360,6 +370,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           generation, phase: 'failed', stage: failedStage, durationMs: Date.now() - startedAt,
           reason: connectionFailure(error), code: errorCode, retryable,
         })
+        releaseFailedRelay()
         if (failedStage === 'transport' || failedStage === 'secure') await persistGateway(routeKey, null)
         if (generation !== runtime.connectionGeneration) return false
         await runtime.connection.close({ preserveRecovery: recovering && !isSessionAuthError(error) })
@@ -369,9 +380,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           return false
         }
         const message = friendlyError(error)
-        // Failure inside transport negotiation means P2P/TURN could not
-        // establish: remember relay-only so the automatic retry (and the next
-        // manual attempt) skips the multi-second WebRTC wait entirely.
         set({
           connection: {
             phase: 'offline',
@@ -381,7 +389,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             ...(retryable !== undefined ? { retryable } : {}),
           },
           connectionStage: undefined,
-          ...(failedStage === 'transport' ? { relayDowngrades: recordRelayDowngrade(get().relayDowngrades, routeSignature, 'transport') } : {}),
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
           acpMessageForkSupported: false,
@@ -423,7 +430,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     async resumeConnection(reason = 'foreground') {
       const sequence = ++resumeSequence
       const { selectedDevice, connection } = get()
-      if (selectedDevice === undefined || get().reauthRequired) return
+      if (selectedDevice === undefined || get().reauthRequired || !isAppActive()) return
       if (connection.phase === 'offline') {
         if (connection.retryable === false) return
         await get().reconnect()
@@ -437,7 +444,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       })
       // onClose hands an offline carrier to the jittered recovery owner. A
       // late health result must not compete with it or bypass its budget.
-      const stillCurrent = () => sequence === resumeSequence && generation === runtime.connectionGeneration
+      const stillCurrent = () => sequence === resumeSequence && generation === runtime.connectionGeneration && isAppActive()
         && !get().reauthRequired && get().selectedDevice?.deviceId === selectedDevice.deviceId
         && get().connection.phase === 'connected'
       const restoreHealthySessionState = async () => {

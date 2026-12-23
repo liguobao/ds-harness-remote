@@ -7,6 +7,7 @@ import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-b
 import * as browseMemory from '../services/browse-memory'
 import { codexModelSelectionFromSession, loadCodexModels } from '../services/codex'
 import { cursorNativeId } from '../services/cursor'
+import { connectionLog } from '../services/connection-log'
 import { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveRecentWorkspaces } from '../services/storage'
 import type { ModelSelection, MuxStreamFrame, RemoteSession, SessionModels, WorkspaceShortcut, WorkspaceView } from '../types'
@@ -138,7 +139,48 @@ export class SessionRuntime {
   private catalogSyncInFlight = false
   private catalogSyncQueued = false
 
-  constructor(private readonly store: StoreAccess) {}
+  constructor(private readonly store: StoreAccess, private readonly subscribe?: (listener: () => void) => () => void) {}
+
+  /** Wait for the current operation without spending another read or replacing a new session. */
+  scheduleSessionRestore(session: RemoteSession, attempt: number, delayMs: number): void {
+    const generation = this.connectionGeneration
+    const load = this.sessionLoadGeneration
+    const host = this.store.get().selectedDevice?.deviceId
+    const signal = this.sessionReadAbort?.signal
+    let unsubscribe: (() => void) | undefined
+    const cancel = () => {
+      clearTimeout(timer)
+      unsubscribe?.()
+      unsubscribe = undefined
+      signal?.removeEventListener('abort', cancel)
+    }
+    const restore = () => {
+      const state = this.store.get()
+      const selected = state.selectedSession
+      if (signal?.aborted || generation !== this.connectionGeneration || load !== this.sessionLoadGeneration
+        || state.reauthRequired || state.connection.phase !== 'connected' || !host || state.selectedDevice?.deviceId !== host
+        || selected?.sessionId !== session.sessionId || selected.backend !== session.backend) return cancel()
+      if (state.busyAction) {
+        if (!unsubscribe) {
+          connectionLog('session-restore', { generation, phase: 'paused', reason: 'busy', attempt })
+          unsubscribe = this.subscribe?.(restore)
+        }
+        return
+      }
+      unsubscribe?.()
+      unsubscribe = undefined
+      if (this.reconnectFlight) {
+        connectionLog('session-restore', { generation, phase: 'paused', reason: 'reconnect', attempt })
+        void this.reconnectFlight.then(restore, restore)
+        return
+      }
+      cancel()
+      void state.openSession(selected, { fillCompletedTurn: false, recoveryAttempt: attempt })
+    }
+    connectionLog('session-restore', { generation, phase: 'scheduled', attempt, delayMs })
+    const timer = setTimeout(restore, delayMs)
+    signal?.addEventListener('abort', cancel, { once: true })
+  }
 
   /** Keep native list scheduling outside the synchronous encrypted receive path. */
   enqueueCodexFrame(generation: number, frame: { method: string; params: unknown }): void {

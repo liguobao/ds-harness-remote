@@ -23,7 +23,7 @@ import { createWorkspaceActions } from './workspace-actions'
 const runtime: SessionRuntime = new SessionRuntime({
   get: (): AppState => useAppStore.getState(),
   set: partial => useAppStore.setState(partial),
-})
+}, listener => useAppStore.subscribe(listener))
 
 /** Only exposes the authenticated native carrier of the current connection. */
 export const requireProxy = () => runtime.connection.requireProxy()

@@ -17,7 +17,6 @@ import {
   classifyControlClose,
   dshWebLanGrantSchema,
   sameLinkIpv6PairSchema,
-  wireFromTransportTier,
 } from '@ds-harness-remote/protocol'
 import { LanUploadRoutes } from './lan-upload'
 import { nativeWebSocketSender } from './native-websocket-binary'
@@ -70,6 +69,10 @@ function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
 // schedule period so probes never overlap, and still retires a truly silent
 // carrier after the confirmation probe.
 const HEALTH_PROBE_TIMEOUT_MS = 15_000
+const TRANSIENT_STREAM_FAILURES = new Set([
+  'RPC_TIMEOUT', 'STREAM_TIMEOUT', 'CONNECTION_FAILED', 'DISCONNECTED', 'internal',
+  'gateway/service-unavailable', 'gateway/invocation-unavailable',
+])
 const SUSPENDED_PROBE_TIMEOUT_MS = 2_000
 // A health timer delayed this far past its deadline means the JS runtime was
 // suspended; the carrier it guards cannot be trusted to have survived.
@@ -82,6 +85,7 @@ type RemoteHarnessClient = HarnessAlphaClient
 export interface AndroidConnectionOptions {
   /** Process-local counter only, unrelated to device or connection IDs. */
   generation?: number
+  onFollowInterrupted?: (matches: (sessionId: string) => boolean) => void
   onOpencodeArchived?: (sessionId: string) => void
   preferredTransports?: Array<'lan' | 'p2p' | 'turn' | 'relay'>
   forceRelay?: boolean
@@ -183,7 +187,6 @@ export class AndroidRemoteConnection {
     advance('control')
     this.onOpencodeArchived = options.onOpencodeArchived
     this.muxHandler = onFrame
-    let webRtcFallback = false
     let retryableClose = true
     let rediscoverGateway = false
     let lastTransport: 'lan' | 'p2p' | 'turn' | 'relay' | undefined
@@ -231,7 +234,8 @@ export class AndroidRemoteConnection {
         retryableClose = event.reason !== 'invalid-control-frame'
           && !(event.closeCode !== undefined && !retryableControlClose && (event.closeCode >= 4000
             || [1002, 1003, 1007, 1008, 1009].includes(event.closeCode)))
-        if (event.transport !== undefined) lastTransport = event.transport
+        // Only a data-channel loss can teach the route a WebRTC cooldown.
+        lastTransport = event.reason === 'webrtc-closed' ? event.transport : undefined
         connectionLog('disconnect', {
           attempt, reason: event.reason, closeCode: event.closeCode, transport: event.transport,
           code: event.errorCode, retryable: retryableClose, durationMs: Date.now() - startedAt,
@@ -239,7 +243,6 @@ export class AndroidRemoteConnection {
         })
       },
       onWebRtcFallback: (error, diagnostics) => {
-        webRtcFallback = true
         options.onWebRtcFallback?.()
         // Do not include credentials, SDP, prompts, or tunnel payloads.
         connectionLog('fallback', { attempt, reason: connectionFailure(error),
@@ -313,6 +316,7 @@ export class AndroidRemoteConnection {
         this.onOpencodeArchived = undefined
         this.acpBackends.clear()
         this.sessionTools = undefined
+        lastTransport ??= secure.failedUpgradeTransport
         options.onClose?.({ retryable: retryableClose, ...(rediscoverGateway && { rediscoverGateway }), ...(lastTransport !== undefined ? { lastTransport } : {}) })
       })
       await core.connect()
@@ -348,9 +352,8 @@ export class AndroidRemoteConnection {
           rtcFactory,
           fetchIceServers: options.fetchIceServers,
           negotiateTimeoutMs: 6_000,
-          onUpgraded: mode => {
+          onUpgraded: () => {
             if (this.core !== core) return
-            lastTransport = wireFromTransportTier(mode)
             options.onTransportUpgraded?.()
           },
           onTelemetry: t => {
@@ -379,13 +382,8 @@ export class AndroidRemoteConnection {
       }
       const emitFrame = (frame: MuxStreamFrame) => {
         if (this.core !== core) return
-        if (frame.payload.type === 'stream/closed' && frame.payload.reason === 'failed') {
-          // A live carrier failure is an offline channel, even if its socket
-          // still answers. Reconnect will create a fresh follow subscription.
-          void this.close()
-          options.onClose?.()
-          return
-        }
+        // The typed stream observer below owns recovery, including unexpected completion.
+        if (frame.payload.type === 'stream/closed') return
         this.muxHandler?.(frame)
       }
       this.compactHistorySupported = features.capabilities.includes('remote.history.compact.v1')
@@ -416,18 +414,57 @@ export class AndroidRemoteConnection {
           { store: compactionStore, scope: host.deviceId },
           'timeline',
         )
-        alpha.onStreamEnd = (stream, outcome, code) => {
+        const retries = new Map<string, number[]>()
+        const timers = new Set<ReturnType<typeof setTimeout>>()
+        const retire = (retryable: boolean) => {
+          if (this.core !== core) return
+          void this.close().catch(() => undefined)
+          options.onClose?.({ retryable })
+        }
+        alpha.onStreamEnd = (stream, outcome, code, context) => {
           if (this.core !== core) return
           connectionLog(outcome === 'failed' ? 'stream-failed' : 'stream-ended', {
-            attempt, stream, outcome, code, durationMs: Date.now() - startedAt,
+            attempt, stream, outcome, code, retryable: context?.retryable, durationMs: Date.now() - startedAt,
           })
+          // Do not redial on a refusal, replaced identity or protocol failure.
+          if (context?.retryable === false) return retire(false)
+          if (outcome === 'failed' && !TRANSIENT_STREAM_FAILURES.has(code ?? '')) {
+            retire(code === 'TRANSPORT_CLOSED' || code === 'CLIENT_CLOSED' || code === 'RATE_LIMITED')
+            return
+          }
+          const now = Date.now()
+          const recent = (retries.get(stream) ?? []).filter(time => now - time < 60_000)
+          if (recent.length >= 2) {
+            retire(true)
+            return
+          }
+          const delayMs = Math.round((recent.length ? 3_000 : 500) + Math.random() * 1_000)
+          retries.set(stream, [...recent, now])
+          connectionLog('recovery', { phase: 'scheduled', stream, attempt: recent.length + 1, delayMs })
+          const timer = setTimeout(() => {
+            timers.delete(timer)
+            if (this.core !== core) return
+            void this.checkHealth().then(healthy => {
+              if (this.core !== core) return
+              if (!healthy) return retire(true)
+              connectionLog('recovery', { phase: 'starting', stream, attempt: recent.length + 1 })
+              if (stream !== 'follow') alpha.start(stream)
+              else if (context?.matchesFollow && options.onFollowInterrupted) options.onFollowInterrupted(context.matchesFollow)
+              else retire(true)
+            }).catch(() => retire(true))
+          }, delayMs)
+          timers.add(timer)
         }
         alpha.start()
         // Reconcile attempts persisted before the disconnect. This only queries
         // the Host; it never submits a new compaction.
         void alpha.resumeCompactions().catch(() => undefined)
         this.proxy = alpha
-        this.closeMux = async (notifyRemote = true) => { await alpha.close(notifyRemote) }
+        this.closeMux = async (notifyRemote = true) => {
+          for (const timer of timers) clearTimeout(timer)
+          timers.clear()
+          await alpha.close(notifyRemote)
+        }
       } else if (!features.agentsOnly || features.apiProxy) {
         throw new Error('The remote Host exposes no supported Harness transport.')
       }

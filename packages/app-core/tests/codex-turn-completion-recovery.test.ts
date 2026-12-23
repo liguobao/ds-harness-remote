@@ -23,6 +23,7 @@ vi.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success', Warning: 'warning' },
 }))
 vi.mock('../src/services/network-route', () => ({
+  isAppActive: () => true,
   resolveAutomaticPreferredTransports: async () => ['relay'] as const,
 }))
 vi.mock('../src/services/server-session', () => ({

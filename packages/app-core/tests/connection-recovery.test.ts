@@ -271,9 +271,53 @@ describe('foreground carrier recovery', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       expect(reconnect).toHaveBeenCalledTimes(8)
       expect(reconnect.mock.calls.map(([options]) => options)).toEqual(
-        Array.from({ length: 8 }, () => preference === 'auto' ? { forceRelay: true } : {}),
+        Array.from({ length: 8 }, (_, i) => preference === 'auto' && i === 0 ? { forceRelay: true } : {}),
       )
     } })), prepare)
+  })
+
+  it('preserves the retry deadline across live route changes and recovers from repeated short connections', async () => {
+    state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+    recovery.update()
+    for (let i = 0; i < 10; i++) {
+      offline()
+      await vi.advanceTimersByTimeAsync(4_000)
+      recovery.setNetworkAvailable(true, true)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(reconnect).toHaveBeenCalledTimes(i)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledTimes(i + 1)
+      state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+      recovery.update()
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+    expect(exhausted).not.toHaveBeenCalled()
+  })
+
+  it('brings a long foreground backoff forward on a new route without repeatedly postponing it', async () => {
+    offline()
+    await vi.advanceTimersByTimeAsync(171_000)
+    expect(reconnect).toHaveBeenCalledTimes(8)
+    recovery.setNetworkAvailable(true, true)
+    await vi.advanceTimersByTimeAsync(4_000)
+    recovery.setNetworkAvailable(true, true)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(reconnect).toHaveBeenCalledTimes(9)
+  })
+
+  it('releases a service reacquired by a failed low-frequency probe and never extends background retries', async () => {
+    offline()
+    await vi.advanceTimersByTimeAsync(171_000)
+    expect(reconnect).toHaveBeenCalledTimes(8)
+    expect(exhausted).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(reconnect).toHaveBeenCalledTimes(9)
+    expect(reconnect).toHaveBeenLastCalledWith({})
+    expect(exhausted).toHaveBeenCalledTimes(2)
+    recovery.setBackground(true)
+    await vi.advanceTimersByTimeAsync(360_000)
+    expect(reconnect).toHaveBeenCalledTimes(9)
+    expect(exhausted).toHaveBeenCalledTimes(2)
   })
 
   it('cancels stale retries on lifecycle, identity and security transitions', async () => {
@@ -328,7 +372,7 @@ describe('foreground carrier recovery', () => {
     await vi.advanceTimersByTimeAsync(5_000)
     expect(reconnect).toHaveBeenLastCalledWith({})
     await vi.advanceTimersByTimeAsync(9_000)
-    expect(reconnect).toHaveBeenLastCalledWith({ forceRelay: true })
+    expect(reconnect).toHaveBeenLastCalledWith({})
     recovery.setActive(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(reconnect).toHaveBeenCalledTimes(3)

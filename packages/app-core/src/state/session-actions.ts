@@ -58,6 +58,7 @@ function transientRestoreFailure(error: unknown): boolean {
   if (!('code' in error) || error.code === undefined) return isRpcTimeoutError(error)
   return isRecoverableTransportError(error) || isStreamTimeoutError(error)
     || error.code === 'RPC_TIMEOUT' || error.code === 'CONNECTION_FAILED'
+    || error.code === 'gateway/service-unavailable' || error.code === 'gateway/invocation-unavailable'
 }
 const CODEX_CONTEXT_PROMPTS = 8
 export const cachedSnapshotItems = new WeakSet<ChatItem>()
@@ -1332,21 +1333,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           if (!window || !retryable) return false
           const [start, end] = window
           const delayMs = Math.round(start + Math.random() * (end - start))
-          connectionLog('session-restore', { generation: connectionGeneration, phase: 'scheduled', attempt: attempt + 1, delayMs })
-          const timer = setTimeout(() => {
-            const state = get()
-            const selected = state.selectedSession
-            if (!current() || state.reauthRequired || state.connection.phase !== 'connected'
-              || state.selectedDevice?.deviceId !== hostId || selected?.sessionId !== session.sessionId
-              || selected.backend !== session.backend) return
-            if (state.busyAction || runtime.reconnectFlight) {
-              connectionLog('session-restore', { generation: connectionGeneration, phase: 'aborted',
-                reason: state.busyAction ? 'busy' : 'reconnect', attempt: attempt + 1 })
-              return
-            }
-            void state.openSession(selected, { fillCompletedTurn: false, recoveryAttempt: attempt + 1 })
-          }, delayMs)
-          readAbort.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+          runtime.scheduleSessionRestore(session, attempt + 1, delayMs)
           return false
         }
         // A subagent address that never answers must not burn a full reconnect

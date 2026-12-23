@@ -21,10 +21,10 @@ const { proxy, transport, storage, authenticate, acp, codex, botDispatch, networ
   codex: { request: vi.fn(), subscribe: vi.fn() },
   authenticate: vi.fn(),
   botDispatch: vi.fn(),
-  network: { preferred: ['relay'] as Array<'lan' | 'p2p' | 'turn' | 'relay'> },
+  network: { active: true, preferred: ['relay'] as Array<'lan' | 'p2p' | 'turn' | 'relay'> },
 }))
 vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' } }))
-vi.mock('../src/services/network-route', () => ({ resolveAutomaticPreferredTransports: async () => network.preferred }))
+vi.mock('../src/services/network-route', () => ({ isAppActive: () => network.active, resolveAutomaticPreferredTransports: async () => network.preferred }))
 vi.mock('../src/services/connection', async () => {
   const { BotRemoteClient } = await import('../src/services/bot-catalog')
   return { AndroidRemoteConnection: class {
@@ -79,6 +79,7 @@ const page = (events: HistoryEntry[], throughSeq = 10) => ({ events, throughSeq,
 const prepareScenario1 = () => {
   vi.resetAllMocks()
   transport.statsMode = 'Relay'
+  network.active = true
   network.preferred = ['relay']
   transport.checkHealth.mockResolvedValue(true)
   transport.getNetworkDetails.mockResolvedValue(undefined)
@@ -826,6 +827,24 @@ describe('session restore state machine', () => {
       expect(proxy.sessionHistory).toHaveBeenCalledOnce()
     }))
 
+  it('resumes a delayed read once the app is idle without reviving a stale selection', async () => {
+    await runScenarios(['idle', 'changed', 'follow'].map(outcome => ({ name: outcome, run: () => withRecoveryClock(async () => {
+      useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
+      if (outcome !== 'follow') proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
+      await useAppStore.getState().reconnect()
+      useAppStore.setState({ busyAction: 'send-message' })
+      if (outcome === 'follow') transport.connect.mock.calls[0]![5].onFollowInterrupted((id: string) => id === 's1')
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(proxy.sessionHistory).toHaveBeenCalledOnce()
+      if (outcome === 'changed') useAppStore.setState({ selectedSession: { ...session, sessionId: 's2' } })
+      useAppStore.setState({ busyAction: undefined })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(proxy.sessionHistory).toHaveBeenCalledTimes(outcome === 'changed' ? 1 : 2)
+      expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+      expect(transport.connect).toHaveBeenCalledOnce()
+    }) })), prepareScenario1)
+  })
+
   it('bounds read-only recovery on the same carrier and rejects stale or terminal retries', async () => {
     await runScenarios(['recovers', 'exhausted', 'refused', 'reauth', 'disconnect', 'changed-host', 'changed-session',
       'new-load', 'new-connection', 'sending'].map(outcome => ({ name: outcome, run: () => withRecoveryClock(async () => {
@@ -985,6 +1004,28 @@ describe('session restore state machine', () => {
     expect(second.preferredTransports).toEqual(['relay'])
     expect(useAppStore.getState().relayDowngrades?.['lan+p2p+turn+relay']?.until).toBeGreaterThan(Date.now())
   })
+  it('releases only the failed Relay route and never learns a downgrade from a control failure', async () => {
+    await runScenarios(['failed', 'closed', 'control', 'turn'].map(outcome => ({ name: outcome, run: async () => {
+      network.preferred = ['lan', 'p2p', 'turn', 'relay']
+      const entry = { until: Date.now() + 600_000, learnedTransport: 'p2p' }
+      useAppStore.setState({
+        config: { baseUrl: 'https://primary.example' } as never, identity: {} as never,
+        transportPreference: outcome === 'turn' ? 'turn' : 'auto',
+        relayDowngrades: { 'p2p+turn+relay': entry, ...(outcome === 'control' ? {} : { 'lan+p2p+turn+relay': entry }) },
+      })
+      const device = { deviceId: 'host' } as never
+      transport.connect.mockImplementationOnce(async (...args) => {
+        if (outcome === 'closed') args[5].onClose({ retryable: true })
+        throw new Error('network timeout')
+      })
+      expect(await useAppStore.getState().connectDevice(device, { forceRelay: outcome === 'turn' })).toBe(false)
+      expect(transport.connect.mock.calls[0]![5].forceRelay).toBe(outcome === 'failed' || outcome === 'closed')
+      expect(useAppStore.getState().relayDowngrades?.['p2p+turn+relay']).toEqual(entry)
+      expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+      expect(transport.connect.mock.calls[1]![5].preferredTransports).toEqual(outcome === 'turn' ? ['turn', 'relay'] : network.preferred)
+    } })), prepareScenario1)
+  })
+
   it('lets an expired downgrade fall back to automatic transport selection', async () => {
     prepareScenario1()
     network.preferred = ['lan', 'p2p', 'turn', 'relay']
@@ -1423,7 +1464,7 @@ describe('session restore state machine', () => {
     }
   })
   it('probes a handoff before reconnecting and ignores superseded checks', async () => {
-    await runScenarios(['healthy', 'dead', 'superseded'].map(outcome => ({ name: outcome, run: async () => {
+    await runScenarios(['healthy', 'dead', 'superseded', 'background'].map(outcome => ({ name: outcome, run: async () => {
       useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
       let finish!: (healthy: boolean) => void
       transport.checkHealth.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
@@ -1431,11 +1472,12 @@ describe('session restore state machine', () => {
       expect(transport.checkHealth).toHaveBeenCalledWith(2_000, { fresh: true })
       expect(transport.connect).not.toHaveBeenCalled()
       if (outcome === 'superseded') await useAppStore.getState().resumeConnection('route-change')
+      if (outcome === 'background') network.active = false
       if (outcome === 'dead') transport.checkHealth.mockResolvedValueOnce(false)
       finish(outcome === 'healthy')
       await previous
       expect(transport.connect).toHaveBeenCalledTimes(outcome === 'dead' ? 1 : 0)
-      expect(transport.checkHealth).toHaveBeenCalledTimes(outcome === 'healthy' ? 1 : 2)
+      expect(transport.checkHealth).toHaveBeenCalledTimes(outcome === 'healthy' || outcome === 'background' ? 1 : 2)
       expect(proxy.sessionPrompt).not.toHaveBeenCalled()
     } })), prepareScenario1)
   })
