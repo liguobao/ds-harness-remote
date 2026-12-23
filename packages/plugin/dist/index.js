@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes19, createHash: createHash12 } = __require("crypto");
+    var { randomBytes: randomBytes20, createHash: createHash13 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2816,7 +2816,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort2 = isSecure ? 443 : 80;
-      const key = randomBytes19(16).toString("base64");
+      const key = randomBytes20(16).toString("base64");
       const request2 = isSecure ? https2.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash12("sha1").update(key + GUID).digest("base64");
+        const digest = createHash13("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash12 } = __require("crypto");
+    var { createHash: createHash13 } = __require("crypto");
     var extension3 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash12("sha1").update(key + GUID).digest("base64");
+        const digest = createHash13("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -11619,9 +11619,9 @@ var init_lib = __esm({
     };
     ({ decode: decode4, encode: encode4, types: types5 } = binaryData_exports);
     ClientHello = class _ClientHello {
-      constructor(clientVersion, random, sessionId, cookie, cipherSuites2, compressionMethods, extensions) {
+      constructor(clientVersion, random2, sessionId, cookie, cipherSuites2, compressionMethods, extensions) {
         this.clientVersion = clientVersion;
-        this.random = random;
+        this.random = random2;
         this.sessionId = sessionId;
         this.cookie = cookie;
         this.cipherSuites = cipherSuites2;
@@ -12477,9 +12477,9 @@ var init_lib = __esm({
     };
     ({ decode: decode13, encode: encode13, types: types14 } = binaryData_exports);
     ServerHello = class _ServerHello {
-      constructor(serverVersion, random, sessionId, cipherSuite, compressionMethod, extensions) {
+      constructor(serverVersion, random2, sessionId, cipherSuite, compressionMethod, extensions) {
         this.serverVersion = serverVersion;
-        this.random = random;
+        this.random = random2;
         this.sessionId = sessionId;
         this.cipherSuite = cipherSuite;
         this.compressionMethod = compressionMethod;
@@ -25420,9 +25420,9 @@ var init_lib = __esm({
         }
         this.unselectLocalRestart();
         const usernameFragment = randomBytes9(6).toString("base64url");
-        const random = randomBytes9(24).toString("base64url");
+        const random2 = randomBytes9(24).toString("base64url");
         const prefix = this.connection.options.localPasswordPrefix ?? "";
-        const password = prefix + random.slice(prefix.length);
+        const password = prefix + random2.slice(prefix.length);
         const candidates = this.iceGather.localCandidates.map((candidate) => {
           const copy = Object.assign(
             new IceCandidate(
@@ -65284,6 +65284,9 @@ var connectionAdmissionGrantResultSchema = external_exports.object({
 var connectionAdmissionApprovalParamsSchema = external_exports.object({}).strict();
 var connectionAdmissionTokenResultSchema = connectionAdmissionGrantResultSchema;
 var connectionAdmissionApprovalResultSchema = connectionAdmissionGrantResultSchema;
+function isConnectionAdmissionMethod(method) {
+  return CONNECTION_ADMISSION_METHODS.includes(method);
+}
 function canonicalConnectionAdmissionOrigin(value) {
   if (typeof value !== "string" || value.length === 0 || value !== value.trim()) {
     throw new TypeError("Admission origin must be a non-empty URL origin.");
@@ -68919,7 +68922,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
   });
   const { prehash } = eddsaOpts;
   const { BASE, Fp: Fp2, Fn: Fn2 } = Point;
-  const randomBytes19 = eddsaOpts.randomBytes || randomBytes2;
+  const randomBytes20 = eddsaOpts.randomBytes || randomBytes2;
   const adjustScalarBytes3 = eddsaOpts.adjustScalarBytes || ((bytes) => bytes);
   const domain2 = eddsaOpts.domain || ((data2, ctx, phflag) => {
     _abool2(phflag, "phflag");
@@ -69001,7 +69004,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     signature: 2 * _size2,
     seed: _size2
   };
-  function randomSecretKey(seed = randomBytes19(lengths.seed)) {
+  function randomSecretKey(seed = randomBytes20(lengths.seed)) {
     return _abytes2(seed, lengths.seed, "seed");
   }
   function keygen(seed) {
@@ -71325,18 +71328,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes19, length) {
-  if (randomBytes19 === void 0)
+function probeRandomBytes(randomBytes20, length) {
+  if (randomBytes20 === void 0)
     return void 0;
-  afunction(randomBytes19, "randomBytes");
+  afunction(randomBytes20, "randomBytes");
   try {
-    const probe = randomBytes19(length);
+    const probe = randomBytes20(length);
     if (!isBytes3(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes19;
+  return randomBytes20;
 }
 function validateMSMPoints2(points, c) {
   aarray(points, "points");
@@ -71429,9 +71432,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point, randomBytes19) {
+  constructor(Point, randomBytes20) {
     validatePointCons(Point);
-    this.randomBytes = probeRandomBytes(randomBytes19, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes20, BLIND_BYTES);
     this.Point = Point;
     this.BASE = Point.BASE;
     this.ZERO = Point.ZERO;
@@ -71702,7 +71705,7 @@ function edwards2(params, extraOpts = {}) {
   if (FpLegendre2(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject2(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes19 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
+  const randomBytes20 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
   const MASK = _2n6 << BigInt(Fp2.BYTES * 8) - _1n10;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -71963,7 +71966,7 @@ function edwards2(params, extraOpts = {}) {
     }
   }
   const normalize2 = (points) => normalizeZ2(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes19);
+  const wnaf = new ScalarMultiplier(Point, randomBytes20);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -98689,7 +98692,8 @@ var LEGACY_IDENTITY_RECORD_NAMES = /* @__PURE__ */ new Set([
   "authorization-generation.json",
   "server-credentials.json.refresh-lock",
   "host-pairing.json",
-  "pairing-host-only.json"
+  "pairing-host-only.json",
+  "host-admission.json"
 ]);
 var IdentityInvalidError = class extends SafeCodedError {
   constructor(message, code = "IDENTITY_INVALID") {
@@ -99687,7 +99691,7 @@ async function isExitedLockArtifact(path) {
 function isPeerTempArtifact(name2) {
   return /^trusted-peers\.json\.[1-9]\d*\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/.test(name2);
 }
-var OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
+var OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json|host-admission\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
 function isOwnedTempArtifact(name2) {
   return OWNED_TEMP_ARTIFACT_PATTERN.test(name2);
 }
@@ -125967,8 +125971,8 @@ async function querySqliteJson(dbPath, sql, params = []) {
   }
   try {
     const { execFile: execFile7 } = await import("node:child_process");
-    const { promisify: promisify8 } = await import("node:util");
-    const execFileAsync3 = promisify8(execFile7);
+    const { promisify: promisify9 } = await import("node:util");
+    const execFileAsync3 = promisify9(execFile7);
     let formattedSql = sql;
     for (const p of params) {
       const val = typeof p === "number" ? String(p) : `'${String(p).replace(/'/g, "''")}'`;
@@ -129856,6 +129860,528 @@ var CandidateStartupLogger = class {
   }
 };
 
+// packages/plugin/src/host-admission.ts
+import { createHash as createHash9, randomBytes as randomBytes15, scrypt as scryptCallback, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { readFileSync as readFileSync2 } from "node:fs";
+import { join as join19 } from "node:path";
+import { promisify as promisify6 } from "node:util";
+var scrypt = promisify6(scryptCallback);
+var SCRYPT_N = 32768;
+var SCRYPT_R = 8;
+var SCRYPT_P = 1;
+var SCRYPT_KEY_BYTES = 64;
+var SCRYPT_MAXMEM = 96 * 1024 * 1024;
+var TOKEN_PREFIX = "dshat1";
+var TOKEN_DOMAIN = "dsh-remote:host-admission:token:v1";
+var MIN_HOST_ADMISSION_PASSWORD_CHARACTERS = 12;
+var HOST_ADMISSION_MAX_PENDING_APPROVALS = 32;
+var HOST_ADMISSION_APPROVAL_TIMEOUT_MS = 6e4;
+var HostAdmissionStateError = class extends Error {
+};
+var defaultClock = { now: () => Date.now() };
+var defaultTimers = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (timer2) => clearTimeout(timer2)
+};
+function random(value) {
+  return randomBytes15(value).toString("base64url");
+}
+function newEpoch() {
+  return random(24);
+}
+function newTokenId() {
+  return randomBytes15(16).toString("hex");
+}
+function decodeVerifierPart(value, expectedBytes) {
+  try {
+    const decoded = base64ToBytes(value, { canonical: true });
+    if (decoded.byteLength !== expectedBytes) throw new Error("invalid verifier length");
+    return decoded;
+  } catch {
+    throw new HostAdmissionStateError("The Host admission verifier encoding is invalid.");
+  }
+}
+function tokenDigest(tokenId, secret) {
+  return createHash9("sha256").update(TOKEN_DOMAIN).update("\0").update(tokenId).update("\0").update(secret).digest("hex");
+}
+function isRecord29(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function admissionClientKey(context) {
+  return `${context.origin}\0${context.clientDeviceId}`;
+}
+function loadState(filePath) {
+  let raw;
+  try {
+    raw = readFileSync2(filePath, "utf8");
+  } catch (error62) {
+    if (error62.code === "ENOENT") return void 0;
+    throw error62;
+  }
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new HostAdmissionStateError("The Host admission state is not valid JSON.");
+  }
+  if (!isRecord29(value) || value.version !== 1 || typeof value.password !== "boolean" || typeof value.approval !== "boolean" || typeof value.passwordEpoch !== "string" || value.passwordEpoch.length < 1 || !Array.isArray(value.tokens)) {
+    throw new HostAdmissionStateError("The Host admission state is malformed.");
+  }
+  if (value.verifier !== void 0) {
+    const v = value.verifier;
+    if (!isRecord29(v) || v.algorithm !== "scrypt" || v.N !== SCRYPT_N || v.r !== SCRYPT_R || v.p !== SCRYPT_P || typeof v.salt !== "string" || typeof v.hash !== "string") throw new HostAdmissionStateError("The Host admission verifier is malformed.");
+    decodeVerifierPart(v.salt, 32);
+    decodeVerifierPart(v.hash, SCRYPT_KEY_BYTES);
+  }
+  if (value.password && value.verifier === void 0) throw new HostAdmissionStateError("The Host admission password verifier is missing.");
+  for (const token of value.tokens) {
+    if (!isRecord29(token) || typeof token.tokenId !== "string" || typeof token.digest !== "string" || typeof token.origin !== "string" || typeof token.hostDeviceId !== "string" || typeof token.hostIdentityKey !== "string" || typeof token.clientDeviceId !== "string" || typeof token.clientIdentityKey !== "string" || typeof token.passwordEpoch !== "string" || typeof token.createdAt !== "number") {
+      throw new HostAdmissionStateError("The Host admission token state is malformed.");
+    }
+    if (token.password !== void 0 || token.approval !== void 0) throw new HostAdmissionStateError("Replayable approval state is not allowed.");
+  }
+  return value;
+}
+var ConnectionAdmissionManager = class {
+  state;
+  filePath;
+  clock;
+  timers;
+  approvalTimeoutMs;
+  clientBackoffBaseMs;
+  clientBackoffMaxMs;
+  globalBackoffBaseMs;
+  globalBackoffMaxMs;
+  maxPendingApprovals;
+  scrypt;
+  persistWrite;
+  passwordAttempts = /* @__PURE__ */ new Map();
+  passwordAttemptsTotal = 0;
+  writeQueue = Promise.resolve();
+  pending = /* @__PURE__ */ new Map();
+  pendingByClient = /* @__PURE__ */ new Map();
+  pendingBySession = /* @__PURE__ */ new Map();
+  sessionClosed = /* @__PURE__ */ new Set();
+  sessionSerial = 0;
+  failuresByClient = /* @__PURE__ */ new Map();
+  globalFailures = 0;
+  constructor(directory, options = {}) {
+    this.filePath = options.filePath ?? join19(directory, "host-admission.json");
+    this.clock = options.clock ?? defaultClock;
+    this.timers = options.timers ?? defaultTimers;
+    this.approvalTimeoutMs = options.approvalTimeoutMs ?? HOST_ADMISSION_APPROVAL_TIMEOUT_MS;
+    this.clientBackoffBaseMs = options.clientBackoffBaseMs ?? 250;
+    this.clientBackoffMaxMs = options.clientBackoffMaxMs ?? 3e4;
+    this.globalBackoffBaseMs = options.globalBackoffBaseMs ?? 25;
+    this.globalBackoffMaxMs = options.globalBackoffMaxMs ?? 5e3;
+    this.maxPendingApprovals = options.maxPendingApprovals ?? HOST_ADMISSION_MAX_PENDING_APPROVALS;
+    this.scrypt = options.scrypt ?? scrypt;
+    this.persistWrite = options.persistWrite ?? atomicWritePrivate;
+    const loaded = loadState(this.filePath);
+    this.state = loaded ?? { version: 1, password: false, approval: false, passwordEpoch: newEpoch(), tokens: [] };
+  }
+  get enabled() {
+    return this.state.password || this.state.approval;
+  }
+  generation() {
+    return this.state.passwordEpoch;
+  }
+  policy() {
+    if (!this.state.password && !this.state.approval) return { required: false };
+    if (this.state.password) return { required: true, password: true, approval: this.state.approval, passwordEpoch: this.state.passwordEpoch };
+    return { required: true, password: false, approval: true };
+  }
+  view() {
+    return {
+      policy: this.state.password ? this.state.approval ? "both" : "password" : this.state.approval ? "approval" : "disabled",
+      passwordEnabled: this.state.password,
+      approvalEnabled: this.state.approval,
+      passwordConfigured: this.state.verifier !== void 0,
+      passwordEpoch: this.state.passwordEpoch,
+      pending: [...this.pending.values()].map((item) => ({ ...item.view })).sort((a, b) => a.requestedAt - b.requestedAt),
+      tokens: this.state.tokens.map((token) => ({
+        tokenId: token.tokenId,
+        origin: token.origin,
+        clientDeviceId: token.clientDeviceId,
+        clientIdentityKey: token.clientIdentityKey,
+        hostDeviceId: token.hostDeviceId,
+        hostIdentityKey: token.hostIdentityKey,
+        passwordEpoch: token.passwordEpoch,
+        createdAt: token.createdAt
+      }))
+    };
+  }
+  /** Store only a salted scrypt verifier; the supplied password never leaves this call. */
+  async setPassword(password) {
+    if (typeof password !== "string") throw new HostAdmissionStateError("A password is required.");
+    if ([...password].length < MIN_HOST_ADMISSION_PASSWORD_CHARACTERS) throw new HostAdmissionStateError("The admission password must contain at least 12 characters.");
+    if (Buffer.byteLength(password, "utf8") > 1024) throw new HostAdmissionStateError("The admission password is too long.");
+    const salt = randomBytes15(32);
+    const hash3 = await this.scrypt(Buffer.from(password, "utf8"), salt, SCRYPT_KEY_BYTES, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: SCRYPT_MAXMEM });
+    await this.mutate((candidate) => {
+      candidate.verifier = { algorithm: "scrypt", N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, salt: salt.toString("base64"), hash: hash3.toString("base64") };
+      candidate.password = true;
+      this.rotateEpoch(candidate);
+    });
+    return this.view();
+  }
+  async disablePassword() {
+    await this.mutate((candidate) => {
+      candidate.password = false;
+      candidate.verifier = void 0;
+      this.rotateEpoch(candidate);
+    });
+    return this.view();
+  }
+  /** Any policy edit rotates the epoch and permanently revokes every remembered token. */
+  async setApprovalEnabled(enabled) {
+    if (typeof enabled !== "boolean") throw new HostAdmissionStateError("A boolean approval policy is required.");
+    await this.mutate((candidate) => {
+      candidate.approval = enabled;
+      this.rotateEpoch(candidate);
+    });
+    if (!enabled) this.cancelAllPending();
+    return this.view();
+  }
+  async revokeToken(tokenId) {
+    await this.mutate((candidate) => {
+      candidate.tokens = candidate.tokens.filter((token) => token.tokenId !== tokenId);
+    });
+    return this.view();
+  }
+  async revokeAllTokens() {
+    await this.mutate((candidate) => {
+      candidate.tokens = [];
+    });
+    return this.view();
+  }
+  approve(id7) {
+    return this.resolvePending(id7, "approved");
+  }
+  reject(id7) {
+    return this.resolvePending(id7, "rejected");
+  }
+  /** Create a gate for exactly one Noise generation. */
+  createSession(context) {
+    const normalized = { ...context, origin: canonicalConnectionAdmissionOrigin(context.origin) };
+    const sessionId = `adm-${++this.sessionSerial}-${random(9)}`;
+    this.cancelClientPending(normalized, sessionId);
+    return new HostAdmissionSession(this, sessionId, normalized);
+  }
+  /** @internal */
+  openApproval(sessionId, context) {
+    const clientKey = admissionClientKey(context);
+    const existingId = this.pendingByClient.get(clientKey);
+    if (existingId !== void 0) {
+      const existing = this.pending.get(existingId);
+      if (existing?.sessionId === sessionId) return existing.promise;
+      return Promise.resolve("rejected");
+    }
+    if (this.pending.size >= this.maxPendingApprovals || this.sessionClosed.has(sessionId)) return Promise.resolve("rejected");
+    const id7 = `ap-${random(12)}`;
+    const requestedAt = this.clock.now();
+    let settle2 = () => void 0;
+    const promise2 = new Promise((resolve14) => {
+      settle2 = resolve14;
+    });
+    const timer2 = this.timers.setTimeout(() => {
+      this.resolvePending(id7, "cancelled");
+    }, this.approvalTimeoutMs);
+    timer2.unref?.();
+    const entry2 = {
+      clientKey,
+      view: {
+        id: id7,
+        clientDeviceId: context.clientDeviceId,
+        clientIdentityKey: context.clientIdentityKey,
+        connectionId: context.connectionId,
+        requestedAt,
+        expiresAt: requestedAt + this.approvalTimeoutMs
+      },
+      sessionId,
+      resolve: settle2,
+      timer: timer2,
+      promise: promise2
+    };
+    this.pending.set(id7, entry2);
+    this.pendingByClient.set(clientKey, id7);
+    const owned = this.pendingBySession.get(sessionId) ?? /* @__PURE__ */ new Set();
+    owned.add(id7);
+    this.pendingBySession.set(sessionId, owned);
+    return promise2;
+  }
+  resolvePending(id7, result) {
+    const entry2 = this.pending.get(id7);
+    if (entry2 === void 0) return false;
+    this.pending.delete(id7);
+    if (this.pendingByClient.get(entry2.clientKey) === id7) this.pendingByClient.delete(entry2.clientKey);
+    const owned = this.pendingBySession.get(entry2.sessionId);
+    owned?.delete(id7);
+    if (owned?.size === 0) this.pendingBySession.delete(entry2.sessionId);
+    this.timers.clearTimeout(entry2.timer);
+    entry2.resolve(result);
+    return true;
+  }
+  cancelSessionPending(sessionId) {
+    this.sessionClosed.add(sessionId);
+    for (const id7 of [...this.pendingBySession.get(sessionId) ?? []]) this.resolvePending(id7, "cancelled");
+    this.sessionClosed.delete(sessionId);
+  }
+  cancelAllPending() {
+    for (const id7 of [...this.pending.keys()]) this.resolvePending(id7, "cancelled");
+  }
+  cancelClientPending(context, exceptSessionId) {
+    const id7 = this.pendingByClient.get(admissionClientKey(context));
+    if (id7 === void 0) return;
+    if (this.pending.get(id7)?.sessionId !== exceptSessionId) this.resolvePending(id7, "cancelled");
+  }
+  /** @internal */
+  closeSession(sessionId) {
+    this.cancelSessionPending(sessionId);
+  }
+  /** @internal */
+  failureDelay(clientDeviceId) {
+    const clientFailures = Math.min(30, (this.failuresByClient.get(clientDeviceId) ?? 0) + 1);
+    this.failuresByClient.delete(clientDeviceId);
+    this.failuresByClient.set(clientDeviceId, clientFailures);
+    if (this.failuresByClient.size > 1024) {
+      const oldest = this.failuresByClient.keys().next().value;
+      if (oldest !== void 0) this.failuresByClient.delete(oldest);
+    }
+    this.globalFailures = Math.min(30, this.globalFailures + 1);
+    const clientDelay = Math.min(this.clientBackoffMaxMs, this.clientBackoffBaseMs * 2 ** Math.min(20, clientFailures - 1));
+    const globalDelay = Math.min(this.globalBackoffMaxMs, this.globalBackoffBaseMs * 2 ** Math.min(20, this.globalFailures - 1));
+    return Math.max(0, Math.max(clientDelay, globalDelay));
+  }
+  /** @internal */
+  attemptSucceeded(clientDeviceId) {
+    this.failuresByClient.delete(clientDeviceId);
+    this.globalFailures = 0;
+  }
+  /** @internal */
+  async verifyPassword(password, context) {
+    const verifier = this.state.verifier;
+    if (!this.state.password || verifier === void 0) return false;
+    const clientKey = admissionClientKey(context);
+    if ((this.passwordAttempts.get(clientKey) ?? 0) >= 1 || this.passwordAttemptsTotal >= 4) return false;
+    this.passwordAttempts.set(clientKey, (this.passwordAttempts.get(clientKey) ?? 0) + 1);
+    this.passwordAttemptsTotal += 1;
+    try {
+      const expected = Buffer.from(decodeVerifierPart(verifier.hash, SCRYPT_KEY_BYTES));
+      const salt = Buffer.from(decodeVerifierPart(verifier.salt, 32));
+      const actual = await this.scrypt(Buffer.from(password, "utf8"), salt, SCRYPT_KEY_BYTES, {
+        N: verifier.N,
+        r: verifier.r,
+        p: verifier.p,
+        maxmem: SCRYPT_MAXMEM
+      });
+      return timingSafeEqual2(actual, expected);
+    } finally {
+      const remaining = (this.passwordAttempts.get(clientKey) ?? 1) - 1;
+      if (remaining <= 0) this.passwordAttempts.delete(clientKey);
+      else this.passwordAttempts.set(clientKey, remaining);
+      this.passwordAttemptsTotal = Math.max(0, this.passwordAttemptsTotal - 1);
+    }
+  }
+  /** @internal Issue a bearer only after a successful, still-current password attempt. */
+  async issueToken(context, passwordEpoch) {
+    if (!this.state.password || this.state.passwordEpoch !== passwordEpoch) return void 0;
+    const tokenId = newTokenId();
+    const secret = random(32);
+    const digest = tokenDigest(tokenId, secret);
+    const record15 = {
+      tokenId,
+      digest,
+      origin: context.origin,
+      hostDeviceId: context.hostDeviceId,
+      hostIdentityKey: context.hostIdentityKey,
+      clientDeviceId: context.clientDeviceId,
+      clientIdentityKey: context.clientIdentityKey,
+      passwordEpoch,
+      createdAt: this.clock.now()
+    };
+    await this.mutate((candidate) => {
+      if (!candidate.password || candidate.passwordEpoch !== passwordEpoch) return;
+      candidate.tokens.push(record15);
+    });
+    if (!this.state.tokens.includes(record15)) return void 0;
+    return `${TOKEN_PREFIX}.${tokenId}.${secret}`;
+  }
+  /** @internal */
+  verifyToken(token, context) {
+    if (!this.state.password) return false;
+    const parts = token.split(".");
+    if (parts.length !== 3 || parts[0] !== TOKEN_PREFIX) return false;
+    const [, tokenId, secret] = parts;
+    if (!/^[0-9a-f]{32}$/.test(tokenId) || !/^[A-Za-z0-9_-]{43}$/.test(secret)) return false;
+    const record15 = this.state.tokens.find((candidate) => candidate.tokenId === tokenId);
+    if (record15 === void 0) return false;
+    const supplied = Buffer.from(tokenDigest(tokenId, secret), "ascii");
+    const expected = Buffer.from(record15.digest, "ascii");
+    const digestMatches = supplied.length === expected.length && timingSafeEqual2(supplied, expected);
+    return digestMatches && record15.passwordEpoch === this.state.passwordEpoch && record15.origin === context.origin && record15.hostDeviceId === context.hostDeviceId && record15.hostIdentityKey === context.hostIdentityKey && record15.clientDeviceId === context.clientDeviceId && record15.clientIdentityKey === context.clientIdentityKey;
+  }
+  /** @internal */
+  async persistState() {
+    await this.persist(this.state);
+  }
+  rotateEpoch(state2) {
+    state2.passwordEpoch = newEpoch();
+    state2.tokens = [];
+  }
+  mutate(change) {
+    return this.enqueue(async () => {
+      const candidate = structuredClone(this.state);
+      change(candidate);
+      await this.persist(candidate);
+      this.state = candidate;
+    });
+  }
+  enqueue(operation) {
+    const result = this.writeQueue.then(operation);
+    this.writeQueue = result.catch(() => void 0);
+    return result;
+  }
+  async persist(state2) {
+    await this.persistWrite(this.filePath, JSON.stringify(state2));
+  }
+};
+var HostAdmissionSession = class {
+  constructor(manager, sessionId, context) {
+    this.manager = manager;
+    this.sessionId = sessionId;
+    this.context = context;
+  }
+  state = "open";
+  /** Allow ordinary business on a no-policy channel, but answer describe explicitly. */
+  disable() {
+    this.state = "disabled";
+  }
+  /** True means the message was consumed by the gate and must never reach business handlers. */
+  intercept(message) {
+    if (this.state === "disabled") {
+      const payload2 = isRecord29(message.payload) ? message.payload : void 0;
+      if (message.type === "rpc.request" && payload2?.method === "connection.admission.describe") {
+        if (!connectionAdmissionDescribeParamsSchema.safeParse(payload2.params).success) {
+          void this.reject(message.id, false);
+        } else {
+          void this.send(message.id, createRpcResponse(message.id, { required: false }));
+        }
+        return true;
+      }
+      return false;
+    }
+    if (this.state === "admitted") return false;
+    if (this.state === "closed") return true;
+    if (message.type !== "rpc.request") {
+      this.close("ADMISSION_REJECTED");
+      void this.context.close?.("ADMISSION_REJECTED").catch(() => void 0);
+      return true;
+    }
+    const payload = isRecord29(message.payload) ? message.payload : void 0;
+    const method = payload?.method;
+    if (typeof method !== "string" || !isConnectionAdmissionMethod(method)) {
+      void this.reject(message.id, false);
+      return true;
+    }
+    if (this.state === "activating") {
+      void this.reject(message.id, false);
+      return true;
+    }
+    void this.dispatch(message.id, method, payload?.params).catch(() => {
+      if (this.state === "open") void this.reject(message.id, true);
+    });
+    return true;
+  }
+  /** Cancel pending prompts but keep an already admitted channel alive. */
+  close(_code) {
+    if (this.state === "admitted") return;
+    this.state = "closed";
+    this.manager.closeSession(this.sessionId);
+  }
+  async dispatch(id7, method, params) {
+    if (method === "connection.admission.describe") {
+      if (!connectionAdmissionDescribeParamsSchema.safeParse(params).success) return this.reject(id7, true);
+      const policy2 = this.manager.policy();
+      if (!policy2.required) return this.grant(id7, async () => policy2);
+      return this.send(id7, createRpcResponse(id7, policy2));
+    }
+    const policy = this.manager.policy();
+    if (!policy.required) return this.reject(id7, true);
+    if (method === "connection.admission.password") {
+      const parsed2 = connectionAdmissionPasswordParamsSchema.safeParse(params);
+      if (!parsed2.success || !policy.password) return this.reject(id7, true);
+      const epoch2 = policy.passwordEpoch;
+      const valid = await this.manager.verifyPassword(parsed2.data.password, this.context);
+      if (!valid) return this.reject(id7, true);
+      if (this.state !== "open") return this.reject(id7, false);
+      const current2 = this.manager.policy();
+      if (!current2.required || !current2.password || current2.passwordEpoch !== epoch2) return this.reject(id7, true);
+      return this.grant(id7, async () => {
+        if (!parsed2.data.remember) return { admitted: true };
+        const token = await this.manager.issueToken(this.context, epoch2);
+        if (token === void 0) throw new Error("admission token could not be issued");
+        return { admitted: true, rememberToken: token };
+      });
+    }
+    if (method === "connection.admission.token") {
+      const parsed2 = connectionAdmissionTokenParamsSchema.safeParse(params);
+      if (!parsed2.success || !policy.password) return this.reject(id7, true);
+      if (!this.manager.verifyToken(parsed2.data.token, this.context)) return this.reject(id7, true);
+      return this.grant(id7);
+    }
+    const parsed = connectionAdmissionApprovalParamsSchema.safeParse(params);
+    if (!parsed.success || !policy.approval) return this.reject(id7, true);
+    const epoch = this.manager.generation();
+    const result = await this.manager.openApproval(this.sessionId, this.context);
+    const current = this.manager.policy();
+    if (result !== "approved" || this.state !== "open" || !current.required || !current.approval || this.manager.generation() !== epoch) {
+      return this.reject(id7, true);
+    }
+    return this.grant(id7);
+  }
+  async grant(id7, result) {
+    if (this.state !== "open") return this.reject(id7, false);
+    this.state = "activating";
+    this.manager.closeSession(this.sessionId);
+    let response;
+    try {
+      response = result === void 0 ? { admitted: true } : await result();
+      await this.context.activate();
+      await this.context.send(createRpcResponse(id7, response));
+      if (this.state !== "activating") return;
+      this.state = "admitted";
+      this.manager.attemptSucceeded(admissionClientKey(this.context));
+    } catch {
+      this.state = "closed";
+      const token = isRecord29(response) && typeof response.rememberToken === "string" ? response.rememberToken : void 0;
+      const tokenId = token?.split(".")[1];
+      if (tokenId !== void 0) await this.manager.revokeToken(tokenId).catch(() => void 0);
+      await this.context.close?.("ADMISSION_REJECTED").catch(() => void 0);
+    }
+  }
+  async reject(id7, penalize) {
+    if (this.isClosed()) return;
+    const delay2 = penalize ? this.manager.failureDelay(admissionClientKey(this.context)) : 0;
+    if (delay2 > 0) await new Promise((resolve14) => {
+      const timer2 = setTimeout(resolve14, delay2);
+      timer2.unref?.();
+    });
+    if (this.isClosed()) return;
+    await this.send(id7, createRpcError(id7, "ADMISSION_REJECTED", "Connection admission was rejected."));
+  }
+  isClosed() {
+    return this.state === "closed";
+  }
+  async send(id7, message) {
+    try {
+      await this.context.send(message);
+    } catch {
+      if (this.state !== "admitted") this.close();
+    }
+  }
+};
+
 // packages/plugin/src/control-runtime.ts
 var BACKEND_AVAILABILITY_TTL_MS = 3e4;
 var PluginControlRuntime = class {
@@ -129880,6 +130406,8 @@ var PluginControlRuntime = class {
   availabilityFlights = /* @__PURE__ */ new Map();
   startupFailure;
   storageAvailable = true;
+  admissionGenerationSerial = 0;
+  admissionBinding;
   setStartupFailure(error62, options) {
     this.startupFailure = error62;
     if (options?.storageAvailable !== void 0) {
@@ -129984,6 +130512,7 @@ var PluginControlRuntime = class {
         }
         return ok3(host.listHiveRooms());
       }
+      if (endpoint.startsWith("host.admission.")) return ok3(await this.hostAdmission(endpoint, payload));
       if (endpoint === "settings.development.set") return ok3(await this.changeProfile(() => this.setDevelopment(payload)));
       if (endpoint === "settings.appearance.set") return ok3(await this.changeProfile(() => this.setAppearance(payload)));
       if (endpoint === "settings.notifications.set") return ok3(await this.changeProfile(() => this.setNotifications(payload)));
@@ -130975,7 +131504,7 @@ var PluginControlRuntime = class {
   }
   statusResult(result) {
     const merged = withUpdate(result, this.updates?.snapshot());
-    if (!merged.ok || !isRecord29(merged.value)) return merged;
+    if (!merged.ok || !isRecord30(merged.value)) return merged;
     const config2 = this.currentEditableConfig();
     const value = {
       ...merged.value,
@@ -131000,6 +131529,62 @@ var PluginControlRuntime = class {
       throw new ClientModeError("METHOD_NOT_ALLOWED", "Local Host attention inbox is unavailable.");
     }
     return this.host.ackLocalAttentionUnread(parsed.data.itemIds);
+  }
+  /**
+   * Bind each admission view to the exact Host runtime, manager and Server scope.
+   * A serial is never reused when any of those identities changes. Reads publish
+   * it and every mutation must echo it, so an old UI operation cannot reach a
+   * replacement manager even after waiting for an in-flight Server switch.
+   */
+  admissionGeneration(manager) {
+    const host = this.host;
+    const binding2 = this.admissionBinding;
+    if (binding2 !== void 0 && binding2.manager === manager && binding2.host === host && binding2.serverUrl === this.config.serverUrl && binding2.identityDirectory === this.identityDirectory) {
+      return binding2.generation;
+    }
+    const generation = `admission-${++this.admissionGenerationSerial}`;
+    this.admissionBinding = { manager, host, serverUrl: this.config.serverUrl, identityDirectory: this.identityDirectory, generation };
+    return generation;
+  }
+  /** Local-only management; the POST route is already owner-authenticated loopback. */
+  async hostAdmission(endpoint, payload) {
+    const manager = this.host?.connectionAdmission;
+    if (manager === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "Host connection admission is unavailable.");
+    const generation = this.admissionGeneration(manager);
+    const input4 = payload === void 0 ? {} : record12(payload);
+    if (endpoint === "host.admission.get") {
+      if (input4.generation !== void 0 && input4.generation !== generation) {
+        throw new ClientModeError("STALE_ADMISSION_VIEW", "Connection admission settings changed. Reload before retrying.");
+      }
+      return { ...manager.view(), generation };
+    }
+    if (typeof input4.generation !== "string" || input4.generation.length === 0 || input4.generation.length > 128) {
+      throw new ClientModeError("INVALID_MESSAGE", "A connection admission generation is required.");
+    }
+    if (input4.generation !== generation) {
+      throw new ClientModeError("STALE_ADMISSION_VIEW", "Connection admission settings changed. Reload before retrying.");
+    }
+    if (endpoint === "host.admission.password.set") {
+      if (typeof input4.password !== "string") throw new ClientModeError("INVALID_MESSAGE", "A password is required.");
+      return { ...await manager.setPassword(input4.password), generation };
+    }
+    if (endpoint === "host.admission.password.disable") return { ...await manager.disablePassword(), generation };
+    if (endpoint === "host.admission.approval.set") {
+      if (typeof input4.enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "An approval policy is required.");
+      return { ...await manager.setApprovalEnabled(input4.enabled), generation };
+    }
+    if (endpoint === "host.admission.approval.approve" || endpoint === "host.admission.approval.reject") {
+      if (typeof input4.id !== "string" || input4.id.length === 0 || input4.id.length > 128) throw new ClientModeError("INVALID_MESSAGE", "An approval id is required.");
+      const accepted = endpoint.endsWith(".approve") ? manager.approve(input4.id) : manager.reject(input4.id);
+      if (!accepted) throw new HostAdmissionStateError("That approval request is no longer pending.");
+      return { ...manager.view(), generation };
+    }
+    if (endpoint === "host.admission.token.revoke") {
+      if (typeof input4.tokenId !== "string" || input4.tokenId.length === 0 || input4.tokenId.length > 128) throw new ClientModeError("INVALID_MESSAGE", "A token id is required.");
+      return { ...await manager.revokeToken(input4.tokenId), generation };
+    }
+    if (endpoint === "host.admission.tokens.revokeAll") return { ...await manager.revokeAllTokens(), generation };
+    throw new ClientModeError("METHOD_NOT_ALLOWED", "Unknown Host admission action.");
   }
   hostOnlyStatus() {
     return {
@@ -131064,18 +131649,18 @@ function editableConfig(config2) {
     ...config2.acp === void 0 ? {} : { acp: { enabled: config2.acp.enabled, backends: config2.acp.backends } }
   };
 }
-function isRecord29(value) {
+function isRecord30(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function record12(value) {
-  if (!isRecord29(value)) throw new ClientModeError("INVALID_MESSAGE", "The control request payload is invalid.");
+  if (!isRecord30(value)) throw new ClientModeError("INVALID_MESSAGE", "The control request payload is invalid.");
   return value;
 }
 function ok3(value) {
   return { ok: true, value };
 }
 function withUpdate(result, update) {
-  if (update === void 0 || !result.ok || !isRecord29(result.value)) return result;
+  if (update === void 0 || !result.ok || !isRecord30(result.value)) return result;
   return ok3({ ...result.value, update });
 }
 function fail4(error62) {
@@ -131102,7 +131687,7 @@ import { basename as basename11, dirname as dirname13 } from "node:path";
 // packages/plugin/src/host-log-store.ts
 import { mkdir as mkdir7, open as open7, readFile as readFile10, rename as rename6, rm as rm5, stat as stat11, writeFile as writeFile6 } from "node:fs/promises";
 import { homedir as homedir9 } from "node:os";
-import { dirname as dirname10, join as join19 } from "node:path";
+import { dirname as dirname10, join as join20 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
 var DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_MAX_BACKUPS = 2;
@@ -131110,10 +131695,10 @@ var MAX_LINE_CHARS = 8192;
 var TAIL_READ_BYTES = 512 * 1024;
 function resolveHostLogPath(options = {}) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join19(options.homeDirectory ?? homedir9(), ".dsh");
+  const home = env.DSH_HOME || join20(options.homeDirectory ?? homedir9(), ".dsh");
   const rawProfile = options.profile ?? env.DSH_PROFILE ?? "";
   const profileSlug = rawProfile.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "host";
-  return join19(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
+  return join20(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
 }
 var HostLogStore = class {
   filePath;
@@ -131411,7 +131996,7 @@ function redact(value, key = "") {
 }
 
 // packages/plugin/src/dsh-web-lan.ts
-import { randomBytes as randomBytes15, randomUUID as randomUUID21 } from "node:crypto";
+import { randomBytes as randomBytes16, randomUUID as randomUUID21 } from "node:crypto";
 import { createServer as createServer4, request } from "node:http";
 import { request as secureRequest } from "node:https";
 import { networkInterfaces as networkInterfaces3 } from "node:os";
@@ -131532,9 +132117,9 @@ var DshWebLanPeer = class {
       const peerHostname = sameLinkIpv6Pair && new URL(`http://[${sameLinkIpv6Pair.peerAddress}]`).hostname;
       const upstream = await openDshWebUpstream(this.runtime, AbortSignal.any([signal, AbortSignal.timeout(5e3)]));
       signal.throwIfAborted();
-      let ticket = randomBytes15(32).toString("base64url");
+      let ticket = randomBytes16(32).toString("base64url");
       const expiresAt = Date.now() + 3e4;
-      const cookie = "dsh_lan_" + lease.id.replaceAll("-", "") + "=" + randomBytes15(32).toString("base64url");
+      const cookie = "dsh_lan_" + lease.id.replaceAll("-", "") + "=" + randomBytes16(32).toString("base64url");
       let redeemed = false;
       let origin;
       const live = () => {
@@ -131678,12 +132263,12 @@ var DshWebLanPeer = class {
 };
 
 // packages/plugin/src/session-transfer.ts
-import { createHash as createHash9, randomUUID as randomUUID23 } from "node:crypto";
+import { createHash as createHash10, randomUUID as randomUUID23 } from "node:crypto";
 import { stat as stat12 } from "node:fs/promises";
-import { promisify as promisify6 } from "node:util";
+import { promisify as promisify7 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-var pack = promisify6(gzip);
-var unpack = promisify6(gunzip);
+var pack = promisify7(gzip);
+var unpack = promisify7(gunzip);
 var transferVersion = 1;
 var maxBytes = 8 * 1024 * 1024;
 var chunkBytes = 256 * 1024;
@@ -131822,7 +132407,7 @@ var SessionTransferPeer = class {
           if (json2.length > maxBytes) fail5("SESSION_TRANSFER_LIMIT", "The session history is too large.");
           const data3 = await pack(json2);
           if (data3.length > maxBytes) fail5("SESSION_TRANSFER_LIMIT", "The compressed history is too large.");
-          state2.packed = { sessionId: input4.sessionId, data: data3, sha256: createHash9("sha256").update(data3).digest("hex") };
+          state2.packed = { sessionId: input4.sessionId, data: data3, sha256: createHash10("sha256").update(data3).digest("hex") };
         }
         const { data: data2, sha256: sha2562 } = state2.packed;
         if (input4.offset >= data2.length) fail5("INVALID_PARAMS", "The offset is outside the session history.");
@@ -131879,7 +132464,7 @@ var SessionTransferPeer = class {
         }).parse(params);
         const state2 = this.importState(input4.handle);
         const data2 = Buffer.concat(state2.chunks, state2.received);
-        if (state2.received !== input4.totalBytes || createHash9("sha256").update(data2).digest("hex") !== input4.sha256) {
+        if (state2.received !== input4.totalBytes || createHash10("sha256").update(data2).digest("hex") !== input4.sha256) {
           fail5("INVALID_PARAMS", "The imported data does not match its size or digest.");
         }
         const key = this.commitKey(state2.batchId, input4.requestId);
@@ -131999,7 +132584,7 @@ var SessionTransferPeer = class {
 };
 
 // packages/plugin/src/lan-upload.ts
-import { randomBytes as randomBytes16 } from "node:crypto";
+import { randomBytes as randomBytes17 } from "node:crypto";
 import { createServer as createServer5 } from "node:http";
 import { networkInterfaces as networkInterfaces4 } from "node:os";
 var LanUploadHost = class {
@@ -132040,7 +132625,7 @@ var LanUploadHost = class {
       if (!this.live() || entry2.disposed) throw unavailable2();
       const address2 = server.address();
       if (!address2 || typeof address2 === "string") throw unavailable2();
-      const token = randomBytes16(32).toString("base64url");
+      const token = randomBytes17(32).toString("base64url");
       const path = `/ds-harness-remote/upload/${token}`;
       const offer = {
         sessionId: p.sessionId,
@@ -132190,8 +132775,8 @@ function unavailable2() {
 }
 
 // packages/plugin/src/host-pairing.ts
-import { createHash as createHash10, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes17, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
-import { join as join20 } from "node:path";
+import { createHash as createHash11, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes18, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
+import { join as join21 } from "node:path";
 import { rm as rm6 } from "node:fs/promises";
 var root = "/api/v1/device-pairing/sessions";
 var active = /* @__PURE__ */ new Set(["created", "claimed", "approved"]);
@@ -132209,13 +132794,13 @@ function pairingProof(privateKey, serverKey, id7, path, raw, side = "host") {
   try {
     return createHmac6("sha256", key).update(`POST
 ${path}
-${createHash10("sha256").update(raw).digest("hex")}`).digest("base64url");
+${createHash11("sha256").update(raw).digest("hex")}`).digest("base64url");
   } finally {
     shared.fill(0);
     key.fill(0);
   }
 }
-var fullFingerprint = (key) => createHash10("sha256").update(rawKey(key)).digest("hex");
+var fullFingerprint = (key) => createHash11("sha256").update(rawKey(key)).digest("hex");
 var HostPairing = class {
   constructor(serverUrl, directory, identity3, descriptor2, adopt, fetcher = fetch, httpServerAllowlist = []) {
     this.identity = identity3;
@@ -132224,7 +132809,7 @@ var HostPairing = class {
     this.fetcher = fetcher;
     this.serverUrl = normalizeServerUrl(serverUrl, httpServerAllowlist);
     this.store = new ServerCredentialStore(directory);
-    this.path = join20(directory, "host-pairing.json");
+    this.path = join21(directory, "host-pairing.json");
   }
   path;
   store;
@@ -132420,10 +133005,10 @@ var HostPairing = class {
     }
   }
   crypt(value, id7, encrypt) {
-    const key = createHash10("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
+    const key = createHash11("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
     try {
       if (encrypt) {
-        const iv = randomBytes17(12);
+        const iv = randomBytes18(12);
         const c2 = createCipheriv5("aes-256-gcm", key, iv);
         c2.setAAD(Buffer.from(id7));
         const data2 = Buffer.concat([c2.update(value, "utf8"), c2.final()]);
@@ -132444,7 +133029,7 @@ var HostPairing = class {
 import { randomUUID as randomUUID24 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
 import { link as link2, lstat as lstat7, open as open8, realpath as realpath10, stat as stat13, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute14, join as join21 } from "node:path";
+import { extname, isAbsolute as isAbsolute14, join as join22 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -132596,7 +133181,7 @@ var WorkspaceUploadHost = class {
     const directory = await stat13(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join21(root2, `.dsh-upload-${randomUUID24()}.part`);
+    const temp = join22(root2, `.dsh-upload-${randomUUID24()}.part`);
     let handle;
     try {
       handle = await open8(temp, constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0), 384);
@@ -132666,7 +133251,7 @@ var WorkspaceUploadHost = class {
       await this.validateRoot(upload);
       const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension3}`;
       try {
-        await link2(upload.temp, join21(upload.root, name2));
+        await link2(upload.temp, join22(upload.root, name2));
       } catch (error62) {
         if (error62.code === "EEXIST") continue;
         throw error62;
@@ -133024,9 +133609,9 @@ function diagnosticReason(error62) {
   return message.replace(/\s+/g, " ").slice(0, 160) || "Unknown peer connection failure.";
 }
 function extractEndpoint(message) {
-  if (!isRecord30(message) || !isRecord30(message.payload)) return void 0;
+  if (!isRecord31(message) || !isRecord31(message.payload)) return void 0;
   const payload = message.payload;
-  if (isRecord30(payload.params)) {
+  if (isRecord31(payload.params)) {
     if (typeof payload.params.endpoint === "string") return payload.params.endpoint;
     if (typeof payload.params.method === "string") return payload.params.method;
   }
@@ -133034,7 +133619,7 @@ function extractEndpoint(message) {
   if (typeof payload.method === "string") return payload.method;
   return void 0;
 }
-function isRecord30(value) {
+function isRecord31(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 var ALLOWED_CONTROL_LOG_CODES = /* @__PURE__ */ new Set([
@@ -133812,7 +134397,7 @@ function errorResponse2(requestId2, error62) {
 }
 
 // packages/plugin/src/server-connection.ts
-import { createHash as createHash11 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 
 // packages/plugin/src/node-websocket.ts
 import { Agent as HttpAgent } from "node:http";
@@ -133829,8 +134414,8 @@ function createNodeWebSocket(url2) {
 import { execFile as execFile6 } from "node:child_process";
 import { isIP as isIP4 } from "node:net";
 import { networkInterfaces as networkInterfaces5 } from "node:os";
-import { promisify as promisify7 } from "node:util";
-var run = promisify7(execFile6);
+import { promisify as promisify8 } from "node:util";
+var run = promisify8(execFile6);
 var reachableNeighborStates = /* @__PURE__ */ new Set(["REACHABLE", "STALE", "DELAY", "PROBE"]);
 async function isIpv6OnLink(local, remote) {
   if (process.platform !== "linux" || isIP4(local) !== 6 || isIP4(remote) !== 6) return false;
@@ -133864,7 +134449,7 @@ function resolveWebRtcNegotiateTimeoutMs(hint) {
   return Math.min(MAX_WEBRTC_NEGOTIATE_TIMEOUT_MS, Math.max(MIN_WEBRTC_NEGOTIATE_TIMEOUT_MS, hint));
 }
 var HostServerConnection = class {
-  constructor(config2, identity3, identities, api, connections, logger2, createWebSocket = (url2) => createNodeWebSocket(url2), rtcFactoryProvider, hostCapabilities = () => [], harnessVersion, onOnline, credentialRenewalPollMs = CREDENTIAL_RENEWAL_POLL_MS) {
+  constructor(config2, identity3, identities, api, connections, logger2, createWebSocket = (url2) => createNodeWebSocket(url2), rtcFactoryProvider, hostCapabilities = () => [], harnessVersion, onOnline, credentialRenewalPollMs = CREDENTIAL_RENEWAL_POLL_MS, admission) {
     this.config = config2;
     this.identity = identity3;
     this.identities = identities;
@@ -133877,6 +134462,7 @@ var HostServerConnection = class {
     this.harnessVersion = harnessVersion;
     this.onOnline = onOnline;
     this.credentialRenewalPollMs = credentialRenewalPollMs;
+    this.admission = admission;
   }
   socket;
   forceCloseSocket;
@@ -134712,8 +135298,31 @@ var HostServerConnection = class {
       publishEvent,
       logger: this.logger
     }));
+    const admissionSession = this.admission !== void 0 ? this.admission.createSession({
+      clientDeviceId: tunnel.peer.deviceId,
+      clientIdentityKey: tunnel.peer.publicKey,
+      hostDeviceId: this.identity.deviceId,
+      hostIdentityKey: this.identity.publicKey,
+      origin: canonicalConnectionAdmissionOrigin(this.config.serverUrl ?? "http://127.0.0.1"),
+      connectionId: tunnel.connectionId,
+      send: (message) => channel.send(message),
+      activate: async () => {
+        await this.connections.accept(channel);
+      },
+      close: async (code) => {
+        try {
+          await this.connections.closeConnection(tunnel.connectionId, code);
+        } finally {
+          await channel.close(code);
+        }
+      }
+    }) : void 0;
+    if (admissionSession !== void 0) channel.enableAdmission(admissionSession);
     tunnel.channel = channel;
-    await this.connections.accept(channel);
+    if (this.admission?.enabled !== true) {
+      await this.connections.accept(channel);
+      admissionSession?.disable();
+    }
     this.sendControl("secure.handshake", {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
@@ -135466,6 +136075,7 @@ var ServerNoiseChannel = class {
   incoming = new SecureMessageCodec();
   outgoing = new SecureMessageCodec();
   closed = false;
+  admission;
   async sameLinkIpv6Endpoints(pair) {
     const rtc = this.tunnel.rtc;
     if (rtc === void 0 || this.mode === "TURN" || this.mode === "Relay") return [];
@@ -135588,6 +136198,11 @@ var ServerNoiseChannel = class {
       }
     }, priority);
   }
+  /** Install the pre-business gate before the responder handshake is sent. */
+  enableAdmission(session2) {
+    if (this.admission !== void 0) throw new Error("admission already configured for this secure channel");
+    this.admission = session2;
+  }
   onMessage(handler) {
     this.handlers.add(handler);
     return () => this.handlers.delete(handler);
@@ -135605,6 +136220,7 @@ var ServerNoiseChannel = class {
     }
     if (plaintext === void 0) return;
     const message = decodeMessage(plaintext);
+    if (this.admission?.intercept(message) === true) return;
     for (const handler of this.handlers) handler(message);
   }
   receive(counter2, ciphertext, _source) {
@@ -135635,6 +136251,7 @@ var ServerNoiseChannel = class {
   async close(_code) {
     if (this.closed) return;
     this.closed = true;
+    this.admission?.close(_code);
     this.reorderBuffer.clear();
     for (const [, leg] of this.drainingLegs) {
       clearTimeout(leg.timer);
@@ -135696,7 +136313,7 @@ function safeControlLogCode2(code, wsCloseCode) {
   return safeControlLogCode(code, wsCloseCode === void 0 ? "CONNECTION_FAILED" : closeCode(wsCloseCode));
 }
 function sessionIdDigest(value) {
-  return createHash11("sha256").update(value).digest("hex").slice(0, 12);
+  return createHash12("sha256").update(value).digest("hex").slice(0, 12);
 }
 function classifySocketErrorReason(event2) {
   const err5 = typeof event2 === "object" && event2 !== null && "error" in event2 ? event2.error : event2;
@@ -135921,12 +136538,12 @@ function closeCode(code) {
 import { randomUUID as randomUUID25 } from "node:crypto";
 import { homedir as homedir11 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
-import { dirname as dirname12, isAbsolute as isAbsolute16, join as join23, parse as parse6, relative as relative8, resolve as resolve13, sep as sep5 } from "node:path";
+import { dirname as dirname12, isAbsolute as isAbsolute16, join as join24, parse as parse6, relative as relative8, resolve as resolve13, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath11, readdir as readdir7, stat as stat14 } from "node:fs/promises";
 import { homedir as homedir10, platform as platform2 } from "node:os";
-import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute15, join as join22, parse as parse5, resolve as resolve12 } from "node:path";
+import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute15, join as join23, parse as parse5, resolve as resolve12 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
@@ -135938,7 +136555,7 @@ async function createHostChildDirectory(parent, name2) {
   }
   let target3;
   try {
-    target3 = join22(await realpath11(parent), name2);
+    target3 = join23(await realpath11(parent), name2);
   } catch {
     throw new RpcError("DIRECTORY_CREATE_FAILED", "Could not create the folder.");
   }
@@ -136093,11 +136710,11 @@ var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constru
 var MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024;
 var MAX_UNKNOWN_PROJECTION_BYTES = 4096;
 var SESSION_LIST_ROW_BUDGET = 2048;
-function isRecord31(value) {
+function isRecord32(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function filterSessionProjections(session2) {
-  if (!isRecord31(session2) || !isRecord31(session2.projections) || !isRecord31(session2.projections.values)) {
+  if (!isRecord32(session2) || !isRecord32(session2.projections) || !isRecord32(session2.projections.values)) {
     return session2;
   }
   const originalValues = session2.projections.values;
@@ -136143,10 +136760,10 @@ function trimSessionCatalogRows(endpoint, items, archivedSet) {
   }).slice(0, SESSION_LIST_ROW_BUDGET);
 }
 function isListableRemoteSession(session2) {
-  return isRecord31(session2) && session2.parentSessionId === void 0 && session2.origin === void 0;
+  return isRecord32(session2) && session2.parentSessionId === void 0 && session2.origin === void 0;
 }
 function updatedAtOf(session2) {
-  return isRecord31(session2) && typeof session2.updatedAt === "number" ? session2.updatedAt : 0;
+  return isRecord32(session2) && typeof session2.updatedAt === "number" ? session2.updatedAt : 0;
 }
 function normalizeArchivedSet(archivedSessionIds) {
   if (archivedSessionIds === void 0 || archivedSessionIds.length === 0) return /* @__PURE__ */ new Set();
@@ -136157,19 +136774,19 @@ function normalizeArchivedSet(archivedSessionIds) {
   return set3;
 }
 function isArchivedRow(session2, archivedSet) {
-  return isRecord31(session2) && typeof session2.sessionId === "string" && archivedSet !== void 0 && archivedSet.has(session2.sessionId);
+  return isRecord32(session2) && typeof session2.sessionId === "string" && archivedSet !== void 0 && archivedSet.has(session2.sessionId);
 }
 function collectArchivedAndSubagentIds(items, archivedSet) {
   const result = /* @__PURE__ */ new Set();
   if (archivedSet.size === 0) return result;
   const rowById = /* @__PURE__ */ new Map();
   for (const item of items) {
-    if (isRecord31(item) && typeof item.sessionId === "string" && item.sessionId.length > 0 && !rowById.has(item.sessionId)) {
+    if (isRecord32(item) && typeof item.sessionId === "string" && item.sessionId.length > 0 && !rowById.has(item.sessionId)) {
       rowById.set(item.sessionId, item);
     }
   }
   for (const item of items) {
-    if (!isRecord31(item) || typeof item.sessionId !== "string" || item.sessionId.length === 0) continue;
+    if (!isRecord32(item) || typeof item.sessionId !== "string" || item.sessionId.length === 0) continue;
     if (archivedSet.has(item.sessionId)) {
       result.add(item.sessionId);
       continue;
@@ -136196,19 +136813,19 @@ function nonEmptyTitle(value) {
 function extractArchivedTitle(session2) {
   const topTitle = nonEmptyTitle(session2.title);
   if (topTitle !== void 0) return topTitle;
-  const values = isRecord31(session2.projections) && isRecord31(session2.projections.values) ? session2.projections.values : void 0;
+  const values = isRecord32(session2.projections) && isRecord32(session2.projections.values) ? session2.projections.values : void 0;
   if (values === void 0) return void 0;
   const directTitle = nonEmptyTitle(values.title);
   if (directTitle !== void 0) return directTitle;
-  const metadataTitle = isRecord31(values.sessionListMetadata) ? nonEmptyTitle(values.sessionListMetadata.title) : void 0;
+  const metadataTitle = isRecord32(values.sessionListMetadata) ? nonEmptyTitle(values.sessionListMetadata.title) : void 0;
   if (metadataTitle !== void 0) return metadataTitle;
   return nonEmptyTitle(values.sessionTitle) ?? nonEmptyTitle(values.conversationTitle) ?? nonEmptyTitle(values.label) ?? nonEmptyTitle(values.name);
 }
 function stripArchivedSessionProjections(session2) {
-  if (!isRecord31(session2)) return session2;
+  if (!isRecord32(session2)) return session2;
   const title = extractArchivedTitle(session2);
   const hasTitle = typeof session2.title === "string" && session2.title !== "";
-  const hasProjectionValues = isRecord31(session2.projections) && isRecord31(session2.projections.values);
+  const hasProjectionValues = isRecord32(session2.projections) && isRecord32(session2.projections.values);
   if (!hasProjectionValues && (hasTitle || title === void 0)) return session2;
   return {
     ...session2,
@@ -136234,11 +136851,11 @@ function filterArchivedSessionRows(endpoint, items, options, archivedSet, archiv
   }
   if (effectiveSet.size === 0) return items;
   const excluded = archivedOrSubagentIds ?? collectArchivedAndSubagentIds(items, effectiveSet);
-  return items.filter((item) => !isRecord31(item) || typeof item.sessionId !== "string" || !excluded.has(item.sessionId));
+  return items.filter((item) => !isRecord32(item) || typeof item.sessionId !== "string" || !excluded.has(item.sessionId));
 }
 function transformSessionListResult(result, transform2) {
   if (!result || !result.ok) return result;
-  if (isRecord31(result.value)) {
+  if (isRecord32(result.value)) {
     let changed = false;
     const updated = { ...result.value };
     if (Array.isArray(result.value.items)) {
@@ -136260,9 +136877,9 @@ function transformSessionListResult(result, transform2) {
   return result;
 }
 function withSessionRowTitle(session2) {
-  if (!isRecord31(session2) || typeof session2.title === "string" && session2.title !== "") return session2;
-  const values = isRecord31(session2.projections) ? session2.projections.values : void 0;
-  const title = isRecord31(values) ? values.title : void 0;
+  if (!isRecord32(session2) || typeof session2.title === "string" && session2.title !== "") return session2;
+  const values = isRecord32(session2.projections) ? session2.projections.values : void 0;
+  const title = isRecord32(values) ? values.title : void 0;
   return typeof title === "string" && title !== "" ? { ...session2, title } : session2;
 }
 function filterSessionListProjections(resultOrEndpoint, maybeResult, options) {
@@ -136277,7 +136894,7 @@ function filterSessionListProjections(resultOrEndpoint, maybeResult, options) {
       filterArchivedSessionRows(endpoint, items, options, archivedSet, archivedOrSubagentIds),
       archivedSet
     ).map(filterSessionProjections).map(withSessionRowTitle);
-    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? filtered.map((item) => isRecord31(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : filtered;
+    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? filtered.map((item) => isRecord32(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : filtered;
   });
 }
 function sanitizeSessionListResult(result) {
@@ -136292,12 +136909,12 @@ function projectSessionListResult(sanitizedResult, options) {
       filterArchivedSessionRows("session/list", items, options, archivedSet, archivedOrSubagentIds),
       archivedSet
     );
-    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? projected.map((item) => isRecord31(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : projected;
+    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? projected.map((item) => isRecord32(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : projected;
   });
 }
 function extractSessionRows(result) {
   if (!result || !result.ok) return [];
-  if (isRecord31(result.value)) {
+  if (isRecord32(result.value)) {
     if (Array.isArray(result.value.items)) return result.value.items;
     if (Array.isArray(result.value.sessions)) return result.value.sessions;
     return [];
@@ -136308,16 +136925,16 @@ function countSessionListRows(result) {
   return extractSessionRows(result).length;
 }
 function defaultSessionListPayloadKey(payload) {
-  if (!isRecord31(payload)) return void 0;
+  if (!isRecord32(payload)) return void 0;
   const topKeys = Object.keys(payload);
   if (topKeys.length !== 1 || topKeys[0] !== "args") return void 0;
   const args = payload.args;
-  if (!isRecord31(args)) return void 0;
+  if (!isRecord32(args)) return void 0;
   const argKeys = Object.keys(args);
   if (argKeys.length === 0) return "empty";
   if (argKeys.length !== 1 || argKeys[0] !== "_request") return void 0;
   const inner = args._request;
-  return isRecord31(inner) && Object.keys(inner).length === 0 ? "_request" : void 0;
+  return isRecord32(inner) && Object.keys(inner).length === 0 ? "_request" : void 0;
 }
 function isDefaultSessionListPayload(payload) {
   return defaultSessionListPayloadKey(payload) !== void 0;
@@ -136626,7 +137243,7 @@ var HostSessionListCache = class {
 function buildWorkspaceRoots(rows) {
   const roots = /* @__PURE__ */ new Map();
   for (const row of rows) {
-    if (!isRecord31(row) || typeof row.sessionId !== "string" || row.sessionId.length === 0) continue;
+    if (!isRecord32(row) || typeof row.sessionId !== "string" || row.sessionId.length === 0) continue;
     if (typeof row.cwd !== "string" || row.cwd.length === 0) continue;
     if (!roots.has(row.sessionId)) {
       roots.set(row.sessionId, row.cwd);
@@ -136772,9 +137389,9 @@ var core03Streams = [
   "userQuestions/watchTimeout"
 ];
 function requiresLocalCuaConsent(frame) {
-  if (frame.event !== "user-questions/request" || !isRecord32(frame.request)) return false;
+  if (frame.event !== "user-questions/request" || !isRecord33(frame.request)) return false;
   const questions = frame.request.questions;
-  return Array.isArray(questions) && questions.some((question) => isRecord32(question) && (question.id === "cua-app-access" || question.id === "cua-system-input"));
+  return Array.isArray(questions) && questions.some((question) => isRecord33(question) && (question.id === "cua-app-access" || question.id === "cua-system-input"));
 }
 var HARNESS_REMOTE_ALLOWLIST = [
   ...core03Calls,
@@ -137044,7 +137661,7 @@ var HarnessRemoteBridge = class {
     let validatedDsBotBody;
     if (params.endpoint === "dsBot/call") {
       const root2 = record14(params.payload);
-      const wrappedArgs = isRecord32(root2.args) ? root2.args : void 0;
+      const wrappedArgs = isRecord33(root2.args) ? root2.args : void 0;
       const botArgs = wrappedArgs ?? root2;
       const endpoint = typeof botArgs.endpoint === "string" ? botArgs.endpoint : "";
       if (endpoint === "dsh-update-install") {
@@ -137053,12 +137670,12 @@ var HarnessRemoteBridge = class {
       if (!BOT_REMOTE_OPERATION_SET.has(endpoint)) {
         throw new RpcError("INVALID_MESSAGE", "The DS-Bot operation is invalid for the remote channel.");
       }
-      if (botArgs.payload !== void 0 && botArgs.payload !== null && !isRecord32(botArgs.payload)) {
+      if (botArgs.payload !== void 0 && botArgs.payload !== null && !isRecord33(botArgs.payload)) {
         throw new RpcError("INVALID_MESSAGE", "The DS-Bot payload is invalid for the remote channel.");
       }
       const sanitizedBody = sanitizeBotRequestBody({
         endpoint,
-        payload: isRecord32(botArgs.payload) ? botArgs.payload : null
+        payload: isRecord33(botArgs.payload) ? botArgs.payload : null
       });
       const nextBotArgs = { endpoint: sanitizedBody.endpoint, payload: sanitizedBody.payload ?? null };
       validatedDsBotBody = nextBotArgs;
@@ -137187,7 +137804,7 @@ var HarnessRemoteBridge = class {
       if (params.endpoint === "$events/result" && nativeResult.ok && this.forwardedEventsObserver?.onEventResult !== void 0) {
         const args = typertArgsEnvelope(record14(params.payload));
         const eventId = typeof args.eventId === "string" && args.eventId.length > 0 ? args.eventId : void 0;
-        const outcomeKind = isRecord32(args.outcome) && typeof args.outcome.kind === "string" ? args.outcome.kind : void 0;
+        const outcomeKind = isRecord33(args.outcome) && typeof args.outcome.kind === "string" ? args.outcome.kind : void 0;
         if (eventId !== void 0) {
           try {
             this.forwardedEventsObserver.onEventResult(eventId, outcomeKind);
@@ -137195,7 +137812,7 @@ var HarnessRemoteBridge = class {
           }
         }
       }
-      if (validatedDsBotBody !== void 0 && nativeResult.ok && isRecord32(nativeResult.value) && this.forwardedEventsObserver?.onDsBotCall !== void 0) {
+      if (validatedDsBotBody !== void 0 && nativeResult.ok && isRecord33(nativeResult.value) && this.forwardedEventsObserver?.onDsBotCall !== void 0) {
         try {
           this.forwardedEventsObserver.onDsBotCall(validatedDsBotBody, nativeResult.value);
         } catch {
@@ -137207,7 +137824,7 @@ var HarnessRemoteBridge = class {
         endpoint: params.endpoint,
         durationMs
       });
-      if (params.endpoint === "directoryPicker/list" && result.ok && isRecord32(result.value)) {
+      if (params.endpoint === "directoryPicker/list" && result.ok && isRecord33(result.value)) {
         return { ...result, value: { ...result.value, canCreateDirectory: true } };
       }
       const archivedSessionIds = params.endpoint === "session/list" && sessionListLookup === void 0 ? readArchivedSessionIdsSafe(this.readArchivedSessionIds) : void 0;
@@ -137338,7 +137955,7 @@ var HarnessRemoteBridge = class {
       const record15 = await this.schedule.create(sessionId, request2, AbortSignal.timeout(6e4));
       return { ok: true, value: record15 };
     } catch (error62) {
-      const published = isRecord32(error62) && typeof error62.code === "string" ? PUBLIC_SCHEDULE_ERRORS[error62.code] : void 0;
+      const published = isRecord33(error62) && typeof error62.code === "string" ? PUBLIC_SCHEDULE_ERRORS[error62.code] : void 0;
       if (published === void 0) {
         return {
           ok: false,
@@ -137552,11 +138169,11 @@ var HarnessRemoteBridge = class {
     const snapshot2 = await this.gateway.dispatch("session/projections", {
       args: { request: { sessionId: agentId2 } }
     }, AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(6e4)]));
-    const view = snapshot2.ok && isRecord32(snapshot2.value) ? snapshot2.value : void 0;
-    const cards = isRecord32(view?.values) ? view.values.actionCards : void 0;
-    const proposals = isRecord32(cards) ? cards.proposals : void 0;
-    const card = isRecord32(proposals) && Object.hasOwn(proposals, cardId) ? proposals[cardId] : void 0;
-    if (view?.kind !== void 0 && view.kind !== "sequenced" || !Number.isSafeInteger(view?.asOfSeq) || !isRecord32(card) || card.cardId !== cardId || card.action !== "enable_official_plugin" || !isRecord32(card.details) || typeof card.details.name !== "string") {
+    const view = snapshot2.ok && isRecord33(snapshot2.value) ? snapshot2.value : void 0;
+    const cards = isRecord33(view?.values) ? view.values.actionCards : void 0;
+    const proposals = isRecord33(cards) ? cards.proposals : void 0;
+    const card = isRecord33(proposals) && Object.hasOwn(proposals, cardId) ? proposals[cardId] : void 0;
+    if (view?.kind !== void 0 && view.kind !== "sequenced" || !Number.isSafeInteger(view?.asOfSeq) || !isRecord33(card) || card.cardId !== cardId || card.action !== "enable_official_plugin" || !isRecord33(card.details) || typeof card.details.name !== "string") {
       throw new RpcError("PERMISSION_DENIED", "Cannot verify this official recommendation on the Host.");
     }
     if (verb === "enable") await this.checkBundleTarget("name", card.details.name, true);
@@ -137580,8 +138197,8 @@ var HarnessRemoteBridge = class {
     const plugin = key === "id";
     const result = await this.gateway.dispatch(plugin ? "pluginManager/listPlugins" : "pluginManager/listBundles", { args: {} }, AbortSignal.timeout(6e4));
     if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
-    const row = result.value.find((value) => isRecord32(value) && value[plugin ? "entryId" : "name"] === target3);
-    if (!isRecord32(row) || row.readOnlyReason !== void 0) throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be changed remotely.");
+    const row = result.value.find((value) => isRecord33(value) && value[plugin ? "entryId" : "name"] === target3);
+    if (!isRecord33(row) || row.readOnlyReason !== void 0) throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be changed remotely.");
     if (recommendation) {
       const shipped = row.optional === true && row.availability === "installation";
       const installed = row.installed === true && (row.availability === "profile" || row.availability === "installation");
@@ -137608,8 +138225,8 @@ var HarnessRemoteBridge = class {
     if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid plugin update request.");
     const result = await this.gateway.dispatch("pluginManager/listBundles", { args: {} }, AbortSignal.timeout(6e4));
     if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
-    const row = result.value.find((value) => isRecord32(value) && value.name === parsed.data.args.name);
-    if (!isRecord32(row) || row.readOnlyReason !== void 0 || row.updatable !== true) {
+    const row = result.value.find((value) => isRecord33(value) && value.name === parsed.data.args.name);
+    if (!isRecord33(row) || row.readOnlyReason !== void 0 || row.updatable !== true) {
       throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be updated remotely.");
     }
     if (remoteOwnedBundleRow(row, false)) {
@@ -137659,14 +138276,14 @@ var HarnessRemoteBridge = class {
       for await (const value of source) {
         if (signal.aborted) break;
         if (sessionId !== void 0) this.messageFiles.observe(sessionId, value);
-        if (historyFollow && isRecord32(value)) {
-          if (followSessionId === void 0 && value.type === "snapshot" && isRecord32(value.header)) {
+        if (historyFollow && isRecord33(value)) {
+          if (followSessionId === void 0 && value.type === "snapshot" && isRecord33(value.header)) {
             const headerId = typeof value.header.sessionId === "string" ? value.header.sessionId : typeof value.header.id === "string" ? value.header.id : void 0;
             if (headerId !== void 0 && headerId.length > 0) followSessionId = headerId;
           }
-          if (followSessionId !== void 0 && value.type === "event" && isRecord32(value.event)) {
+          if (followSessionId !== void 0 && value.type === "event" && isRecord33(value.event)) {
             const event2 = value.event;
-            const data2 = isRecord32(event2.data) ? event2.data : void 0;
+            const data2 = isRecord33(event2.data) ? event2.data : void 0;
             const turnStr = extractHarnessTurnId(data2);
             if (event2.type === "turn/start") {
               this.turnDiff?.onTurnStarted(followSessionId, turnStr);
@@ -137676,10 +138293,10 @@ var HarnessRemoteBridge = class {
           }
         }
         if (forwardedEvents) {
-          if (isRecord32(value) && value.type === "ready") {
+          if (isRecord33(value) && value.type === "ready") {
             eventClientId = typeof value.clientId === "string" ? value.clientId : void 0;
           }
-          if (isRecord32(value) && value.type === "waterfall" && requiresLocalCuaConsent(value)) {
+          if (isRecord33(value) && value.type === "waterfall" && requiresLocalCuaConsent(value)) {
             if (!eventClientId || typeof value.eventId !== "string") throw new RpcError("INVALID_MESSAGE", "Invalid Host question.");
             const result = await this.gateway.dispatch("$events/result", {
               args: { clientId: eventClientId, eventId: value.eventId, outcome: { kind: "next" } }
@@ -137687,8 +138304,8 @@ var HarnessRemoteBridge = class {
             if (!result.ok) throw new RpcError("METHOD_NOT_ALLOWED", "Cannot delegate Host consent.");
             continue;
           }
-          if (eventClientId && this.hive && isRecord32(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue;
-          if (this.sessionListCache !== void 0 && isRecord32(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
+          if (eventClientId && this.hive && isRecord33(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue;
+          if (this.sessionListCache !== void 0 && isRecord33(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
             this.sessionListCache.invalidate();
           }
           if (this.forwardedEventsObserver !== void 0) {
@@ -137765,7 +138382,7 @@ var HarnessRemoteBridge = class {
   }
   async resolveMessageFilePayload(payload, endpoint, signal) {
     const deny = () => workspaceFileFailure("WORKSPACE_PATH_DENIED", "The message attachment is unavailable.", "outside-root");
-    if (!isRecord32(payload) || !isRecord32(payload.args)) throw deny();
+    if (!isRecord33(payload) || !isRecord33(payload.args)) throw deny();
     const args = payload.args;
     const sessionId = args.workspaceFileScopeId;
     if (typeof sessionId !== "string" || !isMessageFilePath(args.path)) throw deny();
@@ -137791,9 +138408,9 @@ var HarnessRemoteBridge = class {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
     if (endpoint === "workspaceFiles/readBytes") {
-      const options = isRecord32(args.options) ? args.options : {};
+      const options = isRecord33(args.options) ? args.options : {};
       if ("baseFile" in args || "baseFile" in options) throw deny();
-      if (!isRecord32(options.range) && !isRecord32(args.range)) {
+      if (!isRecord33(options.range) && !isRecord33(args.range)) {
         if (this.supportsBinaryWorkspaceRead()) {
           this.assertCompleteWorkspaceReadSize(reference.bytes);
         } else if (reference.bytes > MAX_READ_BYTES2) {
@@ -137809,7 +138426,7 @@ var HarnessRemoteBridge = class {
     return { ...payload, args: { ...args, path } };
   }
   async assertNativeWorkspaceFileCall(endpoint, payload, signal) {
-    const rootPayload = isRecord32(payload) ? payload : {};
+    const rootPayload = isRecord33(payload) ? payload : {};
     const args = typertArgsEnvelope(rootPayload);
     const legacyPathlessChanges = endpoint === "workspaceFiles/changes" && !requiresWorkspaceChangePath(this.harnessVersion) && !Object.hasOwn(args, "path");
     if (!legacyPathlessChanges && (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") && typeof args.path !== "string") {
@@ -137826,7 +138443,7 @@ var HarnessRemoteBridge = class {
     if (legacyPathlessChanges) {
       return payload;
     }
-    const options = isRecord32(args.options) ? args.options : void 0;
+    const options = isRecord33(args.options) ? args.options : void 0;
     const rawBaseFile = endpoint === "workspaceFiles/readBytes" ? typeof options?.baseFile === "string" ? options.baseFile : typeof args.baseFile === "string" ? args.baseFile : void 0 : void 0;
     if (endpoint === "workspaceFiles/readBytes") {
       if (options !== void 0 && "baseFile" in options && options.baseFile !== void 0 && typeof options.baseFile !== "string") {
@@ -137876,8 +138493,8 @@ var HarnessRemoteBridge = class {
     }
     signal.throwIfAborted();
     const verifiedPath = external ? resolve13(root2, safeRel) : safeRel;
-    let finalArgs = isRecord32(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
-    if (isRecord32(finalArgs.options)) {
+    let finalArgs = isRecord33(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
+    if (isRecord33(finalArgs.options)) {
       const { baseFile: _baseFile, ...restOptions } = finalArgs.options;
       finalArgs.options = restOptions;
     }
@@ -137889,11 +138506,11 @@ var HarnessRemoteBridge = class {
       const boundedLength = Math.min(rawLength, MAX_READ_BYTES2);
       const normalizedRange = { offset: offset2, length: boundedLength };
       if (requiresWorkspaceChangePath(this.harnessVersion)) {
-        finalArgs.options = { ...isRecord32(finalArgs.options) ? finalArgs.options : {}, range: normalizedRange };
+        finalArgs.options = { ...isRecord33(finalArgs.options) ? finalArgs.options : {}, range: normalizedRange };
         delete finalArgs.range;
       } else {
         finalArgs.range = normalizedRange;
-        if (isRecord32(finalArgs.options)) {
+        if (isRecord33(finalArgs.options)) {
           finalArgs.options = { ...finalArgs.options, range: normalizedRange };
         }
       }
@@ -137902,7 +138519,7 @@ var HarnessRemoteBridge = class {
         finalArgs.length = boundedLength;
       }
     }
-    return isRecord32(rootPayload.args) ? { ...rootPayload, args: finalArgs } : finalArgs;
+    return isRecord33(rootPayload.args) ? { ...rootPayload, args: finalArgs } : finalArgs;
   }
   async resolveWorkspaceRootForSession(sessionId, signal) {
     signal.throwIfAborted();
@@ -137961,7 +138578,7 @@ var HarnessRemoteBridge = class {
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join23(currentPath, parts[i]);
+        currentPath = join24(currentPath, parts[i]);
         if (isPathOutside3(relative8(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -138024,7 +138641,7 @@ function journalSessionId(payload) {
     return void 0;
   }
   const address2 = args.request.address;
-  return isRecord32(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
+  return isRecord33(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
   if (rel === ".." || isAbsolute16(rel)) return true;
@@ -138034,21 +138651,21 @@ function isPathOutside3(rel) {
   return rel.startsWith("../");
 }
 function isCompleteWorkspaceRead2(args) {
-  const options = isRecord32(args.options) ? args.options : void 0;
+  const options = isRecord33(args.options) ? args.options : void 0;
   return !("range" in args || "offset" in args || "length" in args || options !== void 0 && "range" in options);
 }
 function byteOrLineRange2(args) {
-  const options = isRecord32(args.options) ? args.options : void 0;
-  if (options !== void 0 && isRecord32(options.range)) return options.range;
-  return isRecord32(args.range) ? args.range : args;
+  const options = isRecord33(args.options) ? args.options : void 0;
+  if (options !== void 0 && isRecord33(options.range)) return options.range;
+  return isRecord33(args.range) ? args.range : args;
 }
 function normalizeWorkspaceChangesPayload(endpoint, payload, harnessVersion) {
   if (endpoint !== "workspaceFiles/changes" || !requiresWorkspaceChangePath(harnessVersion)) return payload;
-  if (!isRecord32(payload) || !isRecord32(payload.args) || Object.hasOwn(payload.args, "path")) return payload;
+  if (!isRecord33(payload) || !isRecord33(payload.args) || Object.hasOwn(payload.args, "path")) return payload;
   return { ...payload, args: { ...payload.args, path: "." } };
 }
 function normalizeWorkspaceRequestPayload(endpoint, payload, harnessVersion) {
-  if (!isRecord32(payload) || !isRecord32(payload.args)) return payload;
+  if (!isRecord33(payload) || !isRecord33(payload.args)) return payload;
   const args = payload.args;
   if (endpoint === "workspaceFiles/readBytes" && requiresWorkspaceChangePath(harnessVersion)) {
     if (!Object.hasOwn(args, "range") || Object.hasOwn(args, "options")) return payload;
@@ -138062,10 +138679,10 @@ function normalizeWorkspaceRequestPayload(endpoint, payload, harnessVersion) {
   return payload;
 }
 async function normalizeSessionAttachmentPayload(endpoint, payload, harnessVersion, gateway, signal) {
-  if (endpoint !== "session/attachment" || !isRecord32(payload) || !isRecord32(payload.args)) return payload;
-  const request2 = isRecord32(payload.args.request) ? payload.args.request : void 0;
+  if (endpoint !== "session/attachment" || !isRecord33(payload) || !isRecord33(payload.args)) return payload;
+  const request2 = isRecord33(payload.args.request) ? payload.args.request : void 0;
   if (request2 === void 0) return payload;
-  const attachment = isRecord32(request2.attachment) ? request2.attachment : void 0;
+  const attachment = isRecord33(request2.attachment) ? request2.attachment : void 0;
   const attachmentId = attachment !== void 0 && typeof attachment.attachmentId === "string" ? attachment.attachmentId : typeof request2.attachmentId === "string" ? request2.attachmentId : void 0;
   if (attachmentId === void 0) return payload;
   if (!isDshV022OrNewer(harnessVersion)) {
@@ -138097,7 +138714,7 @@ async function findSessionAttachmentReference(gateway, sessionId, attachmentId, 
       const result = await gateway.dispatch("session/page", { args: { request: pageRequest } }, signal);
       const reference = extractAttachmentReference(result, attachmentId);
       if (reference !== void 0) return reference;
-      if (result.ok === true && isRecord32(result.value)) {
+      if (result.ok === true && isRecord33(result.value)) {
         if (result.value.hasMore === true && typeof result.value.beforeSeq === "number") {
           beforeSeq = result.value.beforeSeq;
           continue;
@@ -138121,7 +138738,7 @@ function extractAttachmentReference(result, attachmentId) {
   const value = result.value;
   let records;
   if (Array.isArray(value)) records = value;
-  else if (isRecord32(value)) {
+  else if (isRecord33(value)) {
     if (Array.isArray(value.records)) records = value.records;
     else if (Array.isArray(value.events)) records = value.events;
   }
@@ -138142,7 +138759,7 @@ function findImageReference(value, attachmentId, depth) {
     return void 0;
   }
   const block = value;
-  const candidate = isRecord32(block.attachment) ? block.attachment : block;
+  const candidate = isRecord33(block.attachment) ? block.attachment : block;
   const candidateId = typeof candidate.attachmentId === "string" ? candidate.attachmentId : void 0;
   if (candidateId === attachmentId && isCompleteImageReference(candidate)) {
     return {
@@ -138277,8 +138894,8 @@ function isBotAgentProvider(id7) {
   return typeof id7 === "string" && (id7.startsWith("local-acp-") || botAgentRoutes.has(id7.split("@", 1)[0]));
 }
 function filterHarnessModelCatalog(value) {
-  if (!isRecord32(value) || !Array.isArray(value.groups)) return value;
-  const keep = (entry2) => !isRecord32(entry2) || !isBotAgentProvider(entry2.id);
+  if (!isRecord33(value) || !Array.isArray(value.groups)) return value;
+  const keep = (entry2) => !isRecord33(entry2) || !isBotAgentProvider(entry2.id);
   return {
     ...value,
     groups: value.groups.filter(keep),
@@ -138289,20 +138906,20 @@ function filterHarnessModelCatalog(value) {
 function filterRemotePluginInventory(endpoint, result) {
   if (!result.ok) return result;
   const isRemote = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
-  const filterEntries = (entries) => entries.filter((entry2) => !isRecord32(entry2) || !isRemote(entry2.moduleName));
+  const filterEntries = (entries) => entries.filter((entry2) => !isRecord33(entry2) || !isRemote(entry2.moduleName));
   if (endpoint === "pluginManager/listPlugins" && Array.isArray(result.value)) {
     return { ...result, value: filterEntries(result.value) };
   }
   if (endpoint === "pluginManager/listBundles" && Array.isArray(result.value)) {
-    return { ...result, value: result.value.filter((bundle) => !isRecord32(bundle) || !isRemote(bundle.name)).map((bundle) => isRecord32(bundle) && Array.isArray(bundle.rows) ? { ...bundle, rows: filterEntries(bundle.rows) } : bundle) };
+    return { ...result, value: result.value.filter((bundle) => !isRecord33(bundle) || !isRemote(bundle.name)).map((bundle) => isRecord33(bundle) && Array.isArray(bundle.rows) ? { ...bundle, rows: filterEntries(bundle.rows) } : bundle) };
   }
-  if (endpoint === "pluginInventory/list" && isRecord32(result.value) && Array.isArray(result.value.entries)) {
+  if (endpoint === "pluginInventory/list" && isRecord33(result.value) && Array.isArray(result.value.entries)) {
     return { ...result, value: { ...result.value, entries: filterEntries(result.value.entries) } };
   }
   return result;
 }
 function typertArgsEnvelope(payload) {
-  return isRecord32(payload.args) ? payload.args : payload;
+  return isRecord33(payload.args) ? payload.args : payload;
 }
 async function canonicalRelativeInRoot(root2, target3) {
   const canonical = await realpath12(target3);
@@ -138351,11 +138968,11 @@ var FORBIDDEN_PERSISTENT_APPROVAL_VALUES = /* @__PURE__ */ new Set([
 ]);
 function allRequestArgViews(payload) {
   const root2 = record14(payload);
-  const args = isRecord32(root2.args) ? root2.args : root2;
+  const args = isRecord33(root2.args) ? root2.args : root2;
   const views = [args];
-  if (isRecord32(args.request)) views.push(args.request);
-  if (isRecord32(args._request)) views.push(args._request);
-  if (isRecord32(root2.args) && root2 !== args) views.push(root2);
+  if (isRecord33(args.request)) views.push(args.request);
+  if (isRecord33(args._request)) views.push(args._request);
+  if (isRecord33(root2.args) && root2 !== args) views.push(root2);
   return views;
 }
 function assertSingleUseApprovalOutcome(payload) {
@@ -138371,7 +138988,7 @@ function assertSingleUseApprovalOutcome(payload) {
       for (const item of value) inspect(item, depth + 1);
       return;
     }
-    if (isRecord32(value)) {
+    if (isRecord33(value)) {
       for (const key of ["kind", "value", "decision", "choice", "action", "scope", "mode", "outcome", "permission"]) {
         if (Object.hasOwn(value, key)) inspect(value[key], depth + 1);
       }
@@ -138382,9 +138999,9 @@ function assertSingleUseApprovalOutcome(payload) {
   }
 }
 function record14(value) {
-  return isRecord32(value) ? value : {};
+  return isRecord33(value) ? value : {};
 }
-function isRecord32(value) {
+function isRecord33(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isCompactSnapshot(value) {
@@ -138393,7 +139010,7 @@ function isCompactSnapshot(value) {
 function remoteOwnedBundleRow(row, plugin) {
   const remoteModule = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
   if (remoteModule(plugin ? row.moduleName : row.name)) return true;
-  return !plugin && (!Array.isArray(row.rows) || row.rows.some((value) => !isRecord32(value) || remoteModule(value.moduleName)) || Array.isArray(row.overrides) && row.overrides.some((value) => remoteModule(value)));
+  return !plugin && (!Array.isArray(row.rows) || row.rows.some((value) => !isRecord33(value) || remoteModule(value.moduleName)) || Array.isArray(row.overrides) && row.overrides.some((value) => remoteModule(value)));
 }
 function extractHarnessTurnId(data2) {
   if (data2 === void 0) return void 0;
@@ -138403,7 +139020,7 @@ function extractHarnessTurnId(data2) {
   return void 0;
 }
 function mapHarnessTurnEndOutcome(reason) {
-  const kind = typeof reason === "string" ? reason : isRecord32(reason) && typeof reason.kind === "string" ? reason.kind : "completed";
+  const kind = typeof reason === "string" ? reason : isRecord33(reason) && typeof reason.kind === "string" ? reason.kind : "completed";
   if (kind === "error" || kind === "failed") return "failed";
   if (kind === "interrupted" || kind === "cancelled" || kind === "canceled" || kind === "aborted" || kind === "stopped") {
     return "stopped";
@@ -138427,11 +139044,11 @@ var MAX_CAUSE_DEPTH = 8;
 function requestIndexKey(ownerDeviceId, sessionId, requestId2) {
   return `${ownerDeviceId}\0${sessionId}\0${requestId2}`;
 }
-function isRecord33(value) {
+function isRecord34(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function commandIdOf(result) {
-  if (result?.ok !== true || !isRecord33(result.value)) return void 0;
+  if (result?.ok !== true || !isRecord34(result.value)) return void 0;
   return typeof result.value.commandId === "string" ? result.value.commandId : void 0;
 }
 var RemoteCompactionOperations = class {
@@ -138823,7 +139440,7 @@ function isAbortThrown(thrown, reason) {
       current = "cause" in current ? current.cause : void 0;
       continue;
     }
-    if (isRecord33(current)) {
+    if (isRecord34(current)) {
       if (typeof current.code === "string" && ABORT_CODE_PATTERN.test(current.code)) return true;
       if (typeof current.message === "string" && matchesSignalReason(current.message, reason)) return true;
       current = current.cause;
@@ -138838,13 +139455,13 @@ function matchesSignalReason(message, reason) {
   return reasonMessage !== void 0 && reasonMessage !== "" && message.includes(reasonMessage);
 }
 function isCommandSuccess(result) {
-  if (result.ok !== true || !isRecord33(result.value)) return false;
-  const command2 = isRecord33(result.value.result) ? result.value.result : void 0;
+  if (result.ok !== true || !isRecord34(result.value)) return false;
+  const command2 = isRecord34(result.value.result) ? result.value.result : void 0;
   return command2?.kind === "success";
 }
 function commandText2(result) {
-  if (result.ok !== true || !isRecord33(result.value)) return void 0;
-  const command2 = isRecord33(result.value.result) ? result.value.result : void 0;
+  if (result.ok !== true || !isRecord34(result.value)) return void 0;
+  const command2 = isRecord34(result.value.result) ? result.value.result : void 0;
   return typeof command2?.text === "string" && command2.text.trim() !== "" ? command2.text : void 0;
 }
 function sanitizeMessage(message) {
@@ -138863,13 +139480,13 @@ function waitWithTimeout(promise2, ms) {
   });
 }
 function readCompactionConfirmation(result, acceptedAt, commandId) {
-  if (result.ok !== true || !isRecord33(result.value)) return { kind: "unknown" };
+  if (result.ok !== true || !isRecord34(result.value)) return { kind: "unknown" };
   const records = Array.isArray(result.value.records) ? result.value.records : [];
   const legacy = Array.isArray(result.value.events) ? result.value.events : [];
   const events = [];
   for (const record15 of [...records, ...legacy]) {
-    const event2 = isRecord33(record15) && isRecord33(record15.event) ? record15.event : record15;
-    if (isRecord33(event2) && typeof event2.type === "string") events.push(event2);
+    const event2 = isRecord34(record15) && isRecord34(record15.event) ? record15.event : record15;
+    if (isRecord34(event2) && typeof event2.type === "string") events.push(event2);
   }
   if (events.length === 0) return { kind: "unknown" };
   const matchedCommandRun = commandId === void 0 ? latestCompactCommandId(events, acceptedAt) : hasCompactCommandRun(events, commandId) ? commandId : void 0;
@@ -138877,34 +139494,34 @@ function readCompactionConfirmation(result, acceptedAt, commandId) {
   if (resolvedCommandId === void 0) return { kind: "not-yet" };
   const end = [...events].reverse().find((event2) => {
     if (event2.type !== "compaction/end") return false;
-    const data3 = isRecord33(event2.data) ? event2.data : void 0;
+    const data3 = isRecord34(event2.data) ? event2.data : void 0;
     return data3?.sourceCommandId === resolvedCommandId;
   });
   if (end === void 0) {
     const hasCompactionStart = events.some((event2) => {
       if (event2.type !== "compaction/start") return false;
-      const data3 = isRecord33(event2.data) ? event2.data : void 0;
+      const data3 = isRecord34(event2.data) ? event2.data : void 0;
       return data3?.sourceCommandId === resolvedCommandId;
     });
     if (hasCompactionStart) return { kind: "not-yet", started: true };
     if (matchedCommandRun !== void 0) return { kind: "not-yet", commandRecorded: true };
     return { kind: "not-yet" };
   }
-  const data2 = isRecord33(end.data) ? end.data : {};
+  const data2 = isRecord34(end.data) ? end.data : {};
   const error62 = data2.error === void 0 ? void 0 : errorText(data2.error);
   return error62 === void 0 ? { kind: "finished" } : { kind: "finished", error: error62 };
 }
 function hasCompactCommandRun(events, commandId) {
   return events.some((event2) => {
     if (event2.type !== "command/run") return false;
-    const data2 = isRecord33(event2.data) ? event2.data : void 0;
+    const data2 = isRecord34(event2.data) ? event2.data : void 0;
     return data2?.name === "compact" && data2.commandId === commandId;
   });
 }
 function latestCompactCommandId(events, acceptedAt) {
   for (const event2 of [...events].reverse()) {
     if (event2.type !== "command/run") continue;
-    const data2 = isRecord33(event2.data) ? event2.data : void 0;
+    const data2 = isRecord34(event2.data) ? event2.data : void 0;
     if (data2?.name !== "compact" || typeof data2.commandId !== "string") continue;
     const time3 = typeof event2.time === "number" ? event2.time : 0;
     if (time3 !== 0 && time3 < acceptedAt - 5e3) continue;
@@ -138914,7 +139531,7 @@ function latestCompactCommandId(events, acceptedAt) {
 }
 function errorText(error62) {
   if (typeof error62 === "string") return sanitizeMessage(error62);
-  if (isRecord33(error62)) {
+  if (isRecord34(error62)) {
     const message = error62.message ?? error62.error ?? error62.reason;
     if (typeof message === "string" && message.trim() !== "") return sanitizeMessage(message);
     try {
@@ -139011,7 +139628,7 @@ function projectText(records, hasMore) {
 }
 
 // packages/plugin/src/hive/feed.ts
-import { randomBytes as randomBytes18 } from "node:crypto";
+import { randomBytes as randomBytes19 } from "node:crypto";
 
 // packages/plugin/src/hive/neighbours.ts
 var routingId = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
@@ -139152,7 +139769,7 @@ var HiveNeighbours = class {
 };
 
 // packages/plugin/src/hive/feed.ts
-var hiveId = () => randomBytes18(6).toString("base64url");
+var hiveId = () => randomBytes19(6).toString("base64url");
 var nodeName = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 var hiveChannel = external_exports.number().int().nonnegative().safe();
 var hivePosition = external_exports.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() });
@@ -141163,6 +141780,7 @@ var HostPluginRuntime = class {
     this.codexStartupGraceMs = codexStartupGraceMs;
     this.modelShareFactory = modelShareFactory;
     this.rpcCatalog = rpcCatalog;
+    this.connectionAdmission = identities.directory === void 0 ? void 0 : new ConnectionAdmissionManager(identities.directory);
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config2.remoteRpcAllowlist, config2.remoteRpcPluginGrants, rpcCatalog, config2.dsBotEnabled);
@@ -141423,6 +142041,8 @@ var HostPluginRuntime = class {
   identity;
   serverApi;
   serverConnection;
+  /** Host-local post-Noise admission policy, verifier and revocable token metadata. */
+  connectionAdmission;
   harnessVersion;
   pairing;
   closed = false;
@@ -141864,7 +142484,9 @@ var HostPluginRuntime = class {
       this.config.forceRelay ? void 0 : () => loadNodeRtcFactory({ logger: this.logger, routeTargets: this.config.serverUrl === void 0 ? [] : [this.config.serverUrl] }),
       () => this.hostCapabilities(),
       this.harnessVersion,
-      () => this.attention.publishCurrentDigestIfActive()
+      () => this.attention.publishCurrentDigestIfActive(),
+      void 0,
+      this.connectionAdmission
     );
   }
   async readHarnessVersion() {
@@ -142543,21 +143165,21 @@ var LocalPluginUpgrade = class {
 };
 function bundleUpdatable(listed, packageName2) {
   if (!Array.isArray(listed)) return false;
-  return listed.some((row) => isRecord34(row) && row.name === packageName2 && (row.update === "registry" || row.update === void 0 && row.updatable === true));
+  return listed.some((row) => isRecord35(row) && row.name === packageName2 && (row.update === "registry" || row.update === void 0 && row.updatable === true));
 }
 function classifyUpdateResult(result) {
-  if (!isRecord34(result) || !isRecord34(result.result)) return { status: "failed", message: "update-failed" };
+  if (!isRecord35(result) || !isRecord35(result.result)) return { status: "failed", message: "update-failed" };
   const application = result.result.application;
   if (application === "applied" || application === "restart-required") return { status: "started" };
   return { status: "failed", message: failureMessage(result.result.error) };
 }
 function failureMessage(error62) {
-  if (!isRecord34(error62)) return "update-failed";
+  if (!isRecord35(error62)) return "update-failed";
   const code = typeof error62.code === "string" && error62.code.length > 0 && error62.code.length <= 80 ? error62.code : "update-failed";
   const diagnostic = typeof error62.diagnostic === "string" ? error62.diagnostic.replace(/\s+/g, " ").trim().slice(0, 180) : "";
   return diagnostic === "" ? code : `${code}: ${diagnostic}`;
 }
-function isRecord34(value) {
+function isRecord35(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -142621,20 +143243,20 @@ function createOwnerPeerFactory(ctx, constructor, connection) {
     return createStandInOwnerPeer(ctx, interactions);
   };
 }
-function isRecord35(value) {
+function isRecord36(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isLiveAbortSignal(value) {
   return typeof value === "object" && value !== null && typeof value.aborted === "boolean" && typeof value.addEventListener === "function" && value.aborted === false;
 }
 function isValidOwnerPeer(candidate, expectedInteractions) {
-  if (!isRecord35(candidate)) return false;
+  if (!isRecord36(candidate)) return false;
   if (!isLiveAbortSignal(candidate.signal)) return false;
-  if (!isRecord35(candidate.principal) || candidate.principal.kind !== "owner") return false;
+  if (!isRecord36(candidate.principal) || candidate.principal.kind !== "owner") return false;
   return candidate.interactions === expectedInteractions;
 }
 function tryDisposePeer(candidate) {
-  if (!isRecord35(candidate) || typeof candidate.dispose !== "function") return;
+  if (!isRecord36(candidate) || typeof candidate.dispose !== "function") return;
   try {
     const result = candidate.dispose.call(candidate);
     if (result !== null && (typeof result === "object" || typeof result === "function") && typeof result.then === "function") {
@@ -142644,7 +143266,7 @@ function tryDisposePeer(candidate) {
   }
 }
 function isDisposedContext(ctx) {
-  if (!isRecord35(ctx) || !isRecord35(ctx.fiber)) return false;
+  if (!isRecord36(ctx) || !isRecord36(ctx.fiber)) return false;
   const fiber = ctx.fiber;
   return fiber.uid === null || fiber.disposed === true || fiber.state === 4 || fiber.state === 5;
 }
@@ -142658,7 +143280,7 @@ function createStandInOwnerPeer(ctx, interactions) {
     }
   };
   let detach;
-  if (isRecord35(ctx) && typeof ctx.effect === "function") {
+  if (isRecord36(ctx) && typeof ctx.effect === "function") {
     try {
       const stop = ctx.effect(
         () => () => {
@@ -142700,7 +143322,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat16 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -142963,9 +143585,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join24(directory, "device.json")),
-    exists3(join24(directory, "device.key")),
-    exists3(join24(directory, "server-credentials.json"))
+    exists3(join25(directory, "device.json")),
+    exists3(join25(directory, "device.key")),
+    exists3(join25(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);

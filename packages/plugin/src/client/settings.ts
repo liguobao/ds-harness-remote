@@ -13,6 +13,7 @@ import { createServerNotice } from './server-notice.js'
 // the settings section lives in its own module.
 // Add the dedicated model-sharing settings section.
 import { createModelSharingSection } from './model-sharing.js'
+import { createHostAdmissionSection } from './host-admission.js'
 import QRCode from 'qrcode'
 import type { LocalizedMessage, Translate } from '../client-locale.js'
 import type { OAuthProviderInfo } from '../server-api.js'
@@ -94,6 +95,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
   // section component, built once per options factory.
   // 独立配置区块，沿用 ACP 卡片的视觉样式。
   const ModelSharingSection = createModelSharingSection(React, portal)
+  const HostAdmissionSection = createHostAdmissionSection(React)
   function RemotePluginOptions(props: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
     statusFeed: StatusFeed<RemoteStatus>
@@ -1705,6 +1707,13 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                 t,
                 available: writable,
               }),
+              React.createElement(HostAdmissionSection, {
+                key: `host-admission:${savedServerUrl ?? ''}`,
+                control: props.control,
+                t,
+                scope: savedServerUrl ?? '',
+                available: writable && !busy && !savingServer && !resetBusy && !retryStartupBusy,
+              }),
               React.createElement('div', { className: 'dshRemoteConnection', 'aria-live': 'polite' },
                 React.createElement('div', { className: 'dshRemoteConnectionSummary' },
                   React.createElement('span', null, t('connection')),
@@ -1768,6 +1777,13 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                 control: props.control,
                 t,
                 available: writable,
+              }),
+              React.createElement(HostAdmissionSection, {
+                key: `host-admission:${savedServerUrl ?? ''}`,
+                control: props.control,
+                t,
+                scope: savedServerUrl ?? '',
+                available: writable && !busy && !savingServer && !resetBusy && !retryStartupBusy,
               }),
               resetIdentitySetting,
               React.createElement('div', { className: 'dshRemoteSettingsSignIn' },

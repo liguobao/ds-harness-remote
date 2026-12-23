@@ -41,6 +41,7 @@ import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
 import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 import { additionalPluginGrants } from './remote-rpc-plugins.js'
+import { HostAdmissionStateError } from './host-admission.js'
 
 /** Everything the settings page needs for one view. */
 export interface ModelShareView {
@@ -137,6 +138,14 @@ export class PluginControlRuntime {
   private readonly availabilityFlights = new Map<string, Promise<boolean>>()
   private startupFailure?: unknown
   private storageAvailable = true
+  private admissionGenerationSerial = 0
+  private admissionBinding?: {
+    manager: NonNullable<HostAuthorizationControl['connectionAdmission']>
+    host: HostAuthorizationControl
+    serverUrl?: string
+    identityDirectory: string
+    generation: string
+  }
 
   setStartupFailure(error: unknown, options?: { storageAvailable?: boolean }): void {
     this.startupFailure = error
@@ -306,6 +315,7 @@ export class PluginControlRuntime {
         }
         return ok(host.listHiveRooms())
       }
+      if (endpoint.startsWith('host.admission.')) return ok(await this.hostAdmission(endpoint, payload))
       if (endpoint === 'settings.development.set') return ok(await this.changeProfile(() => this.setDevelopment(payload)))
       if (endpoint === 'settings.appearance.set') return ok(await this.changeProfile(() => this.setAppearance(payload)))
       if (endpoint === 'settings.notifications.set') return ok(await this.changeProfile(() => this.setNotifications(payload)))
@@ -1430,6 +1440,65 @@ export class PluginControlRuntime {
       throw new ClientModeError('METHOD_NOT_ALLOWED', 'Local Host attention inbox is unavailable.')
     }
     return this.host.ackLocalAttentionUnread(parsed.data.itemIds)
+  }
+
+  /**
+   * Bind each admission view to the exact Host runtime, manager and Server scope.
+   * A serial is never reused when any of those identities changes. Reads publish
+   * it and every mutation must echo it, so an old UI operation cannot reach a
+   * replacement manager even after waiting for an in-flight Server switch.
+   */
+  private admissionGeneration(manager: NonNullable<HostAuthorizationControl['connectionAdmission']>): string {
+    const host = this.host!
+    const binding = this.admissionBinding
+    if (binding !== undefined && binding.manager === manager && binding.host === host
+      && binding.serverUrl === this.config.serverUrl && binding.identityDirectory === this.identityDirectory) {
+      return binding.generation
+    }
+    const generation = `admission-${++this.admissionGenerationSerial}`
+    this.admissionBinding = { manager, host, serverUrl: this.config.serverUrl, identityDirectory: this.identityDirectory, generation }
+    return generation
+  }
+
+  /** Local-only management; the POST route is already owner-authenticated loopback. */
+  private async hostAdmission(endpoint: string, payload: unknown): Promise<unknown> {
+    const manager = this.host?.connectionAdmission
+    if (manager === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host connection admission is unavailable.')
+    const generation = this.admissionGeneration(manager)
+    const input = payload === undefined ? {} : record(payload)
+    if (endpoint === 'host.admission.get') {
+      if (input.generation !== undefined && input.generation !== generation) {
+        throw new ClientModeError('STALE_ADMISSION_VIEW', 'Connection admission settings changed. Reload before retrying.')
+      }
+      return { ...manager.view(), generation }
+    }
+    if (typeof input.generation !== 'string' || input.generation.length === 0 || input.generation.length > 128) {
+      throw new ClientModeError('INVALID_MESSAGE', 'A connection admission generation is required.')
+    }
+    if (input.generation !== generation) {
+      throw new ClientModeError('STALE_ADMISSION_VIEW', 'Connection admission settings changed. Reload before retrying.')
+    }
+    if (endpoint === 'host.admission.password.set') {
+      if (typeof input.password !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A password is required.')
+      return { ...await manager.setPassword(input.password), generation }
+    }
+    if (endpoint === 'host.admission.password.disable') return { ...await manager.disablePassword(), generation }
+    if (endpoint === 'host.admission.approval.set') {
+      if (typeof input.enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'An approval policy is required.')
+      return { ...await manager.setApprovalEnabled(input.enabled), generation }
+    }
+    if (endpoint === 'host.admission.approval.approve' || endpoint === 'host.admission.approval.reject') {
+      if (typeof input.id !== 'string' || input.id.length === 0 || input.id.length > 128) throw new ClientModeError('INVALID_MESSAGE', 'An approval id is required.')
+      const accepted = endpoint.endsWith('.approve') ? manager.approve(input.id) : manager.reject(input.id)
+      if (!accepted) throw new HostAdmissionStateError('That approval request is no longer pending.')
+      return { ...manager.view(), generation }
+    }
+    if (endpoint === 'host.admission.token.revoke') {
+      if (typeof input.tokenId !== 'string' || input.tokenId.length === 0 || input.tokenId.length > 128) throw new ClientModeError('INVALID_MESSAGE', 'A token id is required.')
+      return { ...await manager.revokeToken(input.tokenId), generation }
+    }
+    if (endpoint === 'host.admission.tokens.revokeAll') return { ...await manager.revokeAllTokens(), generation }
+    throw new ClientModeError('METHOD_NOT_ALLOWED', 'Unknown Host admission action.')
   }
 
   private hostOnlyStatus(): Record<string, unknown> {

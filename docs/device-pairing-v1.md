@@ -10,6 +10,8 @@ Host 是 DS Harness 插件，不要求 CLI。验证码不向 Host API、通知�
 
 所有正式通信使用 HTTPS；仅本地开发沿用既有 HTTP 策略。二维码服务器 origin 必须先展示给手机用户确认；不同 origin 的旧凭证绝不混用。服务端不提供 DeepSeek 身份认证，不传输 DeepSeek 密码、Cookie 或 Token。
 
+Host 可额外启用 [协议 §16.5](protocol.md#165-post-noise-连接准入connectionadmission) 的连接准入：在配对、Server membership 与 Noise 身份验证之后，要求本机设置的准入密码、单次本机批准或两者任一。它不替代也不绕过账号授权、设备配对、trusted peer 或身份撤销；准入密码/token/批准只在既有 Noise 加密 RPC 内传输，Server 不解密、不存储。
+
 ## 数据与兼容性
 
 - 自部署 Server（`apps/server`）只接受部署者配置的 `DSH_SERVER_ACCOUNT`。Host 和手机至少一端须已登记在该账号下且未被撤销。新 Host 可以展示二维码，但两端均未登记时，`claim` 返回 HTTP 403 `PAIRING_REQUIRED`，不签发验证码。写入授权前再次核验，包括升级前已领取验证码或待完成登记的会话。成功签发的凭据只使用 `accountKind=standard`。旧 `device_only` 身份不能继续使用，也不会转入该账号。

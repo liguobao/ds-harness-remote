@@ -17,6 +17,7 @@ import { LoopbackHost } from './loopback-host.js'
 import { TerminalPolicy } from './terminal-policy.js'
 import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { ConnectionController } from './connection-controller.js'
+import { ConnectionAdmissionManager } from './host-admission.js'
 import { BOT_ENDPOINT } from './plugin-http-policy.js'
 import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
 import type { ResolvedConfig } from './config.js'
@@ -104,6 +105,8 @@ export class HostPluginRuntime {
   private identity?: HostIdentity
   private readonly serverApi?: HostServerApi
   private serverConnection?: HostServerConnection
+  /** Host-local post-Noise admission policy, verifier and revocable token metadata. */
+  readonly connectionAdmission?: ConnectionAdmissionManager
   private harnessVersion?: string
   private pairing?: HostPairing
   private closed = false
@@ -152,6 +155,9 @@ export class HostPluginRuntime {
     remoteSettingsEntryId?: string,
     private readonly rpcCatalog?: RemoteRpcCatalog,
   ) {
+    this.connectionAdmission = identities.directory === undefined
+      ? undefined
+      : new ConnectionAdmissionManager(identities.directory)
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled)
@@ -874,6 +880,8 @@ export class HostPluginRuntime {
       () => this.hostCapabilities(),
       this.harnessVersion,
       () => this.attention.publishCurrentDigestIfActive(),
+      undefined,
+      this.connectionAdmission,
     )
   }
 

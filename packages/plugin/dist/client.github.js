@@ -2310,7 +2310,39 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareSaveEdit: "Save rule",
     modelShareSelectModelsHint: "Add a local model to share it.",
     modelShareClearDraft: "Clear form",
-    modelShareBorrowStatusHostDisabled: "This device is not sharing models. Ask its owner to enable remote control and model sharing, and add a shared model. Then refresh here."
+    modelShareBorrowStatusHostDisabled: "This device is not sharing models. Ask its owner to enable remote control and model sharing, and add a shared model. Then refresh here.",
+    // Host-local post-Noise admission.
+    hostAdmissionTitle: "Connection admission",
+    hostAdmissionHint: "Require a Host-local password, one-time approval, or either before Remote business requests are accepted.",
+    hostAdmissionLoading: "Loading connection admission\u2026",
+    hostAdmissionDisabledStatus: "Not required",
+    hostAdmissionPasswordStatus: "Password required",
+    hostAdmissionApprovalStatus: "Local approval required",
+    hostAdmissionBothStatus: "Password or local approval",
+    hostAdmissionPassword: "Admission password",
+    hostAdmissionPasswordHint: "Use at least 12 characters. The Host stores only a salted scrypt verifier; the original password is never saved or logged.",
+    hostAdmissionPasswordPlaceholder: "New admission password",
+    hostAdmissionSetPassword: "Set password",
+    hostAdmissionChangePassword: "Change password",
+    hostAdmissionDisablePassword: "Disable password",
+    hostAdmissionApproval: "Allow one-time local approval",
+    hostAdmissionApprovalHint: "Each connection needs a fresh local confirmation. When both methods are enabled, either one admits the connection.",
+    hostAdmissionPending: "Pending approvals",
+    hostAdmissionNoPending: "No pending approval requests.",
+    hostAdmissionRequested: "Requested",
+    hostAdmissionExpires: "Expires",
+    hostAdmissionApprove: "Approve once",
+    hostAdmissionReject: "Reject",
+    hostAdmissionTokens: "Remembered clients",
+    hostAdmissionNoTokens: "No remembered tokens.",
+    hostAdmissionRevoke: "Revoke",
+    hostAdmissionRevokeAll: "Revoke all tokens",
+    hostAdmissionSaved: "Connection admission updated. Existing admitted sessions stay connected.",
+    hostAdmissionError: "Could not update connection admission. Check the password length and try again.",
+    hostAdmissionLoadError: "Connection admission settings are unavailable.",
+    hostAdmissionUnavailable: "Connection admission management is available only on the local Host.",
+    hostAdmissionRefresh: "Refresh",
+    hostAdmissionBusy: "Please wait\u2026"
   }, zh = {
     downloadRemoteOriginal: "\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6",
     downloadRemoteOriginalFailed: "\u65E0\u6CD5\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6\u3002",
@@ -2838,7 +2870,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareSaveEdit: "\u4FDD\u5B58\u89C4\u5219",
     modelShareSelectModelsHint: "\u6DFB\u52A0\u672C\u673A\u6A21\u578B\u540E\uFF0C\u5373\u53EF\u4E0E\u5176\u4ED6\u8BBE\u5907\u5171\u4EAB\u3002",
     modelShareClearDraft: "\u6E05\u7A7A\u8868\u5355",
-    modelShareBorrowStatusHostDisabled: "\u8FDC\u7A0B\u4E3B\u673A\u5F53\u524D\u672A\u5171\u4EAB\u6A21\u578B\u3002\u8BF7\u5728\u5BF9\u7AEF\u4E3B\u673A\u542F\u7528\u6B64\u529F\u80FD\u5E76\u6DFB\u52A0\u6A21\u578B\uFF0C\u7136\u540E\u5728\u6B64\u5237\u65B0\u3002"
+    modelShareBorrowStatusHostDisabled: "\u8FDC\u7A0B\u4E3B\u673A\u5F53\u524D\u672A\u5171\u4EAB\u6A21\u578B\u3002\u8BF7\u5728\u5BF9\u7AEF\u4E3B\u673A\u542F\u7528\u6B64\u529F\u80FD\u5E76\u6DFB\u52A0\u6A21\u578B\uFF0C\u7136\u540E\u5728\u6B64\u5237\u65B0\u3002",
+    // Host-local post-Noise admission.
+    hostAdmissionTitle: "\u8FDE\u63A5\u51C6\u5165",
+    hostAdmissionHint: "\u5728 Remote \u4E1A\u52A1\u8BF7\u6C42\u751F\u6548\u524D\uFF0C\u8981\u6C42\u8F93\u5165\u672C\u673A\u5BC6\u7801\u3001\u5355\u6B21\u672C\u673A\u6279\u51C6\uFF0C\u6216\u4E8C\u8005\u4EFB\u9009\u5176\u4E00\u3002",
+    hostAdmissionLoading: "\u6B63\u5728\u52A0\u8F7D\u8FDE\u63A5\u51C6\u5165\u2026",
+    hostAdmissionDisabledStatus: "\u672A\u542F\u7528",
+    hostAdmissionPasswordStatus: "\u9700\u8981\u5BC6\u7801",
+    hostAdmissionApprovalStatus: "\u9700\u8981\u672C\u673A\u6279\u51C6",
+    hostAdmissionBothStatus: "\u5BC6\u7801\u6216\u672C\u673A\u6279\u51C6",
+    hostAdmissionPassword: "\u51C6\u5165\u5BC6\u7801",
+    hostAdmissionPasswordHint: "\u81F3\u5C11 12 \u4E2A\u5B57\u7B26\u3002\u672C\u673A\u53EA\u4FDD\u5B58\u968F\u673A\u52A0\u76D0\u7684 scrypt \u6821\u9A8C\u503C\uFF0C\u4E0D\u4FDD\u5B58\u6216\u8BB0\u5F55\u539F\u59CB\u5BC6\u7801\u3002",
+    hostAdmissionPasswordPlaceholder: "\u65B0\u7684\u51C6\u5165\u5BC6\u7801",
+    hostAdmissionSetPassword: "\u8BBE\u7F6E\u5BC6\u7801",
+    hostAdmissionChangePassword: "\u4FEE\u6539\u5BC6\u7801",
+    hostAdmissionDisablePassword: "\u7981\u7528\u5BC6\u7801",
+    hostAdmissionApproval: "\u5141\u8BB8\u5355\u6B21\u672C\u673A\u6279\u51C6",
+    hostAdmissionApprovalHint: "\u6BCF\u6B21\u8FDE\u63A5\u90FD\u9700\u8981\u91CD\u65B0\u5728\u672C\u673A\u786E\u8BA4\u3002\u540C\u65F6\u542F\u7528\u4E24\u79CD\u65B9\u5F0F\u65F6\uFF0C\u901A\u8FC7\u5176\u4E2D\u4EFB\u610F\u4E00\u79CD\u5373\u53EF\u51C6\u5165\u3002",
+    hostAdmissionPending: "\u5F85\u6279\u51C6\u8BF7\u6C42",
+    hostAdmissionNoPending: "\u5F53\u524D\u6CA1\u6709\u5F85\u6279\u51C6\u7684\u8BF7\u6C42\u3002",
+    hostAdmissionRequested: "\u8BF7\u6C42\u65F6\u95F4",
+    hostAdmissionExpires: "\u8FC7\u671F\u65F6\u95F4",
+    hostAdmissionApprove: "\u6279\u51C6\u4E00\u6B21",
+    hostAdmissionReject: "\u62D2\u7EDD",
+    hostAdmissionTokens: "\u5DF2\u8BB0\u4F4F\u7684\u5BA2\u6237\u7AEF",
+    hostAdmissionNoTokens: "\u6CA1\u6709\u5DF2\u8BB0\u4F4F\u7684\u4EE4\u724C\u3002",
+    hostAdmissionRevoke: "\u64A4\u9500",
+    hostAdmissionRevokeAll: "\u64A4\u9500\u5168\u90E8\u4EE4\u724C",
+    hostAdmissionSaved: "\u8FDE\u63A5\u51C6\u5165\u5DF2\u66F4\u65B0\u3002\u5DF2\u51C6\u5165\u7684\u4F1A\u8BDD\u4FDD\u6301\u8FDE\u63A5\u3002",
+    hostAdmissionError: "\u65E0\u6CD5\u66F4\u65B0\u8FDE\u63A5\u51C6\u5165\uFF0C\u8BF7\u68C0\u67E5\u5BC6\u7801\u957F\u5EA6\u540E\u91CD\u8BD5\u3002",
+    hostAdmissionLoadError: "\u65E0\u6CD5\u8BFB\u53D6\u8FDE\u63A5\u51C6\u5165\u8BBE\u7F6E\u3002",
+    hostAdmissionUnavailable: "\u8FDE\u63A5\u51C6\u5165\u7BA1\u7406\u4EC5\u53EF\u5728\u672C\u673A Host \u4F7F\u7528\u3002",
+    hostAdmissionRefresh: "\u5237\u65B0",
+    hostAdmissionBusy: "\u8BF7\u7A0D\u5019\u2026"
   }, ru = {
     downloadRemoteOriginal: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B \u0441 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B.",
@@ -3366,7 +3430,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareSaveEdit: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareSelectModelsHint: "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0443\u044E \u043C\u043E\u0434\u0435\u043B\u044C \u0434\u043B\u044F \u043E\u0431\u0449\u0435\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430.",
     modelShareClearDraft: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u0444\u043E\u0440\u043C\u0443",
-    modelShareBorrowStatusHostDisabled: "\u0423\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E \u043D\u0435 \u0434\u0435\u043B\u0438\u0442\u0441\u044F \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438. \u041F\u043E\u043F\u0440\u043E\u0441\u0438\u0442\u0435 \u0432\u043B\u0430\u0434\u0435\u043B\u044C\u0446\u0430 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0438 \u043E\u0431\u0449\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u043A \u043C\u043E\u0434\u0435\u043B\u044F\u043C, \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u044C, \u0437\u0430\u0442\u0435\u043C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A."
+    modelShareBorrowStatusHostDisabled: "\u0423\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E \u043D\u0435 \u0434\u0435\u043B\u0438\u0442\u0441\u044F \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438. \u041F\u043E\u043F\u0440\u043E\u0441\u0438\u0442\u0435 \u0432\u043B\u0430\u0434\u0435\u043B\u044C\u0446\u0430 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0438 \u043E\u0431\u0449\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u043A \u043C\u043E\u0434\u0435\u043B\u044F\u043C, \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u044C, \u0437\u0430\u0442\u0435\u043C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A.",
+    // Host-local post-Noise admission.
+    hostAdmissionTitle: "\u0414\u043E\u043F\u0443\u0441\u043A \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0439",
+    hostAdmissionHint: "\u0422\u0440\u0435\u0431\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 \u043F\u0430\u0440\u043E\u043B\u044C Host, \u043E\u0434\u043D\u043E\u0440\u0430\u0437\u043E\u0432\u043E\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435 \u0438\u043B\u0438 \u043B\u044E\u0431\u043E\u0439 \u0438\u0437 \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u0432 \u0434\u043E \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u043A\u0438 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432.",
+    hostAdmissionLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043A \u0434\u043E\u043F\u0443\u0441\u043A\u0430\u2026",
+    hostAdmissionDisabledStatus: "\u041D\u0435 \u0442\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F",
+    hostAdmissionPasswordStatus: "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionApprovalStatus: "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435",
+    hostAdmissionBothStatus: "\u041F\u0430\u0440\u043E\u043B\u044C \u0438\u043B\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435",
+    hostAdmissionPassword: "\u041F\u0430\u0440\u043E\u043B\u044C \u0434\u043E\u043F\u0443\u0441\u043A\u0430",
+    hostAdmissionPasswordHint: "\u041D\u0435 \u043C\u0435\u043D\u0435\u0435 12 \u0441\u0438\u043C\u0432\u043E\u043B\u043E\u0432. Host \u0445\u0440\u0430\u043D\u0438\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u0445\u0435\u0448 scrypt \u0441\u043E \u0441\u043B\u0443\u0447\u0430\u0439\u043D\u043E\u0439 \u0441\u043E\u043B\u044C\u044E; \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u043F\u0430\u0440\u043E\u043B\u044C \u043D\u0435 \u0441\u043E\u0445\u0440\u0430\u043D\u044F\u0435\u0442\u0441\u044F \u0438 \u043D\u0435 \u0437\u0430\u043F\u0438\u0441\u044B\u0432\u0430\u0435\u0442\u0441\u044F \u0432 \u0436\u0443\u0440\u043D\u0430\u043B.",
+    hostAdmissionPasswordPlaceholder: "\u041D\u043E\u0432\u044B\u0439 \u043F\u0430\u0440\u043E\u043B\u044C \u0434\u043E\u043F\u0443\u0441\u043A\u0430",
+    hostAdmissionSetPassword: "\u0417\u0430\u0434\u0430\u0442\u044C \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionChangePassword: "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionDisablePassword: "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionApproval: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u043E\u0434\u043D\u043E\u0440\u0430\u0437\u043E\u0432\u043E\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435",
+    hostAdmissionApprovalHint: "\u0414\u043B\u044F \u043A\u0430\u0436\u0434\u043E\u0433\u043E \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0442\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u043D\u043E\u0432\u043E\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435. \u0415\u0441\u043B\u0438 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u044B \u043E\u0431\u0430 \u0441\u043F\u043E\u0441\u043E\u0431\u0430, \u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043B\u044E\u0431\u043E\u0433\u043E.",
+    hostAdmissionPending: "\u041E\u0436\u0438\u0434\u0430\u044E\u0449\u0438\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F",
+    hostAdmissionNoPending: "\u041D\u0435\u0442 \u043E\u0436\u0438\u0434\u0430\u044E\u0449\u0438\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432.",
+    hostAdmissionRequested: "\u0417\u0430\u043F\u0440\u043E\u0448\u0435\u043D\u043E",
+    hostAdmissionExpires: "\u0418\u0441\u0442\u0435\u043A\u0430\u0435\u0442",
+    hostAdmissionApprove: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u043E\u0434\u0438\u043D \u0440\u0430\u0437",
+    hostAdmissionReject: "\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C",
+    hostAdmissionTokens: "\u0417\u0430\u043F\u043E\u043C\u043D\u0435\u043D\u043D\u044B\u0435 \u043A\u043B\u0438\u0435\u043D\u0442\u044B",
+    hostAdmissionNoTokens: "\u041D\u0435\u0442 \u0437\u0430\u043F\u043E\u043C\u043D\u0435\u043D\u043D\u044B\u0445 \u0442\u043E\u043A\u0435\u043D\u043E\u0432.",
+    hostAdmissionRevoke: "\u041E\u0442\u043E\u0437\u0432\u0430\u0442\u044C",
+    hostAdmissionRevokeAll: "\u041E\u0442\u043E\u0437\u0432\u0430\u0442\u044C \u0432\u0441\u0435 \u0442\u043E\u043A\u0435\u043D\u044B",
+    hostAdmissionSaved: "\u0414\u043E\u043F\u0443\u0441\u043A \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D. \u0423\u0436\u0435 \u0434\u043E\u043F\u0443\u0449\u0435\u043D\u043D\u044B\u0435 \u0441\u0435\u0430\u043D\u0441\u044B \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D\u043D\u044B\u043C\u0438.",
+    hostAdmissionError: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0434\u043E\u043F\u0443\u0441\u043A. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0434\u043B\u0438\u043D\u0443 \u043F\u0430\u0440\u043E\u043B\u044F \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
+    hostAdmissionLoadError: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0434\u043E\u043F\u0443\u0441\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B.",
+    hostAdmissionUnavailable: "\u0423\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0434\u043E\u043F\u0443\u0441\u043A\u043E\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0430 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u043C Host.",
+    hostAdmissionRefresh: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
+    hostAdmissionBusy: "\u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435\u2026"
   }, uk = {
     downloadRemoteOriginal: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u0456\u0437 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B.",
@@ -3894,7 +3990,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareSaveEdit: "\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareSelectModelsHint: "\u0414\u043E\u0434\u0430\u0439\u0442\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0443 \u043C\u043E\u0434\u0435\u043B\u044C \u0434\u043B\u044F \u0441\u043F\u0456\u043B\u044C\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0443.",
     modelShareClearDraft: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438 \u0444\u043E\u0440\u043C\u0443",
-    modelShareBorrowStatusHostDisabled: "\u041F\u0440\u0438\u0441\u0442\u0440\u0456\u0439 \u043D\u0435 \u0434\u0456\u043B\u0438\u0442\u044C\u0441\u044F \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438. \u041F\u043E\u043F\u0440\u043E\u0441\u0456\u0442\u044C \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u0432\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0441\u043F\u0456\u043B\u044C\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0434\u043E \u043C\u043E\u0434\u0435\u043B\u0435\u0439, \u0434\u043E\u0434\u0430\u0442\u0438 \u043C\u043E\u0434\u0435\u043B\u044C, \u0430 \u043F\u043E\u0442\u0456\u043C \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A."
+    modelShareBorrowStatusHostDisabled: "\u041F\u0440\u0438\u0441\u0442\u0440\u0456\u0439 \u043D\u0435 \u0434\u0456\u043B\u0438\u0442\u044C\u0441\u044F \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438. \u041F\u043E\u043F\u0440\u043E\u0441\u0456\u0442\u044C \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u0432\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0441\u043F\u0456\u043B\u044C\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0434\u043E \u043C\u043E\u0434\u0435\u043B\u0435\u0439, \u0434\u043E\u0434\u0430\u0442\u0438 \u043C\u043E\u0434\u0435\u043B\u044C, \u0430 \u043F\u043E\u0442\u0456\u043C \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A.",
+    // Host-local post-Noise admission.
+    hostAdmissionTitle: "\u0414\u043E\u043F\u0443\u0441\u043A \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u044C",
+    hostAdmissionHint: "\u0412\u0438\u043C\u0430\u0433\u0430\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u044C Host, \u043E\u0434\u043D\u043E\u0440\u0430\u0437\u043E\u0432\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0431\u0443\u0434\u044C-\u044F\u043A\u0438\u0439 \u0437\u0456 \u0441\u043F\u043E\u0441\u043E\u0431\u0456\u0432 \u0434\u043E \u043E\u0431\u0440\u043E\u0431\u043A\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432.",
+    hostAdmissionLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u044C \u0434\u043E\u043F\u0443\u0441\u043A\u0443\u2026",
+    hostAdmissionDisabledStatus: "\u041D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E",
+    hostAdmissionPasswordStatus: "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionApprovalStatus: "\u041F\u043E\u0442\u0440\u0456\u0431\u043D\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    hostAdmissionBothStatus: "\u041F\u0430\u0440\u043E\u043B\u044C \u0430\u0431\u043E \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    hostAdmissionPassword: "\u041F\u0430\u0440\u043E\u043B\u044C \u0434\u043E\u043F\u0443\u0441\u043A\u0443",
+    hostAdmissionPasswordHint: "\u0429\u043E\u043D\u0430\u0439\u043C\u0435\u043D\u0448\u0435 12 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432. Host \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0454 \u043B\u0438\u0448\u0435 \u0445\u0435\u0448 scrypt \u0456\u0437 \u0432\u0438\u043F\u0430\u0434\u043A\u043E\u0432\u043E\u044E \u0441\u0456\u043B\u043B\u044E; \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u044C\u043D\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u044C \u043D\u0435 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0439 \u043D\u0435 \u0437\u0430\u043F\u0438\u0441\u0443\u0454\u0442\u044C\u0441\u044F \u0432 \u0436\u0443\u0440\u043D\u0430\u043B.",
+    hostAdmissionPasswordPlaceholder: "\u041D\u043E\u0432\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u044C \u0434\u043E\u043F\u0443\u0441\u043A\u0443",
+    hostAdmissionSetPassword: "\u0412\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionChangePassword: "\u0417\u043C\u0456\u043D\u0438\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionDisablePassword: "\u0412\u0438\u043C\u043A\u043D\u0443\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C",
+    hostAdmissionApproval: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043E\u0434\u043D\u043E\u0440\u0430\u0437\u043E\u0432\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    hostAdmissionApprovalHint: "\u0414\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0435 \u043D\u043E\u0432\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F. \u042F\u043A\u0449\u043E \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043E \u043E\u0431\u0438\u0434\u0432\u0430 \u0441\u043F\u043E\u0441\u043E\u0431\u0438, \u0434\u043E\u0441\u0442\u0430\u0442\u043D\u044C\u043E \u0431\u0443\u0434\u044C-\u044F\u043A\u043E\u0433\u043E.",
+    hostAdmissionPending: "\u041E\u0447\u0456\u043A\u0443\u0432\u0430\u043D\u0456 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    hostAdmissionNoPending: "\u041D\u0435\u043C\u0430\u0454 \u043E\u0447\u0456\u043A\u0443\u0432\u0430\u043D\u0438\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432.",
+    hostAdmissionRequested: "\u0417\u0430\u043F\u0438\u0442\u0430\u043D\u043E",
+    hostAdmissionExpires: "\u0421\u043F\u043B\u0438\u0432\u0430\u0454",
+    hostAdmissionApprove: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043E\u0434\u0438\u043D \u0440\u0430\u0437",
+    hostAdmissionReject: "\u0412\u0456\u0434\u0445\u0438\u043B\u0438\u0442\u0438",
+    hostAdmissionTokens: "\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u043A\u043B\u0456\u0454\u043D\u0442\u0438",
+    hostAdmissionNoTokens: "\u041D\u0435\u043C\u0430\u0454 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0438\u0445 \u0442\u043E\u043A\u0435\u043D\u0456\u0432.",
+    hostAdmissionRevoke: "\u0412\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0442\u0438",
+    hostAdmissionRevokeAll: "\u0412\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0442\u0438 \u0432\u0441\u0456 \u0442\u043E\u043A\u0435\u043D\u0438",
+    hostAdmissionSaved: "\u0414\u043E\u043F\u0443\u0441\u043A \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043E. \u0423\u0436\u0435 \u0434\u043E\u043F\u0443\u0449\u0435\u043D\u0456 \u0441\u0435\u0430\u043D\u0441\u0438 \u0437\u0430\u043B\u0438\u0448\u0430\u044E\u0442\u044C\u0441\u044F \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u043C\u0438.",
+    hostAdmissionError: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u043D\u043E\u0432\u0438\u0442\u0438 \u0434\u043E\u043F\u0443\u0441\u043A. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0434\u043E\u0432\u0436\u0438\u043D\u0443 \u043F\u0430\u0440\u043E\u043B\u044F \u0442\u0430 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437.",
+    hostAdmissionLoadError: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0434\u043E\u043F\u0443\u0441\u043A\u0443 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456.",
+    hostAdmissionUnavailable: "\u041A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0434\u043E\u043F\u0443\u0441\u043A\u043E\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0435 \u043B\u0438\u0448\u0435 \u043D\u0430 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u043C\u0443 Host.",
+    hostAdmissionRefresh: "\u041E\u043D\u043E\u0432\u0438\u0442\u0438",
+    hostAdmissionBusy: "\u0417\u0430\u0447\u0435\u043A\u0430\u0439\u0442\u0435\u2026"
   };
 
   // packages/plugin/src/client/composer-keys.ts
@@ -5702,6 +5830,173 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     };
   }
 
+  // packages/plugin/src/client/host-admission.ts
+  init_page_globals();
+  function createHostAdmissionSection(React) {
+    return function(props) {
+      let { control, t, available = !0, scope = "" } = props, [view, setView] = React.useState(void 0), [open, setOpen] = React.useState(!1), [busy, setBusy] = React.useState(!1), [password, setPassword] = React.useState(""), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), mounted = React.useRef(!0), bindingRun = React.useRef(0), readRun = React.useRef(0), busyRef = React.useRef(!1), viewRef = React.useRef(void 0), scopeRef = React.useRef(scope), availableRef = React.useRef(available);
+      scopeRef.current = scope, availableRef.current = available;
+      let valid = (run, requestScope) => mounted.current && availableRef.current && run === bindingRun.current && requestScope === scopeRef.current, commit = (next) => {
+        let previous = viewRef.current;
+        viewRef.current = next, setView(next), previous !== void 0 && previous.generation !== next.generation && (setPassword(""), setNotice(void 0), setError(void 0));
+      };
+      React.useEffect(() => (mounted.current = !0, () => {
+        mounted.current = !1, bindingRun.current += 1, readRun.current += 1;
+      }), []), React.useEffect(() => (bindingRun.current += 1, readRun.current += 1, busyRef.current = !1, viewRef.current = void 0, setView(void 0), setPassword(""), setBusy(!1), setError(void 0), setNotice(void 0), () => {
+        bindingRun.current += 1, readRun.current += 1;
+      }), [scope]);
+      let load = React.useCallback(async () => {
+        if (!available) return;
+        let run = bindingRun.current, requestScope = scope, sequence = ++readRun.current;
+        try {
+          let next = await control("host.admission.get", {});
+          if (!valid(run, requestScope) || sequence !== readRun.current) return;
+          commit(next), setError(void 0);
+        } catch {
+          valid(run, requestScope) && sequence === readRun.current && setError(t("hostAdmissionLoadError"));
+        }
+      }, [available, control, scope, t]);
+      React.useEffect(() => {
+        if (!available) {
+          bindingRun.current += 1, readRun.current += 1, busyRef.current = !1, setBusy(!1);
+          return;
+        }
+        return load(), () => {
+          bindingRun.current += 1, readRun.current += 1;
+        };
+      }, [available, load]), React.useEffect(() => {
+        if (!open || !available || busy || view?.pending.length === 0) return;
+        let stopped = !1, timer = setInterval(() => {
+          !stopped && !pageDocument.hidden && !busyRef.current && load();
+        }, 1500);
+        return () => {
+          stopped = !0, clearInterval(timer);
+        };
+      }, [available, busy, load, open, view?.pending.length]);
+      let change = async (endpoint, payload, clearPassword = !1) => {
+        if (!availableRef.current || busyRef.current || !mounted.current) return;
+        let snapshot = viewRef.current;
+        if (snapshot === void 0 || typeof snapshot.generation != "string") return;
+        let run = bindingRun.current, requestScope = scopeRef.current;
+        busyRef.current = !0, readRun.current += 1, setBusy(!0), setError(void 0), setNotice(void 0);
+        try {
+          let next = await control(endpoint, { ...payload, generation: snapshot.generation });
+          if (!valid(run, requestScope)) return;
+          commit(next), clearPassword && setPassword(""), setNotice(t("hostAdmissionSaved"));
+        } catch {
+          valid(run, requestScope) && (setError(t("hostAdmissionError")), clearPassword && setPassword(""));
+        } finally {
+          mounted.current && run === bindingRun.current && requestScope === scopeRef.current && (busyRef.current = !1, setBusy(!1));
+        }
+      }, disabled = busy || !available || !mounted.current || view === void 0, policyLabel = view === void 0 ? t("hostAdmissionLoading") : view.policy === "both" ? t("hostAdmissionBothStatus") : view.policy === "password" ? t("hostAdmissionPasswordStatus") : view.policy === "approval" ? t("hostAdmissionApprovalStatus") : t("hostAdmissionDisabledStatus"), canSetPassword = [...password].length >= 12 && new TextEncoder().encode(password).byteLength <= 1024;
+      return React.createElement(
+        "details",
+        {
+          className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting",
+          onToggle: (event) => setOpen(event.currentTarget.open)
+        },
+        React.createElement(
+          "summary",
+          { className: "dshRemoteModelShareHeading" },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAcpSummaryText" },
+            React.createElement("strong", null, t("hostAdmissionTitle")),
+            React.createElement("p", null, t("hostAdmissionHint"))
+          ),
+          React.createElement("span", { className: "dshRemoteAcpSummaryMeta" }, policyLabel)
+        ),
+        React.createElement(
+          "div",
+          { className: "dshRemoteAuthorizationSetting" },
+          available ? null : React.createElement("p", { className: "dshRemoteNotice" }, t("hostAdmissionUnavailable")),
+          React.createElement("p", { className: "dshRemoteNotice", role: "status" }, policyLabel),
+          React.createElement("h4", null, t("hostAdmissionPassword")),
+          React.createElement("p", null, t("hostAdmissionPasswordHint")),
+          React.createElement("input", {
+            type: "password",
+            value: password,
+            autoComplete: "new-password",
+            disabled,
+            minLength: 12,
+            maxLength: 1024,
+            placeholder: t("hostAdmissionPasswordPlaceholder"),
+            "aria-label": t("hostAdmissionPassword"),
+            onChange: (event) => setPassword(event.target.value)
+          }),
+          React.createElement("button", {
+            type: "button",
+            className: "dshRemoteSave",
+            disabled: disabled || !canSetPassword || typeof view?.generation != "string",
+            onClick: () => void change("host.admission.password.set", { password }, !0)
+          }, t(view?.passwordEnabled === !0 ? "hostAdmissionChangePassword" : "hostAdmissionSetPassword")),
+          view?.passwordEnabled === !0 ? React.createElement("button", {
+            type: "button",
+            className: "dshRemoteDiscard",
+            disabled,
+            onClick: () => void change("host.admission.password.disable", {})
+          }, t("hostAdmissionDisablePassword")) : null,
+          React.createElement(
+            "label",
+            null,
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              className: "dshRemoteSwitch",
+              checked: view?.approvalEnabled === !0,
+              "aria-checked": view?.approvalEnabled === !0,
+              disabled: disabled || view === void 0,
+              onChange: (event) => void change("host.admission.approval.set", { enabled: event.target.checked })
+            }),
+            " ",
+            t("hostAdmissionApproval")
+          ),
+          React.createElement("p", null, t("hostAdmissionApprovalHint")),
+          React.createElement("h4", null, t("hostAdmissionPending")),
+          (view?.pending.length ?? 0) === 0 ? React.createElement("p", null, t("hostAdmissionNoPending")) : React.createElement("ul", null, ...(view?.pending ?? []).map((item) => React.createElement(
+            "li",
+            { key: item.id },
+            React.createElement("code", { title: item.clientDeviceId }, item.clientDeviceId),
+            " \xB7 ",
+            t("hostAdmissionRequested"),
+            " ",
+            new Date(item.requestedAt).toLocaleTimeString(),
+            " \xB7 ",
+            t("hostAdmissionExpires"),
+            " ",
+            new Date(item.expiresAt).toLocaleTimeString(),
+            " ",
+            React.createElement("button", { type: "button", className: "dshRemoteSave", disabled, onClick: () => void change("host.admission.approval.approve", { id: item.id }) }, t("hostAdmissionApprove")),
+            " ",
+            React.createElement("button", { type: "button", className: "dshRemoteDiscard", disabled, onClick: () => void change("host.admission.approval.reject", { id: item.id }) }, t("hostAdmissionReject"))
+          ))),
+          React.createElement("h4", null, t("hostAdmissionTokens")),
+          (view?.tokens.length ?? 0) === 0 ? React.createElement("p", null, t("hostAdmissionNoTokens")) : React.createElement("ul", null, ...(view?.tokens ?? []).map((token) => React.createElement(
+            "li",
+            { key: token.tokenId },
+            React.createElement("code", { title: token.origin }, token.tokenId),
+            " \xB7 ",
+            token.clientDeviceId,
+            " \xB7 ",
+            new Date(token.createdAt).toLocaleString(),
+            " ",
+            React.createElement("button", { type: "button", className: "dshRemoteDiscard", disabled, onClick: () => void change("host.admission.token.revoke", { tokenId: token.tokenId }) }, t("hostAdmissionRevoke"))
+          ))),
+          (view?.tokens.length ?? 0) > 0 ? React.createElement("button", {
+            type: "button",
+            className: "dshRemoteDiscard",
+            disabled,
+            onClick: () => void change("host.admission.tokens.revokeAll", {})
+          }, t("hostAdmissionRevokeAll")) : null,
+          error !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, error) : null,
+          notice !== void 0 ? React.createElement("p", { className: "dshRemoteNotice", role: "status" }, notice) : null,
+          React.createElement("button", { type: "button", className: "dshRemoteAcpActionBtn", disabled: !available || busy, onClick: () => void load() }, t("hostAdmissionRefresh")),
+          busy ? React.createElement("span", { role: "status" }, t("hostAdmissionBusy")) : null
+        )
+      );
+    };
+  }
+
   // packages/plugin/src/client/settings.ts
   var import_qrcode2 = __toESM(require_browser(), 1);
 
@@ -5859,7 +6154,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     copilot: { name: "Copilot", implementation: "GitHub Copilot CLI (copilot --acp)" }
   }, BUILTIN_ACP_SCAN_ONLY = /* @__PURE__ */ new Set(["cursor", "antigravity", "hermes"]);
   function createRemotePluginOptions(React, portal) {
-    let HiveRoomList = createHiveRoomList(React), ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React, portal);
+    let HiveRoomList = createHiveRoomList(React), ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React, portal), HostAdmissionSection = createHostAdmissionSection(React);
     function RemotePluginOptions(props) {
       let { t } = props, subscribeStatus = typeof props.statusFeed?.subscribe == "function" ? props.statusFeed.subscribe : () => () => {
       }, getStatusSnapshot = typeof props.statusFeed?.getSnapshot == "function" ? props.statusFeed.getSnapshot : () => {
@@ -7283,6 +7578,13 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
               t,
               available: writable
             }),
+            React.createElement(HostAdmissionSection, {
+              key: `host-admission:${savedServerUrl ?? ""}`,
+              control: props.control,
+              t,
+              scope: savedServerUrl ?? "",
+              available: writable && !busy && !savingServer && !resetBusy && !retryStartupBusy
+            }),
             React.createElement(
               "div",
               { className: "dshRemoteConnection", "aria-live": "polite" },
@@ -7365,6 +7667,13 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
               control: props.control,
               t,
               available: writable
+            }),
+            React.createElement(HostAdmissionSection, {
+              key: `host-admission:${savedServerUrl ?? ""}`,
+              control: props.control,
+              t,
+              scope: savedServerUrl ?? "",
+              available: writable && !busy && !savingServer && !resetBusy && !retryStartupBusy
             }),
             resetIdentitySetting,
             React.createElement(

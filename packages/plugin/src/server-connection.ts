@@ -21,6 +21,7 @@ import {
   type ConnectionLeaseAck,
   SecureMessageCodec,
   acceptNegotiatedCapabilities,
+  canonicalConnectionAdmissionOrigin,
   createControlFrame,
   createRelayDataFrame,
   decodeControlFrame,
@@ -56,6 +57,7 @@ import { safeControlLogCode as allowlistedControlLogCode, type ConnectionCloseDe
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.js'
 import type { SafeLogger } from './logging.js'
+import type { ConnectionAdmissionManager, HostAdmissionSession } from './host-admission.js'
 import type { AuthorizedPeerDevice, HostServerApi } from './server-api.js'
 import { ServerApiError } from './server-api.js'
 import { credentialGeneration } from './server-credentials.js'
@@ -156,6 +158,7 @@ export class HostServerConnection {
     private readonly harnessVersion?: string,
     private readonly onOnline?: () => void,
     private readonly credentialRenewalPollMs: number = CREDENTIAL_RENEWAL_POLL_MS,
+    private readonly admission?: ConnectionAdmissionManager,
   ) {}
 
   start(): void {
@@ -1081,8 +1084,27 @@ export class HostServerConnection {
       publishEvent,
       logger: this.logger,
     }))
+    const admissionSession = this.admission !== undefined ? this.admission.createSession({
+      clientDeviceId: tunnel.peer.deviceId,
+      clientIdentityKey: tunnel.peer.publicKey,
+      hostDeviceId: this.identity.deviceId,
+      hostIdentityKey: this.identity.publicKey,
+      origin: canonicalConnectionAdmissionOrigin(this.config.serverUrl ?? 'http://127.0.0.1'),
+      connectionId: tunnel.connectionId,
+      send: message => channel.send(message),
+      activate: async () => { await this.connections.accept(channel) },
+      close: async code => {
+        try { await this.connections.closeConnection(tunnel.connectionId, code) } finally { await channel.close(code) }
+      },
+    }) : undefined
+    if (admissionSession !== undefined) channel.enableAdmission(admissionSession)
     tunnel.channel = channel
-    await this.connections.accept(channel)
+    if (this.admission?.enabled !== true) {
+      await this.connections.accept(channel)
+      admissionSession?.disable()
+    }
+    // With admission enabled the encrypted gate is already live. Business
+    // handlers are attached only when a credential or local approval succeeds.
     // Publish the responder handshake only after the channel is registered.
     // The Client starts its first RPC as soon as step 2 arrives; sending the
     // reply earlier lets WebRTC deliver that RPC while tunnel.channel is still
@@ -1905,6 +1927,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   private readonly incoming = new SecureMessageCodec()
   private readonly outgoing = new SecureMessageCodec()
   private closed = false
+  private admission?: HostAdmissionSession
 
   constructor(
     private readonly tunnel: PendingTunnel,
@@ -2084,6 +2107,12 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     }, priority)
   }
 
+  /** Install the pre-business gate before the responder handshake is sent. */
+  enableAdmission(session: HostAdmissionSession): void {
+    if (this.admission !== undefined) throw new Error('admission already configured for this secure channel')
+    this.admission = session
+  }
+
   onMessage(handler: (message: RemoteMessage) => void): () => void {
     this.handlers.add(handler)
     return () => this.handlers.delete(handler)
@@ -2102,6 +2131,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     }
     if (plaintext === undefined) return
     const message = decodeMessage(plaintext)
+    if (this.admission?.intercept(message) === true) return
     for (const handler of this.handlers) handler(message)
   }
 
@@ -2134,6 +2164,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   async close(_code?: string): Promise<void> {
     if (this.closed) return
     this.closed = true
+    this.admission?.close(_code)
     this.reorderBuffer.clear()
     for (const [, leg] of this.drainingLegs) {
       clearTimeout(leg.timer)

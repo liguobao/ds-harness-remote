@@ -419,6 +419,15 @@ Windows Harness Host 的锁恢复仍待目标平台验证。Windows 上不明 PI
 `deviceId` 已被 Server 移除，则先轮换本机 identity、重建 Host 控制连接，再用刚取得的账号 token
 注册新设备。这样不需要先进入设置页执行一次完整退出；后台连接仍保持 fail-closed，不会自行抢占或恢复被移除的设备。
 
+### 6.1 Host 本地连接准入
+
+Host 可在账号授权与 Noise 建立后额外要求本地准入；完整协议约束见 [协议 §16.5](protocol.md#165-post-noise-连接准入connectionadmission)。这是 Host 本机策略，不是 Server 凭证，也不改变上述刷新锁或迁移规则。
+
+- `$DSH_HOME/ds-harness-remote` 对应 Host 身份目录内保存 `host-admission.json`：仅含策略开关、随机盐 scrypt verifier、随机 passwordEpoch，以及记住 token 的 tokenId、域分离 SHA-256 摘要、规范 origin、双方 deviceId/identityKey 与 epoch；不保存原始密码、bearer 或任何批准凭据。损坏的准入文件 fail-closed，不静默降级为未启用。
+- 密码至少 12 字符；设置、修改、禁用或任一策略修改都会生成新 epoch 并丢弃全部旧 token，因此旧 token 不会因策略恢复而复活。单次批准仅驻内存并绑定当前 Noise generation；新握手轮换 generation，Relay/RTC 升级仍复用同一已准入 channel，不重新提示。
+- 只有 `connection.admission.password` 的成功结果且请求 `remember:true` 才返回记住 token；Host 按完整六元组 scope 校验后才准入。撤销只影响之后的新连接，不主动断开已准入会话；Server membership、trusted peer 与身份撤销保持原强制断开行为。
+- 管理操作（设置密码、批准/拒绝待审、撤销 token）只由已认证的本机 loopback 设置 UI 触发，不能经 Remote RPC、Server REST 或命令行写入。日志只记录固定事件/原因码，不记录准入密码、token、RPC 参数或响应。
+
 ## 7. 建立 WebSocket
 
 连接：
@@ -568,6 +577,7 @@ server changed       → NO_SERVER（切换到该 Server 独立的本地状态�
 插件日志不得包含：
 
 - 账号密码、账号 token；
+- Host 连接准入密码、remember token 或单次批准内容；
 - device access/refresh token；
 - X25519 private key；
 - 尚未使用的主机匹配码；

@@ -192,6 +192,106 @@ describe('IdentityStore', () => {
     }
   })
 
+  it('migrates Host admission state and an exited atomic-writer temporary without claiming a conflict', async () => {
+    const dead = await deadPid()
+    for (const role of ['flat', 'host', 'client'] as const) {
+      const home = await temporaryDirectory()
+      const source = join(home, 'remote')
+      const directory = role === 'flat' ? source : serverStorageDirectory(source, 'https://example.com', role)
+      const store = new IdentityStore({ directory })
+      const identity = await store.loadOrCreate('Host')
+      const admission = '{"version":1,"password":false,"approval":true,"passwordEpoch":"epoch-1","tokens":[]}'
+      const admissionTemp = `host-admission.json.${dead}.01a1b6d8-e8b5-7000-8000-000000000007.tmp`
+      await writeFile(join(directory, 'host-admission.json'), admission, { mode: 0o600 })
+      await writeFile(join(directory, admissionTemp), '{"partial":', { mode: 0o600 })
+
+      const target = await prepareDefaultIdentityDirectory({ env: { DSH_HOME: home } })
+      const moved = directory.replace(source, target)
+      expect(await readFile(join(moved, 'host-admission.json'), 'utf8')).toBe(admission)
+      expect(await readFile(join(moved, admissionTemp), 'utf8')).toBe('{"partial":')
+      expect(await new IdentityStore({ directory: moved }).loadOrCreate('Host')).toEqual(identity)
+      expect(await readFile(join(moved, 'host-admission.json'), 'utf8')).toBe(admission)
+      expect(await readdir(moved)).not.toContain(admissionTemp)
+    }
+  })
+
+  it('accepts Host admission state in a pinned legacy fallback and beside a foreign legacy directory', async () => {
+    const dead = await deadPid()
+    const admission = '{"version":1,"password":false,"approval":true,"passwordEpoch":"epoch-2","tokens":[]}'
+    const tempName = `host-admission.json.${dead}.01a1b6d8-e8b5-7000-8000-000000000008.tmp`
+
+    const pinnedHome = await temporaryDirectory()
+    const pinnedSource = join(pinnedHome, 'remote')
+    const pinned = new IdentityStore({ directory: pinnedSource })
+    const pinnedIdentity = await pinned.loadOrCreate('Host')
+    await writeFile(join(pinnedSource, 'host-admission.json'), admission, { mode: 0o600 })
+    await writeFile(join(pinnedSource, tempName), '{"partial":', { mode: 0o600 })
+    await mockMoveFailure(pinnedSource, join(pinnedHome, 'ds-harness-remote'), 'EACCES')
+    expect(await prepareDefaultIdentityDirectory({ env: { DSH_HOME: pinnedHome } })).toBe(pinnedSource)
+    // The next start re-verifies the pinned legacy directory. Admission state and
+    // the exited writer residue are ours and must not turn it into STORAGE_CONFLICT.
+    expect(await prepareDefaultIdentityDirectory({ env: { DSH_HOME: pinnedHome } })).toBe(pinnedSource)
+    expect(await readFile(join(pinnedSource, 'host-admission.json'), 'utf8')).toBe(admission)
+    expect(await readFile(join(pinnedSource, tempName), 'utf8')).toBe('{"partial":')
+    expect(await new IdentityStore({ env: { DSH_HOME: pinnedHome } }).loadOrCreate('Host')).toEqual(pinnedIdentity)
+    expect(await readFile(join(pinnedSource, 'host-admission.json'), 'utf8')).toBe(admission)
+
+    const sharedHome = await temporaryDirectory()
+    const foreignSource = join(sharedHome, 'remote')
+    const target = join(sharedHome, 'ds-harness-remote')
+    await mkdir(foreignSource, { recursive: true })
+    await writeFile(join(foreignSource, 'settings.json'), '{"owner":"other-plugin"}')
+    const targetDirectory = serverStorageDirectory(target, 'https://first.example.com', 'host')
+    const targetIdentity = await new IdentityStore({ directory: targetDirectory }).loadOrCreate('Host')
+    await writeFile(join(targetDirectory, 'host-admission.json'), admission, { mode: 0o600 })
+    await writeFile(join(targetDirectory, tempName), '{"partial":', { mode: 0o600 })
+    expect(await prepareDefaultIdentityDirectory({ env: { DSH_HOME: sharedHome } })).toBe(target)
+    expect(await readFile(join(foreignSource, 'settings.json'), 'utf8')).toBe('{"owner":"other-plugin"}')
+    expect(await readFile(join(targetDirectory, 'host-admission.json'), 'utf8')).toBe(admission)
+    expect(await readFile(join(targetDirectory, tempName), 'utf8')).toBe('{"partial":')
+    expect(await new IdentityStore({ directory: targetDirectory }).loadOrCreate('Host')).toEqual(targetIdentity)
+  })
+
+  it('still rejects unsafe Host admission records, malformed temp names and live admission writers', async () => {
+    const dead = await deadPid()
+    for (const kind of ['directory', 'symlink', 'hardlink', 'oversized'] as const) {
+      const home = await temporaryDirectory()
+      const source = join(home, 'remote')
+      const directory = serverStorageDirectory(source, 'https://example.com', 'host')
+      await new IdentityStore({ directory }).loadOrCreate('Host')
+      const artifact = join(directory, 'host-admission.json')
+      if (kind === 'directory') await mkdir(artifact)
+      else if (kind === 'symlink') await symlink(home, artifact, process.platform === 'win32' ? 'junction' : 'dir')
+      else if (kind === 'hardlink') await link(join(directory, 'device.json'), artifact)
+      else {
+        await writeFile(artifact, 'oversized')
+        await truncate(artifact, 16 * 1024 * 1024 + 1)
+      }
+      await expect(prepareDefaultIdentityDirectory({ env: { DSH_HOME: home } }), kind).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+      await expect(stat(source)).resolves.toBeDefined()
+    }
+
+    for (const name of ['host-admission.json.other.tmp', `host-admission.json.0.01a1b6d8-e8b5-7000-8000-000000000009.tmp`, `host-admission.json.1.not-a-v7-uuid.tmp`]) {
+      const home = await temporaryDirectory()
+      const source = join(home, 'remote')
+      const directory = serverStorageDirectory(source, 'https://example.com', 'host')
+      await new IdentityStore({ directory }).loadOrCreate('Host')
+      await writeFile(join(directory, name), 'keep')
+      await expect(prepareDefaultIdentityDirectory({ env: { DSH_HOME: home } }), name).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+      expect(await readFile(join(directory, name), 'utf8')).toBe('keep')
+    }
+
+    const liveHome = await temporaryDirectory()
+    const liveSource = join(liveHome, 'remote')
+    const liveDirectory = serverStorageDirectory(liveSource, 'https://example.com', 'host')
+    await new IdentityStore({ directory: liveDirectory }).loadOrCreate('Host')
+    const liveTemp = `host-admission.json.${process.pid}.01a1b6d8-e8b5-7000-8000-000000000010.tmp`
+    await writeFile(join(liveDirectory, liveTemp), '{"partial":', { mode: 0o600 })
+    await expect(prepareDefaultIdentityDirectory({ env: { DSH_HOME: liveHome } })).rejects.toMatchObject({ code: 'IDENTITY_LOCKED' })
+    expect(await readFile(join(liveDirectory, liveTemp), 'utf8')).toBe('{"partial":')
+    expect(JSON.parse(await readFile(join(liveDirectory, 'device.json'), 'utf8'))).toMatchObject({ schemaVersion: 1 })
+  })
+
   it('preserves in-flight credential and peer temporary files owned by a live process until rename completes', async () => {
     const directory = await temporaryDirectory()
     const store = new IdentityStore({ directory })

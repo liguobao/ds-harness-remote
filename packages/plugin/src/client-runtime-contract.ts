@@ -137,6 +137,7 @@ export interface HostConnectionHandle {
 }
 
 export interface HostAuthorizationControl {
+  readonly connectionAdmission?: import('./host-admission.js').ConnectionAdmissionManager
   localAttentionSnapshot?(): {
     hostId: string
     revision: number

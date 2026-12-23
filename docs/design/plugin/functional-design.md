@@ -21,6 +21,7 @@
 | --- | --- |
 | `index.ts` / `config.ts` | Cordis 装配、配置解析、settings 兼容和热更新 |
 | `service.ts` / `server-connection.ts` | Host、Control/Relay、每连接业务桥 |
+| `host-admission.ts` / `client/host-admission.ts` | Noise generation 绑定的密码/token/单次批准闸门、scrypt verifier、epoch/撤销与本机管理面板 |
 | `identity-store.ts` / `server-credentials.ts` | 按 Server origin/角色隔离身份、信任和凭据 |
 | `harness-remote-bridge.ts` | 官方 Harness 固定 allowlist、原生流与有界 transfer |
 | `typert-gateway-switch.ts` | Local / Remote carrier 切换 |
@@ -114,6 +115,9 @@ Cursor 保持文字 Prompt。AGY 模型目录来自安装 CLI，模型/effort �
 ## 7. 身份、恢复、审批、本机控制与自升级
 
 Server membership、Host 本地信任、pinned identity、Noise transcript 与计数器校验全部通过后才开放业务桥。
+启用连接准入时，`ServerNoiseChannel` 在发送 step 2 前安装仅绑定该 Noise generation 的解密后闸门，不等待 `connections.accept`，因此不会死锁；成功路径先 `accept(channel)` 挂业务 handler，再发成功响应。准入完成前只处理四种 strict `connection.admission.*` 加密 RPC，其余业务 RPC 立即 `ADMISSION_REJECTED`，非请求消息直接关闭，不缓冲、不代答 mutation。
+Host 仅将随机盐 scrypt verifier、随机 `passwordEpoch`、撤销控制及记住 token 的 `tokenId`/域分离 SHA-256 摘要/origin/双方设备与身份公钥/epoch 元数据保存在身份目录的 `host-admission.json`；不落原始密码或 bearer，也不存在记住批准字段。密码设置/修改/禁用与任一策略修改都轮换 epoch 并清除旧 token。只有 `remember:true` 且密码校验成功才签发 256-bit 秘密；token 与批准成功均不签发。待审批准仅驻内存、按 Client 去重、全局 ≤32、60s 超时，批准只消费当前 generation 一次；任一路径成功原子取消竞争尝试。失败统一 `ADMISSION_REJECTED`，使用有界 Client 指数退避与全局退避。策略/撤销不踢已准入会话，Server membership、trusted peer 和身份撤销仍按原规则断开。
+本机设置页的「连接准入」仅通过已 `auth: 'required'` 的 loopback 控制路由管理密码、批准开关、待审单次批准/拒绝与 token 撤销；没有远程批准或未认证写入口。
 凭据迁移与 V2 硬链接队列刷新锁细节见 [plugin-integration.md](../../plugin-integration.md)；握手拒绝最多刷新恢复一次。
 `4003` 作为 `CONNECTION_REPLACED` 停止自动抢占；并行 Host 分别使用独立 `DSH_HOME`。
 外部原生 WebRTC 探测必带 `ELECTRON_RUN_AS_NODE=1`，加载前拒绝 Electron。
