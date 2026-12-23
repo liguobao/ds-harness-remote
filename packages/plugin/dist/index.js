@@ -96607,7 +96607,9 @@ var ExternalNativePeerConnection = class {
 `;
       bytes = Buffer.byteLength(line);
     } catch {
-      this.handleExit({ error: new Error("native rtc helper stdin is closed") });
+      const error62 = new Error("native rtc helper stdin is closed");
+      this.handleExit({ error: error62 });
+      if (channel !== void 0) throw error62;
       return;
     }
     if (this.pendingWriteBytes + bytes > MAX_HELPER_IPC_BUFFER_BYTES) {
@@ -96625,10 +96627,11 @@ var ExternalNativePeerConnection = class {
     const sendId = channel === void 0 ? void 0 : message.id;
     if (channel !== void 0 && sendId !== void 0) this.pendingSends.set(sendId, { channel, bytes });
     this.writes.push({ line, bytes, channel, sendId });
-    this.flushWrites();
+    const flushError = this.flushWrites();
+    if (flushError !== void 0 && channel !== void 0) throw flushError;
   }
   flushWrites() {
-    if (this.closed && !this.closeRequestedByCaller || this.stdinBlocked) return;
+    if (this.closed && !this.closeRequestedByCaller || this.stdinBlocked) return void 0;
     while (this.writes.length > 0 && (!this.closed || this.closeRequestedByCaller)) {
       const write3 = this.writes.shift();
       try {
@@ -96636,11 +96639,13 @@ var ExternalNativePeerConnection = class {
           if (write3.sendId === void 0) this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - write3.bytes);
         });
       } catch {
-        this.handleExit({ error: new Error("native rtc helper stdin is closed") });
-        return;
+        const error62 = new Error("native rtc helper stdin is closed");
+        this.handleExit({ error: error62 });
+        return error62;
       }
-      if (this.stdinBlocked) return;
+      if (this.stdinBlocked) return void 0;
     }
+    return void 0;
   }
   clearQueuedWrites() {
     for (const write3 of this.writes) {

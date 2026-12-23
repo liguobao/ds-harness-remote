@@ -424,7 +424,9 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
       line = `${JSON.stringify(message)}\n`
       bytes = Buffer.byteLength(line)
     } catch {
-      this.handleExit({ error: new Error('native rtc helper stdin is closed') })
+      const error = new Error('native rtc helper stdin is closed')
+      this.handleExit({ error })
+      if (channel !== undefined) throw error
       return
     }
     if (this.pendingWriteBytes + bytes > MAX_HELPER_IPC_BUFFER_BYTES) {
@@ -439,11 +441,12 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     const sendId = channel === undefined ? undefined : (message as { id: number }).id
     if (channel !== undefined && sendId !== undefined) this.pendingSends.set(sendId, { channel, bytes })
     this.writes.push({ line, bytes, channel, sendId })
-    this.flushWrites()
+    const flushError = this.flushWrites()
+    if (flushError !== undefined && channel !== undefined) throw flushError
   }
 
-  private flushWrites(): void {
-    if ((this.closed && !this.closeRequestedByCaller) || this.stdinBlocked) return
+  private flushWrites(): Error | undefined {
+    if ((this.closed && !this.closeRequestedByCaller) || this.stdinBlocked) return undefined
     while (this.writes.length > 0 && (!this.closed || this.closeRequestedByCaller)) {
       const write = this.writes.shift()!
       try {
@@ -451,11 +454,13 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
           if (write.sendId === undefined) this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - write.bytes)
         })
       } catch {
-        this.handleExit({ error: new Error('native rtc helper stdin is closed') })
-        return
+        const error = new Error('native rtc helper stdin is closed')
+        this.handleExit({ error })
+        return error
       }
-      if (this.stdinBlocked) return
+      if (this.stdinBlocked) return undefined
     }
+    return undefined
   }
 
   private clearQueuedWrites(): void {

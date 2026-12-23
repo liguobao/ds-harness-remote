@@ -220,6 +220,41 @@ it('releases IPC bytes and emits channel error on failed channelSend without fir
   }
 })
 
+it('throws from send when helper stdin.write throws synchronously', async () => {
+  const { child, stdin, stdout } = fakeProcess()
+  let failWrite = false
+  const originalWrite = stdin.write.bind(stdin)
+  stdin.write = (line: string, done: () => void): boolean => {
+    if (failWrite) throw new Error('EPIPE')
+    return originalWrite(line, done)
+  }
+
+  vi.resetModules()
+  vi.doMock('node:child_process', async importOriginal => ({
+    ...await importOriginal<typeof import('node:child_process')>(),
+    spawn: () => child,
+  }))
+  try {
+    const { buildExternalNativeRtcFactory } = await import('../src/native-rtc-helper.js')
+    const pc = buildExternalNativeRtcFactory(process.execPath).create({})
+    const channel = pc.createDataChannel('test')
+    stdout.emit('data', `${JSON.stringify({
+      event: 'channel-state', channelId: 1, readyState: 'open', bufferedAmount: 0,
+    })}\n`)
+    stdin.drainOne(stdout) // init
+    stdin.drainOne(stdout) // createDataChannel
+
+    failWrite = true
+    expect(() => channel.send('epipe')).toThrow('native rtc helper stdin is closed')
+    expect(pc.connectionState).toBe('failed')
+    expect(channel.readyState).toBe('closed')
+    expect(channel.bufferedAmount).toBe(0)
+  } finally {
+    vi.doUnmock('node:child_process')
+    vi.resetModules()
+  }
+})
+
 it('propagates native SCTP bufferedAmount from helper ACKs and wakes on drain without native onbufferedamountlow', async () => {
   const sandboxDir = await mkdtemp(join(tmpdir(), 'dsh-native-sctp-'))
   const wrtcDir = join(sandboxDir, 'node_modules', '@roamhq', 'wrtc')
