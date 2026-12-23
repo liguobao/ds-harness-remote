@@ -1553,12 +1553,14 @@ export class HostServerConnection {
     const wireFrame = usingDataSocket
       ? encodeRelayDataFrame(createRelayDataFrame('relay', relayPayload), this.controlFrameLimits)
       : encodeControlFrame(createControlFrame('relay', relayPayload), this.controlFrameLimits)
-    const pacer = tunnel.relayPacer ??= new RelaySendPacer()
+    const wireBytes = Buffer.byteLength(wireFrame, 'utf8')
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer({ burstBytes: HOST_RELAY_WINDOW_BYTES })
     await pacer.consume(
-      Buffer.byteLength(wireFrame, 'utf8'),
+      wireBytes,
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== undefined && socket.readyState === 1,
     )
-    await waitForRelayCapacity(socket)
+    // Reserve space for the encoded frame, including its base64 and envelope overhead.
+    await waitForRelayCapacity(socket, { highWaterBytes: Math.max(0, HOST_RELAY_WINDOW_BYTES - wireBytes) })
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
       throw new Error('Relay tunnel closed')
     }
@@ -1884,6 +1886,7 @@ interface DrainingLeg {
   readonly dispose: () => void
 }
 
+const HOST_RELAY_WINDOW_BYTES = 256 * 1024
 const LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024
 
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {

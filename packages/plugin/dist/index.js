@@ -134427,12 +134427,13 @@ var HostServerConnection = class {
     };
     const usingDataSocket = tunnel.dataSocket !== void 0;
     const wireFrame = usingDataSocket ? encodeRelayDataFrame(createRelayDataFrame("relay", relayPayload), this.controlFrameLimits) : encodeControlFrame(createControlFrame("relay", relayPayload), this.controlFrameLimits);
-    const pacer = tunnel.relayPacer ??= new RelaySendPacer();
+    const wireBytes = Buffer.byteLength(wireFrame, "utf8");
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer({ burstBytes: HOST_RELAY_WINDOW_BYTES });
     await pacer.consume(
-      Buffer.byteLength(wireFrame, "utf8"),
+      wireBytes,
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== void 0 && socket.readyState === 1
     );
-    await waitForRelayCapacity(socket);
+    await waitForRelayCapacity(socket, { highWaterBytes: Math.max(0, HOST_RELAY_WINDOW_BYTES - wireBytes) });
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
       throw new Error("Relay tunnel closed");
     }
@@ -134726,6 +134727,7 @@ var TERMINAL_AUTH_ERRORS = /* @__PURE__ */ new Set([
   "DEVICE_REVOKED",
   "TOKEN_EXPIRED"
 ]);
+var HOST_RELAY_WINDOW_BYTES = 256 * 1024;
 var LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024;
 var ServerNoiseChannel = class {
   constructor(tunnel, transmit, onClose, mode2, createTransportUpgradeHost, reorderOptions) {
