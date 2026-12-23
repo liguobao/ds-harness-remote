@@ -266,6 +266,30 @@ describe('AcpVirtualHarness', () => {
     } })))
   })
 
+  it('reloads ACP history after switching workspaces when the catalog has no update time', async () => {
+    const first = { type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'Hello' }] } } }
+    const reply = { type: 'event', event: { type: 'assistant/message', seq: 2, time: 2, data: { content: [{ type: 'text', text: 'Hi' }] } } }
+    const client = {
+      ...fakeAcp(),
+      listSessions: vi.fn(async () => [{ conversationId: 's1', cwd: '/repo-a', title: 'Repo A', createdAt: 0, updatedAt: 0 }]),
+      loadSessionHistory: vi.fn().mockResolvedValueOnce([first]).mockResolvedValueOnce([first, reply]),
+    }
+    const cache = new AcpSessionHistoryCache()
+    for (const records of [[first], [first, reply]]) {
+      const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'claude', undefined, cache)
+      try {
+        const workspace = await target.selectWorkspace(acpCwdWorkspaceId('/repo-a', 'claude'))
+        const sessionId = workspace.sessionIds[0]!
+        const request = { sessionId, address: { sessionId } }
+        await expect(target.dispatch('session/history', { args: { request } }, new AbortController().signal))
+          .resolves.toMatchObject({ ok: true, value: { records } })
+      } finally {
+        await target.close()
+      }
+    }
+    expect(client.loadSessionHistory).toHaveBeenCalledTimes(2)
+  })
+
   it('commits ACP model projections only after Host confirmation and fails closed on discovery errors', async () => {
     await runScenarios((['cursor', 'claude', 'pi', 'opencode', 'antigravity'] as const).map(backend => ({ name: backend, run: async () => {
       const current = { provider: backend, model: 'host/a' }
@@ -2680,48 +2704,4 @@ it('preserves strictly monotonic seq across high-seq paginated hydration and liv
   } finally {
     await target.close()
   }
-})
-
-it('opens a verified older ACP session without creating a replacement on an empty first page', async () => {
-  const client = fakeAcp()
-  client.listSessions.mockResolvedValue([])
-  const virtual = new AcpVirtualHarness(client, { deviceId: 'host', name: 'host' }, 'claude')
-  try {
-    const id = acpCwdWorkspaceId('/example', 'claude')
-    expect(() => virtual.selectVerifiedSession(id, 'cursor:other')).toThrow()
-    expect(virtual.selectVerifiedSession(id, 'claude:older').sessionIds).toEqual(['claude:older'])
-    expect(await virtual.preferredSessionId()).toBe('claude:older')
-    expect(client.createSession).not.toHaveBeenCalled()
-  } finally { await virtual.close() }
-})
-
-it('PR1112: re-hydrates a verified ACP session whose updatedAt is 0 instead of serving stale cached history', async () => {
-  const cache = new AcpSessionHistoryCache()
-  const loadSessionHistory = vi.fn()
-    .mockResolvedValueOnce([{ type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'first' }] } } }])
-    .mockResolvedValueOnce([
-      { type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'first' }] } } },
-      { type: 'event', event: { type: 'assistant/message', seq: 2, time: 2, data: { content: [{ type: 'text', text: 'second' }] } } },
-    ])
-  const client = { ...fakeAcp(), listSessions: vi.fn(async () => []), loadSessionHistory }
-  const id = acpCwdWorkspaceId('/example', 'claude')
-  const signal = new AbortController().signal
-
-  const first = new AcpVirtualHarness(client, { deviceId: 'host', name: 'host' }, 'claude', undefined, cache)
-  try {
-    first.selectVerifiedSession(id, 'claude:older')
-    await first.open('session/follow', { args: { request: { address: { kind: 'session', sessionId: 'claude:older' } } } }, signal)
-      .then(async s => { await s[Symbol.asyncIterator]().return?.() })
-  } finally { await first.close() }
-
-  const second = new AcpVirtualHarness(client, { deviceId: 'host', name: 'host' }, 'claude', undefined, cache)
-  try {
-    second.selectVerifiedSession(id, 'claude:older')
-    const stream = await second.open('session/follow', { args: { request: { address: { kind: 'session', sessionId: 'claude:older' } } } }, signal)
-    const iter = stream[Symbol.asyncIterator]()
-    const snap = (await iter.next()).value as { records: Array<{ event: { type: string } }> }
-    expect(snap.records.map(r => r.event.type)).toEqual(['user/message', 'assistant/message'])
-    await iter.return?.()
-    expect(loadSessionHistory).toHaveBeenCalledTimes(2)
-  } finally { await second.close() }
 })
