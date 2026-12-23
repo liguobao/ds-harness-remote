@@ -3899,7 +3899,14 @@ it('paces bursts of 4 concurrent large session/list responses over HostServerCon
     await vi.advanceTimersByTimeAsync(0)
     const initialBytes = data.sent.slice(1).reduce((sum, raw) => sum + Buffer.byteLength(raw, 'utf8'), 0)
     expect(initialBytes).toBeGreaterThan(0)
-    expect(initialBytes).toBeLessThanOrEqual(384 * 1024)
+    expect(initialBytes).toBeLessThanOrEqual(256 * 1024)
+
+    // Tokens refill while the socket is slow. The next full frame still has to fit.
+    const socket = Object.assign(data, { bufferedAmount: 240 * 1024 })
+    const before = data.sent.length
+    await vi.advanceTimersByTimeAsync(250)
+    expect(data.sent).toHaveLength(before)
+    socket.bufferedAmount = 0
 
     await vi.advanceTimersByTimeAsync(5_000)
     await Promise.all(sends)
