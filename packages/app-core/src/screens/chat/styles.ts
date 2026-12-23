@@ -32,7 +32,7 @@ export function createStyles(
     flex: { flex: 1, backgroundColor: colors.background },
     // Opaque on purpose: the drawer's BlurTargetView records this view, and a
     // transparent capture would leave the frosted backdrop without depth.
-    chatGlassFrame: { flex: 1, backgroundColor: colors.background },
+    chatGlassFrame: { flex: 1, backgroundColor: colors.background, overflow: 'hidden' },
     splitRoot: { flex: 1 },
     splitRootWide: { flexDirection: 'row' },
     splitSidebar: { width: 300, maxWidth: '38%', backgroundColor: colors.surface },

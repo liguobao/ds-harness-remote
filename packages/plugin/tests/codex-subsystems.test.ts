@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
@@ -48,6 +48,53 @@ afterEach(() => {
 })
 
 describe('CodexWorkspaceAuthorityService', () => {
+  it('keeps catalogued home chats read-only even during concurrent resume checks', async () => {
+    const root = makeTempDir('codex-workspace-')
+    const chat = { id: 'legacy', cwd: homedir(), name: 'Example' }
+    const service = new CodexWorkspaceAuthorityService(async method => {
+      if (method === 'project/list') return { data: [{ id: 'p', name: 'Project', roots: [{ path: root }] }] }
+      if (method === 'thread/list') return { data: [chat] }
+      if (method === 'thread/read') return { thread: chat }
+      throw new Error('unexpected request')
+    }, true)
+    const authority = await service.readWorkspaceAuthority()
+    const result = await filterThreadListByWorkspaceAuthority({ data: [chat] }, authority, true)
+    expect(result).toEqual({ data: [{ id: 'legacy', name: 'Example', historyOnly: true }] })
+    await Promise.all([
+      expect(service.readHistoryThread(chat.id)).resolves.toMatchObject({ thread: chat }),
+      expect(service.readKnownThread(chat.id)).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' }),
+    ])
+    await expect(service.assertResultThreadAllowed({ thread: chat })).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+  })
+
+  it('opts into exact catalogued projectless chats without granting roots or accepting stale IDs', async () => {
+    const root = makeTempDir('codex-workspace-')
+    const scratch = makeTempDir('codex-scratch-')
+    const chat = { id: 'chat', cwd: scratch }
+    const other = { id: 'other', cwd: scratch, projectId: 'not-visible' }
+    let data = [chat, other, { id: 'relative', cwd: 'relative' }, { id: 'protected', cwd: sep }]
+    const upstream = async (method: string) => {
+      if (method === 'project/list') return { data: [{ id: 'p', name: 'Project', roots: [{ path: root }] }] }
+      if (method === 'thread/list') return { data }
+      if (method === 'thread/read') return { thread: chat }
+      throw new Error('unexpected request')
+    }
+    const files = new CodexWorkspaceAuthorityService(upstream)
+    const chats = new CodexWorkspaceAuthorityService(upstream, true)
+    const authority = await chats.readWorkspaceAuthority(data)
+    expect(authority.roots).toEqual([root])
+    expect(await filterThreadListByWorkspaceAuthority({ data }, authority)).toMatchObject({ data: [] })
+    expect(await filterThreadListByWorkspaceAuthority({ data }, authority, true)).toMatchObject({ data: [chat] })
+    await expect(files.readKnownThread(chat.id)).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+    await expect(chats.readKnownThread(chat.id)).resolves.toMatchObject({ thread: chat })
+    await expect(chats.assertResultThreadAllowed({ thread: chat })).resolves.toBeUndefined()
+    await expect(chats.requireCodexWorkspacePath(scratch)).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+    data = [{ ...chat, cwd: root }]
+    await expect(chats.readKnownThread(chat.id)).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+    data = []
+    await expect(chats.assertResultThreadAllowed({ thread: chat })).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+  })
+
   it('enforces fail-closed lexical and canonical path checks and excludes symlink escapes in directory listing', async () => {
     const root = makeTempDir('codex-auth-root-')
     const outside = makeTempDir('codex-auth-outside-')
@@ -207,6 +254,26 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
       ] }
     })
     expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+  })
+
+  it('retries the first rejected state-db page without re-adding useStateDbOnly', async () => {
+    const cwd = makeTempDir('codex-state-db-fallback-')
+    const seen: Record<string, unknown>[] = []
+    let rejectFirst = true
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      expect(method).toBe('thread/list')
+      const record = params as Record<string, unknown>
+      seen.push(record)
+      if (rejectFirst) {
+        rejectFirst = false
+        throw new RpcError('CODEX_UPSTREAM_ERROR', 'no state db')
+      }
+      return { data: [{ id: 'visible', cwd }] }
+    })
+    expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+    expect(seen.map(params => params.useStateDbOnly)).toEqual([true, undefined])
+    expect(seen.every(params => Array.isArray(params.sourceKinds) && params.sourceKinds.length === 5)).toBe(true)
   })
 
   it('rejects cyclic or incomplete thread scans without granting partial workspace authority', async () => {
@@ -877,6 +944,38 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       assertCurrent,
     }
   }
+
+  it('defaults only the lineage filter for peer thread lists and keeps projectless chats opt-in', async () => {
+    const harness = createRpcHarness()
+    const root = makeTempDir('codex-peer-list-root-')
+    const chatDir = makeTempDir('codex-peer-list-chat-')
+    const upstream = vi.fn(async (method: string, _params: unknown) => {
+      expect(method).toBe('thread/list')
+      return { data: [{ id: 'chat', cwd: chatDir }] }
+    })
+    const ctx: CodexRpcContext = {
+      ...harness.ctx,
+      callUpstream: upstream,
+      workspaceAuthority: {
+        ...harness.ctx.workspaceAuthority,
+        includeProjectless: true,
+        readWorkspaceAuthority: async () => ({ projectIds: new Set<string>(), roots: [root] }),
+      } as unknown as CodexWorkspaceAuthorityService,
+    }
+    const dispatched = () => dispatchCodexRpcCall(
+      ctx, 'conn-1', { method: 'thread/list', params: {} }, harness.assertCurrent, { authorized: false },
+    )
+    expect(await dispatched()).toMatchObject({ data: [{ id: 'chat', cwd: chatDir }] })
+    expect(upstream.mock.calls[0]?.[1]).toMatchObject({
+      sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+    })
+    expect(upstream.mock.calls[0]?.[1]).not.toHaveProperty('useStateDbOnly')
+    expect(await dispatchCodexRpcCall(
+      ctx, 'conn-1', { method: 'thread/list', params: { sourceKinds: ['vscode'], useStateDbOnly: true } },
+      harness.assertCurrent, { authorized: false },
+    )).toMatchObject({ data: [] })
+    expect(upstream.mock.calls[1]?.[1]).toMatchObject({ sourceKinds: ['vscode'], useStateDbOnly: true })
+  })
 
   it('rejects thread write RPCs and never submits upstream writes when connection closes right after authorizeThread', async () => {
     const writeCalls: Array<{ method: AllowedCodexAppMethod; params: Record<string, unknown> }> = [

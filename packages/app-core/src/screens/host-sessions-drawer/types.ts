@@ -1,5 +1,5 @@
 import type { MutableRefObject, RefObject } from 'react'
-import type { View } from 'react-native'
+import type { Animated, View } from 'react-native'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import type { strings } from '../../locales/i18n'
 import type { StoreGate } from '../../lib/gated-store'
@@ -43,6 +43,23 @@ export const HARNESS_OPTIONS: HarnessOption[] = [
   { value: 'pi', name: 'Pi' },
 ]
 
+export interface OverlayDrawerMotionController {
+  /** Normalized progress in [0, 1] (0 = closed, 1 = open). */
+  progress: Animated.Value
+  getProgress: () => number
+  setProgress: (next: number) => void
+  stopAnimation: () => void
+  animateTo: (
+    toValue: number,
+    options: { duration: number; easing?: (value: number) => number },
+    onComplete?: (finished: boolean) => void,
+  ) => number
+  currentAnimSeq: () => number
+  markOpenTransitionActive: () => void
+  claimOpenTransition: () => boolean
+  clearOpenTransitionActive: () => void
+}
+
 export interface HostSessionsDrawerProps {
   onClose: () => void
   onOpenWorkspaces?: () => void
@@ -78,6 +95,10 @@ export interface HostSessionsDrawerProps {
    * 退化为纯 scrim）。inline 分栏模式没有背景层，应传 undefined。
    */
   backdropBlurTarget?: RefObject<View | null>
+  /** Shared native-driver drawer motion controller so chat pane and drawer move in lockstep. */
+  motionController?: OverlayDrawerMotionController
+  /** True while an interactive open drag or its snap/settle animation is in flight. */
+  draggingOpen?: boolean
 }
 
 export type DrawerStyles = ReturnType<typeof createStyles>

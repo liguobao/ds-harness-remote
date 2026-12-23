@@ -6,11 +6,11 @@ describe('mobile automatic Relay upgrades', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
-  it('backs off to 15 minutes, ignores duplicate health ticks and respects the new route cooldown', async () => {
+  it('caps backoff at two minutes, ignores duplicate ticks and resets immediately on handoff', async () => {
     const promote = vi.fn(async () => false)
     const policy = new RelayUpgrade({ currentMode: 'Relay', promote }, { preferLan: false }, () => true, true)
     await policy.check()
-    for (const delay of [30_000, 120_000, 300_000, 900_000, 900_000]) {
+    for (const delay of [15_000, 30_000, 60_000, 120_000, 120_000]) {
       const attempts = promote.mock.calls.length
       vi.advanceTimersByTime(delay - 1)
       await policy.check({ preferLan: false })
@@ -20,14 +20,12 @@ describe('mobile automatic Relay upgrades', () => {
       expect(promote).toHaveBeenCalledTimes(attempts + 1)
     }
     promote.mockClear()
-    await policy.check({ preferLan: true, cooldownUntil: Date.now() + 60_000 })
-    vi.advanceTimersByTime(59_999)
-    await policy.check()
-    expect(promote).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(1)
-    await policy.check()
+    await policy.check({ preferLan: true })
     expect(promote.mock.calls).toEqual([[{ preferLan: true }], [{ preferLan: false }]])
-    vi.advanceTimersByTime(30_000)
+    vi.advanceTimersByTime(14_999)
+    await policy.check()
+    expect(promote).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(1)
     await policy.check()
     expect(promote).toHaveBeenCalledTimes(4)
   })
@@ -76,14 +74,14 @@ describe('mobile automatic Relay upgrades', () => {
     })))
   })
 
-  it('skips cellular P2P probes and preserves a pending LAN check across background and cooldown', async () => {
+  it('skips cellular P2P probes and preserves a pending LAN check while backgrounded', async () => {
     let active = true
     const promote = vi.fn(async () => true)
     const policy = new RelayUpgrade({ currentMode: 'P2P', promote }, { preferLan: false }, () => active, true)
     await policy.check({ preferLan: false })
-    await policy.check({ preferLan: true, cooldownUntil: Date.now() + 30_000 })
-    expect(promote).not.toHaveBeenCalled()
     active = false
+    await policy.check({ preferLan: true })
+    expect(promote).not.toHaveBeenCalled()
     vi.advanceTimersByTime(30_000)
     await policy.check()
     expect(promote).not.toHaveBeenCalled()

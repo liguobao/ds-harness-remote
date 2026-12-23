@@ -36,6 +36,7 @@ interface DrainingLeg {
 export class SecureTransport implements RemoteTransport, UpgradeableSecureChannel {
   private noise?: NoiseIkSession
   private activeOutbound?: RemoteTransport
+  private failedUpgrade?: SequencedOutboundTransport['selectedTransport']
   private relayBytesSent = 0
   private relayBytesReceived = 0
   private unsubscribeInner?: () => void
@@ -77,6 +78,9 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
   /** Only advances after Noise authentication, including across a leg switch. */
   get authenticatedReceiveCount(): bigint { return this.noise?.receivingCounter() ?? 0n }
 
+  /** Set only by the active upgraded DataChannel, never by the control socket or a draining leg. */
+  get failedUpgradeTransport() { return this.failedUpgrade }
+
   get outboundCounter(): number { return this.noise ? Number(this.noise.sendingCounter()) : 0 }
 
   relayTrafficBytes(): { sent: number; received: number } {
@@ -85,6 +89,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
 
   async connect(): Promise<void> {
     this.closed = false
+    this.failedUpgrade = undefined
     this.relayBytesSent = 0
     this.relayBytesReceived = 0
     this.activeOutbound = this.inner
@@ -164,6 +169,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     })
     const unsubscribeClose = leg.onClose?.(err => {
       if (this.activeOutbound === leg && !this.closed) {
+        this.failedUpgrade = leg.selectedTransport
         void this.failAndClose(err ?? new Error('Upgraded WebRTC DataChannel closed.'))
       }
     }) ?? (() => undefined)
@@ -404,7 +410,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
 async function waitForResponder(inner: SecureHandshakeTransport, noise: NoiseIkSession): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false
-    const timer = setTimeout(() => finish(new Error(strings.runtime.secureHandshakeTimedOut)), 10_000)
+    const timer = setTimeout(() => finish(Object.assign(new Error(strings.runtime.secureHandshakeTimedOut), { name: 'TimeoutError' })), 10_000)
     const unsubscribe = inner.onHandshake((step, data) => {
       if (settled) return
       try {

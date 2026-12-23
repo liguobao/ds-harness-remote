@@ -249,16 +249,20 @@ async function handleThreadList(
   _connectionId: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', {
-    useStateDbOnly: true,
-    sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
-    ...params,
-  })) as {
+  const requestedSourceKinds = params.sourceKinds
+  // Never add useStateDbOnly here: callers retry without it on older servers,
+  // and that withdrawn parameter must stay withdrawn. Default only the
+  // lineage filter, while projectless chats keep using the caller's omission.
+  const upstreamParams = requestedSourceKinds === undefined
+    ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] }
+    : params
+  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', upstreamParams)) as {
     data: Record<string, unknown>[]
   }
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && requestedSourceKinds === undefined,
   )
 }
 

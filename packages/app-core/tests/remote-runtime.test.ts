@@ -26,6 +26,7 @@ vi.mock('../src/services/connection', () => ({ AndroidRemoteConnection: class {
 } }))
 vi.mock('../src/services/foreground-service', () => ({ foregroundService: service }))
 import { AndroidRemoteRuntime } from '../src/services/remote-runtime'
+import { ForegroundConnectionRecovery } from '../src/services/connection-recovery'
 
 const connect = (runtime: AndroidRemoteRuntime, options: AndroidConnectionOptions = {}) => runtime.connect(
   'https://example.invalid', {} as DeviceIdentity, { name: 'Test Host', deviceId: 'test-host' } as RemoteDevice, 'synthetic', () => undefined, options,
@@ -82,6 +83,42 @@ describe('Android carrier foreground service ownership', () => {
       await runtime.close()
       expect(service.stop).toHaveBeenCalledTimes(1)
     } })), prepare)
+  })
+
+  it('releases a new service when a low-frequency probe fails before transport setup', async () => {
+    vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const runtime = new AndroidRemoteRuntime()
+    const state: ReturnType<ConstructorParameters<typeof ForegroundConnectionRecovery>[0]> = {
+      selectedDevice: { deviceId: 'host' }, transportPreference: 'auto', reauthRequired: false,
+      connection: { phase: 'connected', stats: { mode: 'P2P' } },
+    }
+    const recovery = new ForegroundConnectionRecovery(() => state, async () => {
+      await runtime.prepareConnection(true)
+      // Discovery fails before runtime.connect can assume ownership.
+      await runtime.close({ preserveRecovery: true })
+      return false
+    }, () => { void runtime.stopRecovery() })
+    try {
+      await connect(runtime)
+      recovery.setActive(true)
+      await runtime.close({ preserveRecovery: true })
+      state.connection = { phase: 'offline', stats: { mode: 'Disconnected' } }
+      recovery.update()
+      await vi.advanceTimersByTimeAsync(171_000)
+      expect(service.start).toHaveBeenCalledOnce()
+      expect(service.stop).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(120_000)
+      recovery.setBackground(true)
+      await vi.advanceTimersByTimeAsync(360_000)
+      expect(service.start).toHaveBeenCalledTimes(2)
+      expect(service.stop).toHaveBeenCalledTimes(2)
+    } finally {
+      recovery.setActive(false)
+      await runtime.close()
+      random.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('serializes native start/stop and fences retired connection lifetimes', async () => {
