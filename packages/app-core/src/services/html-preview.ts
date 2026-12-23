@@ -3,9 +3,9 @@
  * this policy blocks every network load, form submission and nested frame, while
  * keeping inline CSS and data: images usable for self-contained documents.
  */
-export const HTML_PREVIEW_CSP = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+export const HTML_PREVIEW_CSP = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
 
-const SHELL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src about:; child-src about:"
+const SHELL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; frame-src about:; child-src about:"
 const SHELL_STYLE = 'html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#fff}iframe{display:block;width:100%;height:100%;border:0;background:#fff}'
 const PREVIEW_META = `<meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}">`
 const CHARSET_META = '<meta charset="utf-8">'

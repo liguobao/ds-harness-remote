@@ -41,6 +41,8 @@ describe('HTML static preview', () => {
     const document = prepareHtmlPreviewDocument(source)
     expect(document.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy"')).toBe(true)
     expect(document).toContain("frame-src about:")
+    expect(document.slice(0, document.indexOf('<iframe'))).toContain("font-src 'none'")
+    expect(HTML_PREVIEW_CSP).toContain("font-src 'none'")
     expect(document).toContain('sandbox=""')
     const inner = innerDocument(document)
     expect(inner.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"')).toBe(true)
