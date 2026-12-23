@@ -1651,6 +1651,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             React.createElement('button', { type: 'button', className: 'dshRemotePageClose', onClick: () => setOpen(false), 'aria-label': t('close') },
               React.createElement('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true },
                 React.createElement('path', { d: 'M3 3l10 10M3 13 13 3', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }))))),
+        refreshingHosts && needsAuthorization === false && qrSession === undefined
+          ? React.createElement('div', { className: 'dshRemoteHostLoading' }, loginLoading(React, t('checkingConnection')))
+          : null,
         React.createElement('main', { className: 'dshRemotePageBody' },
           status?.mode === 'remote' ? React.createElement('button', {
             type: 'button',
@@ -1828,14 +1831,12 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       onChange: (next: boolean) => void setCurrentDeviceControl(next),
                     })) : null,
                   connectedMenu),
-                connectingHost === undefined && !serverUnavailable && listedHosts.some(device => device.online)
-                  ? React.createElement('p', { className: 'dshRemoteHint' }, t('selectHostHint')) : null,
                 React.createElement('div', {
                   className: `dshRemoteHostList${connectingHost === undefined ? '' : ' isCollapsed'}`,
                   'aria-busy': refreshingHosts || connectingHost !== undefined,
                 }, listedHosts.length === 0
-                  ? (error !== undefined ? null : React.createElement('p', { role: 'status' },
-                    refreshingHosts ? t('checkingConnection') : t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : serverUnavailable ? 'serverUnavailableShort' : 'noRemoteHosts')))
+                  ? (error !== undefined || refreshingHosts ? null : React.createElement('p', { role: 'status' },
+                    t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : serverUnavailable ? 'serverUnavailableShort' : 'noRemoteHosts')))
                   : listedHosts.map(device => React.createElement('button', {
                     type: 'button',
                     key: device.deviceId,
@@ -1855,57 +1856,18 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               React.createElement(RemoteProgressView, { progress, t }),
               selectedHost === undefined
                 ? (connectingHost === undefined ? React.createElement(React.Fragment, null,
+                  connectingHost === undefined && !serverUnavailable && listedHosts.some(device => device.online)
+                    ? React.createElement('p', { className: 'dshRemoteHint' }, t('selectHostHint')) : null,
                   alert,
                   React.createElement('footer', { className: 'dshRemoteAccountFooter' },
-                    refreshingHosts ? React.createElement('span', { className: 'dshRemoteHostLoading', role: 'status', 'aria-label': t('checkingConnection') },
-                      React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true })) : null,
-                    React.createElement('span', { className: 'dshRemoteHostNameLine' },
-                      React.createElement('span', null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === undefined ? t('account') : displayRemoteAccount(status.host.account))),
-                      React.createElement(ServerNotice, {
-                        offline: discoveryUnavailable || (status?.host?.online === false && status.host.reconnecting),
-                        linked: connectedCount > 0 || status?.connected === true,
-                        expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt, t,
-                      })),
-                    updateNotice === undefined ? null : canUpgradeInPlace
-                      ? React.createElement(React.Fragment, null,
-                        React.createElement('button', {
-                          type: 'button',
-                          className: 'dshRemoteAccountUpdate',
-                          disabled: upgradePhase === 'running' || upgradePhase === 'verifying' || upgradePhase === 'started',
-                          title: upgradePhase === 'failed' || upgradePhase === 'unknown' ? upgradeError ?? updateNotice : updateNotice,
-                          onClick: () => void startLocalUpgrade(),
-                        }, t(
-                          upgradePhase === 'running' || upgradePhase === 'verifying' ? 'pluginUpdating'
-                            : upgradePhase === 'started' ? 'pluginUpdateReload'
-                              : upgradePhase === 'failed' ? 'pluginUpdateFailed'
-                                : upgradePhase === 'unknown' ? 'pluginUpdateUnknown'
-                                  : 'updateAvailableShort',
-                          { version: updateInfo?.latestVersion ?? '' },
-                        )),
-                        React.createElement('a', {
-                          className: 'dshRemoteAccountUpdate',
-                          href: releasesUrl,
-                          target: '_blank',
-                          rel: 'noreferrer',
-                          title: updateNotice,
-                        }, t('pluginUpdateManual')))
-                      : React.createElement('a', {
-                        className: 'dshRemoteAccountUpdate',
-                        href: releasesUrl,
-                        target: '_blank',
-                        rel: 'noreferrer',
-                        title: updateNotice,
-                      }, t('updateAvailableShort', { version: updateInfo?.latestVersion ?? '' })),
-                    props.openSettings === undefined || !pluginNavigationAvailable ? null : React.createElement('button', {
-                      type: 'button', className: 'dshRemoteAccountSettings',
-                      onClick: () => {
-                        restorePageFocusRef.current = false
-                        setOpen(false)
-                        props.openSettings?.()
-                      },
-                      'aria-label': t('settings'), title: t('settings'),
-                    }, t('settings')),
-                    React.createElement('div', { className: 'dshRemoteAccountActions' },
+                    React.createElement('div', { className: 'dshRemoteAccountProfile' },
+                      React.createElement('span', { className: 'dshRemoteHostNameLine' },
+                        React.createElement('span', null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === undefined ? t('account') : displayRemoteAccount(status.host.account))),
+                        React.createElement(ServerNotice, {
+                          offline: discoveryUnavailable || (status?.host?.online === false && status.host.reconnecting),
+                          linked: connectedCount > 0 || status?.connected === true,
+                          expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt, t,
+                        })),
                       status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly
                         ? React.createElement('span', { className: 'dshRemoteAccountPlanHint' },
                           React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansIntro')),
@@ -1916,7 +1878,47 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             rel: 'noreferrer',
                           }, t('membershipPlans')),
                           React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansOutro')))
-                        : null,
+                        : null),
+                    React.createElement('div', { className: 'dshRemoteAccountActions' },
+                      updateNotice === undefined ? null : canUpgradeInPlace
+                        ? React.createElement(React.Fragment, null,
+                          React.createElement('button', {
+                            type: 'button',
+                            className: 'dshRemoteAccountUpdate',
+                            disabled: upgradePhase === 'running' || upgradePhase === 'verifying' || upgradePhase === 'started',
+                            title: upgradePhase === 'failed' || upgradePhase === 'unknown' ? upgradeError ?? updateNotice : updateNotice,
+                            onClick: () => void startLocalUpgrade(),
+                          }, t(
+                            upgradePhase === 'running' || upgradePhase === 'verifying' ? 'pluginUpdating'
+                              : upgradePhase === 'started' ? 'pluginUpdateReload'
+                                : upgradePhase === 'failed' ? 'pluginUpdateFailed'
+                                  : upgradePhase === 'unknown' ? 'pluginUpdateUnknown'
+                                    : 'updateAvailableShort',
+                            { version: updateInfo?.latestVersion ?? '' },
+                          )),
+                          React.createElement('a', {
+                            className: 'dshRemoteAccountUpdate',
+                            href: releasesUrl,
+                            target: '_blank',
+                            rel: 'noreferrer',
+                            title: updateNotice,
+                          }, t('pluginUpdateManual')))
+                        : React.createElement('a', {
+                          className: 'dshRemoteAccountUpdate',
+                          href: releasesUrl,
+                          target: '_blank',
+                          rel: 'noreferrer',
+                          title: updateNotice,
+                        }, t('updateAvailableShort', { version: updateInfo?.latestVersion ?? '' })),
+                      props.openSettings === undefined || !pluginNavigationAvailable ? null : React.createElement('button', {
+                        type: 'button', className: 'dshRemoteAccountSettings',
+                        onClick: () => {
+                          restorePageFocusRef.current = false
+                          setOpen(false)
+                          props.openSettings?.()
+                        },
+                        'aria-label': t('settings'), title: t('settings'),
+                      }, t('settings')),
                       React.createElement('button', {
                         type: 'button', className: 'dshRemoteAccountExit', disabled: busy,
                         onClick: () => void logoutRemote(),
