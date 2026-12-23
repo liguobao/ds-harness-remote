@@ -999,6 +999,130 @@ catalog、Host 未注册 `api/bot`（404）、Host carrier 不可用（503）及
 Host 的 Bot/Agent 界面模式仅为页面本地偏好，不影响 `api/bot` 的注册；Host 需在连接的
 同一 DSH 实例/profile 中启用 `ds-bot`。
 
+
+### 16.5 Post-Noise 连接准入（`connection.admission.*`）
+
+Host 可在账号授权与 Noise 身份校验之外，再要求连接级本地准入。它是**既有 Noise 加密通道内**
+的普通 RPC：仍使用 `rpc.request` / `rpc.response` / `rpc.error`、原有 requestId 关联和超时，
+不是新的 Control frame，也不得在 Server 明文 Control 或 REST 中传输密码、token 或批准。Server
+仍只看到密文与连接元数据。Host 在解密后、把业务消息交给业务路由前执行 gate；在准入成功前只允许
+下列四个方法，不缓冲或代答业务请求。
+
+| 方法 | 请求 params（strict） | 成功 result（strict） |
+| --- | --- | --- |
+| `connection.admission.describe` | `{}` | 见下方策略联合 |
+| `connection.admission.token` | `{ token: string }` | `{ admitted: true }` |
+| `connection.admission.password` | `{ password: string, remember: boolean }` | `{ admitted: true, rememberToken?: string }` |
+| `connection.admission.approval` | `{}` | `{ admitted: true }` |
+
+`describe` 的 result 只能是以下三类之一，未知字段一律拒绝：
+
+```json
+{ "required": false }
+{ "required": true, "password": true, "approval": false, "passwordEpoch": "epoch-public-1" }
+{ "required": true, "password": true, "approval": true, "passwordEpoch": "epoch-public-1" }
+{ "required": true, "password": false, "approval": true }
+```
+
+启用时至少一个方法必须为 true；`required:true` 且两者均 false 非法。`password:true` 时
+`passwordEpoch` 必填、`password:false` 时不得出现。epoch 是 Host 选择的不透明可见 ASCII，
+最多 128 字符；Host 在密码变化时生成新 epoch，使旧记住凭据不再命中。
+
+- `password` 必须是 1–1024 UTF-8 bytes 的可打印或 Unicode 口令（不得因 schema 被 trim），
+  Client 只发到已认证的 Host。`remember:boolean` 必填且 strict；缺少、`null`、字符串等非布尔值
+  或额外字段均非法。它明确表达本次密码认证是否请求 Host 在成功后签发记住 token。
+- Client 仅在有可用 `tokenStore` 且平台密码回调明确返回 `remember:true` 时才能发送
+  `remember:true`。没有 store 时即使平台要求记住，也必须发送 `remember:false`，不得尝试本地
+  明文保存。
+- `token` 与 `rememberToken` 是 Host 发放的不透明 bearer，16–512 bytes 可见 ASCII、不含空白。
+  `rememberToken` 只能出现在 **password 的成功 result**。Host 仅可在请求 `remember:true` 且密码
+  验证成功时签发；`remember:true` 的成功结果必须携带合法 `rememberToken`，`remember:false` 的
+  成功结果必须省略它。Client 对两种不匹配（要求却缺失、未要求却出现、`null` 或格式非法）一律
+  报 `ADMISSION_FAILED`，不保存、不静默丢弃该值，也不把已经 malformed 的 result 当作准入成功。
+  token 成功与 approval 成功使用 strict 的 `{admitted:true}`，携带 `rememberToken`、
+  `rememberApproval` 或其他字段必须拒绝；token 成功也不得续签或轮换出新 token。协议没有记住
+  批准的字段、grant id 或可重放凭据。
+- approval 永远只授权当前一次 Host 本地确认：每次调用对应一个新的单次本地提示，Host 必须等待
+  本地批准/拒绝，不得把先前允许、其他连接或并发请求的批准缓存后复用。取消、拒绝、超时均不
+  产生可再次兑换的批准。批准成功不返回凭据，批准失败也绝不读取或写入 tokenStore。
+- 密码错误、token 错误或单次批准被拒绝使用 RPC error code **`ADMISSION_REJECTED`**（该 code 已
+  加入 §23 的共享错误码集合）。它是“Host 已明确拒绝该凭据/本次批准”的唯一证明。其他错误
+  （例如 `RATE_LIMITED`、`AUTH_INVALID`、`TOKEN_EXPIRED`、`PERMISSION_DENIED`、`INTERNAL_ERROR`、
+  传输错误、超时或 malformed result）都不是凭据失效的证明，Client 不得据此删除 token 或换一种
+  认证继续尝试。错误 message/details 不得回显提交的密码或 token，也不得记录到日志。Host 必须对
+  尝试做限速并恒定失败语义，不能以错误差异暴露口令内容。
+
+**旧 Host 与禁用。** 未实现此扩展的 Host 对 `describe` 返回 `METHOD_NOT_FOUND`；Client 将其
+解释为“无本地策略”并继续原业务。只有这一种 RPC 错误代表旧 Host。新 Host 显式禁用返回
+`{required:false}`。其余错误（包括超时、断线、限速或内部错误）及任何 malformed/类型不符的
+成功 result 必须 fail closed，不得退回无策略或继续业务。Host 启用策略但 Client 无对应 handler
+时，只有可被有效已存 token 直接满足的策略才无需 handler；一旦需要密码或批准交互，必须以
+`ADMISSION_REQUIRED` 清晰拒绝，不能发送密码或批准请求。
+
+**Client 决策（平台无关状态机）。** `RemoteClientCore` 只有显式传入第三个 admission options
+时才执行本流程；未传入保持原 `transport.connect()` 后直接 RPC 的顺序，旧 Host 与旧调用方不受
+影响。启用后顺序为：
+
+1. `await transport.connect()`（Noise 已认证）后发 `describe`；此前不得发任何密码/token/
+   approval 或业务 RPC。业务 RPC 在准入完成前立即以 `ADMISSION_PENDING` 拒绝，不排队、不缓冲，
+   准入失败后继续拒绝。并发的 `connect()` 共享一次流程。
+2. `required:false` 或旧 Host `METHOD_NOT_FOUND`：完成。
+3. 策略提供密码且存在 `tokenStore` 时，按下方唯一 scope 键读取已保存 token。存在合法 token 就
+   **先静默**发 `connection.admission.token`，不提示用户，也不要求平台 handler 存在。成功即完成
+   且不调用任何交互回调。只有 Host 明确返回 RPC error `ADMISSION_REJECTED`，才证明该 token 已
+   失效：删除这个 scope 的已存 token；若还需要交互才进入下一步。超时、外层取消、transport/client
+   关闭、任意其他或未知 RPC error、malformed 或不合约的成功 result 都必须保留 token 并抛出
+   对应错误，停止本次准入，不进入交互或选中其他方法。存储中本地格式非法的旧值不是 Host 的
+   失效证明，可直接删除而不发送 RPC。
+4. 需要交互时才要求 `options.handler` 存在；有效 token 已成功时没有 handler 也已完成。否则缺少
+   handler 即 `ADMISSION_REQUIRED`。仅 approval：自动发 `connection.admission.approval`，不要求
+   额外密码回调。仅 password：调用平台 `password` 回调。两者都启用：必须调用平台 `choose` 回调，
+   由它根据 UI/能力选择 `password` 或 `approval`；缺回调、返回未知值或选择了未启用/无 provider
+   的方法都拒绝，不由核心自行猜测或并行发送多个方法。
+5. 平台 `password(context)` 返回 `{ password: string, remember: boolean }`；两个字段必填且类型
+   正确，否则不发送密码并以 `ADMISSION_FAILED` 拒绝。`context.canRemember` 表示策略提供密码且
+   tokenStore 可用；实际请求的 `remember` 是 `canRemember && choice.remember`，所以无 store 时
+   始终发送 `false`。仅 request `remember:true` 且 Host 返回合法 `rememberToken` 时，核心才把
+   该值写入第 3 步开始时捕获的键。仅 request `remember:false` 时 Host result 不得携带 token；
+   出现 token（包括无 store 时）即 `ADMISSION_FAILED` 且不写 store。要求 token=true 却未返回合法
+   token 同样 `ADMISSION_FAILED`，不能静默丢弃或准入。绝不把口令、token 写入普通日志、配置、
+   URL 或任何隐式明文 fallback；token/approval 成功永不写 store。
+6. 成功、失败、超时或外层 `AbortSignal` 后该次尝试结束；成功立即废弃本次尝试 controller，
+   迟到或重复的 response/error 因 requestId 已结算而忽略，不会二次授权或第二次保存。失败原因
+   不携带 Host 原始密码/token 错误文本；Client 本地错误只使用通用安全描述（校验/解析错误也不
+   回显候选秘密）。
+
+只有 Host 明确返回 `ADMISSION_REJECTED` 时：token 路径可作为失效证明删除并继续可选交互；
+password/approval 路径映射为本地 `ADMISSION_REJECTED`。malformed/不支持的策略或成功结果映射
+`ADMISSION_FAILED`；缺少 handler/provider/选择器映射 `ADMISSION_REQUIRED`。password/approval
+收到其它任何 RPC error（包括 `AUTH_INVALID`、`PERMISSION_DENIED`、`RATE_LIMITED`、
+`INTERNAL_ERROR` 或未知 code）均映射 `ADMISSION_FAILED`，不称为明确拒绝。已由核心产生的
+`RPC_TIMEOUT`、`RPC_ABORTED`、`TRANSPORT_CLOSED`、`CLIENT_CLOSED` 原样保留，不将其伪装为口令
+错误或 token 失效。超时后晚到成功不改变已失败状态，不删除/写入 tokenStore，也不释放业务门禁。
+
+**记住凭据的规范隔离。** 令牌只按下面六元组隔离，不允许按主机名/仅 origin/仅设备名复用：
+
+```text
+passwordEpoch + origin + hostDeviceId + clientDeviceId + hostIdentityKey + clientIdentityKey
+```
+
+`origin` 必须先经共享的 `canonicalConnectionAdmissionOrigin()`：仅接受 HTTP(S) URL origin，
+拒绝 URL 内嵌凭据、非根路径、query、fragment 与端口 0，再由标准 URL 解析规范化 scheme/host
+大小写、默认端口、IDNA 与 IPv6；平台不得另写一套字符串拆分规则。加密传输、账号 origin 的
+HTTPS/私网白名单策略仍分别由其既有边界执行，这个函数只定义凭据命名空间。`admissionTokenStorageKey()`
+将已验证的规范 origin、Client 提供的 Host/Client deviceId、双方 identityKey 和 Host epoch 以固定
+顺序编码为 `dsh-remote:connection-admission:v1:` 加 JSON 数组，作为 `AdmissionTokenStore` 的
+唯一键。公共 key 与 epoch 不是秘密；发放的 token 是 bearer，持久化由平台安全存储实现，核心只
+调用 `get/set/delete`。任一字段变化得到不同键，因此换 Host 公钥、换 Client 身份/设备、切换
+Server origin 或密码 epoch 都不能读/写另一 scope 的 token。Host 必须把记住凭据绑定到实际认证
+的双方身份与当前 epoch，拒绝其他连接的 token（包括由旧 epoch、另一 origin 或另一设备对签发
+的值），不能只做全局 token 查找。
+
+实现：`packages/protocol/src/admission.ts`、`packages/client-core/src/admission.ts`、
+`RemoteClientCore` 的可选第三参数。向量：`packages/protocol/fixtures/protocol/v1/admission/policy.json`。
+Host 的本地策略、批准 UI、实际 gate 和降级拒绝由后续 Host 变更实现；本协议不授权客户端绕过
+Host 的本地认证。
+
 ## 17. Capability
 
 以下示例节选 Noise 认证后 `harness.transport.describe` 的能力项。`transport.relay` 等传输能力在 §10.3 的 Control 握手中协商。
@@ -2161,6 +2285,7 @@ Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用�
 - `AUTH_INVALID`
 - `ACCOUNT_AUTH_REQUIRED`
 - `TOKEN_EXPIRED`
+- `ADMISSION_REJECTED`
 - `DEVICE_NOT_FOUND`
 - `DEVICE_REVOKED`
 - `DEVICE_OWNERSHIP_REQUIRED`
@@ -2257,10 +2382,12 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 13. Admin 无法从数据库或 API 获取 E2EE conversation。
 14. 未协商 capability 的功能不得调用或展示为可用。
 15. Codex Thread 继续归 Codex App Server 所有；Remote 可在 Client Plugin 内临时伪装为原生 Workspace/Session/Event，也可在 Android 内存中投影为已有移动端 Workspace/Session/Chat 供展示与操作，但不得写入 DSH SessionStore、Workspace 数据库、Harness 日志或另建 CodeX 数据存储。
+16. Host 启用连接级本地准入时，准入 RPC 与密码/token 只存在于既有 Noise 加密通道；未成功前不得处理业务或缓冲后补发。错误、日志、异常和校验信息不得回显口令或 bearer token。
+17. 批准仅限当前一次本地确认；只有 password 成功且请求 `remember:true` 才可返回 `rememberToken`，它只存于按规范 origin、双方 deviceId/identityKey 和 passwordEpoch 隔离的平台 store。无 store 必须发送 `remember:false`，每次重新输入密码，不落明文凭据；remember 与 token 的有无不匹配一律 `ADMISSION_FAILED`。只有 Host 明确返回 `ADMISSION_REJECTED` 才可删除 token；超时、取消、断连、未知错误或畸形响应均保留 token 并失败。
 
 ## 26. Conformance 测试
 
-共享[协议向量清单](../packages/protocol/fixtures/protocol/v1/manifest.json)覆盖帧解析、版本与能力协商、凭据格式、大小限制、带内传输升级 RPC 名称和工作区二进制帧头校验。另有独立的 [Noise IK](../packages/protocol/fixtures/crypto/v1/noise-ik.json)、[配对证明](../packages/protocol/fixtures/pairing/v1/proof.json)、[二进制工作区响应](../packages/protocol/fixtures/protocol/v1/workspace/binary-read.json) 与 [secure message 上限协商](../packages/protocol/fixtures/protocol/v1/negotiation/secure-message-limit.json) 向量。
+共享[协议向量清单](../packages/protocol/fixtures/protocol/v1/manifest.json)覆盖帧解析、版本与能力协商、凭据格式、大小限制、带内传输升级 RPC 名称、[连接准入策略与结果](../packages/protocol/fixtures/protocol/v1/admission/policy.json)和工作区二进制帧头校验。另有独立的 [Noise IK](../packages/protocol/fixtures/crypto/v1/noise-ik.json)、[配对证明](../packages/protocol/fixtures/pairing/v1/proof.json)、[二进制工作区响应](../packages/protocol/fixtures/protocol/v1/workspace/binary-read.json) 与 [secure message 上限协商](../packages/protocol/fixtures/protocol/v1/negotiation/secure-message-limit.json) 向量。
 
 以下为实现相应能力时的 conformance 要求，涉及连接状态、授权与文件系统的行为还需用端点测试验证。
 

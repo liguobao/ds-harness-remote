@@ -47331,7 +47331,7 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
     const runChecks = (payload, checks2, ctx) => {
       if (payload.memo)
         return payload;
-      let isAborted = aborted(payload);
+      let isAborted2 = aborted(payload);
       let asyncResult;
       for (const ch of checks2) {
         if (ch._zod.def.when) {
@@ -47340,7 +47340,7 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
           const shouldRun = ch._zod.def.when(payload);
           if (!shouldRun)
             continue;
-        } else if (isAborted) {
+        } else if (isAborted2) {
           continue;
         }
         const currLen = payload.issues.length;
@@ -47355,16 +47355,16 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
             if (nextLen === currLen)
               return;
             attachSchema(payload.issues, currLen, inst);
-            if (!isAborted)
-              isAborted = aborted(payload, currLen);
+            if (!isAborted2)
+              isAborted2 = aborted(payload, currLen);
           });
         } else {
           const nextLen = payload.issues.length;
           if (nextLen === currLen)
             continue;
           attachSchema(payload.issues, currLen, inst);
-          if (!isAborted)
-            isAborted = aborted(payload, currLen);
+          if (!isAborted2)
+            isAborted2 = aborted(payload, currLen);
         }
       }
       if (asyncResult) {
@@ -65237,6 +65237,79 @@ var modelShareChunkResponseSchema = external_exports.object({
 }).strict();
 var modelShareCloseResponseSchema = external_exports.object({ closed: external_exports.boolean() }).strict();
 
+// packages/protocol/dist/admission.js
+var CONNECTION_ADMISSION_METHODS = [
+  "connection.admission.describe",
+  "connection.admission.password",
+  "connection.admission.token",
+  "connection.admission.approval"
+];
+var MAX_ADMISSION_PASSWORD_BYTES = 1024;
+var MAX_ADMISSION_TOKEN_BYTES = 512;
+var MIN_ADMISSION_TOKEN_BYTES = 16;
+var MAX_ADMISSION_EPOCH_LENGTH = 128;
+var utf8Length = (value) => new TextEncoder().encode(value).byteLength;
+var boundedUtf8 = (minimum, maximum) => external_exports.string().max(maximum).refine((value) => {
+  const bytes = utf8Length(value);
+  return bytes >= minimum && bytes <= maximum;
+});
+var admissionEpochSchema = external_exports.string().min(1).max(MAX_ADMISSION_EPOCH_LENGTH).regex(/^[\x21-\x7e]+$/u, "Admission password epoch must be visible ASCII.");
+var admissionPasswordSchema = boundedUtf8(1, MAX_ADMISSION_PASSWORD_BYTES);
+var admissionTokenSchema = boundedUtf8(MIN_ADMISSION_TOKEN_BYTES, MAX_ADMISSION_TOKEN_BYTES).regex(/^[\x21-\x7e]+$/u, "Admission token must be visible ASCII without whitespace.");
+var connectionAdmissionDescribeParamsSchema = external_exports.object({}).strict();
+var connectionAdmissionDescribeResultSchema = external_exports.union([
+  external_exports.object({ required: external_exports.literal(false) }).strict(),
+  external_exports.object({
+    required: external_exports.literal(true),
+    password: external_exports.literal(true),
+    approval: external_exports.boolean(),
+    passwordEpoch: admissionEpochSchema
+  }).strict(),
+  external_exports.object({ required: external_exports.literal(true), password: external_exports.literal(false), approval: external_exports.literal(true) }).strict()
+]);
+var connectionAdmissionPasswordParamsSchema = external_exports.object({
+  password: admissionPasswordSchema,
+  remember: external_exports.boolean()
+}).strict();
+var connectionAdmissionPasswordResultSchema = external_exports.object({
+  admitted: external_exports.literal(true),
+  rememberToken: admissionTokenSchema.optional()
+}).strict();
+var connectionAdmissionTokenParamsSchema = external_exports.object({
+  token: admissionTokenSchema
+}).strict();
+var connectionAdmissionGrantResultSchema = external_exports.object({
+  admitted: external_exports.literal(true)
+}).strict();
+var connectionAdmissionApprovalParamsSchema = external_exports.object({}).strict();
+var connectionAdmissionTokenResultSchema = connectionAdmissionGrantResultSchema;
+var connectionAdmissionApprovalResultSchema = connectionAdmissionGrantResultSchema;
+function canonicalConnectionAdmissionOrigin(value) {
+  if (typeof value !== "string" || value.length === 0 || value !== value.trim()) {
+    throw new TypeError("Admission origin must be a non-empty URL origin.");
+  }
+  let url2;
+  try {
+    url2 = new URL(value);
+  } catch {
+    throw new TypeError("Admission origin must be a valid URL origin.");
+  }
+  if (url2.protocol !== "https:" && url2.protocol !== "http:") {
+    throw new TypeError("Admission origin must use HTTP or HTTPS.");
+  }
+  if (url2.username !== "" || url2.password !== "") {
+    throw new TypeError("Admission origin must not contain credentials.");
+  }
+  if (url2.port === "0")
+    throw new TypeError("Admission origin must not use port zero.");
+  if (url2.pathname !== "/" && url2.pathname !== "" || url2.search !== "" || url2.hash !== "" || value.includes("?") || value.includes("#")) {
+    throw new TypeError("Admission origin must not contain a path, query or fragment.");
+  }
+  if (url2.origin === "null" || url2.hostname === "")
+    throw new TypeError("Admission origin must have a host.");
+  return url2.origin;
+}
+
 // packages/protocol/dist/close-semantics.js
 var SERVER_SHUTDOWN_REASON = "server shutdown";
 var SERVER_SHUTDOWN_CLOSE_CODES = [4009, 4001, 1013];
@@ -65544,6 +65617,7 @@ var sessionTransferMethods = [
   "session.transfer.import.abort"
 ];
 var rpcMethods = [
+  ...CONNECTION_ADMISSION_METHODS,
   ...TRANSPORT_UPGRADE_METHODS,
   ...sessionTransferMethods,
   ...attentionRpcMethods,
@@ -65627,6 +65701,7 @@ var errorCodes = [
   "RATE_LIMITED",
   // Auth / Device
   "AUTH_REQUIRED",
+  "ADMISSION_REJECTED",
   "AUTH_INVALID",
   "ACCOUNT_AUTH_REQUIRED",
   "TOKEN_EXPIRED",
@@ -65756,8 +65831,8 @@ var controlFrameTypeSchema = external_exports.enum(controlFrameTypes);
 var errorCodeSchema = external_exports.enum(errorCodes);
 var uniqueStrings = (values) => new Set(values).size === values.length;
 var uniqueNumbers = (values) => new Set(values).size === values.length;
-var utf8Length = (value) => new TextEncoder().encode(value).byteLength;
-var boundedUtf8Schema = (minimum, maximum) => external_exports.string().refine((value) => utf8Length(value) >= minimum && utf8Length(value) <= maximum);
+var utf8Length2 = (value) => new TextEncoder().encode(value).byteLength;
+var boundedUtf8Schema = (minimum, maximum) => external_exports.string().refine((value) => utf8Length2(value) >= minimum && utf8Length2(value) <= maximum);
 var deviceIdSchema = external_exports.string().refine((value) => /^[0-9A-HJKMNP-TV-Z]{26}$/iu.test(value) || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value), "Device ID must be a ULID or UUID.");
 var deviceNameSchema = boundedUtf8Schema(1, MAX_DEVICE_NAME_LENGTH).refine((value) => value.trim().length > 0, "Device name must contain visible text.");
 var devicePlatformSchema = external_exports.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH).regex(/^[a-z0-9][a-z0-9._-]*$/u);
@@ -81565,6 +81640,274 @@ var RemoteClientError = class extends Error {
   }
 };
 
+// packages/client-core/dist/admission.js
+var scopeFields = ["origin", "hostDeviceId", "clientDeviceId", "hostIdentityKey", "clientIdentityKey", "passwordEpoch"];
+function admissionTokenStorageKey(scope3) {
+  const canonical = canonicalConnectionAdmissionOrigin(scope3.origin);
+  const values = scopeFields.map((field) => {
+    const value = field === "origin" ? canonical : scope3[field];
+    if (typeof value !== "string" || value.length === 0 || value.length > 512 || /[\x00-\x20\x7f]/u.test(value)) {
+      throw new TypeError(`Invalid admission token scope field: ${field}`);
+    }
+    return value;
+  });
+  return `dsh-remote:connection-admission:v1:${JSON.stringify(values)}`;
+}
+async function runConnectionAdmission(input4) {
+  const { options, rpc, signal } = input4;
+  const policy = await describePolicy(rpc, signal);
+  if (!policy.required)
+    return;
+  let tokenRejected = false;
+  let tokenKey;
+  if (policy.password) {
+    const store = options.tokenStore;
+    if (store !== void 0) {
+      try {
+        tokenKey = admissionTokenStorageKey({ ...options.target, origin: options.target.origin, passwordEpoch: policy.passwordEpoch });
+      } catch {
+        throw admissionFailed();
+      }
+      const stored = await readToken(store, tokenKey, signal);
+      const token = connectionAdmissionTokenParamsSchema.safeParse({ token: stored });
+      if (stored !== void 0 && !token.success) {
+        await discardToken(store, tokenKey);
+        if (signal.aborted)
+          throw admissionAborted(signal.reason);
+      }
+      if (token.success) {
+        const outcome = await attemptToken(rpc, token.data.token, signal);
+        if (outcome === "admitted")
+          return;
+        await discardToken(store, tokenKey);
+        if (signal.aborted)
+          throw admissionAborted(signal.reason);
+        tokenRejected = true;
+      }
+    }
+  }
+  const handler = options.handler;
+  if (handler === void 0)
+    throw admissionRequired();
+  const method = await selectMethod(handler, policy, tokenRejected, signal);
+  if (method === "password") {
+    const canRemember = policy.password && tokenKey !== void 0 && options.tokenStore !== void 0;
+    const selected = parsePasswordChoice(await askPassword(handler.password, policy, tokenRejected, canRemember, signal));
+    if (selected === void 0)
+      throw admissionFailed();
+    const params = connectionAdmissionPasswordParamsSchema.safeParse({
+      password: selected.password,
+      remember: canRemember && selected.remember
+    });
+    if (!params.success)
+      throw admissionFailed();
+    const granted2 = await passwordGrant(rpc, params.data, signal);
+    if (params.data.remember) {
+      if (granted2.rememberToken === void 0)
+        throw admissionFailed();
+      await persistToken(options.tokenStore, tokenKey, granted2.rememberToken);
+    } else if (granted2.rememberToken !== void 0) {
+      throw admissionFailed();
+    }
+    return;
+  }
+  const granted = await approvalGrant(rpc, signal);
+  if (granted.admitted !== true)
+    throw admissionFailed();
+}
+async function describePolicy(rpc, signal) {
+  const params = connectionAdmissionDescribeParamsSchema.parse({});
+  let value;
+  try {
+    value = await rpc("connection.admission.describe", params, signal);
+  } catch (error62) {
+    if (error62 instanceof RemoteClientError) {
+      if (error62.code === "RPC_ABORTED" || error62.code === "RPC_TIMEOUT" || error62.code === "TRANSPORT_CLOSED" || error62.code === "CLIENT_CLOSED")
+        throw error62;
+      throw admissionFailed();
+    }
+    if (rpcErrorCode(error62) === "METHOD_NOT_FOUND")
+      return { required: false };
+    throw admissionFailed();
+  }
+  const parsed = connectionAdmissionDescribeResultSchema.safeParse(value);
+  if (!parsed.success)
+    throw admissionFailed();
+  return parsed.data;
+}
+async function attemptToken(rpc, token, signal) {
+  let value;
+  try {
+    value = await rpc("connection.admission.token", { token }, signal);
+  } catch (error62) {
+    if (signal.aborted)
+      throw admissionAborted(signal.reason);
+    if (error62 instanceof RemoteClientError)
+      throw error62;
+    if (rpcErrorCode(error62) === "ADMISSION_REJECTED")
+      return "rejected";
+    throw admissionFailed();
+  }
+  const parsed = connectionAdmissionTokenResultSchema.safeParse(value);
+  if (!parsed.success)
+    throw admissionFailed();
+  return "admitted";
+}
+async function selectMethod(handler, policy, tokenRejected, signal) {
+  if (policy.password && !policy.approval)
+    return "password";
+  if (!policy.password && policy.approval)
+    return "approval";
+  if (handler.choose === void 0)
+    throw admissionRequired();
+  let selected;
+  try {
+    selected = await withSignal2(Promise.resolve().then(() => handler.choose({
+      password: true,
+      approval: true,
+      passwordEpoch: policy.passwordEpoch,
+      tokenRejected,
+      signal
+    })), signal);
+  } catch (error62) {
+    if (error62 instanceof RemoteClientError)
+      throw error62;
+    if (signal.aborted)
+      throw admissionAborted(signal.reason);
+    throw admissionFailed();
+  }
+  if (signal.aborted)
+    throw admissionAborted(signal.reason);
+  if (selected !== "password" && selected !== "approval")
+    throw admissionFailed();
+  if (selected === "password" && !handler.password)
+    throw admissionRequired();
+  return selected;
+}
+async function askPassword(provider, policy, tokenRejected, canRemember, signal) {
+  if (provider === void 0)
+    throw admissionRequired();
+  try {
+    const choice = await withSignal2(Promise.resolve().then(() => provider({
+      passwordEpoch: policy.password ? policy.passwordEpoch : "",
+      tokenRejected,
+      canRemember,
+      signal
+    })), signal);
+    if (signal.aborted)
+      throw admissionAborted(signal.reason);
+    return choice;
+  } catch (error62) {
+    if (error62 instanceof RemoteClientError)
+      throw error62;
+    if (signal.aborted)
+      throw admissionAborted(signal.reason);
+    throw admissionFailed();
+  }
+}
+function parsePasswordChoice(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return void 0;
+  const choice = value;
+  if (typeof choice.password !== "string" || typeof choice.remember !== "boolean")
+    return void 0;
+  return { password: choice.password, remember: choice.remember };
+}
+async function passwordGrant(rpc, params, signal) {
+  let value;
+  try {
+    value = await rpc("connection.admission.password", params, signal);
+  } catch (error62) {
+    if (signal.aborted)
+      throw admissionAborted(signal.reason);
+    if (error62 instanceof RemoteClientError)
+      throw error62;
+    if (rpcErrorCode(error62) === "ADMISSION_REJECTED")
+      throw admissionRejected();
+    throw admissionFailed();
+  }
+  const parsed = connectionAdmissionPasswordResultSchema.safeParse(value);
+  if (!parsed.success)
+    throw admissionFailed();
+  return parsed.data;
+}
+async function approvalGrant(rpc, signal) {
+  let value;
+  try {
+    value = await rpc("connection.admission.approval", connectionAdmissionApprovalParamsSchema.parse({}), signal);
+  } catch (error62) {
+    if (signal.aborted)
+      throw admissionAborted(signal.reason);
+    if (error62 instanceof RemoteClientError)
+      throw error62;
+    if (rpcErrorCode(error62) === "ADMISSION_REJECTED")
+      throw admissionRejected();
+    throw admissionFailed();
+  }
+  const parsed = connectionAdmissionApprovalResultSchema.safeParse(value);
+  if (!parsed.success || parsed.data.admitted !== true)
+    throw admissionFailed();
+  return parsed.data;
+}
+async function readToken(store, key, signal) {
+  if (signal.aborted)
+    throw admissionAborted(signal.reason);
+  try {
+    const value = await withSignal2(Promise.resolve().then(() => store.get(key)), signal);
+    return typeof value === "string" ? value : void 0;
+  } catch (error62) {
+    if (signal.aborted)
+      throw admissionAborted(signal.reason);
+    if (error62 instanceof RemoteClientError)
+      throw error62;
+    return void 0;
+  }
+}
+async function persistToken(store, key, token) {
+  try {
+    await store.set(key, token);
+  } catch {
+  }
+}
+async function discardToken(store, key) {
+  try {
+    await store.delete(key);
+  } catch {
+  }
+}
+function withSignal2(promise2, signal) {
+  if (signal.aborted)
+    return Promise.reject(admissionAborted(signal.reason));
+  return new Promise((resolve14, reject) => {
+    const onAbort = () => {
+      reject(admissionAborted(signal.reason));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise2.then((value) => {
+      signal.removeEventListener("abort", onAbort);
+      resolve14(value);
+    }, (error62) => {
+      signal.removeEventListener("abort", onAbort);
+      reject(error62);
+    });
+  });
+}
+function rpcErrorCode(error62) {
+  return typeof error62 === "object" && error62 !== null && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
+}
+function admissionAborted(reason) {
+  return new RemoteClientError("RPC_ABORTED", "Remote connection admission was aborted.", reason === void 0 ? void 0 : { cause: reason });
+}
+function admissionRequired() {
+  return new RemoteClientError("ADMISSION_REQUIRED", "The Remote Host requires connection admission, but the client has no handler for an enabled method.");
+}
+function admissionFailed() {
+  return new RemoteClientError("ADMISSION_FAILED", "The Remote Host returned an invalid or unsupported connection admission response.");
+}
+function admissionRejected() {
+  return new RemoteClientError("ADMISSION_REJECTED", "The Remote Host rejected the connection admission.");
+}
+
 // packages/client-core/dist/remote-gateway.js
 var replayableReads = /* @__PURE__ */ new Set([
   "agentPresets/list",
@@ -83196,6 +83539,7 @@ var WorkspaceDownloads = class {
 var RemoteClientCore = class {
   transport;
   timeoutMs;
+  admission;
   pending = /* @__PURE__ */ new Map();
   eventHandlers = /* @__PURE__ */ new Set();
   unsubscribeTransport;
@@ -83205,11 +83549,39 @@ var RemoteClientCore = class {
   largeSecureMessages = false;
   // Keep the first close reason so late stream cleanup fails without a new timer.
   terminalCode;
-  constructor(transport, timeoutMs = 3e4) {
+  admissionState = "idle";
+  admissionFailure;
+  connectPromise;
+  /**
+   * The optional third argument opts into post-Noise admission. Without it the
+   * original connect/RPC sequence is unchanged, including for legacy Hosts.
+   */
+  constructor(transport, timeoutMs = 3e4, admission) {
     this.transport = transport;
     this.timeoutMs = timeoutMs;
+    this.admission = admission;
   }
-  async connect() {
+  async connect(signal) {
+    if (this.admission === void 0)
+      return this.connectWithoutAdmission();
+    if (this.terminalCode !== void 0)
+      throw new RemoteClientError(this.terminalCode, "The remote client has closed.");
+    if (this.admissionState === "ready")
+      return;
+    if (this.admissionState === "rejected")
+      throw this.admissionFailure ?? new RemoteClientError("ADMISSION_FAILED", "Connection admission did not complete.");
+    if (this.connectPromise !== void 0)
+      return this.connectPromise;
+    const operation = this.connectWithAdmission(signal);
+    this.connectPromise = operation;
+    try {
+      await operation;
+    } finally {
+      if (this.connectPromise === operation)
+        this.connectPromise = void 0;
+    }
+  }
+  async connectWithoutAdmission() {
     if (this.terminalCode !== void 0)
       throw new RemoteClientError(this.terminalCode, "The remote client has closed.");
     if (this.unsubscribeTransport !== void 0)
@@ -83227,6 +83599,54 @@ var RemoteClientCore = class {
       throw error62;
     }
   }
+  async connectWithAdmission(signal) {
+    this.admissionState = "connecting";
+    this.admissionFailure = void 0;
+    if (signal?.aborted === true) {
+      throw this.failAdmission(new RemoteClientError("RPC_ABORTED", "Remote connection admission was aborted.", { cause: signal.reason }));
+    }
+    this.closeNotified = false;
+    this.unsubscribeTransport = this.transport.onMessage((data2) => this.handleMessage(data2));
+    this.unsubscribeClose = this.transport.onClose?.((error62) => this.handleTransportClose(error62));
+    try {
+      await this.transport.connect();
+    } catch (error62) {
+      this.unsubscribeTransport?.();
+      this.unsubscribeTransport = void 0;
+      this.unsubscribeClose?.();
+      this.unsubscribeClose = void 0;
+      this.admissionState = "idle";
+      throw error62;
+    }
+    if (isAborted(signal)) {
+      throw this.failAdmission(new RemoteClientError("RPC_ABORTED", "Remote connection admission was aborted.", { cause: signal?.reason }));
+    }
+    const attempt = new AbortController();
+    const onAbort = () => {
+      attempt.abort(signal?.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      await runConnectionAdmission({
+        options: this.admission,
+        signal: attempt.signal,
+        rpc: (method, params, admissionSignal) => this.rpcInternal(method, params, admissionSignal, this.admission?.timeoutMs === void 0 ? void 0 : { timeoutMs: this.admission.timeoutMs })
+      });
+      this.admissionState = "ready";
+      attempt.abort();
+    } catch (error62) {
+      const failure4 = error62 instanceof RemoteClientError ? error62 : new RemoteClientError("ADMISSION_FAILED", "The Remote Host rejected connection admission.");
+      throw this.failAdmission(failure4);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+  failAdmission(error62) {
+    this.admissionFailure = error62;
+    this.admissionState = "rejected";
+    this.rejectAllPending((pending) => new RemoteClientError("ADMISSION_FAILED", `RPC ${pending.method} was rejected because connection admission did not complete`));
+    return error62;
+  }
   async negotiateSecureMessageLimit(signal) {
     if (!this.transport.enableLargeSecureMessages || this.largeSecureMessages)
       return;
@@ -83243,6 +83663,14 @@ var RemoteClientCore = class {
     }
   }
   async rpc(method, params, signal, options) {
+    if (this.admission !== void 0 && this.admissionState !== "ready") {
+      if (this.admissionState === "rejected" && this.admissionFailure !== void 0)
+        throw this.admissionFailure;
+      throw new RemoteClientError("ADMISSION_PENDING", "Remote connection admission is not complete.");
+    }
+    return this.rpcInternal(method, params, signal, options);
+  }
+  async rpcInternal(method, params, signal, options) {
     if (signal?.aborted)
       throw rpcAbortedError(method, signal.reason);
     if (this.terminalCode !== void 0) {
@@ -83382,6 +83810,9 @@ var RemoteClientCore = class {
     }
   }
 };
+function isAborted(signal) {
+  return signal?.aborted === true;
+}
 function rpcAbortedError(method, reason) {
   return new RemoteClientError("RPC_ABORTED", `RPC ${method} was aborted`, reason === void 0 ? void 0 : { cause: reason });
 }

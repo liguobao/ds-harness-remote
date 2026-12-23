@@ -70,6 +70,10 @@
     {
       "name": "workspace-binary-headers",
       "path": "workspace/binary-headers.json"
+    },
+    {
+      "name": "connection-admission",
+      "path": "admission/policy.json"
     }
   ]
 }

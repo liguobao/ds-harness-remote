@@ -25,6 +25,14 @@ import {
   modelShareOpenResponseSchema,
   modelShareChunkResponseSchema,
   modelShareCloseResponseSchema,
+  connectionAdmissionDescribeParamsSchema,
+  connectionAdmissionDescribeResultSchema,
+  connectionAdmissionPasswordParamsSchema,
+  connectionAdmissionPasswordResultSchema,
+  connectionAdmissionTokenParamsSchema,
+  connectionAdmissionTokenResultSchema,
+  connectionAdmissionApprovalParamsSchema,
+  connectionAdmissionApprovalResultSchema,
   selectCapabilities,
   selectProtocolVersion,
 } from '../src/index.js'
@@ -102,6 +110,19 @@ function executeFixture(testCase: ProtocolFixtureCase): unknown {
     const schema = schemas[method as keyof typeof schemas]
     if (schema === undefined) throw new Error('Unknown model share method')
     return schema.parse(input.result)
+  }
+  const admissionSchemas = {
+    parseAdmissionDescribeParams: connectionAdmissionDescribeParamsSchema,
+    parseAdmissionDescribeResult: connectionAdmissionDescribeResultSchema,
+    parseAdmissionPasswordParams: connectionAdmissionPasswordParamsSchema,
+    parseAdmissionPasswordResult: connectionAdmissionPasswordResultSchema,
+    parseAdmissionTokenParams: connectionAdmissionTokenParamsSchema,
+    parseAdmissionTokenResult: connectionAdmissionTokenResultSchema,
+    parseAdmissionApprovalParams: connectionAdmissionApprovalParamsSchema,
+    parseAdmissionApprovalResult: connectionAdmissionApprovalResultSchema,
+  } as const
+  if (testCase.operation in admissionSchemas) {
+    return admissionSchemas[testCase.operation as keyof typeof admissionSchemas].parse(testCase.input)
   }
   if (testCase.operation === 'encodeControlFrameWithLimits') {
     const input = fixtureInput(testCase)

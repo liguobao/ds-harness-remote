@@ -121,6 +121,15 @@ Control frame 不得包含 Harness 业务明文。Server 需要读取路由信�
 
 `transport.selected` 与 Noise handshake 的顺序是安全状态的一部分。Host 不会仅根据本地异步 RTC 回调猜测路径；乱序到达时会暂存握手，待数据面选择明确后继续。安全通道建立后，迟到或冲突的选路消息不能改写现有连接。
 
+### 连接级本地准入
+
+账号 membership 与本机 pinning 只证明“哪个账号的哪两台设备”。Host 还可在这条 Noise 通道建立后、
+业务可读前要求一次本地准入，例如本机密码或每次由 Host 用户确认。该步骤仍走加密 RPC，网络选路、
+Relay 与 Server 均不解析密码、token 或批准：Server 不新增明文控制字段，也不能代替 Host 授权。
+旧 Host 不支持时客户端照常通信；启用扩展的客户端先探测策略，失败或畸形响应 fail closed，准入
+完成前业务 RPC 立即拒绝而不是排队。密码/token/批准与记住凭据约束见
+[协议 §16.5](protocol.md#165-post-noise-连接准入connectionadmission)。
+
 ## 4. 四种连接模式
 
 | 模式 | 承载 | 典型场景 | Server 是否转发业务密文 |

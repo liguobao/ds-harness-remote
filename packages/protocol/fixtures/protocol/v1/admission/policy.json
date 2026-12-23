@@ -1,0 +1,353 @@
+{
+  "name": "connection-admission",
+  "cases": [
+    {
+      "name": "admission-describe-disabled",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": false
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-describe-password-only",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": true,
+        "password": true,
+        "approval": false,
+        "passwordEpoch": "epoch-public-1"
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-describe-approval-only",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": true,
+        "password": false,
+        "approval": true
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-describe-both",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": true,
+        "password": true,
+        "approval": true,
+        "passwordEpoch": "epoch-public-1"
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-describe-reject-no-method",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": true,
+        "password": false,
+        "approval": false
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-describe-reject-missing-epoch",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": true,
+        "password": true,
+        "approval": false
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-describe-reject-unsolicited-epoch",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": true,
+        "password": false,
+        "approval": true,
+        "passwordEpoch": "epoch-public-1"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-describe-reject-remember-approval",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": true,
+        "password": false,
+        "approval": true,
+        "rememberApproval": true
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-describe-reject-unknown-field",
+      "operation": "parseAdmissionDescribeResult",
+      "input": {
+        "required": false,
+        "passwordEpoch": "epoch-public-1"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-describe-params-empty",
+      "operation": "parseAdmissionDescribeParams",
+      "input": {},
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-describe-params-reject-extra",
+      "operation": "parseAdmissionDescribeParams",
+      "input": {
+        "remember": true
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-password-params-public-dummy",
+      "operation": "parseAdmissionPasswordParams",
+      "input": {
+        "password": "public-dummy-password-1",
+        "remember": false
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-password-params-reject-empty",
+      "operation": "parseAdmissionPasswordParams",
+      "input": {
+        "password": "",
+        "remember": false
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-password-params-remember-true",
+      "operation": "parseAdmissionPasswordParams",
+      "input": {
+        "password": "public-dummy-password-1",
+        "remember": true
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-password-params-reject-missing-remember",
+      "operation": "parseAdmissionPasswordParams",
+      "input": {
+        "password": "public-dummy-password-1"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-password-params-reject-nonboolean-remember",
+      "operation": "parseAdmissionPasswordParams",
+      "input": {
+        "password": "public-dummy-password-1",
+        "remember": "false"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-password-params-reject-extra-field",
+      "operation": "parseAdmissionPasswordParams",
+      "input": {
+        "password": "public-dummy-password-1",
+        "remember": false,
+        "rememberApproval": true
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-password-result-grant",
+      "operation": "parseAdmissionPasswordResult",
+      "input": {
+        "admitted": true
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-password-result-remembered",
+      "operation": "parseAdmissionPasswordResult",
+      "input": {
+        "admitted": true,
+        "rememberToken": "public-dummy-token-0001"
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-password-result-reject-remember-approval",
+      "operation": "parseAdmissionPasswordResult",
+      "input": {
+        "admitted": true,
+        "rememberApproval": true
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-password-result-reject-short-remember-token",
+      "operation": "parseAdmissionPasswordResult",
+      "input": {
+        "admitted": true,
+        "rememberToken": "dummy"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-token-params-public-dummy",
+      "operation": "parseAdmissionTokenParams",
+      "input": {
+        "token": "public-dummy-token-0001"
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-token-params-reject-short",
+      "operation": "parseAdmissionTokenParams",
+      "input": {
+        "token": "dummy"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-token-result-grant",
+      "operation": "parseAdmissionTokenResult",
+      "input": {
+        "admitted": true
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-token-result-reject-remember-token",
+      "operation": "parseAdmissionTokenResult",
+      "input": {
+        "admitted": true,
+        "rememberToken": "public-dummy-token-0001"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-token-result-reject-remember-approval",
+      "operation": "parseAdmissionTokenResult",
+      "input": {
+        "admitted": true,
+        "rememberApproval": true
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-token-result-reject-failure-shape",
+      "operation": "parseAdmissionTokenResult",
+      "input": {
+        "admitted": false
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-approval-params-empty",
+      "operation": "parseAdmissionApprovalParams",
+      "input": {},
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-approval-params-reject-remember",
+      "operation": "parseAdmissionApprovalParams",
+      "input": {
+        "remember": true
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-approval-result-grant",
+      "operation": "parseAdmissionApprovalResult",
+      "input": {
+        "admitted": true
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "admission-approval-result-reject-remember-token",
+      "operation": "parseAdmissionApprovalResult",
+      "input": {
+        "admitted": true,
+        "rememberToken": "public-dummy-token-0001"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "admission-approval-result-reject-remember-approval",
+      "operation": "parseAdmissionApprovalResult",
+      "input": {
+        "admitted": true,
+        "rememberApproval": true
+      },
+      "expect": {
+        "accepted": false
+      }
+    }
+  ]
+}

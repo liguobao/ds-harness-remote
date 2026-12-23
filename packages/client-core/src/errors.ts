@@ -3,6 +3,10 @@ export type RemoteClientErrorCode =
   | 'RPC_ABORTED'
   | 'TRANSPORT_CLOSED'
   | 'CLIENT_CLOSED'
+  | 'ADMISSION_PENDING'
+  | 'ADMISSION_REQUIRED'
+  | 'ADMISSION_FAILED'
+  | 'ADMISSION_REJECTED'
 
 export class RemoteClientError extends Error {
   constructor(

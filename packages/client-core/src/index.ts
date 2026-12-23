@@ -12,6 +12,7 @@ import {
 } from '@ds-harness-remote/protocol'
 import type { RemoteTransport } from '@ds-harness-remote/webrtc'
 import { RemoteClientError, type RemoteClientErrorCode } from './errors.js'
+import { runConnectionAdmission, type RemoteClientAdmissionOptions } from './admission.js'
 
 export { RemoteClientError, type RemoteClientErrorCode }
 
@@ -38,10 +39,32 @@ export class RemoteClientCore {
   private largeSecureMessages = false
   // Keep the first close reason so late stream cleanup fails without a new timer.
   private terminalCode?: 'TRANSPORT_CLOSED' | 'CLIENT_CLOSED'
+  private admissionState: 'idle' | 'connecting' | 'ready' | 'rejected' = 'idle'
+  private admissionFailure?: RemoteClientError
+  private connectPromise?: Promise<void>
 
-  constructor(private readonly transport: RemoteTransport, private readonly timeoutMs = 30_000) {}
+  /**
+   * The optional third argument opts into post-Noise admission. Without it the
+   * original connect/RPC sequence is unchanged, including for legacy Hosts.
+   */
+  constructor(
+    private readonly transport: RemoteTransport,
+    private readonly timeoutMs = 30_000,
+    private readonly admission?: RemoteClientAdmissionOptions,
+  ) {}
 
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
+    if (this.admission === undefined) return this.connectWithoutAdmission()
+    if (this.terminalCode !== undefined) throw new RemoteClientError(this.terminalCode, 'The remote client has closed.')
+    if (this.admissionState === 'ready') return
+    if (this.admissionState === 'rejected') throw this.admissionFailure ?? new RemoteClientError('ADMISSION_FAILED', 'Connection admission did not complete.')
+    if (this.connectPromise !== undefined) return this.connectPromise
+    const operation = this.connectWithAdmission(signal)
+    this.connectPromise = operation
+    try { await operation } finally { if (this.connectPromise === operation) this.connectPromise = undefined }
+  }
+
+  private async connectWithoutAdmission(): Promise<void> {
     if (this.terminalCode !== undefined) throw new RemoteClientError(this.terminalCode, 'The remote client has closed.')
     if (this.unsubscribeTransport !== undefined) return
     this.closeNotified = false
@@ -59,6 +82,64 @@ export class RemoteClientCore {
     }
   }
 
+  private async connectWithAdmission(signal?: AbortSignal): Promise<void> {
+    this.admissionState = 'connecting'
+    this.admissionFailure = undefined
+    if (signal?.aborted === true) {
+      throw this.failAdmission(new RemoteClientError('RPC_ABORTED', 'Remote connection admission was aborted.', { cause: signal.reason }))
+    }
+    this.closeNotified = false
+    this.unsubscribeTransport = this.transport.onMessage(data => this.handleMessage(data))
+    this.unsubscribeClose = this.transport.onClose?.(error => this.handleTransportClose(error))
+    try {
+      await this.transport.connect()
+    } catch (error) {
+      this.unsubscribeTransport?.()
+      this.unsubscribeTransport = undefined
+      this.unsubscribeClose?.()
+      this.unsubscribeClose = undefined
+      this.admissionState = 'idle'
+      throw error
+    }
+    if (isAborted(signal)) {
+      throw this.failAdmission(new RemoteClientError('RPC_ABORTED', 'Remote connection admission was aborted.', { cause: signal?.reason }))
+    }
+    const attempt = new AbortController()
+    const onAbort = () => { attempt.abort(signal?.reason) }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      await runConnectionAdmission({
+        options: this.admission!,
+        signal: attempt.signal,
+        rpc: (method, params, admissionSignal) => this.rpcInternal(
+          method,
+          params,
+          admissionSignal,
+          this.admission?.timeoutMs === undefined ? undefined : { timeoutMs: this.admission.timeoutMs },
+        ),
+      })
+      this.admissionState = 'ready'
+      attempt.abort()
+    } catch (error) {
+      const failure = error instanceof RemoteClientError
+        ? error
+        : new RemoteClientError('ADMISSION_FAILED', 'The Remote Host rejected connection admission.')
+      throw this.failAdmission(failure)
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+    }
+  }
+
+  private failAdmission(error: RemoteClientError): RemoteClientError {
+    this.admissionFailure = error
+    this.admissionState = 'rejected'
+    this.rejectAllPending(pending => new RemoteClientError(
+      'ADMISSION_FAILED',
+      `RPC ${pending.method} was rejected because connection admission did not complete`,
+    ))
+    return error
+  }
+
   async negotiateSecureMessageLimit(signal?: AbortSignal): Promise<void> {
     if (!this.transport.enableLargeSecureMessages || this.largeSecureMessages) return
     let accepted: { maxMessageBytes?: unknown }
@@ -74,6 +155,19 @@ export class RemoteClientCore {
   }
 
   async rpc<TResult = unknown, TParams = unknown>(
+    method: string,
+    params: TParams,
+    signal?: AbortSignal,
+    options?: RemoteRpcOptions | number,
+  ): Promise<TResult> {
+    if (this.admission !== undefined && this.admissionState !== 'ready') {
+      if (this.admissionState === 'rejected' && this.admissionFailure !== undefined) throw this.admissionFailure
+      throw new RemoteClientError('ADMISSION_PENDING', 'Remote connection admission is not complete.')
+    }
+    return this.rpcInternal<TResult, TParams>(method, params, signal, options)
+  }
+
+  private async rpcInternal<TResult = unknown, TParams = unknown>(
     method: string,
     params: TParams,
     signal?: AbortSignal,
@@ -245,6 +339,10 @@ export class RemoteClientCore {
   }
 }
 
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true
+}
+
 function rpcAbortedError(method: string, reason: unknown): RemoteClientError {
   return new RemoteClientError(
     'RPC_ABORTED',
@@ -266,6 +364,7 @@ function transportSendError(error: unknown): Error {
 }
 
 export type { EventPayload, RemoteEventName, RemoteTransport }
+export * from './admission.js'
 export * from './remote-gateway.js'
 export * from './harness-alpha-client.js'
 export * from './codex-client.js'

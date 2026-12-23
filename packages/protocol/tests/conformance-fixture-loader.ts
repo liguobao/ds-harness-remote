@@ -16,6 +16,14 @@ export type FixtureOperation =
   | 'parseRpcErrorPayload'
   | 'parseModelShareRequest'
   | 'parseModelShareResponse'
+  | 'parseAdmissionDescribeParams'
+  | 'parseAdmissionDescribeResult'
+  | 'parseAdmissionPasswordParams'
+  | 'parseAdmissionPasswordResult'
+  | 'parseAdmissionTokenParams'
+  | 'parseAdmissionTokenResult'
+  | 'parseAdmissionApprovalParams'
+  | 'parseAdmissionApprovalResult'
   | 'encodeControlFrameWithLimits'
   | 'decodeControlFrameWithLimits'
   | 'decodeRelayDataFrameWithLimits'
@@ -57,6 +65,14 @@ const operations = new Set<FixtureOperation>([
   'parseRpcErrorPayload',
   'parseModelShareRequest',
   'parseModelShareResponse',
+  'parseAdmissionDescribeParams',
+  'parseAdmissionDescribeResult',
+  'parseAdmissionPasswordParams',
+  'parseAdmissionPasswordResult',
+  'parseAdmissionTokenParams',
+  'parseAdmissionTokenResult',
+  'parseAdmissionApprovalParams',
+  'parseAdmissionApprovalResult',
   'encodeControlFrameWithLimits',
   'decodeControlFrameWithLimits',
   'decodeRelayDataFrameWithLimits',

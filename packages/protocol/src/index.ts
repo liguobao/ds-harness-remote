@@ -74,6 +74,8 @@ export * from './attention.js'
 import { WORKSPACE_GIT_METHODS } from './workspace-git.js'
 import { MODEL_SHARE_METHODS } from './model-share.js'
 import { z } from 'zod'
+import { CONNECTION_ADMISSION_METHODS } from './admission.js'
+export * from './admission.js'
 
 export const WEBRTC_RESUME_CAPABILITY = 'transport.webrtc.resume.v1'
 export const RELAY_RESUME_CAPABILITY = 'transport.relay.resume.v1'
@@ -273,6 +275,7 @@ export const sessionTransferMethods = [
 ] as const
 
 export const rpcMethods = [
+  ...CONNECTION_ADMISSION_METHODS,
   ...TRANSPORT_UPGRADE_METHODS,
   ...sessionTransferMethods,
   ...attentionRpcMethods,
@@ -374,6 +377,7 @@ export const errorCodes = [
   'RATE_LIMITED',
   // Auth / Device
   'AUTH_REQUIRED',
+  'ADMISSION_REJECTED',
   'AUTH_INVALID',
   'ACCOUNT_AUTH_REQUIRED',
   'TOKEN_EXPIRED',

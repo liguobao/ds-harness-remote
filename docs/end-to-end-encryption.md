@@ -82,6 +82,21 @@ Client                    Server                         Host
 
 这些绑定可以防止把某次握手移植到另一条连接、另一台 Host 或另一个 Client。握手顺序错误、连接目标错误或 identity mismatch 都会关闭连接。
 
+### 3.1 连接级本地准入
+
+Noise 与设备信任回答“对端是谁”，不自动代表 Host 的本机用户此刻愿意开放控制。Host 可在 Noise
+完成、业务解密结果交付前，再要求共享协议 `connection.admission.*` 的一次本地准入。`describe`
+只返回是否启用及可用方法（password、approval 或两者），不包含口令。密码/token/批准请求和结果
+都是既有的加密 RPC，和普通业务一样仅两端可见；Server 不新增 Control 明文，也看不到方法、参数
+或结果。该 gate 不能替代 membership、pinning 或 Host 的本地批准，只是额外的本地授权层。
+
+客户端先尝试与当前身份和密码 epoch 绑定的记住 token；只有 Host 明确以 `ADMISSION_REJECTED`
+拒绝它时才删除并进入密码或单次本地批准。超时、取消、断连、未知错误或畸形响应保留 token 并
+fail closed。仅当平台明确返回 `remember:true` 且存在安全 store 时才请求签发新 token；不存在
+store 时必须发送 `remember:false`，Host 也不得签发。remember 与 token 缺失/非预期一律失败，
+批准绝不产生或写入记住凭据。完整字段、规范 origin、隔离键与状态机见
+[协议 §16.5](protocol.md#165-post-noise-连接准入connectionadmission)。
+
 ## 4. 什么内容被加密
 
 Noise transport plaintext 承载 Remote RPC/Event envelope，以及 envelope 内的官方 Harness 数据面：
@@ -128,7 +143,8 @@ Noise 单条 transport message 有 65,535 bytes 上限。编码后的业务消�
 - **设备 identity private key**：在设备本地产生和保存，不上传到 Server；Host 与 Client 角色相互隔离。
 - **远端 static public key**：从受保护的设备 descriptor 获取，并固定在本地 trust store。
 - **连接传输密钥**：由每次 Noise IK 握手产生，只属于绑定的 `connectionId` 与设备对。
-- **连接关闭**：销毁 Noise session、清理接收/发送状态和未完成分片；重新连接会重新握手。
+- **连接关闭**：销毁 Noise session、清理接收/发送状态和未完成分片；重新连接会重新握手，并重新执行 Host 的连接准入。
+- **连接准入凭据**：密码只用于当前加密 RPC，不缓存。仅当 `remember:true` 且 Host 密码成功并返回合法记住 token 时，由平台安全 store 按规范 origin、双方 deviceId、双方 identityKey 与 Host `passwordEpoch` 隔离保存；不是 Noise/设备凭证。无 store 时强制 `remember:false`。密码 epoch、身份或 origin 变化得到不同 scope 键；只有 Host 明确返回 `ADMISSION_REJECTED` 才删除当前 token，超时/取消/断连/未知错误/畸形响应均保留它并失败。批准只对该次请求有效，不产生也不写入 token。核心不写日志或明文 fallback。
 - **设备撤销**：撤销 device credential 与 membership，在线端观察到撤销后关闭活动 Remote connection；已协商控制租约且控制面中断时，撤销传播可能延迟到租约到期。再次授权被撤销角色时需要新的受信任身份流程。
 
 `packages/protocol/fixtures/crypto/v1/noise-ik.json` 提供 Noise IK 跨实现 golden vector。
@@ -161,4 +177,5 @@ Remote 不提供绕过现有 workspace/provider 边界的通用 exec 或文件�
 - Host 安全通道：`packages/plugin/src/server-connection.ts`
 - 分片编解码：`packages/protocol/src/index.ts`
 - 核心测试：`packages/crypto/tests/noise.test.ts`、`packages/plugin/tests/server-connection.test.ts`
-- 规范性协议：[Remote Protocol v1 §12](protocol.md#12-secure-channel)
+- 准入协议与 Client 状态机：`packages/protocol/src/admission.ts`、`packages/client-core/src/admission.ts`、`packages/client-core/tests/connection-admission.test.ts`
+- 规范性协议：[Remote Protocol v1 §12](protocol.md#12-secure-channel)、[§16.5 连接准入](protocol.md#165-post-noise-连接准入connectionadmission)
