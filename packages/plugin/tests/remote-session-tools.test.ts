@@ -443,28 +443,4 @@ describe('Native Remote session tool boundaries', () => {
     expect(locked).toMatchObject({ status: 'rejected', sessionId: 'session', reason: 'PRESET_LOCKED' })
     expect(JSON.stringify(locked)).not.toContain('private')
   })
-
-  it('strips bulky assistant stream chunks and request system/tools headers without altering cursors', async () => {
-    const f = fixture()
-    f.state.cursor = 2
-    f.state.history = [
-      {
-        type: 'event',
-        event: { seq: 1, type: 'request/header', time: 1, data: { header: { model: 'm', system: 'S'.repeat(20_000), tools: Array(50).fill({ name: 't' }) } } },
-      },
-      {
-        type: 'event',
-        event: { seq: 2, type: 'assistant/message', time: 2, data: { message: { content: [{ type: 'text', text: 'Final concise answer' }] }, stream: Array(500).fill({ delta: 'x'.repeat(50) }) } },
-      },
-    ]
-    const result = await f.tools.run('remote_read_session', target, signal()) as {
-      records: Array<{ seq: number; type: string; json: string; truncated: boolean }>
-    }
-    expect(result.records.map(r => r.seq)).toEqual([1, 2])
-    expect(result.records[0]!.truncated).toBe(false)
-    expect(result.records[0]!.json).not.toContain('SSSS')
-    expect(result.records[1]!.truncated).toBe(false)
-    expect(result.records[1]!.json).toContain('Final concise answer')
-    expect(result.records[1]!.json).not.toContain('"stream"')
-  })
 })

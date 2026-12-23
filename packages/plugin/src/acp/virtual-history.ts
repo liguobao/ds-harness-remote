@@ -164,7 +164,7 @@ export class AcpVirtualHistory {
   async hydrateSession(session: AcpSessionState): Promise<void> {
     if (session.blank || (session.events.length > 0 && !session.staleHistory)) return
     const cached = this.ctx.historyCache.getFresh(session.sessionId)
-    if (cached !== undefined && (!Number.isFinite(session.updatedAt) || (session.updatedAt > 0 && session.updatedAt === cached.hostUpdatedAt))) {
+    if (cached !== undefined && (!Number.isFinite(session.updatedAt) || session.updatedAt === cached.hostUpdatedAt)) {
       this.restoreCachedSession(session, cached, false, this.ctx.historyCache.getVersion(session.sessionId))
       return
     }

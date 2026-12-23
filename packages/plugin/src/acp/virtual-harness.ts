@@ -231,10 +231,6 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     return this.workspaceSessions.selectWorkspace(workspaceId)
   }
 
-  selectVerifiedSession(workspaceId: string, sessionId: string): AcpVirtualWorkspaceView {
-    return this.workspaceSessions.selectVerifiedSession(workspaceId, sessionId)
-  }
-
   selectOrCreateWorkspace(path: string, title?: string): Promise<AcpVirtualWorkspaceView> {
     return this.workspaceSessions.selectOrCreateWorkspace(path, title)
   }
