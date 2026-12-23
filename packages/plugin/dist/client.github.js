@@ -9166,6 +9166,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
       .dshRemoteHostList>button:last-child { border-bottom:0; }
+      .dshRemotePageBody:has(>.dshRemoteHosts .dshRemoteHostList>button)>.dshRemoteAccountFooter { margin-top:-16px; }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
       .dshRemoteHostList>button[aria-current=true] { background:var(--dsw-alias-interactive-bg-hover); }
       .dshRemoteHostList>button:enabled:active { background:var(--dsw-alias-interactive-bg-active); }

@@ -806,6 +806,7 @@ export function installStyle(clientModuleId: string): () => void {
         background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
       .dshRemoteHostList>button:last-child { border-bottom:0; }
+      .dshRemotePageBody:has(>.dshRemoteHosts .dshRemoteHostList>button)>.dshRemoteAccountFooter { margin-top:-16px; }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
       .dshRemoteHostList>button[aria-current=true] { background:var(--dsw-alias-interactive-bg-hover); }
       .dshRemoteHostList>button:enabled:active { background:var(--dsw-alias-interactive-bg-active); }
