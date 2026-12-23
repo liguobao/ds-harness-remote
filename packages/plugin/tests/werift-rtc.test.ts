@@ -1286,7 +1286,11 @@ describe('werift STUN reachability fallback (#1116)', () => {
       expect(resolved).toEqual([{ urls: [first.url, second.url] }])
       expect(warn).toHaveBeenCalledTimes(1)
       expect(warn.mock.calls[0]?.[0]).toContain('no configured STUN server responded')
-      expect(warn.mock.calls[0]?.[0]).toContain(first.url)
+      const warning = warn.mock.calls[0]?.[0]
+      expect(warning).toContain('"stunUrlCount":2')
+      expect(warning).not.toContain('127.0.0.1')
+      expect(warning).not.toContain(first.url)
+      expect(warning).not.toContain(second.url)
     } finally {
       first.close()
       second.close()
@@ -1323,7 +1327,7 @@ describe('werift STUN reachability fallback (#1116)', () => {
       interfaces: { en7: [ipv4('192.168.50.10')] },
       logger,
     })
-    const pc = factory.create({ iceServers: [{ urls: 'stun:stun.example.test:3478' }] })
+    const pc = factory.create({ iceServers: [{ urls: 'stun:stun.example.test:3478?token=probe-canary' }] })
     const raw = CapturingWeriftPeerConnection.instances.at(-1)!
     const gathering = vi.fn()
     pc.onicegatheringstatechange = gathering
@@ -1335,7 +1339,10 @@ describe('werift STUN reachability fallback (#1116)', () => {
     expect(gathering).toHaveBeenCalledOnce()
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn.mock.calls[0]?.[0]).toContain('no srflx ICE candidate gathered')
-    expect(warn.mock.calls[0]?.[0]).toContain('stun.example.test')
+    const warning = warn.mock.calls[0]?.[0]
+    expect(warning).toContain('"stunUrlCount":1')
+    expect(warning).not.toContain('stun.example.test')
+    expect(warning).not.toContain('probe-canary')
     raw.onicegatheringstatechange?.()
     expect(warn).toHaveBeenCalledTimes(1)
   })

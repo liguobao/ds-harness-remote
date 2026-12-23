@@ -97085,7 +97085,7 @@ function buildWeriftPeerConnection(werift, orderedIceServers, configuration, opt
       }
     }
   });
-  const configuredStunUrls = collectProbeableStunUrls(orderedIceServers);
+  const stunUrlCount = collectProbeableStunUrls(orderedIceServers).length;
   let sawReflexiveCandidate = false;
   let warnedNoReflexiveCandidate = false;
   let onIceCandidate = null;
@@ -97108,10 +97108,10 @@ function buildWeriftPeerConnection(werift, orderedIceServers, configuration, opt
     onIceCandidate({ candidate });
   };
   raw.onicegatheringstatechange = () => {
-    if (raw.iceGatheringState === "complete" && configuredStunUrls.length > 0 && configuration.iceTransportPolicy !== "relay" && !sawReflexiveCandidate && !warnedNoReflexiveCandidate) {
+    if (raw.iceGatheringState === "complete" && stunUrlCount > 0 && configuration.iceTransportPolicy !== "relay" && !sawReflexiveCandidate && !warnedNoReflexiveCandidate) {
       warnedNoReflexiveCandidate = true;
       options.logger?.warn("STUN configured but no srflx ICE candidate gathered", {
-        stunUrls: configuredStunUrls
+        stunUrlCount
       });
     }
     onIceGatheringStateChange?.();
@@ -97254,7 +97254,7 @@ async function resolveWeriftStunIceServers(iceServers, options = {}) {
   const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal);
   if (options.signal?.aborted) return usableIceServers;
   if (reachable === void 0) {
-    options.logger?.warn("no configured STUN server responded; keeping configured order", { stunUrls });
+    options.logger?.warn("no configured STUN server responded; keeping configured order", { stunUrlCount: stunUrls.length });
     return usableIceServers;
   }
   return prioritizeStunUrl(usableIceServers, reachable);
