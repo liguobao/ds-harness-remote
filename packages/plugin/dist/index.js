@@ -79692,6 +79692,8 @@ var ControlLease = class {
     this.options = options;
   }
   start() {
+    if (this.stopped || this.timer !== void 0)
+      return;
     this.timer = setInterval(() => this.tick(), 1e3);
     this.deadline = { mono: performance.now() + WEBRTC_LEASE_MS2, wall: Date.now() + WEBRTC_LEASE_MS2 };
     this.tick(true);
@@ -79727,7 +79729,8 @@ var ControlLease = class {
       return;
     if (!force && mono - this.lastRequest < RENEW_INTERVAL_MS)
       return;
-    const sent = { id: String(++this.sequence), mono, wall };
+    const seq = ++this.sequence;
+    const sent = { id: String(seq), seq, mono, wall };
     this.lastRequest = mono;
     try {
       this.request({ connectionId: this.connectionId, requestId: sent.id, ticket: this.ticket });
@@ -79804,7 +79807,7 @@ var ControlLease = class {
       return;
     }
     for (const [id7, entry2] of this.inFlight) {
-      if (entry2.mono <= sent.mono)
+      if (entry2.seq <= sent.seq)
         this.inFlight.delete(id7);
     }
     if (this.latestSent && !this.inFlight.has(this.latestSent.id)) {
@@ -79977,10 +79980,22 @@ var AdaptiveTransport = class extends BaseTransport {
       await rtc.send(data2);
       return;
     }
-    const socket = this.dataSocket ?? this.socket;
-    if (socket?.readyState !== WebSocket.OPEN)
+    const initialSocket = this.dataSocket ?? this.socket;
+    const expectedDataSocket = this.dataSocket;
+    if (initialSocket?.readyState !== WebSocket.OPEN)
       throw new Error("adaptive transport is not connected");
-    await waitForRelayCapacity(socket);
+    await waitForRelayCapacity(initialSocket);
+    if (this.lease && !this.lease.valid())
+      throw new Error("Control lease expired");
+    if (this.connectionId === void 0)
+      throw new Error("adaptive transport has not been authorized");
+    if (expectedDataSocket !== void 0 && this.dataSocket !== expectedDataSocket) {
+      throw new Error("relay data socket changed while awaiting capacity");
+    }
+    const activeSocket = this.dataSocket ?? this.socket;
+    if (activeSocket !== initialSocket || activeSocket?.readyState !== WebSocket.OPEN) {
+      throw new Error("adaptive transport disconnected while awaiting capacity");
+    }
     const payload = {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
@@ -80432,7 +80447,7 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = void 0;
     clearTimeout(this.recoveryOpeningTimer);
     socket?.close();
-    if (this.recoveryTimer !== void 0)
+    if (this.recoveryTimer !== void 0 || this.recoveryInFlight)
       return;
     const delay2 = recoveryDelayMs(this.recoveryAttempt, diagnostic);
     this.recoveryAttempt++;
@@ -80441,10 +80456,12 @@ var AdaptiveTransport = class extends BaseTransport {
       void this.reopenControl();
     }, delay2);
   }
+  recoveryInFlight = false;
   async reopenControl() {
     const lifetime2 = this.lifetime;
-    if (!lifetime2 || !this.lease?.canDetach())
+    if (!lifetime2 || !this.lease?.canDetach() || this.recoveryInFlight)
       return;
+    this.recoveryInFlight = true;
     try {
       const token = this.options.refreshAccessToken ? await this.options.refreshAccessToken() : this.options.accessToken;
       if (this.lifetime !== lifetime2 || !this.lease?.canDetach())
@@ -80484,8 +80501,13 @@ var AdaptiveTransport = class extends BaseTransport {
         return;
       if (typeof error62 === "object" && error62 && ("retryable" in error62 && error62.retryable === false || "code" in error62 && ["AUTH_INVALID", "DEVICE_REVOKED", "MEMBERSHIP_REQUIRED", "PEER_IDENTITY_MISMATCH", "DEVICE_NOT_FOUND", "TOKEN_REUSED"].includes(String(error62.code)))) {
         this.failConnection(error62 instanceof Error ? error62 : new Error("Control recovery authorization failed"));
-      } else
+      } else {
+        this.recoveryInFlight = false;
         this.controlLost(new Error("Control recovery unavailable"), { reason: "control-error" });
+        return;
+      }
+    } finally {
+      this.recoveryInFlight = false;
     }
   }
   async fetchIceServers(connectionId, signal) {

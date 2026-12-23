@@ -272,4 +272,59 @@ describe('connection authorization lease', () => {
     expect(serializedEvents).not.toContain('ticket-')
     lease.stop()
   })
+
+  it('makes start idempotent and never restarts a stopped lease', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] })
+    const sent: Array<{ connectionId: string; requestId: string; ticket: string }> = []
+    const expired = vi.fn()
+    const lease = new ControlLease('connection', 'initial', p => { sent.push(p) }, expired)
+
+    lease.start()
+    lease.start()
+    expect(sent).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(1)
+    lease.acknowledge({ connectionId: 'connection', requestId: sent[0]!.requestId, ticket: 'renewed', leaseMs: 300_000 })
+    vi.advanceTimersByTime(25_000)
+    expect(sent).toHaveLength(2)
+
+    lease.stop()
+    expect(vi.getTimerCount()).toBe(0)
+    lease.start()
+    expect(sent).toHaveLength(2)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(lease.canDetach()).toBe(false)
+    vi.advanceTimersByTime(300_000)
+    expect(expired).not.toHaveBeenCalled()
+  })
+
+  it('prunes same-millisecond in-flight requests by sequence so older ACKs cannot remove or downgrade newer ones', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] })
+    const sent: Array<{ connectionId: string; requestId: string; ticket: string }> = []
+    const rejected: ControlLeaseAckRejectedEvent[] = []
+    const lease = new ControlLease('connection', 'initial', p => { sent.push(p) }, vi.fn(), {
+      onAckRejected: event => rejected.push(event),
+    })
+    lease.start()
+    lease.tick(true)
+    lease.tick(true)
+    expect(sent.map(request => request.requestId)).toEqual(['1', '2', '3'])
+
+    const ack = (requestId: string, ticket: string) => lease.acknowledge({
+      connectionId: 'connection', requestId, ticket, leaseMs: 300_000,
+    })
+    ack('2', 'ticket-2')
+    expect(lease.recoveryTicket()).toBe('ticket-2')
+    expect(lease.remainingMs()).toBe(300_000)
+
+    ack('1', 'stale-ticket-1')
+    expect(rejected.at(-1)).toMatchObject({ reason: 'unknown-request-id', requestId: '1' })
+    expect(lease.recoveryTicket()).toBe('ticket-2')
+
+    ack('3', 'ticket-3')
+    expect(lease.recoveryTicket()).toBe('ticket-3')
+    expect(rejected).toHaveLength(1)
+    expect(sent).toHaveLength(3)
+    expect(lease.remainingMs()).toBe(300_000)
+    lease.stop()
+  })
 })

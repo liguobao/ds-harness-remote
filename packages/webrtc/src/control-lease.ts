@@ -24,6 +24,7 @@ export interface ControlLeaseOptions {
 
 interface InFlightLeaseRequest {
   id: string
+  seq: number
   mono: number
   wall: number
 }
@@ -56,6 +57,7 @@ export class ControlLease {
   ) {}
 
   start(): void {
+    if (this.stopped || this.timer !== undefined) return
     this.timer = setInterval(() => this.tick(), 1_000)
     // Bound first confirmation too, but it never permits detached operation.
     this.deadline = { mono: performance.now() + WEBRTC_LEASE_MS, wall: Date.now() + WEBRTC_LEASE_MS }
@@ -89,7 +91,8 @@ export class ControlLease {
     // keep the latest pending ID for the entire window in which its ACK is valid.
     if (!force && this.latestSent && mono - this.latestSent.mono < ACK_WINDOW_MS && wall - this.latestSent.wall < ACK_WINDOW_MS) return
     if (!force && mono - this.lastRequest < RENEW_INTERVAL_MS) return
-    const sent: InFlightLeaseRequest = { id: String(++this.sequence), mono, wall }
+    const seq = ++this.sequence
+    const sent: InFlightLeaseRequest = { id: String(seq), seq, mono, wall }
     this.lastRequest = mono
     try {
       this.request({ connectionId: this.connectionId, requestId: sent.id, ticket: this.ticket })
@@ -166,10 +169,10 @@ export class ControlLease {
       this.retryAfterRejection()
       return
     }
-    // Prune this request and any older in-flight entries so an older ACK arriving
-    // later can never overwrite a newer confirmed ticket or deadline.
+    // Prune this request and any older in-flight entries by monotonic integer sequence
+    // so same-millisecond performance.now() quantization can never prune a newer request.
     for (const [id, entry] of this.inFlight) {
-      if (entry.mono <= sent.mono) this.inFlight.delete(id)
+      if (entry.seq <= sent.seq) this.inFlight.delete(id)
     }
     if (this.latestSent && !this.inFlight.has(this.latestSent.id)) {
       this.latestSent = undefined
