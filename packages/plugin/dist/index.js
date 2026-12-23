@@ -8989,6 +8989,7 @@ function selectAddressesFromInterfaces(interfaces, family, options = {}, isLinkL
   return Object.values(all).flatMap((entry2) => entry2.addresses);
 }
 async function getGlobalIp(stunServer, interfaceAddresses) {
+  if (!stunServer) throw new Error("getGlobalIp requires an explicit STUN server");
   const protocol = new StunProtocol();
   await protocol.connectionMade(true, void 0, interfaceAddresses);
   const request2 = new Message(
@@ -8998,7 +8999,7 @@ async function getGlobalIp(stunServer, interfaceAddresses) {
   );
   const [response] = await protocol.request(
     request2,
-    stunServer ?? ["stun.l.google.com", 19302]
+    stunServer
   );
   await protocol.close();
   const address2 = response.getAttributeValue("XOR-MAPPED-ADDRESS");
@@ -9817,7 +9818,7 @@ function generateDefaultPeerConfig() {
     },
     iceTransportPolicy: "all",
     iceLite: false,
-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    iceServers: [],
     icePortRange: void 0,
     iceInterfaceAddresses: void 0,
     iceAdditionalHostAddresses: void 0,
@@ -10167,7 +10168,7 @@ function sameCodecList(a, b) {
     (codec2, index) => codec2.payloadType === b[index].payloadType && codec2.mimeType.toLowerCase() === b[index].mimeType.toLowerCase() && (codec2.parameters ?? "") === (b[index].parameters ?? "")
   );
 }
-var import_multicast_dns, __defProp2, __export2, EventTarget, BitWriter, BitWriter2, BufferChain, dumpBuffer, BitStream, binaryData_exports, NotEnoughDataError, BinaryReader, BinaryWriter, isObject3, isType, isPlainObject3, createContext, cloneContext, assertSchema, encodeCommon, encodeSchema, decodeCommon, decodeSchema, createUIntBE, assertLengthSpec, checkLength, checkLengthType, types, POLY_CRC32, POLY_CRC32C, table32, tables32By16, table32c, tables32cBy16, Event2, EventDisposer, WeriftError, colors, stateKey, state, debugFactory, debug, interfaceAddress, int2, PromiseQueue, FifoQueue, log, DEFAULT_CONNECT_TIMEOUT_MS, UdpTransport, TcpTransport, TlsTransport, StreamTransport, log2, RTCDataChannel, RTCDataChannelParameters, SignatureAlgorithm, HashAlgorithm, CipherSuite, CipherSuiteList, NamedCurveAlgorithm, NamedCurveAlgorithmList, CurveType, SignatureScheme, certificateTypes, signatures, SessionType, AbstractCipher, Asn1Tag, dumpBuffer2, getObjectSummary, decode22, encode22, types2, FragmentedHandshake, types3, uint16be, uint24be, buffer2, array22, uint8, string22, Extension, ExtensionList, ASN11Cert, ClientCertificateType, DistinguishedName, SignatureHashAlgorithm, ProtocolVersion, decode32, encode32, types4, DtlsRandom, decode4, encode4, types5, ClientHello, decode5, encode5, types6, MACHeader, DtlsPlaintext, createFragments, createPlaintext, AlertDesc, warn, err, Flight, Flight1, log3, Flight3, signTypes, keyTypes, kxTypes, KeyExchange, p256Keypair, p256PreMasterSecret, x25519Oid, x25519RawKeyLength, x25519AlgorithmIdentifier, emptyX25519RawKey, x25519PrivateKeyPrefix, x25519PublicKeyPrefix, err2, AEADCipher, cipherSuites, AEAD_AES_128_GCM, AEAD_AES_256_GCM, RSA_KEY_EXCHANGE, ECDHE_RSA_KEY_EXCHANGE, ECDHE_ECDSA_KEY_EXCHANGE, PSK_KEY_EXCHANGE, ECDHE_PSK_KEY_EXCHANGE, SrtpContext, ExtendedMasterSecret, decode6, encode6, types7, RenegotiationIndication, decode7, encode7, types8, UseSRTP, decode8, encode8, types9, Certificate, decode9, encode9, types10, ChangeCipherSpec, decode10, encode10, types11, CertificateVerify, decode11, encode11, types12, ClientKeyExchange, Finished, decode12, encode12, types13, ServerCertificateRequest, decode13, encode13, types14, ServerHello, decode14, encode14, ServerHelloDone, encode15, decode15, types15, ServerKeyExchange, MTU, ExtensionProfiles, seqNumOffset, timestampOffset, ssrcOffset, csrcOffset, csrcSize, RtpHeader, RtpPacket, DePacketizerBase, PacketizerBase, log4, AV1RtpPayload, AV1Obu, OBU_TYPES, OBU_TYPE_IDS, MAX_W_ELEMENTS, OBU_SEQUENCE_HEADER, OBU_TEMPORAL_DELIMITER, Av1Packetizer, PCMU_PAYLOAD_TYPE, PCMA_PAYLOAD_TYPE, G711_CLOCK_RATE, DEFAULT_FRAME_DURATION_MS, PcmuRtpPayload, PcmaRtpPayload, G711Packetizer, PcmuPacketizer, PcmaPacketizer, G722_PAYLOAD_TYPE, G722_CLOCK_RATE, G722_OCTET_RATE, DEFAULT_FRAME_DURATION_MS2, G722RtpPayload, G722Packetizer, H265_PAYLOAD_TYPE_AP, H265_PAYLOAD_TYPE_FU, H265_PAYLOAD_TYPE_PACI, H265_IRAP_NAL_TYPES, H265_NAL_TYPE, annexBStartCode, H265RtpPayload, H265AnnexBParser, H265Packetizer, H264RtpPayload, NalUnitType, annex_bNALUStartCode, stap_aHeaderSize, stap_aNALULengthSize, H264_MIN_NAL_LENGTH, H264Packetizer, MPEG4_GENERIC_ENCODING_NAME, AAC_HBR_SIZE_LENGTH, AAC_HBR_INDEX_LENGTH, AAC_HBR_INDEX_DELTA_LENGTH, AAC_HBR_AU_HEADER_BITS, FRAG_SIZE_PREFIX, AacHbrRtpPayload, AacHbrPacketizer, OPUS_CLOCK_RATE, OpusRtpPayload, OpusPacketizer, Vp8RtpPayload, VP8_PAYLOAD_DESCRIPTOR_LENGTH, VP8_PICTURE_ID_MASK, Vp8Packetizer, Vp9RtpPayload, Vp9Packetizer, TELEPHONE_EVENT_DEFAULT_PAYLOAD_TYPE, TELEPHONE_EVENT_DEFAULT_CLOCK_RATE, PAYLOAD_SIZE, TelephoneEventRtpPayload, TelephoneEventPacketizer, depacketizerCodecs, timer, RTCP_HEADER_SIZE, RtcpHeader, FullIntraRequest, PictureLossIndication, ReceiverEstimatedMaxBitrate, log5, RtcpPayloadSpecificFeedback, RtcpRrPacket, RtcpReceiverInfo, RtcpTransportLayerFeedbackType, GenericNack, log6, TransportWideCC, RunLengthChunk, StatusVectorChunk, RecvDelta, PacketChunk, PacketStatus, PacketResult, log7, RtcpTransportLayerFeedback, RtcpSourceDescriptionPacket, SourceDescriptionChunk, SourceDescriptionItem, RtcpSrPacket, RtcpSenderInfo, ntpTime2Sec, log8, RtcpPacketConverter, RTP_EXTENSION_URI, UINT32_MODULO, SLOT_EPSILON, RtpMediaTimeline, defaultScheduler, RtpMediaClock, RtpMediaPacer, log9, Red, RedHeader, RedEncoder, Max14Uint, RedHandler, ProtectionProfileAes128CmHmacSha1_80, ProtectionProfileAeadAes128Gcm, Profiles, keyLength, saltLength, SrtpAuthenticationError, minRtpHeaderSize, minRtcpPacketSize, CipherAesBase, CipherAesCtr, srtcpIndexSize, CipherAesGcm, srtcpIndexSize2, rtcpEncryptionFlag, Context, SrtpRolloverCounterOverflowError, SequenceNumberCycle, HalfSequenceNumberCycle, MaxRolloverCounter, packetIndex, guessRolloverCounter, SrtcpContext, maxSRTCPIndex, Session, SrtcpSession, SrtpContext2, SrtpSession, UINT32_MODULO2, RtpBuilder, log10, Flight5, handlers, decode16, encode16, types16, ServerHelloVerifyRequest, signatureAlgorithms, attributeTypes, encode17, types17, generateKeyPairAsync, CipherContext, log11, DtlsContext, TransportContext, decode17, encode18, types18, EllipticCurves, decode18, encode19, types19, Signature, decode19, encode20, types20, Alert, log12, err3, parsePacket, parsePlainText, decode20, types21, log13, err4, DtlsSocket, log14, DtlsClient, log15, flight2, log16, Flight4, log17, Flight6, handlers2, log18, DtlsServer, Candidate, UDP_TYPE_PREFERENCE, TCP_TYPE_PREFERENCE, ACTIVE_PASSIVE_DIRECTION_PREFERENCE, REFLEXIVE_DIRECTION_PREFERENCE, MdnsLookup, TransactionError, TransactionFailed, TransactionTimeout, TransactionCancelled, AddressFamilyMismatch, TurnRedirectError, PQueue, cancelable, COOKIE, FINGERPRINT_LENGTH, FINGERPRINT_XOR, HEADER_LENGTH, INTEGRITY_LENGTH, IPV4_PROTOCOL, IPV6_PROTOCOL, RETRY_MAX, RETRY_RTO, AttributeKeys, classes, methods, TCP_CHECK_RESPONSE_TIMEOUT_MS, cookieBuffer, packUnsigned, unpackUnsigned, packUnsignedShort, unpackUnsignedShort, packUnsigned64, unpackUnsigned64, packString, unpackString, packSoftware, packBytes, unpackBytes, packNone, unpackNone, ATTRIBUTES, AttributeRepository, ATTRIBUTES_BY_TYPE, ATTRIBUTES_BY_NAME, Message, setBodyLength, log19, CandidatePair, ICE_COMPLETED, ICE_FAILED, CONSENT_INTERVAL, CONSENT_FAILURES, CONSENT_TIMEOUT, CONSENT_RESPONSE_TIMEOUT, CONSENT_RESPONSE_TIMEOUT_MIN, CandidatePairState, defaultOptions, log20, Transaction, log21, StunProtocol, log22, BaseTcpProtocol, TcpActiveProtocol, TcpPassiveProtocol, log23, DEFAULT_CHANNEL_REFRESH_TIME, DEFAULT_ALLOCATION_LIFETIME, UDP_TRANSPORT, DEFAULT_MAX_ALLOCATE_REDIRECTS, StunOverTurnProtocol, TurnProtocol, logger, url2Address, log24, DEFAULT_STUN_SERVER, Connection2, encodeTxUsername, decodeTxUsername, socketTypeOf, stripZoneId2, SCTP_PADDING_MULTIPLE, SCTP_COMMON_HEADER_SIZE, SCTP_CHUNK_HEADER_SIZE, SCTP_DATA_FIXED_HEADER_SIZE, SCTP_DATA_CHUNK_HEADER_SIZE, Chunk, BaseInitChunk, InitChunk, InitAckChunk, ReConfigChunk, ForwardTsnChunk, DataChunk, CookieEchoChunk, CookieAckChunk, BaseParamsChunk, AbortChunk, ErrorChunk, HeartbeatChunk, HeartbeatAckChunk, ReconfigChunk, SackChunk, ShutdownChunk, ShutdownAckChunk, ShutdownCompleteChunk, CHUNK_CLASSES, CHUNK_BY_TYPE, OutgoingSSNResetRequestParam, StreamAddOutgoingParam, reconfigResult, ReconfigResponseParam, RECONFIG_PARAM_BY_TYPES, log25, COOKIE_LENGTH, COOKIE_LIFETIME, MAX_STREAMS2, DEFAULT_SCTP_MTU, SCTP_DATA_LAST_FRAG, SCTP_DATA_FIRST_FRAG, SCTP_DATA_UNORDERED, SCTP_MAX_ASSOCIATION_RETRANS, SCTP_MAX_INIT_RETRANS, SCTP_RTO_ALPHA, SCTP_RTO_BETA, SCTP_RTO_INITIAL, SCTP_RTO_MIN, SCTP_RTO_MAX, SCTP_TSN_MODULO, SCTP_SACK_DELAY_MS, SCTP_HEARTBEAT_INTERVAL, RECONFIG_MAX_STREAMS, SCTP_STATE_COOKIE, SCTP_SUPPORTED_CHUNK_EXT, SCTP_PRSCTP_SUPPORTED, SCTPConnectionStates, SCTP, InboundStream, RTCSctpCapabilities, useFIR, useNACK, usePLI, useREMB, useTWCC, RTCRtpCodecParameters, RTCRtpHeaderExtensionParameters, RTCRtcpParameters, RTCRtcpFeedback, RTCRtpRtxParameters, RTCRtpCodingParameters, RTCRtpSimulcastParameters, useH264, useVP8, useVP9, useAV1, useAV1X, useOPUS, usePCMU, usePCMA, useG722, supportedCodecs, supportedVideoCodecs, supportedAudioCodecs, DATA_CHANNEL_ACK, DATA_CHANNEL_OPEN, DATA_CHANNEL_RELIABLE, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED, DATA_CHANNEL_RELIABLE_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED_UNORDERED, WEBRTC_DCEP, WEBRTC_STRING, WEBRTC_BINARY, WEBRTC_STRING_EMPTY, WEBRTC_BINARY_EMPTY, DISCARD_HOST, DISCARD_PORT, DTLS_ROLE_SETUP, DTLS_SETUP_ROLE, FMTP_INT_PARAMETERS, SSRC_INFO_ATTRS, SRTP_PROFILE, SenderDirections, ReceiverDirection, RTCStatsReport, ridRouteKey, applicationStops, RTCRtpTransceiver, Inactive, Sendonly, Recvonly, Sendrecv, Directions, sourceCodecsByTrack, sourceCodecsCapturedByTrack, TrackBroadcastSource, MediaStreamTrack, MediaStream, log26, fingerprintHashAlgorithms, andDirection, milliTime, startupTimestampInMicroseconds, microTime, timestampSeconds, ntpTime, ntpTimeToEpochMs, compactNtp, createSelfSignedCertificate, MediaStreamTrackFactory, deepMerge, log27, RTCDtlsTransport, DtlsStates, RTCCertificate, RTCDtlsFingerprint, RTCDtlsParameters, deduplicateFingerprints, preferredFingerprintAlgorithms, selectPreferredFingerprintAlgorithm, IceTransport, createIceTransport, emptyCandidateFields, candidateTypes, tcpTypes, isToken, isUint, fqdnLabel, fqdn, isValid, toNumber, log28, RTCIceTransport, IceTransportStates, IceGathererStates, RTCIceGatherer, parsedFields, RTCIceCandidate, IceCandidate, RTCIceParameters, log29, DEFAULT_MAX_MESSAGE_SIZE, RTCSctpTransport, RTCSctpCapabilities2, BridgeDtls, SessionDescription, MediaDescription, GroupDescription, RTCSessionDescription, SsrcDescription, log30, LOST_SIZE, NackHandler, log31, ReceiverTWCC, StreamStatistics, log32, RTCRtpReceiver, feedbackKey, log33, KeyFrameRequestRoutingModes, ridOfRouteKey, RtpRouter, MLineReuseModes, findCodecByMimeType, defaultPeerConfig, log34, TransceiverManager, CumulativeResult, COUNTER_MAX, SCORE_MAX, SENT_INFO_MAX_AGE_MS, SENT_INFO_MAX_COUNT, SenderBandwidthEstimator, log35, RTP_HISTORY_SIZE, DEFAULT_PENDING_RTP_MAX_LENGTH, RTT_ALPHA, RTCRtpSender, RTCTrackEvent, BundleTopology, DescriptionValidation, IceRestartRequest, NegotiationNeeded, RemoteCandidates, RemoteMediaApplication, ownerOf, liveTransport, groupOf, log36, TransportActivation, ProposalResources, RETIRED_UFRAG_HISTORY, NegotiationTransaction, log37, SctpTransportManager, SDPManager, log38, SecureTransportManager, srtpProfiles, log39, RTCPeerConnection2, SignalingStates, ConnectionStates;
+var import_multicast_dns, __defProp2, __export2, EventTarget, BitWriter, BitWriter2, BufferChain, dumpBuffer, BitStream, binaryData_exports, NotEnoughDataError, BinaryReader, BinaryWriter, isObject3, isType, isPlainObject3, createContext, cloneContext, assertSchema, encodeCommon, encodeSchema, decodeCommon, decodeSchema, createUIntBE, assertLengthSpec, checkLength, checkLengthType, types, POLY_CRC32, POLY_CRC32C, table32, tables32By16, table32c, tables32cBy16, Event2, EventDisposer, WeriftError, colors, stateKey, state, debugFactory, debug, interfaceAddress, int2, PromiseQueue, FifoQueue, log, DEFAULT_CONNECT_TIMEOUT_MS, UdpTransport, TcpTransport, TlsTransport, StreamTransport, log2, RTCDataChannel, RTCDataChannelParameters, SignatureAlgorithm, HashAlgorithm, CipherSuite, CipherSuiteList, NamedCurveAlgorithm, NamedCurveAlgorithmList, CurveType, SignatureScheme, certificateTypes, signatures, SessionType, AbstractCipher, Asn1Tag, dumpBuffer2, getObjectSummary, decode22, encode22, types2, FragmentedHandshake, types3, uint16be, uint24be, buffer2, array22, uint8, string22, Extension, ExtensionList, ASN11Cert, ClientCertificateType, DistinguishedName, SignatureHashAlgorithm, ProtocolVersion, decode32, encode32, types4, DtlsRandom, decode4, encode4, types5, ClientHello, decode5, encode5, types6, MACHeader, DtlsPlaintext, createFragments, createPlaintext, AlertDesc, warn, err, Flight, Flight1, log3, Flight3, signTypes, keyTypes, kxTypes, KeyExchange, p256Keypair, p256PreMasterSecret, x25519Oid, x25519RawKeyLength, x25519AlgorithmIdentifier, emptyX25519RawKey, x25519PrivateKeyPrefix, x25519PublicKeyPrefix, err2, AEADCipher, cipherSuites, AEAD_AES_128_GCM, AEAD_AES_256_GCM, RSA_KEY_EXCHANGE, ECDHE_RSA_KEY_EXCHANGE, ECDHE_ECDSA_KEY_EXCHANGE, PSK_KEY_EXCHANGE, ECDHE_PSK_KEY_EXCHANGE, SrtpContext, ExtendedMasterSecret, decode6, encode6, types7, RenegotiationIndication, decode7, encode7, types8, UseSRTP, decode8, encode8, types9, Certificate, decode9, encode9, types10, ChangeCipherSpec, decode10, encode10, types11, CertificateVerify, decode11, encode11, types12, ClientKeyExchange, Finished, decode12, encode12, types13, ServerCertificateRequest, decode13, encode13, types14, ServerHello, decode14, encode14, ServerHelloDone, encode15, decode15, types15, ServerKeyExchange, MTU, ExtensionProfiles, seqNumOffset, timestampOffset, ssrcOffset, csrcOffset, csrcSize, RtpHeader, RtpPacket, DePacketizerBase, PacketizerBase, log4, AV1RtpPayload, AV1Obu, OBU_TYPES, OBU_TYPE_IDS, MAX_W_ELEMENTS, OBU_SEQUENCE_HEADER, OBU_TEMPORAL_DELIMITER, Av1Packetizer, PCMU_PAYLOAD_TYPE, PCMA_PAYLOAD_TYPE, G711_CLOCK_RATE, DEFAULT_FRAME_DURATION_MS, PcmuRtpPayload, PcmaRtpPayload, G711Packetizer, PcmuPacketizer, PcmaPacketizer, G722_PAYLOAD_TYPE, G722_CLOCK_RATE, G722_OCTET_RATE, DEFAULT_FRAME_DURATION_MS2, G722RtpPayload, G722Packetizer, H265_PAYLOAD_TYPE_AP, H265_PAYLOAD_TYPE_FU, H265_PAYLOAD_TYPE_PACI, H265_IRAP_NAL_TYPES, H265_NAL_TYPE, annexBStartCode, H265RtpPayload, H265AnnexBParser, H265Packetizer, H264RtpPayload, NalUnitType, annex_bNALUStartCode, stap_aHeaderSize, stap_aNALULengthSize, H264_MIN_NAL_LENGTH, H264Packetizer, MPEG4_GENERIC_ENCODING_NAME, AAC_HBR_SIZE_LENGTH, AAC_HBR_INDEX_LENGTH, AAC_HBR_INDEX_DELTA_LENGTH, AAC_HBR_AU_HEADER_BITS, FRAG_SIZE_PREFIX, AacHbrRtpPayload, AacHbrPacketizer, OPUS_CLOCK_RATE, OpusRtpPayload, OpusPacketizer, Vp8RtpPayload, VP8_PAYLOAD_DESCRIPTOR_LENGTH, VP8_PICTURE_ID_MASK, Vp8Packetizer, Vp9RtpPayload, Vp9Packetizer, TELEPHONE_EVENT_DEFAULT_PAYLOAD_TYPE, TELEPHONE_EVENT_DEFAULT_CLOCK_RATE, PAYLOAD_SIZE, TelephoneEventRtpPayload, TelephoneEventPacketizer, depacketizerCodecs, timer, RTCP_HEADER_SIZE, RtcpHeader, FullIntraRequest, PictureLossIndication, ReceiverEstimatedMaxBitrate, log5, RtcpPayloadSpecificFeedback, RtcpRrPacket, RtcpReceiverInfo, RtcpTransportLayerFeedbackType, GenericNack, log6, TransportWideCC, RunLengthChunk, StatusVectorChunk, RecvDelta, PacketChunk, PacketStatus, PacketResult, log7, RtcpTransportLayerFeedback, RtcpSourceDescriptionPacket, SourceDescriptionChunk, SourceDescriptionItem, RtcpSrPacket, RtcpSenderInfo, ntpTime2Sec, log8, RtcpPacketConverter, RTP_EXTENSION_URI, UINT32_MODULO, SLOT_EPSILON, RtpMediaTimeline, defaultScheduler, RtpMediaClock, RtpMediaPacer, log9, Red, RedHeader, RedEncoder, Max14Uint, RedHandler, ProtectionProfileAes128CmHmacSha1_80, ProtectionProfileAeadAes128Gcm, Profiles, keyLength, saltLength, SrtpAuthenticationError, minRtpHeaderSize, minRtcpPacketSize, CipherAesBase, CipherAesCtr, srtcpIndexSize, CipherAesGcm, srtcpIndexSize2, rtcpEncryptionFlag, Context, SrtpRolloverCounterOverflowError, SequenceNumberCycle, HalfSequenceNumberCycle, MaxRolloverCounter, packetIndex, guessRolloverCounter, SrtcpContext, maxSRTCPIndex, Session, SrtcpSession, SrtpContext2, SrtpSession, UINT32_MODULO2, RtpBuilder, log10, Flight5, handlers, decode16, encode16, types16, ServerHelloVerifyRequest, signatureAlgorithms, attributeTypes, encode17, types17, generateKeyPairAsync, CipherContext, log11, DtlsContext, TransportContext, decode17, encode18, types18, EllipticCurves, decode18, encode19, types19, Signature, decode19, encode20, types20, Alert, log12, err3, parsePacket, parsePlainText, decode20, types21, log13, err4, DtlsSocket, log14, DtlsClient, log15, flight2, log16, Flight4, log17, Flight6, handlers2, log18, DtlsServer, Candidate, UDP_TYPE_PREFERENCE, TCP_TYPE_PREFERENCE, ACTIVE_PASSIVE_DIRECTION_PREFERENCE, REFLEXIVE_DIRECTION_PREFERENCE, MdnsLookup, TransactionError, TransactionFailed, TransactionTimeout, TransactionCancelled, AddressFamilyMismatch, TurnRedirectError, PQueue, cancelable, COOKIE, FINGERPRINT_LENGTH, FINGERPRINT_XOR, HEADER_LENGTH, INTEGRITY_LENGTH, IPV4_PROTOCOL, IPV6_PROTOCOL, RETRY_MAX, RETRY_RTO, AttributeKeys, classes, methods, TCP_CHECK_RESPONSE_TIMEOUT_MS, cookieBuffer, packUnsigned, unpackUnsigned, packUnsignedShort, unpackUnsignedShort, packUnsigned64, unpackUnsigned64, packString, unpackString, packSoftware, packBytes, unpackBytes, packNone, unpackNone, ATTRIBUTES, AttributeRepository, ATTRIBUTES_BY_TYPE, ATTRIBUTES_BY_NAME, Message, setBodyLength, log19, CandidatePair, ICE_COMPLETED, ICE_FAILED, CONSENT_INTERVAL, CONSENT_FAILURES, CONSENT_TIMEOUT, CONSENT_RESPONSE_TIMEOUT, CONSENT_RESPONSE_TIMEOUT_MIN, CandidatePairState, defaultOptions, log20, Transaction, log21, StunProtocol, log22, BaseTcpProtocol, TcpActiveProtocol, TcpPassiveProtocol, log23, DEFAULT_CHANNEL_REFRESH_TIME, DEFAULT_ALLOCATION_LIFETIME, UDP_TRANSPORT, DEFAULT_MAX_ALLOCATE_REDIRECTS, StunOverTurnProtocol, TurnProtocol, logger, url2Address, log24, Connection2, encodeTxUsername, decodeTxUsername, socketTypeOf, stripZoneId2, SCTP_PADDING_MULTIPLE, SCTP_COMMON_HEADER_SIZE, SCTP_CHUNK_HEADER_SIZE, SCTP_DATA_FIXED_HEADER_SIZE, SCTP_DATA_CHUNK_HEADER_SIZE, Chunk, BaseInitChunk, InitChunk, InitAckChunk, ReConfigChunk, ForwardTsnChunk, DataChunk, CookieEchoChunk, CookieAckChunk, BaseParamsChunk, AbortChunk, ErrorChunk, HeartbeatChunk, HeartbeatAckChunk, ReconfigChunk, SackChunk, ShutdownChunk, ShutdownAckChunk, ShutdownCompleteChunk, CHUNK_CLASSES, CHUNK_BY_TYPE, OutgoingSSNResetRequestParam, StreamAddOutgoingParam, reconfigResult, ReconfigResponseParam, RECONFIG_PARAM_BY_TYPES, log25, COOKIE_LENGTH, COOKIE_LIFETIME, MAX_STREAMS2, DEFAULT_SCTP_MTU, SCTP_DATA_LAST_FRAG, SCTP_DATA_FIRST_FRAG, SCTP_DATA_UNORDERED, SCTP_MAX_ASSOCIATION_RETRANS, SCTP_MAX_INIT_RETRANS, SCTP_RTO_ALPHA, SCTP_RTO_BETA, SCTP_RTO_INITIAL, SCTP_RTO_MIN, SCTP_RTO_MAX, SCTP_TSN_MODULO, SCTP_SACK_DELAY_MS, SCTP_HEARTBEAT_INTERVAL, RECONFIG_MAX_STREAMS, SCTP_STATE_COOKIE, SCTP_SUPPORTED_CHUNK_EXT, SCTP_PRSCTP_SUPPORTED, SCTPConnectionStates, SCTP, InboundStream, RTCSctpCapabilities, useFIR, useNACK, usePLI, useREMB, useTWCC, RTCRtpCodecParameters, RTCRtpHeaderExtensionParameters, RTCRtcpParameters, RTCRtcpFeedback, RTCRtpRtxParameters, RTCRtpCodingParameters, RTCRtpSimulcastParameters, useH264, useVP8, useVP9, useAV1, useAV1X, useOPUS, usePCMU, usePCMA, useG722, supportedCodecs, supportedVideoCodecs, supportedAudioCodecs, DATA_CHANNEL_ACK, DATA_CHANNEL_OPEN, DATA_CHANNEL_RELIABLE, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED, DATA_CHANNEL_RELIABLE_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED_UNORDERED, WEBRTC_DCEP, WEBRTC_STRING, WEBRTC_BINARY, WEBRTC_STRING_EMPTY, WEBRTC_BINARY_EMPTY, DISCARD_HOST, DISCARD_PORT, DTLS_ROLE_SETUP, DTLS_SETUP_ROLE, FMTP_INT_PARAMETERS, SSRC_INFO_ATTRS, SRTP_PROFILE, SenderDirections, ReceiverDirection, RTCStatsReport, ridRouteKey, applicationStops, RTCRtpTransceiver, Inactive, Sendonly, Recvonly, Sendrecv, Directions, sourceCodecsByTrack, sourceCodecsCapturedByTrack, TrackBroadcastSource, MediaStreamTrack, MediaStream, log26, fingerprintHashAlgorithms, andDirection, milliTime, startupTimestampInMicroseconds, microTime, timestampSeconds, ntpTime, ntpTimeToEpochMs, compactNtp, createSelfSignedCertificate, MediaStreamTrackFactory, deepMerge, log27, RTCDtlsTransport, DtlsStates, RTCCertificate, RTCDtlsFingerprint, RTCDtlsParameters, deduplicateFingerprints, preferredFingerprintAlgorithms, selectPreferredFingerprintAlgorithm, IceTransport, createIceTransport, emptyCandidateFields, candidateTypes, tcpTypes, isToken, isUint, fqdnLabel, fqdn, isValid, toNumber, log28, RTCIceTransport, IceTransportStates, IceGathererStates, RTCIceGatherer, parsedFields, RTCIceCandidate, IceCandidate, RTCIceParameters, log29, DEFAULT_MAX_MESSAGE_SIZE, RTCSctpTransport, RTCSctpCapabilities2, BridgeDtls, SessionDescription, MediaDescription, GroupDescription, RTCSessionDescription, SsrcDescription, log30, LOST_SIZE, NackHandler, log31, ReceiverTWCC, StreamStatistics, log32, RTCRtpReceiver, feedbackKey, log33, KeyFrameRequestRoutingModes, ridOfRouteKey, RtpRouter, MLineReuseModes, findCodecByMimeType, defaultPeerConfig, log34, TransceiverManager, CumulativeResult, COUNTER_MAX, SCORE_MAX, SENT_INFO_MAX_AGE_MS, SENT_INFO_MAX_COUNT, SenderBandwidthEstimator, log35, RTP_HISTORY_SIZE, DEFAULT_PENDING_RTP_MAX_LENGTH, RTT_ALPHA, RTCRtpSender, RTCTrackEvent, BundleTopology, DescriptionValidation, IceRestartRequest, NegotiationNeeded, RemoteCandidates, RemoteMediaApplication, ownerOf, liveTransport, groupOf, log36, TransportActivation, ProposalResources, RETIRED_UFRAG_HISTORY, NegotiationTransaction, log37, SctpTransportManager, SDPManager, log38, SecureTransportManager, srtpProfiles, log39, RTCPeerConnection2, SignalingStates, ConnectionStates;
 var init_lib = __esm({
   "node_modules/werift/lib/index.mjs"() {
     import_multicast_dns = __toESM(require_multicast_dns(), 1);
@@ -20087,7 +20088,6 @@ var init_lib = __esm({
       return [address2, Number.parseInt(port)];
     };
     log24 = debug("werift-ice : packages/ice/src/ice.ts : log");
-    DEFAULT_STUN_SERVER = ["stun.l.google.com", 19302];
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
@@ -20248,7 +20248,7 @@ var init_lib = __esm({
        * default identically.
        */
       applyStunTurnServersFromOptions() {
-        this.stunServer = validateAddress(this.options.stunServer) ?? DEFAULT_STUN_SERVER;
+        this.stunServer = validateAddress(this.options.stunServer);
         this.turnServer = validateAddress(this.options.turnServer);
       }
       get iceControlling() {
@@ -78099,6 +78099,9 @@ async function waitForCheck(connector, signal) {
   }
 }
 
+// packages/plugin/src/client-runtime.ts
+import { basename as pathBasename } from "node:path";
+
 // packages/plugin/src/desktop-workspace-download.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
 import { Readable } from "node:stream";
@@ -81217,8 +81220,8 @@ async function uploadRemoteFile(client, sessionId, localPath, name2, signal, ass
     await file2?.close();
   }
 }
-async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, assertCurrent, features = {}) {
-  const result = await uploadWorkspaceSource(
+function uploadRemoteBufferOutcome(client, sessionId, name2, data2, signal, assertCurrent, features = {}) {
+  return uploadWorkspaceSource(
     client,
     sessionId,
     name2,
@@ -81228,6 +81231,9 @@ async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, asser
     features,
     (offset2, size2) => data2.subarray(offset2, offset2 + size2)
   );
+}
+async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, assertCurrent, features = {}) {
+  const result = await uploadRemoteBufferOutcome(client, sessionId, name2, data2, signal, assertCurrent, features);
   if (result.status === "accepted") return result;
   throw new Error(result.status === "unknown" ? "The upload result is uncertain. Check the remote workspace before retrying." : "The file could not be uploaded to the selected CodeX workspace.");
 }
@@ -83206,6 +83212,92 @@ function callTimeoutMs(fallback, options) {
 }
 function transportSendError(error62) {
   return error62 instanceof Error ? error62 : new Error("remote transport send failed", { cause: error62 });
+}
+
+// packages/plugin/src/acp/image-content.ts
+var AGY_IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+var AGY_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+var AGY_MAX_IMAGES = 4;
+var AGY_MAX_MESSAGE_IMAGE_BYTES = 32 * 1024 * 1024;
+function parseAcpImage(value) {
+  const image = value;
+  const mimeType = image?.mimeType ?? image?.mediaType;
+  const data2 = image?.data;
+  if (image?.type !== "image" || typeof mimeType !== "string" || !AGY_IMAGE_MEDIA_TYPES.includes(mimeType) || typeof data2 !== "string" || data2.length === 0 || data2.length > Math.ceil(AGY_MAX_IMAGE_BYTES / 3) * 4 || data2.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data2)) throw new Error("Invalid AGY image attachment.");
+  const tail = data2.slice(-4);
+  if (btoa(atob(tail)) !== tail) throw new Error("Invalid AGY image base64.");
+  const bytes = imageByteLength(data2);
+  if (bytes > AGY_MAX_IMAGE_BYTES) throw new Error("AGY image attachment exceeds the size limit.");
+  const dimensions2 = imageDimensions(mimeType, data2);
+  if (!dimensions2 || dimensions2.width < 1 || dimensions2.height < 1 || dimensions2.width > 8192 || dimensions2.height > 8192 || dimensions2.width * dimensions2.height > 4e7) throw new Error("Invalid AGY image dimensions or media type.");
+  return { type: "image", mimeType, data: data2 };
+}
+function imageByteLength(data2) {
+  return data2.length / 4 * 3 - (data2.endsWith("==") ? 2 : data2.endsWith("=") ? 1 : 0);
+}
+function jpegDimensions(data2, maxBytes2 = AGY_MAX_IMAGE_BYTES) {
+  const size2 = imageByteLength(data2);
+  if (size2 > maxBytes2) return void 0;
+  let start = -1;
+  let buffer3 = "";
+  const byte = (offset3) => {
+    if (offset3 < start || offset3 >= start + buffer3.length) {
+      start = offset3 - offset3 % 3;
+      buffer3 = atob(data2.slice(start / 3 * 4, start / 3 * 4 + 256));
+    }
+    return buffer3.charCodeAt(offset3 - start);
+  };
+  const uint16 = (offset3) => byte(offset3) * 256 + byte(offset3 + 1);
+  if (size2 < 4 || uint16(0) !== 65496) return void 0;
+  let offset2 = 2;
+  while (offset2 < size2 && byte(offset2) === 255) {
+    do {
+      offset2++;
+    } while (offset2 < size2 && byte(offset2) === 255);
+    const marker = byte(offset2++);
+    if (marker === 217 || marker === 218) return void 0;
+    if (marker === 1 || marker >= 208 && marker <= 215) continue;
+    if (offset2 + 2 > size2) return void 0;
+    const length = uint16(offset2);
+    if (length < 2 || offset2 + length > size2) return void 0;
+    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
+      return length >= 8 ? { width: uint16(offset2 + 5), height: uint16(offset2 + 3) } : void 0;
+    }
+    offset2 += length;
+  }
+  return void 0;
+}
+function imageDimensions(mediaType, data2, maxBytes2 = AGY_MAX_IMAGE_BYTES) {
+  if (mediaType === "image/jpeg") return jpegDimensions(data2, maxBytes2);
+  const bytes = Uint8Array.from(atob(data2.slice(0, 40)), (char) => char.charCodeAt(0));
+  const be32 = (i) => bytes[i] * 16777216 + bytes[i + 1] * 65536 + bytes[i + 2] * 256 + bytes[i + 3] >>> 0;
+  const le16 = (i) => bytes[i] + bytes[i + 1] * 256;
+  const le24 = (i) => bytes[i] + bytes[i + 1] * 256 + bytes[i + 2] * 65536;
+  const text = (i, n) => String.fromCharCode(...bytes.slice(i, i + n));
+  if (mediaType === "image/png" && bytes.length >= 24 && text(1, 3) === "PNG" && bytes[0] === 137 && text(12, 4) === "IHDR") return { width: be32(16), height: be32(20) };
+  if (mediaType === "image/gif" && bytes.length >= 10 && ["GIF87a", "GIF89a"].includes(text(0, 6))) return { width: le16(6), height: le16(8) };
+  if (mediaType === "image/webp" && bytes.length >= 30 && text(0, 4) === "RIFF" && text(8, 4) === "WEBP") {
+    if (text(12, 4) === "VP8X") return { width: le24(24) + 1, height: le24(27) + 1 };
+    if (text(12, 4) === "VP8 " && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) return { width: le16(26) & 16383, height: le16(28) & 16383 };
+    if (text(12, 4) === "VP8L" && bytes[20] === 47) return { width: 1 + bytes[21] + ((bytes[22] & 63) << 8), height: 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10) };
+  }
+  return void 0;
+}
+function acpImageContent(image, attachmentId) {
+  const dimensions2 = imageDimensions(image.mimeType, image.data);
+  return { type: "image", attachment: { attachmentId, mediaType: image.mimeType, bytes: imageByteLength(image.data), ...dimensions2 }, mediaType: image.mimeType, data: image.data };
+}
+function acpImageLimits(backend) {
+  return backend === "antigravity" || backend === "hermes" || backend === "kimi" ? { maxImageBytes: AGY_MAX_IMAGE_BYTES, maxImagesPerMessage: AGY_MAX_IMAGES, maxMessageImageBytes: AGY_MAX_MESSAGE_IMAGE_BYTES, maxImagePixels: 4e7, maxImageDimension: 8192, mediaTypes: [...AGY_IMAGE_MEDIA_TYPES] } : { maxImageBytes: 0, maxImagesPerMessage: 0, mediaTypes: [] };
+}
+function acpOutputImages(images, seed) {
+  return images.flatMap((block, index) => {
+    try {
+      return [acpImageContent(parseAcpImage(block), `agy-image:reply-${seed}-${index}`)];
+    } catch {
+      return [];
+    }
+  });
 }
 
 // packages/plugin/src/client-attention.ts
@@ -85468,92 +85560,6 @@ function selectVirtualHistorySlice(window2, options = {}) {
   };
 }
 
-// packages/plugin/src/acp/image-content.ts
-var AGY_IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-var AGY_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-var AGY_MAX_IMAGES = 4;
-var AGY_MAX_MESSAGE_IMAGE_BYTES = 32 * 1024 * 1024;
-function parseAcpImage(value) {
-  const image = value;
-  const mimeType = image?.mimeType ?? image?.mediaType;
-  const data2 = image?.data;
-  if (image?.type !== "image" || typeof mimeType !== "string" || !AGY_IMAGE_MEDIA_TYPES.includes(mimeType) || typeof data2 !== "string" || data2.length === 0 || data2.length > Math.ceil(AGY_MAX_IMAGE_BYTES / 3) * 4 || data2.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data2)) throw new Error("Invalid AGY image attachment.");
-  const tail = data2.slice(-4);
-  if (btoa(atob(tail)) !== tail) throw new Error("Invalid AGY image base64.");
-  const bytes = imageByteLength(data2);
-  if (bytes > AGY_MAX_IMAGE_BYTES) throw new Error("AGY image attachment exceeds the size limit.");
-  const dimensions2 = imageDimensions(mimeType, data2);
-  if (!dimensions2 || dimensions2.width < 1 || dimensions2.height < 1 || dimensions2.width > 8192 || dimensions2.height > 8192 || dimensions2.width * dimensions2.height > 4e7) throw new Error("Invalid AGY image dimensions or media type.");
-  return { type: "image", mimeType, data: data2 };
-}
-function imageByteLength(data2) {
-  return data2.length / 4 * 3 - (data2.endsWith("==") ? 2 : data2.endsWith("=") ? 1 : 0);
-}
-function jpegDimensions(data2) {
-  const size2 = imageByteLength(data2);
-  if (size2 > AGY_MAX_IMAGE_BYTES) return void 0;
-  let start = -1;
-  let buffer3 = "";
-  const byte = (offset3) => {
-    if (offset3 < start || offset3 >= start + buffer3.length) {
-      start = offset3 - offset3 % 3;
-      buffer3 = atob(data2.slice(start / 3 * 4, start / 3 * 4 + 256));
-    }
-    return buffer3.charCodeAt(offset3 - start);
-  };
-  const uint16 = (offset3) => byte(offset3) * 256 + byte(offset3 + 1);
-  if (size2 < 4 || uint16(0) !== 65496) return void 0;
-  let offset2 = 2;
-  while (offset2 < size2 && byte(offset2) === 255) {
-    do {
-      offset2++;
-    } while (offset2 < size2 && byte(offset2) === 255);
-    const marker = byte(offset2++);
-    if (marker === 217 || marker === 218) return void 0;
-    if (marker === 1 || marker >= 208 && marker <= 215) continue;
-    if (offset2 + 2 > size2) return void 0;
-    const length = uint16(offset2);
-    if (length < 2 || offset2 + length > size2) return void 0;
-    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
-      return length >= 8 ? { width: uint16(offset2 + 5), height: uint16(offset2 + 3) } : void 0;
-    }
-    offset2 += length;
-  }
-  return void 0;
-}
-function imageDimensions(mediaType, data2) {
-  if (mediaType === "image/jpeg") return jpegDimensions(data2);
-  const bytes = Uint8Array.from(atob(data2.slice(0, 40)), (char) => char.charCodeAt(0));
-  const be32 = (i) => bytes[i] * 16777216 + bytes[i + 1] * 65536 + bytes[i + 2] * 256 + bytes[i + 3] >>> 0;
-  const le16 = (i) => bytes[i] + bytes[i + 1] * 256;
-  const le24 = (i) => bytes[i] + bytes[i + 1] * 256 + bytes[i + 2] * 65536;
-  const text = (i, n) => String.fromCharCode(...bytes.slice(i, i + n));
-  if (mediaType === "image/png" && bytes.length >= 24 && text(1, 3) === "PNG" && bytes[0] === 137 && text(12, 4) === "IHDR") return { width: be32(16), height: be32(20) };
-  if (mediaType === "image/gif" && bytes.length >= 10 && ["GIF87a", "GIF89a"].includes(text(0, 6))) return { width: le16(6), height: le16(8) };
-  if (mediaType === "image/webp" && bytes.length >= 30 && text(0, 4) === "RIFF" && text(8, 4) === "WEBP") {
-    if (text(12, 4) === "VP8X") return { width: le24(24) + 1, height: le24(27) + 1 };
-    if (text(12, 4) === "VP8 " && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) return { width: le16(26) & 16383, height: le16(28) & 16383 };
-    if (text(12, 4) === "VP8L" && bytes[20] === 47) return { width: 1 + bytes[21] + ((bytes[22] & 63) << 8), height: 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10) };
-  }
-  return void 0;
-}
-function acpImageContent(image, attachmentId) {
-  const dimensions2 = imageDimensions(image.mimeType, image.data);
-  return { type: "image", attachment: { attachmentId, mediaType: image.mimeType, bytes: imageByteLength(image.data), ...dimensions2 }, mediaType: image.mimeType, data: image.data };
-}
-function acpImageLimits(backend) {
-  return backend === "antigravity" || backend === "hermes" || backend === "kimi" ? { maxImageBytes: AGY_MAX_IMAGE_BYTES, maxImagesPerMessage: AGY_MAX_IMAGES, maxMessageImageBytes: AGY_MAX_MESSAGE_IMAGE_BYTES, maxImagePixels: 4e7, maxImageDimension: 8192, mediaTypes: [...AGY_IMAGE_MEDIA_TYPES] } : { maxImageBytes: 0, maxImagesPerMessage: 0, mediaTypes: [] };
-}
-function acpOutputImages(images, seed) {
-  return images.flatMap((block, index) => {
-    try {
-      return [acpImageContent(parseAcpImage(block), `agy-image:reply-${seed}-${index}`)];
-    } catch {
-      return [];
-    }
-  });
-}
-
 // packages/plugin/src/acp/history-events.ts
 import { Buffer as Buffer2 } from "node:buffer";
 
@@ -86756,7 +86762,7 @@ var AcpVirtualHistory = class {
   async hydrateSession(session2) {
     if (session2.blank || session2.events.length > 0 && !session2.staleHistory) return;
     const cached2 = this.ctx.historyCache.getFresh(session2.sessionId);
-    if (cached2 !== void 0 && (!Number.isFinite(session2.updatedAt) || session2.updatedAt === cached2.hostUpdatedAt)) {
+    if (cached2 !== void 0 && (!Number.isFinite(session2.updatedAt) || session2.updatedAt > 0 && session2.updatedAt === cached2.hostUpdatedAt)) {
       this.restoreCachedSession(session2, cached2, false, this.ctx.historyCache.getVersion(session2.sessionId));
       return;
     }
@@ -87651,6 +87657,23 @@ var AcpWorkspaceSessions = class {
     if (workspace2 === void 0) throw new Error(`The selected ${this.ctx.backendLabel()} workspace is no longer available.`);
     return this.activateWorkspace(workspace2);
   }
+  /** Project only the session just verified by the Host's workspace-scoped status call.
+   * It may be older than the initial catalog page. Never bootstrap a blank session here. */
+  selectVerifiedSession(workspaceId, sessionId) {
+    const workspace2 = recreateWorkspaceFromId(workspaceId, this.ctx.backend);
+    const nativeId2 = nativeAcpId(sessionId, this.ctx.backend);
+    if (!workspace2 || workspace2.workspaceId !== workspaceId || this.ctx.isClosed() || this.ctx.archivedSessionIds.has(sessionId) || this.ctx.sessions.has(sessionId)) {
+      throw new Error("The selected ACP session is unavailable.");
+    }
+    this.registerSession(nativeId2, workspace2.path, void 0, 0, 0, false);
+    workspace2.sessionIds = [sessionId];
+    workspace2.sessionCount = 1;
+    this.rememberWorkspace(workspace2);
+    this._selectedWorkspaceId = workspaceId;
+    this.rememberOpenedSession(sessionId);
+    this.ctx.publishWorkspaceBaseline();
+    return workspace2;
+  }
   async selectOrCreateWorkspace(path, title) {
     const trimmed = path.trim();
     if (trimmed.length === 0) throw new Error(`A ${this.ctx.backendLabel()} working directory is required.`);
@@ -88136,6 +88159,9 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   selectWorkspace(workspaceId) {
     return this.workspaceSessions.selectWorkspace(workspaceId);
   }
+  selectVerifiedSession(workspaceId, sessionId) {
+    return this.workspaceSessions.selectVerifiedSession(workspaceId, sessionId);
+  }
   selectOrCreateWorkspace(path, title) {
     return this.workspaceSessions.selectOrCreateWorkspace(path, title);
   }
@@ -88307,6 +88333,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has("agent.acp.opencode.archive.v1") ? { acpOpencodeArchive: true } : {},
     ...capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {},
     ...capabilities.has("agent.acp.history.page.v1") ? { acpHistoryPage: true } : {},
+    ...capabilities.has(REMOTE_COMPACTION_CAPABILITY) ? { remoteCompaction: true } : {},
     ...workspaceTypes === void 0 ? {} : { workspaceTypes: workspaceTypes.map((item) => item.available && !capabilities.has(item.capability) ? { ...item, available: false } : item) },
     pluginRoute: capabilities.has("plugin.route.v1")
   };
@@ -93497,17 +93524,18 @@ function awaitWithAbort(promise2, signal) {
 // packages/plugin/src/control-route.ts
 var CONTROL_RPC_PREFIX = "/ds-harness-remote";
 var STATUS_STREAM_ENDPOINT = "status.events";
+var AGENT_STREAM_ENDPOINT = "agents.stream";
 var DOWNLOAD_TICKET_PATH = /^workspace\.download\/([0-9a-f-]{36})$/u;
 var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
 var ENDPOINT_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]+$/;
 var INVALID_REQUEST_RPC_ID = "invalid-request";
-function registerControlRoute(connection, handler, webServer, statusStream, serveDownload) {
+function registerControlRoute(connection, handler, webServer, statusStream, serveDownload, serveAgentStream) {
   if (webServer !== void 0) {
     const dispose = webServer.register({
       kind: "prefix",
       path: CONTROL_RPC_PREFIX,
       auth: "required",
-      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer, serveDownload)
+      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer, serveDownload, serveAgentStream)
     });
     return async () => {
       statusStream?.close();
@@ -93525,7 +93553,7 @@ function registerControlRoute(connection, handler, webServer, statusStream, serv
     authority: "loopback"
   });
 }
-async function handleControlRequest(connection, handler, req, res, statusStream, admittedPeer, serveDownload) {
+async function handleControlRequest(connection, handler, req, res, statusStream, admittedPeer, serveDownload, serveAgentStream) {
   const rejection = requestRejectionStatus(connection, req, admittedPeer);
   if (rejection !== void 0) {
     res.writeHead(rejection);
@@ -93574,8 +93602,22 @@ async function handleControlRequest(connection, handler, req, res, statusStream,
     }));
     return;
   }
+  if (endpoint === AGENT_STREAM_ENDPOINT) {
+    if (!serveAgentStream) {
+      writeText(res, 404, "not found");
+      return;
+    }
+    try {
+      await serveAgentStream(message.payload, res, requestSignal(req, res));
+    } catch {
+      if (!res.headersSent) writeText(res, 500, "stream failure");
+      else if (!res.writableEnded && !res.destroyed) res.end();
+    }
+    return;
+  }
   try {
-    const result = await handler(endpoint, message.payload, requestSignal(req));
+    const observing = endpoint === "agents.wait" || endpoint === "agents.history";
+    const result = await handler(endpoint, message.payload, requestSignal(req, observing ? res : void 0));
     writeJson(res, 200, fullResponse(message.rpcId, result));
   } catch (error62) {
     writeText(res, 500, `handler failure: ${String(error62)}`);
@@ -93599,8 +93641,12 @@ async function readJsonBody(req) {
   for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-function requestSignal(req) {
+function requestSignal(req, response) {
   const abort = new AbortController();
+  if (response?.destroyed) abort.abort();
+  else response?.once("close", () => {
+    if (!response.writableEnded) abort.abort();
+  });
   req.on("close", () => {
     if (!req.complete) abort.abort();
   });
@@ -94976,12 +95022,62 @@ var RemoteSessionTools = class {
     this.generation++;
     this.ledger.clear();
   }
+  hasOperation(operationId2) {
+    return this.ledger.has(operationId2);
+  }
   async run(operation, input4, signal) {
     signal.throwIfAborted();
     const generation = this.generation;
     const result = await this.execute(operation, input4, signal);
     if (generation !== this.generation) fail3("REMOTE_AUTHORITY_CHANGED: Inspect the remote state; do not replay mutations.");
     return result;
+  }
+  async readForDesktop(args, signal, maxBudget) {
+    signal.throwIfAborted();
+    const generation = this.generation;
+    const result = await this.readSessionPage(args, signal, maxBudget);
+    if (generation !== this.generation) fail3("REMOTE_AUTHORITY_CHANGED: Inspect the remote state; do not replay mutations.");
+    return result;
+  }
+  async readSessionPage(args, signal, maxBudget) {
+    if (args.backend !== "harness") return this.connect(args.hostId, signal, async (remote, active2) => {
+      const workspace2 = await RemoteAcpToolWorkspace.open(remote, args, active2);
+      const page = await workspace2.read(args.sessionId, args.maxMessages, args.cursor?.beforeSeq);
+      const records = historyRecords({ hasMore: page.hasMore, records: page.events.map((value) => {
+        const row = record9(value);
+        return row.type === "event" || row.type === "chunks" ? row : { type: "event", event: row };
+      }) });
+      if (args.cursor && records.some((row) => Number(record9(row.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
+      const throughSeq = args.cursor?.throughSeq ?? record9(records.at(-1)?.event).seq ?? -1;
+      return {
+        ...target2(args),
+        sessionId: args.sessionId,
+        status: await workspace2.status(args.sessionId),
+        ...boundedHistory(records, page.hasMore, throughSeq, maxBudget)
+      };
+    });
+    return this.onHost(args, signal, async (gateway, active2) => {
+      const row = await this.requireSession(gateway, args, active2);
+      const page = args.cursor === void 0 ? await first(gateway, "session/follow", { request: { address: address(args.sessionId), maxMessages: args.maxMessages } }, active2) : record9(await gateway.invoke({ namespace: "session", method: "page", args: { request: {
+        address: address(args.sessionId),
+        ...args.cursor,
+        maxMessages: args.maxMessages
+      } }, signal: active2 }));
+      const throughSeq = args.cursor?.throughSeq ?? page.cursor;
+      if (args.cursor === void 0 && page.type !== "snapshot") fail3("INVALID_SESSION_SNAPSHOT");
+      const records = historyRecords(page);
+      if (args.cursor && records.some((row2) => Number(record9(row2.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
+      const state2 = new ObservedState(row);
+      if (args.cursor === void 0) state2.snapshot(page);
+      const agentPreset = args.cursor === void 0 ? extractAgentPreset(page, row) : extractAgentPreset(row);
+      return {
+        ...target2(args),
+        sessionId: args.sessionId,
+        ...agentPreset === void 0 ? {} : { agentPreset },
+        status: state2.status,
+        ...boundedHistory(records, page.hasMore === true, throughSeq, maxBudget)
+      };
+    });
   }
   async execute(operation, input4, signal) {
     switch (operation) {
@@ -95065,45 +95161,7 @@ var RemoteSessionTools = class {
         });
       }
       case "remote_read_session": {
-        const args = sessionToolInputs[operation].parse(input4);
-        if (args.backend !== "harness") return this.connect(args.hostId, signal, async (remote, active2) => {
-          const workspace2 = await RemoteAcpToolWorkspace.open(remote, args, active2);
-          const page = await workspace2.read(args.sessionId, args.maxMessages, args.cursor?.beforeSeq);
-          const records = historyRecords({ hasMore: page.hasMore, records: page.events.map((value) => {
-            const row = record9(value);
-            return row.type === "event" || row.type === "chunks" ? row : { type: "event", event: row };
-          }) });
-          if (args.cursor && records.some((row) => Number(record9(row.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
-          const throughSeq = args.cursor?.throughSeq ?? record9(records.at(-1)?.event).seq ?? -1;
-          return {
-            ...target2(args),
-            sessionId: args.sessionId,
-            status: await workspace2.status(args.sessionId),
-            ...boundedHistory(records, page.hasMore, throughSeq)
-          };
-        });
-        return this.onHost(args, signal, async (gateway, active2) => {
-          const row = await this.requireSession(gateway, args, active2);
-          const page = args.cursor === void 0 ? await first(gateway, "session/follow", { request: { address: address(args.sessionId), maxMessages: args.maxMessages } }, active2) : record9(await gateway.invoke({ namespace: "session", method: "page", args: { request: {
-            address: address(args.sessionId),
-            ...args.cursor,
-            maxMessages: args.maxMessages
-          } }, signal: active2 }));
-          const throughSeq = args.cursor?.throughSeq ?? page.cursor;
-          if (args.cursor === void 0 && page.type !== "snapshot") fail3("INVALID_SESSION_SNAPSHOT");
-          const records = historyRecords(page);
-          if (args.cursor && records.some((row2) => Number(record9(row2.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
-          const state2 = new ObservedState(row);
-          if (args.cursor === void 0) state2.snapshot(page);
-          const agentPreset = args.cursor === void 0 ? extractAgentPreset(page, row) : extractAgentPreset(row);
-          return {
-            ...target2(args),
-            sessionId: args.sessionId,
-            ...agentPreset === void 0 ? {} : { agentPreset },
-            status: state2.status,
-            ...boundedHistory(records, page.hasMore === true, throughSeq)
-          };
-        });
+        return this.readSessionPage(sessionToolInputs[operation].parse(input4), signal, 48e3);
       }
       case "remote_wait_sessions":
         return this.wait(sessionToolInputs[operation].parse(input4), signal);
@@ -95535,13 +95593,31 @@ function historyRecords(page) {
     return row;
   });
 }
-function boundedHistory(records, hasMore, throughSeq) {
+function compactRecordForHistory(row) {
+  const event2 = record9(row.event);
+  if (event2.type === "assistant/message") {
+    const data2 = record9(event2.data);
+    if ("stream" in data2 && Array.isArray(data2.stream) && data2.stream.length > 0) {
+      const { stream: _stream, ...restData } = data2;
+      return { ...row, event: { ...event2, data: restData } };
+    }
+  } else if (event2.type === "request/header") {
+    const data2 = record9(event2.data);
+    const header = record9(data2.header);
+    if ("system" in header || "tools" in header) {
+      const { system: _system, tools: _tools, ...restHeader } = header;
+      return { ...row, event: { ...event2, data: { ...data2, header: restHeader } } };
+    }
+  }
+  return row;
+}
+function boundedHistory(records, hasMore, throughSeq, maxBudget = 48e3) {
   if (!Number.isSafeInteger(throughSeq) || Number(throughSeq) < -1) fail3("INVALID_HISTORY_CURSOR");
   if (records.some((row) => Number(record9(row.event).seq) > Number(throughSeq))) fail3("INVALID_HISTORY_CURSOR");
   const selected = [];
-  let budget = 48e3;
+  let budget = maxBudget;
   for (const row of [...records].reverse()) {
-    const event2 = record9(row.event), json2 = JSON.stringify(row);
+    const event2 = record9(row.event), json2 = JSON.stringify(compactRecordForHistory(row));
     if (selected.length > 0 && json2.length > budget) break;
     const text = json2.slice(0, Math.min(budget, 16e3));
     selected.unshift({ seq: Number(event2.seq), type: String(event2.type), json: text, truncated: text.length < json2.length });
@@ -95612,6 +95688,1178 @@ var ObservedState = class {
     this.status = this.running && (this.approvals.size > 0 || this.questions.size > 0) ? "needs_user_input" : this.running || this.queued ? "running" : this.failed ? "failed" : "idle";
   }
 };
+
+// packages/plugin/src/agent-manager/service.ts
+import { createHash as hashAgentOperation } from "node:crypto";
+
+// packages/plugin/src/agent-manager/events.ts
+var MAX_SUMMARY = 120;
+function asRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+}
+function normalizeSummaryText(input4) {
+  const cleaned = input4.replace(/\s+/g, " ").trim();
+  const chars = Array.from(cleaned);
+  return chars.length <= MAX_SUMMARY ? cleaned : `${chars.slice(0, MAX_SUMMARY - 1).join("").trimEnd()}\u2026`;
+}
+function parseArgsObject(args) {
+  const direct = asRecord(args);
+  if (direct) return direct;
+  if (typeof args !== "string") return void 0;
+  try {
+    return asRecord(JSON.parse(args));
+  } catch {
+    return void 0;
+  }
+}
+function commandDescription(input4) {
+  const fields = parseArgsObject(input4);
+  if (!fields) return void 0;
+  for (const key of [
+    "description",
+    // Harness Bash, Kimi Bash, Claude Code Bash.
+    "toolSummary",
+    // Native Antigravity (AGY) run_command, alongside CommandLine.
+    "ToolSummary",
+    "tool_summary"
+    // Compatibility aliases.
+  ]) {
+    const value = fields[key];
+    if (typeof value !== "string") continue;
+    const text = normalizeSummaryText(value);
+    if (text !== "") return text;
+  }
+  return void 0;
+}
+function formatJsonValue(value) {
+  if (value === void 0 || value === null) return "";
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed !== null && typeof parsed === "object") return JSON.stringify(parsed, null, 2);
+      } catch {
+      }
+    }
+    return value;
+  }
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+var SUMMARY_KEYS = [
+  "title",
+  "description",
+  "toolSummary",
+  "ToolSummary",
+  "tool_summary",
+  "objective",
+  "task",
+  "task_name",
+  "TaskName",
+  "name",
+  "question",
+  "questions",
+  "prompt",
+  "message",
+  "command",
+  "cmd",
+  "CommandLine",
+  "queries",
+  "query",
+  "Query",
+  "pattern",
+  "Pattern",
+  "url",
+  "Url",
+  "uri",
+  "file_path",
+  "path",
+  "Path",
+  "target",
+  "TargetFile",
+  "AbsolutePath",
+  "DirectoryPath",
+  "SearchPath",
+  "action",
+  "status"
+];
+function summarizeArgs(name2, args, viewDescription) {
+  const obj = parseArgsObject(args);
+  if (obj) {
+    if ((name2 === "todo_write" || name2.endsWith("todo_write")) && Array.isArray(obj.todos)) {
+      const valid = obj.todos.filter((t) => typeof t === "object" && t !== null);
+      const done = valid.filter((t) => t.status === "completed").length;
+      const active2 = valid.find((t) => t.status === "in_progress")?.content;
+      return active2 ? `${done}/${valid.length} \xB7 ${normalizeSummaryText(active2)}` : `${done}/${valid.length}`;
+    }
+    const description = commandDescription(obj) ?? (viewDescription ? normalizeSummaryText(viewDescription) : void 0);
+    if (description) return description;
+    for (const key of SUMMARY_KEYS) {
+      const detail = obj[key];
+      if (key === "questions" && Array.isArray(detail)) {
+        for (const question of detail) {
+          const qText = asRecord(question)?.question;
+          if (typeof qText === "string") {
+            const text = normalizeSummaryText(qText);
+            if (text) return text;
+          }
+        }
+      } else if (typeof detail === "string") {
+        const text = normalizeSummaryText(detail);
+        if (text) return text;
+      } else if (Array.isArray(detail) && detail.every((item) => typeof item === "string")) {
+        const text = normalizeSummaryText(detail.join(", "));
+        if (text) return text;
+      }
+    }
+    for (const [key, val] of Object.entries(obj)) {
+      if (typeof val === "string") {
+        const text = normalizeSummaryText(val);
+        if (text) return normalizeSummaryText(`${key}: ${text}`);
+      }
+    }
+    return "";
+  }
+  if (viewDescription) return normalizeSummaryText(viewDescription);
+  if (typeof args === "string") return normalizeSummaryText(args);
+  return "";
+}
+var safeNonNeg = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+function parseContextPressure(value) {
+  const obj = asRecord(value);
+  if (!obj) return void 0;
+  const acpUsed = safeNonNeg(obj.used ?? obj.contextUsed);
+  const acpSize = safeNonNeg(obj.size ?? obj.contextSize);
+  if (acpUsed !== void 0 && acpSize !== void 0 && acpSize > 0) {
+    return { used: acpUsed, size: acpSize, ratio: Math.min(1, Math.max(0, acpUsed / acpSize)) };
+  }
+  const harnessSize = safeNonNeg(obj.contextWindow);
+  if (harnessSize === void 0 || harnessSize <= 0) return void 0;
+  const harnessUsed = safeNonNeg(obj.projectedTokens) ?? safeNonNeg(obj.pressureTokens);
+  if (harnessUsed === void 0) return void 0;
+  return { used: harnessUsed, size: harnessSize, ratio: Math.min(1, Math.max(0, harnessUsed / harnessSize)) };
+}
+function parseTokenUsage(value) {
+  const obj = asRecord(value);
+  if (!obj) return void 0;
+  const uncached = safeNonNeg(obj.uncachedInputTokens);
+  const output2 = safeNonNeg(obj.outputTokens);
+  if (uncached === void 0 || output2 === void 0) return void 0;
+  const hasCacheRead = Object.hasOwn(obj, "cacheReadTokens") && obj.cacheReadTokens !== void 0;
+  const hasCacheWrite = Object.hasOwn(obj, "cacheWriteTokens") && obj.cacheWriteTokens !== void 0;
+  const cacheRead = hasCacheRead ? safeNonNeg(obj.cacheReadTokens) : void 0;
+  const cacheWrite = hasCacheWrite ? safeNonNeg(obj.cacheWriteTokens) : void 0;
+  if (hasCacheRead && cacheRead === void 0 || hasCacheWrite && cacheWrite === void 0) return void 0;
+  const inputTokens = uncached + (cacheRead ?? 0) + (cacheWrite ?? 0);
+  if (!Number.isSafeInteger(inputTokens)) return void 0;
+  return {
+    inputTokens,
+    outputTokens: output2,
+    ...cacheRead === void 0 ? {} : { cacheReadTokens: cacheRead },
+    ...cacheWrite === void 0 ? {} : { cacheWriteTokens: cacheWrite }
+  };
+}
+function normalizeTodoItems(raw) {
+  if (!Array.isArray(raw)) return void 0;
+  const items = [];
+  for (const entry2 of raw.slice(0, 100)) {
+    const obj = asRecord(entry2);
+    if (!obj) continue;
+    const rawContent = typeof obj.content === "string" ? obj.content : typeof obj.step === "string" ? obj.step : typeof obj.task === "string" ? obj.task : typeof obj.title === "string" ? obj.title : void 0;
+    const content = rawContent?.trim();
+    if (!content) continue;
+    const rawStatus = typeof obj.status === "string" ? obj.status : "pending";
+    const status2 = rawStatus === "completed" || rawStatus === "done" ? "completed" : rawStatus === "in_progress" || rawStatus === "inProgress" ? "in_progress" : "pending";
+    items.push({ content: content.slice(0, 300), status: status2 });
+  }
+  return items;
+}
+
+// packages/plugin/src/agent-manager/stream.ts
+var AGENT_HISTORY_DEFAULT_MESSAGES = 80;
+var AGENT_HISTORY_MAX_MESSAGES = 200;
+var MAX_STREAM_RECORD_CHARS = 16e3;
+var MAX_STREAM_SNAPSHOT_BUDGET = 256e3;
+var MAX_LIVE_DELTA_CHARS = 128 * 1024;
+var MAX_QUEUE_ITEM_TEXT_CHARS = 64 * 1024;
+var OWN_QUEUE_KINDS = /* @__PURE__ */ new Set(["user", "schedule", "user-question-reply"]);
+function normalizeInboxQueue(inbox) {
+  const row = asRecord2(inbox);
+  const list2 = Array.isArray(row["next-turn"]) ? row["next-turn"] : [];
+  const items = [];
+  for (const raw of list2) {
+    const entry2 = asRecord2(raw);
+    const id7 = typeof entry2.id === "string" && entry2.id.length > 0 ? entry2.id : void 0;
+    if (!id7) continue;
+    const source = asRecord2(entry2.source);
+    if (typeof source.kind === "string" && !OWN_QUEUE_KINDS.has(source.kind)) continue;
+    const rpcId2 = typeof source.rpcId === "string" && source.rpcId.length > 0 ? source.rpcId : void 0;
+    const content = Array.isArray(entry2.content) ? entry2.content : [];
+    const textParts = [];
+    let attachmentCount = 0;
+    for (const rawBlock of content) {
+      const block = asRecord2(rawBlock);
+      if (block.type === "text" && typeof block.text === "string") {
+        textParts.push(block.text);
+      } else if (block.type === "file" || block.type === "image") {
+        attachmentCount += 1;
+      }
+    }
+    const fullText = textParts.join(" ");
+    const truncated = fullText.length > MAX_QUEUE_ITEM_TEXT_CHARS;
+    const text = truncated ? fullText.slice(0, MAX_QUEUE_ITEM_TEXT_CHARS) : fullText;
+    items.push({
+      id: id7,
+      ...rpcId2 !== void 0 ? { rpcId: rpcId2 } : {},
+      text,
+      ...attachmentCount > 0 ? { attachmentCount } : {},
+      ...truncated ? { truncated: true } : {}
+    });
+  }
+  return items;
+}
+function isCuaConsentQuestion(questions) {
+  return questions.some((q) => q?.id === "cua-app-access" || q?.id === "cua-system-input");
+}
+function asRecord2(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function compactHistoryEnvelope(row) {
+  const event2 = asRecord2(row.event);
+  if (event2.type === "assistant/message") {
+    const data2 = asRecord2(event2.data);
+    if ("stream" in data2 && Array.isArray(data2.stream) && data2.stream.length > 0) {
+      const { stream: _stream, ...restData } = data2;
+      return { ...row, event: { ...event2, data: restData } };
+    }
+  } else if (event2.type === "request/header") {
+    const data2 = asRecord2(event2.data);
+    const header = asRecord2(data2.header);
+    if ("system" in header || "tools" in header) {
+      const { system: _system, tools: _tools, ...restHeader } = header;
+      return { ...row, event: { ...event2, data: { ...data2, header: restHeader } } };
+    }
+  }
+  return row;
+}
+function formatStreamRecord(raw) {
+  const row = asRecord2(raw);
+  const rowType = row.type;
+  if (rowType !== "event" && rowType !== "chunks") return void 0;
+  const event2 = asRecord2(row.event);
+  const seq = event2.seq;
+  const type = event2.type;
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 || typeof type !== "string" || !type) {
+    return void 0;
+  }
+  const json2 = JSON.stringify(compactHistoryEnvelope(row));
+  const text = json2.slice(0, MAX_STREAM_RECORD_CHARS);
+  return { seq, type, json: text, truncated: text.length < json2.length };
+}
+function buildBoundedSnapshot(rawRecords, hasMore, throughSeq) {
+  const valid = [];
+  for (const raw of rawRecords) {
+    const row = asRecord2(raw);
+    const rowType = row.type;
+    if (rowType !== "event" && rowType !== "chunks") continue;
+    const event2 = asRecord2(row.event);
+    if (typeof event2.seq !== "number" || !Number.isSafeInteger(event2.seq) || event2.seq < 0 || typeof event2.type !== "string" || !event2.type) {
+      continue;
+    }
+    valid.push(row);
+  }
+  const selected = [];
+  let budget = MAX_STREAM_SNAPSHOT_BUDGET;
+  for (const row of [...valid].reverse()) {
+    const event2 = asRecord2(row.event);
+    const json2 = JSON.stringify(compactHistoryEnvelope(row));
+    if (selected.length > 0 && json2.length > budget) break;
+    const text = json2.slice(0, Math.min(budget, MAX_STREAM_RECORD_CHARS));
+    selected.unshift({
+      seq: event2.seq,
+      type: event2.type,
+      json: text,
+      truncated: text.length < json2.length
+    });
+    budget -= text.length;
+    if (budget <= 0) break;
+  }
+  const more = hasMore || selected.length < valid.length;
+  const beforeSeq = selected.length === 0 ? void 0 : Math.min(...selected.map((row) => row.seq));
+  return {
+    records: selected,
+    nextCursor: more && beforeSeq !== void 0 && beforeSeq > 0 && Number.isSafeInteger(throughSeq) && throughSeq >= beforeSeq ? { throughSeq, beforeSeq } : null
+  };
+}
+
+// packages/plugin/src/agent-manager/service.ts
+var agentHostInput = external_exports.object({ hostId: external_exports.string().min(1).max(256) }).strict();
+var codexSessionId = external_exports.string().min(1).max(290).refine((value) => parseCodexSessionId(value) !== void 0, {
+  message: "Invalid CodeX session identifier."
+});
+var openCodex = agentHostInput.extend({
+  backend: external_exports.literal("codex"),
+  workspaceId: external_exports.string().min(1).max(5e4),
+  sessionId: codexSessionId.optional()
+}).strict();
+var listCodexSessions = agentHostInput.extend({
+  backend: external_exports.literal("codex"),
+  workspaceId: external_exports.string().min(1).max(5e4),
+  offset: external_exports.number().int().min(0).max(1e5).default(0),
+  limit: external_exports.number().int().min(1).max(100).default(30)
+}).strict();
+var codexHistoryCursor = external_exports.object({
+  throughSeq: external_exports.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  beforeSeq: external_exports.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+}).strict().refine((value) => value.beforeSeq <= value.throughSeq);
+var codexWorkspaceTarget = agentHostInput.extend({
+  backend: external_exports.literal("codex"),
+  workspaceId: external_exports.string().min(1).max(5e4)
+}).strict();
+var codexSessionTarget = codexWorkspaceTarget.extend({
+  sessionId: codexSessionId
+}).strict();
+var sessionTarget = sessionToolInputs.remote_wait_sessions.shape.targets.element;
+var agentSessionTarget = external_exports.union([sessionTarget, codexSessionTarget]);
+var readCodexHistory = codexSessionTarget.extend({
+  cursor: codexHistoryCursor.optional(),
+  maxMessages: external_exports.number().int().min(1).max(AGENT_HISTORY_MAX_MESSAGES).default(AGENT_HISTORY_DEFAULT_MESSAGES)
+}).strict();
+var readAgentHistory = sessionTarget.extend({
+  cursor: codexHistoryCursor.optional(),
+  maxMessages: external_exports.number().int().min(1).max(AGENT_HISTORY_MAX_MESSAGES).default(AGENT_HISTORY_DEFAULT_MESSAGES)
+}).strict();
+var createCodexInput = codexWorkspaceTarget.extend({
+  operationId: external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/u)
+}).strict();
+var attachmentReceiptRef = external_exports.object({
+  receiptId: external_exports.string().min(1).max(256).refine((v) => !/[\r\n\0]/u.test(v))
+}).strict();
+var sendAttachmentsArray = external_exports.array(attachmentReceiptRef).min(1).max(4).superRefine((list2, ctx) => {
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of list2) {
+    if (seen.has(item.receiptId)) {
+      ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Duplicate attachment receipt.", path: ["receiptId"] });
+      return;
+    }
+    seen.add(item.receiptId);
+  }
+});
+var sendCodexInput = codexSessionTarget.extend({
+  operationId: external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/u),
+  message: external_exports.string().max(64 * 1024),
+  attachments: sendAttachmentsArray.optional()
+}).strict().refine((value) => value.message.trim().length > 0 || value.attachments !== void 0 && value.attachments.length > 0, {
+  message: "Message or attachment is required."
+});
+var steerCodexInput = codexSessionTarget.extend({
+  operationId: external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/u),
+  message: external_exports.string().max(64 * 1024),
+  attachments: sendAttachmentsArray.optional()
+}).strict().refine((value) => value.message.trim().length > 0 || value.attachments !== void 0 && value.attachments.length > 0, {
+  message: "Message or attachment is required."
+});
+var sendWithAttachmentsInput = sessionTarget.extend({
+  operationId: external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/u),
+  message: external_exports.string().max(64 * 1024),
+  attachments: sendAttachmentsArray
+}).strict();
+var interruptCodexInput = codexSessionTarget.extend({
+  operationId: external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/u)
+}).strict();
+var waitAgentInput = external_exports.object({
+  targets: external_exports.array(agentSessionTarget).min(1).max(8),
+  timeoutMs: external_exports.number().int().min(0).max(6e4).default(3e4)
+}).strict().superRefine((value, ctx) => {
+  const seen = /* @__PURE__ */ new Set();
+  for (const t of value.targets) {
+    const key = JSON.stringify([t.hostId, t.backend, t.workspaceId, t.sessionId]);
+    if (seen.has(key)) {
+      ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "DUPLICATE_WAIT_TARGET", path: ["targets"] });
+      return;
+    }
+    seen.add(key);
+  }
+});
+var harnessSlug = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+var presetId2 = external_exports.string().min(1).max(128).refine((value) => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value));
+var acpPermissionPreset = external_exports.enum(["workspace-write", "danger-full-access"]);
+var selectModelInput = external_exports.object({
+  provider: external_exports.string().min(1).max(256),
+  model: external_exports.string().min(1).max(256),
+  reasoningEffort: external_exports.string().min(1).max(128).optional()
+}).strict();
+var selectModelRequest = external_exports.union([
+  sessionTarget.merge(selectModelInput).strict(),
+  codexSessionTarget.merge(selectModelInput).strict()
+]);
+var selectPermissionRequest = external_exports.union([
+  sessionTarget.extend({ preset: external_exports.string().min(1).max(64) }).strict(),
+  codexSessionTarget.extend({ preset: acpPermissionPreset }).strict()
+]).superRefine((value, ctx) => {
+  if (value.backend === "harness") {
+    if (!harnessSlug.safeParse(value.preset).success || value.preset === "custom") {
+      ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Invalid Harness permission preset.", path: ["preset"] });
+    }
+    return;
+  }
+  if (!acpPermissionPreset.safeParse(value.preset).success) {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Invalid ACP/CodeX permission preset.", path: ["preset"] });
+  }
+});
+var selectModeInput = sessionTarget.extend({
+  modeId: external_exports.string().min(1).max(256).refine((v) => v.trim().length > 0 && !/[\r\n\0]/u.test(v))
+}).strict().refine((value) => value.backend !== "harness", {
+  message: "Harness sessions do not support ACP modes.",
+  path: ["backend"]
+});
+var selectPresetInput = sessionTarget.extend({
+  backend: external_exports.literal("harness"),
+  preset: presetId2
+}).strict();
+var operationIdSchema = external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/u);
+var handleSchema = external_exports.string().min(1).max(256).refine((v) => !/[\r\n\0]/u.test(v));
+var respondApprovalInput = external_exports.union([
+  sessionTarget.extend({
+    operationId: operationIdSchema,
+    requestHandle: handleSchema,
+    decision: external_exports.enum(["allow-once", "reject-once", "cancel"])
+  }).strict(),
+  codexSessionTarget.extend({
+    operationId: operationIdSchema,
+    requestHandle: handleSchema,
+    decision: external_exports.enum(["allow-once", "reject-once", "cancel"])
+  }).strict()
+]);
+var questionAnswerEntry = external_exports.object({
+  id: handleSchema,
+  selected: external_exports.array(external_exports.string().min(1).max(1024)).max(64),
+  custom: external_exports.string().max(16384).optional()
+}).strict();
+var answerQuestionInput = sessionTarget.extend({
+  operationId: operationIdSchema,
+  requestId: handleSchema,
+  answers: external_exports.array(questionAnswerEntry).min(1).max(32)
+}).strict();
+var holdQuestionTimeoutInput = sessionTarget.extend({
+  backend: external_exports.literal("harness"),
+  requestId: handleSchema
+}).strict();
+var queueActionInput = sessionTarget.extend({
+  backend: external_exports.literal("harness"),
+  itemId: handleSchema,
+  action: external_exports.enum(["steer", "remove"])
+}).strict();
+var singleLinePath = external_exports.string().min(1).max(4096).refine((v) => v.trim().length > 0 && !/[\r\n\0]/u.test(v), { message: "Invalid path." });
+var singleLineTitle = external_exports.string().min(1).max(256).refine((v) => v.trim().length > 0 && !/[\r\n\0]/u.test(v), { message: "Invalid title." }).transform((v) => v.trim());
+var anyBackendSchema = external_exports.string().refine((v) => v === "harness" || v === "codex" || v === v.trim() && isValidAcpBackendId(v), {
+  message: "Invalid backend."
+});
+var listDirectoryInput = agentHostInput.extend({
+  backend: anyBackendSchema.optional(),
+  path: singleLinePath.optional()
+}).strict();
+var createWorkspaceInput = agentHostInput.extend({
+  backend: anyBackendSchema,
+  path: singleLinePath,
+  title: singleLineTitle.optional(),
+  operationId: operationIdSchema.optional()
+}).strict();
+var safeWorkspaceId = external_exports.string().min(1).max(5e4).refine((v) => !/[\r\n\0]/u.test(v), { message: "Invalid workspaceId." });
+var deleteWorkspaceInput = agentHostInput.extend({
+  backend: anyBackendSchema,
+  workspaceId: safeWorkspaceId
+}).strict();
+var renameSessionInput = external_exports.union([
+  sessionTarget.extend({ title: singleLineTitle }).strict(),
+  codexSessionTarget.extend({ title: singleLineTitle }).strict()
+]);
+var pinSessionInput = sessionTarget.extend({
+  pinned: external_exports.boolean()
+}).strict();
+var archiveSessionInput = external_exports.union([
+  sessionTarget.extend({ archived: external_exports.boolean() }).strict(),
+  codexSessionTarget.extend({ archived: external_exports.boolean() }).strict()
+]).superRefine((value, ctx) => {
+  if (value.backend === "codex" && !value.archived) {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "CodeX sessions cannot be unarchived.", path: ["archived"] });
+    return;
+  }
+  if (value.backend !== "harness" && value.backend !== "codex" && (value.backend !== "opencode" || !value.archived)) {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Archive is not supported for this backend.", path: ["backend"] });
+  }
+});
+var forkAtSeqSchema = external_exports.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+var forkSessionInput = external_exports.union([
+  sessionTarget.extend({ atSeq: forkAtSeqSchema.optional() }).strict(),
+  codexSessionTarget.extend({ atSeq: forkAtSeqSchema.optional() }).strict()
+]).superRefine((value, ctx) => {
+  if (value.atSeq !== void 0 && value.backend !== "harness") {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Forking at a specific message is only supported for Harness sessions.", path: ["atSeq"] });
+  }
+});
+var archivedSessionsInput = agentHostInput.extend({
+  backend: external_exports.literal("harness"),
+  workspaceId: safeWorkspaceId,
+  offset: external_exports.number().int().min(0).max(1e5).default(0),
+  limit: external_exports.number().int().min(1).max(100).default(30)
+}).strict();
+var gitTurnIdSchema = external_exports.string().min(1).max(128).refine((v) => !/[\r\n\0]/u.test(v), { message: "Invalid turnId." });
+var workspaceFilePathSchema = external_exports.string().min(1).max(1024).refine(
+  (v) => isSafeWorkspaceGitRelativePath(v) && !/[\u0000-\x1f\x7f]/u.test(v),
+  { message: "Invalid workspace relative path." }
+);
+var workspaceListPathSchema = external_exports.string().max(1024).default("").refine(
+  (v) => v === "" || v === "." || isSafeWorkspaceGitRelativePath(v) && !/[\u0000-\x1f\x7f]/u.test(v),
+  { message: "Invalid workspace directory path." }
+);
+var gitStatusInput = external_exports.union([
+  sessionTarget.extend({ scope: workspaceGitScopeSchema.optional(), turnId: gitTurnIdSchema.optional() }).strict(),
+  codexSessionTarget.extend({ scope: workspaceGitScopeSchema.optional(), turnId: gitTurnIdSchema.optional() }).strict()
+]);
+var gitDiffInput = external_exports.union([
+  sessionTarget.extend({
+    path: workspaceFilePathSchema.optional(),
+    scope: workspaceGitScopeSchema.optional(),
+    contextLines: external_exports.number().int().min(0).max(20).optional(),
+    turnId: gitTurnIdSchema.optional()
+  }).strict(),
+  codexSessionTarget.extend({
+    path: workspaceFilePathSchema.optional(),
+    scope: workspaceGitScopeSchema.optional(),
+    contextLines: external_exports.number().int().min(0).max(20).optional(),
+    turnId: gitTurnIdSchema.optional()
+  }).strict()
+]);
+var gitTurnsInput = agentSessionTarget;
+var workspaceFilesListInput = external_exports.union([
+  sessionTarget.extend({ path: workspaceListPathSchema }).strict(),
+  codexSessionTarget.extend({ path: workspaceListPathSchema }).strict()
+]);
+var workspaceFilesReadInput = external_exports.union([
+  sessionTarget.extend({
+    path: workspaceFilePathSchema,
+    offset: external_exports.number().int().min(1).max(1e6).default(1),
+    limit: external_exports.number().int().min(1).max(400).default(200)
+  }).strict(),
+  codexSessionTarget.extend({
+    path: workspaceFilePathSchema,
+    offset: external_exports.number().int().min(1).max(1e6).default(1),
+    limit: external_exports.number().int().min(1).max(400).default(200)
+  }).strict()
+]);
+var workspaceFilesDownloadInput = external_exports.union([
+  sessionTarget.extend({ path: workspaceFilePathSchema }).strict(),
+  codexSessionTarget.extend({ path: workspaceFilePathSchema }).strict()
+]);
+var imageAttachmentRef = external_exports.object({
+  attachmentId: handleSchema,
+  mediaType: external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]).optional(),
+  bytes: external_exports.number().int().min(1).max(20 * 1024 * 1024).optional(),
+  width: external_exports.number().int().min(1).max(65535).optional(),
+  height: external_exports.number().int().min(1).max(65535).optional()
+}).strict();
+var readAttachmentInput = external_exports.union([
+  sessionTarget.extend({ attachmentId: handleSchema, attachment: imageAttachmentRef.optional() }).strict(),
+  codexSessionTarget.extend({ attachmentId: handleSchema, attachment: imageAttachmentRef.optional() }).strict()
+]).superRefine((value, ctx) => {
+  if (value.attachment && value.attachment.attachmentId !== value.attachmentId) {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, message: "Attachment identifier mismatch.", path: ["attachment", "attachmentId"] });
+  }
+});
+var searchSessionsInput = agentHostInput.extend({
+  backend: anyBackendSchema,
+  workspaceId: safeWorkspaceId,
+  query: external_exports.string().min(1).max(500).refine((v) => v.trim().length > 0 && !/[\r\n\0]/u.test(v), { message: "Invalid query." }).transform((v) => v.trim())
+}).strict();
+var compactSessionInput = sessionTarget.extend({
+  backend: external_exports.literal("harness"),
+  operationId: operationIdSchema
+}).strict();
+var compactStatusInput = sessionTarget.extend({
+  backend: external_exports.literal("harness"),
+  remoteOperationId: handleSchema
+}).strict();
+var fileReferencesInput = sessionTarget.extend({
+  backend: external_exports.literal("harness"),
+  query: external_exports.string().max(256).refine((v) => !/[\r\n\0]/u.test(v), { message: "Invalid query." })
+}).strict();
+var uploadNameSchema = external_exports.string().min(1).max(256).refine(
+  (v) => v.trim().length > 0 && v !== "." && v !== ".." && !/[\\/:\u0000-\x1f\x7f]/u.test(v),
+  { message: "Invalid file name." }
+);
+var discardUploadInput = external_exports.union([
+  sessionTarget.extend({ receiptId: external_exports.string().regex(/^staged:[A-Za-z0-9-]+$/u) }).strict(),
+  codexSessionTarget.extend({ receiptId: external_exports.string().regex(/^staged:[A-Za-z0-9-]+$/u) }).strict()
+]);
+var workspaceUploadNameSchema = external_exports.string().min(1).max(256).refine(
+  (v) => Buffer.byteLength(v, "utf8") <= 220 && v !== "." && v !== ".." && v.toLowerCase() !== ".git" && !v.startsWith(".dsh-upload-") && !/[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(v) && !/[. ]$/u.test(v) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(v),
+  { message: "Invalid workspace file name." }
+);
+var uploadDataSchema = external_exports.string().min(4).max(Math.ceil(20 * 1024 * 1024 * 4 / 3) + 16);
+var uploadFileInput = external_exports.union([
+  sessionTarget.extend({
+    operationId: operationIdSchema,
+    name: workspaceUploadNameSchema,
+    data: uploadDataSchema
+  }).strict(),
+  codexSessionTarget.extend({
+    operationId: operationIdSchema,
+    name: workspaceUploadNameSchema,
+    data: uploadDataSchema
+  }).strict()
+]);
+var uploadAttachmentInput = external_exports.union([
+  sessionTarget.extend({
+    operationId: operationIdSchema,
+    mediaType: external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+    name: uploadNameSchema.optional(),
+    data: uploadDataSchema
+  }).strict(),
+  codexSessionTarget.extend({
+    operationId: operationIdSchema,
+    mediaType: external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+    name: uploadNameSchema.optional(),
+    data: uploadDataSchema
+  }).strict()
+]);
+var refused2 = /* @__PURE__ */ new Set([
+  "ACP_SESSION_BUSY",
+  "ACP_SESSION_IDLE",
+  "WORKSPACE_NOT_FOUND",
+  "ACP_SESSION_TOOLS_UNAVAILABLE",
+  "REMOTE_PREFLIGHT_FAILED",
+  "OPERATION_RECEIPT_LIMIT"
+]);
+var agentOperations = [
+  ["agents.sessions", "remote_list_sessions"],
+  ["agents.wait", "remote_wait_sessions"],
+  ["agents.create", "remote_create_session"],
+  ["agents.send", "remote_send_message"],
+  ["agents.interrupt", "remote_interrupt_session"],
+  ["agents.receipt", "remote_get_operation"]
+];
+var streamEnvelope = external_exports.object({
+  scope: external_exports.string().min(1),
+  args: agentSessionTarget
+}).strict();
+function parseAgentStreamPayload(payload, authority) {
+  const { scope: scope3, args } = streamEnvelope.parse(payload);
+  if (scope3 !== authority()) throw new Error("Authority changed");
+  return { scope: scope3, target: args };
+}
+async function agentStream(client, payload, authority, emit2, signal) {
+  const { scope: scope3, target: target3 } = parseAgentStreamPayload(payload, authority);
+  const check2 = () => {
+    signal.throwIfAborted();
+    if (scope3 !== authority()) throw new Error("Authority changed");
+  };
+  check2();
+  await client.streamAgentSession(target3, (frame) => {
+    check2();
+    emit2(frame);
+  }, signal);
+}
+async function agentControl(client, endpoint, payload, authority, signal) {
+  const { scope: scope3, args } = external_exports.object({ scope: external_exports.string().min(1), args: external_exports.record(external_exports.string(), external_exports.unknown()) }).strict().parse(payload);
+  const check2 = () => {
+    signal.throwIfAborted();
+    if (scope3 !== authority()) throw new Error("Authority changed");
+  };
+  check2();
+  const execute = async () => {
+    if (endpoint === "agents.hosts") {
+      external_exports.object({}).strict().parse(args);
+      return (await client.devices(signal)).map(({ deviceId, name: name2, online }) => ({ hostId: deviceId, name: name2, online }));
+    }
+    if (endpoint === "agents.workspaces") return client.discoverToolWorkspaces(agentHostInput.parse(args).hostId, signal);
+    if (endpoint === "agents.sessions" && args.backend === "codex") {
+      const input4 = listCodexSessions.parse(args);
+      return client.listAgentCodexSessions(input4.hostId, input4.workspaceId, input4.offset, input4.limit, signal);
+    }
+    if (endpoint === "agents.history" && args.backend === "codex") {
+      const input4 = readCodexHistory.parse(args);
+      return client.readAgentCodexHistory(input4.hostId, input4.workspaceId, input4.sessionId, {
+        cursor: input4.cursor,
+        maxMessages: input4.maxMessages
+      }, signal);
+    }
+    if (endpoint === "agents.history") {
+      const input4 = readAgentHistory.parse(args);
+      return client.readAgentSessionHistory({
+        hostId: input4.hostId,
+        backend: input4.backend,
+        workspaceId: input4.workspaceId,
+        sessionId: input4.sessionId
+      }, {
+        cursor: input4.cursor,
+        maxMessages: input4.maxMessages
+      }, signal);
+    }
+    if (endpoint === "agents.models") {
+      const target3 = agentSessionTarget.parse(args);
+      return client.getAgentSessionModels(target3, signal);
+    }
+    if (endpoint === "agents.selectModel") {
+      const parsed = selectModelRequest.parse(args);
+      const target3 = {
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      };
+      return client.selectAgentSessionModel(target3, {
+        provider: parsed.provider,
+        model: parsed.model,
+        ...parsed.reasoningEffort === void 0 ? {} : { reasoningEffort: parsed.reasoningEffort }
+      }, signal);
+    }
+    if (endpoint === "agents.controls") {
+      const target3 = agentSessionTarget.parse(args);
+      return client.getAgentSessionControls(target3, signal);
+    }
+    if (endpoint === "agents.selectPermission") {
+      const parsed = selectPermissionRequest.parse(args);
+      return client.selectAgentSessionPermission({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.preset, signal);
+    }
+    if (endpoint === "agents.selectMode") {
+      const parsed = selectModeInput.parse(args);
+      return client.selectAgentSessionMode({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.modeId, signal);
+    }
+    if (endpoint === "agents.selectPreset") {
+      const parsed = selectPresetInput.parse(args);
+      return client.selectAgentSessionPreset({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.preset, signal);
+    }
+    if (endpoint === "agents.pendingInteractions") {
+      const target3 = agentSessionTarget.parse(args);
+      return client.getAgentPendingInteractions(target3, signal);
+    }
+    if (endpoint === "agents.respondApproval") {
+      const parsed = respondApprovalInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, "approval", parsed.operationId])).digest("hex");
+      return client.respondAgentApproval({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.requestHandle, parsed.decision, scopedOpId, signal);
+    }
+    if (endpoint === "agents.create" && args.backend === "codex") {
+      const parsed = createCodexInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, parsed.operationId])).digest("hex");
+      const receipt = await client.createAgentCodexSession(parsed.hostId, parsed.workspaceId, scopedOpId, signal);
+      return { ...receipt, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.send" && args.backend === "codex") {
+      const parsed = sendCodexInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, parsed.operationId])).digest("hex");
+      const receipt = await client.sendAgentCodexMessage({
+        hostId: parsed.hostId,
+        backend: "codex",
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.message, scopedOpId, signal, parsed.attachments);
+      return { ...receipt, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.send" && "attachments" in args && args.attachments !== void 0) {
+      const parsed = sendWithAttachmentsInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, parsed.operationId])).digest("hex");
+      const receipt = await client.sendAgentMessageWithAttachments({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.message, parsed.attachments, scopedOpId, signal);
+      return { ...receipt, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.interrupt" && args.backend === "codex") {
+      const parsed = interruptCodexInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, parsed.operationId])).digest("hex");
+      const receipt = await client.interruptAgentCodexSession({
+        hostId: parsed.hostId,
+        backend: "codex",
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, scopedOpId, signal);
+      return { ...receipt, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.receipt") {
+      const parsed = sessionToolInputs.remote_get_operation.parse(args);
+      const scopedId = hashAgentOperation("sha256").update(JSON.stringify([scope3, parsed.operationId])).digest("hex");
+      const codexReceipt = client.getAgentCodexReceipt(scopedId) ?? client.getAgentAttachmentSendReceipt(scopedId);
+      if (codexReceipt) return { ...codexReceipt, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.wait") {
+      const parsed = waitAgentInput.parse(args);
+      const codexTargets = parsed.targets.filter((t) => t.backend === "codex");
+      if (codexTargets.length > 0) {
+        const otherTargets = parsed.targets.filter((t) => t.backend !== "codex");
+        const groupStop = new AbortController();
+        const groupSignal = AbortSignal.any([signal, groupStop.signal]);
+        const byKey = /* @__PURE__ */ new Map();
+        const collect = (rows) => {
+          for (const row of rows) {
+            byKey.set(JSON.stringify([row.hostId, row.backend, row.workspaceId, row.sessionId]), row);
+          }
+        };
+        if (otherTargets.length > 0 && parsed.timeoutMs > 0) {
+          const codexPromise = client.waitAgentCodexSessions(codexTargets, parsed.timeoutMs, groupSignal);
+          const otherPromise = client.runSessionTool("remote_wait_sessions", { targets: otherTargets, timeoutMs: parsed.timeoutMs }, groupSignal);
+          let firstRejection;
+          let settled;
+          try {
+            await Promise.race([codexPromise, otherPromise]).catch((reason) => {
+              firstRejection = { reason };
+            });
+          } finally {
+            groupStop.abort();
+            settled = await Promise.allSettled([codexPromise, otherPromise]);
+          }
+          if (signal.aborted) throw signal.reason;
+          const [codexSettled, otherSettled] = settled;
+          if (codexSettled.status === "fulfilled") collect(codexSettled.value.sessions);
+          if (otherSettled.status === "fulfilled") {
+            const otherRows2 = Array.isArray(otherSettled.value.sessions) ? otherSettled.value.sessions : [];
+            collect(otherRows2);
+          }
+          if (codexSettled.status === "rejected" && otherSettled.status === "rejected") {
+            throw firstRejection ? firstRejection.reason : codexSettled.reason;
+          }
+          return {
+            sessions: parsed.targets.map((t) => byKey.get(JSON.stringify([t.hostId, t.backend, t.workspaceId, t.sessionId])) ?? { ...t, status: "unknown" })
+          };
+        }
+        let codexRes;
+        let otherRes;
+        try {
+          ;
+          [codexRes, otherRes] = await Promise.all([
+            client.waitAgentCodexSessions(codexTargets, parsed.timeoutMs, groupSignal),
+            otherTargets.length > 0 ? client.runSessionTool("remote_wait_sessions", { targets: otherTargets, timeoutMs: parsed.timeoutMs }, groupSignal) : Promise.resolve({ sessions: [] })
+          ]);
+        } catch (error62) {
+          groupStop.abort();
+          throw error62;
+        }
+        const otherRows = Array.isArray(otherRes.sessions) ? otherRes.sessions : [];
+        collect([...codexRes.sessions, ...otherRows]);
+        return {
+          sessions: parsed.targets.map((t) => byKey.get(JSON.stringify([t.hostId, t.backend, t.workspaceId, t.sessionId])) ?? { ...t, status: "unavailable" })
+        };
+      }
+    }
+    if (endpoint === "agents.queueAction") {
+      const parsed = queueActionInput.parse(args);
+      return client.updateAgentQueue({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.itemId, parsed.action, signal);
+    }
+    if (endpoint === "agents.steer") {
+      const parsed = steerCodexInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, parsed.operationId])).digest("hex");
+      const receipt = await client.steerAgentCodexMessage({
+        hostId: parsed.hostId,
+        backend: "codex",
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.message, scopedOpId, signal, parsed.attachments);
+      return { ...receipt, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.answerQuestion") {
+      const parsed = answerQuestionInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, "question", parsed.operationId])).digest("hex");
+      return client.answerAgentQuestion({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.requestId, parsed.answers, scopedOpId, signal);
+    }
+    if (endpoint === "agents.holdQuestionTimeout") {
+      const parsed = holdQuestionTimeoutInput.parse(args);
+      return client.holdAgentQuestionTimeout({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.requestId, signal);
+    }
+    if (endpoint === "agents.listDirectory") {
+      const parsed = listDirectoryInput.parse(args);
+      return client.listAgentDirectory(parsed.hostId, parsed.backend, parsed.path, signal);
+    }
+    if (endpoint === "agents.createWorkspace") {
+      const parsed = createWorkspaceInput.parse(args);
+      const idempotencyKey = parsed.operationId ? hashAgentOperation("sha256").update(JSON.stringify([scope3, "createWs", parsed.operationId])).digest("hex") : void 0;
+      return client.createAgentWorkspace(parsed.hostId, parsed.backend, parsed.path, parsed.title, signal, idempotencyKey);
+    }
+    if (endpoint === "agents.deleteWorkspace") {
+      const parsed = deleteWorkspaceInput.parse(args);
+      return client.deleteAgentWorkspace(parsed.hostId, parsed.backend, parsed.workspaceId, signal);
+    }
+    if (endpoint === "agents.renameSession") {
+      const parsed = renameSessionInput.parse(args);
+      return client.renameAgentSession({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.title, signal);
+    }
+    if (endpoint === "agents.pinSession") {
+      const parsed = pinSessionInput.parse(args);
+      return client.pinAgentSession({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.pinned, signal);
+    }
+    if (endpoint === "agents.archiveSession") {
+      const parsed = archiveSessionInput.parse(args);
+      return client.archiveAgentSession({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.archived, signal);
+    }
+    if (endpoint === "agents.forkSession") {
+      const parsed = forkSessionInput.parse(args);
+      return client.forkAgentSession({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, signal, parsed.atSeq);
+    }
+    if (endpoint === "agents.archivedSessions") {
+      const parsed = archivedSessionsInput.parse(args);
+      return client.listAgentArchivedSessions({
+        hostId: parsed.hostId,
+        backend: "harness",
+        workspaceId: parsed.workspaceId
+      }, parsed.offset, parsed.limit, signal);
+    }
+    if (endpoint === "agents.gitStatus") {
+      const parsed = gitStatusInput.parse(args);
+      return client.getAgentGitStatus({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, { scope: parsed.scope, turnId: parsed.turnId }, signal);
+    }
+    if (endpoint === "agents.gitDiff") {
+      const parsed = gitDiffInput.parse(args);
+      return client.getAgentGitDiff({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, { path: parsed.path, scope: parsed.scope, contextLines: parsed.contextLines, turnId: parsed.turnId }, signal);
+    }
+    if (endpoint === "agents.gitTurns") {
+      const parsed = gitTurnsInput.parse(args);
+      return client.getAgentGitTurns(parsed, signal);
+    }
+    if (endpoint === "agents.workspaceFilesList") {
+      const parsed = workspaceFilesListInput.parse(args);
+      return client.listAgentWorkspaceFiles({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.path, signal);
+    }
+    if (endpoint === "agents.workspaceFilesRead") {
+      const parsed = workspaceFilesReadInput.parse(args);
+      return client.readAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.path, parsed.offset, parsed.limit, signal);
+    }
+    if (endpoint === "agents.workspaceFilesDownload") {
+      const parsed = workspaceFilesDownloadInput.parse(args);
+      return client.downloadAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.path, signal);
+    }
+    if (endpoint === "agents.searchSessions") {
+      const parsed = searchSessionsInput.parse(args);
+      return client.searchAgentSessions({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId
+      }, parsed.query, signal);
+    }
+    if (endpoint === "agents.attachment") {
+      const parsed = readAttachmentInput.parse(args);
+      return client.readAgentAttachment({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.attachmentId, parsed.attachment, signal);
+    }
+    if (endpoint === "agents.commands") {
+      const target3 = agentSessionTarget.parse(args);
+      return client.listAgentCommands(target3, signal);
+    }
+    if (endpoint === "agents.compact") {
+      const parsed = compactSessionInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, "compact", parsed.operationId])).digest("hex");
+      const res = await client.compactAgentSession({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, scopedOpId, signal);
+      return { ...res, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.compactStatus") {
+      const parsed = compactStatusInput.parse(args);
+      return client.getAgentCompactionStatus({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.remoteOperationId, signal);
+    }
+    if (endpoint === "agents.fileReferences") {
+      const parsed = fileReferencesInput.parse(args);
+      return client.listAgentFileReferences({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.query, signal);
+    }
+    if (endpoint === "agents.uploadAttachment") {
+      const parsed = uploadAttachmentInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, "upload", parsed.operationId])).digest("hex");
+      const res = await client.uploadAgentAttachment({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, {
+        mediaType: parsed.mediaType,
+        ...parsed.name !== void 0 ? { name: parsed.name } : {},
+        data: parsed.data
+      }, scopedOpId, signal);
+      return { ...res, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.uploadFile") {
+      const parsed = uploadFileInput.parse(args);
+      const scopedOpId = hashAgentOperation("sha256").update(JSON.stringify([scope3, "uploadFile", parsed.operationId])).digest("hex");
+      const res = await client.uploadAgentWorkspaceFile({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, {
+        name: parsed.name,
+        data: parsed.data
+      }, scopedOpId, signal);
+      return { ...res, operationId: parsed.operationId };
+    }
+    if (endpoint === "agents.discardUpload") {
+      const parsed = discardUploadInput.parse(args);
+      return { discarded: client.discardAgentStagedUpload({
+        hostId: parsed.hostId,
+        backend: parsed.backend,
+        workspaceId: parsed.workspaceId,
+        sessionId: parsed.sessionId
+      }, parsed.receiptId) };
+    }
+    if (endpoint === "agents.open") {
+      if (args.backend === "codex") {
+        const target4 = openCodex.parse(args);
+        check2();
+        await client.openAgentCodexWorkspace(target4.hostId, target4.workspaceId, signal, check2, target4.sessionId);
+        return true;
+      }
+      const target3 = sessionToolInputs.remote_wait_sessions.shape.targets.element.parse(args);
+      if (target3.backend !== "harness") {
+        check2();
+        await client.openAgentSession(target3, signal, check2);
+        return true;
+      }
+      const result2 = await client.runSessionTool("remote_wait_sessions", { targets: [target3], timeoutMs: 0 }, signal);
+      const snapshot2 = external_exports.object({ sessions: external_exports.tuple([external_exports.object({
+        hostId: external_exports.literal(target3.hostId),
+        backend: external_exports.literal(target3.backend),
+        workspaceId: external_exports.literal(target3.workspaceId),
+        sessionId: external_exports.literal(target3.sessionId),
+        status: external_exports.enum(["idle", "running", "needs_user_input", "failed"])
+      })]) }).parse(result2);
+      check2();
+      await client.openAgentSession(target3, signal, check2);
+      return snapshot2.sessions[0].status;
+    }
+    for (const [route, operation] of agentOperations) {
+      if (route !== endpoint) continue;
+      if (operation === "remote_create_session" && "preset" in args) throw new Error("Unexpected preset");
+      const input4 = sessionToolInputs[operation].parse(args);
+      if (!("operationId" in input4)) return client.runSessionTool(operation, input4, signal);
+      const { operationId: operationId2 } = input4;
+      const scopedId = hashAgentOperation("sha256").update(JSON.stringify([scope3, operationId2])).digest("hex");
+      if (operation !== "remote_get_operation" && (client.getAgentCodexReceipt(scopedId) ?? client.getAgentAttachmentSendReceipt(scopedId))) {
+        return { operationId: operationId2, status: "rejected", reason: "OPERATION_ID_CONFLICT" };
+      }
+      try {
+        const receipt = await client.runSessionTool(operation, { ...input4, operationId: scopedId }, signal);
+        return { ...external_exports.object({
+          operationId: external_exports.literal(scopedId),
+          sessionId: external_exports.string().optional(),
+          status: external_exports.enum(["accepted", "rejected", "pending", "unknown", "not_found"]),
+          reason: external_exports.string().optional()
+        }).parse(receipt), operationId: operationId2 };
+      } catch (error62) {
+        if (operation !== "remote_get_operation" && error62 instanceof RemoteSessionToolError) {
+          const reason = error62.message.split(":", 1)[0];
+          if (refused2.has(reason)) return { operationId: operationId2, status: "rejected", reason };
+        }
+        throw error62;
+      }
+    }
+    throw new Error("Unsupported action");
+  };
+  const result = await execute();
+  check2();
+  return result;
+}
+
+// packages/plugin/src/client-runtime.ts
+import { createHash as hashAgentScope } from "node:crypto";
 
 // packages/plugin/src/terminal-carrier-compat.ts
 var identity2 = external_exports.string().regex(/^[A-Za-z0-9_:-]{1,256}$/);
@@ -104992,6 +106240,38 @@ function waitCancellable(promise2, signal) {
     );
   });
 }
+function raceAbort(promise2, signal) {
+  if (!signal) return promise2;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+  return new Promise((resolve13, reject) => {
+    const onAbort = () => reject(signal.reason ?? new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise2.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve13(value);
+      },
+      (error62) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error62);
+      }
+    );
+  });
+}
+function abortableDelay(ms, signal) {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+  return new Promise((resolve13, reject) => {
+    const timer2 = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve13();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer2);
+      reject(signal?.reason ?? new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 function isRemoteAlive(remote) {
   return remote.client.getStats?.().connected !== false;
 }
@@ -105096,6 +106376,28 @@ var ClientModeRuntime = class {
     return this.acquirePeerRemote(targetDeviceId, connectionSignal, { foreground: true, leaseKind: "tool" });
   }
   async handleControl(endpoint, payload, signal) {
+    if (endpoint.startsWith("agents.")) {
+      const startedAt = Date.now();
+      const meta3 = agentLogMeta(payload);
+      try {
+        const timeout = endpoint === "agents.selectModel" ? 285e3 : endpoint === "agents.history" || endpoint === "agents.models" ? 165e3 : 65e3;
+        const active2 = AbortSignal.any([signal, this.sessionLifetime.signal, this.agentLifetime.signal, AbortSignal.timeout(timeout)]);
+        const value = await agentControl(this, endpoint, payload, () => this.agentScope(), active2);
+        if (AGENT_INFO_LOG_ENDPOINTS.has(endpoint)) {
+          this.logger?.info("agent control ok", { endpoint, ...meta3, durationMs: Date.now() - startedAt });
+        }
+        return { ok: true, value };
+      } catch (error62) {
+        this.logger?.warn("agent control failed", {
+          endpoint,
+          ...meta3,
+          code: remoteRpcErrorCode(error62),
+          ...error62 instanceof Error && error62.name ? { errorName: error62.name } : {},
+          durationMs: Date.now() - startedAt
+        });
+        return fail(new ClientModeError("AGENT_REQUEST_FAILED", "Remote agent request unavailable."));
+      }
+    }
     if (endpoint === "workspace.download.ticket") {
       try {
         return { ok: true, value: this.workspaceDownload.issue(payload) };
@@ -105395,6 +106697,7 @@ var ClientModeRuntime = class {
       return;
     }
     const identity3 = await this.ensureIdentity();
+    await this.server.loadStoredPolicy?.().catch(() => void 0);
     this.gatewaySwitch.install();
     this.logger.info("client remote-mode identity ready", {
       deviceId: shortId(identity3.deviceId),
@@ -105421,7 +106724,13 @@ var ClientModeRuntime = class {
     this.defaultHostAuthorization = pending;
     return pending;
   }
-  invalidateHostEnrollment() {
+  invalidateHostEnrollment(signedOut = false) {
+    if (this.pendingWorkspaceSelection?.exact) this.pendingWorkspaceSelection = void 0;
+    this.agentLifetime.abort();
+    this.clearAllAgentInteractions();
+    this.agentInteractionOps.clear();
+    this.clearAgentCodexState();
+    if (!signedOut) this.agentLifetime = new AbortController();
     this.clientAuthorizationEpoch++;
     this.defaultHostAuthorization = void 0;
   }
@@ -105448,13 +106757,169 @@ var ClientModeRuntime = class {
       (endpoint, payload, signal) => this.handleControl(endpoint, payload, signal),
       webServer,
       void 0,
-      (ticket, response) => this.serveWorkspaceDownload(ticket, response)
+      (ticket, response) => this.serveWorkspaceDownload(ticket, response),
+      (payload, response, signal) => this.serveAgentStream(payload, response, signal)
     );
+  }
+  async serveAgentStream(payload, response, signal) {
+    const startedAt = Date.now();
+    let parsed;
+    try {
+      parsed = parseAgentStreamPayload(payload, () => this.agentScope());
+    } catch (error62) {
+      const code = error62 instanceof Error && error62.message === "Authority changed" ? 403 : 400;
+      this.logger?.warn("agent stream rejected", {
+        status: code,
+        code: remoteRpcErrorCode(error62),
+        ...error62 instanceof Error && error62.name ? { errorName: error62.name } : {}
+      });
+      response.writeHead(code);
+      response.end("unavailable");
+      return;
+    }
+    const { scope: scope3 } = parsed;
+    const streamMeta = {
+      backend: parsed.target.backend,
+      hostId: shortId(parsed.target.hostId),
+      sessionId: shortId(parsed.target.sessionId)
+    };
+    this.logger?.info("agent stream opened", streamMeta);
+    const stop = new AbortController();
+    const active2 = AbortSignal.any([signal, stop.signal, this.sessionLifetime.signal, this.agentLifetime.signal]);
+    let headersWritten = false;
+    const ensureHeaders = () => {
+      if (headersWritten || response.headersSent) return;
+      headersWritten = true;
+      response.writeHead(200, {
+        "content-type": "application/x-ndjson",
+        "cache-control": "no-store",
+        connection: "keep-alive",
+        "x-accel-buffering": "no"
+      });
+    };
+    const writeFrame = (frame) => {
+      if (active2.aborted || response.destroyed || response.writableEnded) {
+        stop.abort();
+        return;
+      }
+      if (scope3 !== this.agentScope()) {
+        stop.abort();
+        return;
+      }
+      try {
+        ensureHeaders();
+        response.write(`${JSON.stringify(frame)}
+`);
+      } catch {
+        stop.abort();
+      }
+    };
+    const heartbeat = setInterval(() => {
+      if (scope3 !== this.agentScope()) {
+        stop.abort();
+        return;
+      }
+      writeFrame({ type: "heartbeat" });
+    }, 15e3);
+    heartbeat.unref?.();
+    try {
+      await agentStream(this, payload, () => this.agentScope(), writeFrame, active2);
+    } catch (error62) {
+      if (!signal.aborted) {
+        this.logger?.warn("agent stream failed", {
+          ...streamMeta,
+          code: remoteRpcErrorCode(error62),
+          headersWritten,
+          durationMs: Date.now() - startedAt
+        });
+      }
+      if (!headersWritten && !response.headersSent && !response.writableEnded && !response.destroyed) {
+        const code = remoteRpcErrorCode(error62);
+        const status2 = error62 instanceof Error && error62.message === "Authority changed" ? 403 : code === "FEATURE_NOT_SUPPORTED" || code === "ACP_SESSION_TOOLS_UNAVAILABLE" || code === "WORKSPACE_NOT_FOUND" || code === "SESSION_NOT_IN_WORKSPACE" ? 404 : 503;
+        response.writeHead(status2);
+        response.end("unavailable");
+      }
+    } finally {
+      clearInterval(heartbeat);
+      stop.abort();
+      if (!response.writableEnded && !response.destroyed) response.end();
+      this.logger?.info("agent stream closed", {
+        ...streamMeta,
+        aborted: signal.aborted,
+        durationMs: Date.now() - startedAt
+      });
+    }
+  }
+  agentLifetime = new AbortController();
+  agentInstance = uuidV7();
+  agentInteractions = /* @__PURE__ */ new Map();
+  agentInteractionOps = /* @__PURE__ */ new Map();
+  agentCodexBlankThreads = /* @__PURE__ */ new Map();
+  agentCodexModels = /* @__PURE__ */ new Map();
+  agentCodexPermissions = /* @__PURE__ */ new Map();
+  agentCodexActiveTurns = /* @__PURE__ */ new Map();
+  agentCodexUsage = /* @__PURE__ */ new Map();
+  agentCodexCatalogCache;
+  agentCodexCatalogFlights;
+  agentCodexHistoryFlights;
+  agentCodexTransferChains;
+  agentWriteOps = /* @__PURE__ */ new Map();
+  agentCompactionOps = /* @__PURE__ */ new Map();
+  agentUploadOps = /* @__PURE__ */ new Map();
+  agentFileUploadOps = /* @__PURE__ */ new Map();
+  agentStagedUploads = /* @__PURE__ */ new Map();
+  pruneAgentStagedUploads() {
+    const cutoff = Date.now() - 30 * 60 * 1e3;
+    for (const [id7, entry2] of this.agentStagedUploads) {
+      if (entry2.createdAt < cutoff) this.agentStagedUploads.delete(id7);
+    }
+  }
+  clearAgentCodexState() {
+    this.agentCodexBlankThreads.clear();
+    this.agentCodexModels.clear();
+    this.agentCodexPermissions.clear();
+    this.agentCodexActiveTurns.clear();
+    this.agentCodexUsage.clear();
+    this.agentCodexCatalogCache?.clear();
+    this.agentCodexCatalogFlights?.clear();
+    this.agentCodexHistoryFlights?.clear();
+    this.agentCodexTransferChains?.clear();
+    this.agentWriteOps.clear();
+    this.agentCompactionOps.clear();
+    this.agentUploadOps.clear();
+    this.agentFileUploadOps.clear();
+    this.agentStagedUploads.clear();
+  }
+  agentScope() {
+    const authorization = this.server.currentAuthorization?.();
+    const principal = authorization ? authorization.account || authorization.method : void 0;
+    const host = this.host?.hostStatus();
+    if (!principal || !this.identity || !this.config.serverUrl || this.closed || this.clientAuthRequired || this.agentLifetime.signal.aborted || host?.pairingHostOnly || host?.error && HOST_AUTHORIZATION_ERRORS.has(host.error)) return void 0;
+    const key = hashAgentScope("sha256").update(JSON.stringify([
+      this.config.serverUrl,
+      "client",
+      this.identity.deviceId,
+      principal
+    ])).digest("hex");
+    return [key, this.agentInstance, this.clientAuthorizationEpoch].join(".");
+  }
+  async openAgentSession(target3, signal, assertAuthority) {
+    const { hostId, backend, workspaceId, sessionId } = target3;
+    assertAuthority?.();
+    if (backend === "harness") await this.setMode("remote", hostId, signal, assertAuthority);
+    else await this.withToolRemote(hostId, signal, (remote, active2) => this.selectAcpWorkspace(remote, workspaceId, active2, backend, sessionId, assertAuthority));
+    signal.throwIfAborted();
+    assertAuthority?.();
+    if (this.connected?.target.deviceId !== hostId || this.status().backend !== backend) {
+      throw new ClientModeError("CANCELLED", "Selection changed.");
+    }
+    this.pendingWorkspaceSelection = { targetDeviceId: hostId, workspaceId, backend, sessionId, exact: true };
   }
   status() {
     const targetStatus = this.gatewaySwitch.status();
     return {
       available: this.config.serverUrl !== void 0,
+      agentScope: this.agentScope(),
       identityReady: this.identity !== void 0,
       deviceId: this.identity?.deviceId,
       deviceName: this.identity?.name,
@@ -105622,8 +107087,11 @@ var ClientModeRuntime = class {
     return result;
   }
   async clearClientAuthorization() {
-    this.invalidateHostEnrollment();
+    this.invalidateHostEnrollment(true);
     this.sessionTools.invalidate();
+    this.clearAllAgentInteractions();
+    this.agentInteractionOps.clear();
+    this.clearAgentCodexState();
     this.abortSessionLifetime();
     const cleanup = Promise.allSettled([this.leaveRemote(), this.closeAllPooledConnections()]);
     this.codexOpenedSessions.clear();
@@ -105689,7 +107157,7 @@ var ClientModeRuntime = class {
       }
     });
   }
-  async setMode(mode2, targetDeviceId, signal) {
+  async setMode(mode2, targetDeviceId, signal, assertAuthority) {
     if (mode2 === "local") {
       await this.leaveRemote();
       this.logger.info("Harness target switched", { mode: "local" });
@@ -105698,10 +107166,19 @@ var ClientModeRuntime = class {
     if (targetDeviceId === void 0 || targetDeviceId.length === 0) {
       throw new ClientModeError("INVALID_MESSAGE", "A targetDeviceId is required for remote mode.");
     }
+    assertAuthority?.();
     signal = this.beginSelection(signal);
     const lifetime2 = this.remoteLifetime.signal;
     const { remote: next, release } = await this.acquireForegroundRemote(targetDeviceId, signal);
     let committed = false;
+    const checkAuthority = () => {
+      try {
+        assertAuthority?.();
+      } catch (error62) {
+        this.connection.clearConnectionProgress(next.progressRunId);
+        throw error62;
+      }
+    };
     try {
       try {
         this.assertRemoteCompatible(next);
@@ -105712,8 +107189,10 @@ var ClientModeRuntime = class {
       const previous = this.connected;
       await this.closePreview();
       if (signal.aborted || lifetime2.aborted || this.closed) {
+        this.connection.clearConnectionProgress(next.progressRunId);
         throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
       }
+      checkAuthority();
       this.pinUiRemote(next);
       committed = true;
       this.connected = next;
@@ -105722,8 +107201,10 @@ var ClientModeRuntime = class {
       this.pendingWorkspaceSelection = void 0;
       await this.closeCodexVirtual();
       this.assertRemoteCurrent(next, signal);
+      checkAuthority();
       await this.closeCursorVirtual();
       this.assertRemoteCurrent(next, signal);
+      checkAuthority();
       this.selectRemoteTarget(next);
       await this.codexStreamBridge.closeCodexStreams(previous?.client);
       if (previous !== void 0 && previous !== next) {
@@ -105766,8 +107247,13 @@ var ClientModeRuntime = class {
           for (const row of await query()) {
             workspaces.push({ backend, workspaceId: row.workspaceId, path: row.path, title: row.title });
           }
-        } catch {
+        } catch (error62) {
           activeSignal.throwIfAborted();
+          this.logger?.warn("agent workspace discovery failed", {
+            backend,
+            hostId: shortId(targetDeviceId),
+            code: remoteRpcErrorCode(error62)
+          });
           unavailable4.push({ backend, code: "BACKEND_UNAVAILABLE" });
         }
       };
@@ -105852,9 +107338,3881 @@ var ClientModeRuntime = class {
   async openCodexWorkspace(targetDeviceId, workspaceId, signal) {
     const generation = ++this.codexOpenGeneration;
     const remote = await this.ensureConnected(targetDeviceId, signal, () => this.codexOpenGeneration === generation);
+    return this.selectCodexWorkspace(remote, workspaceId, generation, signal);
+  }
+  sharedAgentLifetimeSignal() {
+    const signals = [this.sessionLifetime?.signal, this.agentLifetime?.signal].filter((s) => s !== void 0);
+    if (signals.length === 0) return void 0;
+    return signals.length === 1 ? signals[0] : AbortSignal.any(signals);
+  }
+  async loadAgentCodexCatalog(hostId, codex, signal, forceRefresh = false) {
+    const cache = this.agentCodexCatalogCache ??= /* @__PURE__ */ new Map();
+    const flights = this.agentCodexCatalogFlights ??= /* @__PURE__ */ new Map();
+    const now = Date.now();
+    if (!forceRefresh) {
+      const hit = cache.get(hostId);
+      if (hit && now - hit.loadedAt < 2e3) {
+        return { catalog: hit.catalog, fromCache: true };
+      }
+      const inFlight = flights.get(hostId);
+      if (inFlight) {
+        return { catalog: await raceAbort(inFlight, signal), fromCache: false };
+      }
+    }
+    const flightSignal = this.sharedAgentLifetimeSignal();
+    const flight = loadCatalog(codex, flightSignal).then((catalog) => {
+      if (cache.has(hostId)) cache.delete(hostId);
+      else if (cache.size >= 32) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== void 0) cache.delete(oldest);
+      }
+      cache.set(hostId, { catalog, loadedAt: Date.now() });
+      return catalog;
+    });
+    if (!forceRefresh) {
+      flights.set(hostId, flight);
+      void flight.finally(() => {
+        if (flights.get(hostId) === flight) flights.delete(hostId);
+      }).catch(() => void 0);
+    }
+    return { catalog: await raceAbort(flight, signal), fromCache: false };
+  }
+  async runCodexTransfer(hostId, signal, fn) {
+    const chains = this.agentCodexTransferChains ??= /* @__PURE__ */ new Map();
+    const prev = chains.get(hostId) ?? Promise.resolve();
+    let release;
+    const next = new Promise((resolve13) => {
+      release = resolve13;
+    });
+    const chained = prev.then(() => next);
+    chains.set(hostId, chained);
+    try {
+      await raceAbort(prev, signal);
+      signal.throwIfAborted();
+      try {
+        return await fn();
+      } catch (error62) {
+        if (signal.aborted || remoteRpcErrorCode(error62) !== "RATE_LIMITED") throw error62;
+        this.logger?.warn("agent codex transfer rate-limited; retrying", { hostId: shortId(hostId) });
+        await abortableDelay(250, signal);
+        return await fn();
+      }
+    } finally {
+      release();
+      if (chains.get(hostId) === chained) chains.delete(hostId);
+    }
+  }
+  async listAgentCodexSessions(hostId, workspaceId, offset2, limit, signal) {
+    return this.withToolRemote(hostId, signal, async (remote, active2) => {
+      if (!remote.features.codex) {
+        await this.refreshRemoteFeatures?.(remote).catch(() => void 0);
+      }
+      if (!remote.features.codex) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+      }
+      const codex = new CodexRemoteClient(remote.client);
+      let { catalog, fromCache } = await this.loadAgentCodexCatalog(hostId, codex, active2, false);
+      let workspace2 = catalog.workspaces.find((item) => item.workspaceId === workspaceId);
+      if (workspace2 === void 0 && fromCache) {
+        ;
+        ({ catalog } = await this.loadAgentCodexCatalog(hostId, codex, active2, true));
+        workspace2 = catalog.workspaces.find((item) => item.workspaceId === workspaceId);
+      }
+      if (workspace2 === void 0) {
+        throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX workspace is no longer available.");
+      }
+      const allowed = new Set(workspace2.sessionIds);
+      const owned = catalog.sessions.filter((item) => allowed.has(item.id)).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      const slice = owned.slice(offset2, offset2 + limit).map((item) => ({
+        sessionId: item.id,
+        title: (item.title ?? item.preview ?? "").slice(0, 500),
+        running: item.status === "running" || item.status === "waiting",
+        blank: false,
+        updatedAt: item.updatedAt
+      }));
+      return {
+        hostId,
+        backend: "codex",
+        workspaceId,
+        sessions: slice,
+        nextOffset: offset2 + slice.length < owned.length ? offset2 + slice.length : null
+      };
+    });
+  }
+  async verifyCodexWorkspace(remote, hostId, workspaceId, sessionId, signal) {
+    if (!remote.features.codex) {
+      await this.refreshRemoteFeatures?.(remote).catch(() => void 0);
+    }
+    if (!remote.features.codex) {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+    }
+    const parsed = sessionId === void 0 ? void 0 : parseCodexSessionId(sessionId);
+    if (sessionId !== void 0 && !parsed) {
+      throw new ClientModeError("CODEX_SESSION_INVALID", "The CodeX session identifier is invalid.");
+    }
+    const codex = new CodexRemoteClient(remote.client);
+    let { catalog, fromCache } = await this.loadAgentCodexCatalog(hostId, codex, signal, false);
+    let workspace2 = catalog.workspaces.find((item) => item.workspaceId === workspaceId);
+    if (workspace2 === void 0 && fromCache) {
+      ;
+      ({ catalog, fromCache } = await this.loadAgentCodexCatalog(hostId, codex, signal, true));
+      workspace2 = catalog.workspaces.find((item) => item.workspaceId === workspaceId);
+    }
+    if (workspace2 === void 0) {
+      throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX workspace is no longer available.");
+    }
+    let isBlank = false;
+    if (sessionId !== void 0) {
+      const blankKey = `${hostId}\0${sessionId}`;
+      let inCatalog = workspace2.sessionIds.includes(sessionId);
+      isBlank = !inCatalog && this.agentCodexBlankThreads.get(blankKey)?.workspaceId === workspaceId;
+      if (!inCatalog && !isBlank && fromCache) {
+        ;
+        ({ catalog } = await this.loadAgentCodexCatalog(hostId, codex, signal, true));
+        workspace2 = catalog.workspaces.find((item) => item.workspaceId === workspaceId);
+        if (workspace2 === void 0) {
+          throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX workspace is no longer available.");
+        }
+        inCatalog = workspace2.sessionIds.includes(sessionId);
+        isBlank = !inCatalog && this.agentCodexBlankThreads.get(blankKey)?.workspaceId === workspaceId;
+      }
+      if (!inCatalog && !isBlank) {
+        throw new ClientModeError("SESSION_NOT_IN_WORKSPACE", "The selected CodeX session does not belong to this workspace.");
+      }
+      if (inCatalog) this.agentCodexBlankThreads.delete(blankKey);
+    }
+    const catalogSession = sessionId === void 0 ? void 0 : catalog.sessions.find((item) => item.id === sessionId);
+    return { codex, catalog, workspace: workspace2, parsed, isBlank, catalogSession };
+  }
+  async readCodexPage(codex, threadId, sessionId, options, isBlank, signal, meta3) {
+    const maxMessages = options.maxMessages ?? AGENT_HISTORY_DEFAULT_MESSAGES;
+    const maxBytes2 = 512 * 1024;
+    const hostId = meta3?.hostId ?? "";
+    const flightKey = JSON.stringify([
+      hostId,
+      threadId,
+      options.cursor?.beforeSeq ?? null,
+      options.cursor?.throughSeq ?? null,
+      maxMessages
+    ]);
+    const flights = this.agentCodexHistoryFlights ??= /* @__PURE__ */ new Map();
+    const existingFlight = flights.get(flightKey);
+    if (existingFlight) {
+      return raceAbort(existingFlight, signal);
+    }
+    const flightSignal = this.sharedAgentLifetimeSignal() ?? signal;
+    const loadPage = async () => {
+      let rawPage;
+      try {
+        rawPage = asRecord3(await this.runCodexTransfer(hostId, flightSignal, () => codex.request("dsh/sessionHistory", {
+          threadId,
+          ...options.cursor ? { beforeSeq: options.cursor.beforeSeq, throughSeq: options.cursor.throughSeq } : {},
+          maxMessages
+        }, flightSignal)));
+      } catch (error62) {
+        if (flightSignal.aborted) throw error62;
+        if (isBlank && remoteRpcErrorCode(error62) === "CODEX_UPSTREAM_ERROR") {
+          return {
+            header: { version: 1, id: sessionId, createdAt: Date.now() },
+            cursor: -1,
+            nextTurn: 0,
+            records: [],
+            hasMore: false
+          };
+        }
+        if (!isLegacySessionHistoryUnsupported(error62)) {
+          this.logger?.warn("agent codex history read failed", {
+            hostId: shortId(hostId),
+            sessionId: shortId(sessionId),
+            stage: "dsh/sessionHistory",
+            code: remoteRpcErrorCode(error62)
+          });
+          throw error62;
+        }
+        this.logger?.info("agent codex history fallback to thread/read", {
+          hostId: shortId(hostId),
+          sessionId: shortId(sessionId),
+          code: remoteRpcErrorCode(error62)
+        });
+        let thread;
+        try {
+          const readRes = asRecord3(await this.runCodexTransfer(hostId, flightSignal, () => codex.request("thread/read", { threadId, includeTurns: true }, flightSignal)));
+          thread = asRecord3(readRes.thread);
+        } catch (readError) {
+          if (flightSignal.aborted) throw readError;
+          if (isBlank && remoteRpcErrorCode(readError) === "CODEX_UPSTREAM_ERROR") {
+            return {
+              header: { version: 1, id: sessionId, createdAt: Date.now() },
+              cursor: -1,
+              nextTurn: 0,
+              records: [],
+              hasMore: false
+            };
+          }
+          this.logger?.warn("agent codex history read failed", {
+            hostId: shortId(hostId),
+            sessionId: shortId(sessionId),
+            stage: "thread/read",
+            code: remoteRpcErrorCode(readError)
+          });
+          throw readError;
+        }
+        if (thread.id !== threadId) {
+          throw new ClientModeError("INVALID_MESSAGE", "CodeX returned an invalid Thread history.");
+        }
+        const projected = projectCodexNativeHistory(thread, sessionId, "legacy");
+        rawPage = paginateCodexNativeHistory(projected, {
+          beforeSeq: options.cursor?.beforeSeq,
+          throughSeq: options.cursor?.throughSeq,
+          maxMessages,
+          maxBytes: maxBytes2
+        });
+      }
+      if (!isCodexNativeHistoryPage(rawPage, sessionId)) {
+        throw new ClientModeError("INVALID_MESSAGE", "CodeX Remote returned an invalid paginated History.");
+      }
+      if (meta3?.hostId && meta3.workspaceId) {
+        const targetKey = agentTargetKey({ hostId: meta3.hostId, backend: "codex", workspaceId: meta3.workspaceId, sessionId });
+        const rawObj = asRecord3(rawPage);
+        const preset = rawObj.permissionPreset;
+        if (this.agentCodexPermissions && (preset === "workspace-write" || preset === "danger-full-access")) {
+          this.setBoundedCodexMap(this.agentCodexPermissions, targetKey, preset, 256);
+        }
+        if (this.agentCodexUsage) {
+          const cp = parseContextPressure(rawObj.contextPressure);
+          const tu = parseTokenUsage(rawObj.tokenUsage);
+          if (cp || tu) {
+            this.setBoundedCodexMap(this.agentCodexUsage, targetKey, {
+              ...cp ? { contextPressure: cp } : {},
+              ...tu ? { tokenUsage: tu } : {}
+            }, 256);
+          }
+        }
+      }
+      const page = enforceCodexHistoryPageBudget(rawPage, { maxMessages, maxBytes: maxBytes2 });
+      for (const entry2 of page.records) {
+        const ev = asRecord3(asRecord3(entry2).event);
+        if (!Number.isSafeInteger(ev.seq) || ev.seq < 0 || typeof ev.type !== "string") {
+          throw new ClientModeError("INVALID_MESSAGE", "CodeX Remote returned an invalid History record.");
+        }
+      }
+      if (options.cursor && page.records.some((entry2) => entry2.event.seq >= options.cursor.beforeSeq)) {
+        throw new ClientModeError("INVALID_HISTORY_PAGE", "Invalid CodeX history page.");
+      }
+      return page;
+    };
+    const flight = loadPage();
+    flights.set(flightKey, flight);
+    void flight.finally(() => {
+      if (flights.get(flightKey) === flight) flights.delete(flightKey);
+    }).catch(() => void 0);
+    return raceAbort(flight, signal);
+  }
+  setBoundedCodexMap(map2, key, value, limit) {
+    if (map2.has(key)) map2.delete(key);
+    else if (map2.size >= limit) {
+      const oldest = map2.keys().next().value;
+      if (oldest !== void 0) map2.delete(oldest);
+    }
+    map2.set(key, value);
+  }
+  codexStatusFrom(catalogStatus, page, isTailPage = true) {
+    let status2 = catalogStatus === "waiting" ? "needs_user_input" : catalogStatus === "running" ? "running" : catalogStatus === "failed" ? "failed" : "idle";
+    if (page && status2 === "idle" && typeof page.activeTurnId === "string" && page.activeTurnId.length > 0) {
+      status2 = "running";
+    } else if (page && status2 === "idle" && isTailPage) {
+      for (let index = page.records.length - 1; index >= 0; index -= 1) {
+        const event2 = page.records[index].event;
+        if (event2.type !== "turn/end") continue;
+        const reason = asRecord3(event2.data).reason;
+        if (reason === "error" || reason === "failed" || asRecord3(reason).kind === "error" || asRecord3(reason).kind === "failed") {
+          status2 = "failed";
+        }
+        break;
+      }
+    }
+    return status2;
+  }
+  readAgentSessionHistory(target3, options, signal) {
+    return this.sessionTools.readForDesktop(
+      {
+        ...target3,
+        ...options.cursor === void 0 ? {} : { cursor: options.cursor },
+        maxMessages: options.maxMessages ?? AGENT_HISTORY_DEFAULT_MESSAGES
+      },
+      signal,
+      MAX_STREAM_SNAPSHOT_BUDGET
+    );
+  }
+  async readAgentCodexHistory(hostId, workspaceId, sessionId, options, signal) {
+    return this.withToolRemote(hostId, signal, async (remote, active2) => {
+      const { codex, parsed, isBlank, catalogSession } = await this.verifyCodexWorkspace(
+        remote,
+        hostId,
+        workspaceId,
+        sessionId,
+        active2
+      );
+      const page = await this.readCodexPage(codex, parsed.threadId, sessionId, options, isBlank, active2, { hostId, workspaceId });
+      const targetKey = agentTargetKey({ hostId, backend: "codex", workspaceId, sessionId });
+      if (typeof page.activeTurnId === "string" && page.activeTurnId.length > 0) {
+        this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey, page.activeTurnId, 256);
+      } else if (options.cursor === void 0) {
+        this.agentCodexActiveTurns.delete(targetKey);
+      }
+      const maxSeq = page.records.reduce((max, entry2) => Math.max(max, entry2.event.seq), -1);
+      const throughSeq = options.cursor?.throughSeq ?? Math.max(page.cursor, maxSeq);
+      const effectiveHasMore = page.hasMore && (page.records.length === 0 || page.records[0].event.seq > 0);
+      const history2 = boundedHistory(
+        page.records,
+        effectiveHasMore,
+        throughSeq,
+        MAX_STREAM_SNAPSHOT_BUDGET
+      );
+      const status2 = this.codexStatusFrom(catalogSession?.status, page, options.cursor === void 0);
+      return {
+        hostId,
+        backend: "codex",
+        workspaceId,
+        sessionId,
+        status: status2,
+        ...history2
+      };
+    });
+  }
+  runAgentCodexOp(scopedOperationId, fingerprint3, sessionId, work) {
+    if (this.sessionTools?.hasOperation(scopedOperationId)) {
+      return Promise.resolve({ operationId: scopedOperationId, status: "rejected", reason: "OPERATION_ID_CONFLICT" });
+    }
+    const existing = this.agentWriteOps.get(scopedOperationId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint3) {
+        return Promise.resolve({ operationId: scopedOperationId, status: "rejected", reason: "OPERATION_ID_CONFLICT" });
+      }
+      return existing.pending;
+    }
+    if (this.agentWriteOps.size >= 1024) {
+      return Promise.resolve({ operationId: scopedOperationId, status: "rejected", reason: "OPERATION_RECEIPT_LIMIT" });
+    }
+    const receipt = {
+      operationId: scopedOperationId,
+      ...sessionId === void 0 ? {} : { sessionId },
+      status: "pending"
+    };
+    const entry2 = { fingerprint: fingerprint3, receipt, pending: void 0 };
+    entry2.pending = Promise.resolve().then(() => work(receipt)).then(
+      (settled) => {
+        Object.assign(receipt, settled);
+        return receipt;
+      },
+      () => {
+        receipt.status = "unknown";
+        return receipt;
+      }
+    );
+    this.agentWriteOps.set(scopedOperationId, entry2);
+    return entry2.pending;
+  }
+  createAgentCodexSession(hostId, workspaceId, scopedOpId, signal) {
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify(["codex.create", hostId, workspaceId])).digest("hex");
+    return this.runAgentCodexOp(scopedOpId, fingerprint3, void 0, async (receipt) => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(hostId, signal, async (remote, active2) => {
+          const { codex, workspace: workspace2 } = await this.verifyCodexWorkspace(remote, hostId, workspaceId, void 0, active2);
+          const directory = await loadModelDirectory(codex, active2);
+          active2.throwIfAborted();
+          dispatched = true;
+          const result = asRecord3(await codex.request("thread/start", {
+            cwd: workspace2.path,
+            model: directory.default.model,
+            permissionPreset: "workspace-write"
+          }, active2));
+          const rawThread = asRecord3(result.thread);
+          const projected = projectCodexThread({ ...rawThread, cwd: workspace2.path, turns: Array.isArray(rawThread.turns) ? rawThread.turns : [] });
+          if (!projected) return { ...receipt, status: "unknown" };
+          const blankKey = `${hostId}\0${projected.id}`;
+          this.setBoundedCodexMap(this.agentCodexBlankThreads, blankKey, {
+            hostId,
+            workspaceId,
+            cwd: workspace2.path,
+            createdAt: Date.now()
+          }, 64);
+          const targetKey = agentTargetKey({ hostId, backend: "codex", workspaceId, sessionId: projected.id });
+          this.setBoundedCodexMap(this.agentCodexModels, targetKey, directory.default, 256);
+          const effectivePerm = codexPermissionPresetFromResponse(result) ?? "workspace-write";
+          this.setBoundedCodexMap(this.agentCodexPermissions, targetKey, effectivePerm, 256);
+          this.agentCodexCatalogCache?.delete(hostId);
+          return { ...receipt, sessionId: projected.id, status: "accepted" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentWriteOps.delete(scopedOpId);
+          return { ...receipt, status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { ...receipt, status: "unknown" };
+      }
+    });
+  }
+  sendAgentCodexMessage(target3, message, scopedOpId, signal, attachments) {
+    const receiptIds = attachments?.map((a) => a.receiptId) ?? [];
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "codex.send",
+      target3.hostId,
+      target3.workspaceId,
+      target3.sessionId,
+      message,
+      receiptIds
+    ])).digest("hex");
+    return this.runAgentCodexOp(scopedOpId, fingerprint3, target3.sessionId, async (receipt) => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          const { codex, parsed, isBlank, catalogSession } = await this.verifyCodexWorkspace(
+            remote,
+            target3.hostId,
+            target3.workspaceId,
+            target3.sessionId,
+            active2
+          );
+          const targetKey = agentTargetKey(target3);
+          if (catalogSession?.status === "running" || catalogSession?.status === "waiting" || this.agentCodexActiveTurns.has(targetKey)) {
+            this.agentWriteOps.delete(scopedOpId);
+            return { ...receipt, status: "rejected", reason: "CODEX_SESSION_BUSY" };
+          }
+          const staged = [];
+          if (receiptIds.length > 0) {
+            this.pruneAgentStagedUploads();
+            const limits = this.computeAgentUploadLimits(remote, "codex");
+            let totalBytes = 0;
+            for (const rid of receiptIds) {
+              const entry2 = this.agentStagedUploads.get(rid);
+              if (!entry2 || entry2.targetKey !== targetKey) {
+                this.agentWriteOps.delete(scopedOpId);
+                return { ...receipt, status: "rejected", reason: "ATTACHMENT_EXPIRED" };
+              }
+              totalBytes += entry2.bytes;
+              if (totalBytes > limits.maxMessageBytes) {
+                this.agentWriteOps.delete(scopedOpId);
+                return { ...receipt, status: "rejected", reason: "UPLOAD_TOO_LARGE" };
+              }
+              staged.push({ mediaType: entry2.mediaType, data: entry2.data });
+            }
+          }
+          const knownSelection = this.agentCodexModels.get(targetKey) ?? (catalogSession?.model ? {
+            provider: CODEX_PROVIDER,
+            model: catalogSession.model,
+            ...catalogSession.reasoningEffort ? { reasoningEffort: catalogSession.reasoningEffort } : {}
+          } : void 0);
+          const selection = knownSelection ?? (await loadModelDirectory(codex, active2)).default;
+          let permission = this.agentCodexPermissions.get(targetKey);
+          if (!isBlank) {
+            const resumeRes = await codex.request("thread/resume", {
+              threadId: parsed.threadId,
+              model: selection.model
+            }, active2);
+            const serverPreset = codexPermissionPresetFromResponse(resumeRes);
+            if (permission === void 0 && serverPreset !== void 0) {
+              permission = serverPreset;
+              this.setBoundedCodexMap(this.agentCodexPermissions, targetKey, serverPreset, 256);
+            }
+          }
+          active2.throwIfAborted();
+          for (const rid of receiptIds) this.agentStagedUploads.delete(rid);
+          const input4 = [
+            ...message.trim().length > 0 ? [{ type: "text", text: message }] : [],
+            ...staged.map((s) => ({ type: "image", mediaType: s.mediaType, data: s.data }))
+          ];
+          dispatched = true;
+          const started = asRecord3(await codex.request("turn/start", {
+            threadId: parsed.threadId,
+            input: input4,
+            ...codexModelParams(selection),
+            ...permission === void 0 ? {} : { permissionPreset: permission }
+          }, active2));
+          const turnId = asRecord3(started.turn).id;
+          if (typeof turnId === "string" && turnId.length > 0) {
+            this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey, turnId, 256);
+          }
+          this.agentCodexBlankThreads.delete(`${target3.hostId}\0${target3.sessionId}`);
+          return { ...receipt, status: "accepted" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentWriteOps.delete(scopedOpId);
+          return { ...receipt, status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { ...receipt, status: "unknown" };
+      }
+    });
+  }
+  updateAgentQueue(target3, itemId, action, signal) {
+    if (target3.backend !== "harness") {
+      return Promise.reject(new ClientModeError("INVALID_MESSAGE", "Queue actions are only supported for Harness sessions."));
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const res = await gateway.dispatch("session/updateQueue", {
+        args: {
+          request: {
+            sessionId: target3.sessionId,
+            itemId,
+            action: { kind: action }
+          }
+        }
+      }, active2);
+      if (res.ok) return { status: "accepted" };
+      const code = res.error?.code ?? "";
+      const message = typeof res.error?.message === "string" ? res.error.message : "";
+      if (code === "queue-item-not-found" || code === "session/queue-item-not-found" || code === "queue_item_not_found" || /queue[\s_-]*item.*not[\s_-]*found/i.test(message)) {
+        return { status: "not_found" };
+      }
+      return { status: "rejected", reason: code || "QUEUE_ACTION_FAILED" };
+    });
+  }
+  steerAgentCodexMessage(target3, message, scopedOpId, signal, attachments) {
+    const receiptIds = attachments?.map((a) => a.receiptId) ?? [];
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "codex.steer",
+      target3.hostId,
+      target3.workspaceId,
+      target3.sessionId,
+      message,
+      receiptIds
+    ])).digest("hex");
+    return this.runAgentCodexOp(scopedOpId, fingerprint3, target3.sessionId, async (receipt) => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          const { codex, parsed, isBlank, catalogSession } = await this.verifyCodexWorkspace(
+            remote,
+            target3.hostId,
+            target3.workspaceId,
+            target3.sessionId,
+            active2
+          );
+          const targetKey = agentTargetKey(target3);
+          if (catalogSession?.status === "waiting") {
+            this.agentWriteOps.delete(scopedOpId);
+            return { ...receipt, status: "rejected", reason: "CODEX_SESSION_WAITING" };
+          }
+          const savedStaged = [];
+          const staged = [];
+          if (receiptIds.length > 0) {
+            this.pruneAgentStagedUploads();
+            const limits = this.computeAgentUploadLimits(remote, "codex");
+            let totalBytes = 0;
+            for (const rid of receiptIds) {
+              const entry2 = this.agentStagedUploads.get(rid);
+              if (!entry2 || entry2.targetKey !== targetKey) {
+                this.agentWriteOps.delete(scopedOpId);
+                return { ...receipt, status: "rejected", reason: "ATTACHMENT_EXPIRED" };
+              }
+              totalBytes += entry2.bytes;
+              if (totalBytes > limits.maxMessageBytes) {
+                this.agentWriteOps.delete(scopedOpId);
+                return { ...receipt, status: "rejected", reason: "UPLOAD_TOO_LARGE" };
+              }
+              savedStaged.push({ rid, entry: entry2 });
+              staged.push({ mediaType: entry2.mediaType, data: entry2.data });
+            }
+          }
+          let activeTurnId2 = this.agentCodexActiveTurns.get(targetKey);
+          if (!activeTurnId2 && catalogSession?.status === "running") {
+            const page = await this.readCodexPage(
+              codex,
+              parsed.threadId,
+              target3.sessionId,
+              { maxMessages: 1 },
+              isBlank,
+              active2,
+              { hostId: target3.hostId, workspaceId: target3.workspaceId }
+            ).catch(() => void 0);
+            if (page?.activeTurnId) {
+              activeTurnId2 = page.activeTurnId;
+              this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey, activeTurnId2, 256);
+            } else {
+              this.agentWriteOps.delete(scopedOpId);
+              return { ...receipt, status: "rejected", reason: "CODEX_SESSION_BUSY" };
+            }
+          }
+          const knownSelection = this.agentCodexModels.get(targetKey) ?? (catalogSession?.model ? {
+            provider: CODEX_PROVIDER,
+            model: catalogSession.model,
+            ...catalogSession.reasoningEffort ? { reasoningEffort: catalogSession.reasoningEffort } : {}
+          } : void 0);
+          const selection = knownSelection ?? (await loadModelDirectory(codex, active2)).default;
+          let permission = this.agentCodexPermissions.get(targetKey);
+          active2.throwIfAborted();
+          const input4 = [
+            ...message.trim().length > 0 ? [{ type: "text", text: message }] : [],
+            ...staged.map((s) => ({ type: "image", mediaType: s.mediaType, data: s.data }))
+          ];
+          if (activeTurnId2) {
+            for (const { rid } of savedStaged) this.agentStagedUploads.delete(rid);
+            dispatched = true;
+            try {
+              await codex.request("turn/steer", {
+                threadId: parsed.threadId,
+                expectedTurnId: activeTurnId2,
+                input: input4
+              }, active2);
+              return { ...receipt, status: "accepted" };
+            } catch (steerError) {
+              const code = remoteRpcErrorCode(steerError);
+              const msg = steerError instanceof Error ? steerError.message : "";
+              const isTransportUncertainty = active2.aborted || code === "TIMEOUT" || code === "REQUEST_TIMEOUT" || code === "CONNECTION_CLOSED" || code === "DISCONNECTED" || code === "NETWORK_ERROR" || code === "DATA_CHANNEL_CLOSED";
+              const turnEnded = /turn.*not.*active|no active turn|turn.*completed|already completed|expected.*turn.*completed/i.test(msg);
+              if (isTransportUncertainty || !turnEnded) throw steerError;
+              this.agentCodexActiveTurns.delete(targetKey);
+              dispatched = false;
+              for (const { rid, entry: entry2 } of savedStaged) this.agentStagedUploads.set(rid, entry2);
+            }
+          }
+          if (!isBlank) {
+            const resumeRes = await codex.request("thread/resume", {
+              threadId: parsed.threadId,
+              model: selection.model
+            }, active2);
+            const serverPreset = codexPermissionPresetFromResponse(resumeRes);
+            if (permission === void 0 && serverPreset !== void 0) {
+              permission = serverPreset;
+              this.setBoundedCodexMap(this.agentCodexPermissions, targetKey, serverPreset, 256);
+            }
+          }
+          active2.throwIfAborted();
+          for (const { rid } of savedStaged) this.agentStagedUploads.delete(rid);
+          dispatched = true;
+          const started = asRecord3(await codex.request("turn/start", {
+            threadId: parsed.threadId,
+            input: input4,
+            ...codexModelParams(selection),
+            ...permission === void 0 ? {} : { permissionPreset: permission }
+          }, active2));
+          const turnId = asRecord3(started.turn).id;
+          if (typeof turnId === "string" && turnId.length > 0) {
+            this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey, turnId, 256);
+          }
+          this.agentCodexBlankThreads.delete(`${target3.hostId}\0${target3.sessionId}`);
+          return { ...receipt, status: "accepted" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentWriteOps.delete(scopedOpId);
+          return { ...receipt, status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { ...receipt, status: "unknown" };
+      }
+    });
+  }
+  interruptAgentCodexSession(target3, scopedOpId, signal) {
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "codex.interrupt",
+      target3.hostId,
+      target3.workspaceId,
+      target3.sessionId
+    ])).digest("hex");
+    return this.runAgentCodexOp(scopedOpId, fingerprint3, target3.sessionId, async (receipt) => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          const { codex, parsed, isBlank } = await this.verifyCodexWorkspace(
+            remote,
+            target3.hostId,
+            target3.workspaceId,
+            target3.sessionId,
+            active2
+          );
+          const targetKey = agentTargetKey(target3);
+          let turnId = this.agentCodexActiveTurns.get(targetKey);
+          if (!turnId && !isBlank) {
+            const page = await this.readCodexPage(codex, parsed.threadId, target3.sessionId, { maxMessages: 1 }, false, active2, { hostId: target3.hostId, workspaceId: target3.workspaceId });
+            if (typeof page.activeTurnId === "string" && page.activeTurnId.length > 0) turnId = page.activeTurnId;
+          }
+          if (!turnId) {
+            this.agentWriteOps.delete(scopedOpId);
+            return { ...receipt, status: "rejected", reason: "CODEX_SESSION_IDLE" };
+          }
+          active2.throwIfAborted();
+          dispatched = true;
+          await codex.request("turn/interrupt", { threadId: parsed.threadId, turnId }, active2);
+          return { ...receipt, status: "accepted" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentWriteOps.delete(scopedOpId);
+          return { ...receipt, status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { ...receipt, status: "unknown" };
+      }
+    });
+  }
+  getAgentCodexReceipt(scopedOpId) {
+    const existing = this.agentWriteOps.get(scopedOpId)?.receipt;
+    return existing ? { ...existing } : void 0;
+  }
+  normalizeDirectoryListing(raw, fallbackPath) {
+    const obj = asRecord3(raw);
+    const dirPath = typeof obj.path === "string" && obj.path.length > 0 ? obj.path : fallbackPath;
+    if (!dirPath) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid directory listing.");
+    const home = typeof obj.home === "string" && obj.home.length > 0 ? obj.home : void 0;
+    const crumbs2 = Array.isArray(obj.crumbs) ? obj.crumbs.slice(0, 64).flatMap((item) => {
+      const c = asRecord3(item);
+      return typeof c.name === "string" && typeof c.path === "string" && c.path.length > 0 ? [{ name: c.name.slice(0, 256), path: c.path.slice(0, 4096) }] : [];
+    }) : [];
+    const rawEntries = Array.isArray(obj.entries) ? obj.entries : [];
+    const entries = rawEntries.slice(0, 500).flatMap((item) => {
+      const e = asRecord3(item);
+      const name2 = typeof e.name === "string" && e.name.length > 0 ? e.name.slice(0, 256) : void 0;
+      const path = typeof e.path === "string" && e.path.length > 0 ? e.path.slice(0, 4096) : void 0;
+      if (!name2 || !path) return [];
+      return [{ name: name2, path, ...e.hidden === true ? { hidden: true } : {} }];
+    });
+    return {
+      path: dirPath.slice(0, 4096),
+      ...home ? { home: home.slice(0, 4096) } : {},
+      crumbs: crumbs2,
+      entries,
+      truncated: obj.truncated === true || rawEntries.length > 500
+    };
+  }
+  async listAgentDirectory(hostId, backend, path, signal) {
+    return this.withToolRemote(hostId, signal, async (remote, active2) => {
+      if (backend === "codex") {
+        if (!remote.features.codex) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+        }
+        if (!path) {
+          if (remote.features.remoteGateway) {
+            const gateway = new RemoteTypertGateway2(remote.client);
+            const raw3 = await gateway.invoke({
+              namespace: "directoryPicker",
+              method: "list",
+              args: {},
+              signal: active2
+            });
+            return this.normalizeDirectoryListing(raw3, "");
+          }
+          return { path: "", crumbs: [], entries: [], truncated: false };
+        }
+        const codex = new CodexRemoteClient(remote.client);
+        const raw2 = await codex.request("dsh/directoryList", { path }, active2);
+        return this.normalizeDirectoryListing(raw2, path);
+      }
+      if (backend === "harness" || backend === void 0 && remote.features.remoteGateway || path === void 0 && remote.features.remoteGateway) {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose directory listing.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        const raw2 = await gateway.invoke({
+          namespace: "directoryPicker",
+          method: "list",
+          args: path === void 0 ? {} : { path },
+          signal: active2
+        });
+        return this.normalizeDirectoryListing(raw2, path ?? "");
+      }
+      if (!remote.features.acpSessionTools) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose directory listing.");
+      }
+      if (!path) {
+        throw new ClientModeError("INVALID_MESSAGE", "A directory path is required.");
+      }
+      const acp = new AgentAcpClient(remote.client);
+      const raw = await acp.call("dsh/directoryList", { path }, active2);
+      return this.normalizeDirectoryListing(raw, path);
+    });
+  }
+  async createAgentWorkspace(hostId, backend, path, title, signal, idempotencyKey) {
+    return this.withToolRemote(hostId, signal, async (remote, active2) => {
+      if (backend === "codex") {
+        if (!remote.features.codex) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+        }
+        const codex = new CodexRemoteClient(remote.client);
+        const desiredName = (title?.trim() || pathBasename(path) || path).slice(0, 256);
+        const res2 = asRecord3(await codex.request("project/create", {
+          name: desiredName,
+          roots: [{ path }],
+          idempotencyKey: idempotencyKey && idempotencyKey.length >= 16 ? idempotencyKey : `codex-ws-${uuidV7()}`
+        }, active2));
+        const project2 = asRecord3(res2.project);
+        const projectId = typeof project2.id === "string" && project2.id.length > 0 ? project2.id : void 0;
+        if (!projectId) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid CodeX project.");
+        const roots = Array.isArray(project2.roots) ? project2.roots : [];
+        const firstRoot = asRecord3(roots[0]);
+        const projectPath = typeof firstRoot.path === "string" && firstRoot.path ? firstRoot.path : path;
+        const projectName = typeof project2.name === "string" && project2.name.trim() ? project2.name.trim() : desiredName;
+        this.agentCodexCatalogCache?.delete(hostId);
+        return {
+          hostId,
+          backend: "codex",
+          workspaceId: codexProjectWorkspaceId(projectId),
+          title: projectName.slice(0, 256),
+          path: projectPath
+        };
+      }
+      if (backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        const res2 = asRecord3(await gateway.invoke({
+          namespace: "workspace",
+          method: "create",
+          args: { request: { path } },
+          signal: active2
+        }));
+        const ws = asRecord3(res2.workspace);
+        const workspaceId2 = typeof ws.workspaceId === "string" && ws.workspaceId ? ws.workspaceId : void 0;
+        if (!workspaceId2) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid workspace.");
+        const wsPath = typeof ws.path === "string" && ws.path ? ws.path : path;
+        const wsTitle2 = typeof ws.title === "string" && ws.title.trim() ? ws.title.trim() : title?.trim() || pathBasename(wsPath) || wsPath;
+        return { hostId, backend: "harness", workspaceId: workspaceId2, title: wsTitle2.slice(0, 256), path: wsPath };
+      }
+      if (!remote.features.acpSessionTools || !hasAcpFeature(remote.features, backend)) {
+        throw new ClientModeError("ACP_SESSION_TOOLS_UNAVAILABLE", "The selected ACP backend is unavailable.");
+      }
+      const acp = new AgentAcpClient(remote.client);
+      const res = await acp.createWorkspace(path, backend, title, active2);
+      const workspaceId = acpCwdWorkspaceId(res.path, backend);
+      const wsTitle = res.title?.trim() || title?.trim() || pathBasename(res.path) || res.path;
+      return { hostId, backend, workspaceId, title: wsTitle.slice(0, 256), path: res.path };
+    });
+  }
+  async verifyHarnessWorkspace(gateway, workspaceId, signal) {
+    const stop = new AbortController();
+    const active2 = AbortSignal.any([signal, stop.signal]);
+    const source = await gateway.open("workspace/follow", { args: {} }, active2);
+    const iterator = source[Symbol.asyncIterator]();
+    try {
+      const first2 = await iterator.next();
+      if (first2.done) throw new ClientModeError("INVALID_MESSAGE", "The remote Host closed the Workspace stream.");
+      const baseline = record4(first2.value);
+      if (baseline.type !== "baseline") throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline.");
+      const items = record4(baseline.value).items;
+      if (!Array.isArray(items)) throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline items.");
+      const workspace2 = items.find((row) => record4(row).workspaceId === workspaceId);
+      if (!workspace2) throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+      const ws = asRecord3(workspace2);
+      const sessionIds = Array.isArray(ws.sessionIds) ? ws.sessionIds.filter((s) => typeof s === "string") : [];
+      return { workspaceId, path: typeof ws.path === "string" ? ws.path : "", sessionIds };
+    } finally {
+      stop.abort();
+      await iterator.return?.();
+    }
+  }
+  async deleteAgentWorkspace(hostId, backend, workspaceId, signal) {
+    return this.withToolRemote(hostId, signal, async (remote, active2) => {
+      if (backend === "codex") {
+        if (!remote.features.codex) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+        }
+        const prefix = "codex-workspace:project:";
+        if (!workspaceId.startsWith(prefix)) {
+          throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX project cannot be deleted.");
+        }
+        const projectId = workspaceId.slice(prefix.length);
+        if (!projectId || projectId.startsWith("cwd-")) {
+          throw new ClientModeError("WORKSPACE_NOT_FOUND", "Derived CodeX cwd workspaces cannot be deleted.");
+        }
+        const codex = new CodexRemoteClient(remote.client);
+        const projectIds = /* @__PURE__ */ new Set();
+        let cursor3;
+        for (let page = 0; page < 32; page += 1) {
+          const raw = asRecord3(await codex.request("project/list", {
+            limit: 100,
+            ...cursor3 ? { cursor: cursor3 } : {}
+          }, active2));
+          const data2 = Array.isArray(raw.data) ? raw.data : [];
+          for (const row2 of data2) {
+            const id7 = asRecord3(row2).id;
+            if (typeof id7 === "string" && id7) projectIds.add(id7);
+          }
+          cursor3 = typeof raw.nextCursor === "string" && raw.nextCursor ? raw.nextCursor : void 0;
+          if (!cursor3) break;
+        }
+        if (!projectIds.has(projectId)) {
+          throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX project is no longer available.");
+        }
+        await codex.request("project/delete", { projectId }, active2);
+        this.agentCodexCatalogCache?.delete(hostId);
+        for (const [k, entry2] of this.agentCodexBlankThreads) {
+          if (entry2.hostId === hostId && entry2.workspaceId === workspaceId) this.agentCodexBlankThreads.delete(k);
+        }
+        return { deleted: true };
+      }
+      if (backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        await this.verifyHarnessWorkspace(gateway, workspaceId, active2);
+        await gateway.invoke({
+          namespace: "workspace",
+          method: "delete",
+          args: { request: { workspaceId } },
+          signal: active2
+        });
+        return { deleted: true };
+      }
+      if (!remote.features.acpSessionTools || !hasAcpFeature(remote.features, backend)) {
+        throw new ClientModeError("ACP_SESSION_TOOLS_UNAVAILABLE", "The selected ACP backend is unavailable.");
+      }
+      const acp = new AgentAcpClient(remote.client);
+      const rawList = await acp.call("dsh/workspaceList", { backend }, active2);
+      if (!Array.isArray(rawList)) {
+        throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+      }
+      const row = rawList.find((item) => {
+        const p = asRecord3(item).path;
+        return typeof p === "string" && acpCwdWorkspaceId(p, backend) === workspaceId;
+      });
+      const workspacePath = asRecord3(row).path;
+      if (typeof workspacePath !== "string") {
+        throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+      }
+      await acp.deleteWorkspace(workspacePath, backend, active2);
+      return { deleted: true };
+    });
+  }
+  async renameAgentSession(target3, title, signal) {
+    const trimmed = title.trim();
+    if (!trimmed || trimmed.length > 256 || /[\r\n\0]/u.test(trimmed)) {
+      throw new ClientModeError("INVALID_MESSAGE", "The session title is invalid.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+        const res2 = asRecord3(await gateway.invoke({
+          namespace: "session",
+          method: "rename",
+          args: { request: { sessionId: target3.sessionId, title: trimmed } },
+          signal: active2
+        }));
+        const confirmed = typeof res2.title === "string" && res2.title.trim() ? res2.title.trim() : trimmed;
+        return { sessionId: target3.sessionId, title: confirmed.slice(0, 256) };
+      }
+      if (target3.backend === "codex") {
+        const { codex, parsed } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        await codex.request("thread/name/set", { threadId: parsed.threadId, name: trimmed }, active2);
+        this.agentCodexCatalogCache?.delete(target3.hostId);
+        return { sessionId: target3.sessionId, title: trimmed };
+      }
+      const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+      const res = await acp.renameSession(nativeId2, target3.backend, trimmed, active2);
+      return { sessionId: target3.sessionId, title: res.title.slice(0, 256) };
+    });
+  }
+  async pinAgentSession(target3, pinned, signal) {
+    if (target3.backend === "codex") {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "CodeX sessions do not support pinning.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+        await gateway.invoke({
+          namespace: "workspace",
+          method: pinned ? "pinSession" : "unpinSession",
+          args: { request: { sessionId: target3.sessionId } },
+          signal: active2
+        });
+        return { sessionId: target3.sessionId, pinned };
+      }
+      const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+      if (pinned) await acp.pinSession(nativeId2, target3.backend, active2);
+      else await acp.unpinSession(nativeId2, target3.backend, active2);
+      return { sessionId: target3.sessionId, pinned };
+    });
+  }
+  async archiveAgentSession(target3, archived, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+        await gateway.invoke({
+          namespace: "workspace",
+          method: archived ? "archiveSession" : "unarchiveSession",
+          args: { request: archived ? { sessionId: target3.sessionId, stopActivity: true } : { sessionId: target3.sessionId } },
+          signal: active2
+        });
+        return { sessionId: target3.sessionId, archived };
+      }
+      if (target3.backend === "codex") {
+        if (!archived) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "CodeX sessions cannot be unarchived remotely.");
+        }
+        const { codex, parsed } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        await codex.request("thread/archive", { threadId: parsed.threadId }, active2);
+        this.agentCodexBlankThreads.delete(`${target3.hostId}\0${target3.sessionId}`);
+        this.agentCodexActiveTurns.delete(agentTargetKey(target3));
+        this.agentCodexCatalogCache?.delete(target3.hostId);
+        return { sessionId: target3.sessionId, archived: true };
+      }
+      if (target3.backend !== "opencode" || !archived) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Only OpenCode ACP sessions support archiving.");
+      }
+      if (!remote.features.acpOpencodeArchive) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Update the Host plugin to support OpenCode native archiving.");
+      }
+      const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+      const res = asRecord3(await acp.call("dsh/sessionArchive", { sessionId: nativeId2, backend: "opencode" }, active2));
+      if (res.backend !== "opencode" || res.sessionId !== nativeId2 || res.archived !== true) {
+        throw new ClientModeError("INVALID_MESSAGE", "OpenCode did not confirm the session archive state.");
+      }
+      return { sessionId: target3.sessionId, archived: true };
+    });
+  }
+  async forkAgentSession(target3, signal, atSeq) {
+    if (atSeq !== void 0 && target3.backend !== "harness") {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Forking at a specific message is only supported for Harness sessions.");
+    }
+    if (atSeq !== void 0 && (!Number.isSafeInteger(atSeq) || atSeq < 0)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid fork boundary.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+        const request2 = atSeq === void 0 ? { sessionId: target3.sessionId } : { sessionId: target3.sessionId, atSeq };
+        const res = asRecord3(await gateway.invoke({
+          namespace: "session",
+          method: "fork",
+          args: { request: request2 },
+          signal: active2
+        }));
+        const sessionId2 = typeof res.sessionId === "string" && res.sessionId.length > 0 ? res.sessionId : void 0;
+        if (!sessionId2) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid fork result.");
+        return { sessionId: sessionId2 };
+      }
+      if (target3.backend === "codex") {
+        const { codex, workspace: workspace2, parsed } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        const res = asRecord3(await codex.request("thread/fork", { threadId: parsed.threadId }, active2));
+        const projected = projectCodexThread(asRecord3(res.thread));
+        if (!projected) throw new ClientModeError("INVALID_MESSAGE", "CodeX returned an invalid forked Thread.");
+        this.setBoundedCodexMap(this.agentCodexBlankThreads, `${target3.hostId}\0${projected.id}`, {
+          hostId: target3.hostId,
+          workspaceId: target3.workspaceId,
+          cwd: workspace2.path,
+          createdAt: Date.now()
+        }, 64);
+        const srcKey = agentTargetKey(target3);
+        const dstKey = agentTargetKey({ ...target3, sessionId: projected.id });
+        const model = this.agentCodexModels.get(srcKey);
+        if (model) this.setBoundedCodexMap(this.agentCodexModels, dstKey, model, 256);
+        const perm = codexPermissionPresetFromResponse(res) ?? this.agentCodexPermissions.get(srcKey);
+        if (perm) this.setBoundedCodexMap(this.agentCodexPermissions, dstKey, perm, 256);
+        this.agentCodexCatalogCache?.delete(target3.hostId);
+        return { sessionId: projected.id };
+      }
+      const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+      const forked = await acp.forkSession(nativeId2, target3.backend, active2);
+      const prefix = sessionPrefix(target3.backend);
+      const sessionId = forked.sessionId.startsWith(prefix) ? forked.sessionId : `${prefix}${forked.sessionId}`;
+      return { sessionId };
+    });
+  }
+  async listAgentArchivedSessions(target3, offset2, limit, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      const stop = new AbortController();
+      const followSignal = AbortSignal.any([active2, stop.signal]);
+      const source = await gateway.open("workspace/follow", { args: {} }, followSignal);
+      const iterator = source[Symbol.asyncIterator]();
+      let allowed;
+      let archivedSet;
+      try {
+        const first2 = await iterator.next();
+        if (first2.done) throw new ClientModeError("INVALID_MESSAGE", "The remote Host closed the Workspace stream.");
+        const baseline = record4(first2.value);
+        if (baseline.type !== "baseline") throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline.");
+        const value = record4(baseline.value);
+        const items = value.items;
+        if (!Array.isArray(items)) throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline items.");
+        const workspace2 = items.find((row) => record4(row).workspaceId === target3.workspaceId);
+        if (!workspace2) throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+        const sessionIds = record4(workspace2).sessionIds;
+        allowed = new Set(Array.isArray(sessionIds) ? sessionIds.filter((v) => typeof v === "string") : []);
+        const rawArchived = value.archivedSessionIds;
+        archivedSet = new Set(Array.isArray(rawArchived) ? rawArchived.filter((v) => typeof v === "string") : []);
+      } finally {
+        stop.abort();
+        await iterator.return?.();
+      }
+      if (archivedSet.size === 0 || allowed.size === 0) {
+        return { ...target3, sessions: [], nextOffset: null };
+      }
+      const response = asRecord3(await gateway.invoke({
+        namespace: "session",
+        method: "list",
+        args: { _request: {} },
+        signal: active2
+      }));
+      const rawItems = Array.isArray(response.items) ? response.items : [];
+      const rows = [];
+      for (const item of rawItems) {
+        const obj = asRecord3(item);
+        const sessionId = typeof obj.sessionId === "string" ? obj.sessionId : "";
+        if (!sessionId || !allowed.has(sessionId) || !archivedSet.has(sessionId)) continue;
+        if (obj.parentSessionId !== void 0 || obj.origin !== void 0) continue;
+        const title = typeof obj.title === "string" && obj.title.trim() ? obj.title : sessionId;
+        const updatedAt = typeof obj.updatedAt === "number" && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0;
+        const running = obj.running === true || obj.status === "running";
+        const agentPreset = typeof obj.agentPreset === "string" && obj.agentPreset ? obj.agentPreset : void 0;
+        rows.push({
+          sessionId,
+          title,
+          updatedAt,
+          running,
+          ...agentPreset ? { agentPreset } : {},
+          pinned: false,
+          archived: true
+        });
+      }
+      rows.sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId));
+      const slice = rows.slice(offset2, offset2 + limit);
+      return {
+        ...target3,
+        sessions: slice,
+        nextOffset: offset2 + slice.length < rows.length ? offset2 + slice.length : null
+      };
+    });
+  }
+  async verifyAgentSessionTarget(remote, target3, active2) {
+    if (target3.backend === "harness") {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      return { gateway, scopeId: target3.sessionId };
+    }
+    if (target3.backend === "codex") {
+      await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+      return {
+        gateway: remote.features.remoteGateway ? new RemoteTypertGateway2(remote.client) : void 0,
+        scopeId: target3.sessionId
+      };
+    }
+    const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+    const scopePrefix = target3.backend === "antigravity" ? "acp" : target3.backend;
+    return { acp, nativeId: nativeId2, scopeId: `${scopePrefix}:${nativeId2}` };
+  }
+  async getAgentGitStatus(target3, opts, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      await this.verifyAgentSessionTarget(remote, target3, active2);
+      const raw = await remote.client.rpc("workspace.git.status", {
+        sessionId: target3.sessionId,
+        ...opts.scope !== void 0 ? { scope: opts.scope } : {},
+        ...opts.turnId !== void 0 ? { turnId: opts.turnId } : {}
+      }, active2);
+      return workspaceGitStatusResultSchema.parse(raw);
+    });
+  }
+  async getAgentGitDiff(target3, opts, signal) {
+    if (opts.path !== void 0 && !isSafeWorkspaceGitRelativePath(opts.path)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace relative path.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      await this.verifyAgentSessionTarget(remote, target3, active2);
+      const raw = await remote.client.rpc("workspace.git.diff", {
+        sessionId: target3.sessionId,
+        ...opts.path !== void 0 ? { path: opts.path } : {},
+        ...opts.scope !== void 0 ? { scope: opts.scope } : {},
+        ...opts.contextLines !== void 0 ? { contextLines: opts.contextLines } : {},
+        ...opts.turnId !== void 0 ? { turnId: opts.turnId } : {}
+      }, active2);
+      return workspaceGitDiffResultSchema.parse(raw);
+    });
+  }
+  async getAgentGitTurns(target3, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      await this.verifyAgentSessionTarget(remote, target3, active2);
+      const raw = await remote.client.rpc("workspace.git.turns", {
+        sessionId: target3.sessionId
+      }, active2);
+      return workspaceGitTurnsResultSchema.parse(raw);
+    });
+  }
+  async callAgentWorkspaceFiles(remote, target3, endpoint, args, active2) {
+    const verified = await this.verifyAgentSessionTarget(remote, target3, active2);
+    if (target3.backend === "harness" || target3.backend === "codex") {
+      if (!verified.gateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const res = await verified.gateway.dispatch(endpoint, {
+        args: { workspaceFileScopeId: verified.scopeId, ...args }
+      }, active2);
+      if (!res.ok) {
+        throw new ClientModeError(res.error?.code || "REMOTE_ERROR", res.error?.message || "Workspace file request failed.");
+      }
+      return res.value;
+    }
+    return verified.acp.workspaceToolCall(verified.nativeId, target3.backend, endpoint, {
+      workspaceFileScopeId: verified.scopeId,
+      ...args
+    }, active2);
+  }
+  async listAgentWorkspaceFiles(target3, path, signal) {
+    const normalizedPath = path === "." ? "" : path;
+    if (normalizedPath !== "" && !isSafeWorkspaceGitRelativePath(normalizedPath)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace directory path.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const value = asRecord3(await this.callAgentWorkspaceFiles(
+        remote,
+        target3,
+        "workspaceFiles/list",
+        { path: normalizedPath === "" ? "." : normalizedPath },
+        active2
+      ));
+      const rawEntries = Array.isArray(value.entries) ? value.entries : [];
+      const entries = [];
+      for (const row of rawEntries) {
+        if (entries.length >= 500) break;
+        const obj = asRecord3(row);
+        const name2 = typeof obj.name === "string" ? obj.name : "";
+        if (!name2 || name2 === "." || name2 === ".." || /[/\\\r\n\0]/u.test(name2)) continue;
+        const type = obj.type === "directory" ? "directory" : obj.type === "file" ? "file" : "other";
+        const size2 = typeof obj.size === "number" && Number.isFinite(obj.size) && obj.size >= 0 ? obj.size : void 0;
+        entries.push({ name: name2, type, ...size2 !== void 0 ? { size: size2 } : {} });
+      }
+      entries.sort((a, b) => {
+        const rank = (t) => t === "directory" ? 0 : t === "file" ? 1 : 2;
+        const diff = rank(a.type) - rank(b.type);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      });
+      return {
+        path: normalizedPath,
+        entries,
+        truncated: value.truncated === true || rawEntries.length > 500
+      };
+    });
+  }
+  async readAgentWorkspaceFile(target3, path, offset2, limit, signal) {
+    if (!isSafeWorkspaceGitRelativePath(path)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace relative path.");
+    }
+    const safeOffset = Math.max(1, Math.min(1e6, Math.floor(offset2)));
+    const safeLimit = Math.max(1, Math.min(400, Math.floor(limit)));
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const value = asRecord3(await this.callAgentWorkspaceFiles(
+        remote,
+        target3,
+        "workspaceFiles/read",
+        { path, range: { offset: safeOffset, limit: safeLimit } },
+        active2
+      ));
+      const text = typeof value.text === "string" ? value.text : "";
+      const version3 = typeof value.version === "string" ? value.version : "";
+      const retOffset = typeof value.offset === "number" && Number.isFinite(value.offset) ? value.offset : safeOffset;
+      const lines = typeof value.lines === "number" && Number.isFinite(value.lines) ? value.lines : text ? text.split("\n").length : 0;
+      return { path, text, offset: retOffset, lines, eof: value.eof === true, version: version3 };
+    });
+  }
+  async downloadAgentWorkspaceFile(target3, path, signal) {
+    if (!isSafeWorkspaceGitRelativePath(path)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace relative path.");
+    }
+    const rawBase = path.split("/").at(-1) ?? "";
+    const safeName = rawBase.replace(/[^\p{L}\p{N}._-]/gu, "_").slice(0, 120);
+    const name2 = !safeName || safeName === "." || safeName === ".." ? "download" : safeName;
+    const MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024;
+    const CHUNK_BYTES2 = 256 * 1024;
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const mode2 = remote.client.getStats().mode;
+      const maxBytes2 = Math.min(MAX_DOWNLOAD_BYTES, workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload === true, remote.features.maxUploadBytes));
+      const before = asRecord3(await this.callAgentWorkspaceFiles(remote, target3, "workspaceFiles/stat", { path }, active2));
+      const beforeAbsPath = typeof before.absolutePath === "string" ? before.absolutePath : "";
+      const beforeVersion = typeof before.version === "string" && before.version.length > 0 ? before.version : "";
+      const beforeBytes = typeof before.bytes === "number" && Number.isInteger(before.bytes) && before.bytes >= 0 ? before.bytes : -1;
+      if (!beforeVersion || beforeBytes < 0) {
+        throw new ClientModeError("INVALID_MESSAGE", "Invalid workspace file metadata.");
+      }
+      if (beforeBytes > maxBytes2) {
+        throw new ClientModeError("WORKSPACE_TOO_LARGE", "The requested file exceeds the download limit.");
+      }
+      if (beforeBytes === 0) {
+        return { name: name2, bytes: 0, data: "" };
+      }
+      const chunks = [];
+      let offset2 = 0;
+      for (; ; ) {
+        active2.throwIfAborted();
+        const length = Math.min(CHUNK_BYTES2, beforeBytes - offset2);
+        const chunk = asRecord3(await this.callAgentWorkspaceFiles(
+          remote,
+          target3,
+          "workspaceFiles/readBytes",
+          { path, range: { offset: offset2, length } },
+          active2
+        ));
+        const chunkVersion = typeof chunk.version === "string" ? chunk.version : "";
+        const chunkBytesTotal = typeof chunk.bytes === "number" ? chunk.bytes : -1;
+        const chunkOffset = typeof chunk.offset === "number" ? chunk.offset : -1;
+        const chunkEof = chunk.eof === true;
+        let bytesData;
+        if (chunk.data instanceof Uint8Array) {
+          bytesData = chunk.data;
+        } else if (typeof chunk.data === "string") {
+          if (chunk.data.length === 0) {
+            bytesData = new Uint8Array(0);
+          } else if (chunk.data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/u.test(chunk.data)) {
+            bytesData = new Uint8Array(Buffer.from(chunk.data, "base64"));
+          }
+        }
+        if (!bytesData || chunkVersion !== beforeVersion || chunkBytesTotal !== beforeBytes || chunkOffset !== offset2 || bytesData.byteLength > length || offset2 + bytesData.byteLength > beforeBytes || (chunkEof ? offset2 + bytesData.byteLength !== beforeBytes : bytesData.byteLength === 0 || offset2 + bytesData.byteLength === beforeBytes)) {
+          throw new ClientModeError("WORKSPACE_CHANGED", "The workspace file changed or returned an invalid chunk.");
+        }
+        chunks.push(bytesData);
+        offset2 += bytesData.byteLength;
+        if (chunkEof) break;
+      }
+      const after = asRecord3(await this.callAgentWorkspaceFiles(remote, target3, "workspaceFiles/stat", { path }, active2));
+      if (after.version !== beforeVersion || after.bytes !== beforeBytes || beforeAbsPath && after.absolutePath !== beforeAbsPath) {
+        throw new ClientModeError("WORKSPACE_CHANGED", "The workspace file changed during download.");
+      }
+      const combined = Buffer.concat(chunks);
+      if (combined.byteLength !== beforeBytes) {
+        throw new ClientModeError("WORKSPACE_CHANGED", "Downloaded file size mismatch.");
+      }
+      return { name: name2, bytes: beforeBytes, data: combined.toString("base64") };
+    });
+  }
+  async searchAgentSessions(target3, query, signal) {
+    const trimmed = query.trim();
+    if (!trimmed || trimmed.length > 500 || /[\r\n\0]/u.test(trimmed)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid session search query.");
+    }
+    const needle = trimmed.toLocaleLowerCase();
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        const ws = await this.verifyHarnessWorkspace(gateway, target3.workspaceId, active2);
+        const allowed = new Set(ws.sessionIds);
+        const res = asRecord3(await gateway.invoke({
+          namespace: "session",
+          method: "search",
+          args: { request: { query: trimmed } },
+          signal: active2
+        }));
+        const rawItems = Array.isArray(res.items) ? res.items : [];
+        const matches2 = rawItems.flatMap((entry2) => {
+          const item = asRecord3(entry2);
+          const sess = asRecord3(item.session);
+          const id7 = item.sessionId ?? item.id ?? sess.sessionId ?? sess.id;
+          if (typeof id7 !== "string" || !allowed.has(id7)) return [];
+          const snippet = typeof item.snippet === "string" ? item.snippet.slice(0, 240) : "";
+          const title = typeof item.title === "string" && item.title.trim() ? item.title.trim().slice(0, 256) : typeof sess.title === "string" && sess.title.trim() ? sess.title.trim().slice(0, 256) : void 0;
+          return [{ sessionId: id7, ...title ? { title } : {}, snippet }];
+        });
+        return {
+          items: matches2.slice(0, 20),
+          hasMore: res.hasMore === true || matches2.length > 20
+        };
+      }
+      if (target3.backend === "codex") {
+        const { catalog, workspace: workspace2 } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, void 0, active2);
+        const allowed = new Set(workspace2.sessionIds);
+        const matches2 = catalog.sessions.flatMap((session2) => {
+          if (!allowed.has(session2.id)) return [];
+          const candidates = [session2.title, session2.preview, session2.cwd, session2.nativeId].filter((v) => typeof v === "string" && v.length > 0);
+          const snippet = candidates.find((v) => v.toLocaleLowerCase().includes(needle));
+          if (snippet === void 0) return [];
+          return [{
+            sessionId: session2.id,
+            ...session2.title ? { title: session2.title.slice(0, 256) } : {},
+            snippet: snippet.slice(0, 240)
+          }];
+        });
+        return { items: matches2.slice(0, 20), hasMore: matches2.length > 20 };
+      }
+      if (!remote.features.acpSessionTools || !hasAcpFeature(remote.features, target3.backend)) {
+        throw new ClientModeError("ACP_SESSION_TOOLS_UNAVAILABLE", "The selected ACP backend is unavailable.");
+      }
+      const acp = new AgentAcpClient(remote.client);
+      const rawWs = await acp.call("dsh/workspaceList", { backend: target3.backend }, active2);
+      if (!Array.isArray(rawWs)) throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+      const wsRow = rawWs.find((item) => {
+        const p = asRecord3(item).path;
+        return typeof p === "string" && acpCwdWorkspaceId(p, target3.backend) === target3.workspaceId;
+      });
+      const workspacePath = asRecord3(wsRow).path;
+      if (typeof workspacePath !== "string") {
+        throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+      }
+      const rawList = await acp.call("dsh/sessionList", {
+        backend: target3.backend,
+        path: workspacePath,
+        limit: 100,
+        offset: 0,
+        prewarm: false
+      }, active2);
+      const listObj = asRecord3(rawList);
+      const rows = Array.isArray(listObj.items) ? listObj.items : Array.isArray(rawList) ? rawList : Array.isArray(listObj.sessions) ? listObj.sessions : [];
+      const prefix = sessionPrefix(target3.backend);
+      const matches = rows.flatMap((entry2) => {
+        const row = asRecord3(entry2);
+        const rawId = typeof row.conversationId === "string" && row.conversationId ? row.conversationId : typeof row.sessionId === "string" && row.sessionId ? row.sessionId : typeof row.id === "string" ? row.id : void 0;
+        if (!rawId) return [];
+        const fullId = rawId.startsWith(prefix) ? rawId : `${prefix}${rawId}`;
+        const title = typeof row.title === "string" && row.title.trim() ? row.title.trim() : void 0;
+        const snippet = [title, rawId, fullId].find((v) => typeof v === "string" && v.toLocaleLowerCase().includes(needle));
+        if (snippet === void 0) return [];
+        return [{
+          sessionId: fullId,
+          ...title ? { title: title.slice(0, 256) } : {},
+          snippet: snippet.slice(0, 240)
+        }];
+      });
+      return { items: matches.slice(0, 20), hasMore: listObj.hasMore === true || matches.length > 20 };
+    });
+  }
+  async readAgentAttachment(target3, attachmentId, attachmentRef, signal) {
+    const allowedMimes = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+    const maxBytes2 = 10 * 1024 * 1024;
+    const maxBase64 = Math.ceil(maxBytes2 * 4 / 3) + 16;
+    const validateImage = (mediaType, data2) => {
+      if (typeof mediaType !== "string" || !allowedMimes.has(mediaType)) {
+        throw new ClientModeError("INVALID_MESSAGE", "Unsupported image media type.");
+      }
+      if (typeof data2 !== "string" || data2.length === 0 || data2.length % 4 !== 0 || data2.length > maxBase64 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(data2)) {
+        throw new ClientModeError("INVALID_MESSAGE", "Invalid or oversized image attachment.");
+      }
+      const bytes = Buffer.from(data2, "base64").byteLength;
+      if (bytes === 0 || bytes > maxBytes2) {
+        throw new ClientModeError("INVALID_MESSAGE", "Image attachment exceeds the 10 MiB preview limit.");
+      }
+      return { mediaType, data: data2 };
+    };
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+        const res = asRecord3(await gateway.invoke({
+          namespace: "session",
+          method: "attachment",
+          args: {
+            request: {
+              sessionId: target3.sessionId,
+              attachmentId,
+              ...attachmentRef ? { attachment: attachmentRef } : {}
+            }
+          },
+          signal: active2
+        }));
+        const mediaType = asRecord3(res.attachment).mediaType ?? res.mediaType ?? attachmentRef?.mediaType;
+        return validateImage(mediaType, res.data);
+      }
+      if (target3.backend === "codex") {
+        if (!attachmentId.startsWith(CODEX_IMAGE_ATTACHMENT_PREFIX2)) {
+          throw new ClientModeError("INVALID_MESSAGE", "Invalid CodeX image attachment identifier.");
+        }
+        const { codex, parsed } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        const readRes = asRecord3(await this.runCodexTransfer(target3.hostId, active2, () => codex.request("thread/read", { threadId: parsed.threadId, includeTurns: true }, active2)));
+        const thread = asRecord3(readRes.thread);
+        if (thread.id !== parsed.threadId) {
+          throw new ClientModeError("INVALID_MESSAGE", "CodeX returned an invalid Thread history.");
+        }
+        let matched;
+        const checkBlocks = (value) => {
+          if (matched) return;
+          for (const block of collectImageBlocks(value)) {
+            const att = asRecord3(block.attachment);
+            if (att.attachmentId === attachmentId && typeof block.data === "string") {
+              matched = { mediaType: att.mediaType ?? block.mediaType, data: block.data };
+              return;
+            }
+          }
+        };
+        const projected = projectCodexNativeHistory(thread, target3.sessionId, "legacy", checkBlocks);
+        if (!matched) {
+          for (const entry2 of projected.entries) {
+            checkBlocks(entry2.event.data);
+            if (matched) break;
+          }
+        }
+        if (!matched) throw new ClientModeError("INVALID_MESSAGE", "Image attachment not found.");
+        return validateImage(matched.mediaType, matched.data);
+      }
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Image attachment preview is not available for ACP sessions.");
+    });
+  }
+  computeAgentUploadLimits(remote, backend) {
+    const mode2 = remote.client.getStats?.()?.mode;
+    const member = remote.features.memberRelayUpload === true;
+    const transportLimit = workspaceUploadMaxBytes(mode2, member, remote.features.maxUploadBytes);
+    const fileMaxBytes = Math.min(20 * 1024 * 1024, transportLimit);
+    const fileSupported = fileMaxBytes > 0;
+    if (backend !== "harness" && backend !== "codex") {
+      const maxImg = Number(acpImageLimits(backend).maxImageBytes ?? 0);
+      if (!Number.isFinite(maxImg) || maxImg <= 0) {
+        return {
+          maxFileBytes: 0,
+          maxMessageBytes: 0,
+          maxFiles: fileSupported ? 4 : 0,
+          fileMaxBytes,
+          fileSupported,
+          ...mode2 ? { transportMode: mode2 } : {},
+          memberRelayUpload: member,
+          supported: false
+        };
+      }
+      return {
+        maxFileBytes: Math.min(maxImg, transportLimit),
+        maxMessageBytes: Math.min(32 * 1024 * 1024, transportLimit),
+        maxFiles: 4,
+        fileMaxBytes,
+        fileSupported,
+        ...mode2 ? { transportMode: mode2 } : {},
+        memberRelayUpload: member,
+        supported: true
+      };
+    }
+    return {
+      maxFileBytes: Math.min(20 * 1024 * 1024, transportLimit),
+      maxMessageBytes: Math.min(100 * 1024 * 1024, transportLimit),
+      maxFiles: 4,
+      fileMaxBytes,
+      fileSupported,
+      ...mode2 ? { transportMode: mode2 } : {},
+      memberRelayUpload: member,
+      supported: true
+    };
+  }
+  async listAgentCommands(target3, signal) {
+    const normalize2 = (raw) => {
+      const list2 = Array.isArray(raw) ? raw : Array.isArray(asRecord3(raw).commands) ? asRecord3(raw).commands : Array.isArray(asRecord3(raw).items) ? asRecord3(raw).items : [];
+      const seen = /* @__PURE__ */ new Set();
+      const out = [];
+      for (const item of list2) {
+        if (out.length >= 64) break;
+        const obj = asRecord3(item);
+        const rawName = typeof obj.name === "string" ? obj.name.trim().replace(/^\/+/, "") : "";
+        if (!/^[a-zA-Z0-9_-]{1,64}$/u.test(rawName)) continue;
+        const key = rawName.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const description = typeof obj.description === "string" && obj.description.trim() ? obj.description.trim().slice(0, 200) : void 0;
+        const hintRaw = asRecord3(obj.input).hint ?? obj.hint;
+        const hint = typeof hintRaw === "string" && hintRaw.trim() ? hintRaw.trim().slice(0, 80) : void 0;
+        out.push({
+          name: rawName,
+          ...description ? { description } : {},
+          ...hint ? { hint } : {}
+        });
+      }
+      return out;
+    };
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "codex") {
+        await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        return {
+          commands: [{ name: "permission", description: "Switch sandbox and approval policy", hint: "<preset>" }],
+          supportsAsyncCompaction: false
+        };
+      }
+      if (target3.backend !== "harness") {
+        const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+        const raw2 = await acp.sessionCommands(nativeId2, target3.backend, active2).catch(() => []);
+        return { commands: normalize2(raw2), supportsAsyncCompaction: false };
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const raw = await gateway.invoke({
+        namespace: "commands",
+        method: "list",
+        args: { request: { agentId: target3.sessionId } },
+        signal: active2
+      }).catch(() => []);
+      const commands = normalize2(raw);
+      if (!commands.some((cmd) => cmd.name.toLowerCase() === "compact")) {
+        commands.unshift({ name: "compact", description: "Compact conversation context" });
+      }
+      return {
+        commands,
+        supportsAsyncCompaction: remote.features.remoteCompaction === true
+      };
+    });
+  }
+  async compactAgentSession(target3, scopedOpId, signal) {
+    if (target3.backend !== "harness") {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Context compaction is only available for Harness sessions.");
+    }
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "compact",
+      target3.hostId,
+      target3.workspaceId,
+      target3.sessionId
+    ])).digest("hex");
+    const existing = this.agentCompactionOps.get(scopedOpId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint3) {
+        throw new ClientModeError("INVALID_MESSAGE", "OPERATION_ID_CONFLICT");
+      }
+      return existing.pending ?? existing.result ?? { status: "unconfirmed" };
+    }
+    if (this.agentCompactionOps.size >= 512) {
+      return { status: "rejected", reason: "OPERATION_RECEIPT_LIMIT" };
+    }
+    const entry2 = { fingerprint: fingerprint3 };
+    const pending = (async () => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          if (!remote.features.remoteGateway) {
+            throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+          }
+          const gateway = new RemoteTypertGateway2(remote.client);
+          await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+          active2.throwIfAborted();
+          if (remote.features.remoteCompaction === true) {
+            dispatched = true;
+            const res2 = asRecord3(await remote.client.rpc("harness.remote.compaction.submit", {
+              sessionId: target3.sessionId,
+              requestId: scopedOpId
+            }, active2));
+            const remoteOperationId = typeof res2.operationId === "string" && res2.operationId.length > 0 ? res2.operationId : void 0;
+            if (!remoteOperationId) return { status: "unconfirmed" };
+            return { status: mapCompactionState(res2.state), remoteOperationId };
+          }
+          dispatched = true;
+          const res = await gateway.dispatch("commands/execute", {
+            args: {
+              agentId: target3.sessionId,
+              line: "/compact",
+              ...remote.features.sessionFormat === 3 ? { submittedAttachments: [] } : { images: [] }
+            }
+          }, active2);
+          if (!res.ok) {
+            return { status: "failed", ...res.error?.message ? { message: res.error.message.slice(0, 400) } : {} };
+          }
+          const inner = asRecord3(asRecord3(res.value).result);
+          const msg = typeof inner.text === "string" && inner.text.trim() ? inner.text.trim().slice(0, 400) : void 0;
+          if (inner.kind === "success") return { status: "succeeded", ...msg ? { message: msg } : {} };
+          if (inner.kind === "error") return { status: "failed", ...msg ? { message: msg } : {} };
+          return { status: "unconfirmed" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentCompactionOps.delete(scopedOpId);
+          return { status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { status: "unconfirmed" };
+      }
+    })().then((result) => {
+      entry2.pending = void 0;
+      entry2.result = result;
+      return result;
+    });
+    entry2.pending = pending;
+    this.agentCompactionOps.set(scopedOpId, entry2);
+    return pending;
+  }
+  async getAgentCompactionStatus(target3, remoteOperationId, signal) {
+    if (target3.backend !== "harness") {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Context compaction status is only available for Harness sessions.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const res = asRecord3(await remote.client.rpc("harness.remote.compaction.status", {
+        sessionId: target3.sessionId,
+        operationId: remoteOperationId
+      }, active2));
+      const msg = typeof res.message === "string" && res.message.trim() ? res.message.trim().slice(0, 400) : void 0;
+      return {
+        status: mapCompactionState(res.state),
+        remoteOperationId,
+        ...msg ? { message: msg } : {}
+      };
+    });
+  }
+  async listAgentFileReferences(target3, query, signal) {
+    if (target3.backend !== "harness") {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "File references are only available for Harness sessions.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const res = await gateway.dispatch("fileReferences/list", {
+        args: { agentId: target3.sessionId, query }
+      }, active2);
+      if (!res.ok) {
+        throw new ClientModeError(res.error?.code || "REMOTE_ERROR", res.error?.message || "Failed to list file references.");
+      }
+      const rawList = Array.isArray(res.value) ? res.value : Array.isArray(asRecord3(res.value).items) ? asRecord3(res.value).items : [];
+      const seen = /* @__PURE__ */ new Set();
+      const items = [];
+      for (const row of rawList) {
+        if (items.length >= 30) break;
+        const obj = asRecord3(row);
+        const p = typeof obj.path === "string" ? obj.path : "";
+        if (!p || p.length > 1024 || /[\r\n\0]/u.test(p) || seen.has(p)) continue;
+        seen.add(p);
+        items.push({ path: p, kind: obj.kind === "directory" ? "directory" : "file" });
+      }
+      return { items };
+    });
+  }
+  async uploadAgentAttachment(target3, attachment, scopedOpId, signal) {
+    const allowedMimes = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+    if (!allowedMimes.has(attachment.mediaType)) {
+      return { status: "rejected", reason: "UNSUPPORTED_MIME" };
+    }
+    if (typeof attachment.data !== "string" || attachment.data.length === 0 || attachment.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(attachment.data)) {
+      return { status: "rejected", reason: "INVALID_IMAGE" };
+    }
+    const bytes = Buffer.from(attachment.data, "base64").byteLength;
+    if (bytes <= 0) return { status: "rejected", reason: "INVALID_IMAGE" };
+    const tail = attachment.data.slice(-4);
+    if (Buffer.from(tail, "base64").toString("base64") !== tail || !imageDimensions(attachment.mediaType, attachment.data, 20 * 1024 * 1024)) {
+      return { status: "rejected", reason: "INVALID_IMAGE" };
+    }
+    const dataHash = hashAgentScope("sha256").update(attachment.data).digest("hex");
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "upload",
+      target3.hostId,
+      target3.backend,
+      target3.workspaceId,
+      target3.sessionId,
+      attachment.mediaType,
+      attachment.name ?? "",
+      dataHash
+    ])).digest("hex");
+    const existing = this.agentUploadOps.get(scopedOpId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint3) {
+        throw new ClientModeError("INVALID_MESSAGE", "OPERATION_ID_CONFLICT");
+      }
+      return existing.pending ?? existing.result ?? { status: "unknown" };
+    }
+    if (this.agentUploadOps.size >= 512) {
+      return { status: "rejected", reason: "OPERATION_RECEIPT_LIMIT" };
+    }
+    const entry2 = { fingerprint: fingerprint3 };
+    const pending = (async () => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          const limits = this.computeAgentUploadLimits(remote, target3.backend);
+          if (!limits.supported) {
+            this.agentUploadOps.delete(scopedOpId);
+            return { status: "rejected", reason: "UNSUPPORTED_BACKEND" };
+          }
+          if (bytes > limits.maxFileBytes) {
+            this.agentUploadOps.delete(scopedOpId);
+            return { status: "rejected", reason: "UPLOAD_TOO_LARGE" };
+          }
+          if (target3.backend === "harness") {
+            if (!remote.features.remoteGateway) {
+              throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+            }
+            const gateway = new RemoteTypertGateway2(remote.client);
+            await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+            active2.throwIfAborted();
+            dispatched = true;
+            const res = await gateway.dispatch("fileUploads/upload", {
+              args: {
+                agentId: target3.sessionId,
+                request: {
+                  data: attachment.data,
+                  ...attachment.name ? { name: attachment.name } : {}
+                }
+              }
+            }, active2);
+            if (!res.ok) {
+              return { status: "rejected", reason: res.error?.code || "UPLOAD_REJECTED" };
+            }
+            const receiptId2 = asRecord3(res.value).receiptId;
+            if (typeof receiptId2 === "string" && receiptId2.length > 0) {
+              return { status: "accepted", receiptId: receiptId2, bytes };
+            }
+            return { status: "unknown" };
+          }
+          if (target3.backend === "codex") {
+            await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+          } else {
+            await this.verifyAcpWorkspace(remote, target3, active2);
+            try {
+              parseAcpImage({ type: "image", mimeType: attachment.mediaType, data: attachment.data });
+            } catch {
+              this.agentUploadOps.delete(scopedOpId);
+              return { status: "rejected", reason: "INVALID_IMAGE" };
+            }
+          }
+          this.pruneAgentStagedUploads();
+          let totalStagedBytes = 0;
+          for (const s of this.agentStagedUploads.values()) totalStagedBytes += s.bytes;
+          if (this.agentStagedUploads.size >= 64 || totalStagedBytes + bytes > 100 * 1024 * 1024) {
+            this.agentUploadOps.delete(scopedOpId);
+            return { status: "rejected", reason: "STAGED_UPLOAD_LIMIT" };
+          }
+          const receiptId = `staged:${uuidV7()}`;
+          this.agentStagedUploads.set(receiptId, {
+            targetKey: agentTargetKey(target3),
+            mediaType: attachment.mediaType,
+            data: attachment.data,
+            ...attachment.name ? { name: attachment.name } : {},
+            bytes,
+            createdAt: Date.now()
+          });
+          return { status: "accepted", receiptId, bytes };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentUploadOps.delete(scopedOpId);
+          return { status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { status: "unknown" };
+      }
+    })().then((result) => {
+      entry2.pending = void 0;
+      entry2.result = result;
+      return result;
+    });
+    entry2.pending = pending;
+    this.agentUploadOps.set(scopedOpId, entry2);
+    return pending;
+  }
+  discardAgentStagedUpload(target3, receiptId) {
+    const entry2 = this.agentStagedUploads.get(receiptId);
+    if (!entry2 || entry2.targetKey !== agentTargetKey(target3)) return false;
+    return this.agentStagedUploads.delete(receiptId);
+  }
+  async uploadAgentWorkspaceFile(target3, file2, scopedOpId, signal) {
+    if (!file2.name || Buffer.byteLength(file2.name, "utf8") > 220 || file2.name === "." || file2.name === ".." || file2.name.toLowerCase() === ".git" || file2.name.startsWith(".dsh-upload-") || /[/\\\u0000-\x1f\x7f<>:"|?*]/u.test(file2.name) || /[. ]$/u.test(file2.name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(file2.name)) {
+      return { status: "rejected", reason: "INVALID_FILE_NAME" };
+    }
+    if (typeof file2.data !== "string" || file2.data.length === 0 || file2.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(file2.data)) {
+      return { status: "rejected", reason: "INVALID_FILE" };
+    }
+    const tail = file2.data.slice(-4);
+    if (Buffer.from(tail, "base64").toString("base64") !== tail) {
+      return { status: "rejected", reason: "INVALID_FILE" };
+    }
+    const buffer3 = Buffer.from(file2.data, "base64");
+    if (buffer3.byteLength <= 0 || buffer3.byteLength > 20 * 1024 * 1024) {
+      return { status: "rejected", reason: buffer3.byteLength <= 0 ? "INVALID_FILE" : "UPLOAD_TOO_LARGE" };
+    }
+    const dataHash = hashAgentScope("sha256").update(buffer3).digest("hex");
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "uploadFile",
+      target3.hostId,
+      target3.backend,
+      target3.workspaceId,
+      target3.sessionId,
+      file2.name,
+      dataHash
+    ])).digest("hex");
+    const existing = this.agentFileUploadOps.get(scopedOpId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint3) {
+        throw new ClientModeError("INVALID_MESSAGE", "OPERATION_ID_CONFLICT");
+      }
+      return existing.pending ?? existing.result ?? { status: "unknown" };
+    }
+    if (this.agentFileUploadOps.size >= 512) {
+      return { status: "rejected", reason: "OPERATION_RECEIPT_LIMIT" };
+    }
+    const entry2 = { fingerprint: fingerprint3 };
+    const pending = (async () => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          const mode2 = remote.client.getStats?.()?.mode;
+          const transportLimit = workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload === true, remote.features.maxUploadBytes);
+          if (buffer3.byteLength > transportLimit) {
+            this.agentFileUploadOps.delete(scopedOpId);
+            return { status: "rejected", reason: "UPLOAD_TOO_LARGE" };
+          }
+          if (target3.backend === "harness") {
+            if (!remote.features.remoteGateway) {
+              throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+            }
+            const gateway = new RemoteTypertGateway2(remote.client);
+            await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+          } else if (target3.backend === "codex") {
+            await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+          } else {
+            await this.verifyAcpWorkspace(remote, target3, active2);
+          }
+          active2.throwIfAborted();
+          dispatched = true;
+          const outcome = await uploadRemoteBufferOutcome(
+            remote.client,
+            target3.sessionId,
+            file2.name,
+            buffer3,
+            active2,
+            () => {
+              active2.throwIfAborted();
+            },
+            remote.features
+          );
+          if (outcome.status === "accepted") {
+            return { status: "accepted", name: outcome.name, path: outcome.path, bytes: outcome.bytes };
+          }
+          if (outcome.status === "unknown") {
+            return { status: "unknown" };
+          }
+          this.agentFileUploadOps.delete(scopedOpId);
+          return { status: "rejected", reason: "UPLOAD_FAILED" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentFileUploadOps.delete(scopedOpId);
+          return { status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { status: "unknown" };
+      }
+    })().then((result) => {
+      entry2.pending = void 0;
+      entry2.result = result;
+      return result;
+    });
+    entry2.pending = pending;
+    this.agentFileUploadOps.set(scopedOpId, entry2);
+    return pending;
+  }
+  getAgentAttachmentSendReceipt(scopedOpId) {
+    const entry2 = this.agentWriteOps.get(scopedOpId);
+    return entry2 ? { ...entry2.receipt } : void 0;
+  }
+  sendAgentMessageWithAttachments(target3, message, attachments, scopedOpId, signal) {
+    const receiptIds = attachments.map((a) => a.receiptId);
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "attach.send",
+      target3.hostId,
+      target3.backend,
+      target3.workspaceId,
+      target3.sessionId,
+      message,
+      receiptIds
+    ])).digest("hex");
+    if (this.sessionTools?.hasOperation(scopedOpId)) {
+      return Promise.resolve({ operationId: scopedOpId, status: "rejected", reason: "OPERATION_ID_CONFLICT" });
+    }
+    const existing = this.agentWriteOps.get(scopedOpId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint3) {
+        return Promise.resolve({ operationId: scopedOpId, status: "rejected", reason: "OPERATION_ID_CONFLICT" });
+      }
+      return existing.pending;
+    }
+    if (this.agentWriteOps.size >= 1024) {
+      return Promise.resolve({ operationId: scopedOpId, status: "rejected", reason: "OPERATION_RECEIPT_LIMIT" });
+    }
+    const receipt = {
+      operationId: scopedOpId,
+      sessionId: target3.sessionId,
+      status: "pending"
+    };
+    const entry2 = { fingerprint: fingerprint3, receipt, pending: void 0 };
+    entry2.pending = (async () => {
+      let dispatched = false;
+      try {
+        return await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+          if (target3.backend === "harness") {
+            if (!remote.features.remoteGateway) {
+              throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+            }
+            const gateway = new RemoteTypertGateway2(remote.client);
+            await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+            const content = [
+              ...receiptIds.map((receiptId) => ({ type: "file", receiptId })),
+              ...message.trim().length > 0 ? [{ type: "text", text: message }] : []
+            ];
+            active2.throwIfAborted();
+            dispatched = true;
+            const res = await gateway.dispatch("session/prompt", {
+              args: {
+                request: {
+                  sessionId: target3.sessionId,
+                  requestId: scopedOpId,
+                  mode: "queue",
+                  content
+                }
+              }
+            }, active2);
+            if (!res.ok) return { ...receipt, status: "rejected", reason: res.error?.code || "REMOTE_ERROR" };
+            return { ...receipt, status: "accepted" };
+          }
+          if (target3.backend === "codex") {
+            this.agentWriteOps.delete(scopedOpId);
+            throw new ClientModeError("INVALID_MESSAGE", "Use sendAgentCodexMessage for CodeX sessions.");
+          }
+          const { acp, nativeId: nativeId2, workspacePath } = await this.verifyAcpWorkspace(remote, target3, active2);
+          const statusRes = asRecord3(await acp.call("dsh/sessionStatus", {
+            backend: target3.backend,
+            workspacePath,
+            sessionId: nativeId2
+          }, active2));
+          if (statusRes.status === "running" || statusRes.status === "needs_user_input") {
+            this.agentWriteOps.delete(scopedOpId);
+            return { ...receipt, status: "rejected", reason: "ACP_SESSION_BUSY" };
+          }
+          this.pruneAgentStagedUploads();
+          const targetKey = agentTargetKey(target3);
+          const limits = this.computeAgentUploadLimits(remote, target3.backend);
+          const staged = [];
+          let totalBytes = 0;
+          for (const rid of receiptIds) {
+            const item = this.agentStagedUploads.get(rid);
+            if (!item || item.targetKey !== targetKey) {
+              this.agentWriteOps.delete(scopedOpId);
+              return { ...receipt, status: "rejected", reason: "ATTACHMENT_EXPIRED" };
+            }
+            totalBytes += item.bytes;
+            if (totalBytes > limits.maxMessageBytes) {
+              this.agentWriteOps.delete(scopedOpId);
+              return { ...receipt, status: "rejected", reason: "UPLOAD_TOO_LARGE" };
+            }
+            staged.push({ type: "image", mimeType: item.mediaType, data: item.data });
+          }
+          active2.throwIfAborted();
+          for (const rid of receiptIds) this.agentStagedUploads.delete(rid);
+          const promptBlocks = [
+            ...message.trim().length > 0 ? [{ type: "text", text: message }] : [],
+            ...staged
+          ];
+          dispatched = true;
+          const response = asRecord3(await acp.transferCall("session/prompt", {
+            backend: target3.backend,
+            workspacePath,
+            sessionId: nativeId2,
+            prompt: promptBlocks,
+            _meta: { "openandroidintelligence/clientRequestId": scopedOpId }
+          }, active2));
+          return response.accepted === true ? { ...receipt, status: "accepted" } : { ...receipt, status: "unknown" };
+        });
+      } catch (error62) {
+        if (!dispatched) {
+          this.agentWriteOps.delete(scopedOpId);
+          return { ...receipt, status: "rejected", reason: remoteRpcErrorCode(error62) };
+        }
+        return { ...receipt, status: "unknown" };
+      }
+    })().then((settled) => {
+      Object.assign(receipt, settled);
+      return receipt;
+    });
+    this.agentWriteOps.set(scopedOpId, entry2);
+    return entry2.pending;
+  }
+  async waitAgentCodexSessions(targets, timeoutMs, signal) {
+    const byHost = /* @__PURE__ */ new Map();
+    for (const t of targets) {
+      const list2 = byHost.get(t.hostId) ?? [];
+      list2.push(t);
+      byHost.set(t.hostId, list2);
+    }
+    const deadline = Date.now() + Math.min(Math.max(0, timeoutMs), 15e3);
+    const pollHost = async (hostId, hostTargets) => {
+      const sample = async () => {
+        try {
+          return await this.withToolRemote(hostId, signal, async (remote, active2) => {
+            if (!remote.features.codex) {
+              return hostTargets.map((t) => ({ ...t, status: "unavailable" }));
+            }
+            const catalog = await loadCatalog(new CodexRemoteClient(remote.client), active2);
+            return hostTargets.map((t) => {
+              const ws = catalog.workspaces.find((w) => w.workspaceId === t.workspaceId);
+              if (!ws) return { ...t, status: "unavailable" };
+              const blankKey = `${hostId}\0${t.sessionId}`;
+              const inCatalog = ws.sessionIds.includes(t.sessionId);
+              const isBlank = !inCatalog && this.agentCodexBlankThreads.get(blankKey)?.workspaceId === t.workspaceId;
+              if (!inCatalog && !isBlank) return { ...t, status: "unavailable" };
+              const session2 = catalog.sessions.find((s) => s.id === t.sessionId);
+              return { ...t, status: this.codexStatusFrom(session2?.status) };
+            });
+          });
+        } catch {
+          if (signal.aborted) throw signal.reason;
+          return hostTargets.map((t) => ({ ...t, status: "unavailable" }));
+        }
+      };
+      let results = await sample();
+      while (timeoutMs > 0 && Date.now() < deadline && !signal.aborted && results.every((r) => r.status === "running")) {
+        const waitMs = Math.min(3e3, Math.max(0, deadline - Date.now()));
+        if (waitMs <= 0) break;
+        await new Promise((resolve13) => {
+          const onAbort = () => {
+            clearTimeout(timer2);
+            resolve13();
+          };
+          const timer2 = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve13();
+          }, waitMs);
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+        if (signal.aborted) break;
+        results = await sample();
+      }
+      return results;
+    };
+    const groups = await Promise.all([...byHost.entries()].map(([hostId, list2]) => pollHost(hostId, list2)));
+    const statusByKey = /* @__PURE__ */ new Map();
+    for (const group of groups) {
+      for (const row of group) statusByKey.set(agentTargetKey(row), row.status);
+    }
+    return {
+      sessions: targets.map((t) => ({ ...t, status: statusByKey.get(agentTargetKey(t)) ?? "unavailable" }))
+    };
+  }
+  async openAgentCodexWorkspace(hostId, workspaceId, signal, assertAuthority, sessionId) {
+    const generation = ++this.codexOpenGeneration;
+    await this.withToolRemote(hostId, signal, async (remote, active2) => {
+      await this.selectCodexWorkspace(remote, workspaceId, generation, active2, true, assertAuthority, sessionId);
+    });
+  }
+  async verifyHarnessWorkspaceSession(gateway, workspaceId, sessionId, signal) {
+    const stop = new AbortController();
+    const active2 = AbortSignal.any([signal, stop.signal]);
+    const source = await gateway.open("workspace/follow", { args: {} }, active2);
+    const iterator = source[Symbol.asyncIterator]();
+    try {
+      const first2 = await iterator.next();
+      if (first2.done) throw new ClientModeError("INVALID_MESSAGE", "The remote Host closed the Workspace stream.");
+      const baseline = record4(first2.value);
+      if (baseline.type !== "baseline") throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline.");
+      const items = record4(baseline.value).items;
+      if (!Array.isArray(items)) throw new ClientModeError("INVALID_MESSAGE", "Invalid Workspace baseline items.");
+      const workspace2 = items.find((row) => record4(row).workspaceId === workspaceId);
+      if (!workspace2) throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+      const sessionIds = record4(workspace2).sessionIds;
+      if (!Array.isArray(sessionIds) || !sessionIds.includes(sessionId)) {
+        throw new ClientModeError("SESSION_NOT_IN_WORKSPACE", "The selected session does not belong to this Workspace.");
+      }
+    } finally {
+      stop.abort();
+      await iterator.return?.();
+    }
+  }
+  async getAgentSessionModels(target3, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "codex") {
+        const { codex, catalogSession } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        const directory = await loadModelDirectory(codex, active2);
+        const targetKey = agentTargetKey(target3);
+        const current2 = this.agentCodexModels.get(targetKey) ?? (catalogSession?.model ? {
+          provider: CODEX_PROVIDER,
+          model: catalogSession.model,
+          ...catalogSession.reasoningEffort ? { reasoningEffort: catalogSession.reasoningEffort } : {}
+        } : directory.default);
+        return { current: current2, routable: true, groups: directory.groups };
+      }
+      if (target3.backend !== "harness") {
+        const { acp, nativeId: nativeId2, workspacePath } = await this.verifyAcpWorkspace(remote, target3, active2);
+        const parseAcpModels = (raw) => {
+          const obj = asRecord3(raw);
+          const rawCurrent = asRecord3(obj.current);
+          const current2 = parseModelSelectionValue(
+            typeof rawCurrent.provider === "string" && rawCurrent.provider ? rawCurrent : typeof rawCurrent.model === "string" && rawCurrent.model ? { ...rawCurrent, provider: target3.backend } : obj.current
+          );
+          if (!current2) return void 0;
+          return {
+            current: current2,
+            routable: obj.routable !== false,
+            groups: normalizeModelGroups(obj.groups)
+          };
+        };
+        try {
+          const raw = await acp.sessionModels(nativeId2, target3.backend, active2);
+          const parsed = parseAcpModels(raw);
+          if (!parsed) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid ACP model selection.");
+          return parsed;
+        } catch (error62) {
+          if (active2.aborted) throw error62;
+          const code = remoteRpcErrorCode(error62);
+          const historyMeta = await acp.transferCall("dsh/sessionHistory", {
+            backend: target3.backend,
+            workspacePath,
+            sessionId: target3.sessionId,
+            maxMessages: 1
+          }, active2).catch(() => void 0);
+          const cached2 = parseAcpModels(asRecord3(historyMeta).models);
+          if (cached2) {
+            this.logger?.info("agent acp models fallback", {
+              backend: target3.backend,
+              hostId: shortId(target3.hostId),
+              sessionId: shortId(target3.sessionId),
+              code,
+              via: "history"
+            });
+            return cached2;
+          }
+          if (code === "ACP_SESSION_NOT_LOADED" || code === "ACP_WORKSPACE_UNAVAILABLE") {
+            this.logger?.info("agent acp models fallback", {
+              backend: target3.backend,
+              hostId: shortId(target3.hostId),
+              sessionId: shortId(target3.sessionId),
+              code,
+              via: "session_load"
+            });
+            await acp.call("session/load", { sessionId: nativeId2, backend: target3.backend }, active2);
+            const retried = parseAcpModels(await acp.sessionModels(nativeId2, target3.backend, active2));
+            if (!retried) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid ACP model selection.");
+            return retried;
+          }
+          throw error62;
+        }
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      let rawCatalog;
+      try {
+        rawCatalog = await gateway.invoke({ namespace: "models", method: "catalog", args: {}, signal: active2 });
+      } catch {
+        rawCatalog = await gateway.invoke({ namespace: "session", method: "modelCatalog", args: {}, signal: active2 });
+      }
+      const catalog = record4(rawCatalog);
+      const groups = normalizeModelGroups(catalog.groups);
+      let current;
+      try {
+        const listRes = record4(await gateway.invoke({ namespace: "session", method: "list", args: { _request: {} }, signal: active2 }));
+        if (Array.isArray(listRes.items)) {
+          const row = listRes.items.find((item) => asRecord3(item).sessionId === target3.sessionId);
+          current = parseModelSelectionValue(asRecord3(asRecord3(asRecord3(row).projections).values).modelSelection);
+        }
+      } catch {
+      }
+      current ??= parseModelSelectionValue(catalog.default);
+      if (!current) {
+        const firstGroup = groups[0];
+        const firstModel = firstGroup?.models[0];
+        if (!firstGroup || !firstModel) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an empty model catalog.");
+        current = { provider: firstGroup.id, model: firstModel.id };
+      }
+      const routable = Array.isArray(catalog.routableProviders) ? catalog.routableProviders.includes(current.provider) : groups.length > 0;
+      return { current, routable, groups };
+    });
+  }
+  async selectAgentSessionModel(target3, selection, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "codex") {
+        const { codex } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        const directory = await loadModelDirectory(codex, active2);
+        const available = directory.models.get(selection.model);
+        if (selection.provider !== CODEX_PROVIDER || !available) {
+          throw new ClientModeError("INVALID_MESSAGE", "The selected CodeX model is unavailable on this Host.");
+        }
+        const supportedEfforts = available.reasoning?.efforts.map((e) => e.id) ?? [];
+        if (selection.reasoningEffort !== void 0 && !supportedEfforts.includes(selection.reasoningEffort)) {
+          throw new ClientModeError("INVALID_MESSAGE", "The selected reasoning effort is unavailable for this CodeX model.");
+        }
+        const selected2 = {
+          provider: CODEX_PROVIDER,
+          model: selection.model,
+          ...selection.reasoningEffort === void 0 ? {} : { reasoningEffort: selection.reasoningEffort }
+        };
+        this.setBoundedCodexMap(this.agentCodexModels, agentTargetKey(target3), selected2, 256);
+        return selected2;
+      }
+      if (target3.backend !== "harness") {
+        const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+        let confirmed;
+        try {
+          confirmed = await acp.selectModel(nativeId2, target3.backend, selection, active2);
+        } catch (error62) {
+          if (active2.aborted) throw error62;
+          const code = remoteRpcErrorCode(error62);
+          if (code === "ACP_SESSION_NOT_LOADED" || code === "ACP_WORKSPACE_UNAVAILABLE") {
+            this.logger?.info("agent acp selectModel retrying after session/load", {
+              backend: target3.backend,
+              hostId: shortId(target3.hostId),
+              sessionId: shortId(target3.sessionId),
+              code
+            });
+            await acp.call("session/load", { sessionId: nativeId2, backend: target3.backend }, active2);
+            confirmed = await acp.selectModel(nativeId2, target3.backend, selection, active2);
+          } else {
+            throw error62;
+          }
+        }
+        const parsed = parseModelSelectionValue(confirmed);
+        if (!parsed) throw new ClientModeError("INVALID_MESSAGE", "ACP returned an invalid model selection.");
+        return parsed;
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const result = record4(await gateway.invoke({
+        namespace: "session",
+        method: "selectModel",
+        args: {
+          request: {
+            sessionId: target3.sessionId,
+            provider: selection.provider,
+            model: selection.model,
+            ...selection.reasoningEffort === void 0 ? {} : { reasoningEffort: selection.reasoningEffort }
+          }
+        },
+        signal: active2
+      }));
+      const selected = parseModelSelectionValue(result.selected);
+      if (!selected) throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid model selection.");
+      return selected;
+    });
+  }
+  async verifyAcpWorkspace(remote, target3, signal) {
+    if (!remote.features.acpSessionTools || !hasAcpFeature(remote.features, target3.backend)) {
+      throw new ClientModeError("ACP_SESSION_TOOLS_UNAVAILABLE", "The selected ACP backend is unavailable.");
+    }
+    const nativeId2 = nativeAcpId(target3.sessionId, target3.backend);
+    if (!nativeId2 || nativeId2.length > 256) {
+      throw new ClientModeError("INVALID_MESSAGE", "The selected ACP session identifier is invalid.");
+    }
+    const acp = new AgentAcpClient(remote.client, remoteAcpCapabilities(remote.features));
+    const rawList = await acp.call("dsh/workspaceList", { backend: target3.backend }, signal);
+    if (!Array.isArray(rawList)) {
+      throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+    }
+    const workspace2 = rawList.find((row) => {
+      const path = asRecord3(row).path;
+      return typeof path === "string" && acpCwdWorkspaceId(path, target3.backend) === target3.workspaceId;
+    });
+    const workspacePath = asRecord3(workspace2).path;
+    if (typeof workspacePath !== "string") {
+      throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected Workspace is no longer available.");
+    }
+    await acp.call("dsh/sessionStatus", {
+      backend: target3.backend,
+      workspacePath,
+      sessionId: nativeId2
+    }, signal);
+    return { acp, nativeId: nativeId2, workspacePath };
+  }
+  async getAgentSessionControls(target3, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "codex") {
+        const { codex, parsed } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        const targetKey = agentTargetKey(target3);
+        let current = this.agentCodexPermissions.get(targetKey);
+        let usage = this.agentCodexUsage.get(targetKey);
+        if (!current || !usage) {
+          try {
+            const raw = asRecord3(await this.runCodexTransfer(target3.hostId, active2, () => codex.request("dsh/sessionHistory", { threadId: parsed.threadId, maxMessages: 1 }, active2)));
+            const preset = raw.permissionPreset;
+            if (!current && (preset === "workspace-write" || preset === "danger-full-access")) {
+              current = preset;
+              this.setBoundedCodexMap(this.agentCodexPermissions, targetKey, preset, 256);
+            }
+            if (!usage) {
+              const cp = parseContextPressure(raw.contextPressure);
+              const tu = parseTokenUsage(raw.tokenUsage);
+              if (cp || tu) {
+                usage = { ...cp ? { contextPressure: cp } : {}, ...tu ? { tokenUsage: tu } : {} };
+                this.setBoundedCodexMap(this.agentCodexUsage, targetKey, usage, 256);
+              }
+            }
+          } catch {
+          }
+        }
+        return {
+          permissions: {
+            ...current ? { current } : {},
+            options: [
+              {
+                value: "workspace-write",
+                name: "workspace-write",
+                description: "Write inside the workspace; wider command and file access requires one-time approval."
+              },
+              {
+                value: "danger-full-access",
+                name: "danger-full-access",
+                description: "Full Host file access without approval prompts for subsequent turns."
+              }
+            ]
+          },
+          ...usage ? { usage } : {},
+          uploadLimits: this.computeAgentUploadLimits(remote, "codex")
+        };
+      }
+      if (target3.backend !== "harness") {
+        const { acp, nativeId: nativeId2, workspacePath } = await this.verifyAcpWorkspace(remote, target3, active2);
+        const [modesRaw, historyMeta] = await Promise.all([
+          acp.sessionModes(nativeId2, target3.backend, active2).catch(() => void 0),
+          acp.transferCall("dsh/sessionHistory", {
+            backend: target3.backend,
+            workspacePath,
+            sessionId: target3.sessionId,
+            maxMessages: 1
+          }, active2).catch(() => void 0)
+        ]);
+        const historyObj = asRecord3(historyMeta);
+        const rawPerm = historyObj.permissionPreset;
+        const currentPerm2 = rawPerm === "workspace-write" || rawPerm === "danger-full-access" ? rawPerm : "workspace-write";
+        const permissions2 = {
+          current: currentPerm2,
+          options: [
+            {
+              value: "workspace-write",
+              name: "workspace-write",
+              description: "Interactive one-time approval for tool executions and commands."
+            },
+            {
+              value: "danger-full-access",
+              name: "danger-full-access",
+              description: "Auto-approve tool requests for subsequent turns in this session."
+            }
+          ]
+        };
+        const modes = normalizeModesControl(
+          modesRaw && modesRaw.availableModes.length > 0 ? modesRaw : historyObj.modes
+        );
+        const acpPressure = parseContextPressure(historyObj.contextUsage ?? historyObj.contextPressure);
+        const acpUsage = acpPressure ? { contextPressure: acpPressure } : void 0;
+        return {
+          permissions: permissions2,
+          ...modes ? { modes } : {},
+          ...acpUsage ? { usage: acpUsage } : {},
+          uploadLimits: this.computeAgentUploadLimits(remote, target3.backend)
+        };
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const [rawPermCatalog, rawPresets, rawList] = await Promise.all([
+        gateway.invoke({ namespace: "permissionPresets", method: "catalog", args: {}, signal: active2 }).catch(() => void 0),
+        gateway.invoke({ namespace: "agentPresets", method: "list", args: {}, signal: active2 }).catch(() => void 0),
+        gateway.invoke({ namespace: "session", method: "list", args: { _request: {} }, signal: active2 }).catch(() => void 0)
+      ]);
+      const listItems = asRecord3(rawList).items;
+      const row = Array.isArray(listItems) ? listItems.find((item) => asRecord3(item).sessionId === target3.sessionId) : void 0;
+      const rowObj = asRecord3(row);
+      const projValues = asRecord3(asRecord3(rowObj.projections).values);
+      const projPerm = asRecord3(projValues.permissions);
+      const catalogPermOptions = normalizePermissionOptions(asRecord3(rawPermCatalog).options);
+      const permOptions = catalogPermOptions.length > 0 ? catalogPermOptions : normalizePermissionOptions(projPerm.options);
+      const currentPerm = typeof projPerm.currentValue === "string" && projPerm.currentValue ? projPerm.currentValue : void 0;
+      const permissions = permOptions.length > 0 || currentPerm !== void 0 ? { ...currentPerm !== void 0 ? { current: currentPerm } : {}, options: permOptions } : void 0;
+      const presetOptions = normalizePresetOptions(asRecord3(rawPresets).presets);
+      const currentPreset = Object.hasOwn(projValues, "agentPreset") ? projValues.agentPreset === null ? null : typeof projValues.agentPreset === "string" ? projValues.agentPreset : void 0 : Object.hasOwn(rowObj, "agentPreset") ? rowObj.agentPreset === null ? null : typeof rowObj.agentPreset === "string" ? rowObj.agentPreset : void 0 : void 0;
+      const presets = presetOptions.length > 0 || typeof currentPreset === "string" && currentPreset.length > 0 ? { ...currentPreset !== void 0 ? { current: currentPreset } : {}, options: presetOptions } : void 0;
+      const harnessPressure = projValues.contextPressure === null ? null : parseContextPressure(projValues.contextPressure);
+      const harnessTokenUsage = parseTokenUsage(projValues.tokenUsage);
+      const harnessUsage = harnessPressure !== void 0 || harnessTokenUsage !== void 0 ? {
+        ...harnessPressure !== void 0 ? { contextPressure: harnessPressure } : {},
+        ...harnessTokenUsage !== void 0 ? { tokenUsage: harnessTokenUsage } : {}
+      } : void 0;
+      return {
+        ...permissions ? { permissions } : {},
+        ...presets ? { presets } : {},
+        ...harnessUsage ? { usage: harnessUsage } : {},
+        uploadLimits: this.computeAgentUploadLimits(remote, "harness")
+      };
+    });
+  }
+  async selectAgentSessionPermission(target3, preset, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "codex") {
+        if (preset !== "workspace-write" && preset !== "danger-full-access") {
+          throw new ClientModeError("INVALID_MESSAGE", "Unsupported CodeX permission preset.");
+        }
+        const { codex, parsed } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        try {
+          const res = await codex.request("thread/resume", { threadId: parsed.threadId, permissionPreset: preset }, active2);
+          const effective = codexPermissionPresetFromResponse(res);
+          if (effective !== preset) return { status: "rejected", reason: "PERMISSION_REJECTED" };
+          this.setBoundedCodexMap(this.agentCodexPermissions, agentTargetKey(target3), preset, 256);
+          return { status: "accepted", value: preset };
+        } catch (error62) {
+          if (active2.aborted) throw error62;
+          return { status: "rejected", reason: "PERMISSION_REJECTED" };
+        }
+      }
+      if (target3.backend !== "harness") {
+        if (preset !== "workspace-write" && preset !== "danger-full-access") {
+          throw new ClientModeError("INVALID_MESSAGE", "Unsupported ACP permission preset.");
+        }
+        const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+        let confirmed;
+        try {
+          confirmed = await acp.selectPermission(nativeId2, target3.backend, preset, active2);
+        } catch (error62) {
+          if (active2.aborted) throw error62;
+          const code = remoteRpcErrorCode(error62);
+          const reason = code === "PROMPT_IN_PROGRESS" ? "PROMPT_IN_PROGRESS" : code === "CURSOR_SESSION_OWNED" || code === "METHOD_NOT_ALLOWED" || code === "INVALID_MESSAGE" ? "PERMISSION_REJECTED" : "CONTROL_SELECT_FAILED";
+          return { status: "rejected", reason };
+        }
+        const confirmedPreset = asRecord3(confirmed).preset;
+        const effective = confirmedPreset === "workspace-write" || confirmedPreset === "danger-full-access" ? confirmedPreset : preset;
+        return { status: "accepted", value: effective };
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(preset) || preset === "custom") {
+        throw new ClientModeError("INVALID_MESSAGE", "Unsupported Harness permission preset.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const exec3 = await gateway.dispatch("commands/execute", {
+        args: {
+          agentId: target3.sessionId,
+          line: `/permission ${preset}`,
+          submittedAttachments: []
+        }
+      }, active2);
+      if (!exec3.ok) return { status: "rejected", reason: "PERMISSION_REJECTED" };
+      const result = asRecord3(asRecord3(exec3.value).result);
+      if (result.kind === "error") return { status: "rejected", reason: "PERMISSION_REJECTED" };
+      if (result.kind !== "success") return { status: "rejected", reason: "CONTROL_SELECT_FAILED" };
+      const listRes = asRecord3(await gateway.invoke({
+        namespace: "session",
+        method: "list",
+        args: { _request: {} },
+        signal: active2
+      }));
+      const items = listRes.items;
+      const row = Array.isArray(items) ? items.find((item) => asRecord3(item).sessionId === target3.sessionId) : void 0;
+      const currentValue = asRecord3(asRecord3(asRecord3(asRecord3(row).projections).values).permissions).currentValue;
+      if (currentValue !== preset) return { status: "rejected", reason: "PERMISSION_REJECTED" };
+      return { status: "accepted", value: preset };
+    });
+  }
+  async selectAgentSessionMode(target3, modeId, signal) {
+    if (target3.backend === "harness" || target3.backend === "codex") {
+      throw new ClientModeError("INVALID_MESSAGE", "Only ACP sessions support modes.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const { acp, nativeId: nativeId2 } = await this.verifyAcpWorkspace(remote, target3, active2);
+      try {
+        const res = await acp.setMode(nativeId2, target3.backend, modeId, active2);
+        return { status: "accepted", value: res.currentModeId || modeId };
+      } catch (error62) {
+        if (active2.aborted) throw error62;
+        const code = remoteRpcErrorCode(error62);
+        const reason = code === "PROMPT_IN_PROGRESS" ? "PROMPT_IN_PROGRESS" : code === "METHOD_NOT_ALLOWED" || code === "METHOD_NOT_FOUND" || code === "CURSOR_UNAVAILABLE" ? "MODE_UNAVAILABLE" : "CONTROL_SELECT_FAILED";
+        return { status: "rejected", reason };
+      }
+    });
+  }
+  async selectAgentSessionPreset(target3, preset, signal) {
+    if (target3.backend !== "harness") {
+      throw new ClientModeError("INVALID_MESSAGE", "Only Harness sessions support agent presets.");
+    }
+    if (preset.trim().length === 0 || preset.length > 128 || /[\u0000-\u001f\u007f]/u.test(preset)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid agent preset identifier.");
+    }
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      const res = await gateway.dispatch("agentPresets/select", {
+        args: { agentId: target3.sessionId, agentPreset: preset }
+      }, active2);
+      if (!res.ok) {
+        let reason = "CONTROL_SELECT_FAILED";
+        switch (res.error.code) {
+          case "agent-preset/locked":
+            reason = "PRESET_LOCKED";
+            break;
+          case "agent-preset/invalid":
+            reason = "PRESET_BROKEN";
+            break;
+          case "agent-preset/not-found":
+            reason = "PRESET_NOT_FOUND";
+            break;
+          case "agent-preset/conflict":
+          case "gateway/method-not-found":
+          case "gateway/invocation-unavailable":
+            reason = "AGENT_PRESETS_UNAVAILABLE";
+            break;
+          default:
+            break;
+        }
+        return { status: "rejected", reason };
+      }
+      const committed = typeof res.value === "string" && res.value.length > 0 ? res.value : preset;
+      return { status: "accepted", value: committed };
+    });
+  }
+  async streamAgentSession(target3, emit2, signal) {
+    await this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      if (target3.backend === "codex") {
+        const { codex, parsed, isBlank, catalogSession } = await this.verifyCodexWorkspace(
+          remote,
+          target3.hostId,
+          target3.workspaceId,
+          target3.sessionId,
+          active2
+        );
+        const targetKey2 = agentTargetKey(target3);
+        const streamToken2 = Symbol("codex-agent-stream");
+        const streamStop2 = new AbortController();
+        const streamSignal2 = AbortSignal.any([active2, streamStop2.signal]);
+        let snapshotSent2 = false;
+        let currentStatus2 = "idle";
+        let nextSeq2 = 0;
+        let turn = 0;
+        let turnGen2 = 0;
+        let activeTurnId2;
+        let codexRetryAttempt = 0;
+        const startedItems = /* @__PURE__ */ new Set();
+        const completedItems = /* @__PURE__ */ new Set();
+        const buffered2 = [];
+        const clearCodexRetry = () => {
+          if (codexRetryAttempt > 0) {
+            codexRetryAttempt = 0;
+            emit2({ type: "retry", retry: null });
+          }
+        };
+        const setStatus2 = (next) => {
+          if (currentStatus2 === next) return;
+          if (next === "running" || next === "needs_user_input") turnGen2 += 1;
+          else clearCodexRetry();
+          currentStatus2 = next;
+          emit2({ type: "status", status: next });
+        };
+        const currentSelection = () => this.agentCodexModels.get(targetKey2) ?? (catalogSession?.model ? {
+          provider: CODEX_PROVIDER,
+          model: catalogSession.model,
+          ...catalogSession.reasoningEffort ? { reasoningEffort: catalogSession.reasoningEffort } : {}
+        } : { provider: CODEX_PROVIDER, model: "codex" });
+        const isCodexActivityFrame = (frame) => frame.method === "turn/started" || frame.method === "item/agentMessage/delta" || frame.method === "item/reasoning/summaryTextDelta" || frame.method === "item/reasoning/textDelta" || frame.method === "item/plan/delta" || frame.method === "item/started" || frame.method === "item/commandExecution/requestApproval" || frame.method === "item/fileChange/requestApproval";
+        const handleCodexFrame = (frame) => {
+          if (streamSignal2.aborted) return;
+          const params = asRecord3(frame.params);
+          if (frame.method === "thread/name/updated") {
+            const name2 = typeof params.threadName === "string" ? params.threadName.trim() : "";
+            if (name2) emit2({ type: "projection", key: "title", value: name2.slice(0, 256) });
+            return;
+          }
+          if (frame.method === "thread/tokenUsage/updated") {
+            const parsedUsage = parseCodexTokenUsage(params);
+            if (parsedUsage) {
+              const tokenUsage = parseTokenUsage(parsedUsage.tokenUsage);
+              const contextPressure = parsedUsage.contextPressure ? parseContextPressure(parsedUsage.contextPressure) ?? null : null;
+              const snap = {
+                contextPressure,
+                ...tokenUsage ? { tokenUsage } : {}
+              };
+              this.setBoundedCodexMap(this.agentCodexUsage, targetKey2, snap, 256);
+              emit2({ type: "usage", ...snap });
+            }
+            return;
+          }
+          if (frame.method === "turn/plan/updated") {
+            const todos = normalizeTodoItems(params.plan);
+            if (todos !== void 0) emit2({ type: "todos", items: todos });
+            return;
+          }
+          if (frame.method === "thread/status/changed") {
+            const st = asRecord3(params.status);
+            if (st.type === "systemError") setStatus2("failed");
+            else if (st.type === "active") {
+              const waiting = Array.isArray(st.activeFlags) && st.activeFlags.includes("waitingOnApproval");
+              setStatus2(waiting ? "needs_user_input" : "running");
+            } else if (st.type === "idle" && !activeTurnId2) {
+              setStatus2("idle");
+            }
+            return;
+          }
+          if (frame.method === "error" && params.willRetry === true) {
+            codexRetryAttempt += 1;
+            emit2({ type: "retry", retry: { attempt: codexRetryAttempt } });
+            return;
+          }
+          if (frame.method === "turn/started") {
+            const t = asRecord3(params.turn);
+            turn += 1;
+            turnGen2 += 1;
+            clearCodexRetry();
+            activeTurnId2 = typeof t.id === "string" && t.id ? t.id : void 0;
+            if (activeTurnId2) this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey2, activeTurnId2, 256);
+            startedItems.clear();
+            completedItems.clear();
+            emit2({ type: "delta", reset: true });
+            const rec = formatStreamRecord({ type: "event", event: { seq: nextSeq2++, type: "turn/start", data: { turn } } });
+            if (rec) emit2({ type: "record", record: rec });
+            setStatus2("running");
+            return;
+          }
+          if (frame.method === "item/agentMessage/delta") {
+            const delta = typeof params.delta === "string" ? params.delta : "";
+            if (delta) {
+              clearCodexRetry();
+              setStatus2("running");
+              emit2({ type: "delta", textDelta: delta });
+            }
+            return;
+          }
+          if (frame.method === "item/reasoning/summaryTextDelta" || frame.method === "item/reasoning/textDelta" || frame.method === "item/plan/delta") {
+            const delta = typeof params.delta === "string" ? params.delta : "";
+            if (delta) {
+              clearCodexRetry();
+              setStatus2("running");
+              emit2({ type: "delta", reasoningDelta: delta });
+            }
+            return;
+          }
+          if (frame.method === "item/started") {
+            const item = asRecord3(params.item);
+            const itemId = typeof item.id === "string" && item.id ? item.id : void 0;
+            const itemType = typeof item.type === "string" ? item.type : void 0;
+            if (itemId && isToolItemType2(itemType)) {
+              clearCodexRetry();
+              if (!startedItems.has(itemId)) {
+                startedItems.add(itemId);
+                for (const ev of itemEvents(item, turn, 1, void 0, currentSelection(), target3.sessionId)) {
+                  if (ev.type !== "tool/call") continue;
+                  const rec = formatStreamRecord({
+                    type: "event",
+                    event: { seq: nextSeq2++, type: ev.type, data: ev.data },
+                    ...ev.view ? { view: ev.view } : {}
+                  });
+                  if (rec) emit2({ type: "record", record: rec });
+                }
+              }
+              setStatus2("running");
+            }
+            return;
+          }
+          if (frame.method === "item/completed") {
+            const item = asRecord3(params.item);
+            const itemId = typeof item.id === "string" && item.id ? item.id : void 0;
+            if (itemId) {
+              if (completedItems.has(itemId)) return;
+              completedItems.add(itemId);
+            }
+            for (const ev of itemEvents(item, turn, 1, void 0, currentSelection(), target3.sessionId)) {
+              if (ev.type === "tool/call" && itemId && startedItems.has(itemId)) continue;
+              const rec = formatStreamRecord({
+                type: "event",
+                event: { seq: nextSeq2++, type: ev.type, data: ev.data },
+                ...ev.view ? { view: ev.view } : {}
+              });
+              if (rec) emit2({ type: "record", record: rec });
+              if (ev.type === "assistant/message") emit2({ type: "delta", reset: true });
+            }
+            return;
+          }
+          if (frame.method === "item/commandExecution/requestApproval" || frame.method === "item/fileChange/requestApproval") {
+            const requestHandle = typeof params.requestHandle === "string" && params.requestHandle ? params.requestHandle : void 0;
+            if (!requestHandle) return;
+            const isFileChange = frame.method.includes("fileChange");
+            const toolName = isFileChange ? "CodeX file change" : "CodeX command";
+            const cmd = commandText(params.command);
+            const summary3 = isFileChange ? void 0 : cmd ? cmd.slice(0, 120) : void 0;
+            const rawArgs = isFileChange ? params.changes : params.command;
+            const argsText = rawArgs !== void 0 ? formatJsonValue(rawArgs).slice(0, 8192) : void 0;
+            const reason = typeof params.reason === "string" && params.reason ? params.reason.slice(0, 2e3) : cmd ? cmd.slice(0, 2e3) : void 0;
+            this.setAgentInteraction(targetKey2, {
+              targetKey: targetKey2,
+              source: "codex",
+              streamToken: streamToken2,
+              item: {
+                id: requestHandle,
+                kind: "approval",
+                requestHandle,
+                toolName,
+                ...summary3 ? { summary: summary3 } : {},
+                ...argsText ? { argsText } : {},
+                ...reason ? { reason } : {}
+              }
+            });
+            setStatus2("needs_user_input");
+            emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey2) });
+            return;
+          }
+          if (frame.method === "serverRequest/resolved") {
+            const handle = typeof params.requestHandle === "string" && params.requestHandle ? params.requestHandle : typeof params.requestId === "string" && params.requestId ? params.requestId : void 0;
+            if (handle && this.deleteAgentInteraction(`${targetKey2}\0${handle}`)) {
+              emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey2) });
+            }
+            return;
+          }
+          if (frame.method === "turn/completed") {
+            const t = asRecord3(params.turn);
+            clearCodexRetry();
+            this.clearAgentInteractionsByToken(streamToken2);
+            emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey2) });
+            activeTurnId2 = void 0;
+            this.agentCodexActiveTurns.delete(targetKey2);
+            startedItems.clear();
+            completedItems.clear();
+            emit2({ type: "delta", reset: true });
+            const reason = turnEndReason(t);
+            const rec = formatStreamRecord({ type: "event", event: { seq: nextSeq2++, type: "turn/end", data: { turn, reason } } });
+            if (rec) emit2({ type: "record", record: rec });
+            const myGen = ++turnGen2;
+            setStatus2(reason.kind === "error" ? "failed" : "idle");
+            void this.readCodexPage(codex, parsed.threadId, target3.sessionId, { maxMessages: AGENT_HISTORY_DEFAULT_MESSAGES }, isBlank, streamSignal2, { hostId: target3.hostId, workspaceId: target3.workspaceId }).then((page) => {
+              if (streamSignal2.aborted || myGen !== turnGen2 || currentStatus2 === "running") return;
+              const maxSeq = page.records.reduce((max, entry2) => Math.max(max, entry2.event.seq), -1);
+              const throughSeq = Math.max(page.cursor, maxSeq);
+              const effectiveHasMore = page.hasMore && (page.records.length === 0 || page.records[0].event.seq > 0);
+              const history2 = boundedHistory(
+                page.records,
+                effectiveHasMore,
+                throughSeq,
+                MAX_STREAM_SNAPSHOT_BUDGET
+              );
+              nextSeq2 = Math.max(nextSeq2, throughSeq + 1, maxSeqOfHistoryLines(history2.records) + 1);
+              emit2({
+                type: "snapshot",
+                status: currentStatus2,
+                records: history2.records,
+                nextCursor: history2.nextCursor
+              });
+            }).catch(() => void 0);
+          }
+        };
+        const stream2 = await codex.subscribe(
+          parsed.threadId,
+          (frame) => {
+            if (!snapshotSent2) {
+              if (buffered2.length < 256) buffered2.push(frame);
+              return;
+            }
+            handleCodexFrame(frame);
+          },
+          streamSignal2,
+          () => {
+            streamStop2.abort();
+          }
+        );
+        try {
+          const page = await this.readCodexPage(codex, parsed.threadId, target3.sessionId, { maxMessages: AGENT_HISTORY_DEFAULT_MESSAGES }, isBlank, streamSignal2, { hostId: target3.hostId, workspaceId: target3.workspaceId });
+          const maxSeq = page.records.reduce((max, entry2) => Math.max(max, entry2.event.seq), -1);
+          const throughSeq = Math.max(page.cursor, maxSeq);
+          const effectiveHasMore = page.hasMore && (page.records.length === 0 || page.records[0].event.seq > 0);
+          const history2 = boundedHistory(
+            page.records,
+            effectiveHasMore,
+            throughSeq,
+            MAX_STREAM_SNAPSHOT_BUDGET
+          );
+          currentStatus2 = this.codexStatusFrom(catalogSession?.status, page, true);
+          turn = page.nextTurn;
+          activeTurnId2 = typeof page.activeTurnId === "string" && page.activeTurnId.length > 0 ? page.activeTurnId : void 0;
+          if (activeTurnId2) this.setBoundedCodexMap(this.agentCodexActiveTurns, targetKey2, activeTurnId2, 256);
+          else this.agentCodexActiveTurns.delete(targetKey2);
+          nextSeq2 = Math.max(throughSeq + 1, maxSeqOfHistoryLines(history2.records) + 1);
+          emit2({
+            type: "snapshot",
+            status: currentStatus2,
+            records: history2.records,
+            nextCursor: history2.nextCursor
+          });
+          const cachedUsage = this.agentCodexUsage.get(targetKey2);
+          if (cachedUsage) emit2({ type: "usage", ...cachedUsage });
+          snapshotSent2 = true;
+          let replayRest = currentStatus2 === "running";
+          for (const frame of buffered2.splice(0)) {
+            if (!replayRest && isCodexActivityFrame(frame)) replayRest = true;
+            if (replayRest) handleCodexFrame(frame);
+          }
+          if (!streamSignal2.aborted) {
+            await new Promise((resolve13) => {
+              streamSignal2.addEventListener("abort", () => resolve13(), { once: true });
+            });
+          }
+        } finally {
+          this.clearAgentInteractionsByToken(streamToken2);
+          if (!streamSignal2.aborted) emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey2) });
+          await stream2.close().catch(() => void 0);
+        }
+        return;
+      }
+      if (target3.backend === "harness") {
+        if (!remote.features.remoteGateway) {
+          throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+        }
+        const gateway = new RemoteTypertGateway2(remote.client);
+        await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+        const listRes = asRecord3(await gateway.invoke({
+          namespace: "session",
+          method: "list",
+          args: { _request: {} },
+          signal: active2
+        }).catch(() => void 0));
+        const row = Array.isArray(listRes.items) ? asRecord3(listRes.items.find((item) => asRecord3(item).sessionId === target3.sessionId)) : {};
+        const tracker = new HarnessStreamStatusTracker(row);
+        const targetKey2 = agentTargetKey(target3);
+        const streamToken2 = Symbol("harness-agent-stream");
+        const publishInteractions = () => {
+          if (active2.aborted) return;
+          emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey2) });
+        };
+        const source = await gateway.open("session/follow", {
+          args: {
+            request: {
+              address: { kind: "session", sessionId: target3.sessionId },
+              maxMessages: AGENT_HISTORY_DEFAULT_MESSAGES,
+              assistantStream: true
+            }
+          }
+        }, active2);
+        const eventsStop = new AbortController();
+        const eventsSignal = AbortSignal.any([active2, eventsStop.signal]);
+        let eventClientId;
+        const eventsLoop = (async () => {
+          let eventIterator;
+          try {
+            const eventSource = await gateway.open("$events", { args: {} }, eventsSignal);
+            eventIterator = eventSource[Symbol.asyncIterator]();
+            while (!eventsSignal.aborted) {
+              const ev = await eventIterator.next();
+              if (ev.done || eventsSignal.aborted) break;
+              const msg = asRecord3(ev.value);
+              if (msg.type === "ready") {
+                eventClientId = typeof msg.clientId === "string" && msg.clientId ? msg.clientId : void 0;
+                if (eventClientId) {
+                  for (const entry2 of this.agentInteractions.values()) {
+                    if (entry2.streamToken === streamToken2 && entry2.source === "harness-event" && !entry2.eventClientId) {
+                      entry2.eventClientId = eventClientId;
+                    }
+                  }
+                }
+              } else if (msg.type === "waterfall" && typeof msg.eventId === "string" && msg.agentId === target3.sessionId) {
+                const req = asRecord3(msg.request);
+                if (msg.event === "approval/request") {
+                  const toolName = typeof req.toolName === "string" && req.toolName ? req.toolName : "Harness tool";
+                  const rawArgs = req.arguments ?? req.args ?? req.input;
+                  const summary3 = summarizeArgs(toolName, rawArgs);
+                  const argsText = formatJsonValue(rawArgs).slice(0, 8192);
+                  const reason = typeof req.reason === "string" && req.reason ? req.reason.slice(0, 2e3) : void 0;
+                  this.setAgentInteraction(targetKey2, {
+                    targetKey: targetKey2,
+                    source: "harness-event",
+                    streamToken: streamToken2,
+                    eventClientId,
+                    gateway,
+                    item: {
+                      id: msg.eventId,
+                      kind: "approval",
+                      requestHandle: msg.eventId,
+                      toolName,
+                      ...summary3 ? { summary: summary3 } : {},
+                      ...argsText ? { argsText } : {},
+                      ...reason ? { reason } : {}
+                    }
+                  });
+                  publishInteractions();
+                } else if (msg.event === "user-questions/request") {
+                  const questions = normalizeQuestionFields(req.questions);
+                  const wait = asRecord3(req.wait);
+                  const callId2 = typeof wait.callId === "string" && wait.callId ? wait.callId : void 0;
+                  const requiresNative = isCuaConsentQuestion(questions);
+                  const rawTimeoutId = asRecord3(req.timeout).id;
+                  const timeoutId = !requiresNative && typeof rawTimeoutId === "string" && rawTimeoutId ? rawTimeoutId : void 0;
+                  const timeoutStop = timeoutId ? new AbortController() : void 0;
+                  const tracked = {
+                    targetKey: targetKey2,
+                    source: "harness-event",
+                    streamToken: streamToken2,
+                    eventClientId,
+                    gateway,
+                    callId: callId2,
+                    ...timeoutId ? { timeoutId } : {},
+                    ...timeoutStop ? { timeoutStop } : {},
+                    item: {
+                      id: msg.eventId,
+                      kind: "question",
+                      requestHandle: msg.eventId,
+                      questions,
+                      state: "open",
+                      ...requiresNative ? { requiresNative: true } : {},
+                      ...timeoutId ? { canHoldTimeout: true } : {}
+                    }
+                  };
+                  this.setAgentInteraction(targetKey2, tracked);
+                  publishInteractions();
+                  if (timeoutId && timeoutStop) {
+                    const watchSignal = AbortSignal.any([eventsSignal, timeoutStop.signal]);
+                    const watchKey = `${targetKey2}\0${msg.eventId}`;
+                    void (async () => {
+                      let timeoutIterator;
+                      try {
+                        const timeoutStream = await gateway.open("userQuestions/watchTimeout", {
+                          args: { agentId: target3.sessionId, id: timeoutId }
+                        }, watchSignal);
+                        timeoutIterator = timeoutStream[Symbol.asyncIterator]();
+                        while (!watchSignal.aborted) {
+                          const tick = await timeoutIterator.next();
+                          if (tick.done || watchSignal.aborted) break;
+                          const current = this.agentInteractions.get(watchKey);
+                          if (current !== tracked || current.timeoutId !== timeoutId) break;
+                          const value = asRecord3(tick.value);
+                          if (value.held === true) {
+                            this.clearTrackedQuestionTimeout(tracked);
+                            publishInteractions();
+                            break;
+                          }
+                          const ms = value.remainingMs;
+                          if (typeof ms === "number" && Number.isSafeInteger(ms) && ms >= 0 && ms <= 2147483647) {
+                            tracked.item = {
+                              ...tracked.item,
+                              deadline: Date.now() + ms,
+                              canHoldTimeout: true
+                            };
+                            publishInteractions();
+                          }
+                        }
+                      } catch {
+                      } finally {
+                        await timeoutIterator?.return?.().catch(() => void 0);
+                      }
+                    })();
+                  }
+                }
+              } else if (msg.type === "cancel" && typeof msg.eventId === "string") {
+                if (this.deleteAgentInteraction(`${targetKey2}\0${msg.eventId}`)) {
+                  publishInteractions();
+                }
+              }
+            }
+          } catch {
+          } finally {
+            await eventIterator?.return?.().catch(() => void 0);
+          }
+        })();
+        const iterator = source[Symbol.asyncIterator]();
+        try {
+          const first2 = await iterator.next();
+          active2.throwIfAborted();
+          if (first2.done || asRecord3(first2.value).type !== "snapshot") {
+            throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid session snapshot.");
+          }
+          const snapshot2 = asRecord3(first2.value);
+          const rawRecords = Array.isArray(snapshot2.records) ? snapshot2.records : [];
+          const activeAttempt = asRecord3(asRecord3(snapshot2.assistantStream).activeAttempt);
+          const hasActiveAttempt = Object.keys(activeAttempt).length > 0;
+          const projValues = asRecord3(asRecord3(snapshot2.projections).values);
+          tracker.snapshot(rawRecords, projValues.inbox, hasActiveAttempt);
+          if (Object.hasOwn(projValues, "userQuestions")) {
+            this.syncHarnessUserQuestions(targetKey2, streamToken2, projValues.userQuestions);
+          }
+          const throughSeq = typeof snapshot2.cursor === "number" && Number.isSafeInteger(snapshot2.cursor) && snapshot2.cursor >= -1 ? snapshot2.cursor : maxSeqOfRecords(rawRecords);
+          const bounded = buildBoundedSnapshot(rawRecords, snapshot2.hasMore === true, throughSeq);
+          emit2({ type: "snapshot", status: tracker.status, records: bounded.records, nextCursor: bounded.nextCursor });
+          if (tracker.modelRetry) emit2({ type: "retry", retry: tracker.modelRetry });
+          emit2({ type: "queue", items: Object.hasOwn(projValues, "inbox") ? normalizeInboxQueue(projValues.inbox) : [] });
+          const snapPressure = projValues.contextPressure === null ? null : parseContextPressure(projValues.contextPressure);
+          const snapTokenUsage = parseTokenUsage(projValues.tokenUsage);
+          if (snapPressure !== void 0 || snapTokenUsage !== void 0) {
+            emit2({
+              type: "usage",
+              ...snapPressure !== void 0 ? { contextPressure: snapPressure } : {},
+              ...snapTokenUsage !== void 0 ? { tokenUsage: snapTokenUsage } : {}
+            });
+          }
+          if (this.collectAgentInteractions(targetKey2).length > 0) publishInteractions();
+          const attemptStream = activeAttempt.stream;
+          if (Array.isArray(attemptStream)) {
+            let textDelta = "";
+            let reasoningDelta = "";
+            for (const item of attemptStream) {
+              const entry2 = asRecord3(item);
+              const chunk = asRecord3(entry2.chunk ?? entry2);
+              const chunkText = extractChunkText(chunk);
+              if (!chunkText) continue;
+              if (chunk.type === "text-delta" && textDelta.length < MAX_LIVE_DELTA_CHARS) {
+                textDelta = (textDelta + chunkText).slice(0, MAX_LIVE_DELTA_CHARS);
+              } else if (chunk.type === "reasoning-delta" && reasoningDelta.length < MAX_LIVE_DELTA_CHARS) {
+                reasoningDelta = (reasoningDelta + chunkText).slice(0, MAX_LIVE_DELTA_CHARS);
+              }
+            }
+            if (textDelta || reasoningDelta) {
+              emit2({
+                type: "delta",
+                ...textDelta ? { textDelta } : {},
+                ...reasoningDelta ? { reasoningDelta } : {}
+              });
+            }
+          }
+          while (!active2.aborted) {
+            const next = await iterator.next();
+            if (next.done || active2.aborted) break;
+            const frame = asRecord3(next.value);
+            if (frame.type === "event" || frame.type === "chunks") {
+              const prevStatus = tracker.status;
+              const prevRetryKey = tracker.modelRetry ? `${tracker.modelRetry.attempt}:${tracker.modelRetry.maxAttempts ?? ""}` : "";
+              const ev = asRecord3(frame.event);
+              tracker.event(ev);
+              const nextRetryKey = tracker.modelRetry ? `${tracker.modelRetry.attempt}:${tracker.modelRetry.maxAttempts ?? ""}` : "";
+              if (tracker.status !== prevStatus) emit2({ type: "status", status: tracker.status });
+              if (nextRetryKey !== prevRetryKey) emit2({ type: "retry", retry: tracker.modelRetry ?? null });
+              const rec = formatStreamRecord(frame);
+              if (rec) {
+                emit2({ type: "record", record: rec });
+                if (rec.type === "assistant/message" || rec.type === "turn/end") {
+                  emit2({ type: "delta", reset: true });
+                }
+                if (rec.type === "turn/end") {
+                  this.clearAgentInteractionsByToken(streamToken2);
+                  publishInteractions();
+                }
+              }
+            } else if (frame.type === "assistant-stream") {
+              const asFrame = asRecord3(frame.frame);
+              if (asFrame.type === "start") {
+                emit2({ type: "delta", reset: true });
+                if (tracker.markRunning()) emit2({ type: "status", status: tracker.status });
+              } else if (asFrame.type === "chunk") {
+                const chunk = asRecord3(asFrame.chunk);
+                const chunkText = extractChunkText(chunk);
+                if (chunkText && chunk.type === "text-delta") {
+                  if (tracker.clearRetry()) emit2({ type: "retry", retry: null });
+                  emit2({ type: "delta", textDelta: chunkText });
+                } else if (chunkText && chunk.type === "reasoning-delta") {
+                  if (tracker.clearRetry()) emit2({ type: "retry", retry: null });
+                  emit2({ type: "delta", reasoningDelta: chunkText });
+                }
+              } else if (asFrame.type === "end") {
+                if (asRecord3(asFrame.outcome).kind === "abandoned") emit2({ type: "delta", reset: true });
+              }
+            } else if (frame.type === "projection") {
+              if (frame.key === "inbox") {
+                const prevStatus = tracker.status;
+                tracker.projection("inbox", frame.value);
+                if (tracker.status !== prevStatus) emit2({ type: "status", status: tracker.status });
+                emit2({ type: "queue", items: normalizeInboxQueue(frame.value) });
+              } else if (frame.key === "userQuestions") {
+                this.syncHarnessUserQuestions(targetKey2, streamToken2, frame.value);
+                publishInteractions();
+              } else if (frame.key === "title" && typeof frame.value === "string" && frame.value.trim()) {
+                emit2({ type: "projection", key: "title", value: frame.value.trim() });
+              } else if (frame.key === "contextPressure") {
+                if (frame.value === null) emit2({ type: "usage", contextPressure: null });
+                else {
+                  const cp = parseContextPressure(frame.value);
+                  if (cp) emit2({ type: "usage", contextPressure: cp });
+                }
+              } else if (frame.key === "tokenUsage") {
+                const tu = parseTokenUsage(frame.value);
+                if (tu) emit2({ type: "usage", tokenUsage: tu });
+              }
+            }
+          }
+        } finally {
+          eventsStop.abort();
+          await Promise.allSettled([iterator.return?.(), eventsLoop]);
+          this.clearAgentInteractionsByToken(streamToken2);
+        }
+        return;
+      }
+      const { acp, nativeId: nativeId2, workspacePath } = await this.verifyAcpWorkspace(remote, target3, active2);
+      const targetKey = agentTargetKey(target3);
+      const streamToken = Symbol("acp-agent-stream");
+      const streamStop = new AbortController();
+      const streamSignal = AbortSignal.any([active2, streamStop.signal]);
+      let snapshotSent = false;
+      let currentStatus = "idle";
+      let nextSeq = 0;
+      let turnGen = 0;
+      const activeToolCalls = /* @__PURE__ */ new Set();
+      const toolCallInfo = /* @__PURE__ */ new Map();
+      const buffered = [];
+      const setStatus = (next) => {
+        if (currentStatus === next) return;
+        if (next === "running" || next === "needs_user_input") turnGen += 1;
+        currentStatus = next;
+        emit2({ type: "status", status: next });
+      };
+      const handleAcpFrame = (rawFrame) => {
+        if (streamSignal.aborted) return;
+        const outer = asRecord3(rawFrame);
+        const inner = asRecord3(outer.frame);
+        const method = inner.method;
+        const params = asRecord3(inner.params);
+        if (method === "session/request_permission" || method === "cursor/ask_question" || method === "cursor/create_plan") {
+          setStatus("needs_user_input");
+          const requestHandle = typeof params.requestHandle === "string" && params.requestHandle ? params.requestHandle : void 0;
+          if (requestHandle) {
+            if (method === "cursor/ask_question" && Array.isArray(params.questions) && params.questions.length > 0) {
+              const questions = normalizeQuestionFields(params.questions, typeof params.title === "string" ? params.title : void 0);
+              const requiresNative = isCuaConsentQuestion(questions);
+              this.setAgentInteraction(targetKey, {
+                targetKey,
+                source: "acp",
+                acpMethod: method,
+                streamToken,
+                item: {
+                  id: requestHandle,
+                  kind: "question",
+                  requestHandle,
+                  questions,
+                  state: "open",
+                  ...requiresNative ? { requiresNative: true } : {}
+                }
+              });
+            } else {
+              const toolCall = asRecord3(params.toolCall);
+              const toolName = method === "cursor/create_plan" ? typeof params.name === "string" && params.name ? params.name : "plan" : method === "cursor/ask_question" ? typeof params.title === "string" && params.title ? params.title : "question" : typeof params.toolName === "string" && params.toolName ? params.toolName : typeof toolCall.title === "string" && toolCall.title ? toolCall.title : "permission";
+              const rawArgs = toolCall.rawInput ?? params.parameters ?? params.rawInput;
+              const summary3 = method === "cursor/create_plan" ? typeof params.overview === "string" ? params.overview : typeof params.plan === "string" ? params.plan : void 0 : summarizeArgs(toolName, rawArgs);
+              const argsText = method === "cursor/create_plan" ? typeof params.plan === "string" ? params.plan.slice(0, 8192) : void 0 : formatJsonValue(rawArgs).slice(0, 8192);
+              const reason = typeof params.reason === "string" && params.reason ? params.reason.slice(0, 2e3) : typeof asRecord3(toolCall.rawInput).message === "string" ? String(asRecord3(toolCall.rawInput).message).slice(0, 2e3) : void 0;
+              this.setAgentInteraction(targetKey, {
+                targetKey,
+                source: "acp",
+                acpMethod: method,
+                streamToken,
+                item: {
+                  id: requestHandle,
+                  kind: "approval",
+                  requestHandle,
+                  toolName,
+                  ...summary3 ? { summary: summary3 } : {},
+                  ...argsText ? { argsText } : {},
+                  ...reason ? { reason } : {}
+                }
+              });
+            }
+            emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey) });
+          }
+          return;
+        }
+        if (method !== "session/update") return;
+        const update = asRecord3(params.update && typeof params.update === "object" ? params.update : params);
+        const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : typeof update.type === "string" ? update.type : "";
+        if (kind === "session_info_update") {
+          if (typeof update.title === "string" && update.title.trim()) {
+            emit2({ type: "projection", key: "title", value: update.title.trim() });
+          }
+          return;
+        }
+        if (kind === "usage_update") {
+          const cp = parseContextPressure(update);
+          if (cp) emit2({ type: "usage", contextPressure: cp });
+          return;
+        }
+        if (kind === "cursor/update_todos" || kind === "plan") {
+          const todos = normalizeTodoItems(update.todos ?? update.entries ?? update.items);
+          if (todos !== void 0) emit2({ type: "todos", items: todos });
+          return;
+        }
+        if (kind === "agent_message_chunk" || kind === "agent_message") {
+          const text = extractAcpUpdateText(update);
+          if (text) {
+            setStatus("running");
+            emit2({ type: "delta", textDelta: text });
+          }
+          return;
+        }
+        if (kind === "agent_thought_chunk" || kind === "agent_thought") {
+          const text = extractAcpUpdateText(update);
+          if (text) {
+            setStatus("running");
+            emit2({ type: "delta", reasoningDelta: text });
+          }
+          return;
+        }
+        if (kind === "tool_call" || kind === "tool_call_update") {
+          const statusStr = typeof update.status === "string" ? update.status : "";
+          const terminal = statusStr === "completed" || statusStr === "failed";
+          if (kind === "tool_call_update" && !terminal && statusStr !== "in_progress" && statusStr !== "pending") {
+            return;
+          }
+          setStatus("running");
+          const callId2 = typeof update.toolCallId === "string" && update.toolCallId ? update.toolCallId : typeof update.callId === "string" && update.callId ? update.callId : void 0;
+          const prev = callId2 ? toolCallInfo.get(callId2) : void 0;
+          const toolName = typeof update.title === "string" && update.title ? update.title : typeof update.toolName === "string" && update.toolName ? update.toolName : typeof update.name === "string" && update.name ? update.name : prev?.name ?? "tool";
+          const args = update.parameters !== void 0 ? update.parameters : update.rawInput !== void 0 ? update.rawInput : prev?.args;
+          if (callId2) toolCallInfo.set(callId2, { name: toolName, ...args !== void 0 ? { args } : {} });
+          if (!terminal) {
+            if (callId2 && activeToolCalls.has(callId2)) return;
+            const rec2 = formatStreamRecord({
+              type: "event",
+              event: {
+                seq: nextSeq++,
+                type: "tool/call",
+                data: {
+                  ...callId2 ? { callId: callId2, toolCallId: callId2 } : {},
+                  name: toolName,
+                  toolName,
+                  ...args !== void 0 ? { arguments: args } : {},
+                  status: "running"
+                }
+              }
+            });
+            if (rec2) emit2({ type: "record", record: rec2 });
+            if (callId2) activeToolCalls.add(callId2);
+            return;
+          }
+          if (callId2 && !activeToolCalls.has(callId2)) {
+            const callRec = formatStreamRecord({
+              type: "event",
+              event: {
+                seq: nextSeq++,
+                type: "tool/call",
+                data: {
+                  callId: callId2,
+                  toolCallId: callId2,
+                  name: toolName,
+                  toolName,
+                  ...args !== void 0 ? { arguments: args } : {},
+                  status: statusStr === "failed" ? "failed" : "finished"
+                }
+              }
+            });
+            if (callRec) emit2({ type: "record", record: callRec });
+          }
+          const hasTerminalOutput = typeof asRecord3(asRecord3(update._meta).terminal_output).data === "string";
+          const rec = formatStreamRecord({
+            type: "event",
+            event: {
+              seq: nextSeq++,
+              type: "tool/result",
+              data: {
+                ...callId2 ? { callId: callId2, toolCallId: callId2 } : {},
+                name: toolName,
+                toolName,
+                isError: statusStr === "failed",
+                ...update.content !== void 0 ? { content: update.content } : {},
+                ...update.rawOutput !== void 0 ? { rawOutput: update.rawOutput } : {},
+                ...hasTerminalOutput ? { _meta: update._meta } : {}
+              }
+            }
+          });
+          if (rec) emit2({ type: "record", record: rec });
+          if (callId2) {
+            activeToolCalls.delete(callId2);
+            toolCallInfo.delete(callId2);
+          }
+          return;
+        }
+        if (kind === "prompt_completed" || kind === "prompt_failed") {
+          activeToolCalls.clear();
+          toolCallInfo.clear();
+          this.clearAgentInteractionsByToken(streamToken);
+          emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey) });
+          const myGen = ++turnGen;
+          emit2({ type: "delta", reset: true });
+          const seq = nextSeq++;
+          const turnEnd = formatStreamRecord({
+            type: "event",
+            event: {
+              seq,
+              type: "turn/end",
+              data: { reason: kind === "prompt_failed" ? "error" : "completed" }
+            }
+          });
+          if (turnEnd) emit2({ type: "record", record: turnEnd });
+          setStatus(kind === "prompt_failed" ? "failed" : "idle");
+          void acp.transferCall("dsh/sessionHistory", {
+            backend: target3.backend,
+            workspacePath,
+            sessionId: target3.sessionId,
+            maxMessages: AGENT_HISTORY_DEFAULT_MESSAGES
+          }, streamSignal).then((historyRaw) => {
+            if (streamSignal.aborted || myGen !== turnGen || currentStatus === "running") return;
+            const snap = buildAcpSnapshot(historyRaw);
+            nextSeq = Math.max(nextSeq, maxSeqOfHistoryLines(snap.records) + 1);
+            emit2({ type: "snapshot", status: currentStatus, records: snap.records, nextCursor: snap.nextCursor });
+          }).catch(() => void 0);
+        }
+      };
+      const isNewActivityFrame = (rawFrame) => {
+        const inner = asRecord3(asRecord3(rawFrame).frame);
+        const method = inner.method;
+        if (method === "session/request_permission" || method === "cursor/ask_question" || method === "cursor/create_plan") return true;
+        if (method !== "session/update") return false;
+        const params = asRecord3(inner.params);
+        const update = asRecord3(params.update && typeof params.update === "object" ? params.update : params);
+        const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : typeof update.type === "string" ? update.type : "";
+        return kind === "agent_message_chunk" || kind === "agent_message" || kind === "agent_thought_chunk" || kind === "agent_thought" || kind === "tool_call";
+      };
+      const stream = await acp.openStream(
+        nativeId2,
+        (frame) => {
+          if (!snapshotSent) {
+            if (buffered.length < 256) buffered.push(frame);
+            return;
+          }
+          handleAcpFrame(frame);
+        },
+        () => {
+          streamStop.abort();
+        },
+        streamSignal
+      );
+      try {
+        const [historyRaw, statusRaw] = await Promise.all([
+          acp.transferCall("dsh/sessionHistory", {
+            backend: target3.backend,
+            workspacePath,
+            sessionId: target3.sessionId,
+            maxMessages: AGENT_HISTORY_DEFAULT_MESSAGES
+          }, streamSignal),
+          acp.call("dsh/sessionStatus", {
+            backend: target3.backend,
+            workspacePath,
+            sessionId: nativeId2
+          }, streamSignal)
+        ]);
+        const snap = buildAcpSnapshot(historyRaw);
+        const historyObj = asRecord3(historyRaw);
+        const rawState = asRecord3(statusRaw).status;
+        currentStatus = rawState === "running" || rawState === "needs_user_input" || rawState === "idle" ? rawState : "idle";
+        nextSeq = maxSeqOfHistoryLines(snap.records) + 1;
+        emit2({ type: "snapshot", status: currentStatus, records: snap.records, nextCursor: snap.nextCursor });
+        const initPressure = parseContextPressure(historyObj.contextUsage ?? historyObj.contextPressure);
+        if (initPressure) emit2({ type: "usage", contextPressure: initPressure });
+        const initTodos = normalizeTodoItems(historyObj.todos);
+        if (initTodos && initTodos.length > 0) emit2({ type: "todos", items: initTodos });
+        snapshotSent = true;
+        let replayRest = currentStatus === "running";
+        for (const frame of buffered.splice(0)) {
+          if (!replayRest && isNewActivityFrame(frame)) replayRest = true;
+          if (replayRest) handleAcpFrame(frame);
+        }
+        if (!streamSignal.aborted) {
+          await new Promise((resolve13) => {
+            streamSignal.addEventListener("abort", () => resolve13(), { once: true });
+          });
+        }
+      } finally {
+        this.clearAgentInteractionsByToken(streamToken);
+        if (!streamSignal.aborted) emit2({ type: "interactions", items: this.collectAgentInteractions(targetKey) });
+        await stream.close().catch(() => void 0);
+      }
+    });
+  }
+  clearTrackedQuestionTimeout(entry2) {
+    entry2.timeoutStop?.abort();
+    entry2.timeoutStop = void 0;
+    entry2.timeoutId = void 0;
+    const { deadline: _deadline, canHoldTimeout: _canHold, ...rest } = entry2.item;
+    entry2.item = rest;
+  }
+  deleteAgentInteraction(key) {
+    const existing = this.agentInteractions.get(key);
+    if (!existing) return false;
+    existing.timeoutStop?.abort();
+    existing.timeoutStop = void 0;
+    return this.agentInteractions.delete(key);
+  }
+  clearAllAgentInteractions() {
+    for (const entry2 of this.agentInteractions.values()) {
+      entry2.timeoutStop?.abort();
+      entry2.timeoutStop = void 0;
+    }
+    this.agentInteractions.clear();
+  }
+  setAgentInteraction(targetKey, entry2) {
+    const key = `${targetKey}\0${entry2.item.id}`;
+    const prev = this.agentInteractions.get(key);
+    if (prev && prev !== entry2) {
+      prev.timeoutStop?.abort();
+      prev.timeoutStop = void 0;
+    }
+    if (this.agentInteractions.size >= 256 && !prev) {
+      const oldest = this.agentInteractions.keys().next().value;
+      if (oldest !== void 0) this.deleteAgentInteraction(oldest);
+    }
+    this.agentInteractions.set(key, entry2);
+  }
+  clearAgentInteractionsByToken(token) {
+    for (const [k, entry2] of this.agentInteractions) {
+      if (entry2.streamToken === token) this.deleteAgentInteraction(k);
+    }
+  }
+  runAgentInteractionOp(scopedOperationId, fingerprint3, work) {
+    const existing = this.agentInteractionOps.get(scopedOperationId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint3) {
+        return Promise.resolve({ status: "rejected", reason: "OPERATION_ID_CONFLICT" });
+      }
+      return existing.pending;
+    }
+    if (this.agentInteractionOps.size >= 1024) {
+      return Promise.resolve({ status: "rejected", reason: "OPERATION_RECEIPT_LIMIT" });
+    }
+    let dispatched = false;
+    const markDispatched = () => {
+      dispatched = true;
+    };
+    const entry2 = {
+      fingerprint: fingerprint3,
+      pending: void 0
+    };
+    const pending = Promise.resolve().then(() => work(markDispatched)).catch((error62) => {
+      if (!dispatched) {
+        if (this.agentInteractionOps.get(scopedOperationId) === entry2) {
+          this.agentInteractionOps.delete(scopedOperationId);
+        }
+        throw error62;
+      }
+      return { status: "unknown" };
+    });
+    entry2.pending = pending;
+    this.agentInteractionOps.set(scopedOperationId, entry2);
+    pending.catch(() => void 0);
+    return pending;
+  }
+  syncHarnessUserQuestions(targetKey, streamToken, raw) {
+    const items = extractHarnessUserQuestions(raw);
+    const activeIds = new Set(items.map((item) => item.id));
+    for (const [k, entry2] of this.agentInteractions) {
+      if (entry2.targetKey === targetKey && entry2.source === "harness-question" && !activeIds.has(entry2.item.id)) {
+        this.deleteAgentInteraction(k);
+      }
+    }
+    for (const item of items) {
+      const existing = this.agentInteractions.get(`${targetKey}\0${item.id}`);
+      if (existing && existing.source === "harness-event") continue;
+      this.setAgentInteraction(targetKey, {
+        targetKey,
+        source: "harness-question",
+        streamToken,
+        callId: item.id,
+        item
+      });
+    }
+  }
+  collectAgentInteractions(targetKey) {
+    const live = [];
+    const liveCallIds = /* @__PURE__ */ new Set();
+    const durable = [];
+    for (const entry2 of this.agentInteractions.values()) {
+      if (entry2.targetKey !== targetKey) continue;
+      if (entry2.source === "harness-question") durable.push(entry2);
+      else {
+        live.push(entry2);
+        if (entry2.callId) liveCallIds.add(entry2.callId);
+      }
+    }
+    const items = live.map((e) => e.item);
+    for (const entry2 of durable) {
+      if (!liveCallIds.has(entry2.item.id)) items.push(entry2.item);
+    }
+    return items;
+  }
+  async getAgentPendingInteractions(target3, signal) {
+    return this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const targetKey = agentTargetKey(target3);
+      if (target3.backend === "codex") {
+        await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        return { items: this.collectAgentInteractions(targetKey) };
+      }
+      if (target3.backend !== "harness") {
+        await this.verifyAcpWorkspace(remote, target3, active2);
+        return { items: this.collectAgentInteractions(targetKey) };
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      let snapshotQuestions = [];
+      try {
+        const stop = new AbortController();
+        const snapSignal = AbortSignal.any([active2, stop.signal]);
+        const source = await gateway.open("session/follow", {
+          args: { request: { address: { kind: "session", sessionId: target3.sessionId }, maxMessages: 1 } }
+        }, snapSignal);
+        const iterator = source[Symbol.asyncIterator]();
+        try {
+          const first2 = await iterator.next();
+          if (!first2.done && asRecord3(first2.value).type === "snapshot") {
+            const values = asRecord3(asRecord3(first2.value).projections).values;
+            const projValues = asRecord3(values);
+            if (Object.hasOwn(projValues, "userQuestions")) {
+              snapshotQuestions = extractHarnessUserQuestions(projValues.userQuestions);
+            }
+          }
+        } finally {
+          stop.abort();
+          await iterator.return?.().catch(() => void 0);
+        }
+      } catch {
+      }
+      const items = this.collectAgentInteractions(targetKey);
+      const knownIds = new Set(items.map((item) => item.id));
+      const liveCallIds = /* @__PURE__ */ new Set();
+      for (const entry2 of this.agentInteractions.values()) {
+        if (entry2.targetKey === targetKey && entry2.callId) liveCallIds.add(entry2.callId);
+      }
+      for (const q of snapshotQuestions) {
+        if (!knownIds.has(q.id) && !liveCallIds.has(q.id)) items.push(q);
+      }
+      return { items };
+    });
+  }
+  respondAgentApproval(target3, requestHandle, decision, scopedOperationId, signal) {
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "approval",
+      target3.hostId,
+      target3.backend,
+      target3.workspaceId,
+      target3.sessionId,
+      requestHandle,
+      decision
+    ])).digest("hex");
+    return this.runAgentInteractionOp(scopedOperationId, fingerprint3, (markDispatched) => this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const targetKey = agentTargetKey(target3);
+      const tracked = this.agentInteractions.get(`${targetKey}\0${requestHandle}`);
+      if (tracked?.item.requiresNative) {
+        return { status: "rejected", reason: "REQUIRES_NATIVE" };
+      }
+      if (target3.backend === "codex") {
+        const { codex } = await this.verifyCodexWorkspace(remote, target3.hostId, target3.workspaceId, target3.sessionId, active2);
+        if (!tracked || tracked.source !== "codex") {
+          return { status: "expired" };
+        }
+        const codexDecision = decision === "allow-once" ? "accept" : decision === "reject-once" ? "decline" : "cancel";
+        active2.throwIfAborted();
+        markDispatched();
+        try {
+          await codex.respond(requestHandle, codexDecision, active2);
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
+          return { status: "accepted" };
+        } catch (error62) {
+          if (active2.aborted) return { status: "unknown" };
+          const code = remoteRpcErrorCode(error62);
+          if (code === "CODEX_APPROVAL_NOT_FOUND") {
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
+            return { status: "expired" };
+          }
+          if (code === "INVALID_MESSAGE" || code === "METHOD_NOT_ALLOWED") {
+            return { status: "rejected", reason: "APPROVAL_REJECTED" };
+          }
+          return { status: "unknown" };
+        }
+      }
+      if (target3.backend !== "harness") {
+        const { acp } = await this.verifyAcpWorkspace(remote, target3, active2);
+        active2.throwIfAborted();
+        markDispatched();
+        try {
+          await acp.respond(requestHandle, decision, void 0, active2);
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
+          return { status: "accepted" };
+        } catch (error62) {
+          if (active2.aborted) return { status: "unknown" };
+          const code = remoteRpcErrorCode(error62);
+          if (code === "CURSOR_APPROVAL_NOT_FOUND") {
+            this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
+            return { status: "expired" };
+          }
+          if (code === "INVALID_MESSAGE" || code === "REQUEST_CONFLICT" || code === "METHOD_NOT_ALLOWED") {
+            return { status: "rejected", reason: "APPROVAL_REJECTED" };
+          }
+          return { status: "unknown" };
+        }
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      if (!tracked || tracked.source !== "harness-event" || !tracked.eventClientId) {
+        return { status: "expired" };
+      }
+      active2.throwIfAborted();
+      markDispatched();
+      try {
+        const targetGateway = tracked.gateway ?? gateway;
+        const res = await targetGateway.dispatch("$events/result", {
+          args: {
+            clientId: tracked.eventClientId,
+            eventId: requestHandle,
+            outcome: { kind: "result", value: decision === "allow-once" ? "allowed-once" : "rejected" }
+          }
+        }, active2);
+        if (res.ok) {
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
+          return { status: "accepted" };
+        }
+        const code = res.error.code.toLowerCase();
+        if (code.includes("not-found") || code.includes("expired") || code.includes("settled")) {
+          this.deleteAgentInteraction(`${targetKey}\0${requestHandle}`);
+          return { status: "expired" };
+        }
+        return { status: "rejected", reason: "APPROVAL_REJECTED" };
+      } catch {
+        return { status: "unknown" };
+      }
+    }));
+  }
+  answerAgentQuestion(target3, requestId2, answers, scopedOperationId, signal) {
+    if (target3.backend === "codex") {
+      return Promise.reject(new ClientModeError("INVALID_MESSAGE", "CodeX sessions do not support ask_user_question."));
+    }
+    if (isCuaConsentQuestion(answers)) {
+      return Promise.resolve({ status: "rejected", reason: "REQUIRES_NATIVE" });
+    }
+    const fingerprint3 = hashAgentScope("sha256").update(JSON.stringify([
+      "question",
+      target3.hostId,
+      target3.backend,
+      target3.workspaceId,
+      target3.sessionId,
+      requestId2,
+      answers
+    ])).digest("hex");
+    return this.runAgentInteractionOp(scopedOperationId, fingerprint3, (markDispatched) => this.withToolRemote(target3.hostId, signal, async (remote, active2) => {
+      const targetKey = agentTargetKey(target3);
+      const tracked = this.agentInteractions.get(`${targetKey}\0${requestId2}`);
+      if (tracked?.item.requiresNative) {
+        return { status: "rejected", reason: "REQUIRES_NATIVE" };
+      }
+      if (target3.backend !== "harness") {
+        const { acp } = await this.verifyAcpWorkspace(remote, target3, active2);
+        active2.throwIfAborted();
+        markDispatched();
+        try {
+          await acp.respond(requestId2, "allow-once", { answers }, active2);
+          this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
+          return { status: "accepted" };
+        } catch (error62) {
+          if (active2.aborted) return { status: "unknown" };
+          const code = remoteRpcErrorCode(error62);
+          if (code === "CURSOR_APPROVAL_NOT_FOUND") {
+            this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
+            return { status: "expired" };
+          }
+          if (code === "INVALID_MESSAGE" || code === "REQUEST_CONFLICT" || code === "METHOD_NOT_ALLOWED") {
+            return { status: "rejected", reason: "QUESTION_REJECTED" };
+          }
+          return { status: "unknown" };
+        }
+      }
+      if (!remote.features.remoteGateway) {
+        throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not expose the remote gateway.");
+      }
+      const gateway = new RemoteTypertGateway2(remote.client);
+      await this.verifyHarnessWorkspaceSession(gateway, target3.workspaceId, target3.sessionId, active2);
+      if (tracked?.source === "harness-event" && tracked.item.state !== "continued") {
+        if (tracked.eventClientId) {
+          active2.throwIfAborted();
+          markDispatched();
+          try {
+            const targetGateway = tracked.gateway ?? gateway;
+            const res = await targetGateway.dispatch("$events/result", {
+              args: {
+                clientId: tracked.eventClientId,
+                eventId: requestId2,
+                outcome: { kind: "result", value: { answers } }
+              }
+            }, active2);
+            if (res.ok) {
+              this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
+              return { status: "accepted" };
+            }
+            const code = res.error.code.toLowerCase();
+            if (code.includes("not-found") || code.includes("expired") || code.includes("settled")) {
+              this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
+              return { status: "expired" };
+            }
+            return { status: "rejected", reason: "QUESTION_REJECTED" };
+          } catch {
+            return { status: "unknown" };
+          }
+        }
+        if (!tracked.callId) {
+          return { status: "expired" };
+        }
+      }
+      active2.throwIfAborted();
+      markDispatched();
+      try {
+        const res = await gateway.dispatch("userQuestions/answer", {
+          args: {
+            agentId: target3.sessionId,
+            callId: tracked?.callId ?? requestId2,
+            answer: { answers }
+          }
+        }, active2);
+        if (!res.ok) {
+          return { status: "rejected", reason: "QUESTION_REJECTED" };
+        }
+        if (res.value === true || asRecord3(res.value).value === true) {
+          this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
+          return { status: "accepted" };
+        }
+        if (res.value === false || asRecord3(res.value).value === false) {
+          this.deleteAgentInteraction(`${targetKey}\0${requestId2}`);
+          return { status: "expired" };
+        }
+        return { status: "unknown" };
+      } catch {
+        return { status: "unknown" };
+      }
+    }));
+  }
+  async holdAgentQuestionTimeout(target3, requestId2, signal) {
+    if (target3.backend !== "harness") return { held: false };
+    const key = `${agentTargetKey(target3)}\0${requestId2}`;
+    const tracked = this.agentInteractions.get(key);
+    if (!tracked || tracked.source !== "harness-event" || tracked.item.kind !== "question" || tracked.item.requiresNative || !tracked.timeoutId || !tracked.gateway || tracked.holdingTimeout) {
+      return { held: false };
+    }
+    const timeoutId = tracked.timeoutId;
+    const timeoutStop = tracked.timeoutStop;
+    const active2 = timeoutStop ? AbortSignal.any([signal, timeoutStop.signal]) : signal;
+    tracked.holdingTimeout = true;
+    try {
+      const res = await tracked.gateway.dispatch("userQuestions/holdTimeout", {
+        args: { agentId: target3.sessionId, id: timeoutId }
+      }, active2);
+      if (res.ok && res.value === true && this.agentInteractions.get(key) === tracked && tracked.timeoutId === timeoutId) {
+        this.clearTrackedQuestionTimeout(tracked);
+        return { held: true };
+      }
+      return { held: false };
+    } catch {
+      return { held: false };
+    } finally {
+      tracked.holdingTimeout = false;
+    }
+  }
+  async selectCodexWorkspace(remote, workspaceId, generation, signal, borrowed = false, assertAuthority, requiredSessionId) {
     const assertCurrent = () => {
       signal?.throwIfAborted();
-      if (this.closed || this.connected !== remote || this.codexOpenGeneration !== generation) {
+      assertAuthority?.();
+      if (this.closed || !borrowed && this.connected !== remote || this.codexOpenGeneration !== generation) {
         throw new ClientModeError("CANCELLED", "The CodeX workspace selection was superseded or disconnected.");
       }
     };
@@ -105878,12 +111236,32 @@ var ClientModeRuntime = class {
         throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX workspace is no longer available.");
       }
       assertCurrent();
+      const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId]);
+      const currentSessionId = this.codexVirtualSelection?.targetDeviceId === remote.target.deviceId ? this.codexVirtual?.openedSessions.get(workspaceId) : void 0;
+      const preferredSessionId = await virtual.preferredSessionId(
+        signal,
+        requiredSessionId ?? currentSessionId ?? this.codexOpenedSessions.get(selectionKey)
+      );
+      assertCurrent();
+      if (requiredSessionId !== void 0 && (preferredSessionId !== requiredSessionId || workspace2.workspaceId !== workspaceId)) {
+        throw new ClientModeError("SESSION_NOT_FOUND", "Session unavailable.");
+      }
+      if (borrowed) {
+        await this.ensureConnected(
+          remote.target.deviceId,
+          signal,
+          () => {
+            assertAuthority?.();
+            return this.codexOpenGeneration === generation;
+          },
+          remote
+        );
+        borrowed = false;
+        assertCurrent();
+      }
       await this.closeCodexVirtual(false);
       assertCurrent();
       await this.closeCursorVirtual();
-      assertCurrent();
-      const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId]);
-      const preferredSessionId = await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey));
       assertCurrent();
       this.codexVirtual = virtual;
       this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId };
@@ -105892,6 +111270,7 @@ var ClientModeRuntime = class {
         targetDeviceId: remote.target.deviceId,
         workspaceId,
         backend: "codex",
+        ...requiredSessionId === void 0 ? {} : { exact: true },
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
       this.logger.info("CodeX virtual workspace opened", { targetDeviceId: shortId(remote.target.deviceId) });
@@ -105936,12 +111315,20 @@ var ClientModeRuntime = class {
     return workspaces;
   }
   async openCursorWorkspace(targetDeviceId, workspaceId, signal, backend = "cursor") {
-    const remote = await this.ensureConnected(targetDeviceId, signal);
+    return this.selectAcpWorkspace(await this.ensureConnected(targetDeviceId, signal), workspaceId, signal, backend);
+  }
+  async selectAcpWorkspace(remote, workspaceId, signal, backend, requiredSessionId, assertAuthority) {
     await this.refreshRemoteFeatures(remote);
     if (!hasAcpFeature(remote.features, backend)) {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", `The selected Host does not provide ${backend} workspaces.`);
     }
     this.assertLocalHarnessCarrierAvailable();
+    if (requiredSessionId !== void 0) {
+      if (!signal) throw new ClientModeError("CANCELLED", "Missing selection lifetime.");
+      const scoped = await RemoteAcpToolWorkspace.open(remote, { backend, workspaceId }, signal);
+      await scoped.status(requiredSessionId);
+      signal.throwIfAborted();
+    }
     const virtual = AcpVirtualHarness.remote(
       remote.client,
       {
@@ -105956,19 +111343,37 @@ var ClientModeRuntime = class {
     let workspace2;
     try {
       try {
-        workspace2 = await virtual.selectWorkspace(workspaceId);
+        workspace2 = requiredSessionId === void 0 ? await virtual.selectWorkspace(workspaceId) : virtual.selectVerifiedSession(workspaceId, requiredSessionId);
       } catch {
-        this.assertRemoteCurrent(remote, signal);
+        signal?.throwIfAborted();
         throw new ClientModeError("WORKSPACE_NOT_FOUND", `The selected ${backend} workspace is no longer available.`);
       }
+      const selectionKey = JSON.stringify([remote.target.deviceId, backend, workspace2.workspaceId]);
+      const currentSessionId = this.cursorVirtualSelection?.targetDeviceId === remote.target.deviceId && this.cursorVirtualSelection.backend === backend ? this.cursorVirtual?.openedSessions.get(workspaceId) : void 0;
+      const rememberedSessionId = requiredSessionId ?? currentSessionId ?? this.acpOpenedSessions.get(selectionKey);
+      const preferredSessionId = rememberedSessionId === void 0 ? await virtual.preferredSessionId() : await virtual.preferredSessionId(rememberedSessionId);
+      if (requiredSessionId !== void 0) {
+        if (preferredSessionId !== requiredSessionId || workspace2.workspaceId !== workspaceId) {
+          throw new ClientModeError("SESSION_NOT_FOUND", "Session unavailable.");
+        }
+        assertAuthority?.();
+        await this.ensureConnected(
+          remote.target.deviceId,
+          signal,
+          () => {
+            assertAuthority?.();
+            return true;
+          },
+          remote
+        );
+      }
+      assertAuthority?.();
       this.assertRemoteCurrent(remote, signal);
       await this.closeCodexVirtual();
+      assertAuthority?.();
       this.assertRemoteCurrent(remote, signal);
       await this.closeCursorVirtual();
-      this.assertRemoteCurrent(remote, signal);
-      const selectionKey = JSON.stringify([remote.target.deviceId, backend, workspace2.workspaceId]);
-      const rememberedSessionId = this.acpOpenedSessions.get(selectionKey);
-      const preferredSessionId = rememberedSessionId === void 0 ? await virtual.preferredSessionId() : await virtual.preferredSessionId(rememberedSessionId);
+      assertAuthority?.();
       this.assertRemoteCurrent(remote, signal);
       this.cursorVirtual = virtual;
       this.cursorVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId: workspace2.workspaceId, backend };
@@ -105978,6 +111383,7 @@ var ClientModeRuntime = class {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace2.workspaceId,
         backend,
+        ...requiredSessionId === void 0 ? {} : { exact: true },
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
     } catch (error62) {
@@ -106037,7 +111443,7 @@ var ClientModeRuntime = class {
   }
   consumeWorkspaceSelection(selection) {
     const pending = this.pendingWorkspaceSelection;
-    if (pending?.targetDeviceId === selection.targetDeviceId && pending.workspaceId === selection.workspaceId && (pending.backend ?? "harness") === (selection.backend ?? "harness")) {
+    if (pending?.targetDeviceId === selection.targetDeviceId && pending.workspaceId === selection.workspaceId && (!pending.exact || pending.sessionId === selection.sessionId) && (pending.backend ?? "harness") === (selection.backend ?? "harness")) {
       this.pendingWorkspaceSelection = void 0;
     }
     return this.status();
@@ -106047,6 +111453,9 @@ var ClientModeRuntime = class {
     this.closed = true;
     this.started = false;
     this.sessionTools.invalidate();
+    this.clearAllAgentInteractions();
+    this.agentInteractionOps.clear();
+    this.clearAgentCodexState();
     this.abortSessionLifetime();
     this.server.close?.();
     try {
@@ -106320,15 +111729,21 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     remote.features = features;
     return features;
   }
-  async ensureConnected(targetDeviceId, signal, isCurrent) {
+  async ensureConnected(targetDeviceId, signal, isCurrent, verified) {
     const lifetime2 = this.remoteLifetime.signal;
-    if (this.connected?.target.deviceId === targetDeviceId) return this.connected;
+    if (this.connected?.target.deviceId === targetDeviceId) {
+      if (isCurrent?.() === false) {
+        throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
+      }
+      if (verified) this.assertRemoteCurrent(verified, signal);
+      return this.connected;
+    }
     signal = this.beginSelection(signal);
     const { remote: next, release } = await this.acquireForegroundRemote(targetDeviceId, signal);
     let committed = false;
     const assertCurrent = () => {
       signal?.throwIfAborted();
-      if (this.closed || lifetime2.aborted || isCurrent?.() === false) {
+      if (this.closed || lifetime2.aborted || isCurrent?.() === false || verified && next !== verified) {
         throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
       }
     };
@@ -106370,6 +111785,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       this.clientAuthRequired = false;
     }
     await this.ensureIdentity(options);
+    await this.server.loadStoredPolicy?.().catch(() => void 0);
   }
   async ensureIdentity(options) {
     if (this.host?.hostStatus().pairingHostOnly) {
@@ -107046,6 +112462,328 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         this.wakeLegacyWaiters(gw);
       };
     }
+  }
+};
+function parseModelSelectionValue(value) {
+  const obj = asRecord3(value);
+  for (const candidate of [asRecord3(obj.next), asRecord3(obj.lastUsed), obj]) {
+    if (typeof candidate.provider !== "string" || !candidate.provider || typeof candidate.model !== "string" || !candidate.model) continue;
+    return {
+      provider: candidate.provider,
+      model: candidate.model,
+      ...typeof candidate.reasoningEffort === "string" && candidate.reasoningEffort ? { reasoningEffort: candidate.reasoningEffort } : {}
+    };
+  }
+  return void 0;
+}
+function normalizeModelGroups(raw) {
+  if (!Array.isArray(raw)) return [];
+  const groups = [];
+  for (const item of raw) {
+    const group = asRecord3(item);
+    if (typeof group.id !== "string" || !group.id || !Array.isArray(group.models)) continue;
+    const models = [];
+    for (const rawModel of group.models) {
+      const m = asRecord3(rawModel);
+      if (typeof m.id !== "string" || !m.id) continue;
+      const reasoningRaw = asRecord3(m.reasoning);
+      const effortsRaw = Array.isArray(reasoningRaw.efforts) ? reasoningRaw.efforts : [];
+      const efforts = effortsRaw.flatMap((rawEffort) => {
+        const eff = asRecord3(rawEffort);
+        if (typeof eff.id !== "string" || !eff.id) return [];
+        return [{
+          id: eff.id,
+          name: typeof eff.name === "string" && eff.name ? eff.name : eff.id,
+          ...typeof eff.description === "string" && eff.description ? { description: eff.description } : {}
+        }];
+      });
+      const defaultEffort = typeof reasoningRaw.defaultEffort === "string" && reasoningRaw.defaultEffort ? reasoningRaw.defaultEffort : void 0;
+      models.push({
+        id: m.id,
+        name: typeof m.name === "string" && m.name ? m.name : m.id,
+        ...typeof m.description === "string" && m.description ? { description: m.description } : {},
+        ...efforts.length ? { reasoning: { efforts, ...defaultEffort ? { defaultEffort } : {} } } : {}
+      });
+    }
+    if (models.length) {
+      groups.push({
+        id: group.id,
+        name: typeof group.name === "string" && group.name ? group.name : group.id,
+        models
+      });
+    }
+  }
+  return groups;
+}
+function normalizePermissionOptions(raw) {
+  if (!Array.isArray(raw)) return [];
+  const options = [];
+  for (const item of raw) {
+    const opt = asRecord3(item);
+    if (typeof opt.value !== "string" || !opt.value || typeof opt.name !== "string" || !opt.name) continue;
+    options.push({
+      value: opt.value,
+      name: opt.name,
+      ...typeof opt.description === "string" && opt.description ? { description: opt.description } : {}
+    });
+  }
+  return options;
+}
+function normalizeModesControl(raw) {
+  const obj = asRecord3(raw);
+  const list2 = obj.availableModes;
+  if (!Array.isArray(list2)) return void 0;
+  const options = [];
+  for (const item of list2) {
+    const mode2 = asRecord3(item);
+    if (typeof mode2.id !== "string" || !mode2.id || typeof mode2.name !== "string" || !mode2.name) continue;
+    options.push({
+      id: mode2.id,
+      name: mode2.name,
+      ...typeof mode2.description === "string" && mode2.description ? { description: mode2.description } : {}
+    });
+  }
+  if (!options.length) return void 0;
+  return {
+    ...typeof obj.currentModeId === "string" && obj.currentModeId ? { current: obj.currentModeId } : {},
+    options
+  };
+}
+function normalizePresetOptions(raw) {
+  if (!Array.isArray(raw)) return [];
+  const options = [];
+  for (const item of raw) {
+    const row = asRecord3(item);
+    if (typeof row.id !== "string" || !row.id) continue;
+    options.push({
+      id: row.id,
+      name: typeof row.name === "string" && row.name ? row.name : row.id,
+      ...typeof row.description === "string" && row.description ? { description: row.description } : {},
+      ...row.isDefault === true ? { isDefault: true } : {},
+      ...typeof row.broken === "string" ? { broken: row.broken } : {}
+    });
+  }
+  return options;
+}
+function asRecord3(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+var AGENT_INFO_LOG_ENDPOINTS = /* @__PURE__ */ new Set([
+  "agents.workspaces",
+  "agents.sessions",
+  "agents.history",
+  "agents.models",
+  "agents.selectModel",
+  "agents.controls",
+  "agents.open",
+  "agents.create",
+  "agents.send",
+  "agents.interrupt"
+]);
+function agentLogMeta(payload) {
+  const args = asRecord3(asRecord3(payload).args);
+  const meta3 = {};
+  if (typeof args.backend === "string" && args.backend.length > 0) meta3.backend = args.backend.slice(0, 32);
+  if (typeof args.hostId === "string" && args.hostId.length > 0) meta3.hostId = shortId(args.hostId);
+  if (typeof args.sessionId === "string" && args.sessionId.length > 0) meta3.sessionId = shortId(args.sessionId);
+  return meta3;
+}
+function remoteRpcErrorCode(error62) {
+  if (error62 instanceof Error && error62.name === "ZodError") return "INVALID_INPUT";
+  if (error62 instanceof Error && "code" in error62 && typeof error62.code === "string") return error62.code;
+  return safeErrorCode(error62);
+}
+function mapCompactionState(raw) {
+  if (raw === "accepted" || raw === "running" || raw === "succeeded" || raw === "failed") return raw;
+  if (raw === "cancelling") return "running";
+  if (raw === "cancelled" || raw === "interrupted") return "cancelled";
+  return "unconfirmed";
+}
+function agentTargetKey(target3) {
+  return JSON.stringify([target3.hostId, target3.backend, target3.workspaceId, target3.sessionId]);
+}
+function normalizeQuestionFields(raw, fallbackHeader) {
+  if (!Array.isArray(raw)) return [];
+  const fields = [];
+  for (const [idx, entry2] of raw.entries()) {
+    const obj = asRecord3(entry2);
+    const prompt = typeof obj.prompt === "string" && obj.prompt ? obj.prompt : typeof obj.question === "string" && obj.question ? obj.question : void 0;
+    if (!prompt) continue;
+    const id7 = typeof obj.id === "string" && obj.id ? obj.id : `q-${idx + 1}`;
+    const header = typeof obj.header === "string" && obj.header ? obj.header : fallbackHeader;
+    const options = Array.isArray(obj.options) ? obj.options.flatMap((opt) => {
+      const o = asRecord3(opt);
+      const label = typeof o.label === "string" && o.label ? o.label : typeof o.id === "string" && o.id ? o.id : void 0;
+      if (!label) return [];
+      return [{
+        label,
+        ...typeof o.description === "string" && o.description ? { description: o.description } : {}
+      }];
+    }) : void 0;
+    const multiSelect = obj.multiSelect === true || obj.allowMultiple === true;
+    fields.push({
+      id: id7,
+      question: prompt,
+      ...header ? { header } : {},
+      ...options && options.length > 0 ? { options } : {},
+      ...multiSelect ? { multiSelect: true } : {}
+    });
+  }
+  return fields;
+}
+function extractHarnessUserQuestions(value) {
+  const active2 = asRecord3(value).active;
+  if (!Array.isArray(active2)) return [];
+  const items = [];
+  for (const row of active2) {
+    const obj = asRecord3(row);
+    const callId2 = typeof obj.callId === "string" && obj.callId ? obj.callId : void 0;
+    const state2 = obj.state === "open" || obj.state === "continued" ? obj.state : void 0;
+    if (!callId2 || !state2) continue;
+    const questions = normalizeQuestionFields(obj.questions);
+    const requiresNative = isCuaConsentQuestion(questions);
+    items.push({
+      id: callId2,
+      kind: "question",
+      requestHandle: callId2,
+      questions,
+      state: state2,
+      ...requiresNative ? { requiresNative: true } : {}
+    });
+  }
+  return items;
+}
+function maxSeqOfRecords(records) {
+  let max = -1;
+  for (const raw of records) {
+    const seq = asRecord3(asRecord3(raw).event).seq;
+    if (typeof seq === "number" && Number.isSafeInteger(seq) && seq > max) max = seq;
+  }
+  return max;
+}
+function maxSeqOfHistoryLines(lines) {
+  let max = -1;
+  for (const line of lines) if (line.seq > max) max = line.seq;
+  return max;
+}
+function extractChunkText(chunk) {
+  if (typeof chunk.text === "string") return chunk.text;
+  if (typeof chunk.delta === "string") return chunk.delta;
+  return "";
+}
+function extractAcpUpdateText(update) {
+  const content = update.content;
+  if (typeof content === "string") return content;
+  const contentObj = asRecord3(content);
+  if (typeof contentObj.text === "string") return contentObj.text;
+  if (Array.isArray(content)) {
+    const parts = [];
+    for (const item of content) {
+      const text = asRecord3(item).text;
+      if (typeof text === "string" && text) parts.push(text);
+    }
+    if (parts.length) return parts.join("");
+  }
+  if (typeof update.text === "string") return update.text;
+  if (typeof update.delta === "string") return update.delta;
+  return "";
+}
+function buildAcpSnapshot(historyRaw) {
+  const obj = asRecord3(historyRaw);
+  const rawEvents = Array.isArray(obj.events) ? obj.events : [];
+  const wrapped = rawEvents.map((value) => {
+    const row = asRecord3(value);
+    return row.type === "event" || row.type === "chunks" ? row : { type: "event", event: row };
+  });
+  const throughSeq = maxSeqOfRecords(wrapped);
+  return buildBoundedSnapshot(wrapped, obj.hasMore === true, throughSeq);
+}
+var HarnessStreamStatusTracker = class {
+  status;
+  modelRetry;
+  running;
+  queued = false;
+  failed = false;
+  approvals = /* @__PURE__ */ new Set();
+  questions = /* @__PURE__ */ new Set();
+  constructor(row) {
+    this.running = row.running === true;
+    this.status = this.running ? "running" : "idle";
+    this.projection("inbox", asRecord3(asRecord3(row.projections).values).inbox);
+  }
+  snapshot(rawRecords, inbox, hasActiveAttempt = false) {
+    for (const raw of rawRecords) this.event(asRecord3(asRecord3(raw).event));
+    if (inbox !== void 0) this.projection("inbox", inbox);
+    if (hasActiveAttempt) {
+      this.running = true;
+      this.failed = false;
+    }
+    this.update();
+  }
+  markRunning() {
+    const prev = this.status;
+    this.failed = false;
+    this.running = true;
+    this.queued = false;
+    this.update();
+    return this.status !== prev;
+  }
+  clearRetry() {
+    if (!this.modelRetry) return false;
+    this.modelRetry = void 0;
+    return true;
+  }
+  event(event2) {
+    const data2 = asRecord3(event2.data);
+    const id7 = typeof data2.id === "string" ? data2.id : void 0;
+    if (event2.type === "turn/start") {
+      this.failed = false;
+      this.modelRetry = void 0;
+      this.approvals.clear();
+      this.questions.clear();
+      this.running = true;
+      this.queued = false;
+    } else if (event2.type === "turn/end") {
+      this.failed = data2.reason === "error" || data2.reason === "failed" || asRecord3(data2.reason).kind === "error" || asRecord3(data2.reason).kind === "failed";
+      this.modelRetry = void 0;
+      this.approvals.clear();
+      this.questions.clear();
+      this.running = false;
+    } else if (event2.type === "llm/retry" && this.running) {
+      const retry = data2.retry;
+      const maxRetries = data2.maxRetries;
+      if (typeof retry === "number" && Number.isSafeInteger(retry) && retry >= 1) {
+        const validMax = typeof maxRetries === "number" && Number.isSafeInteger(maxRetries) && maxRetries >= retry ? maxRetries : void 0;
+        this.modelRetry = {
+          attempt: retry,
+          ...validMax !== void 0 ? { maxAttempts: validMax } : {}
+        };
+      }
+    } else if (this.modelRetry !== void 0 && (event2.type === "assistant/chunk" || event2.type === "assistant/message" || event2.type === "tool/call" || event2.type === "step/start")) {
+      this.modelRetry = void 0;
+    } else if (event2.type === "approval/asked" && id7) {
+      this.approvals.add(id7);
+    } else if (event2.type === "approval/decided" && id7) {
+      this.approvals.delete(id7);
+    }
+    const callId2 = asRecord3(asRecord3(data2.message).source).callId ?? data2.callId ?? data2.id;
+    if (event2.type === "tool/call" && (data2.name ?? data2.toolName) === "ask_user_question" && typeof callId2 === "string") {
+      this.questions.add(callId2);
+    } else if (event2.type === "tool/result" && typeof callId2 === "string") {
+      this.questions.delete(callId2);
+    }
+    this.update();
+  }
+  projection(key, value) {
+    if (key === "inbox") {
+      const nextTurn = asRecord3(value)["next-turn"];
+      this.queued = Array.isArray(nextTurn) && nextTurn.length > 0;
+      this.update();
+    }
+  }
+  update() {
+    this.status = this.running && (this.approvals.size > 0 || this.questions.size > 0) ? "needs_user_input" : this.running || this.queued ? "running" : this.failed ? "failed" : "idle";
+    if (this.status !== "running") this.modelRetry = void 0;
   }
 };
 function remoteAcpCapabilities(features) {
@@ -120135,6 +125873,7 @@ function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
     return rel === ".." || rel.startsWith(`..${pathSeparator}`) || isAbsolute8(rel);
   };
   if (!outside(workspaceRoot) || !outside(cwd2)) return;
+  if (process.platform !== "win32" && !outside("/mnt/data")) return "/mnt/data";
   const home = homedir5();
   if (isAbsolute8(home) && home !== parsePath(home).root) return home;
 }
@@ -128991,6 +134730,10 @@ var PluginControlRuntime = class {
       statusStream,
       async (ticket, response) => {
         if (this.client) await this.client.serveWorkspaceDownload(ticket, response);
+        else response.writeHead(404).end();
+      },
+      async (payload, response, signal) => {
+        if (this.client) await this.client.serveAgentStream(payload, response, signal);
         else response.writeHead(404).end();
       }
     );
@@ -141497,8 +147240,8 @@ var LocalPluginUpgrade = class {
    * official manager marks the installed bundle updatable.
    */
   start(version3) {
-    const refused2 = this.refusal(version3);
-    if (refused2 !== void 0) return Promise.resolve(refused2);
+    const refused3 = this.refusal(version3);
+    if (refused3 !== void 0) return Promise.resolve(refused3);
     this.startFlight ??= this.execute(version3).finally(() => {
       this.startFlight = void 0;
     });

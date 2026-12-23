@@ -21,6 +21,8 @@ export function userFileReadRoot(path: string, workspaceRoot: string, cwd = work
     return rel === '..' || rel.startsWith(`..${pathSeparator}`) || isAbsolute(rel)
   }
   if (!outside(workspaceRoot) || !outside(cwd)) return
+  // Sandbox artifacts use the same session and ordinary-file checks as Home reads.
+  if (process.platform !== 'win32' && !outside('/mnt/data')) return '/mnt/data'
   const home = homedir()
   if (isAbsolute(home) && home !== parsePath(home).root) return home
 }

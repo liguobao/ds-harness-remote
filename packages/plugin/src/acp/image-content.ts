@@ -28,9 +28,9 @@ export function imageByteLength(data: string): number {
 
 // JPEG metadata can span several 64 KiB APP segments. Read only the
 // base64 windows containing marker headers and skip segment payloads.
-function jpegDimensions(data: string): { width: number; height: number } | undefined {
+function jpegDimensions(data: string, maxBytes = AGY_MAX_IMAGE_BYTES): { width: number; height: number } | undefined {
   const size = imageByteLength(data)
-  if (size > AGY_MAX_IMAGE_BYTES) return undefined
+  if (size > maxBytes) return undefined
   let start = -1
   let buffer = ''
   const byte = (offset: number) => {
@@ -59,8 +59,8 @@ function jpegDimensions(data: string): { width: number; height: number } | undef
   return undefined
 }
 
-export function imageDimensions(mediaType: string, data: string): { width: number; height: number } | undefined {
-  if (mediaType === 'image/jpeg') return jpegDimensions(data)
+export function imageDimensions(mediaType: string, data: string, maxBytes = AGY_MAX_IMAGE_BYTES): { width: number; height: number } | undefined {
+  if (mediaType === 'image/jpeg') return jpegDimensions(data, maxBytes)
   const bytes = Uint8Array.from(atob(data.slice(0, 40)), char => char.charCodeAt(0))
   const be32 = (i: number) => (bytes[i]! * 0x1000000 + bytes[i + 1]! * 0x10000 + bytes[i + 2]! * 256 + bytes[i + 3]!) >>> 0
   const le16 = (i: number) => bytes[i]! + bytes[i + 1]! * 256

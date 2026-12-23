@@ -46,6 +46,7 @@ export interface RemoteHostFeatures {
   acpOpencodeArchive?: boolean
   acpSessionTools?: boolean
   acpHistoryPage?: boolean
+  remoteCompaction?: boolean
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   pluginRoute: boolean
 }
@@ -101,6 +102,7 @@ export interface RemoteWorkspaceView {
 }
 
 export interface RemoteWorkspaceSelection {
+  exact?: boolean
   targetDeviceId: string
   workspaceId: string
   backend?: string

@@ -215,6 +215,10 @@ export class PluginControlRuntime {
         if (this.client) await this.client.serveWorkspaceDownload(ticket, response)
         else response.writeHead(404).end()
       },
+      async (payload, response, signal) => {
+        if (this.client) await this.client.serveAgentStream(payload, response, signal)
+        else response.writeHead(404).end()
+      },
     )
   }
 
