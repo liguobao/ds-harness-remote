@@ -11,6 +11,8 @@ import {
   isDisallowedWorkspacePath,
 } from '../src/workspace-path-guard.js'
 
+const directoryLinkType = process.platform === 'win32' ? 'junction' : 'dir'
+
 describe('workspace-path-guard', () => {
   it('enforces POSIX home, DSH_HOME, root, and system directory rules across linux and darwin', async () => {
     const posixHome = '/home/alice'
@@ -202,16 +204,16 @@ describe('workspace-path-guard', () => {
     const dshLink = join(root, 'dsh-link')
     const remoteStorageLink = join(root, 'remote-storage-link')
     const projectLink = join(root, 'project-link')
-    await mkdir(customDsh, { recursive: true })
-    await mkdir(remoteStorage, { recursive: true })
-    await mkdir(projectDir, { recursive: true })
-    await symlink(realHome, homeLink, 'dir')
-    await symlink(customDsh, dshLink, 'dir')
-    await symlink(remoteStorage, remoteStorageLink, 'dir')
-    await symlink(projectDir, projectLink, 'dir')
-
-    const env = { ...process.env, DSH_HOME: customDsh, DSH_REMOTE_STORAGE_HOME: remoteStorage }
     try {
+      await mkdir(customDsh, { recursive: true })
+      await mkdir(remoteStorage, { recursive: true })
+      await mkdir(projectDir, { recursive: true })
+      await symlink(realHome, homeLink, directoryLinkType)
+      await symlink(customDsh, dshLink, directoryLinkType)
+      await symlink(remoteStorage, remoteStorageLink, directoryLinkType)
+      await symlink(projectDir, projectLink, directoryLinkType)
+
+      const env = { ...process.env, DSH_HOME: customDsh, DSH_REMOTE_STORAGE_HOME: remoteStorage }
       await expect(assertAllowedWorkspacePath(projectDir, { env })).resolves.toBe(projectDir)
       await expect(assertAllowedWorkspacePath(projectLink, { env })).resolves.toBe(projectLink)
       await expect(inspectWorkspacePath(homeLink, { env })).resolves.toEqual({
@@ -290,7 +292,7 @@ describe('workspace-path-guard', () => {
       await mkdir(realParent, { recursive: true })
       const realBase = await realpath(realParent)
       const aliasBase = join(root, 'alias-base')
-      await symlink(realBase, aliasBase, 'dir')
+      await symlink(realBase, aliasBase, directoryLinkType)
       await mkdir(join(realBase, 'alice'), { recursive: true })
 
       const aliasHome = join(aliasBase, 'alice')

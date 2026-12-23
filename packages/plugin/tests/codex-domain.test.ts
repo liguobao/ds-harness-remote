@@ -36,6 +36,7 @@ import type { SafeLogger } from '../src/logging.js'
 import { RpcError } from '../src/safe-error.js'
 
 const cleanup: string[] = []
+const directoryLinkType = process.platform === 'win32' ? 'junction' : 'dir'
 
 const cleanupScenario1 = async () => {
   await Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true })))
@@ -129,7 +130,8 @@ describe('CodexRemoteDomain', () => {
   })
 
   it('limits project management to listed project IDs and name-only updates', async () => {
-    const app = new FakeAppServer('/example')
+    const { root, outside } = await directories()
+    const app = new FakeAppServer(root, outside)
     const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
     await domain.start()
     try {
@@ -254,7 +256,7 @@ describe('CodexRemoteDomain', () => {
             const child = join(root, 'new-workspace')
             await mkdir(child)
             const link = join(root, 'outside-link')
-            await symlink(outside, link, 'dir')
+            await symlink(outside, link, directoryLinkType)
             const app = new FakeAppServer(root, outside)
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
@@ -308,7 +310,7 @@ describe('CodexRemoteDomain', () => {
             const { base, root } = await directories()
             const canonicalRoot = await realpath(root)
             const link = join(base, 'selected-project-link')
-            await symlink(root, link, 'dir')
+            await symlink(root, link, directoryLinkType)
             const app = new FakeAppServer(root)
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
@@ -390,7 +392,7 @@ describe('CodexRemoteDomain', () => {
             const outsideLink = join(root, 'outside-link')
             await mkdir(child)
             await mkdir(hidden)
-            await symlink(outside, outsideLink, 'dir')
+            await symlink(outside, outsideLink, directoryLinkType)
             const app = new FakeAppServer(root, outside)
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
@@ -406,7 +408,7 @@ describe('CodexRemoteDomain', () => {
               crumbs: [{ name: 'allowed', path: root, hidden: false }],
               entries: expect.arrayContaining([
                 { name: 'child', path: child, hidden: false },
-                { name: '.hidden', path: hidden, hidden: true },
+                { name: '.hidden', path: hidden, hidden: process.platform !== 'win32' },
               ]),
               truncated: false,
             })
@@ -1277,18 +1279,16 @@ describe('CodexRemoteDomain', () => {
     })
     const enforcedTurn = app.calls.find(call => call.method === 'turn/start')?.params
     expect(enforcedTurn).toMatchObject({
+      cwd: root,
       approvalPolicy: 'on-request',
       sandboxPolicy: {
         type: 'workspaceWrite',
+        writableRoots: [root],
         networkAccess: false,
         excludeTmpdirEnvVar: false,
         excludeSlashTmp: false,
       },
     })
-    expect(isRecord(enforcedTurn) && typeof enforcedTurn.cwd === 'string' && enforcedTurn.cwd.endsWith('/allowed')).toBe(true)
-    expect(isRecord(enforcedTurn) && isRecord(enforcedTurn.sandboxPolicy)
-      ? enforcedTurn.sandboxPolicy.writableRoots
-      : undefined).toEqual(isRecord(enforcedTurn) ? [enforcedTurn.cwd] : undefined)
     await expect(peerTwo.call({
       method: 'turn/start',
       params: { threadId: 'allowed-thread', input: [{ type: 'text', text: 'Compete' }] },
