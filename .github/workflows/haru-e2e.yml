@@ -113,10 +113,6 @@ jobs:
             preflight "Codex CLI missing or unusable for the runner service account"
             exit 1
           fi
-          if [[ -z "${DEEPSEEK_API_KEY:-}" ]]; then
-            preflight "DeepSeek API key is missing for the runner service account"
-            exit 1
-          fi
           if [[ ! -r "${CODEX_HOME:-$HOME/.codex}/skills/dsh-e2e/SKILL.md" ]]; then
             preflight "Missing dsh-e2e skill for the runner service account"
             exit 1
