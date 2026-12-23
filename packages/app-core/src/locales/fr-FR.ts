@@ -735,6 +735,8 @@ const frFR = {
     copyContent: "Copier tout le texte",
     textPreview: "Revenir à l’aperçu",
     selectionHint: "Appuyez longuement, puis faites glisser pour sélectionner et copier. Le Markdown est affiché en texte source.",
+    viewSource: "Voir le code source",
+    htmlPreviewHint: "Aperçu statique : scripts, formulaires, liens et ressources externes désactivés.",
     copyPath: "Copier le chemin",
     pathCopied: "Chemin copié",
     pdfThumbnails: "Miniatures des pages",

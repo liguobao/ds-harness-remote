@@ -17,7 +17,7 @@ import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
 import { File as LocalFile, FileMode, Paths } from 'expo-file-system'
 import * as FileSystem from 'expo-file-system/legacy'
-import { ChevronLeft, Copy, Download, ExternalLink, MoreHorizontal, Play, RefreshCw, TextSelect, X } from 'lucide-react-native'
+import { ChevronLeft, Code, Copy, Download, ExternalLink, MoreHorizontal, Play, RefreshCw, TextSelect, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings as t } from '../locales/i18n'
 import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-files'
@@ -31,6 +31,8 @@ import {
 } from '../services/download-cache'
 import type { WorkspaceFileStat } from '../services/session-tools'
 import { PdfPreview } from './pdf-preview'
+import { HtmlPreview } from './html-preview'
+import { isHtmlPreviewPath } from '../services/html-preview'
 import {
   classifyWorkspaceFile,
   loadWorkspaceDownload,
@@ -220,6 +222,7 @@ export function WorkspaceFileViewer({
   const openMime = safeOpenMimeType(safeName)
   const choosePlayer = openMime.startsWith('video/') && downloads?.chooseVideoPlayer
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
+  const html = isHtmlPreviewPath(file)
   const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload))
   const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = !!botFile || isMessageFilePath(file)
@@ -787,13 +790,17 @@ export function WorkspaceFileViewer({
                     onPress={() => setSelectingText(value => !value)}
                     style={styles.textAction}
                   >
-                    <TextSelect size={18} color={colors.ink} />
-                    <Text style={{ color: colors.ink }}>{selectingText ? t.tools.textPreview : t.messageActions.selectText}</Text>
+                    {html && !selectingText
+                      ? <Code size={18} color={colors.ink} />
+                      : <TextSelect size={18} color={colors.ink} />}
+                    <Text style={{ color: colors.ink }}>
+                      {selectingText ? t.tools.textPreview : html ? t.tools.viewSource : t.messageActions.selectText}
+                    </Text>
                   </Pressable>
                   <IconButton label={t.tools.copyContent} icon={Copy} onPress={() => void copyContent()} />
                 </View>
                 <Text style={[styles.caption, { color: colors.muted }]}>
-                  {selectingText ? t.tools.selectionHint : t.tools.readOnly}
+                  {selectingText ? t.tools.selectionHint : html ? t.tools.htmlPreviewHint : t.tools.readOnly}
                 </Text>
                 {selectingText ? (
                   <TextInput
@@ -809,6 +816,8 @@ export function WorkspaceFileViewer({
                     textAlignVertical="top"
                     style={[styles.flex, styles.code, { color: colors.ink, paddingBottom: Math.max(spacing.md, insets.bottom) }]}
                   />
+                ) : html ? (
+                  <HtmlPreview key={`${sessionId}:${file}:${revision}`} source={text} label={filename} />
                 ) : <ScrollView
                   style={styles.flex}
                   contentContainerStyle={[
