@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { SafeLogger } from '../src/logging.js'
+import { RpcError } from '../src/safe-error.js'
 import { paginateCodexNativeHistory, projectCodexNativeHistory } from '../src/codex/virtual-history.js'
 import { HiveFeeds } from '../src/hive/feed.js'
 import { Room } from '../src/hive/room.js'
@@ -10,7 +11,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
 const envelope = (request: unknown) => ({ args: { request } })
 const call = (request: unknown) => ({ endpoint: 'agentBackends/call', payload: envelope(request) })
-const threadListParams = { archived: false, limit: 100, modelProviders: [], sortKey: 'updated_at', sortDirection: 'desc' }
+const threadListParams = { useStateDbOnly: true, archived: false, limit: 100, modelProviders: [], sortKey: 'updated_at', sortDirection: 'desc' }
 const watch = { streamId: 'watch', endpoint: 'agentBackends/watch', payload: envelope({ node: 'phone' }) }
 
 function fixture(enabled = true) {
@@ -114,18 +115,56 @@ describe('DSH Go Hive', () => {
     } })))
   })
 
-  it('follows filtered Codex pages in the same workspace until 100 distinct threads are visible', async () => {
+  it('follows filtered Codex pages in the same workspace beyond 100 distinct threads', async () => {
     const { hive, codex } = fixture()
     const cwd = '/project'
     const data = Array.from({ length: 100 }, (_, i) => ({ id: String(i), cwd }))
     codex.call.mockResolvedValueOnce({ data: [], nextCursor: 'a' })
       .mockResolvedValueOnce({ data: data.slice(0, 2), nextCursor: 'b' })
-      .mockResolvedValueOnce({ data: [...data.slice(1), { id: 'extra', cwd }], nextCursor: 'c' })
+      .mockResolvedValueOnce({ data: data.slice(1), nextCursor: 'c' })
+      .mockResolvedValueOnce({ data: [{ id: 'extra', cwd }, { id: '0', cwd, updatedAt: 2 }] })
     const response = await hive.call(envelope({ op: 'sessions', backend: 'codex', cwd }))
-    expect(response).toMatchObject({ result: { sessions: data } })
-    expect(codex.call.mock.calls).toEqual([{}, { cursor: 'a' }, { cursor: 'b' }].map(page => [
+    expect(response).toMatchObject({ result: { sessions: [
+      { id: '0', cwd, updatedAt: 2000 }, ...data.slice(1), { id: 'extra', cwd },
+    ] } })
+    expect(codex.call.mock.calls).toEqual([{}, { cursor: 'a' }, { cursor: 'b' }, { cursor: 'c' }].map(page => [
       { method: 'thread/list', params: { ...threadListParams, cwd, ...page } },
     ]))
+    hive.close()
+  })
+
+  it('offers archived previews only by Host opt-in and never resumes their drawer keys', async () => {
+    const { hive, codex } = fixture()
+    vi.stubEnv('DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS', '1')
+    try {
+      codex.call.mockResolvedValueOnce({ data: [{ id: 'live', updatedAt: 1 }] })
+        .mockResolvedValueOnce({ data: [{ id: 'old', updatedAt: 2 }, { id: 'live', updatedAt: 3 }] })
+      const result = await hive.call(envelope({ op: 'sessions', backend: 'codex' }))
+      expect(result).toMatchObject({ result: { sessions: [{ id: 'archived:old' }, { id: 'live' }] } })
+      expect(codex.call.mock.calls.map(([call]) => call.params.archived)).toEqual([false, true])
+      const target = { kind: 'resume', sessionId: 'archived:old' }
+      expect((await hive.call(envelope({ op: 'open', backend: 'codex', target, feed: true }))).ok).toBe(false)
+      expect(codex.call).toHaveBeenCalledTimes(2)
+      await hive.call(envelope({ op: 'preview', backend: 'codex', sessionId: target.sessionId }))
+      expect(codex.call).toHaveBeenLastCalledWith({ method: 'dsh/sessionHistory', params: { threadId: 'old', maxMessages: 100 } })
+    } finally {
+      vi.unstubAllEnvs()
+      hive.close()
+    }
+  })
+
+  it('falls back only on the first rejected state DB page, keeping cursors on one source', async () => {
+    const { hive, codex } = fixture()
+    const request = envelope({ op: 'sessions', backend: 'codex' })
+    const error = new RpcError('CODEX_UPSTREAM_ERROR', 'no state db')
+    codex.call.mockRejectedValueOnce(error)
+      .mockResolvedValueOnce({ data: [], nextCursor: 'legacy' })
+      .mockResolvedValueOnce({ data: [{ id: 'a', updatedAt: 1 }] })
+    expect(await hive.call(request)).toMatchObject({ result: { sessions: [{ id: 'a' }] } })
+    expect(codex.call.mock.calls.map(([call]) => call.params.useStateDbOnly)).toEqual([true, undefined, undefined])
+    codex.call.mockResolvedValueOnce({ data: [], nextCursor: 'db' }).mockRejectedValueOnce(error)
+    expect((await hive.call(request)).ok).toBe(false)
+    expect(codex.call).toHaveBeenCalledTimes(5)
     hive.close()
   })
 
@@ -155,8 +194,8 @@ describe('DSH Go Hive', () => {
     const response = await bridge.call(call({ op: 'sessions', backend: 'codex', cwd }))
     expect(codex.call).toHaveBeenCalledWith({ method: 'thread/list', params: { ...threadListParams, cwd } })
     expect(response).toMatchObject({ ok: true, value: { ok: true, result: { sessions: [
-      { id: '0', title: 'title', cwd, updatedAt: 1_780_000_001_000 },
-      { updatedAt: 1_780_000_001_234 }, { updatedAt: 0 },
+      { id: '1', title: 'title', cwd, updatedAt: 1_780_000_001_234 },
+      { id: '0', title: 'title', cwd, updatedAt: 1_780_000_001_000 }, { updatedAt: 0 },
       { updatedAt: undefined }, { updatedAt: undefined }, { updatedAt: undefined },
     ] } } })
     expect(data[0]!.updatedAt).toBe(1_780_000_001)
