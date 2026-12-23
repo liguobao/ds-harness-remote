@@ -81711,6 +81711,7 @@ function isInlineImageUrl(value, mediaTypes) {
 }
 
 // packages/client-core/dist/codex-client.js
+var CODEX_THREAD_LIST_SOURCE_KINDS = ["cli", "vscode", "exec", "appServer", "unknown"];
 var codexGoalStatuses = ["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"];
 function parseCodexThreadGoal(value, threadId) {
   if (!isRecord2(value) || value.threadId !== threadId || typeof value.objective !== "string" || typeof value.tokensUsed !== "number" || !Number.isSafeInteger(value.tokensUsed) || value.tokensUsed < 0)
@@ -81737,6 +81738,7 @@ var CodexRemoteClient = class {
   }
   /** Low-level allowlisted request used by the Desktop Web loopback facade. */
   previewSupported = true;
+  useStateDbOnly = true;
   async request(method, params, signal) {
     if (method === "dsh/sessionHistory" && this.historyPreview && this.previewSupported) {
       try {
@@ -81759,7 +81761,24 @@ var CodexRemoteClient = class {
     return this.call("model/list", {}, false, signal);
   }
   async threads(params = {}, signal) {
-    const result = await this.call("thread/list", params, false, signal);
+    const request2 = (useStateDbOnly) => this.call("thread/list", {
+      ...useStateDbOnly ? { useStateDbOnly: true } : {},
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
+      ...params
+    }, false, signal);
+    let result;
+    if (params.useStateDbOnly !== void 0 || !this.useStateDbOnly) {
+      result = await request2(params.useStateDbOnly === true);
+    } else {
+      try {
+        result = await request2(true);
+      } catch (error62) {
+        if (params.cursor !== void 0 || !hasCode(error62, "CODEX_UPSTREAM_ERROR"))
+          throw error62;
+        this.useStateDbOnly = false;
+        result = await request2(false);
+      }
+    }
     if (!isRecord2(result) || !Array.isArray(result.data))
       throw invalidResponse("thread list");
     return {
@@ -82336,6 +82355,9 @@ function base64ToBytes2(value) {
 }
 function invalidResponse(part) {
   return new RemoteGatewayError("INVALID_MESSAGE", `The Host returned an invalid Codex ${part}.`);
+}
+function hasCode(error62, code) {
+  return error62 instanceof Error && "code" in error62 && error62.code === code;
 }
 function codexStreamCloseReason(value) {
   return value === "cancelled" || value === "completed" || value === "failed" || value === "peer-disconnected" ? value : "failed";
@@ -90823,6 +90845,7 @@ function record7(value) {
 
 // packages/plugin/src/codex/thread-pages.ts
 var MAX_THREAD_PAGES = 256;
+var CODEX_THREAD_LIST_SOURCE_KINDS2 = ["cli", "vscode", "exec", "appServer", "unknown"];
 function codexHistoryPages(request2) {
   let useStateDbOnly = true;
   return codexThreadPages(async (params) => {
@@ -90844,6 +90867,7 @@ async function* codexThreadPages(request2) {
     const result = await request2({
       limit: 100,
       modelProviders: [],
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS2],
       sortKey: "updated_at",
       sortDirection: "desc",
       archived: false,
@@ -90978,7 +91002,7 @@ async function loadCatalog(client, signal, pendingThreads) {
 }
 async function loadCodexThreads(client, signal) {
   const threads = [];
-  for await (const page of codexThreadPages((params) => client.request("thread/list", params, signal))) {
+  for await (const page of codexHistoryPages((params) => client.request("thread/list", params, signal))) {
     for (const thread of page) {
       if (string4(thread.id) !== void 0) threads.push(thread);
     }
@@ -117177,11 +117201,10 @@ var CodexWorkspaceAuthorityService = class {
     return listed !== void 0 && isProjectlessThread(listed) && listed.cwd === thread.cwd;
   }
   threadPages() {
-    return codexThreadPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params)));
+    return codexHistoryPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params)));
   }
   async findKnownThreadInList(threadId, authority, historyOnly) {
-    const pages = this.includeProjectless ? codexHistoryPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params))) : this.threadPages();
-    for await (const page of pages) {
+    for await (const page of this.threadPages()) {
       const thread = page.find((item) => item.id === threadId);
       if (thread !== void 0) {
         if (historyOnly && this.includeProjectless && isHomeHistory(thread)) return thread;
@@ -117478,11 +117501,14 @@ async function handleDirectoryList(ctx, _connectionId, params) {
   return ctx.workspaceAuthority.listCodexDirectory(params.path);
 }
 async function handleThreadList(ctx, _connectionId, params) {
-  const result = sanitizeThreadList(await ctx.callUpstream("thread/list", params));
+  const requestedSourceKinds = params.sourceKinds;
+  const upstreamParams = requestedSourceKinds === void 0 ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS2] } : params;
+  const result = sanitizeThreadList(await ctx.callUpstream("thread/list", upstreamParams));
+  const requestsEveryLineage = requestedSourceKinds === void 0 || Array.isArray(requestedSourceKinds) && CODEX_THREAD_LIST_SOURCE_KINDS2.every((kind) => requestedSourceKinds.includes(kind));
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
-    ctx.workspaceAuthority.includeProjectless && params.archived !== true && params.sourceKinds === void 0
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && requestsEveryLineage
   );
 }
 async function handleThreadStart(ctx, connectionId, params, assertCurrent, diagnosticScope) {

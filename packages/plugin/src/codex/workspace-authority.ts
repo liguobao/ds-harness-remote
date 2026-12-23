@@ -12,7 +12,7 @@ import {
   sanitizeProjectList,
   sanitizeThreadList,
 } from './sanitizers.js'
-import { codexHistoryPages, codexThreadPages } from './thread-pages.js'
+import { codexHistoryPages } from './thread-pages.js'
 
 const CODEX_PAGE_LIMIT = 100
 const MAX_PROJECT_PAGES = 32
@@ -275,7 +275,7 @@ export class CodexWorkspaceAuthorityService {
   }
 
   private threadPages() {
-    return codexThreadPages(async params => sanitizeThreadList(await this.callUpstream('thread/list', params)))
+    return codexHistoryPages(async params => sanitizeThreadList(await this.callUpstream('thread/list', params)))
   }
 
   private async findKnownThreadInList(
@@ -283,10 +283,7 @@ export class CodexWorkspaceAuthorityService {
     authority: CodexWorkspaceAuthority,
     historyOnly: boolean,
   ): Promise<Record<string, unknown> | undefined> {
-    const pages = this.includeProjectless
-      ? codexHistoryPages(async params => sanitizeThreadList(await this.callUpstream('thread/list', params)))
-      : this.threadPages()
-    for await (const page of pages) {
+    for await (const page of this.threadPages()) {
       const thread = page.find(item => item.id === threadId)
       if (thread !== undefined) {
         if (historyOnly && this.includeProjectless && isHomeHistory(thread)) return thread

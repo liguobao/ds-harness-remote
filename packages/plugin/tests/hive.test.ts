@@ -11,7 +11,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
 const envelope = (request: unknown) => ({ args: { request } })
 const call = (request: unknown) => ({ endpoint: 'agentBackends/call', payload: envelope(request) })
-const threadListParams = { useStateDbOnly: true, archived: false, limit: 100, modelProviders: [], sortKey: 'updated_at', sortDirection: 'desc' }
+const threadListParams = { useStateDbOnly: true, archived: false, limit: 100, modelProviders: [], sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'], sortKey: 'updated_at', sortDirection: 'desc' }
 const watch = { streamId: 'watch', endpoint: 'agentBackends/watch', payload: envelope({ node: 'phone' }) }
 
 function fixture(enabled = true) {

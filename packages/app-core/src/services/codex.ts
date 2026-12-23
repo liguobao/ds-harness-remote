@@ -1,5 +1,6 @@
 import { compactPageBoundary } from '@ds-harness-remote/protocol'
 import {
+  CODEX_THREAD_LIST_SOURCE_KINDS,
   codexSubagentActivity,
   codexThreadSubagent,
   deriveCodexCwdWorkspaces,
@@ -588,17 +589,35 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
   const threads = new Map<string, Record<string, unknown>>()
   const seen = new Set<string>()
   let cursor: string | undefined
+  let useStateDbOnly = true
   for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
-    const result = record(await client.request('thread/list', {
+    const params = {
       limit: PAGE_LIMIT,
       // Omitting this filter restricts local App Server history to the
-      // current provider. Keep the default interactive source filter.
+      // current provider. The default view also hides writer-locked threads
+      // and non-vscode lineages; read the state db and request every lineage.
       modelProviders: [],
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,
       ...(cursor === undefined ? {} : { cursor }),
-    }))
+    }
+    let response: unknown
+    if (useStateDbOnly) {
+      try {
+        response = await client.request('thread/list', { ...params, useStateDbOnly: true })
+      } catch (error) {
+        // Older App Servers reject state-db paging. Retry the first page without
+        // it and keep it off; never mix cursor families on later pages.
+        if (cursor !== undefined || !isCodexUpstreamError(error)) throw error
+        useStateDbOnly = false
+        response = await client.request('thread/list', params)
+      }
+    } else {
+      response = await client.request('thread/list', params)
+    }
+    const result = record(response)
     if (!Array.isArray(result.data)) throw new Error(strings.runtime.codexInvalidResponse)
     for (const value of result.data) {
       const thread = record(value)
@@ -706,6 +725,10 @@ function isProjectListUnavailable(error: unknown): boolean {
     || code === 'METHOD_NOT_FOUND'
     || code === 'CODEX_UPSTREAM_ERROR'
     || error.message.includes('The requested Codex method is not available over Remote.')
+}
+
+function isCodexUpstreamError(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'CODEX_UPSTREAM_ERROR'
 }
 
 function containsPath(root: string, candidate: string): boolean {

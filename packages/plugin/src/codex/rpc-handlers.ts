@@ -7,6 +7,7 @@ import {
 } from '../virtual-history-pagination.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import { CODEX_THREAD_LIST_SOURCE_KINDS } from './thread-pages.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
 import { findImageBlock, findProjectedImageAttachment, type CodexHistoryReader } from './history-reader.js'
@@ -248,13 +249,25 @@ async function handleThreadList(
   _connectionId: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', params)) as {
+  const requestedSourceKinds = params.sourceKinds
+  // Never add useStateDbOnly here: callers retry without it on older servers,
+  // and that withdrawn parameter must stay withdrawn. Default only the
+  // lineage filter, while projectless chats keep using the caller's omission.
+  const upstreamParams = requestedSourceKinds === undefined
+    ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] }
+    : params
+  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', upstreamParams)) as {
     data: Record<string, unknown>[]
   }
+  // Passing the full default lineage set is equivalent to omitting the filter;
+  // only a narrower subset asks to exclude projectless chats.
+  const requestsEveryLineage = requestedSourceKinds === undefined
+    || (Array.isArray(requestedSourceKinds)
+      && CODEX_THREAD_LIST_SOURCE_KINDS.every(kind => requestedSourceKinds.includes(kind)))
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
-    ctx.workspaceAuthority.includeProjectless && params.archived !== true && params.sourceKinds === undefined,
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && requestsEveryLineage,
   )
 }
 

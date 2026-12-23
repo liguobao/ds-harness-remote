@@ -239,6 +239,43 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
     await expect(service.readKnownThread('unknown')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
   })
 
+  it('lists writer-locked and exec-lineage threads by requesting the complete state-db catalog', async () => {
+    const cwd = makeTempDir('codex-visibility-')
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      expect(method).toBe('thread/list')
+      const stateDb = (params as Record<string, unknown>).useStateDbOnly === true
+      const sourceKinds = (params as Record<string, unknown>).sourceKinds
+      const fullLineage = Array.isArray(sourceKinds)
+        && ['cli', 'vscode', 'exec', 'appServer', 'unknown'].every(kind => sourceKinds.includes(kind))
+      return { data: [
+        ...(stateDb ? [{ id: 'writer-locked', cwd }] : []),
+        ...(fullLineage ? [{ id: 'exec-lineage', cwd }] : []),
+      ] }
+    })
+    expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+  })
+
+  it('retries the first rejected state-db page without re-adding useStateDbOnly', async () => {
+    const cwd = makeTempDir('codex-state-db-fallback-')
+    const seen: Record<string, unknown>[] = []
+    let rejectFirst = true
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      expect(method).toBe('thread/list')
+      const record = params as Record<string, unknown>
+      seen.push(record)
+      if (rejectFirst) {
+        rejectFirst = false
+        throw new RpcError('CODEX_UPSTREAM_ERROR', 'no state db')
+      }
+      return { data: [{ id: 'visible', cwd }] }
+    })
+    expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+    expect(seen.map(params => params.useStateDbOnly)).toEqual([true, undefined])
+    expect(seen.every(params => Array.isArray(params.sourceKinds) && params.sourceKinds.length === 5)).toBe(true)
+  })
+
   it('rejects cyclic or incomplete thread scans without granting partial workspace authority', async () => {
     const cwd = makeTempDir('codex-pages-')
     await runScenarios([
@@ -907,6 +944,49 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       assertCurrent,
     }
   }
+
+  it('defaults only the lineage filter for peer thread lists and keeps projectless chats opt-in', async () => {
+    const harness = createRpcHarness()
+    const root = makeTempDir('codex-peer-list-root-')
+    const chatDir = makeTempDir('codex-peer-list-chat-')
+    const upstream = vi.fn(async (method: string, _params: unknown) => {
+      expect(method).toBe('thread/list')
+      return { data: [{ id: 'chat', cwd: chatDir }] }
+    })
+    const ctx: CodexRpcContext = {
+      ...harness.ctx,
+      callUpstream: upstream,
+      workspaceAuthority: {
+        ...harness.ctx.workspaceAuthority,
+        includeProjectless: true,
+        readWorkspaceAuthority: async () => ({ projectIds: new Set<string>(), roots: [root] }),
+      } as unknown as CodexWorkspaceAuthorityService,
+    }
+    const dispatched = () => dispatchCodexRpcCall(
+      ctx, 'conn-1', { method: 'thread/list', params: {} }, harness.assertCurrent, { authorized: false },
+    )
+    expect(await dispatched()).toMatchObject({ data: [{ id: 'chat', cwd: chatDir }] })
+    expect(upstream.mock.calls[0]?.[1]).toMatchObject({
+      sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+    })
+    expect(upstream.mock.calls[0]?.[1]).not.toHaveProperty('useStateDbOnly')
+    expect(await dispatchCodexRpcCall(
+      ctx, 'conn-1', { method: 'thread/list', params: { sourceKinds: ['vscode'], useStateDbOnly: true } },
+      harness.assertCurrent, { authorized: false },
+    )).toMatchObject({ data: [] })
+    expect(upstream.mock.calls[1]?.[1]).toMatchObject({ sourceKinds: ['vscode'], useStateDbOnly: true })
+    // The full default lineage set is equivalent to omitting the filter, so
+    // clients that always send it keep the projectless opt-in.
+    expect(await dispatchCodexRpcCall(
+      ctx, 'conn-1',
+      { method: 'thread/list', params: { sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'] } },
+      harness.assertCurrent, { authorized: false },
+    )).toMatchObject({ data: [{ id: 'chat', cwd: chatDir }] })
+    expect(await dispatchCodexRpcCall(
+      ctx, 'conn-1', { method: 'thread/list', params: { sourceKinds: ['vscode'] } },
+      harness.assertCurrent, { authorized: false },
+    )).toMatchObject({ data: [] })
+  })
 
   it('rejects thread write RPCs and never submits upstream writes when connection closes right after authorizeThread', async () => {
     const writeCalls: Array<{ method: AllowedCodexAppMethod; params: Record<string, unknown> }> = [

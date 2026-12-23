@@ -3,6 +3,10 @@ import { isRecord, type JsonRecord } from '../virtual-harness-core.js'
 
 // Match the mobile catalog. Filtered pages can be empty even with more threads.
 const MAX_THREAD_PAGES = 256
+// App Server hides non-vscode lineages by default; request every lineage so
+// exec/CLI sessions stay visible. Older servers may reject state-db paging, so
+// that option is owned by codexHistoryPages below, which can retry without it.
+export const CODEX_THREAD_LIST_SOURCE_KINDS = ['cli', 'vscode', 'exec', 'appServer', 'unknown'] as const
 
 // State DB timestamps track activity even when rollout discovery returns older
 // metadata. Older servers can reject this option. Never mix cursor families.
@@ -30,6 +34,7 @@ export async function* codexThreadPages(
     const result = await request({
       limit: 100,
       modelProviders: [],
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,

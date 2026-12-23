@@ -18,6 +18,10 @@ import { createRemoteId, RemoteGatewayError } from './remote-gateway.js'
 
 export type AgentBackend = 'harness' | 'codex'
 
+// App Server hides non-vscode lineages by default; request every lineage so
+// exec/CLI sessions stay visible.
+export const CODEX_THREAD_LIST_SOURCE_KINDS = ['cli', 'vscode', 'exec', 'appServer', 'unknown'] as const
+
 const codexGoalStatuses = ['active', 'paused', 'blocked', 'usageLimited', 'budgetLimited', 'complete'] as const
 type CodexGoalStatus = typeof codexGoalStatuses[number]
 
@@ -133,6 +137,7 @@ export class CodexRemoteClient {
 
   /** Low-level allowlisted request used by the Desktop Web loopback facade. */
   private previewSupported = true
+  private useStateDbOnly = true
   async request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     if (method === 'dsh/sessionHistory' && this.historyPreview && this.previewSupported) {
       try {return await this.core.rpc('codex.app.call', {method, params, previewHistory: true}, signal)}
@@ -156,7 +161,25 @@ export class CodexRemoteClient {
   }
 
   async threads(params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<CodexThreadListPage> {
-    const result = await this.call('thread/list', params, false, signal)
+    const request = (useStateDbOnly: boolean) => this.call('thread/list', {
+      ...(useStateDbOnly ? { useStateDbOnly: true } : {}),
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
+      ...params,
+    }, false, signal)
+    let result: unknown
+    if (params.useStateDbOnly !== undefined || !this.useStateDbOnly) {
+      result = await request(params.useStateDbOnly === true)
+    } else {
+      try {
+        result = await request(true)
+      } catch (error) {
+        // Older App Servers reject state-db paging. Retry the first page without
+        // it and keep it off; never mix cursor families on later pages.
+        if (params.cursor !== undefined || !hasCode(error, 'CODEX_UPSTREAM_ERROR')) throw error
+        this.useStateDbOnly = false
+        result = await request(false)
+      }
+    }
     if (!isRecord(result) || !Array.isArray(result.data)) throw invalidResponse('thread list')
     return {
       sessions: result.data.map(projectCodexThread).filter((value): value is DisplaySession => value !== undefined),
@@ -1135,6 +1158,10 @@ function base64ToBytes(value: string): Uint8Array {
 
 function invalidResponse(part: string): RemoteGatewayError {
   return new RemoteGatewayError('INVALID_MESSAGE', `The Host returned an invalid Codex ${part}.`)
+}
+
+function hasCode(error: unknown, code: string): boolean {
+  return error instanceof Error && 'code' in error && error.code === code
 }
 
 function codexStreamCloseReason(value: unknown): CodexAppStreamClosedData['reason'] {
