@@ -1651,9 +1651,6 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             React.createElement('button', { type: 'button', className: 'dshRemotePageClose', onClick: () => setOpen(false), 'aria-label': t('close') },
               React.createElement('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true },
                 React.createElement('path', { d: 'M3 3l10 10M3 13 13 3', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }))))),
-        refreshingHosts && needsAuthorization === false && qrSession === undefined
-          ? React.createElement('div', { className: 'dshRemoteHostLoading' }, loginLoading(React, t('checkingConnection')))
-          : null,
         React.createElement('main', { className: 'dshRemotePageBody' },
           status?.mode === 'remote' ? React.createElement('button', {
             type: 'button',
@@ -1867,7 +1864,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                           offline: discoveryUnavailable || (status?.host?.online === false && status.host.reconnecting),
                           linked: connectedCount > 0 || status?.connected === true,
                           expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt, t,
-                        })),
+                        }),
+                        refreshingHosts ? React.createElement('span', { className: 'dshRemoteHostLoading', role: 'status', 'aria-label': t('checkingConnection') },
+                          React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true })) : null),
                       status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly
                         ? React.createElement('span', { className: 'dshRemoteAccountPlanHint' },
                           React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansIntro')),
