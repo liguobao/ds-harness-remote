@@ -54,8 +54,7 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
       await saveTransportPreference(preference)
       const phase = get().connection.phase
       const wasActive = phase === 'connected' || phase === 'connecting' || phase === 'reconnecting'
-      // An explicit choice starts a fresh attempt, including when reselecting
-      // the same mode after an automatic Relay downgrade.
+      // An explicit choice starts a fresh attempt, even when reselecting the same mode.
       if (wasActive) {
         ++runtime.connectionGeneration
         ++runtime.sessionLoadGeneration
@@ -63,7 +62,6 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
       }
       set(state => ({
         transportPreference: preference,
-        relayDowngrades: undefined,
         ...(wasActive ? { connection: { ...state.connection, phase: 'offline' as const } } : {}),
       }))
       if (wasActive) await get().reconnect()
