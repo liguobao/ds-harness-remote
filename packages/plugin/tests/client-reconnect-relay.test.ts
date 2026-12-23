@@ -70,9 +70,11 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
           queueMicrotask(() => this.drop(4003))
           return
         }
-        const result = method === 'harness.transport.describe'
-          ? { capabilities: ['harness.remote.v1'] }
-          : { ok: true, value: [{ id: 'original-session' }] }
+        const result = method === 'connection.admission.describe'
+          ? { required: false }
+          : method === 'harness.transport.describe'
+            ? { capabilities: ['harness.remote.v1'] }
+            : { ok: true, value: [{ id: 'original-session' }] }
         for (const plaintext of this.outgoing.encode(encodeMessage(createRpcResponse(request.id, result)))) {
           this.receive('relay', { connectionId: this.id, targetDeviceId: 'client', counter: this.counter++, ciphertext: toBase64Url(this.noise!.encrypt(plaintext)) })
         }

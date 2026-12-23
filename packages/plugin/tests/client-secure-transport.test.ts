@@ -1,5 +1,5 @@
 import { NoiseIkSession, createNoisePrologue, generateKeyPair } from '@ds-harness-remote/crypto'
-import { MAX_SECURE_MESSAGE_BYTES, SECURE_FRAGMENT_CHUNK_BYTES, SecureMessageCodec } from '@ds-harness-remote/protocol'
+import { createRpcRequest, encodeMessage, MAX_SECURE_MESSAGE_BYTES, SECURE_FRAGMENT_CHUNK_BYTES, SecureMessageCodec } from '@ds-harness-remote/protocol'
 import type { SecureHandshakeTransport } from '@ds-harness-remote/webrtc'
 import { describe, expect, it, vi } from 'vitest'
 import { ClientSecureTransport } from '../src/client-secure-transport.js'
@@ -155,6 +155,23 @@ describe('ClientSecureTransport', () => {
 
     wire.disconnect()
     expect(closed).toHaveBeenCalledOnce()
+  })
+
+  it('observes only the approval admission RPC name while the observer is attached', async () => {
+    const { secure, wire } = secureTransportFixture()
+    await secure.connect()
+    const observed = vi.fn()
+    secure.setAdmissionObserver(observed)
+    await secure.send(encodeMessage(createRpcRequest('connection.admission.describe', {})))
+    await secure.send(encodeMessage(createRpcRequest('connection.admission.token', { token: 'not-observed' })))
+    expect(observed).not.toHaveBeenCalled()
+    await secure.send(encodeMessage(createRpcRequest('connection.admission.approval', {})))
+    expect(observed).toHaveBeenCalledOnce()
+    expect(observed).toHaveBeenCalledWith('connection.admission.approval')
+    secure.setAdmissionObserver(undefined)
+    await secure.send(encodeMessage(createRpcRequest('connection.admission.approval', {})))
+    expect(observed).toHaveBeenCalledOnce()
+    expect(wire.plaintext).toBeTypeOf('object')
   })
 
   it('closes the Noise session when the encrypted transport send fails', async () => {

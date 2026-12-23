@@ -464,6 +464,16 @@ describe('ClientModeRuntime Host account control', () => {
       authenticate: async () => ({ accessToken: 'test-token' }), turnCredentials,
     } as unknown as ClientServerApi
     vi.spyOn(RemoteClientCore.prototype, 'rpc').mockResolvedValue({ capabilities: ['harness.remote.v3'] })
+    // The transport mock ends at the Noise handshake and has no admission RPC
+    // responder. Exercise the real legacy core path; admission RPC coverage
+    // lives in client-admission.test.ts.
+    const originalConnect = RemoteClientCore.prototype.connect
+    vi.spyOn(RemoteClientCore.prototype, 'connect').mockImplementation(async function (this: RemoteClientCore) {
+      const state = this as unknown as { admission?: unknown }
+      const admission = state.admission
+      state.admission = undefined
+      try { await originalConnect.call(this) } finally { state.admission = admission }
+    })
     const runtime = new ClientModeRuntime(config(), identities, server, gateway(), logger(), undefined,
       async () => ({ create }) as unknown as RtcPeerConnectionFactory)
     let connected: { client: RemoteClientCore } | undefined

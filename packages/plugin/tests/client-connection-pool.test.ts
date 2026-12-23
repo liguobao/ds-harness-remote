@@ -504,6 +504,16 @@ describe('Per-gateway parallelConnections detection, legacy fail-safe, and multi
     } as unknown as ClientServerApi
 
     vi.spyOn(RemoteClientCore.prototype, 'rpc').mockResolvedValue({ capabilities: ['harness.remote.v1'] })
+    // This Relay socket mock stops after the Noise handshake and cannot answer
+    // admission RPCs. Run the real legacy (no-admission) core path here;
+    // admission itself is covered by client-admission.test.ts.
+    const originalConnect = RemoteClientCore.prototype.connect
+    vi.spyOn(RemoteClientCore.prototype, 'connect').mockImplementation(async function (this: RemoteClientCore) {
+      const state = this as unknown as { admission?: unknown }
+      const admission = state.admission
+      state.admission = undefined
+      try { await originalConnect.call(this) } finally { state.admission = admission }
+    })
 
     const runtime = new ClientModeRuntime(
       resolveConfig({ serverUrl: gatewayUrl, forceRelay: true }),

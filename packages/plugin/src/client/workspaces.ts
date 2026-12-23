@@ -17,6 +17,7 @@ import { pendingWorkspaceSelectionKey } from './navigation.js'
 import { connectedClientModeLabel, connectedProgress, isRemoteWebDefaultBrowserName, connectionErrorMessage, displayRemoteAccount, formatPlatform, messageOf, startupErrorMessage } from './presentation.js'
 import { settleLostUpgrade } from './plugin-upgrade.js'
 import { createRemoteProgressView, runConnectHostProgress } from './progress.js'
+import { createAdmissionPrompt } from './admission.js'
 import type {
   ClientReact,
   CodexWorkspaceView,
@@ -47,6 +48,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
   const RemoteProgressView = createRemoteProgressView(React)
+  const AdmissionPrompt = createAdmissionPrompt(React)
   const Switch = typeof createRemoteSwitch === 'function' ? createRemoteSwitch(React)
     : ({ label, checked, disabled, onChange }: Parameters<ReturnType<typeof createRemoteSwitch>>[0]) => React.createElement('input', {
       type: 'checkbox', role: 'switch', 'aria-label': label, checked, disabled,
@@ -1863,6 +1865,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     ].filter(Boolean).join(' · '))),
                     React.createElement('small', null, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline')))))) : null,
               React.createElement(RemoteProgressView, { progress, t }),
+              React.createElement(AdmissionPrompt, { request: status?.admission, control: props.control, t }),
               selectedHost === undefined
                 ? (connectingHost === undefined ? React.createElement(React.Fragment, null,
                   connectingHost === undefined && !serverUnavailable && listedHosts.some(device => device.online)

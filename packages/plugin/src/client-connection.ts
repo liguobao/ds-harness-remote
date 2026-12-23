@@ -1,6 +1,11 @@
 import { connectPreferredTransport } from './preferred-connection.js'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
-import { RemoteClientCore } from '@ds-harness-remote/client-core'
+import {
+  RemoteClientCore,
+  type AdmissionTokenStore,
+  type RemoteClientAdmissionOptions,
+} from '@ds-harness-remote/client-core'
+import { canonicalConnectionAdmissionOrigin } from '@ds-harness-remote/protocol'
 import type { RtcIceServer, RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
 import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES } from '@ds-harness-remote/webrtc'
 import { probeRemoteHostFeatures } from './client-capabilities.js'
@@ -22,6 +27,7 @@ import {
   websocketUrl,
 } from './client-runtime-contract.js'
 import { ClientSecureTransport } from './client-secure-transport.js'
+import type { ClientAdmissionSession } from './client-admission.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.js'
 import type { SafeLogger } from './logging.js'
@@ -40,6 +46,13 @@ export interface ClientConnectionContext {
   readonly rtcFactoryProvider: (options?: WeriftFactoryOptions) => Promise<RtcPeerConnectionFactory | undefined>
   readonly logger: SafeLogger
   readonly identities: IdentityStore
+  /** Optional DSH credentials adapter; absent means admission cannot remember a token. */
+  readonly admissionTokenStore?: AdmissionTokenStore
+  /** Creates one interactive handler per dial. No factory means enabled policies fail closed. */
+  readonly createAdmissionSession?: (
+    target: { deviceId: string; name: string },
+    cancel: () => void,
+  ) => ClientAdmissionSession
   readonly beforeGatewayConnect?: (
     gatewayBaseUrl: string,
     targetDeviceId: string,
@@ -101,6 +114,8 @@ export class ClientConnection {
     }, progressRunId >= 0 ? progressRunId : undefined)
     const identity = this.context.requireIdentity()
     let client: RemoteClientCore | undefined
+    let admissionSession: ClientAdmissionSession | undefined
+    let admissionTransport: ClientSecureTransport | undefined
     let closed = false
     let closeError: Error | undefined
     let releaseGatewayGate: ((succeeded: boolean) => void) | undefined
@@ -215,13 +230,40 @@ export class ClientConnection {
         } else {
           transport = await connectPreferredTransport(createTransport, signal)
         }
-        client = new RemoteClientCore(new ClientSecureTransport(transport, identity, target), 60_000)
+        const createAdmissionSession = this.context.createAdmissionSession
+        if (createAdmissionSession !== undefined) {
+          admissionSession = createAdmissionSession(
+            { deviceId: target.deviceId, name: target.name },
+            () => { void client?.close().catch(() => undefined) },
+          )
+        }
+        const admissionOptions: RemoteClientAdmissionOptions = {
+          target: {
+            origin: canonicalConnectionAdmissionOrigin(this.context.config.serverUrl ?? 'http://127.0.0.1'),
+            hostDeviceId: target.deviceId,
+            hostIdentityKey: target.publicKey,
+            clientDeviceId: identity.deviceId,
+            clientIdentityKey: identity.publicKey,
+          },
+          ...(this.context.admissionTokenStore === undefined ? {} : { tokenStore: this.context.admissionTokenStore }),
+          ...(admissionSession === undefined ? {} : { handler: admissionSession.handler }),
+        }
+        admissionTransport = new ClientSecureTransport(transport, identity, target)
+        if (admissionSession !== undefined) {
+          const session = admissionSession
+          admissionTransport.setAdmissionObserver(method => { session.approvalRequested() })
+        }
+        client = new RemoteClientCore(admissionTransport, 60_000, admissionOptions)
         closed = false
         closeError = undefined
         client.onClose(error => { closed = true; closeError = error })
         await client.connect()
         signal?.throwIfAborted()
       } finally {
+        admissionTransport?.setAdmissionObserver(undefined)
+        admissionTransport = undefined
+        admissionSession?.dispose()
+        admissionSession = undefined
         probing = false
         stopProgressTimer()
         stopProgressTimer = () => undefined

@@ -1,6 +1,6 @@
 import { paceRelayFragments, SerialSend } from '@ds-harness-remote/webrtc'
 import { NoiseIkSession, createNoisePrologue } from '@ds-harness-remote/crypto'
-import { MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@ds-harness-remote/protocol'
+import { decodeMessage, MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@ds-harness-remote/protocol'
 import type { RemoteTransport, SecureHandshakeTransport } from '@ds-harness-remote/webrtc'
 import type { HostIdentity, TrustedPeer } from './identity-store.js'
 
@@ -14,6 +14,7 @@ export class ClientSecureTransport implements RemoteTransport {
   private lifetime?: AbortController
   private readonly sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes)
   private closeError?: Error
+  private admissionObserver?: (method: string) => void
 
   constructor(
     private readonly inner: SecureHandshakeTransport,
@@ -56,6 +57,11 @@ export class ClientSecureTransport implements RemoteTransport {
     }
   }
 
+  /** Observe admission RPC names only while one dial is connecting; payloads never leave this method. */
+  setAdmissionObserver(observer: ((method: string) => void) | undefined): void {
+    this.admissionObserver = observer
+  }
+
   enableLargeSecureMessages(direction: 'incoming' | 'outgoing'): void {
     this[direction].enableLargeMessages()
   }
@@ -63,6 +69,16 @@ export class ClientSecureTransport implements RemoteTransport {
   async send(data: Uint8Array): Promise<void> {
     if (data.byteLength > this.outgoing.maxMessageBytes) throw new Error('Secure message exceeds the reassembly limit.')
     const noise = this.requireNoise()
+    const admissionObserver = this.admissionObserver
+    if (admissionObserver !== undefined) {
+      try {
+        const message = decodeMessage(data)
+        if (message.type === 'rpc.request') {
+          const method = (message.payload as { method?: unknown }).method
+          if (method === 'connection.admission.approval') admissionObserver(method)
+        }
+      } catch { /* observation must never alter ciphertext delivery */ }
+    }
     try {
       await this.sends.run(data.byteLength, async () => {
         if (this.closed || this.noise !== noise) throw new Error('Secure transport replaced')

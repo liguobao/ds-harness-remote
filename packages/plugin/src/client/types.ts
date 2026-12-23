@@ -1,5 +1,6 @@
 import type { AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
 import type { LocaleKey } from '../client-locale.js'
+import type { RemoteAdmissionRequestView } from '../admission-ui-contract.js'
 import type { SidebarEntryStyle } from '../sidebar-entry.js'
 
 export interface ControlResult<T = unknown> {
@@ -35,6 +36,7 @@ export interface RemoteStatus {
   connectedTargetDeviceId?: string
   transport?: 'LAN' | 'P2P' | 'TURN' | 'Relay' | 'Disconnected'
   preferredTransports?: RemoteTransportPreference[]
+  admission?: RemoteAdmissionRequestView
   connectionProgress?: {
     targetDeviceId: string
     phase: 'checking-host' | 'authorizing-peer' | 'probing' | 'connected'

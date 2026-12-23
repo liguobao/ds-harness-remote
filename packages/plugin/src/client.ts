@@ -17,6 +17,7 @@ import { mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWor
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
+import { createAdmissionPrompt } from './client/admission.js'
 import { createRemotePluginOptions } from './client/settings.js'
 import { installHeaderOverlayClearance } from './client/header-clearance.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
@@ -138,6 +139,7 @@ window.__ModuleLoader__.load({
     }
     const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal)
     const RemoteProgressView = createRemoteProgressView(React)
+    const AdmissionPrompt = createAdmissionPrompt(React)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal)
     const inject = [
       'connection', 'slots', 'locale', 'workspaces', 'sessions',
@@ -286,6 +288,7 @@ window.__ModuleLoader__.load({
               onClick: () => void switchMode('remote', device.deviceId),
             }, `${device.name} · ${t(device.online ? 'online' : 'offline')}`))),
           React.createElement(RemoteProgressView, { progress, t }),
+          React.createElement(AdmissionPrompt, { request: status?.admission, control: props.control, t }),
           status?.hostAuthorizationAvailable && status.host !== undefined
             ? React.createElement('div', { className: 'dshRemoteHostAccount' },
               React.createElement('strong', null, t('thisMachineHost')),

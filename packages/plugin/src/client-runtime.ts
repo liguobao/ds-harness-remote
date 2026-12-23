@@ -5,7 +5,7 @@ import { uploadRemoteBuffer } from './remote-file-upload.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { uploadLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
-import { AgentAcpClient, CodexRemoteClient } from '@ds-harness-remote/client-core'
+import { AgentAcpClient, CodexRemoteClient, type AdmissionTokenStore } from '@ds-harness-remote/client-core'
 import { attentionAckUnreadRequestSchema } from '@ds-harness-remote/protocol'
 import { ClientAttentionFollow } from './client-attention.js'
 import { dshWebServicePortsSchema, type PluginRouteCallResult } from '@ds-harness-remote/protocol'
@@ -16,6 +16,8 @@ import type { HarnessMode } from './harness-target.js'
 import { hasAcpFeature, probeRemoteHostFeatures, remoteHostFeatures } from './client-capabilities.js'
 import { ClientCodexStreams } from './client-codex-streams.js'
 import { ClientConnection } from './client-connection.js'
+import { DesktopAdmissionBroker } from './client-admission.js'
+import type { RemoteAdmissionRequestView } from './admission-ui-contract.js'
 import { ClientReconnect } from './client-reconnect.js'
 import { ClientControl } from './client-control.js'
 import type {
@@ -146,6 +148,11 @@ export class ClientModeRuntime {
     return this.acquirePeerRemote(targetDeviceId, connectionSignal, { foreground: true, leaseKind: 'tool' })
   }
 
+  /** Answer the oldest live desktop admission prompt; the control route is already loopback-authenticated. */
+  respondAdmission(payload: unknown): RemoteAdmissionRequestView | undefined {
+    return this.admissionBroker.respond(payload)
+  }
+
   async handleControl(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     if (endpoint === 'workspace.download.ticket') {
       try {
@@ -164,6 +171,7 @@ export class ClientModeRuntime {
   private readonly workspaceDownload = new DesktopWorkspaceDownload(() => this.activeRemote())
   private readonly connection: ClientConnection
   private readonly control: ClientControl
+  private readonly admissionBroker = new DesktopAdmissionBroker()
   private readonly codexStreamBridge: ClientCodexStreams
 
   private preview?: LoopbackPreview
@@ -477,6 +485,7 @@ export class ClientModeRuntime {
     private readonly logger: SafeLogger,
     private readonly host?: HostAuthorizationControl,
     private readonly rtcFactoryProvider: (options?: WeriftFactoryOptions) => Promise<RtcPeerConnectionFactory | undefined> = loadNodeRtcFactory,
+    private readonly admissionTokenStore?: AdmissionTokenStore,
   ) {
     const owner = this
     this.reconnect = new ClientReconnect(config.reconnect)
@@ -491,6 +500,10 @@ export class ClientModeRuntime {
       get rtcFactoryProvider() { return owner.rtcFactoryProvider },
       get logger() { return owner.logger },
       get identities() { return owner.identities },
+      get admissionTokenStore() { return owner.admissionTokenStore },
+      createAdmissionSession: (target, cancel) => owner.admissionBroker.begin(target, cancel, {
+        canRemember: owner.admissionTokenStore !== undefined,
+      }),
       beforeGatewayConnect: (gatewayBaseUrl, targetDeviceId, signal, options) =>
         owner.beforeGatewayConnect(gatewayBaseUrl, targetDeviceId, signal, options),
       onGatewayParallelConnections: (gatewayBaseUrl, supported) =>
@@ -501,6 +514,7 @@ export class ClientModeRuntime {
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
       devices: (...args) => owner.devices(...args),
+      respondAdmission: payload => owner.respondAdmission(payload),
       get server() { return owner.server },
       authorizeClientWithAccount: (...args) => owner.authorizeClientWithAccount(...args),
       startClientOAuthQrLogin: (...args) => owner.startClientOAuthQrLogin(...args),
@@ -623,6 +637,7 @@ export class ClientModeRuntime {
       transport: this.connected?.client.getStats().mode ?? 'Disconnected',
       connectedTargetDeviceId: this.connected?.target.deviceId,
       preferredTransports: this.config.forceRelay ? ['relay'] : ['lan', 'p2p', 'turn', 'relay'],
+      ...(this.admissionBroker.view() === undefined ? {} : { admission: this.admissionBroker.view() }),
       ...(this.connectionProgress === undefined ? {} : {
         connectionProgress: {
           targetDeviceId: this.connectionProgress.targetDeviceId,
@@ -1271,6 +1286,7 @@ export class ClientModeRuntime {
     this.closed = true
     this.started = false
     this.sessionTools.invalidate()
+    this.admissionBroker.close()
     this.abortSessionLifetime()
     this.server.close?.()
     try {

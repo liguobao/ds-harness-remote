@@ -22,6 +22,7 @@
 | `index.ts` / `config.ts` | Cordis 装配、配置解析、settings 兼容和热更新 |
 | `service.ts` / `server-connection.ts` | Host、Control/Relay、每连接业务桥 |
 | `host-admission.ts` / `client/host-admission.ts` | Noise generation 绑定的密码/token/单次批准闸门、scrypt verifier、epoch/撤销与本机管理面板 |
+| `client-connection.ts` / `client-admission.ts` / `admission-token-store.ts` / `client/admission.ts` | Desktop Client 第三 admission 参数、逐连接桌面选择/密码/待批桥、DSH credentials grant 记录 token store 与本地准入提示 |
 | `identity-store.ts` / `server-credentials.ts` | 按 Server origin/角色隔离身份、信任和凭据 |
 | `harness-remote-bridge.ts` | 官方 Harness 固定 allowlist、原生流与有界 transfer |
 | `typert-gateway-switch.ts` | Local / Remote carrier 切换 |
@@ -118,6 +119,7 @@ Server membership、Host 本地信任、pinned identity、Noise transcript 与�
 启用连接准入时，`ServerNoiseChannel` 在发送 step 2 前安装仅绑定该 Noise generation 的解密后闸门，不等待 `connections.accept`，因此不会死锁；成功路径先 `accept(channel)` 挂业务 handler，再发成功响应。准入完成前只处理四种 strict `connection.admission.*` 加密 RPC，其余业务 RPC 立即 `ADMISSION_REJECTED`，非请求消息直接关闭，不缓冲、不代答 mutation。
 Host 仅将随机盐 scrypt verifier、随机 `passwordEpoch`、撤销控制及记住 token 的 `tokenId`/域分离 SHA-256 摘要/origin/双方设备与身份公钥/epoch 元数据保存在身份目录的 `host-admission.json`；不落原始密码或 bearer，也不存在记住批准字段。密码设置/修改/禁用与任一策略修改都轮换 epoch 并清除旧 token。只有 `remember:true` 且密码校验成功才签发 256-bit 秘密；token 与批准成功均不签发。待审批准仅驻内存、按 Client 去重、全局 ≤32、60s 超时，批准只消费当前 generation 一次；任一路径成功原子取消竞争尝试。失败统一 `ADMISSION_REJECTED`，使用有界 Client 指数退避与全局退避。策略/撤销不踢已准入会话，Server membership、trusted peer 和身份撤销仍按原规则断开。
 本机设置页的「连接准入」仅通过已 `auth: 'required'` 的 loopback 控制路由管理密码、批准开关、待审单次批准/拒绝与 token 撤销；没有远程批准或未认证写入口。
+Desktop Client 在 transport 建立后、业务 probe 前传入共享第三 admission 参数，scope 使用与 Host 相同的规范 server origin 和双方真实 deviceId/公钥。平台 handler 通过现有本机 UI 展示 password/approval 选择与待批状态；未提供 handler 且策略启用时由共享核心以 `ADMISSION_REQUIRED` fail closed，旧 Host 的 `METHOD_NOT_FOUND` 仍按无策略继续。记住 token 只经可选 DSH `credentials` 服务保存为 grant 记录：对共享 `admissionTokenStorageKey()` 的结果做 SHA-256，使用 `ds-harness-remote/admission-<digest>` 的 `CredentialKey` 调用 `readRecord`/`modifyRecord`/`deleteRecord`；无服务时没有 token store、`canRemember=false`，不会落配置或明文文件。DSH 本地凭据文件是 owner-only 私有文件而非 OS Keychain/keyring，无法阻止同一 OS UID 的进程读取；token、密码和批准内容不进入状态视图或日志。
 凭据迁移与 V2 硬链接队列刷新锁细节见 [plugin-integration.md](../../plugin-integration.md)；握手拒绝最多刷新恢复一次。
 `4003` 作为 `CONNECTION_REPLACED` 停止自动抢占；并行 Host 分别使用独立 `DSH_HOME`。
 外部原生 WebRTC 探测必带 `ELECTRON_RUN_AS_NODE=1`，加载前拒绝 Electron。

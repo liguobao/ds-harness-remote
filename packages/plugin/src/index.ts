@@ -43,6 +43,7 @@ import { BorrowerCoordinator } from './model-share/borrower-coordinator.js'
 import type { ScheduleCreateService } from './harness-remote-bridge.js'
 import { ClientServerApi } from './server-api.js'
 import { ServerCredentialStore } from './server-credentials.js'
+import { createDshAdmissionTokenStore } from './admission-token-store.js'
 import type { LocalTypertGateway, TypertGatewayLike } from './typert-gateway-contract.js'
 import { subprocessTerminalSpawner, type HostSubprocessLike } from './codex-workspace-bridge.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
@@ -549,6 +550,8 @@ async function activate(
           nativeTypertGateway,
           logger,
           nextRuntime,
+          undefined,
+          createDshAdmissionTokenStore(ctx) ?? createDshAdmissionTokenStore(rootContext(ctx)),
         )
         // Model sharing copies an image's bytes to the lending Host, because
         // attachment ids are handles into one machine's storage. Resolve the

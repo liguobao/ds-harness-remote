@@ -1,4 +1,5 @@
 import type { ControlResult } from './control-result.js'
+import type { RemoteAdmissionRequestView } from './admission-ui-contract.js'
 import { CodexRemoteClient } from '@ds-harness-remote/client-core'
 import { pluginHttpCallSchema, type PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import { isValidAcpBackendId } from './acp/method-policy.js'
@@ -23,6 +24,7 @@ import type { AccountVerification, ClientServerApi, OAuthProvider } from './serv
 export interface ClientControlContext {
   readonly detailedStatus: () => Promise<Record<string, unknown>>
   readonly devices: () => Promise<RemoteDeviceView[]>
+  readonly respondAdmission?: (payload: unknown) => RemoteAdmissionRequestView | undefined
   readonly server: ClientServerApi
   readonly authorizeClientWithAccount: (email: string, password: string, verification?: AccountVerification) => Promise<unknown>
   readonly startClientOAuthQrLogin: (provider: OAuthProvider) => Promise<unknown>
@@ -83,6 +85,10 @@ async function probeRemoteCodexSupport(context: ClientControlContext, local: boo
 function buildAccountAndStatusHandlers(context: ClientControlContext): readonly ControlEndpointEntry[] {
   return [
     ['status', () => context.detailedStatus()],
+    ['client.admission.respond', payload => {
+      if (context.respondAdmission === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Connection admission prompts are unavailable.')
+      return context.respondAdmission(payload)
+    }],
     ['client.authorization.status', async () => ({
       hasCredentials: await context.server.hasStoredAuthorization(),
     })],

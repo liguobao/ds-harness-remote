@@ -428,6 +428,14 @@ Host 可在账号授权与 Noise 建立后额外要求本地准入；完整协�
 - 只有 `connection.admission.password` 的成功结果且请求 `remember:true` 才返回记住 token；Host 按完整六元组 scope 校验后才准入。撤销只影响之后的新连接，不主动断开已准入会话；Server membership、trusted peer 与身份撤销保持原强制断开行为。
 - 管理操作（设置密码、批准/拒绝待审、撤销 token）只由已认证的本机 loopback 设置 UI 触发，不能经 Remote RPC、Server REST 或命令行写入。日志只记录固定事件/原因码，不记录准入密码、token、RPC 参数或响应。
 
+### 6.2 Desktop Client 的连接准入与记住凭据
+
+Desktop Client 在 Noise transport 建立之后、Host capability probe 之前，用第三个 admission 参数接入共享 `RemoteClientCore`。目标 scope 使用配置的规范 Server origin（与 Host 相同的 origin 规则）、已授权 Host 的 deviceId/identityKey、本 Client 的 deviceId/identityKey；启用策略时，若没有可用的桌面 handler，则以 `ADMISSION_REQUIRED` fail closed，不发送密码或批准请求。旧 Host 对 `connection.admission.describe` 返回 `METHOD_NOT_FOUND` 时保持原流程，不要求升级 Host。
+
+- 桌面 handler 只把选择密码或批准、密码 `{ password, remember }` 与待批准阶段暴露给现有连接 UI，经已认证的本机 loopback `status` / `client.admission.respond` 流程提交。密码只暂存在当前输入与该次加密 RPC 的内存中，不写配置、日志、URL 或状态视图；UI 根据 `canRemember` 决定是否允许勾选记住。批准不产生也不保存 token。
+- 记住凭据仅通过 DSH 可选 `credentials` 服务（`ctx.get('credentials')`）读写：先用共享 `admissionTokenStorageKey()` 生成规范六元组 scope key，再对该 key 做 SHA-256，以 `ds-harness-remote/admission-<digest>` 作为 DSH `CredentialKey`，调用 `readRecord` / `modifyRecord` / `deleteRecord`。记录是 `{ kind: 'grant', payload: { version: 1, token } }`，不进入普通配置或其他文件。共享状态机只在 Host 明确返回 `ADMISSION_REJECTED` 时删除 token；超时、取消、断连、未知错误或畸形响应保留 token 并 fail closed。
+- `credentials` 服务不可用或未挂载时没有 token store，`canRemember=false`，每次重新输入密码；绝不回退到配置、环境变量或明文文件。DSH 的本地 credentials provider 把记录存入当前 Harness home 下的私有凭据文件（POSIX 由产品以 owner-only 权限创建并拒绝其他用户可读的文件；Windows 跳过 POSIX mode 检查），它不是 OS Keychain/keyring，也不提供额外的硬件或系统密钥隔离：同一 OS UID 下的进程（包括 agent 工具进程）仍可读取该文件。需要抵抗同 UID 读取的部署不能依赖 Desktop 记住准入。
+
 ## 7. 建立 WebSocket
 
 连接：
