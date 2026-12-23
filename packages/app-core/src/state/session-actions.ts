@@ -9,6 +9,7 @@ import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
 import { readAcpBackendHistory } from '../services/acp-backends'
 import { normalizeAcpModels, selectAcpModel } from '../services/acp-models'
 import { createCodexTimelineState, projectCodexThread } from '@ds-harness-remote/client-core'
+import { checkCarrierHealth } from '../services/connection-recovery'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
 import { connectionErrorCode, connectionLog } from '../services/connection-log'
 import { strings as zhCN } from '../locales/i18n'
@@ -1336,10 +1337,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           runtime.scheduleSessionRestore(session, attempt + 1, delayMs)
           return false
         }
-        // A subagent address that never answers must not burn a full reconnect
-        // cycle on every open; top-level session stalls still fall back to
-        // forceRelay once (the pre-bounding recovery path).
-        const transportRetry = (isRpcTimeoutError(error) || isRecoverableTransportError(error))
+        // A stalled subscription can be local to this session. Confirm the
+        // carrier independently before retiring other live subscriptions.
+        const transportRetry = transientRestoreFailure(error)
+          && (connectionErrorCode(error) === 'RPC_TIMEOUT' || isRpcTimeoutError(error)
+            || isStreamTimeoutError(error) || isRecoverableTransportError(error))
           && !(isStreamTimeoutError(error) && isSubagentSession(session))
           && !runtime.sessionReadRetry
         if (transportRetry) {
@@ -1347,14 +1349,15 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             set({ busyAction: undefined, error: friendlyError(error) })
             return false
           }
-          // session.history is read-only, so it is safe to recover the stale
-          // path with a fresh Relay-only connection and retry exactly once.
-          // Mutating Harness calls deliberately do not use this path because a
-          // timeout leaves their result unknown.
-          const recovered = await get().reconnect({ forceRelay: true, restoreSession: false })
+          const canRetry = () => current() && !get().reauthRequired && !runtime.reconnectFlight
+            && get().selectedDevice?.deviceId === hostId && get().connection.phase === 'connected'
+          if (!canRetry()) return false
+          const result = await checkCarrierHealth(runtime.connection, canRetry, true)
+          if (!result || !canRetry()) return false
+          // Retry only the bounded session read, never a Prompt or mutation.
+          const recovered = result.healthy || await get().reconnect({ forceRelay: true, restoreSession: false })
           if (runtime.sessionReadAbort !== readAbort || get().selectedDevice?.deviceId !== hostId) return false
           if (recovered) {
-            // The replaced connection owns a new abort/generation scope.
             // Mark this bounded retry so another failed read cannot reconnect in a loop.
             runtime.sessionReadRetry = true
             try { return await get().openSession(session, options) }

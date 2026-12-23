@@ -208,17 +208,51 @@ describe('Harness session history routing', () => {
     } })), prepareScenario1)
   })
 
+  it('keeps healthy carriers on a stalled read and abandons probes after navigation', async () => {
+    await runScenarios(['healthy', 'confirmed', 'stalled-again', 'switched', 'refused'].map(outcome => ({
+      name: outcome, run: async () => {
+        const reconnect = vi.fn(async () => false)
+        useAppStore.setState({ reconnect })
+        const timeout = Object.assign(new Error('RPC timed out'), {
+          code: 'RPC_TIMEOUT', retryable: outcome !== 'refused',
+        })
+        proxy.sessionHistory.mockRejectedValueOnce(timeout)
+        if (outcome === 'stalled-again') proxy.sessionHistory.mockRejectedValueOnce(timeout)
+        if (outcome === 'confirmed') transport.checkHealth.mockResolvedValueOnce(false)
+        if (outcome === 'switched') {
+          let finish!: (healthy: boolean) => void
+          transport.checkHealth.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+          const previous = useAppStore.getState().openSession(session)
+          await vi.waitFor(() => expect(transport.checkHealth).toHaveBeenCalledOnce())
+          expect(await useAppStore.getState().openSession({ ...session, sessionId: 's2' })).toBe(true)
+          finish(false)
+          expect(await previous).toBe(false)
+          expect(useAppStore.getState().selectedSession?.sessionId).toBe('s2')
+        } else {
+          expect(await useAppStore.getState().openSession(session)).toBe(['healthy', 'confirmed'].includes(outcome))
+        }
+        expect(transport.checkHealth).toHaveBeenCalledTimes(outcome === 'refused' ? 0 : outcome === 'confirmed' ? 2 : 1)
+        expect(proxy.sessionHistory).toHaveBeenCalledTimes(outcome === 'refused' ? 1 : 2)
+        expect(reconnect).not.toHaveBeenCalled()
+        expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+        expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
+      },
+    })), prepareScenario1)
+  })
+
   it('recovers stalled forks while keeping subagent timeout and authorization failures bounded', async () => {
     await runScenarios([
       { name: 'fork follow timeout retries', origin: undefined, code: 'STREAM_TIMEOUT', recover: true },
       { name: 'subagent follow timeout stops', origin: 'subagent' as const, code: 'STREAM_TIMEOUT', recover: false },
       { name: 'subagent authorization rejection never downgrades', origin: 'subagent' as const, code: 'subagent/unauthorized', recover: false },
     ].map(({ name, origin, code, recover }) => ({ name, run: async () => {
+      transport.checkHealth.mockResolvedValue(false)
       const target = { ...session, parentSessionId: 'source', origin }
       const reconnect = vi.fn(async () => true)
       useAppStore.setState({ sessions: [target], selectedSession: target, reconnect })
       proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error(code === 'STREAM_TIMEOUT' ? 'Stream timed out' : 'Unauthorized'), { code }))
       expect(await useAppStore.getState().openSession(target)).toBe(recover)
+      expect(transport.checkHealth).toHaveBeenCalledTimes(recover ? 2 : 0)
       expect(reconnect).toHaveBeenCalledTimes(recover ? 1 : 0)
       if (recover) expect(reconnect).toHaveBeenCalledWith({ forceRelay: true, restoreSession: false })
       expect(proxy.sessionHistory).toHaveBeenCalledTimes(recover ? 2 : 1)
@@ -986,7 +1020,7 @@ describe('session restore state machine', () => {
       network.preferred = row.to
       expect(await useAppStore.getState().connectDevice(device)).toBe(true)
       expect(transport.connect.mock.calls[1]![5]).toMatchObject({
-        forceRelay: false, preferredTransports: row.to, liveTransportUpgrade: true,
+        forceRelay: false, preferredTransports: row.to, liveTransportUpgrade: false,
       })
     } })), prepareScenario1)
   })
@@ -1006,11 +1040,38 @@ describe('session restore state machine', () => {
     const shortcut = transport.connect.mock.calls[1]![5]
     expect(shortcut.forceRelay).toBe(true)
     expect(shortcut.preferredTransports).toEqual(['relay'])
-    expect(shortcut.deferredUpgrade.preferLan).toBe(true)
+    expect(shortcut.liveTransportUpgrade).toBe(false)
+    expect(shortcut.deferredUpgrade).toBeUndefined()
+    network.preferred = ['p2p', 'turn', 'relay']
+    await useAppStore.getState().resumeConnection('route-change')
+    await useAppStore.getState().resumeConnection()
+    expect(transport.connect).toHaveBeenCalledTimes(2)
+    expect(transport.checkHealth).toHaveBeenCalledTimes(2)
+    expect(useAppStore.getState().connection.stats.mode).toBe('Relay')
     shortcut.onClose({ retryable: true })
     expect(await useAppStore.getState().reconnect({ restoreSession: false })).toBe(true)
     expect(transport.connect.mock.calls[2]![5]).toMatchObject({ forceRelay: false, preferredTransports: network.preferred })
   })
+
+  it('reselects automatically after the session read already spent the one Relay shortcut', () =>
+    withRecoveryClock(async () => {
+      network.preferred = ['lan', 'p2p', 'turn', 'relay']
+      useAppStore.setState({
+        config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never, transportPreference: 'auto',
+        connection: { phase: 'connected', stats: { mode: 'P2P', connected: true } },
+      })
+      transport.checkHealth.mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+      proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error('RPC timed out'), { code: 'RPC_TIMEOUT' }))
+      transport.connect.mockRejectedValueOnce(new Error('Relay unavailable'))
+      expect(await useAppStore.getState().openSession(session)).toBe(false)
+      expect(transport.connect.mock.calls[0]![5].preferredTransports).toEqual(['relay'])
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(transport.connect).toHaveBeenCalledTimes(2)
+      expect(transport.connect.mock.calls[1]![5]).toMatchObject({
+        forceRelay: false, preferredTransports: network.preferred, liveTransportUpgrade: false,
+      })
+      expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+    }))
 
   it('keeps explicit Relay across reconnects without scheduling direct upgrades', async () => {
     prepareScenario1()

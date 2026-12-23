@@ -5,6 +5,7 @@ import { invalidateCatalogMetadata, registerAcpBackendId } from '../lib/session-
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
 import { isAppActive, resolveAutomaticPreferredTransports } from '../services/network-route'
+import { checkCarrierHealth } from '../services/connection-recovery'
 import { connectionFailure, connectionLog } from '../services/connection-log'
 import { serverSession } from '../services/server-session'
 import { sessionFileStatCache } from '../services/file-stat-cache'
@@ -17,11 +18,6 @@ import { reconcileActiveCodexSession } from './codex-reconcile'
 import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
 import { disconnected } from './store-state'
-
-// A resumed carrier is either alive (LAN RTT) or was suspended by the OS while
-// the app slept. Keep the round-trip budget short so a dead channel is replaced
-// instead of stalling the reconnect behind two full periodic-probe deadlines.
-const RESUME_HEALTH_TIMEOUT_MS = 2_000
 
 export function createConnectionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
   'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'> {
@@ -123,20 +119,22 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         const gateway = isGatewayOrigin(config.baseUrl, stored)
           ? stored : await api.discoverHostGateway(device.deviceId)
         const preference = get().transportPreference
-        const requestedTransports: readonly PreferredTransport[] = preference === 'turn'
-          ? ['turn', 'relay'] as const
-          : await resolveAutomaticPreferredTransports()
         // Only the current recovery attempt may bypass automatic selection.
         const quickRelay = preference === 'auto' && options.forceRelay === true
         const forceRelay = preference === 'relay' || quickRelay
-        const preferredTransports = forceRelay ? ['relay'] as const : requestedTransports
+        const preferredTransports: readonly PreferredTransport[] = forceRelay ? ['relay']
+          : preference === 'turn' ? ['turn', 'relay'] : await resolveAutomaticPreferredTransports()
         if (generation !== runtime.connectionGeneration) return false
         connectionLog('route', {
           generation, lane: gatewayLane(config.baseUrl, gateway), forceRelay,
           reason: preference === 'relay' ? 'preference' : quickRelay ? 'recovery' : preference,
           durationMs: Date.now() - startedAt,
         })
-        set({ connectionStage: 'transport', connectionProbeOrder: initialProbeTransports(preferredTransports) })
+        set(state => ({
+          connectionStage: 'transport',
+          connectionProbeOrder: initialProbeTransports(preferredTransports),
+          ...(quickRelay ? { connection: { ...state.connection, quickRelay: true } } : {}),
+        }))
         await runtime.connection.connect(
           gateway,
           identity,
@@ -156,20 +154,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             },
             preferredTransports: [...preferredTransports],
             forceRelay,
-            liveTransportUpgrade: !forceRelay && preference === 'auto',
-            canUpgrade: () => generation === runtime.connectionGeneration && get().transportPreference === 'auto'
-              && !get().reauthRequired && isAppActive(),
-            // Start recovery over Relay immediately. Only automatic mode may
-            // try a better leg after a short delay on this same session.
-            ...(quickRelay ? {
-              deferredUpgrade: {
-                preferLan: requestedTransports.includes('lan'),
-              },
-            } : {}),
-            onTransportUpgraded: () => {
-              if (generation !== runtime.connectionGeneration) return
-              void get().refreshConnectionNetworkDetails()
-            },
             onFollowInterrupted: matches => {
               const selected = get().selectedSession
               if (generation !== runtime.connectionGeneration || !selected || !matches(selected.sessionId)
@@ -425,31 +409,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           // discard the already streamed reply. Reconcile read-only with Host truth.
           void reconcileAcpStream({ get, set, runtime }, selected).catch(() => undefined)
         }
-        if (get().transportPreference === 'auto') {
-          const nextPreferred: readonly string[] = await resolveAutomaticPreferredTransports().catch(() => [])
-          if (!stillCurrent()) return
-          if (nextPreferred.length === 0) return
-          void runtime.connection.promoteTransport({
-            preferLan: nextPreferred.includes('lan'),
-          })
-        }
       }
-      const healthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS, { fresh: reason !== 'foreground' }).catch(() => false)
-      if (!stillCurrent()) return
-      if (!healthy) {
-        const retryHealthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS, { confirm: true }).catch(() => false)
-        if (!stillCurrent()) return
-        if (!retryHealthy) {
-          report('reconnect', 2)
-          await get().reconnect()
-        } else {
-          report('kept', 2)
-          await restoreHealthySessionState()
-        }
-      } else {
-        report('kept', 1)
-        await restoreHealthySessionState()
-      }
+      const result = await checkCarrierHealth(runtime.connection, stillCurrent, reason !== 'foreground')
+      if (!result || !stillCurrent()) return
+      report(result.healthy ? 'kept' : 'reconnect', result.attempt)
+      if (result.healthy) await restoreHealthySessionState()
+      else await get().reconnect()
     },
 
     async refreshConnectionNetworkDetails() {

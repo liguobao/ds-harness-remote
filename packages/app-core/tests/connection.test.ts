@@ -91,6 +91,10 @@ vi.mock('../src/services/secure-transport', () => ({ SecureTransport: class {
   get authenticatedReceiveCount() { return testState.received }
 } }))
 
+vi.mock('../src/services/foreground-service', () => ({
+  foregroundService: { start: vi.fn(), stop: vi.fn(), setStatus: vi.fn() },
+}))
+import { AndroidRemoteRuntime } from '../src/services/remote-runtime'
 import { AndroidRemoteConnection } from '../src/services/connection'
 import type { DeviceIdentity, RemoteDevice } from '../src/types'
 
@@ -142,6 +146,35 @@ afterEach(async () => {
     await connection.close()
     expect(connection.agentsOnly).toBe(false)
     expect(connection.hasOpencode()).toBe(false)
+  })
+
+  it('keeps the mobile Relay carrier through periodic checks even on an upgrade-capable Host', async () => {
+    vi.useFakeTimers()
+    await runScenarios([false, true].map(forceRelay => ({
+      name: forceRelay ? 'fast recovery' : 'initial fallback',
+      run: async () => {
+        testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+        const runtime = new AndroidRemoteRuntime()
+        try {
+          await runtime.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+            forceRelay, preferredTransports: ['lan', 'p2p', 'turn', 'relay'],
+          })
+          const core = testState.cores[0]!
+          const calls = () => core.rpcCalls.filter(call => call.method === 'harness.transport.describe').length
+          const initial = calls()
+          await vi.advanceTimersByTimeAsync(24_999)
+          expect(calls()).toBe(initial)
+          await vi.advanceTimersByTimeAsync(275_001)
+          expect(calls()).toBe(initial + 12)
+          expect(testState.cores).toHaveLength(1)
+          expect(testState.upgrades).toBe(0)
+          expect(testState.promote).not.toHaveBeenCalled()
+          expect(runtime.getStats()?.mode).toBe('Relay')
+        } finally {
+          await runtime.close()
+        }
+      },
+    })), prepareScenario1)
   })
 
   it('tries direct transport before authentication and upgrades only a Relay fallback', async () => {

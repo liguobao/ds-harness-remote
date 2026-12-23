@@ -1,8 +1,23 @@
-import type { ConnectionPhase, TransportPreference } from '../types'
+import type { ConnectionSnapshot, TransportPreference } from '../types'
 import { connectionLog } from './connection-log'
+import type { AndroidRemoteRuntime } from './remote-runtime'
+
+/** A stalled read or a network handoff alone does not establish carrier loss. */
+export async function checkCarrierHealth(
+  connection: Pick<AndroidRemoteRuntime, 'checkHealth'>,
+  current: () => boolean,
+  fresh: boolean,
+) {
+  const timeoutMs = 2_000
+  const healthy = await connection.checkHealth(timeoutMs, { fresh }).catch(() => false)
+  if (!current()) return
+  if (healthy) return { healthy, attempt: 1 }
+  const confirmed = await connection.checkHealth(timeoutMs, { confirm: true }).catch(() => false)
+  if (current()) return { healthy: confirmed, attempt: 2 }
+}
 
 interface RecoveryState {
-  connection: { phase: ConnectionPhase; stats: { mode: string }; retryable?: boolean; errorCode?: string }
+  connection: Omit<ConnectionSnapshot, 'stats'> & { stats: { mode: string } }
   selectedDevice?: { deviceId: string }
   reauthRequired: boolean
   transportPreference: TransportPreference
@@ -38,6 +53,7 @@ export class ForegroundConnectionRecovery {
   private networkAvailable = true
   private hostId?: string
   private armed = false
+  private quickRelayUsed = false
   private attempts = 0
   private lastMode = 'Disconnected'
   private timer?: ReturnType<typeof setTimeout>
@@ -109,14 +125,19 @@ export class ForegroundConnectionRecovery {
       this.backgroundAttempts = 0
       this.backgroundStartedAt = undefined
       this.armed = false
+      this.quickRelayUsed = false
       this.attempts = 0
       this.exhausted = false
       reset = true
     }
     if (state.reauthRequired) return
+    // A session read can initiate the shortcut outside this retry loop. A
+    // foreground wake resets timing, but must not spend the shortcut twice.
+    if (state.connection.quickRelay) this.quickRelayUsed = true
     if (state.connection.phase === 'connected') {
       this.connectedSince ??= Date.now()
       this.armed = true
+      this.quickRelayUsed = false
       // A new carrier owns its own service release, even if a low-frequency
       // probe succeeded after exhaustion. Keep the actual counters intact.
       this.exhausted = false
@@ -229,8 +250,9 @@ export class ForegroundConnectionRecovery {
       this.attempts += 1
       // After one shortcut allow the full route table, including on the
       // low-frequency probes. A control fault is not proof of RTC failure.
-      const forceRelay = current.transportPreference === 'auto' && this.attempts === 1
+      const forceRelay = current.transportPreference === 'auto' && this.attempts === 1 && !this.quickRelayUsed
         && (!this.armed || (!current.connection.errorCode && this.lastMode !== 'Relay'))
+      if (forceRelay) this.quickRelayUsed = true
       const probing = this.exhausted
       this.inFlight = true
       connectionLog('recovery', { phase: 'starting', background: this.background, attempt, lateMs: Math.max(0, now - dueAt), forceRelay })

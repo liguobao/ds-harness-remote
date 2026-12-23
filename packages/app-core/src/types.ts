@@ -505,6 +505,8 @@ export interface ConnectionSnapshot {
   stats: TransportStats
   error?: string
   errorCode?: string
+  /** The current dial is consuming this outage’s one automatic Relay shortcut. */
+  quickRelay?: boolean
   /** False for protocol/security refusals or a replaced connection. */
   retryable?: boolean
 }

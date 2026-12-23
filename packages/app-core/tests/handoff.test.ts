@@ -2055,6 +2055,7 @@ describe('session-actions handoff integration', () => {
             const target: RemoteSession = { sessionId: 'h-target', backend: 'harness', cwd: '/repo/app', updatedAt: 10, running: false, blank: false }
             useAppStore.setState({ workspaces: [ws], sessions: [target] })
 
+            transport.checkHealth.mockResolvedValueOnce(false).mockResolvedValueOnce(false)
             const timeoutErr = Object.assign(new Error('RPC timed out'), { code: 'RPC_TIMEOUT' })
             proxy.sessionHistory
               .mockRejectedValueOnce(timeoutErr)

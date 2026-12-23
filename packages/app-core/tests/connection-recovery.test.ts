@@ -246,6 +246,7 @@ describe('foreground carrier recovery', () => {
     recovery.setBackground(false)
     await vi.advanceTimersByTimeAsync(0)
     expect(reconnect).toHaveBeenCalledTimes(4)
+    expect(reconnect.mock.calls.map(([options]) => options)).toEqual([{ forceRelay: true }, {}, {}, {}])
   })
 
   it('bounds retries and preserves explicit transport choices', async () => {
