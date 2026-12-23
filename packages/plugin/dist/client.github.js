@@ -24033,7 +24033,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
   }
 
   // packages/plugin/src/client.ts
-  var clientModuleId = "ds-harness-remote", controlRouteBackoffStepsMs = [1e3, 2e3, 5e3, 1e4, 3e4], isHostcTunnel = (() => {
+  var clientModuleId = "ds-harness-remote", agentWorkbenchEnabled = !1, controlRouteBackoffStepsMs = [1e3, 2e3, 5e3, 1e4, 3e4], isHostcTunnel = (() => {
     try {
       return pageDocument.cookie.split(";").some((cookie) => cookie.trim() === hostcPageCookie);
     } catch {
@@ -24461,7 +24461,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
             id: "ds-harness-remote-web-footer"
           }, WebFooter2));
         }
-        let agentStreamSeq = 0, openAgents = isHostcTunnel ? void 0 : installAgents(ctx, React, control, statusFeed, t, taskNotifications, openRemote, isHostcTunnel || typeof originalPluginFetch != "function" || typeof pageDocument > "u" ? void 0 : async (payload, onFrame, signal) => {
+        let agentStreamSeq = 0, openAgents = agentWorkbenchEnabled && !isHostcTunnel ? installAgents(ctx, React, control, statusFeed, t, taskNotifications, openRemote, isHostcTunnel || typeof originalPluginFetch != "function" || typeof pageDocument > "u" ? void 0 : async (payload, onFrame, signal) => {
           let rpcId = `agents-stream-${++agentStreamSeq}`, response = await originalPluginFetch(
             new URL(`${CONTROL_RPC_PREFIX.slice(1)}/${AGENT_STREAM_ENDPOINT}`, pageDocument.baseURI),
             {
@@ -24498,7 +24498,7 @@ ${block}` : block, m.emit(), requestAnimationFrame(() => composerTextareaRef.cur
             await reader.cancel().catch(() => {
             });
           }
-        }), nativeTitlebar = pageDocument.documentElement.hasAttribute("data-windows-titlebar") || pageDocument.documentElement.dataset.platform === "darwin", headerSlot = nativeTitlebar ? "shell.overlay" : "conversation.session.header.utilities";
+        }) : void 0, nativeTitlebar = pageDocument.documentElement.hasAttribute("data-windows-titlebar") || pageDocument.documentElement.dataset.platform === "darwin", headerSlot = nativeTitlebar ? "shell.overlay" : "conversation.session.header.utilities";
         ctx.slots.inject(headerSlot, () => ctx.slots.register({
           name: headerSlot,
           id: "ds-harness-remote-global-context",

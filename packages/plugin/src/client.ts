@@ -56,6 +56,7 @@ declare const DSH_REMOTE_CLIENT_MODULE_ID: string | undefined
 const clientModuleId = typeof DSH_REMOTE_CLIENT_MODULE_ID === 'string'
   ? DSH_REMOTE_CLIENT_MODULE_ID
   : 'ds-harness-remote'
+const agentWorkbenchEnabled = false
 const controlRouteBackoffStepsMs = [1_000, 2_000, 5_000, 10_000, 30_000] as const
 
 // Install before ModuleLoader activation and React rendering: other plugins may
@@ -701,7 +702,9 @@ window.__ModuleLoader__.load({
             await reader.cancel().catch(() => undefined)
           }
         }
-      const openAgents = isHostcTunnel ? undefined : installAgents(ctx, React, control, statusFeed, t, taskNotifications, openRemote, openAgentStream)
+      const openAgents = agentWorkbenchEnabled && !isHostcTunnel
+        ? installAgents(ctx, React, control, statusFeed, t, taskNotifications, openRemote, openAgentStream)
+        : undefined
       const nativeTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
         || document.documentElement.dataset.platform === 'darwin'
       const headerSlot = nativeTitlebar ? 'shell.overlay' : 'conversation.session.header.utilities'
