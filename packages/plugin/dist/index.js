@@ -82993,7 +82993,7 @@ var RemoteClientCore = class {
     try {
       await this.transport.connect();
     } catch (error62) {
-      this.unsubscribeTransport();
+      this.unsubscribeTransport?.();
       this.unsubscribeTransport = void 0;
       this.unsubscribeClose?.();
       this.unsubscribeClose = void 0;

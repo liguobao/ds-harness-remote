@@ -41,6 +41,21 @@ const cleanupContract1 = () => {
 afterEach(cleanupContract1)
 
 describe('RemoteClientCore', () => {
+  it('preserves the original dial failure if close already removed the transport listeners', async () => {
+    const transport = new LoopbackTransport()
+    const failure = Object.assign(new Error('dial closed'), { code: 'CONNECTION_REPLACED', retryable: false })
+    let rejectDial!: (error: Error) => void
+    const unsubscribe = vi.fn()
+    vi.spyOn(transport, 'onMessage').mockReturnValue(unsubscribe)
+    vi.spyOn(transport, 'connect').mockImplementation(() => new Promise<void>((_, reject) => { rejectDial = reject }))
+    const client = new RemoteClientCore(transport)
+    const dial = client.connect()
+    await client.close()
+    rejectDial(failure)
+    await expect(dial).rejects.toBe(failure)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
   it.each([false, true])('negotiates larger messages only when the Host accepts: %s', async supported => {
     const transport = Object.assign(new LoopbackTransport(), { enableLargeSecureMessages: vi.fn() })
     const client = new RemoteClientCore(transport)
