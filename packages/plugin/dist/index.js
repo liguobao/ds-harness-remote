@@ -132113,11 +132113,12 @@ var RelaySessionQueue = class {
   }
   lists = [];
   reads = /* @__PURE__ */ new Set();
+  handoffUntil = 0;
   bytes = 0;
   sending = false;
   timer;
   waitForList(request2, bytes) {
-    if (bytes <= 128 * 1024 || request2.type !== "rpc.request" || !isRecord6(request2.payload) || request2.payload.method !== "harness.remote.call" || !isRecord6(request2.payload.params) || request2.payload.params.endpoint !== "session/list" && request2.payload.params.endpoint !== "pluginManager/listBundles") return;
+    if (bytes <= 128 * 1024 || request2.type !== "rpc.request" || !isRecord6(request2.payload) || request2.payload.method !== "harness.remote.call" || !isRecord6(request2.payload.params) || request2.payload.params.endpoint !== "session/list" && request2.payload.params.endpoint !== "pluginManager/listBundles" && request2.payload.params.endpoint !== "pluginManager/listPlugins") return;
     if (this.channel.mode !== "Relay" && !this.lists.length) return;
     if (this.lists.length >= MAX_LISTS || this.bytes + bytes > MAX_BYTES2) return "full";
     const now = performance.now();
@@ -132182,6 +132183,7 @@ var RelaySessionQueue = class {
       } else if (method !== "harness.remote.call" || params.endpoint !== "session/page") return;
     }
     if (this.reads.size >= 8) return;
+    if (follow && agentWatch && typeof request2.key === "string") this.handoffUntil = 0;
     const read = { streamId, agentWatch, until: now + READ_TIMEOUT_MS };
     this.reads.add(read);
     this.schedule();
@@ -132199,7 +132201,10 @@ var RelaySessionQueue = class {
       if (message.payload.event === "harness.remote.stream.closed") return () => this.finish(read);
       if (message.payload.event !== "harness.remote.frame" || read.transfer) return;
       if (isRecord6(value)) {
-        if (read.agentWatch && typeof value.node === "string") return () => this.finish(read, true);
+        if (read.agentWatch && typeof value.node === "string") return () => {
+          if (this.reads.has(read)) this.handoffUntil = performance.now() + ROUND_TRIP_MS;
+          this.finish(read);
+        };
         if (read.agentWatch ? Array.isArray(value.events) : value.type === "snapshot") return () => this.finish(read);
       }
       if (isRecord6(transfer) && transfer.kind === "chunked" && typeof transfer.transferId === "string" && typeof transfer.totalChunks === "number") {
@@ -132211,6 +132216,7 @@ var RelaySessionQueue = class {
   close() {
     clearTimeout(this.timer);
     this.reads.clear();
+    this.handoffUntil = 0;
     for (const item of this.lists.splice(0)) item.ready();
     this.bytes = 0;
   }
@@ -132228,7 +132234,7 @@ var RelaySessionQueue = class {
     clearTimeout(this.timer);
     const now = performance.now();
     this.expire(now);
-    let until = head.earliest;
+    let until = Math.max(head.earliest, this.handoffUntil);
     for (const read of this.reads) until = Math.max(until, read.until);
     const delay2 = Math.min(head.deadline, until) - now;
     if (this.channel.mode === "Relay" && delay2 > 0) {

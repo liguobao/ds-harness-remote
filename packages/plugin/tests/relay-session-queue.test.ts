@@ -83,6 +83,7 @@ it('prioritizes the follow snapshot and a pending scrollback read ahead of the e
     ? new Promise(resolve => { release = () => resolve(createRpcResponse(message.id, { records: [] })) })
     : undefined).connect()
   phone.push(list('huge-bundles', 'pluginManager/listBundles'))
+  phone.push(list('plugins', 'pluginManager/listPlugins'))
   for (const id of ['a', 'b', 'c', 'd']) phone.push(list(id))
   phone.push(follow())
   await vi.advanceTimersByTimeAsync(700)
@@ -93,7 +94,7 @@ it('prioritizes the follow snapshot and a pending scrollback read ahead of the e
   expect(phone.order()).toEqual(['open-dsh', 'dsh'])
   release()
   await vi.advanceTimersByTimeAsync(1)
-  expect(phone.order()).toEqual(['open-dsh', 'dsh', 'older', 'huge-bundles', 'a', 'b', 'c', 'd'])
+  expect(phone.order()).toEqual(['open-dsh', 'dsh', 'older', 'huge-bundles', 'plugins', 'a', 'b', 'c', 'd'])
 })
 
 it('protects an agent watch handshake and its first history without accepting rejected streams', async () => {
@@ -119,6 +120,42 @@ it('protects an agent watch handshake and its first history without accepting re
         await vi.advanceTimersByTimeAsync(900)
       }
       expect(phone.order().at(-1)).toBe('bundles')
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  })))
+})
+
+it('retains one bounded handoff across discovery close only after delivering the node', async () => {
+  await runScenarios(['key', 'idle', 'cancelled'].map(name => ({
+    name, run: async () => {
+      const phone = await fixture().connect()
+      phone.push(watch({ node: 'phone' }))
+      phone.push(list('plugins', 'pluginManager/listPlugins'))
+      await vi.advanceTimersByTimeAsync(100)
+      if (name !== 'cancelled') {
+        await phone.publish(createEvent('harness.remote.frame', {
+          streamId: 'agent', hasValue: true, value: { v: 1, node: 'host' },
+        }))
+      }
+      phone.push(createRpcRequest('harness.remote.stream.close', { streamId: 'agent' }, 'close'))
+      await vi.advanceTimersByTimeAsync(1)
+      await phone.publish(createEvent('harness.remote.stream.closed', { streamId: 'agent', reason: 'cancelled' }))
+      await vi.advanceTimersByTimeAsync(599)
+      expect(phone.order().includes('plugins')).toBe(name === 'cancelled')
+      if (name === 'key') {
+        phone.push(watch({ key: 'codex/s' }))
+        await vi.advanceTimersByTimeAsync(500)
+        expect(phone.order()).not.toContain('plugins')
+        await phone.publish(createEvent('harness.remote.frame', {
+          streamId: 'agent', hasValue: true, value: { key: 'codex/s', events: [] },
+        }))
+        await vi.advanceTimersByTimeAsync(1)
+      } else if (name === 'idle') {
+        await vi.advanceTimersByTimeAsync(249)
+        expect(phone.order()).not.toContain('plugins')
+        await vi.advanceTimersByTimeAsync(1)
+      }
+      expect(phone.order().filter(id => id === 'plugins')).toHaveLength(1)
       expect(vi.getTimerCount()).toBe(0)
     },
   })))

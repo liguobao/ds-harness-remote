@@ -28,6 +28,7 @@ interface ListReply {
 export class RelaySessionQueue {
   private readonly lists: ListReply[] = []
   private readonly reads = new Set<HistoryRead>()
+  private handoffUntil = 0
   private bytes = 0
   private sending = false
   private timer?: ReturnType<typeof setTimeout>
@@ -38,7 +39,8 @@ export class RelaySessionQueue {
     if (bytes <= 128 * 1024 || request.type !== 'rpc.request' || !isRecord(request.payload)
       || request.payload.method !== 'harness.remote.call' || !isRecord(request.payload.params)
       || (request.payload.params.endpoint !== 'session/list'
-        && request.payload.params.endpoint !== 'pluginManager/listBundles')) return
+        && request.payload.params.endpoint !== 'pluginManager/listBundles'
+        && request.payload.params.endpoint !== 'pluginManager/listPlugins')) return
     if (this.channel.mode !== 'Relay' && !this.lists.length) return
     if (this.lists.length >= MAX_LISTS || this.bytes + bytes > MAX_BYTES) return 'full'
     const now = performance.now()
@@ -109,6 +111,7 @@ export class RelaySessionQueue {
     }
     // Scheduling is advisory. Never refuse history when all slots are busy.
     if (this.reads.size >= 8) return
+    if (follow && agentWatch && typeof request.key === 'string') this.handoffUntil = 0
     const read: HistoryRead = { streamId, agentWatch, until: now + READ_TIMEOUT_MS }
     this.reads.add(read)
     this.schedule()
@@ -126,7 +129,12 @@ export class RelaySessionQueue {
       if (message.payload.event === 'harness.remote.stream.closed') return () => this.finish(read)
       if (message.payload.event !== 'harness.remote.frame' || read.transfer) return
       if (isRecord(value)) {
-        if (read.agentWatch && typeof value.node === 'string') return () => this.finish(read, true)
+        if (read.agentWatch && typeof value.node === 'string') return () => {
+          // Go closes the discovery stream before opening the chat. Keep
+          // one round trip from delivery, independent of either close path.
+          if (this.reads.has(read)) this.handoffUntil = performance.now() + ROUND_TRIP_MS
+          this.finish(read)
+        }
         if (read.agentWatch ? Array.isArray(value.events) : value.type === 'snapshot') return () => this.finish(read)
       }
       if (isRecord(transfer) && transfer.kind === 'chunked'
@@ -140,6 +148,7 @@ export class RelaySessionQueue {
   close(): void {
     clearTimeout(this.timer)
     this.reads.clear()
+    this.handoffUntil = 0
     // The controller removes the connection before waking these waiters.
     for (const item of this.lists.splice(0)) item.ready()
     this.bytes = 0
@@ -161,7 +170,7 @@ export class RelaySessionQueue {
     clearTimeout(this.timer)
     const now = performance.now()
     this.expire(now)
-    let until = head.earliest
+    let until = Math.max(head.earliest, this.handoffUntil)
     for (const read of this.reads) until = Math.max(until, read.until)
     const delay = Math.min(head.deadline, until) - now
     if (this.channel.mode === 'Relay' && delay > 0) {
