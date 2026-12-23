@@ -458,4 +458,41 @@ describe('preview WebSocket upgrade socket guards and handle release', () => {
       process.off('uncaughtException', onUncaught)
     }
   })
+
+  it('returns REQUEST_CONFLICT when a preview read arrives before response headers without closing the handle', async () => {
+    let markRequest!: () => void
+    const requestArrived = new Promise<void>(resolve => { markRequest = resolve })
+    let sendResponse!: () => void
+    const responseGate = new Promise<void>(resolve => { sendResponse = resolve })
+    const port = await listen(createServer(async (_req, res) => {
+      markRequest()
+      await responseGate
+      res.writeHead(200, { 'Content-Type': 'text/plain' })
+      res.end('ready')
+    }))
+    const h = host([port])
+    const id = randomUUID()
+    const opening = h.call({ op: 'http.open', id, port, path: '/', method: 'GET', headers: [] })
+    await requestArrived
+    try {
+      await expect(h.call({ op: 'http.read', id })).rejects.toMatchObject({
+        code: 'REQUEST_CONFLICT',
+        message: 'Preview response headers are not ready yet.',
+      })
+      await expect(h.call({ op: 'http.read', id })).rejects.toMatchObject({
+        code: 'REQUEST_CONFLICT',
+        message: 'Preview response headers are not ready yet.',
+      })
+    } finally {
+      sendResponse()
+    }
+    await expect(opening).resolves.toMatchObject({ status: 200 })
+    const chunks: Buffer[] = []
+    for (;;) {
+      const value = await h.call({ op: 'http.read', id }) as LoopbackRead
+      chunks.push(Buffer.from(value.data, 'base64'))
+      if (value.done) break
+    }
+    expect(Buffer.concat(chunks).toString()).toBe('ready')
+  })
 })

@@ -34,8 +34,14 @@ export async function createHostChildDirectory(parent: unknown, name: unknown): 
       || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name)))) {
     throw new RpcError('INVALID_MESSAGE', 'Invalid parent path or folder name.')
   }
+  let target: string
   try {
-    const target = join(await realpath(parent), name)
+    target = join(await realpath(parent), name)
+  } catch {
+    throw new RpcError('DIRECTORY_CREATE_FAILED', 'Could not create the folder.')
+  }
+  await assertAllowedWorkspacePath(target)
+  try {
     await mkdir(target)
     return target
   } catch (error) {

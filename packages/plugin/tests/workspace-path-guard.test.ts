@@ -322,4 +322,90 @@ describe('workspace-path-guard', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('rejects Windows NT device namespaces and local or administrative UNC paths', async () => {
+    const opts = { platform: 'win32' as const }
+    for (const path of [
+      '\\\\.\\PhysicalDrive0\\repo',
+      '\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy1\\repo',
+      '\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\repo',
+      '//?/GLOBALROOT/Device/HarddiskVolumeShadowCopy1/repo',
+      '//./PhysicalDrive0/repo',
+    ]) {
+      await expect(inspectWorkspacePath(path, opts)).resolves.toEqual({ allowed: false, kind: 'invalid', reason: 'syntax' })
+      await expect(assertAllowedWorkspacePath(path, opts))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE', message: INVALID_WORKSPACE_PATH_MESSAGE })
+    }
+    for (const path of [
+      '\\\\localhost\\C$\\Users\\Alice',
+      '\\\\LOCALHOST.\\share\\projects',
+      '\\\\127.0.0.1\\C$\\Users\\Alice',
+      '\\\\127.8.9.10\\share\\projects',
+      '\\\\[::1]\\share\\projects',
+      '\\\\::1\\share\\projects',
+      '\\\\fileserver\\C$\\Users\\Public',
+      '\\\\fileserver\\ADMIN$\\System32',
+      '\\\\fileserver\\ipc$\\share',
+      '\\\\?\\UNC\\fileserver\\C$\\Users',
+      '\\\\?\\UNC\\localhost\\share\\projects',
+    ]) {
+      await expect(inspectWorkspacePath(path, opts)).resolves.toEqual({ allowed: false, kind: 'invalid', reason: 'syntax' })
+      await expect(assertAllowedWorkspacePath(path, opts))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE', message: INVALID_WORKSPACE_PATH_MESSAGE })
+    }
+  })
+
+  it('matches Windows paths whose segments end in trailing dots or spaces without rejecting unrelated names', async () => {
+    const winHome = 'C:\\Users\\Alice'
+    const aliasOpts = {
+      platform: 'win32' as const,
+      homedir: () => winHome,
+      env: {
+        USERPROFILE: winHome,
+        HOMEDRIVE: 'C:',
+        HOMEPATH: '\\Users\\Alice',
+        SystemDrive: 'C:',
+        SystemRoot: 'C:\\Windows',
+        WINDIR: 'C:\\Windows',
+        ProgramFiles: 'C:\\Program Files',
+        'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+        ProgramW6432: 'C:\\Program Files',
+        ProgramData: 'C:\\ProgramData',
+        APPDATA: 'C:\\Users\\Alice\\AppData\\Roaming',
+        LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local',
+        DSH_HOME: 'D:\\dsh-state\\custom',
+      },
+      resolveRealpath: async (path: string) => path,
+    }
+    for (const [path, reason] of [
+      ['C:\\Users\\Alice.', 'home'],
+      ['C:\\Users\\Alice ', 'home'],
+      ['C:\\Users\\Alice\\.dsh.', 'dsh-home'],
+      ['C:\\Users\\Alice\\.dsh. \\skills', 'dsh-home'],
+      ['C:\\Users\\Alice\\.DSH...\\skills', 'dsh-home'],
+      ['D:\\dsh-state\\custom.\\storage', 'dsh-home'],
+      ['C:\\Windows.\\System32', 'system'],
+      ['C:\\Windows \\System32', 'system'],
+      ['C:\\Program Files.\\Contoso', 'system'],
+      ['C:\\ProgramData...\\Contoso', 'system'],
+      ['C:\\Users\\Alice\\AppData\\Roaming.', 'system'],
+      ['\\\\?\\C:\\Users\\Alice\\.dsh.\\skills', 'dsh-home'],
+    ] as const) {
+      await expect(inspectWorkspacePath(path, aliasOpts)).resolves.toEqual({ allowed: false, kind: 'disallowed', reason })
+      await expect(assertAllowedWorkspacePath(path, aliasOpts))
+        .rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', message: DENIED_WORKSPACE_PATH_MESSAGE })
+    }
+    for (const path of [
+      'D:\\work\\repo.',
+      'D:\\work\\repo ',
+      'D:\\work\\.hidden. ',
+      '\\\\server\\share\\projects\\repo',
+      '\\\\fileserver.example\\share\\repo.',
+      '\\\\localhost.example.com\\share\\repo',
+      '\\\\127.0.0.1.example.com\\share\\repo',
+    ]) {
+      await expect(inspectWorkspacePath(path, aliasOpts)).resolves.toEqual({ allowed: true })
+      await expect(assertAllowedWorkspacePath(path, aliasOpts)).resolves.toBe(path)
+    }
+  })
 })

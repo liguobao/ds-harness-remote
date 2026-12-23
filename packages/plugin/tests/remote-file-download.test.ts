@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { downloadRemoteFile } from '../src/remote-file-download.js'
@@ -39,6 +39,38 @@ describe('Remote file download integrity', () => {
         }
       } finally { await rm(directory, { recursive: true, force: true }) }
     } })))
+  })
+
+  it('uses collision-safe local names for Windows reserved devices and trailing-dot remote labels', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'remote-download-name-'))
+    const bytes = new Uint8Array([1, 2, 3])
+    const longName = 'x'.repeat(119) + '.tail'
+    const cases: Array<[string, string]> = [
+      ['/workspace/CON', '_CON'],
+      ['C:\\reports\\NUL.txt', '_NUL.txt'],
+      ['/workspace/com1.log', '_com1.log'],
+      ['/workspace/AUX...', '_AUX'],
+      ['C:\\reports\\LPT¹.txt', '_LPT¹.txt'],
+      ['C:\\reports\\COM².log', '_COM².log'],
+      ['/workspace/report...', 'report'],
+      ['/workspace/report..txt', 'report..txt'],
+      ['/workspace/...', 'download'],
+      ['/workspace/' + longName, 'x'.repeat(119)],
+    ]
+    try {
+      for (const [path, expectedName] of cases) {
+        const gateway = { invoke: async (request: { method: string; args: Record<string, unknown> }) => {
+          expect(request.args.path).toBe(path)
+          const identity = { absolutePath: path, version: 'v1', bytes: bytes.length }
+          if (request.method === 'stat') return identity
+          expect(request.method).toBe('readBytes')
+          return { ...identity, offset: 0, data: bytes, eof: true }
+        } } as unknown as RemoteTypertGateway
+        const result = await downloadRemoteFile(gateway, 'session', path, new AbortController().signal, () => undefined, directory)
+        expect(basename(result.localPath)).toBe(expectedName)
+        expect(new Uint8Array(await readFile(result.localPath))).toEqual(bytes)
+      }
+    } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
   it('rejects malformed paths before connecting and delegates absolute path authorization to the Host', () => {

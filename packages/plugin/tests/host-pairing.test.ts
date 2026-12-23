@@ -422,3 +422,40 @@ it('overwrites revoked credentials on re-pairing even when local refreshTokenExp
         api.close();
     }
 });
+
+it('rejects a pairing-restricted Host that would be allowed beyond inbound-only before adopting it', async () => {
+    const f = await setup();
+    f.credentials.inboundOnly = false;
+    const pairing = f.create();
+    try {
+        await pairing.start();
+        await pairing.status();
+        await expect(pairing.confirm(f.session.sessionId, '00123456')).rejects.toMatchObject({
+            code: 'DEVICE_SCOPE_REQUIRED',
+            message: 'Paired Host must remain inbound only.',
+        });
+        expect(f.adopt).not.toHaveBeenCalled();
+    } finally {
+        await pairing.discard();
+    }
+});
+
+it('keeps standard Host pairing compatible when it is neither restricted nor inbound-only', async () => {
+    const f = await setup();
+    f.credentials.pairingRestricted = false;
+    f.credentials.inboundOnly = false;
+    const pairing = f.create();
+    try {
+        await pairing.start();
+        await pairing.status();
+        const completed = await pairing.confirm(f.session.sessionId, '00123456');
+        expect(completed).toMatchObject({ state: 'completed', localSaved: true, canRetry: false });
+        expect(f.adopt).toHaveBeenCalledTimes(1);
+        expect(f.adopt).toHaveBeenCalledWith(expect.objectContaining({
+            pairingRestricted: false,
+            inboundOnly: false,
+        }), expect.anything());
+    } finally {
+        pairing.close();
+    }
+});

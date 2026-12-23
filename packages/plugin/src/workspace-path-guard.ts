@@ -63,6 +63,8 @@ function normalizeCandidate(raw: unknown, targetPlatform: NodeJS.Platform): Norm
     cleaned = `\\\\${cleaned.slice(8)}`
   } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
     cleaned = cleaned.slice(4)
+  } else if (/^\\\\[?.]\\/u.test(cleaned)) {
+    return undefined
   }
 
   if (/^\\+$/u.test(cleaned)) {
@@ -73,17 +75,35 @@ function normalizeCandidate(raw: unknown, targetPlatform: NodeJS.Platform): Norm
   const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned)
   if (!isDriveQualified && !isUnc) return undefined
 
+  if (isUnc) {
+    const uncMatch = /^\\\\([^\\]+)\\([^\\]+)/u.exec(cleaned)
+    if (uncMatch !== null) {
+      const rawHost = uncMatch[1]!.toLowerCase()
+      const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost.replace(/\.+$/u, '')
+      const share = uncMatch[2]!.toLowerCase().replace(/[. ]+$/u, '')
+      const isLocalHost = host === 'localhost' || host === '.' || host === '::' || host === '::1'
+        || host === '0:0:0:0:0:0:0:1' || host === '::ffff:127.0.0.1' || host === '::ffff:7f00:1'
+        || host === '0.0.0.0' || /^127(?:\.\d{1,3}){1,3}$/u.test(host)
+      const isAdminShare = /^[a-z]\$$/u.test(share) || share === 'admin$' || share === 'ipc$'
+      if (isLocalHost || isAdminShare) return undefined
+    }
+  }
+
   let normalized = win32.normalize(cleaned)
   const parsedRoot = win32.parse(normalized).root
-  const isRoot = normalized === parsedRoot
-    || (parsedRoot.length > 0 && normalized.replace(/\\+$/u, '').toLowerCase() === parsedRoot.replace(/\\+$/u, '').toLowerCase())
+  const trailingRoot = normalized.replace(/\\+$/u, '').toLowerCase() === parsedRoot.replace(/\\+$/u, '').toLowerCase()
+  const isRoot = normalized === parsedRoot || (parsedRoot.length > 0 && trailingRoot)
   if (!isRoot) {
     normalized = normalized.replace(/\\+$/u, '')
   }
+  // Win32 ignores trailing dots and spaces on non-root path segments.
+  const segments = isRoot ? [] : normalized.slice(parsedRoot.length).split('\\')
+    .map(segment => segment.replace(/[. ]+$/u, '')).filter(segment => segment.length > 0)
+  const comparisonNormalized = isRoot || segments.length === 0 ? parsedRoot : parsedRoot + segments.join('\\')
   return {
     normalized,
-    key: toComparisonKey(normalized, targetPlatform),
-    isRoot,
+    key: toComparisonKey(comparisonNormalized, targetPlatform),
+    isRoot: isRoot || comparisonNormalized === parsedRoot,
   }
 }
 

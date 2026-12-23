@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { build } from 'esbuild'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ServerCredentialStore, assertRefreshQueueIdle, atomicWritePrivate } from '../src/server-credentials.js'
+import { ServerCredentialStore, assertRefreshQueueIdle, atomicWritePrivate, defaultCredentialCoordination } from '../src/server-credentials.js'
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
@@ -311,5 +311,28 @@ describe('credential refresh process lock', () => {
     const store = new ServerCredentialStore(path)
     await expect(store.withRefreshLock(async () => { throw new Error('failed') })).rejects.toThrow('failed')
     await expect(new ServerCredentialStore(path).withRefreshLock(async () => 'recovered')).resolves.toBe('recovered')
+  })
+
+  it.runIf(process.platform === 'win32')('anchors Windows credential coordination at the drive root and normalizes separators', async () => {
+    const scope = '0123456789abcdef01234567'
+    const expected = {
+      gate: 'C:\\.ds-harness-remote-migration\\credential-refresh-gate',
+      generation: 'C:\\.ds-harness-remote-migration\\authorization\\servers\\' + scope + '\\host\\generation.json',
+    }
+    expect(defaultCredentialCoordination('C:/remote/servers/' + scope + '/host')).toEqual(expected)
+    expect(defaultCredentialCoordination('C:/remote/servers/' + scope + '/host/')).toEqual(expected)
+    expect(defaultCredentialCoordination('C:\\remote\\servers\\' + scope + '\\host')).toEqual(expected)
+
+    const home = await directory()
+    const slashDirectory = join(home, 'remote', 'servers', scope, 'host').replaceAll('\\', '/')
+    await mkdir(slashDirectory, { recursive: true })
+    const store = new ServerCredentialStore(slashDirectory)
+    await store.clear()
+    const generation = await store.authorizationGeneration()
+    expect(generation).toEqual(expect.any(String))
+    expect(await readFile(join(home, '.ds-harness-remote-migration', 'authorization', 'servers', scope, 'host', 'generation.json'), 'utf8'))
+      .toContain(generation)
+    expect(await new ServerCredentialStore(join(home, 'ds-harness-remote', 'servers', scope, 'host')).authorizationGeneration())
+      .toBe(generation)
   })
 })

@@ -3927,3 +3927,63 @@ function createManualStream(initialFrames: readonly unknown[] = []) {
     },
   }
 }
+
+describe('HarnessRemoteBridge single-use approval boundary', () => {
+  it('forwards single-use allow or deny outcomes and non-approval event results unchanged', async () => {
+    for (const outcome of [
+      { kind: 'next' },
+      { kind: 'result', value: 'allowed-once' },
+      { kind: 'result', value: 'denied-once' },
+      { decision: 'allow_once', scope: 'once' },
+    ]) {
+      const dispatch = vi.fn(async () => ({ ok: true as const }))
+      const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn())
+      const payload = { args: { clientId: 'owner', eventId: 'approval-1', outcome } }
+      await expect(bridge.call({ endpoint: '$events/result', payload })).resolves.toEqual({ ok: true })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+      expect(dispatch).toHaveBeenCalledWith('$events/result', payload, expect.any(AbortSignal))
+    }
+  })
+
+  it('rejects persistent approval outcomes from every request view before Host dispatch', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn())
+    const base = { clientId: 'owner', eventId: 'approval-1' }
+    for (const outcome of [
+      'allow_session',
+      ' ALLOW-SESSION ',
+      'allow_always',
+      'always-allow',
+      'always',
+      'always_allow',
+      'session',
+      { kind: 'result', value: 'allow_session' },
+      { kind: 'allow-always' },
+      { decision: 'ALLOW_ALWAYS', chosen: true },
+      { kind: 'result', value: { permission: 'allow_session' } },
+      { kind: 'result', value: [{ action: 'session' }] },
+    ]) {
+      for (const payload of [
+        { args: { ...base, outcome } },
+        { ...base, outcome },
+        { args: { request: { ...base, outcome } } },
+        { args: { _request: { ...base, outcome } } },
+      ]) {
+        await expect(bridge.call({ endpoint: '$events/result', payload })).rejects.toMatchObject({
+          code: 'PERMISSION_DENIED',
+          message: 'Remote approvals only permit single-use allow or deny decisions.',
+        })
+      }
+    }
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('does not apply the approval outcome restriction to other RPC endpoints', async () => {
+    const result = { ok: true as const, value: { rows: [] } }
+    const dispatch = vi.fn(async () => result)
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn())
+    const payload = { args: { outcome: 'allow_session' } }
+    await expect(bridge.call({ endpoint: 'session/list', payload })).resolves.toMatchObject({ ok: true })
+    expect(dispatch).toHaveBeenCalledWith('session/list', payload, expect.any(AbortSignal))
+  })
+})

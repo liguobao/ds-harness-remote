@@ -239,6 +239,51 @@ describe('loopback status event stream', () => {
     await expect(fetch(`${base}${STATUS_STREAM_PATH}`)).resolves.toMatchObject({ status: 404 })
   })
 
+  it('bounds control requests at 1 MiB, admits larger plugin.route payloads, and redacts handler failures', async () => {
+    const calls: string[] = []
+    const route = captureRoute()
+    const dispose = registerControlRoute(connectionHandle(), async (endpoint) => {
+      calls.push(endpoint)
+      if (endpoint === 'failing.method') throw new Error('secret token=host-secret')
+      return { ok: true, value: { accepted: true } }
+    }, route.webServer)
+    const base = await listen((req, res) => { route.handle(req, res) })
+    const post = (endpoint: string, body: string) => fetch(`${base}${CONTROL_RPC_PREFIX}/${endpoint}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    })
+    const requestBody = (method: string, rpcId: string, byteLength?: number) => {
+      const prefix = `{"type":"client-request","rpcId":${JSON.stringify(rpcId)},"method":${JSON.stringify(method)},"payload":{"padding":"`
+      const suffix = '"}}'
+      const padding = byteLength === undefined ? 1024 * 1024 + 1024 : byteLength - prefix.length - suffix.length
+      return `${prefix}${'x'.repeat(padding)}${suffix}`
+    }
+
+    const atLimit = requestBody('settings.get', 'rpc-at-limit', 1024 * 1024)
+    expect(atLimit).toHaveLength(1024 * 1024)
+    const ordinary = await post('settings.get', atLimit)
+    expect(ordinary.status).toBe(200)
+    await ordinary.text()
+
+    const pluginBody = requestBody('plugin.route', 'rpc-large-plugin')
+    expect(pluginBody.length).toBeGreaterThan(1024 * 1024)
+    const plugin = await post('plugin.route', pluginBody)
+    expect(plugin.status).toBe(200)
+    await plugin.text()
+
+    const overLimit = await post('settings.get', requestBody('settings.get', 'rpc-over-limit', 1024 * 1024 + 1))
+    expect(overLimit.status).toBe(413)
+    await expect(overLimit.text()).resolves.toBe('body too large')
+
+    const failed = await post('failing.method', requestBody('failing.method', 'rpc-failure', 200))
+    expect(failed.status).toBe(500)
+    await expect(failed.text()).resolves.toBe('handler failure')
+
+    expect(calls).toEqual(['settings.get', 'plugin.route', 'failing.method'])
+    await dispose()
+  })
+
   it('streams the control runtime status and ends it with the control route', async () => {
     const runtime = new PluginControlRuntime(
       resolveConfig(),

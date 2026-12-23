@@ -272,10 +272,11 @@ describe('workspace-root upload authority and lifecycle', () => {
     expect(await readFile(join(root, p.name))).toEqual(Buffer.from([0, 255, 12]))
   })
 
-  it('rejects malformed base64, unordered/oversized chunks and incomplete commits, cleaning partial files', async () => {
+  it('rejects malformed or non-canonical base64, unordered/oversized chunks and incomplete commits, cleaning partial files', async () => {
     const { root, host } = await setup()
     for (const invalid of [{ offset: 1, data: 'YWJj' }, { offset: 0, data: 'YQ' }, { offset: 0, data: '!!!!' },
-      { offset: 0, data: Buffer.alloc(WORKSPACE_UPLOAD_CHUNK + 1).toString('base64') }, { offset: 0, data: 'YWJjZA==' }]) {
+      { offset: 0, data: Buffer.alloc(WORKSPACE_UPLOAD_CHUNK + 1).toString('base64') }, { offset: 0, data: 'YWJjZA==' },
+      { offset: 0, data: 'AR==' }, { offset: 0, data: ' AQ==' }, { offset: 0, data: 'AQ==\n' }, { offset: 0, data: 'AQ===' }]) {
       const p = request()
       await host.call('workspace.upload.open', p)
       await expect(host.call('workspace.upload.chunk', { ...scope(p), ...invalid })).rejects.toThrow()
@@ -285,6 +286,25 @@ describe('workspace-root upload authority and lifecycle', () => {
     await host.call('workspace.upload.open', p)
     await expect(host.call('workspace.upload.commit', scope(p))).rejects.toMatchObject({ code: 'UPLOAD_INCOMPLETE' })
     expect(await readdir(root)).toEqual([])
+  })
+
+  it('keeps an active upload when a duplicate id is rejected but still discards other failures', async () => {
+    const { root, host } = await setup()
+    const existing = request('existing', 3)
+    await host.call('workspace.upload.open', existing)
+    await expect(host.call('workspace.upload.open', { ...request('duplicate', 3), uploadId: existing.uploadId }))
+      .rejects.toMatchObject({ code: 'UPLOAD_ID_IN_USE' })
+    await host.call('workspace.upload.chunk', { ...scope(existing), offset: 0, data: 'YWJj' })
+    await host.call('workspace.upload.commit', scope(existing))
+    expect(await readFile(join(root, existing.name), 'utf8')).toBe('abc')
+
+    const failed = request('failed', 3)
+    await host.call('workspace.upload.open', failed)
+    await expect(host.call('workspace.upload.chunk', { ...scope(failed), offset: 0, data: 'YQ' }))
+      .rejects.toMatchObject({ code: 'UPLOAD_INVALID_CHUNK' })
+    expect(await readdir(root)).toEqual(['existing'])
+    await expect(host.call('workspace.upload.open', { ...failed, name: 'recovered' }))
+      .resolves.toMatchObject({ uploadId: failed.uploadId })
   })
 
   it('limits active reservations, serializes chunks, and frees quota on abort/disconnect', async () => {
