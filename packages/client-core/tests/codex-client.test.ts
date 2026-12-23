@@ -81,6 +81,37 @@ describe('Codex display projection', () => {
     }, undefined)
   })
 
+  it('retries the first thread page without state-db paging on older App Servers', async () => {
+    const rpc = vi.fn(async (_method: string, envelope: { params: Record<string, unknown> }) => {
+      if (envelope.params.useStateDbOnly === true) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return { data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: 'page-2' }
+    })
+    const client = new CodexRemoteClient({ rpc } as never)
+    await expect(client.threads({ limit: 20 })).resolves.toMatchObject({ nextCursor: 'page-2' })
+    await client.threads({ limit: 20, cursor: 'page-2' })
+    const sourceKinds = ['cli', 'vscode', 'exec', 'appServer', 'unknown']
+    expect(rpc.mock.calls.map(([, envelope]) => envelope.params)).toEqual([
+      { useStateDbOnly: true, sourceKinds, limit: 20 },
+      { sourceKinds, limit: 20 },
+      { sourceKinds, limit: 20, cursor: 'page-2' },
+    ])
+  })
+
+  it('keeps an explicit state-db request and never retries later pages', async () => {
+    const rejected = Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+    const rpc = vi.fn(async () => { throw rejected })
+    const client = new CodexRemoteClient({ rpc } as never)
+    await expect(client.threads({ useStateDbOnly: true })).rejects.toBe(rejected)
+    expect(rpc).toHaveBeenCalledTimes(1)
+
+    const rpcLater = vi.fn(async () => { throw rejected })
+    const later = new CodexRemoteClient({ rpc: rpcLater } as never)
+    await expect(later.threads({ cursor: 'page-2' })).rejects.toBe(rejected)
+    expect(rpcLater).toHaveBeenCalledTimes(1)
+  })
+
   it('uses the bounded Codex transfer path for image prompt input', async () => {
     const rpc = vi.fn(async (method: string) => {
       if (method === 'codex.app.transfer.commit') return { kind: 'inline', response: { turn: { id: 'turn_1' } } }

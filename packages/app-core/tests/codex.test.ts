@@ -314,6 +314,38 @@ describe('Android CodeX Remote projection', () => {
     await expect(loadCodexCatalog(client)).rejects.toThrow()
   })
 
+  it('retries the first thread page without state-db paging when the App Server rejects it', async () => {
+    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'project/list') return { data: [] }
+      if (method !== 'thread/list') throw new Error(`unexpected ${method}`)
+      if (params?.useStateDbOnly === true) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return params?.cursor === 'next'
+        ? { data: [{ id: 'second', cwd: '/workspace/project', updatedAt: 20 }], nextCursor: null }
+        : { data: [{ id: 'first', cwd: '/workspace/project', updatedAt: 10 }], nextCursor: 'next' }
+    })
+    const catalog = await loadCodexCatalog({ request } as unknown as CodexRemoteClient)
+    expect(catalog.sessions.map(session => session.sessionId)).toEqual(['codex:second', 'codex:first'])
+    const threadCalls = request.mock.calls.filter(([method]) => method === 'thread/list')
+    expect(threadCalls.filter(([, params]) => params?.useStateDbOnly === true)).toHaveLength(1)
+    expect(threadCalls.filter(([, params]) => params?.cursor !== undefined)
+      .every(([, params]) => params?.useStateDbOnly === undefined)).toBe(true)
+  })
+
+  it('does not retry a later thread page after state-db paging was accepted', async () => {
+    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'project/list') return { data: [] }
+      if (params?.cursor !== undefined) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return { data: [], nextCursor: 'next' }
+    })
+    await expect(loadCodexCatalog({ request } as unknown as CodexRemoteClient))
+      .rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+    expect(request.mock.calls.filter(([method]) => method === 'thread/list')).toHaveLength(2)
+  })
+
   it('allows an empty filtered Codex page only with an advancing boundary', async () => {
     const result = { header: { id: 'codex:thread' }, records: [], hasMore: true }
     const request = vi.fn().mockResolvedValueOnce({ ...result, compactOldestSeq: 0 })

@@ -975,6 +975,17 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       harness.assertCurrent, { authorized: false },
     )).toMatchObject({ data: [] })
     expect(upstream.mock.calls[1]?.[1]).toMatchObject({ sourceKinds: ['vscode'], useStateDbOnly: true })
+    // The full default lineage set is equivalent to omitting the filter, so
+    // clients that always send it keep the projectless opt-in.
+    expect(await dispatchCodexRpcCall(
+      ctx, 'conn-1',
+      { method: 'thread/list', params: { sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'] } },
+      harness.assertCurrent, { authorized: false },
+    )).toMatchObject({ data: [{ id: 'chat', cwd: chatDir }] })
+    expect(await dispatchCodexRpcCall(
+      ctx, 'conn-1', { method: 'thread/list', params: { sourceKinds: ['vscode'] } },
+      harness.assertCurrent, { authorized: false },
+    )).toMatchObject({ data: [] })
   })
 
   it('rejects thread write RPCs and never submits upstream writes when connection closes right after authorizeThread', async () => {

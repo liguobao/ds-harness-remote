@@ -259,10 +259,15 @@ async function handleThreadList(
   const result = sanitizeThreadList(await ctx.callUpstream('thread/list', upstreamParams)) as {
     data: Record<string, unknown>[]
   }
+  // Passing the full default lineage set is equivalent to omitting the filter;
+  // only a narrower subset asks to exclude projectless chats.
+  const requestsEveryLineage = requestedSourceKinds === undefined
+    || (Array.isArray(requestedSourceKinds)
+      && CODEX_THREAD_LIST_SOURCE_KINDS.every(kind => requestedSourceKinds.includes(kind)))
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
-    ctx.workspaceAuthority.includeProjectless && params.archived !== true && requestedSourceKinds === undefined,
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && requestsEveryLineage,
   )
 }
 
