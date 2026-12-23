@@ -163,7 +163,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             // try a better leg after a short delay on this same session.
             ...(quickRelay ? {
               deferredUpgrade: {
-                after: Date.now() + 30_000,
                 preferLan: requestedTransports.includes('lan'),
               },
             } : {}),

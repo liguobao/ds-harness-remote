@@ -94,7 +94,7 @@ export interface AndroidConnectionOptions {
   /** Allow in-band upgrade after initial direct negotiation has fallen back to Relay. */
   liveTransportUpgrade?: boolean
   canUpgrade?: () => boolean
-  deferredUpgrade?: { after: number; preferLan: boolean }
+  deferredUpgrade?: { preferLan: boolean }
   onTransportUpgraded?: () => void
   onSecureHandshake?: () => void
   onWebRtcFallback?: () => void
@@ -140,6 +140,7 @@ export class AndroidRemoteConnection {
   private relayUpgrade?: RelayUpgrade
   private upgrader?: ClientLiveTransportUpgrader
   private connectionAttempt = 0
+  private healthDueAt = 0
   private healthTimer?: ReturnType<typeof setTimeout>
   private healthFlight?: { core: RemoteClientCore; result: Promise<boolean>; deadline: number }
   /** Consecutive failed health probes for the active core; reset per carrier and on success. */
@@ -373,10 +374,16 @@ export class AndroidRemoteConnection {
         this.upgrader = upgrader
         this.relayUpgrade = new RelayUpgrade(
           upgrader,
-          { preferLan: options.deferredUpgrade?.preferLan ?? preferLan, cooldownUntil: options.deferredUpgrade?.after },
+          { preferLan: options.deferredUpgrade?.preferLan ?? preferLan },
           () => this.core === core && this.upgrader === upgrader && core.getStats().connected
             && (options.canUpgrade?.() ?? true),
           options.fetchIceServers !== undefined,
+          options.deferredUpgrade !== undefined,
+          dueAt => {
+            // A short retry may finish scheduling after the next regular tick was armed.
+            if (this.core === core && this.healthTimer !== undefined && this.healthCheckFailures === 0
+              && dueAt < this.healthDueAt) this.scheduleHealthCheck(core)
+          },
         )
         void this.relayUpgrade.check()
       }
@@ -846,7 +853,11 @@ export class AndroidRemoteConnection {
 
   private scheduleHealthCheck(core: RemoteClientCore, delayMs = 25_000, timeoutMs = HEALTH_PROBE_TIMEOUT_MS): void {
     this.clearHealthTimer()
-    const dueAt = Date.now() + delayMs
+    const now = Date.now()
+    // Keep failure confirmation independent of upgrade backoff.
+    const upgradeAt = this.healthCheckFailures === 0 ? this.relayUpgrade?.probeDueAt : undefined
+    const dueAt = Math.min(now + delayMs, upgradeAt ?? Infinity)
+    this.healthDueAt = dueAt
     this.healthTimer = setTimeout(() => {
       this.healthTimer = undefined
       if (this.core !== core) return
@@ -881,7 +892,7 @@ export class AndroidRemoteConnection {
           this.scheduleHealthCheck(core, 5_000, probeTimeoutMs)
         }
       })
-    }, delayMs)
+    }, dueAt - now)
   }
 
   private clearHealthTimer(): void {

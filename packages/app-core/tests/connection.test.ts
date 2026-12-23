@@ -168,21 +168,40 @@ afterEach(async () => {
     } })), prepareScenario1)
   })
 
-  it('respects automatic Relay cooldown and cancels promotion on replacement', async () => {
+  it('aligns foreground health checks to Relay retries and cancels the old schedule on replacement', async () => {
     vi.useFakeTimers()
     testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
     const connection = new AndroidRemoteConnection()
-    const connect = (delay: number) => connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
-      forceRelay: true, preferredTransports: ['relay'], deferredUpgrade: { after: Date.now() + delay, preferLan: true },
+    const connect = () => connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      forceRelay: true, preferredTransports: ['relay'], deferredUpgrade: { preferLan: true },
     })
-    await connect(1_000)
-    await connect(30_000)
-    await vi.advanceTimersByTimeAsync(29_999)
-    await connection.promoteTransport()
-    expect(testState.promote).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(45_001)
+    await connect()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await connect()
+    for (const delay of [15_000, 30_000, 60_000, 120_000, 120_000]) {
+      const attempts = testState.promote.mock.calls.length
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(testState.promote).toHaveBeenCalledTimes(attempts)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(testState.promote).toHaveBeenCalledTimes(attempts + 1)
+      expect(testState.promote).toHaveBeenLastCalledWith({ preferLan: true })
+    }
+    await connection.close()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(testState.promote).toHaveBeenCalledTimes(5)
+  })
+
+  it('advances the first healthy retry after an immediate automatic upgrade fails', async () => {
+    vi.useFakeTimers()
+    testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      liveTransportUpgrade: true,
+    })
+    await vi.advanceTimersByTimeAsync(14_999)
     expect(testState.promote).toHaveBeenCalledOnce()
-    expect(testState.promote).toHaveBeenCalledWith({ preferLan: true })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(testState.promote).toHaveBeenCalledTimes(2)
     await connection.close()
   })
 
@@ -197,7 +216,8 @@ afterEach(async () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(testState.promote.mock.calls).toEqual([[{ preferLan: true }], [{ preferLan: false }]])
     active = false
-    await vi.advanceTimersByTimeAsync(75_000)
+    // The first check is at 15s, then normal background checks at 40s and 65s.
+    await vi.advanceTimersByTimeAsync(65_000)
     expect(testState.promote).toHaveBeenCalledTimes(2)
     active = true
     vi.spyOn(testState.cores[0]!, 'rpc').mockRejectedValueOnce(new Error('timeout'))

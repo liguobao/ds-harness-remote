@@ -1002,14 +1002,11 @@ describe('session restore state machine', () => {
     expect(await useAppStore.getState().connectDevice(device)).toBe(true)
     transport.connect.mock.calls[0]![5].onClose({ retryable: true, lastTransport: 'p2p' })
     transport.statsMode = 'Relay'
-    const start = Date.now()
     expect(await useAppStore.getState().reconnect({ forceRelay: true, restoreSession: false })).toBe(true)
     const shortcut = transport.connect.mock.calls[1]![5]
     expect(shortcut.forceRelay).toBe(true)
     expect(shortcut.preferredTransports).toEqual(['relay'])
     expect(shortcut.deferredUpgrade.preferLan).toBe(true)
-    expect(shortcut.deferredUpgrade.after).toBeGreaterThanOrEqual(start + 30_000)
-    expect(shortcut.deferredUpgrade.after).toBeLessThanOrEqual(Date.now() + 30_000)
     shortcut.onClose({ retryable: true })
     expect(await useAppStore.getState().reconnect({ restoreSession: false })).toBe(true)
     expect(transport.connect.mock.calls[2]![5]).toMatchObject({ forceRelay: false, preferredTransports: network.preferred })
