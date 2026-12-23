@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RootOverlays } from './src/app/root-overlays'
+import { AdmissionPrompt } from './src/screens/admission-prompt'
 import { RouteLayer } from './src/app/route-layer'
 import { renderRouteScreen } from './src/app/route-screen-renderer'
 import { useAppLifecycle, useSystemLocaleSync } from './src/app/use-app-lifecycle'
@@ -186,6 +187,7 @@ function AppNavigator() {
         setHostSwitcherOpen={setHostSwitcherOpen} setAttentionInboxOpen={setAttentionInboxOpen}
         setHomeMenuOpen={setHomeMenuOpen} setServerEditorOpen={setServerEditorOpen}
       />
+      <AdmissionPrompt />
     </View>
   )
 }

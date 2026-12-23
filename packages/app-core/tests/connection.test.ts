@@ -6,6 +6,7 @@ import { connectionLogEntries } from '../src/services/connection-log'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 class FakeCore {
+  constructor(...args: unknown[]) { testState.coreArgs.push(args) }
   private readonly closeHandlers = new Set<() => void>()
   private readonly eventHandlers = new Set<(event: unknown) => void>()
   readonly rpcCalls: Array<{ method: string; params?: unknown }> = []
@@ -53,6 +54,7 @@ const testState = vi.hoisted(() => ({
   capabilities: ['harness.remote.v1'] as string[],
   workspaceTypes: undefined as unknown,
   cores: [] as FakeCore[],
+  coreArgs: [] as unknown[][],
   connectGate: undefined as undefined | (() => Promise<void>),
   transportOptions: [] as AdaptiveTransportOptions[],
   transportMode: 'Relay' as 'LAN' | 'P2P' | 'TURN' | 'Relay',
@@ -72,8 +74,8 @@ vi.mock('@ds-harness-remote/client-core', async () => {
       async close() {}
     },
     RemoteClientCore: class {
-      constructor() {
-        const core = new FakeCore()
+      constructor(...args: unknown[]) {
+        const core = new FakeCore(...args)
         testState.cores.push(core)
         return core
       }
@@ -121,6 +123,7 @@ describe('AndroidRemoteConnection Harness transport selection', () => {
     testState.capabilities = ['harness.remote.v1']
     testState.workspaceTypes = undefined
     testState.cores.length = 0
+    testState.coreArgs.length = 0
     testState.connectGate = undefined
     testState.transportOptions.length = 0
     testState.transportMode = 'Relay'
@@ -146,6 +149,33 @@ afterEach(async () => {
     await connection.close()
     expect(connection.agentsOnly).toBe(false)
     expect(connection.hasOpencode()).toBe(false)
+  })
+
+  it('passes the account origin and both identities as the core admission options', async () => {
+    const connection = new AndroidRemoteConnection()
+    const handler = { password: vi.fn() }
+    const tokenStore = { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
+    const onAdmissionReady = vi.fn()
+    const onAdmissionComplete = vi.fn()
+    await connection.connect('https://gateway.example.com', identity, host, 'synthetic', () => undefined, {
+      admission: { origin: 'https://server.example.com', handler, tokenStore },
+      onAdmissionReady, onAdmissionComplete,
+    })
+    const args = testState.coreArgs[0]!
+    expect(args).toHaveLength(3)
+    expect(args[1]).toBe(35_000)
+    expect(args[2]).toMatchObject({
+      target: {
+        origin: 'https://server.example.com',
+        hostDeviceId: 'host-1',
+        hostIdentityKey: 'host-public',
+        clientDeviceId: 'client-1',
+        clientIdentityKey: 'client-public',
+      },
+      handler, tokenStore, timeoutMs: 65_000,
+    })
+    expect(onAdmissionComplete).toHaveBeenCalledOnce()
+    await connection.close()
   })
 
   it('keeps the mobile Relay carrier through periodic checks even on an upgrade-capable Host', async () => {

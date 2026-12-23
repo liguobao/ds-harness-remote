@@ -7,6 +7,7 @@ import { strings as zhCN } from '../locales/i18n'
 import { isAppActive, resolveAutomaticPreferredTransports } from '../services/network-route'
 import { checkCarrierHealth } from '../services/connection-recovery'
 import { connectionFailure, connectionLog } from '../services/connection-log'
+import { admissionFailureMessage, createAdmissionController, type AdmissionController } from '../services/admission'
 import { serverSession } from '../services/server-session'
 import { sessionFileStatCache } from '../services/file-stat-cache'
 import { isGatewayOrigin } from '@ds-harness-remote/protocol'
@@ -19,12 +20,26 @@ import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
 import { disconnected } from './store-state'
 
+// Keep native SecureStore out of state tests that substitute the storage module.
+async function loadAdmissionTokenStore() {
+  try {
+    const storage = await import('../services/storage')
+    return typeof storage.resolveAdmissionTokenStore === 'function'
+      ? await storage.resolveAdmissionTokenStore()
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function createConnectionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
-  'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'> {
+  'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'
+  | 'chooseAdmissionMethod' | 'submitAdmissionPassword' | 'cancelAdmission' | 'dismissAdmission'> {
   // A close can invalidate a route while the successful connection is still saving it.
   let resumeSequence = 0
   let gatewayWrite = Promise.resolve()
   const failedGatewayDeletes = new Set<string>()
+  let admissionController: AdmissionController | undefined
   function persistGateway(key: string, origin: string | null) {
     gatewayWrite = gatewayWrite.then(async () => {
       try {
@@ -42,6 +57,15 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       if (config === undefined || identity === undefined) return false
       const routeKey = JSON.stringify([config.baseUrl, config.account, identity.deviceId, device.deviceId])
       const generation = ++runtime.connectionGeneration
+      admissionController?.dispose()
+      const controller = createAdmissionController({
+        isCurrent: () => generation === runtime.connectionGeneration,
+        onChange: prompt => {
+          if (generation !== runtime.connectionGeneration || admissionController !== controller) return
+          set({ admission: prompt })
+        },
+      })
+      admissionController = controller
       const startedAt = Date.now()
       ++runtime.sessionLoadGeneration
       runtime.sessionReadAbort?.abort()
@@ -80,6 +104,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         codexReadySessionId: undefined,
         selectedDevice: device,
         connection: { phase: 'connecting', stats: { mode: 'Disconnected', connected: false } },
+        admission: undefined,
         connectionStage: 'authenticating',
         connectionProbeOrder: [],
         connectionNetworkDetails: undefined,
@@ -125,6 +150,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         const preferredTransports: readonly PreferredTransport[] = forceRelay ? ['relay']
           : preference === 'turn' ? ['turn', 'relay'] : await resolveAutomaticPreferredTransports()
         if (generation !== runtime.connectionGeneration) return false
+        const tokenStore = await loadAdmissionTokenStore()
+        if (generation !== runtime.connectionGeneration) return false
         connectionLog('route', {
           generation, lane: gatewayLane(config.baseUrl, gateway), gatewayCached, forceRelay,
           reason: preference === 'relay' ? 'preference' : quickRelay ? 'recovery' : preference,
@@ -143,6 +170,17 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           frame => runtime.enqueueMuxFrame(generation, frame),
           {
             generation,
+            admission: {
+              origin: config.baseUrl,
+              handler: controller.handler,
+              ...(tokenStore === undefined ? {} : { tokenStore }),
+            },
+            onAdmissionReady: () => {
+              if (generation === runtime.connectionGeneration && admissionController === controller) controller.begin()
+            },
+            onAdmissionComplete: () => {
+              if (generation === runtime.connectionGeneration && admissionController === controller) controller.complete()
+            },
             refreshAccessToken: async () => {
               const session = await serverSession.authenticate(config.baseUrl, identity)
               return session.credentials.accessToken
@@ -288,34 +326,56 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             void get().openSession(selected)
           }
         }
+        controller.dispose()
+        if (admissionController === controller) admissionController = undefined
         return true
       } catch (error) {
-        if (generation !== runtime.connectionGeneration) return false
+        if (generation !== runtime.connectionGeneration) {
+          controller.dispose()
+          return false
+        }
+        const cancelled = controller.cancelled
+        const admissionFailed = !cancelled && controller.started && !controller.completed
+        controller.dispose()
+        if (admissionController === controller) admissionController = undefined
         // Capture before close(): the carrier's close handler clears it.
         const failedStage = get().connectionStage
         const errorCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
         const retryable = error instanceof Error && 'retryable' in error && typeof error.retryable === 'boolean' ? error.retryable : undefined
+        const message = cancelled
+          ? zhCN.admission.cancelled
+          : admissionFailed
+            ? errorCode === 'RPC_TIMEOUT'
+              ? friendlyError(error)
+              : errorCode?.startsWith('ADMISSION_') === true ? admissionFailureMessage(errorCode) : zhCN.admission.failed
+            : friendlyError(error)
+        const connectionCode = cancelled ? 'ADMISSION_CANCELLED' : errorCode
         connectionLog('route', {
           generation, phase: 'failed', stage: failedStage, durationMs: Date.now() - startedAt,
-          reason: connectionFailure(error), code: errorCode, retryable,
+          reason: cancelled ? 'admission-cancelled' : admissionFailed ? 'admission-failed' : connectionFailure(error),
+          code: connectionCode, retryable,
         })
-        if (failedStage === 'transport' || failedStage === 'secure') await persistGateway(routeKey, null)
+        if (failedStage === 'transport' || (failedStage === 'secure' && !controller.started)) {
+          await persistGateway(routeKey, null)
+        }
         if (generation !== runtime.connectionGeneration) return false
-        await runtime.connection.close({ preserveRecovery: recovering && !isSessionAuthError(error) })
+        await runtime.connection.close({
+          preserveRecovery: recovering && !cancelled && !admissionFailed && !isSessionAuthError(error),
+        })
         if (generation !== runtime.connectionGeneration) return false
         if (isSessionAuthError(error)) {
           await get().requireReauth(friendlyError(error))
           return false
         }
-        const message = friendlyError(error)
         set({
           connection: {
             phase: 'offline',
             stats: { mode: 'Disconnected', connected: false },
             error: message,
-            ...(errorCode !== undefined ? { errorCode } : {}),
-            ...(retryable !== undefined ? { retryable } : {}),
+            ...(connectionCode !== undefined ? { errorCode: connectionCode } : {}),
+            ...(cancelled || admissionFailed ? { retryable: false } : retryable !== undefined ? { retryable } : {}),
           },
+          admission: admissionFailed ? { phase: 'failed', code: errorCode ?? 'ADMISSION_FAILED', message } : undefined,
           connectionStage: undefined,
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
@@ -353,6 +413,26 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       runtime.reconnectFlight = task
       void task.finally(() => { if (runtime.reconnectFlight === task) runtime.reconnectFlight = undefined })
       return task
+    },
+
+    chooseAdmissionMethod(method) {
+      admissionController?.selectMethod(method)
+    },
+
+    submitAdmissionPassword(password, remember) {
+      admissionController?.submitPassword(password, remember)
+    },
+
+    cancelAdmission() {
+      const controller = admissionController
+      if (controller === undefined || controller.completed || controller.cancelled) return
+      controller.cancel()
+      set({ admission: undefined })
+      void runtime.connection.close().catch(() => undefined)
+    },
+
+    dismissAdmission() {
+      if (get().admission?.phase === 'failed') set({ admission: undefined })
     },
 
     async resumeConnection(reason = 'foreground') {
@@ -437,10 +517,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCursorFrames()
       const generation = ++runtime.connectionGeneration
+      admissionController?.dispose()
+      admissionController = undefined
       ++runtime.sessionLoadGeneration
       runtime.reconnectFlight = undefined
       // Cancel pending recovery synchronously, before waiting on old streams.
-      set({ connection: disconnected, selectedDevice: undefined })
+      set({ connection: disconnected, selectedDevice: undefined, admission: undefined })
       runtime.clearPendingMuxFrames()
       runtime.clearHarnessCatalogSync()
       runtime.clearArchivedSessionsState?.()
@@ -507,6 +589,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     setOffline() {
       if (get().connection.phase !== 'disconnected' && get().connection.phase !== 'offline') {
         const preserveRecovery = get().connection.phase === 'connected' || runtime.reconnectFlight !== undefined
+        admissionController?.dispose()
+        admissionController = undefined
         runtime.flushPendingMuxFrames()
         runtime.flushPendingCursorFrames()
         ++runtime.connectionGeneration
@@ -524,6 +608,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         void runtime.closeActiveCursorStream(false)
         set(state => ({
           harnessTimeline: undefined,
+          admission: undefined,
           connection: { phase: 'offline', stats: { mode: 'Disconnected', connected: false }, error: zhCN.runtime.networkUnavailable,
             ...(state.connection.retryable === false ? { retryable: false } : {}) },
           hostSessionEvents: false,

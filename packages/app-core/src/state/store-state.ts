@@ -3,6 +3,7 @@ import type { HandoffPacket } from '../lib/handoff-context'
 import type { AppLanguage, LanguagePreference } from '../locales/i18n'
 import type { AccountMembership, OAuthProviderInfo, OAuthQrPollResult, OAuthQrSession } from '../services/api'
 import type {
+  AdmissionPrompt,
   AgentBackend,
   AgentPresetOption,
   ChatItem,
@@ -81,6 +82,7 @@ export interface AppState {
   selectedDevice?: RemoteDevice
   connection: ConnectionSnapshot
   connectionStage?: ConnectionStage
+  admission?: AdmissionPrompt
   connectionProbeOrder: ConnectionProbeTransport[]
   connectionNetworkDetails?: ConnectionNetworkDetails
   hostDescriptor?: HostDescriptor
@@ -210,6 +212,10 @@ export interface AppState {
   connectDevice(device: RemoteDevice, options?: { forceRelay?: boolean }): Promise<boolean>
   reconnect(options?: { forceRelay?: boolean; restoreSession?: boolean }): Promise<boolean>
   disconnect(): Promise<void>
+  chooseAdmissionMethod(method: 'password' | 'approval'): void
+  submitAdmissionPassword(password: string, remember: boolean): void
+  cancelAdmission(): void
+  dismissAdmission(): void
   openSession(session: RemoteSession, options?: { fillCompletedTurn?: boolean; recoveryAttempt?: number }): Promise<boolean>
   sendMessage(text: string, images?: PromptImage[], reuseRpcId?: string, files?: import('../types').ChatFile[]): Promise<SendMessageResult>
   retrySendMessage(itemId: string): Promise<boolean>

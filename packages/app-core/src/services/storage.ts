@@ -11,6 +11,9 @@ import zhCN from '../locales/zh-CN'
 import { isActivityDockMode, isThemePreference, normalizeChatAppearance, parseHighContrastPreference, type ActivityDockMode, type ChatAppearance, type HighContrastPreference, type ThemePreference } from '../ui/theme'
 import { isBusySendMode, isQuickPromptActionMode, type BusySendMode, type QuickPromptActionMode } from '../screens/chat/composer-gate'
 import type { AgentBackend, CodexPermissionPreset, DefaultPermissionPreset, DeviceCredentials, DeviceIdentity, RemoteDevice, ServerConfig, WorkspaceShortcut } from '../types'
+import { resolveAdmissionTokenStore, secureStoreOptions as secureOptions } from './secure-store'
+
+export { resolveAdmissionTokenStore }
 
 /** Durable compaction attempt shape shared with `compaction-store`. */
 export interface StoredCompactionRecord {
@@ -52,10 +55,6 @@ const KEYS = {
   customPrompts: 'dshremote.custom-prompts.v1',
   compactions: 'dshremote.compactions.v1',
 } as const
-
-const secureOptions: SecureStore.SecureStoreOptions = {
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-}
 
 export async function loadServerConfig(): Promise<ServerConfig | undefined> {
   return readJson<ServerConfig>(KEYS.config)

@@ -60,6 +60,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     private readonly host: RemoteDevice,
     private readonly onHandshakeStarting?: () => void,
     reorderOptions?: { maxFrames?: number; maxBytes?: number; gapTimeoutMs?: number },
+    private readonly onAuthenticationReady?: () => void,
   ) {
     if (host.identityKey.length === 0) throw new Error(strings.runtime.hostMissingKey)
     this.reorderBuffer = new SequencedCiphertextReorderBuffer({
@@ -116,6 +117,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     this.noise = noise
     try {
       await waitForResponder(this.inner, noise)
+      this.onAuthenticationReady?.()
       this.inner.markSecureReady?.()
       connectionLog('handshake', { phase: 'ready' })
     } catch (error) {

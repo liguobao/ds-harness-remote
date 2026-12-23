@@ -19,6 +19,15 @@ export type ConnectionStage =
   | 'loading'
   | 'ready'
 
+/** In-memory UI state for the encrypted post-Noise admission step; never contains a password or token. */
+export type AdmissionPrompt =
+  | { phase: 'checking' }
+  | { phase: 'choose'; tokenRejected: boolean }
+  | { phase: 'password'; tokenRejected: boolean; canRemember: boolean }
+  | { phase: 'verifying-password' }
+  | { phase: 'approval-pending' }
+  | { phase: 'failed'; code: string; message: string }
+
 export type ConnectionProbeTransport = 'lan' | 'p2p' | 'turn' | 'relay'
 
 export type LoginMethod = 'oauth' | 'github-oauth' | 'google-oauth' | 'qq-oauth' | 'password'

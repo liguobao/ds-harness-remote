@@ -34,6 +34,8 @@ import {
   probeRemoteHostFeatures,
   remoteWorkspaceTypeAvailable,
   type RemoteAttentionClient,
+  type AdmissionTokenStore,
+  type RemoteAdmissionHandler,
   type RemoteHostFeatures,
 } from '@ds-harness-remote/client-core'
 import { AdaptiveTransport, type RtcIceServer } from '@ds-harness-remote/webrtc'
@@ -48,6 +50,7 @@ import { SecureTransport } from './secure-transport'
 import { nativeRtcFactory } from './native-rtc-binary'
 import { BotRemoteClient } from './bot-catalog'
 import { compactionStore } from './compaction-store'
+import { ADMISSION_TIMEOUT_MS } from './admission'
 
 function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
   if (path.transport !== 'p2p' || path.remoteAddressScope !== 'public' || path.localAddressScope !== 'public'
@@ -82,6 +85,13 @@ export type MuxFrameHandler = (frame: MuxStreamFrame) => void
 export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: boolean; lastTransport?: 'lan' | 'p2p' | 'turn' | 'relay' }) => void
 type RemoteHarnessClient = HarnessAlphaClient
 
+export interface AndroidConnectionAdmissionOptions {
+  /** Authenticated account Server origin, not the relay or gateway that carries Noise. */
+  origin: string
+  handler?: RemoteAdmissionHandler
+  tokenStore?: AdmissionTokenStore
+}
+
 export interface AndroidConnectionOptions {
   /** Process-local counter only, unrelated to device or connection IDs. */
   generation?: number
@@ -97,6 +107,11 @@ export interface AndroidConnectionOptions {
   deferredUpgrade?: { preferLan: boolean }
   onTransportUpgraded?: () => void
   onSecureHandshake?: () => void
+  /** Noise authentication completed; the core is about to describe the Host's admission policy. */
+  onAdmissionReady?: () => void
+  /** Admission is complete (or the old Host has no policy); business probes may start. */
+  onAdmissionComplete?: () => void
+  admission?: AndroidConnectionAdmissionOptions
   onWebRtcFallback?: () => void
   onClose?: CloseHandler
 }
@@ -140,6 +155,7 @@ export class AndroidRemoteConnection {
   private relayUpgrade?: RelayUpgrade
   private upgrader?: ClientLiveTransportUpgrader
   private connectionAttempt = 0
+  private connectionAbort?: AbortController
   private healthDueAt = 0
   private healthTimer?: ReturnType<typeof setTimeout>
   private healthFlight?: { core: RemoteClientCore; result: Promise<boolean>; deadline: number }
@@ -165,6 +181,9 @@ export class AndroidRemoteConnection {
     // Replacing a connection must not wait for a graceful stream-close RPC:
     // the old data path may be exactly what is being recovered from.
     const attempt = ++this.connectionAttempt
+    this.connectionAbort?.abort()
+    const connectionAbort = new AbortController()
+    this.connectionAbort = connectionAbort
     const startedAt = Date.now()
     const dial = { attempt, generation: options.generation }
     const endpoints: ConnectionLogEndpoints = { gateway: baseUrl }
@@ -284,14 +303,25 @@ export class AndroidRemoteConnection {
       const secure = new SecureTransport(transport, identity, host, () => {
         advance('handshake')
         options.onSecureHandshake?.()
+      }, undefined, () => {
+        if (attempt === this.connectionAttempt) options.onAdmissionReady?.()
       })
       this.secureChannel = secure
       // Host-side Typert calls are capped at 30s. Leave a small delivery
       // margin, then treat silence as an unhealthy business channel.
-      const core = new RemoteClientCore(
-        secure,
-        35_000,
-      )
+      const admission = {
+        target: {
+          origin: options.admission?.origin ?? baseUrl,
+          hostDeviceId: host.deviceId,
+          hostIdentityKey: host.identityKey,
+          clientDeviceId: identity.deviceId,
+          clientIdentityKey: identity.publicKey,
+        },
+        ...(options.admission?.handler === undefined ? {} : { handler: options.admission.handler }),
+        ...(options.admission?.tokenStore === undefined ? {} : { tokenStore: options.admission.tokenStore }),
+        timeoutMs: ADMISSION_TIMEOUT_MS,
+      }
+      const core = new RemoteClientCore(secure, 35_000, admission)
       this.core = core
       // A fresh carrier has no health history: a failure counted on the
       // previous connection must not retire this one after a single probe.
@@ -328,8 +358,10 @@ export class AndroidRemoteConnection {
         lastTransport ??= secure.failedUpgradeTransport
         options.onClose?.({ retryable: retryableClose, ...(rediscoverGateway && { rediscoverGateway }), ...(lastTransport !== undefined ? { lastTransport } : {}) })
       })
-      await core.connect()
+      await core.connect(connectionAbort.signal)
       if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')
+      if (this.connectionAbort === connectionAbort) this.connectionAbort = undefined
+      options.onAdmissionComplete?.()
       return core
     }
     try {
@@ -487,7 +519,11 @@ export class AndroidRemoteConnection {
       connectionLog('connect', { ...timing(), phase: 'ready', transport: core.getStats().mode }, endpoints)
     } catch (error) {
       failed(error)
-      if (attempt === this.connectionAttempt) await this.clearConnection()
+      if (attempt === this.connectionAttempt) {
+        connectionAbort.abort()
+        if (this.connectionAbort === connectionAbort) this.connectionAbort = undefined
+        await this.clearConnection()
+      }
       throw error
     }
   }
@@ -939,6 +975,8 @@ export class AndroidRemoteConnection {
 
   async close(): Promise<void> {
     ++this.connectionAttempt
+    this.connectionAbort?.abort()
+    this.connectionAbort = undefined
     await this.clearConnection()
   }
 
