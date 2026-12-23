@@ -79045,9 +79045,13 @@ var RtcDataChannelTransport = class {
     return selected.explicitlySelected !== true || selected.localCandidateType === void 0 || selected.remoteCandidateType === void 0;
   }
   checkConnectionState() {
-    if (this.closed || this.opened)
+    if (this.closed)
       return;
     if (this.pc.connectionState === "failed" || this.pc.iceConnectionState === "failed" || this.pc.connectionState === "closed" || this.pc.iceConnectionState === "closed") {
+      if (this.opened || this.opening) {
+        void this.close();
+        return;
+      }
       void this.failOpenAfterStats(new RtcConnectError("RTC_FAILED", "WebRTC peer connection failed before the data channel opened."));
     }
   }
@@ -133807,6 +133811,10 @@ var HostServerConnection = class {
     throw new ControlConnectionError("INVALID_MESSAGE", `Unexpected Server control frame: ${frame.type}`);
   }
   async handleConnectIncoming(payload) {
+    if (this.tunnels.has(payload.connectionId)) {
+      this.logger.warn("duplicate incoming connection ignored", { connectionId: shortId3(payload.connectionId) });
+      return;
+    }
     const sourceSocket = this.socket;
     let descriptor2;
     try {
@@ -133854,8 +133862,6 @@ var HostServerConnection = class {
       membershipId: descriptor2.membershipId
     });
     if (this.socket !== sourceSocket) return;
-    const previous = this.tunnels.get(payload.connectionId);
-    previous?.noise.destroy();
     const noise = new NoiseIkSession({
       role: "responder",
       localPrivateKey: this.identity.privateKey,
@@ -133880,15 +133886,19 @@ var HostServerConnection = class {
   }
   async handleHandshake(payload) {
     const tunnel = this.tunnels.get(payload.connectionId);
-    if (tunnel !== void 0 && tunnel.channel !== void 0 && payload.targetDeviceId === this.identity.deviceId && payload.step === 1) {
+    if (payload.targetDeviceId !== this.identity.deviceId || payload.step !== 1) {
+      throw new ControlConnectionError("SECURE_CHANNEL_FAILED", "Noise IK handshake is not valid for this connection.");
+    }
+    if (tunnel === void 0) {
+      this.logger.warn("stale secure handshake ignored", { connectionId: shortId3(payload.connectionId) });
+      return;
+    }
+    if (tunnel.channel !== void 0) {
       this.logger.warn("duplicate secure handshake ignored", {
         connectionId: shortId3(tunnel.connectionId),
         peerDeviceId: shortId3(tunnel.peer.deviceId)
       });
       return;
-    }
-    if (tunnel === void 0 || payload.targetDeviceId !== this.identity.deviceId || payload.step !== 1) {
-      throw new ControlConnectionError("SECURE_CHANNEL_FAILED", "Noise IK handshake is not valid for this connection.");
     }
     const awaitingRelayData = tunnel.transport === "relay" && tunnel.relayAssignment !== void 0 && !tunnel.dataReady;
     if (tunnel.transport === "negotiating" && (tunnel.rtc !== void 0 || tunnel.relayAssignment !== void 0) || awaitingRelayData) {
@@ -133913,23 +133923,7 @@ var HostServerConnection = class {
       if (this.tunnels.get(tunnel.connectionId) !== tunnel) return;
       this.notifyTunnelClosed(tunnel);
       this.tunnels.delete(tunnel.connectionId);
-      tunnel.lease?.stop();
-      try {
-        await tunnel.rtc?.close();
-        for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => void 0);
-        tunnel.drainingRtcs?.clear();
-      } catch (error62) {
-        this.logger.warn("remote connection RTC cleanup failed", {
-          connectionId: shortId3(tunnel.connectionId),
-          reason: diagnosticReason2(error62)
-        });
-      }
-      tunnel.abortDataSocketOpen?.();
-      tunnel.relayPacer?.close();
-      const dataSocket = tunnel.dataSocket;
-      tunnel.dataSocket = void 0;
-      tunnel.dataReady = false;
-      dataSocket?.close();
+      await this.closeTunnelTransport(tunnel);
     }, mode2, this.rtcFactoryProvider === void 0 || this.config.forceRelay ? void 0 : (publishEvent) => new TransportUpgradeHost({
       connectionId: tunnel.connectionId,
       peerDeviceId: tunnel.peer.deviceId,
@@ -134013,7 +134007,14 @@ var HostServerConnection = class {
       logger: this.logger
     }));
     tunnel.channel = channel;
-    await this.connections.accept(channel);
+    const sourceSocket = this.socket;
+    try {
+      await this.connections.accept(channel);
+    } catch (error62) {
+      if (this.socket !== sourceSocket || this.tunnels.get(tunnel.connectionId) !== tunnel) return;
+      throw error62;
+    }
+    if (sourceSocket?.readyState !== 1 || this.socket !== sourceSocket || this.tunnels.get(tunnel.connectionId) !== tunnel) return;
     this.sendControl("secure.handshake", {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
@@ -134211,8 +134212,8 @@ var HostServerConnection = class {
       tunnel.transport = "relay";
       tunnel.transportMode = void 0;
       await rtc?.close();
-      if (!await this.attachRelayDataSocket(tunnel)) return;
-      await this.resumePendingHandshake(tunnel);
+      if (tunnel.relayAssignment !== void 0) void this.finishRelayHandshake(tunnel);
+      else await this.resumePendingHandshake(tunnel);
       return;
     }
     if (tunnel.rtc === void 0) {
@@ -134296,6 +134297,7 @@ var HostServerConnection = class {
       });
     }
     void this.resumePendingHandshake(tunnel).catch((error62) => {
+      if (this.tunnels.get(tunnel.connectionId) !== tunnel) return;
       this.logger.warn("pending secure handshake failed", {
         connectionId: shortId3(tunnel.connectionId),
         reason: diagnosticReason2(error62)
@@ -134337,10 +134339,14 @@ var HostServerConnection = class {
       });
     }
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel !== void 0 || tunnel.transport !== "relay") return;
-    if (!await this.attachRelayDataSocket(tunnel)) return;
+    await this.finishRelayHandshake(tunnel);
+  }
+  async finishRelayHandshake(tunnel) {
     try {
+      if (!await this.attachRelayDataSocket(tunnel)) return;
       await this.resumePendingHandshake(tunnel);
     } catch (handshakeError) {
+      if (this.tunnels.get(tunnel.connectionId) !== tunnel) return;
       this.logger.warn("pending secure handshake failed", {
         connectionId: shortId3(tunnel.connectionId),
         reason: diagnosticReason2(handshakeError)
@@ -134360,8 +134366,9 @@ var HostServerConnection = class {
         peerDeviceId: shortId3(tunnel.peer.deviceId),
         reason: diagnosticReason2(error62)
       });
+      const sourceSocket = this.socket;
       await this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
-      if (this.socket?.readyState === 1) {
+      if (sourceSocket?.readyState === 1 && this.socket === sourceSocket && !this.tunnels.has(tunnel.connectionId)) {
         try {
           this.sendControl("error", {
             code: "CONNECTION_FAILED",
@@ -134561,20 +134568,43 @@ var HostServerConnection = class {
     } catch {
     }
   }
+  async closeTunnelTransport(tunnel) {
+    tunnel.lease?.stop();
+    tunnel.abortDataSocketOpen?.();
+    tunnel.relayPacer?.close();
+    const dataSocket = tunnel.dataSocket;
+    tunnel.dataSocket = void 0;
+    tunnel.dataReady = false;
+    try {
+      dataSocket?.close();
+    } catch (error62) {
+      this.logger.warn("remote connection Relay cleanup failed", {
+        connectionId: shortId3(tunnel.connectionId),
+        reason: diagnosticReason2(error62)
+      });
+    }
+    const transports = new Set(tunnel.drainingRtcs);
+    tunnel.drainingRtcs?.clear();
+    if (tunnel.rtc !== void 0) transports.add(tunnel.rtc);
+    await Promise.all([...transports].map(async (rtc) => {
+      try {
+        await rtc.close();
+      } catch (error62) {
+        this.logger.warn("remote connection RTC cleanup failed", {
+          connectionId: shortId3(tunnel.connectionId),
+          reason: diagnosticReason2(error62)
+        });
+      }
+    }));
+  }
   async dropTunnels() {
     const tunnels = [...this.tunnels.values()];
     this.tunnels.clear();
     await Promise.all(tunnels.map(async (tunnel) => {
-      tunnel.lease?.stop();
-      tunnel.abortDataSocketOpen?.();
-      tunnel.relayPacer?.close();
-      if (tunnel.rtc !== void 0) await tunnel.rtc.close();
-      const dataSocket = tunnel.dataSocket;
-      tunnel.dataSocket = void 0;
-      tunnel.dataReady = false;
-      dataSocket?.close();
+      const closing = this.closeTunnelTransport(tunnel);
       if (tunnel.channel !== void 0) await tunnel.channel.close();
       else tunnel.noise.destroy();
+      await closing;
     }));
     await this.connections.close();
   }
@@ -134583,23 +134613,7 @@ var HostServerConnection = class {
     if (tunnel === void 0) return;
     this.notifyTunnelClosed(tunnel);
     this.tunnels.delete(connectionId);
-    tunnel.lease?.stop();
-    tunnel.abortDataSocketOpen?.();
-    tunnel.relayPacer?.close();
-    try {
-      await tunnel.rtc?.close();
-      for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => void 0);
-      tunnel.drainingRtcs?.clear();
-    } catch (error62) {
-      this.logger.warn("remote connection RTC cleanup failed", {
-        connectionId: shortId3(connectionId),
-        reason: diagnosticReason2(error62)
-      });
-    }
-    const dataSocket = tunnel.dataSocket;
-    tunnel.dataSocket = void 0;
-    tunnel.dataReady = false;
-    dataSocket?.close();
+    const closing = this.closeTunnelTransport(tunnel);
     if (tunnel.channel !== void 0) {
       try {
         const closed = detail === void 0 ? await this.connections.closeConnection(connectionId, code) : await this.connections.closeConnection(connectionId, code, detail);
@@ -134614,6 +134628,7 @@ var HostServerConnection = class {
     } else {
       tunnel.noise.destroy();
     }
+    await closing;
   }
   async readStoredAuthorizationRevision() {
     if (typeof this.api.storedAuthorizationRevision !== "function") return { captured: false };
@@ -134886,6 +134901,7 @@ var ServerNoiseChannel = class {
     }, priority);
   }
   onMessage(handler) {
+    if (this.closed) throw new Error("Secure channel closed before registration");
     this.handlers.add(handler);
     return () => this.handlers.delete(handler);
   }
