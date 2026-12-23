@@ -153,7 +153,7 @@ export class HiveFeeds {
       denied: [],
       signal,
       readers: new Map(),
-      peers: new HiveNeighbours(this.id, this.invited, this.result, this.index, this.disconnected),
+      peers: new HiveNeighbours(this.id, node, this.invited, this.result, this.index, this.disconnected),
     }
     this.links.set(node, link)
     const close = () => {
