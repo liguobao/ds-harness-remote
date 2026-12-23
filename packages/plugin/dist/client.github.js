@@ -9160,9 +9160,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteHostList:has(>p:only-child) { box-sizing:border-box; min-height:180px; padding:24px 16px; display:flex; align-items:center; justify-content:center; }
       .dshRemoteHostList:has(>p:only-child)>p { max-width:100%; margin:0; text-align:center; }
       .dshRemoteHostList>button {
-        width:100%; min-height:58px; flex:0 0 auto; box-sizing:border-box;
-        display:flex; align-items:center; justify-content:space-between; gap:16px;
-        padding:10px 4px; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); border-radius:0;
+        width:100%; min-height:62px; flex:0 0 auto; box-sizing:border-box;
+        display:flex; align-items:center; justify-content:space-between; gap:12px;
+        padding:11px 16px; border:0; border-bottom:1px solid var(--dsw-alias-border-l3); border-radius:0;
         background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
       .dshRemoteHostList>button:last-child { border-bottom:0; }
@@ -9172,9 +9172,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteHostList>button:enabled:active { background:var(--dsw-alias-interactive-bg-active); }
       .dshRemoteHostList>button:focus-visible { outline-offset:-2px; }
       .dshRemoteHostList>button:disabled { cursor:default; }
-      .dshRemoteHostList>button.isOffline { opacity:.55; }
+
       .dshRemoteHostList>button:disabled:not(.isOffline):not([aria-current]) { color:inherit; }
-      .dshRemoteHostList>button>span { min-width:0; display:flex; flex-direction:column; gap:3px; }
+      .dshRemoteHostList>button>span { min-width:0; display:flex; flex-direction:column; gap:1px; }
       .dshRemoteHostList>button strong { font-size:14px; font-weight:500; line-height:22px; }
       .dshRemoteHostList>button small { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:18px; }
       .dshRemoteHostList>button>small {
@@ -9185,7 +9185,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         content:''; flex:none; width:6px; height:6px; border-radius:50%; background:currentColor;
       }
       .dshRemoteHostList>button:not(.isOffline)>small { color:var(--dsh-remote-status-ok); }
-      .dshRemoteHostList>button.isOffline>small { color:var(--dsw-alias-label-tertiary); }
+      .dshRemoteHostList>button>small::after {
+        content:''; flex:none; width:6px; height:6px; margin-inline:4px 2px;
+        border:solid var(--dsw-alias-label-tertiary); border-width:1.5px 1.5px 0 0;
+        transform:rotate(45deg); visibility:hidden;
+      }
+      .dshRemoteHostList>button:enabled>small::after { visibility:visible; }
+      .dshRemoteHostList>button:enabled:is(:hover,:focus-visible)>small::after {
+        border-color:var(--dsw-alias-label-primary); transform:translateX(2px) rotate(45deg);
+      }
 
       .dshRemoteConnectedPanel {
         position:fixed; inset:auto; z-index:2147483000; box-sizing:border-box;
