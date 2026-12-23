@@ -54,6 +54,16 @@ await buildBundle({
   },
 })
 
+// The remote page supplies React through its module loader, not a global or a second runtime.
+const { outputFiles: switchFiles } = await build({
+  absWorkingDir: root,
+  entryPoints: ['@deepseek-ai/dsh-client-ui-primitives/src/client/Switch.tsx'],
+  bundle: true, write: false, platform: 'browser', format: 'iife', globalName: 'primitives',
+  outfile: 'switch.js', minifyWhitespace: true, minifySyntax: true,
+})
+const switchScript = switchFiles.find(file => file.path.endsWith('.js')).text
+const switchStyles = switchFiles.find(file => file.path.endsWith('.css')).text
+
 for (const [moduleId, outfile] of [
   ['ds-harness-remote', 'client.js'],
   ['ds-harness-remote', 'client.github.js'],
@@ -64,8 +74,11 @@ for (const [moduleId, outfile] of [
     platform: 'browser',
     format: 'iife',
     inject: [join(root, 'src/client/page-globals.ts')],
+    banner: { js: `(() => { function createRemoteSwitch(React) { ${switchScript}\nreturn primitives.Switch }` },
+    footer: { js: '})();' },
     minifySyntax: true,
     define: {
+      DSH_REMOTE_SWITCH_STYLE: JSON.stringify(switchStyles),
       DSH_REMOTE_CLIENT_MODULE_ID: JSON.stringify(moduleId),
     },
     outfile: join(root, 'dist', outfile),

@@ -165,7 +165,9 @@ export class DshSession {
           const source = record(data.source)
           // Harness emits these context records as user messages. Only the
           // matching user RPC below can establish ownership of the turn.
-          if (!this.pending || source.kind === 'runtime-context' || source.kind === 'skill-catalog' || source.kind === 'time-context') continue
+          // DSH 0.3 adds `agent-instructions` for AGENTS.md context.
+          if (!this.pending || source.kind === 'runtime-context' || source.kind === 'skill-catalog'
+            || source.kind === 'time-context' || source.kind === 'agent-instructions') continue
           if (this.current !== undefined && source.kind === 'user' && source.rpcId === this.pending.requestId) {
             this.pending.turn = this.current
           } else {

@@ -4,6 +4,23 @@ import { isRecord, type JsonRecord } from '../virtual-harness-core.js'
 // Match the mobile catalog. Filtered pages can be empty even with more threads.
 const MAX_THREAD_PAGES = 256
 
+// State DB timestamps track activity even when rollout discovery returns older
+// metadata. Older servers can reject this option. Never mix cursor families.
+export function codexHistoryPages(request: (params: JsonRecord) => Promise<unknown>) {
+  let useStateDbOnly = true
+  return codexThreadPages(async params => {
+    if (useStateDbOnly) {
+      try {
+        return await request({ ...params, useStateDbOnly: true })
+      } catch (error) {
+        if (params.cursor !== undefined || !(error instanceof RpcError) || error.code !== 'CODEX_UPSTREAM_ERROR') throw error
+        useStateDbOnly = false
+      }
+    }
+    return request(params)
+  })
+}
+
 export async function* codexThreadPages(
   request: (params: JsonRecord) => Promise<unknown>,
 ): AsyncGenerator<JsonRecord[]> {

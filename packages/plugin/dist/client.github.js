@@ -1,3 +1,6 @@
+(() => { function createRemoteSwitch(React) { var primitives=(()=>{var __defProp=Object.defineProperty;var __getOwnPropDesc=Object.getOwnPropertyDescriptor;var __getOwnPropNames=Object.getOwnPropertyNames;var __hasOwnProp=Object.prototype.hasOwnProperty;var __export=(target,all)=>{for(var name in all)__defProp(target,name,{get:all[name],enumerable:!0})},__copyProps=(to,from,except,desc)=>{if(from&&typeof from=="object"||typeof from=="function")for(let key of __getOwnPropNames(from))!__hasOwnProp.call(to,key)&&key!==except&&__defProp(to,key,{get:()=>from[key],enumerable:!(desc=__getOwnPropDesc(from,key))||desc.enumerable});return to};var __toCommonJS=mod=>__copyProps(__defProp({},"__esModule",{value:!0}),mod);var Switch_exports={};__export(Switch_exports,{Switch:()=>Switch});function r(e){var t,f,n="";if(typeof e=="string"||typeof e=="number")n+=e;else if(typeof e=="object")if(Array.isArray(e)){var o=e.length;for(t=0;t<o;t++)e[t]&&(f=r(e[t]))&&(n&&(n+=" "),n+=f)}else for(f in e)e[f]&&(n&&(n+=" "),n+=f);return n}function clsx(){for(var e,t,f=0,n="",o=arguments.length;f<o;f++)(e=arguments[f])&&(t=r(e))&&(n&&(n+=" "),n+=t);return n}var clsx_default=clsx;var Switch_default={switch:"Switch_switch",thumb:"Switch_thumb"};function Switch({checked,onChange,label,disabled=!1,title,className,autoFocus,describedBy}){return React.createElement("button",{type:"button",role:"switch","aria-checked":checked,"aria-label":label,"aria-describedby":describedBy,title,disabled,autoFocus,className:clsx_default(Switch_default.switch,className),onClick:()=>{onChange(!checked)}},React.createElement("span",{className:Switch_default.thumb}))}return __toCommonJS(Switch_exports);})();
+
+return primitives.Switch }
 "use strict";
 (() => {
   var __create = Object.create;
@@ -1938,6 +1941,9 @@ If a code was sent, recover the original submission without changing it.`,
     password: "Password",
     twoFactorCode: "Verification or recovery code",
     twoFactorRestart: "Enter password again",
+    twoFactorTitle: "Two-step verification",
+    twoFactorHint: "Enter the verification code from your authenticator app, or a recovery code.",
+    confirmSignIn: "Confirm sign-in",
     passwordHint: "Only DSH Remote Web or self-hosted service accounts; not DeepSeek Harness official.",
     modeSavedNeedsAuthorization: "Mode saved. Authorize {role} before connecting. Existing registrations were kept.",
     modeSavedReused: "Mode saved. Existing registration reused. Restart Harness to apply.",
@@ -2103,6 +2109,7 @@ If a code was sent, recover the original submission without changing it.`,
     showAllClaudeWorkspaces: "Show all Claude workspaces",
     showAllHermesWorkspaces: "Show all Hermes workspaces",
     showAllKimiWorkspaces: "Show all Kimi workspaces",
+    showAllCustomAcpWorkspaces: "Show all {name} workspaces",
     showAllCopilotWorkspaces: "Show all Copilot workspaces",
     remoteModeLabel: "Remote mode \xB7 {name}",
     remoteNetworkP2p: "P2P",
@@ -2176,6 +2183,7 @@ If a code was sent, recover the original submission without changing it.`,
     startSignIn: "Start sign-in",
     allowControlCurrentDevice: "Allow control of this device",
     allowControlDevice: "Allow control of this device",
+    noConnectedDevices: "No devices connected",
     connectedClientCount: "{count} connected",
     checkAcp: "Check backend",
     checkingAcp: "Checking ACP\u2026",
@@ -2239,6 +2247,8 @@ If a code was sent, recover the original submission without changing it.`,
     scanWithProvider: "Scan to continue with {provider}",
     loadingLoginProviders: "Loading sign-in methods\u2026",
     retryLoginProviders: "Retry loading sign-in methods",
+    loginProvidersLoadFailed: "Could not load sign-in methods. Check your connection and try again.",
+    reloadSettings: "Reload settings",
     serverApplied: "Server address applied.",
     noLoginProviders: "QR sign-in is unavailable. Use email and password.",
     zhihuLogin: "Zhihu",
@@ -2252,6 +2262,7 @@ If a code was sent, recover the original submission without changing it.`,
     cancelServiceAddressEdit: "Cancel",
     accountPasswordLogin: "Password",
     qrLoginExpired: "This QR code expired. Refresh it to continue.",
+    qrLoginFailed: "Could not load the QR code. Check your connection and try again.",
     refreshQrCode: "Refresh QR code",
     codexVirtualWorkspace: "CodeX virtual workspace",
     cursorVirtualWorkspace: "Cursor virtual workspace",
@@ -2456,7 +2467,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     password: "\u5BC6\u7801",
     twoFactorCode: "\u9A8C\u8BC1\u7801\u6216\u6062\u590D\u7801",
     twoFactorRestart: "\u91CD\u65B0\u8F93\u5165\u5BC6\u7801",
-    passwordHint: "\u4EC5\u9650DSH Remote Web\u8D26\u53F7\u6216\u81EA\u6258\u7BA1\u670D\u52A1\u8D26\u53F7\uFF0C\u975E DeepSeek Harness\u5B98\u65B9\u3002",
+    twoFactorTitle: "\u4E8C\u6B21\u9A8C\u8BC1",
+    twoFactorHint: "\u8BF7\u8F93\u5165\u8EAB\u4EFD\u9A8C\u8BC1\u5668\u751F\u6210\u7684\u9A8C\u8BC1\u7801\uFF0C\u6216\u4F7F\u7528\u6062\u590D\u7801\u3002",
+    confirmSignIn: "\u786E\u8BA4\u767B\u5F55",
+    passwordHint: "\u4EC5\u9650DSH Remote Web\u6216\u81EA\u6258\u7BA1\u670D\u52A1\u8D26\u53F7\uFF0C\u975E DeepSeek Harness\u5B98\u65B9\u3002",
     modeSavedNeedsAuthorization: "\u6A21\u5F0F\u5DF2\u4FDD\u5B58\u3002\u8FDE\u63A5\u524D\u8BF7\u5148\u6388\u6743 {role}\uFF1B\u5DF2\u6709\u6CE8\u518C\u4FE1\u606F\u5DF2\u4FDD\u7559\u3002",
     modeSavedReused: "\u6A21\u5F0F\u5DF2\u4FDD\u5B58\u5E76\u590D\u7528\u5DF2\u6709\u6CE8\u518C\u4FE1\u606F\u3002\u91CD\u542F Harness \u540E\u751F\u6548\u3002",
     modeSavedOwnedRole: "\u6A21\u5F0F\u5DF2\u4FDD\u5B58\uFF0C\u5E76\u5DF2\u81EA\u52A8\u6388\u6743\u6B64\u81EA\u6709\u8BBE\u5907\u3002\u91CD\u542F Harness \u540E\u751F\u6548\u3002",
@@ -2621,6 +2635,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllClaudeWorkspaces: "\u663E\u793A\u5168\u90E8 Claude \u5DE5\u4F5C\u533A",
     showAllHermesWorkspaces: "\u663E\u793A\u5168\u90E8 Hermes \u5DE5\u4F5C\u533A",
     showAllKimiWorkspaces: "\u663E\u793A\u5168\u90E8 Kimi \u5DE5\u4F5C\u533A",
+    showAllCustomAcpWorkspaces: "\u663E\u793A\u5168\u90E8 {name} \u5DE5\u4F5C\u533A",
     showAllCopilotWorkspaces: "\u663E\u793A\u5168\u90E8 Copilot \u5DE5\u4F5C\u533A",
     remoteModeLabel: "\u8FDC\u7A0B\u6A21\u5F0F \xB7 {name}",
     remoteNetworkP2p: "P2P",
@@ -2694,6 +2709,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     startSignIn: "\u5F00\u59CB\u767B\u5F55",
     allowControlCurrentDevice: "\u5141\u8BB8\u63A7\u5236\u672C\u673A",
     allowControlDevice: "\u5141\u8BB8\u63A7\u5236\u672C\u673A",
+    noConnectedDevices: "\u6682\u65E0\u8BBE\u5907\u8FDE\u63A5",
     connectedClientCount: "{count} \u53F0\u5DF2\u8FDE\u63A5",
     checkAcp: "\u68C0\u6D4B\u540E\u7AEF",
     checkingAcp: "\u6B63\u5728\u68C0\u6D4B ACP\u2026",
@@ -2757,6 +2773,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     scanWithProvider: "\u4F7F\u7528 {provider} \u626B\u7801\u767B\u5F55",
     loadingLoginProviders: "\u6B63\u5728\u83B7\u53D6\u767B\u5F55\u65B9\u5F0F\u2026",
     retryLoginProviders: "\u91CD\u65B0\u83B7\u53D6\u767B\u5F55\u65B9\u5F0F",
+    loginProvidersLoadFailed: "\u83B7\u53D6\u767B\u5F55\u65B9\u5F0F\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002",
+    reloadSettings: "\u91CD\u65B0\u52A0\u8F7D\u8BBE\u7F6E",
     serverApplied: "Server \u5730\u5740\u5DF2\u751F\u6548\u3002",
     noLoginProviders: "\u6682\u65E0\u53EF\u7528\u7684\u626B\u7801\u767B\u5F55\u65B9\u5F0F\uFF0C\u8BF7\u4F7F\u7528\u90AE\u7BB1\u548C\u5BC6\u7801\u3002",
     zhihuLogin: "\u77E5\u4E4E",
@@ -2770,6 +2788,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     cancelServiceAddressEdit: "\u53D6\u6D88",
     accountPasswordLogin: "\u8D26\u53F7\u5BC6\u7801",
     qrLoginExpired: "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002",
+    qrLoginFailed: "\u65E0\u6CD5\u52A0\u8F7D\u4E8C\u7EF4\u7801\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002",
     refreshQrCode: "\u5237\u65B0\u4E8C\u7EF4\u7801",
     codexVirtualWorkspace: "CodeX \u5DE5\u4F5C\u533A",
     cursorVirtualWorkspace: "Cursor \u5DE5\u4F5C\u533A",
@@ -2974,6 +2993,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     password: "\u041F\u0430\u0440\u043E\u043B\u044C",
     twoFactorCode: "\u041A\u043E\u0434 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u0438\u043B\u0438 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F",
     twoFactorRestart: "\u0412\u0432\u0435\u0441\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C \u0437\u0430\u043D\u043E\u0432\u043E",
+    twoFactorTitle: "\u0414\u0432\u0443\u0445\u0444\u0430\u043A\u0442\u043E\u0440\u043D\u0430\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430",
+    twoFactorHint: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043A\u043E\u0434 \u0438\u0437 \u043F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u044F-\u0430\u0443\u0442\u0435\u043D\u0442\u0438\u0444\u0438\u043A\u0430\u0442\u043E\u0440\u0430 \u0438\u043B\u0438 \u043A\u043E\u0434 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F.",
+    confirmSignIn: "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C \u0432\u0445\u043E\u0434",
     passwordHint: "\u0422\u043E\u043B\u044C\u043A\u043E \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u044B DSH Remote Web \u0438\u043B\u0438 \u0441\u043E\u0431\u0441\u0442\u0432\u0435\u043D\u043D\u043E\u0433\u043E \u0441\u0435\u0440\u0432\u0438\u0441\u0430; \u043D\u0435 \u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0435 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u044B DeepSeek Harness.",
     modeSavedNeedsAuthorization: "\u0420\u0435\u0436\u0438\u043C \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D. \u041F\u0435\u0440\u0435\u0434 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u043C \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u0435 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044E ({role}). \u0421\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0435 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u044B.",
     modeSavedReused: "\u0420\u0435\u0436\u0438\u043C \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D, \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043D\u0430 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0430\u044F \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F. \u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 Harness, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C.",
@@ -3139,6 +3161,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllClaudeWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Claude",
     showAllHermesWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Hermes",
     showAllKimiWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Kimi",
+    showAllCustomAcpWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 {name}",
     showAllCopilotWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0432\u0441\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 Copilot",
     remoteModeLabel: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C \xB7 {name}",
     remoteNetworkP2p: "P2P",
@@ -3212,6 +3235,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     startSignIn: "\u041D\u0430\u0447\u0430\u0442\u044C \u0432\u0445\u043E\u0434",
     allowControlCurrentDevice: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u044D\u0442\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E\u043C",
     allowControlDevice: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u044D\u0442\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E\u043C",
+    noConnectedDevices: "\u041D\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D\u043D\u044B\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432",
     connectedClientCount: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E: {count}",
     checkAcp: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0431\u044D\u043A\u0435\u043D\u0434",
     checkingAcp: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 ACP\u2026",
@@ -3275,6 +3299,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     scanWithProvider: "\u041E\u0442\u0441\u043A\u0430\u043D\u0438\u0440\u0443\u0439\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0447\u0435\u0440\u0435\u0437 {provider}",
     loadingLoginProviders: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u0432 \u0432\u0445\u043E\u0434\u0430\u2026",
     retryLoginProviders: "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0443 \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u0432 \u0432\u0445\u043E\u0434\u0430",
+    loginProvidersLoadFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0441\u043F\u043E\u0441\u043E\u0431\u044B \u0432\u0445\u043E\u0434\u0430. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
+    reloadSettings: "\u041F\u0435\u0440\u0435\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
     serverApplied: "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u043F\u0440\u0438\u043C\u0435\u043D\u0451\u043D.",
     noLoginProviders: "\u0412\u0445\u043E\u0434 \u043F\u043E QR-\u043A\u043E\u0434\u0443 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u0418\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 email \u0438 \u043F\u0430\u0440\u043E\u043B\u044C.",
     zhihuLogin: "Zhihu",
@@ -3288,6 +3314,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     cancelServiceAddressEdit: "\u041E\u0442\u043C\u0435\u043D\u0430",
     accountPasswordLogin: "\u041F\u0430\u0440\u043E\u043B\u044C",
     qrLoginExpired: "\u0421\u0440\u043E\u043A \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F QR-\u043A\u043E\u0434\u0430 \u0438\u0441\u0442\u0451\u043A. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0433\u043E, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C.",
+    qrLoginFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C QR-\u043A\u043E\u0434. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
     refreshQrCode: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C QR-\u043A\u043E\u0434",
     codexVirtualWorkspace: "\u0412\u0438\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C CodeX",
     cursorVirtualWorkspace: "\u0412\u0438\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C Cursor",
@@ -3492,6 +3519,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     password: "\u041F\u0430\u0440\u043E\u043B\u044C",
     twoFactorCode: "\u041A\u043E\u0434 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F",
     twoFactorRestart: "\u0412\u0432\u0435\u0441\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C \u0437\u043D\u043E\u0432\u0443",
+    twoFactorTitle: "\u0414\u0432\u043E\u0444\u0430\u043A\u0442\u043E\u0440\u043D\u0430 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430",
+    twoFactorHint: "\u0412\u0432\u0435\u0434\u0456\u0442\u044C \u043A\u043E\u0434 \u0456\u0437 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u043D\u043A\u0443-\u0430\u0432\u0442\u0435\u043D\u0442\u0438\u0444\u0456\u043A\u0430\u0442\u043E\u0440\u0430 \u0430\u0431\u043E \u043A\u043E\u0434 \u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F.",
+    confirmSignIn: "\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438 \u0432\u0445\u0456\u0434",
     passwordHint: "\u041B\u0438\u0448\u0435 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0456 \u0437\u0430\u043F\u0438\u0441\u0438 DSH Remote Web \u0430\u0431\u043E \u0432\u043B\u0430\u0441\u043D\u043E\u0433\u043E \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u043E\u0433\u043E \u0441\u0435\u0440\u0432\u0456\u0441\u0443; \u043D\u0435 \u043E\u0444\u0456\u0446\u0456\u0439\u043D\u0456 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0456 \u0437\u0430\u043F\u0438\u0441\u0438 DeepSeek Harness.",
     modeSavedNeedsAuthorization: "\u0420\u0435\u0436\u0438\u043C \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E. \u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0443\u0439\u0442\u0435 {role} \u043F\u0435\u0440\u0435\u0434 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F\u043C. \u041D\u0430\u044F\u0432\u043D\u0456 \u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u0457 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     modeSavedReused: "\u0420\u0435\u0436\u0438\u043C \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E. \u0412\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u043D\u043E \u043D\u0430\u044F\u0432\u043D\u0443 \u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u044E. \u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C Harness, \u0449\u043E\u0431 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0432\u0430\u0442\u0438.",
@@ -3657,6 +3687,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     showAllClaudeWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Claude",
     showAllHermesWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Hermes",
     showAllKimiWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Kimi",
+    showAllCustomAcpWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 {name}",
     showAllCopilotWorkspaces: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0432\u0441\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 Copilot",
     remoteModeLabel: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0439 \u0440\u0435\u0436\u0438\u043C \xB7 {name}",
     remoteNetworkP2p: "P2P",
@@ -3730,6 +3761,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     startSignIn: "\u041F\u043E\u0447\u0430\u0442\u0438 \u0432\u0445\u0456\u0434",
     allowControlCurrentDevice: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0446\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0454\u043C",
     allowControlDevice: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0446\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0454\u043C",
+    noConnectedDevices: "\u041D\u0435\u043C\u0430\u0454 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432",
     connectedClientCount: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E: {count}",
     checkAcp: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u0431\u0435\u043A\u0435\u043D\u0434",
     checkingAcp: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 ACP\u2026",
@@ -3793,6 +3825,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     scanWithProvider: "\u0412\u0456\u0434\u0441\u043A\u0430\u043D\u0443\u0439\u0442\u0435, \u0449\u043E\u0431 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u0447\u0435\u0440\u0435\u0437 {provider}",
     loadingLoginProviders: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0441\u043F\u043E\u0441\u043E\u0431\u0456\u0432 \u0432\u0445\u043E\u0434\u0443\u2026",
     retryLoginProviders: "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0438 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0441\u043F\u043E\u0441\u043E\u0431\u0456\u0432 \u0432\u0445\u043E\u0434\u0443",
+    loginProvidersLoadFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0441\u043F\u043E\u0441\u043E\u0431\u0438 \u0432\u0445\u043E\u0434\u0443. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0442\u0430 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0441\u043F\u0440\u043E\u0431\u0443.",
+    reloadSettings: "\u041F\u0435\u0440\u0435\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F",
     serverApplied: "\u0410\u0434\u0440\u0435\u0441\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0430\u043D\u043E.",
     noLoginProviders: "\u0412\u0445\u0456\u0434 \u0447\u0435\u0440\u0435\u0437 QR-\u043A\u043E\u0434 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439. \u0412\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u0439\u0442\u0435 \u0435\u043B. \u043F\u043E\u0448\u0442\u0443 \u0439 \u043F\u0430\u0440\u043E\u043B\u044C.",
     zhihuLogin: "Zhihu",
@@ -3806,6 +3840,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     cancelServiceAddressEdit: "\u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438",
     accountPasswordLogin: "\u041F\u0430\u0440\u043E\u043B\u044C",
     qrLoginExpired: "\u0422\u0435\u0440\u043C\u0456\u043D \u0434\u0456\u0457 \u0446\u044C\u043E\u0433\u043E QR-\u043A\u043E\u0434\u0443 \u043C\u0438\u043D\u0443\u0432. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0439\u043E\u0433\u043E, \u0449\u043E\u0431 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438.",
+    qrLoginFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 QR-\u043A\u043E\u0434. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0442\u0430 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0441\u043F\u0440\u043E\u0431\u0443.",
     refreshQrCode: "\u041E\u043D\u043E\u0432\u0438\u0442\u0438 QR-\u043A\u043E\u0434",
     codexVirtualWorkspace: "\u0412\u0456\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440 CodeX",
     cursorVirtualWorkspace: "\u0412\u0456\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440 Cursor",
@@ -3876,9 +3911,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return mode === "enter-send" || event.key !== "Enter" || event.altKey ? "default" : mode === "enter-newline" ? event.shiftKey ? "default" : event.ctrlKey || event.metaKey ? "send" : "newline" : event.ctrlKey || event.metaKey ? event.shiftKey ? "default" : "newline" : "default";
   }
   function isComposerEditable(target) {
-    if (!(target instanceof Element) || target.closest("[data-composer-card]") === null) return !1;
-    let element = target;
-    return element.tagName === "TEXTAREA" || element.tagName === "INPUT" || element.isContentEditable === !0 || target.closest('[contenteditable="true"]') !== null;
+    return !(target instanceof Element) || target.closest("[data-composer-card]") === null || target.closest('[aria-expanded="true"][role="combobox"], [aria-activedescendant]') !== null || target.tagName === "INPUT" ? !1 : target.tagName === "TEXTAREA" ? !target.readOnly : target.isContentEditable === !0;
   }
   function dispatchComposerEnter(target) {
     let event = new KeyboardEvent("keydown", {
@@ -3901,7 +3934,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function insertComposerNewline(target) {
     let element = target;
-    if (element.tagName === "TEXTAREA" || element.tagName === "INPUT") {
+    if (element.tagName === "TEXTAREA") {
       let value = element.value ?? "", start = typeof element.selectionStart == "number" ? element.selectionStart : value.length, end = typeof element.selectionEnd == "number" ? element.selectionEnd : start, next = `${value.slice(0, start)}
 ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = prototype === null ? void 0 : Object.getOwnPropertyDescriptor(prototype, "value")?.set;
       setter !== void 0 ? setter.call(element, next) : element.value = next;
@@ -3945,7 +3978,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     let synthetic = !1, onKeyDown = (event) => {
       if (synthetic) return;
       let mode = preference.read();
-      if (mode === "enter-send" || event.isComposing || event.keyCode === 229 || event.altKey || !isComposerEditable(event.target)) return;
+      if (mode === "enter-send" || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || !isComposerEditable(event.target)) return;
       let action = composerKeyAction(mode, event);
       if (action === "default") return;
       event.preventDefault(), event.stopImmediatePropagation();
@@ -4449,6 +4482,8 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       pending: pending !== void 0,
       ready: pending === void 0 || code.trim().length > 0,
       verification: pending === void 0 ? void 0 : { ...pending, code },
+      code,
+      setCode,
       clear,
       handle(error) {
         let failure = error;
@@ -4923,6 +4958,98 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     }
   }
 
+  // packages/plugin/src/client/login.ts
+  init_page_globals();
+  function handleLoginTabKeyDown(event, tabs, activeId) {
+    if (tabs.length === 0) return;
+    let current = Math.max(0, tabs.findIndex((tab) => tab.id === activeId)), enabled = tabs.filter((tab) => tab.disabled !== !0);
+    if (enabled.length === 0) return;
+    let target;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        target = enabled[(enabled.findIndex((tab) => tab.id === tabs[current]?.id) + 1 + enabled.length) % enabled.length];
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        target = enabled[(Math.max(0, enabled.findIndex((tab) => tab.id === tabs[current]?.id)) - 1 + enabled.length) % enabled.length];
+        break;
+      case "Home":
+        target = enabled[0];
+        break;
+      case "End":
+        target = enabled[enabled.length - 1];
+        break;
+      default:
+        return;
+    }
+    target !== void 0 && (event.preventDefault(), target.select(), pageDocument.getElementById(target.id)?.focus());
+  }
+  function loginLoading(React, label) {
+    return React.createElement(
+      "div",
+      { className: "dshRemoteLoginProgress", role: "status" },
+      React.createElement("span", { className: "dshRemoteLoginLoader", "aria-hidden": !0 }),
+      label
+    );
+  }
+  function loginQrPlaceholder(React, label) {
+    return React.createElement("div", { className: "dshRemoteQrPlaceholder" }, loginLoading(React, label));
+  }
+  function loginQr(React, t, props) {
+    let { tab, scanLabel, session, image, failed, expired } = props, panel = { className: "dshRemoteQrLogin", role: "tabpanel", id: `${tab}-panel`, "aria-labelledby": `${tab}-tab` };
+    if (failed || expired)
+      return React.createElement(
+        "div",
+        panel,
+        React.createElement(
+          "div",
+          { className: "dshRemoteQrInstructions" },
+          React.createElement("strong", null, scanLabel),
+          React.createElement(
+            "p",
+            { className: failed ? "dshRemoteError" : void 0, role: failed ? "alert" : "status" },
+            expired ? t("qrLoginExpired") : props.reason || t("qrLoginFailed")
+          )
+        ),
+        React.createElement("button", {
+          type: "button",
+          className: "dshRemoteReconnect dshRemoteSave",
+          disabled: props.disabled,
+          onClick: props.retry
+        }, t(expired ? "refreshQrCode" : "retryLoginProviders"))
+      );
+    let ready = session !== void 0 && image !== void 0;
+    return React.createElement(
+      "div",
+      panel,
+      ready ? React.createElement(
+        "a",
+        {
+          className: "dshRemoteQrOpen",
+          href: session.scanUrl,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          "aria-label": t("openInBrowser")
+        },
+        React.createElement("img", { src: image, width: 200, height: 200, alt: scanLabel }),
+        React.createElement("span", null, t("openInBrowser"), " \u2197")
+      ) : loginQrPlaceholder(React, t("checkingConnection")),
+      React.createElement(
+        "div",
+        { className: "dshRemoteQrInstructions" },
+        React.createElement("strong", null, scanLabel),
+        React.createElement("p", null, t("scanLoginHint"))
+      ),
+      React.createElement(
+        "div",
+        { className: "dshRemoteLoginProgress", role: "status" },
+        ready ? React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }) : null,
+        ready ? t("loginWaitingAuthorization") : null
+      )
+    );
+  }
+
   // packages/plugin/src/client/pairing.ts
   function createHostPairingPanel(React) {
     return function(props) {
@@ -5037,7 +5164,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         let timer = setInterval(() => setNow(Date.now()), 1e3);
         return () => clearInterval(timer);
       }, [active, view?.expiresAt]);
-      let remaining = view === void 0 ? 0 : Math.max(0, Math.ceil((new Date(view.expiresAt).getTime() - now) / 1e3)), remainingText = `${Math.floor(remaining / 60).toString().padStart(2, "0")}:${(remaining % 60).toString().padStart(2, "0")}`, retry = locked || view?.canRetry || view?.state === "approved", status = view === void 0 ? "pairingHint" : view.state === "created" ? "pairingScan" : view.state === "claimed" ? "pairingEnter" : view.state === "completed" ? "pairingComplete" : view.state === "approved" ? "pairingPending" : "pairingClosed", instructionLines = t(status).split(`
+      let remaining = view === void 0 ? 0 : Math.max(0, Math.ceil((new Date(view.expiresAt).getTime() - now) / 1e3)), remainingText = `${Math.floor(remaining / 60).toString().padStart(2, "0")}:${(remaining % 60).toString().padStart(2, "0")}`, retry = locked || view?.canRetry || view?.state === "approved", generating = busy && !active && view?.state !== "completed", scanning = generating || view?.state === "created", status = scanning ? "pairingScan" : view === void 0 ? "pairingHint" : view.state === "claimed" ? "pairingEnter" : view.state === "completed" ? "pairingComplete" : view.state === "approved" ? "pairingPending" : "pairingClosed", instructionLines = t(status).split(`
 `), countdown = active ? React.createElement("span", { className: "dshRemotePairingCountdown", role: "timer" }, remaining > 0 ? t("pairingExpires", { time: remainingText }) : t("pairingExpired")) : null;
       return React.createElement(
         "section",
@@ -5045,29 +5172,50 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         React.createElement(
           "div",
           { className: "dshRemotePairingHeading" },
-          React.createElement("p", { role: "status", "aria-live": "polite", className: "dshRemotePairingInstructions" }, ...instructionLines.flatMap((line, lineIndex) => [React.createElement("span", { key: lineIndex, className: lineIndex === 0 ? "dshRemotePairingInstructionPrimary" : "dshRemotePairingInstructionSecondary" }, ...line.split("DSH Go").flatMap((part, index) => index === 0 ? [part] : [React.createElement("a", { key: index, href: "https://github.com/ccch1mneyyy/dsh-go", target: "_blank", rel: "noopener noreferrer" }, "DSH Go"), part])), lineIndex < instructionLines.length - 1 ? React.createElement("br", { key: `break-${lineIndex}` }) : null])),
+          React.createElement(
+            "p",
+            { role: "status", className: "dshRemotePairingInstructions" },
+            ...instructionLines.map((line, lineIndex) => React.createElement(
+              "span",
+              {
+                key: lineIndex,
+                className: lineIndex === 0 ? "dshRemotePairingInstructionPrimary" : "dshRemotePairingInstructionSecondary"
+              },
+              ...line.split("DSH Go").flatMap((part, index) => index === 0 ? [part] : [React.createElement("a", {
+                key: index,
+                href: "https://github.com/ccch1mneyyy/dsh-go",
+                target: "_blank",
+                rel: "noopener noreferrer"
+              }, "DSH Go"), part])
+            ))
+          ),
           active && view?.state !== "created" ? countdown : null
         ),
         props.disabled ? React.createElement("p", null, t("pairingSaveServer")) : null,
-        image === void 0 ? null : React.createElement("img", { src: image, width: 200, height: 200, alt: t("pairingQr"), className: "dshRemotePairingQr" }),
-        view?.state !== "created" ? null : React.createElement(
+        scanning ? generating || image === void 0 ? error === void 0 ? loginQrPlaceholder(React, t("pairingBusy")) : null : React.createElement("img", { src: image, width: 200, height: 200, alt: t("pairingQr"), className: "dshRemotePairingQr" }) : null,
+        scanning ? React.createElement(
           "div",
           { className: "dshRemotePairingQrActions" },
           countdown,
-          React.createElement("button", {
+          generating ? null : React.createElement("button", {
             type: "button",
             className: "dshRemoteDiscard",
             disabled: busy || props.disabled,
             onClick: () => void run("cancel")
           }, t(busy ? "pairingBusy" : "pairingCancel"))
+        ) : null,
+        generating || view?.mobile === void 0 ? null : React.createElement(
+          "p",
+          { className: "dshRemotePairingIdentity" },
+          React.createElement("strong", null, view.mobile.name),
+          React.createElement("code", null, view.mobile.fingerprint)
         ),
-        view?.mobile === void 0 ? null : React.createElement("p", { className: "dshRemotePairingIdentity" }, React.createElement("strong", null, view.mobile.name), React.createElement("br"), React.createElement("code", null, view.mobile.fingerprint)),
         view?.state !== "claimed" || retry ? null : React.createElement(
           "form",
           { className: "dshRemotePairingCodeForm", onSubmit: (event) => {
             event.preventDefault(), event.nativeEvent?.isTrusted && /^[0-9]{8}$/.test(code) && run("confirm");
           } },
-          React.createElement("label", null, t("pairingCode"), React.createElement("input", {
+          React.createElement("label", null, React.createElement("input", {
             type: "text",
             inputMode: "numeric",
             autoComplete: "off",
@@ -5075,6 +5223,8 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             maxLength: 8,
             value: code,
             disabled: busy,
+            placeholder: t("pairingCode"),
+            "aria-label": t("pairingCode"),
             onChange: (event) => setCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 8))
           })),
           React.createElement("p", { className: "dshRemotePairingCodeWarning" }, t("pairingWarning")),
@@ -5099,12 +5249,12 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             disabled: busy || props.disabled,
             onClick: () => void finish()
           }, t(busy ? "pairingBusy" : "pairingDone")) : null,
-          active || view?.state === "completed" ? null : React.createElement("button", {
+          generating || active || view?.state === "completed" ? null : React.createElement("button", {
             type: "button",
             className: "dshRemoteSave",
-            disabled: busy || props.disabled || !props.serverUrl,
-            onClick: () => void run(active ? "cancel" : "start")
-          }, t(busy ? "pairingBusy" : active ? "pairingCancel" : "pairingStart"))
+            disabled: props.disabled || !props.serverUrl,
+            onClick: () => void run("start")
+          }, t("pairingStart"))
         )
       );
     };
@@ -5710,7 +5860,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       }, [props.composerKeys]);
       let [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
-      }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
+      }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [completionFailed, setCompletionFailed] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
         association !== void 0 && setSignInOpen(!1);
       }, [association]);
@@ -5817,11 +5967,9 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             margin: 1,
             errorCorrectionLevel: "L"
           });
-          !active || run !== qrFlowRun.current || (setQrSession(session), setQrImage(image));
+          !active || run !== qrFlowRun.current || (setQrBusy(!1), setQrSession(session), setQrImage(image));
         }).catch((reason) => {
-          !active || run !== qrFlowRun.current || (setQrFailed(!0), reportError(reason));
-        }).finally(() => {
-          active && run === qrFlowRun.current && setQrBusy(!1);
+          !active || run !== qrFlowRun.current || (setQrBusy(!1), setQrFailed(!0), reportError(reason));
         }), () => {
           active = !1;
         };
@@ -5842,10 +5990,10 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       }, [signInOpen, loginMethod, qrSession, savingServer, serverDirty]), React.useEffect(() => {
         if (!signInOpen || savingServer || serverDirty || !qrCompleted) return;
         let active = !0;
-        return setError(void 0), props.control("settings.get").then((view) => {
+        return setCompletionFailed(!1), setError(void 0), props.control("settings.get").then((view) => {
           active && (applyView(view), setSignInOpen(!1), setQrCompleted(!1), setLoginPassword(""), setNotice({ key: "authorizationComplete" }));
         }).catch((reason) => {
-          active && reportError(reason);
+          active && (setCompletionFailed(!0), reportError(reason));
         }), () => {
           active = !1;
         };
@@ -6787,24 +6935,37 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         }, `+ ${t("addCustomAcp")}`) : null
       );
       if (props.view === "summary") return React.createElement("span", null, t("pluginDescription"));
-      let orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), qrLoginTab = (provider) => React.createElement("button", {
+      let orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), singlePasswordOnly = !providersLoading && !pairingAvailable && oauthProviders.length === 0, loginTabs = [
+        ...pairingAvailable ? [{ id: "dsh-remote-settings-device-pairing-tab", disabled: busy, select: () => selectLoginMethod("device_pairing") }] : [],
+        ...orderedQrProviders.map((provider) => ({
+          id: `dsh-remote-settings-oauth:${provider.id}-tab`,
+          disabled: busy,
+          select: () => selectLoginMethod(`oauth:${provider.id}`)
+        })),
+        ...providersLoading ? [] : [{
+          id: "dsh-remote-settings-password-tab",
+          disabled: busy,
+          select: () => selectLoginMethod("password")
+        }]
+      ], activeLoginTabId = loginMethod === "device_pairing" && pairingAvailable ? "dsh-remote-settings-device-pairing-tab" : loginMethod.startsWith("oauth:") && selectedProvider !== void 0 ? `dsh-remote-settings-${loginMethod}-tab` : passwordVisible ? "dsh-remote-settings-password-tab" : void 0, onLoginTabKeyDown = (event) => handleLoginTabKeyDown(event, loginTabs, activeLoginTabId), qrLoginTab = (provider) => React.createElement("button", {
         key: provider.id,
         type: "button",
         role: "tab",
         id: `dsh-remote-settings-oauth:${provider.id}-tab`,
         "aria-selected": loginMethod === `oauth:${provider.id}`,
         "aria-controls": `dsh-remote-settings-oauth:${provider.id}-panel`,
+        tabIndex: activeLoginTabId === `dsh-remote-settings-oauth:${provider.id}-tab` ? 0 : -1,
         className: loginMethod === `oauth:${provider.id}` ? "isActive" : "",
         disabled: busy,
+        onKeyDown: onLoginTabKeyDown,
         onClick: () => selectLoginMethod(`oauth:${provider.id}`)
       }, provider.displayName), inlineSignIn = !signInOpen || association !== void 0 ? null : React.createElement(
         "div",
         {
           id: "dsh-remote-inline-signin",
-          className: "dshRemoteInlineSignIn"
+          className: `dshRemoteInlineSignIn${singlePasswordOnly ? " isSinglePassword" : ""}`
         },
-        serverDirty && loginMethod !== "device_pairing" ? React.createElement("p", { className: "dshRemoteSettingsState", role: "status" }, t("saveServerBeforeLogin")) : null,
-        React.createElement(
+        providersLoading && !pairingAvailable || singlePasswordOnly ? null : React.createElement(
           "div",
           { className: "dshRemoteLoginTabs", role: "tablist", "aria-label": t("signInAccount") },
           pairingAvailable ? React.createElement("button", {
@@ -6813,30 +6974,34 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             id: "dsh-remote-settings-device-pairing-tab",
             "aria-selected": loginMethod === "device_pairing",
             "aria-controls": "dsh-remote-settings-device-pairing-panel",
+            tabIndex: activeLoginTabId === "dsh-remote-settings-device-pairing-tab" ? 0 : -1,
             className: loginMethod === "device_pairing" ? "isActive" : "",
             disabled: busy,
+            onKeyDown: onLoginTabKeyDown,
             onClick: () => selectLoginMethod("device_pairing")
           }, t("pairingLoginTab")) : null,
           ...orderedQrProviders.map(qrLoginTab),
-          React.createElement("button", {
+          providersLoading ? null : React.createElement("button", {
             type: "button",
             role: "tab",
             id: "dsh-remote-settings-password-tab",
             "aria-selected": passwordVisible,
             "aria-controls": "dsh-remote-settings-password-panel",
+            tabIndex: activeLoginTabId === "dsh-remote-settings-password-tab" ? 0 : -1,
             className: passwordVisible ? "isActive" : "",
             disabled: busy,
+            onKeyDown: onLoginTabKeyDown,
             onClick: () => selectLoginMethod("password")
           }, t("accountPasswordLogin"))
         ),
         React.createElement(
           "div",
           { className: "dshRemoteLoginContent" },
-          providersLoading && loginMethod !== "device_pairing" ? React.createElement("p", { className: "dshRemoteSettingsState", role: "status" }, t("loadingLoginProviders")) : null,
-          providersFailed ? React.createElement(
+          savingServer ? loginLoading(React, t("saving")) : serverDirty && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status" }, t("saveServerBeforeLogin")) : providersLoading && loginMethod !== "device_pairing" ? loginLoading(React, t("loadingLoginProviders")) : null,
+          providersFailed && !savingServer && !serverDirty ? React.createElement(
             "p",
-            { className: "dshRemoteSettingsState", role: "status" },
-            t("noLoginProviders"),
+            { role: "status", className: "dshRemoteLoginNote dshRemoteLoginFailure" },
+            t("loginProvidersLoadFailed"),
             " ",
             React.createElement("button", {
               type: "button",
@@ -6844,6 +7009,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
               onClick: () => setProviderReload((value) => value + 1)
             }, t("retryLoginProviders"))
           ) : null,
+          !savingServer && !serverDirty && !providersLoading && !providersFailed && oauthProviders.length === 0 && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status", className: "dshRemoteLoginNote" }, t("noLoginProviders")) : null,
           loginMethod === "device_pairing" && pairingAvailable ? React.createElement(
             "div",
             { role: "tabpanel", id: "dsh-remote-settings-device-pairing-panel", "aria-labelledby": "dsh-remote-settings-device-pairing-tab" },
@@ -6851,17 +7017,46 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
               let view = await props.control("settings.get");
               applyView(view), setSignInOpen(!1), props.onSignIn?.();
             } })
-          ) : passwordVisible ? React.createElement(
+          ) : providersLoading ? null : passwordVisible ? React.createElement(
             "div",
             {
               className: "dshRemoteClientLogin",
-              role: "tabpanel",
               id: "dsh-remote-settings-password-panel",
-              "aria-labelledby": "dsh-remote-settings-password-tab"
+              role: singlePasswordOnly ? void 0 : "tabpanel",
+              "aria-labelledby": singlePasswordOnly ? void 0 : "dsh-remote-settings-password-tab"
             },
-            verification.fields(
-              t,
-              busy,
+            verification.pending ? React.createElement(
+              React.Fragment,
+              null,
+              React.createElement(
+                "div",
+                { className: "dshRemoteSecondFactorHeader" },
+                React.createElement("strong", { className: "dshRemoteSecondFactorTitle" }, t("twoFactorTitle")),
+                React.createElement("p", { className: "dshRemoteSecondFactorHint" }, t("twoFactorHint"))
+              ),
+              React.createElement("input", {
+                value: verification.code,
+                disabled: busy,
+                autoComplete: "one-time-code",
+                maxLength: 64,
+                placeholder: t("twoFactorCode"),
+                "aria-label": t("twoFactorCode"),
+                onChange: (event) => verification.setCode(event.target.value)
+              }),
+              React.createElement("button", {
+                type: "button",
+                disabled: busy || !verification.ready,
+                onClick: () => void signInClient()
+              }, t(busy ? "signingIn" : "confirmSignIn")),
+              React.createElement("button", {
+                type: "button",
+                className: "dshRemoteSecondaryAction",
+                disabled: busy,
+                onClick: () => verification.clear()
+              }, t("twoFactorRestart"))
+            ) : React.createElement(
+              React.Fragment,
+              null,
               React.createElement("input", {
                 type: "email",
                 value: loginEmail,
@@ -6879,93 +7074,44 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                 placeholder: t("password"),
                 "aria-label": t("password"),
                 onChange: (event) => setLoginPassword(event.target.value)
-              })
-            ),
+              }),
+              React.createElement("button", {
+                type: "button",
+                disabled: busy || loginEmail.trim() === "" || loginPassword === "",
+                onClick: () => void signInClient()
+              }, t(busy ? "signingIn" : "startSignIn")),
+              React.createElement("p", { className: "dshRemotePasswordHint" }, t("passwordHint"))
+            )
+          ) : savingServer || serverDirty || selectedProvider === void 0 ? null : qrCompleted ? React.createElement("div", {
+            className: "dshRemoteQrLogin",
+            role: "tabpanel",
+            id: `dsh-remote-settings-${loginMethod}-panel`,
+            "aria-labelledby": `dsh-remote-settings-${loginMethod}-tab`
+          }, completionFailed ? React.createElement(
+            "div",
+            { className: "dshRemoteQrReload" },
+            React.createElement("p", { className: "dshRemoteError", role: "alert" }, error ?? ""),
             React.createElement("button", {
               type: "button",
-              disabled: busy || (verification.pending ? !verification.ready : loginEmail.trim() === "" || loginPassword === ""),
-              onClick: () => void signInClient()
-            }, t(busy ? "signingIn" : "startSignIn")),
-            React.createElement("p", { className: "dshRemotePasswordHint" }, t("passwordHint"))
-          ) : !savingServer && !serverDirty && selectedProvider !== void 0 ? React.createElement(
-            "div",
-            {
-              className: "dshRemoteQrLogin",
-              role: "tabpanel",
-              id: `dsh-remote-settings-${loginMethod}-panel`,
-              "aria-labelledby": `dsh-remote-settings-${loginMethod}-tab`
-            },
-            qrCompleted ? React.createElement(
-              "div",
-              { className: "dshRemoteInlineSignInQrState" },
-              React.createElement(
-                "div",
-                { className: "dshRemoteLoginProgress", role: "status", "aria-live": "polite" },
-                React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }),
-                t("loginLoadingSettings")
-              ),
-              React.createElement("button", {
-                type: "button",
-                className: "dshRemoteReconnect",
-                disabled: busy,
-                onClick: () => {
-                  setError(void 0), setCompletionReload((v) => v + 1);
-                }
-              }, t("retryLoginProviders"))
-            ) : qrFailed ? React.createElement(
-              "div",
-              { className: "dshRemoteInlineSignInQrState" },
-              React.createElement("p", null, t("retryLoginProviders")),
-              React.createElement("button", {
-                type: "button",
-                className: "dshRemoteReconnect",
-                disabled: qrBusy,
-                onClick: () => {
-                  setQrFailed(!1), setQrExpired(!1), setQrSession(void 0), setQrImage(void 0);
-                }
-              }, t("retryLoginProviders"))
-            ) : qrExpired ? React.createElement(
-              "div",
-              { className: "dshRemoteInlineSignInQrState" },
-              React.createElement("p", null, t("qrLoginExpired")),
-              React.createElement("button", {
-                type: "button",
-                className: "dshRemoteReconnect",
-                disabled: qrBusy,
-                onClick: () => {
-                  setQrExpired(!1), setQrFailed(!1), setQrSession(void 0), setQrImage(void 0);
-                }
-              }, t("refreshQrCode"))
-            ) : qrImage === void 0 ? React.createElement(
-              "div",
-              { className: "dshRemoteQrPlaceholder", "aria-busy": qrBusy },
-              React.createElement("span", null, t("checkingConnection"))
-            ) : qrSession !== void 0 ? React.createElement(
-              "a",
-              {
-                className: "dshRemoteQrOpen",
-                href: qrSession.scanUrl,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                "aria-label": t("openInBrowser")
-              },
-              React.createElement("img", {
-                src: qrImage,
-                width: 184,
-                height: 184,
-                alt: scanLabel
-              }),
-              React.createElement("span", null, t("openInBrowser"), " \u2197")
-            ) : null,
-            React.createElement("strong", null, scanLabel),
-            React.createElement("p", null, t("scanLoginHint")),
-            !qrCompleted && !qrFailed && !qrExpired && (qrBusy || qrSession !== void 0) ? React.createElement(
-              "div",
-              { className: "dshRemoteLoginProgress", role: "status", "aria-live": "polite" },
-              React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }),
-              t("loginWaitingAuthorization")
-            ) : null
-          ) : null
+              className: "dshRemoteReconnect dshRemoteSave",
+              disabled: busy,
+              onClick: () => {
+                setError(void 0), setCompletionReload((v) => v + 1);
+              }
+            }, t("reloadSettings"))
+          ) : loginLoading(React, t("loginLoadingSettings"))) : loginQr(React, t, {
+            tab: `dsh-remote-settings-${loginMethod}`,
+            scanLabel,
+            session: qrSession,
+            image: qrImage,
+            failed: qrFailed,
+            expired: qrExpired,
+            disabled: qrBusy,
+            reason: error,
+            retry: () => {
+              setError(void 0), setQrFailed(!1), setQrExpired(!1), setQrSession(void 0), setQrImage(void 0);
+            }
+          })
         ),
         React.createElement(
           "div",
@@ -7015,6 +7161,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             null,
             React.createElement("a", {
               href: savedServerUrl ?? serverUrl,
+              title: savedServerUrl ?? serverUrl,
               target: "_blank",
               rel: "noreferrer"
             }, savedServerUrl ?? serverUrl),
@@ -7220,7 +7367,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             ),
             inlineSignIn,
             writable ? null : React.createElement("p", { className: "dshRemoteError" }, t("readOnly")),
-            error !== void 0 || notice !== void 0 ? React.createElement(
+            (error !== void 0 || notice !== void 0) && !(inlineSignIn && !serverDirty && !savingServer && (qrFailed && selectedProvider !== void 0 || qrCompleted && completionFailed)) ? React.createElement(
               "div",
               { className: "dshRemoteSettingsFooter" },
               React.createElement("p", {
@@ -7327,8 +7474,6 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       ".dshRemoteWebFooter a:is(:hover,:focus-visible){color:var(--dsw-alias-brand-primary,LinkText);text-decoration:underline}",
       ".dshRemoteWebFooter button{appearance:none;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer;pointer-events:auto}.dshRemoteWebFooter button:hover{background:transparent;color:var(--dsw-alias-label-primary)}.dshRemoteWebFooter button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}",
       "@media(any-pointer:coarse){.dshRemoteWebFooter button{width:44px;height:44px}.dshRemoteWebFooter button svg{width:14px;height:14px}}",
-      ".dshRemoteConnectedPanelHeader{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px}.dshRemoteConnectedPanelHeader .dshRemoteConnectedPanelTitle{margin-bottom:0}",
-      ".dshRemoteHostNameLine{display:flex;align-items:center;flex-wrap:wrap;gap:8px}",
       ".dshRemoteServerNotice{font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}.dshRemoteServerNotice.isWarning{color:var(--dsw-alias-state-warning-primary,#946200)}.dshRemoteServerNotice.isError{color:var(--dsw-alias-state-error-primary)}.dshRemoteServerNotice.isRestored{color:var(--dsw-alias-state-success-primary)}",
       // Browser navigation still targets the Desktop machine until Harness exposes
       // a Remote URL resolver. Hide the native guide entry in Remote mode only.
@@ -7357,6 +7502,9 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       // 9px inline paint inset and a 2px inline margin (4px between neighbours).
       ".dshRemoteSidebarEntry{box-sizing:border-box;flex:none;width:36px;min-width:36px;display:block;margin:4px 2px}.dshRemoteSidebarEntry .dshRemoteModeButton{box-sizing:border-box;width:36px;height:36px;min-height:36px;justify-content:center;gap:0;padding:0;border-radius:var(--dsw-radius-md,12px)}.dshRemoteSidebarEntry.isWide{flex:0 1 auto;width:fit-content;min-width:36px;max-width:100%;height:42px}.dshRemoteSidebarEntry.isWide .dshRemoteModeButton{width:auto;max-width:100%;min-width:0;height:42px;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);padding:0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;border-radius:var(--dsw-radius-md,12px);font:inherit;font-size:14px;line-height:22px;text-align:start}.dshRemoteSidebarLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dshRemoteSidebarEntry.isRail{height:36px}.dshRemoteSidebarEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}.dshRemoteSidebarEntry .dshRemoteModeButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.dshRemoteSidebarEntry .dshRemoteModeButton:disabled{opacity:.45;cursor:default}",
       ".dshRemoteSidebarEntry.isWide.isActive .dshRemoteSidebarLabel{max-width:170px}",
+      // Paint the standard entry above the preceding positioned session scroller
+      // and its bottom fade, without changing the host footer or its neighbours.
+      ".dshRemoteSidebarEntry:not(.isAccountRow){position:relative;z-index:0}",
       // Share the row with neighbouring actions. In Compact mode the portal
       // wrapper, rather than the entry itself, is the account row's flex item.
       ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow),span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}",
@@ -7383,218 +7531,25 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       ".dshRemoteSessionHeader.dshRemoteHeaderSeat{position:static;inset:auto;transform:none;max-width:min(40vw,360px);min-width:0;flex:0 1 auto}.dshRemoteHeaderSeat .dshRemoteSessionTarget{max-width:140px}.dshRemoteHeaderSeat .dshRemoteNetwork{min-width:0;overflow:hidden;text-overflow:ellipsis}@container(max-width:760px){.dshRemoteHeaderSeat .dshRemoteSessionTarget{display:none}}@container(max-width:480px){.dshRemoteHeaderSeat>svg{display:none}.dshRemoteSessionHeader.dshRemoteHeaderSeat{gap:4px}}",
       ".dshRemoteHostReferencePanel{position:fixed;z-index:2147483000;top:56px;right:20px;bottom:auto;width:min(380px,calc(100vw - 40px));box-sizing:border-box;padding:16px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px var(--dsw-alias-shadow-l2);}.dshRemoteHostReferencePanel header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.dshRemoteHostReferencePanel header button{border:0;background:transparent;color:inherit;font-size:20px;cursor:pointer}.dshRemoteHostReferencePanel dl{margin:0}.dshRemoteHostReferencePanel dl>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteHostReferencePanel dt{color:var(--dsw-alias-label-tertiary)}.dshRemoteHostReferencePanel dd{margin:0;overflow-wrap:anywhere}.dshRemoteHostReferencePanel .isMono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}",
       ".dshRemoteModeButton:focus-visible,.dshRemotePage button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}",
-      // Remote popup (page-scoped): chrome, host list, footer, login and workspace picker.
-      `.dshRemotePage{box-sizing:border-box;width:min(780px,100%);max-height:min(760px,calc(100vh - 40px));display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#fff));color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:18px;box-shadow:var(--dsw-shadow-lv3,0 24px 64px rgba(0,0,0,.28));overflow:hidden;animation:dshRemotePageIn .18s cubic-bezier(.25,1,.5,1);-webkit-app-region:no-drag}
-.dshRemoteBackdrop{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-mask-3);-webkit-backdrop-filter:blur(10px) saturate(1.08);backdrop-filter:blur(10px) saturate(1.08);display:grid;place-items:center;padding:20px;-webkit-app-region:no-drag}
-.dshRemotePage .dshRemotePageHeader{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 20px;border-bottom:1px solid var(--dsw-alias-border-l2);-webkit-app-region:no-drag}
-.dshRemotePage .dshRemotePageIntro{min-width:0;flex:1;-webkit-app-region:no-drag}
-.dshRemotePage .dshRemotePageTitleRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:4px;min-width:0}
-.dshRemotePage .dshRemotePageTitleRow>strong{min-width:0;flex:0 1 auto}
-.dshRemotePage .dshRemotePageHeader strong{display:block;overflow:visible;text-overflow:clip;font-size:17px;font-weight:600;line-height:1.4;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
-.dshRemotePage .dshRemotePageHeader p{min-width:0;max-width:72ch;margin:4px 0 0;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5}
-.dshRemotePage .dshRemoteStarLink{flex:0 0 auto;max-width:100%;min-width:0;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:400;line-height:1.5;text-decoration:none;-webkit-app-region:no-drag}
-.dshRemotePage .dshRemoteStarLink:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}
-.dshRemotePage .dshRemoteStarLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;border-radius:3px}
-.dshRemotePage .dshRemoteStatusPill{display:inline-flex;align-items:center;gap:6px;width:fit-content;margin-top:8px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:1.65}
-.dshRemotePage .dshRemoteStatusPill>i{width:6px;height:6px;flex:0 0 auto;border-radius:50%;background:currentColor}
-.dshRemotePage .dshRemoteStatusPill.isOnline{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent)}
-.dshRemotePage .dshRemoteStatusPill.isUnavailable{color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent)}
-.dshRemotePage .dshRemoteStatusPill.isOffline{color:var(--dsw-alias-label-tertiary)}
-.dshRemotePage .dshRemotePageActions{flex:0 0 auto;display:flex;align-items:center;gap:4px;-webkit-app-region:no-drag;pointer-events:auto}
-.dshRemotePage .dshRemotePageActions>button{width:34px;height:34px;min-width:34px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--dsw-alias-label-secondary);line-height:1;cursor:pointer;-webkit-app-region:no-drag;pointer-events:auto}
-.dshRemotePage .dshRemotePageActions>button:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.dshRemotePage .dshRemotePageActions>button:disabled{opacity:.45;cursor:default}
-.dshRemotePage .dshRemotePageActions>.dshRemotePageBack{width:auto;min-width:0;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500}
-.dshRemotePage .dshRemotePageActions>.dshRemotePageBack:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);color:var(--dsw-alias-label-primary)}
-.dshRemotePage .dshRemotePageRefresh{min-width:34px;padding:0;font:inherit;font-size:13px}
-.dshRemotePage .dshRemotePageClose{width:34px;padding:0;font-size:24px}
-.dshRemotePage .dshRemoteRefreshIcon{width:16px;height:16px}
-.dshRemotePage .dshRemotePageBody{padding:20px 22px 22px;overflow:auto;display:flex;flex-direction:column;gap:18px}
-.dshRemotePage .dshRemotePageBody button{font:inherit;color:inherit}
-.dshRemotePage .dshRemotePageBody>.dshRemoteError,.dshRemotePage .dshRemotePageBody>.dshRemoteNotice{box-sizing:border-box;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-.dshRemotePage .dshRemotePageBody>.dshRemoteError{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 88%,var(--dsw-alias-label-primary));border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 26%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent)}
-.dshRemotePage .dshRemotePageBody>.dshRemoteNotice{color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 4%,transparent)}
-.dshRemotePage .dshRemoteLocalLink{display:inline-flex;align-items:center;align-self:flex-start;gap:8px;min-height:34px;padding:0 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500}
-.dshRemotePage .dshRemoteLocalLink:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}
-.dshRemotePage .dshRemoteLocalLink:disabled{opacity:.5;cursor:default}
-.dshRemotePage .dshRemoteHint{margin:0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5}
-.dshRemotePage .dshRemoteHosts{display:flex;flex-direction:column;gap:14px;min-width:0}
-.dshRemotePage .dshRemoteHosts>.dshRemoteSectionHeading{margin-bottom:0}
-.dshRemotePage .dshRemoteHostAccount{display:grid;gap:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-2);padding:14px 16px}
-.dshRemotePage .dshRemoteHostAccount>strong{font-size:13px;font-weight:600;line-height:1.45;color:var(--dsw-alias-label-primary)}
-.dshRemotePage .dshRemoteHostAccount>p{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
-.dshRemotePage .dshRemoteHostAccount input{box-sizing:border-box;width:100%;min-height:38px;padding:0 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
-.dshRemotePage .dshRemoteHostAccount input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.dshRemotePage .dshRemoteHostAccount button{min-height:36px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary);padding:6px 12px;font-size:13px;cursor:pointer}
-.dshRemotePage .dshRemoteHostAccount button:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}
-.dshRemotePage .dshRemoteHostAccount button:disabled{opacity:.45;cursor:default}
-.dshRemotePage .dshRemoteSectionHeading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
-.dshRemotePage .dshRemoteSectionTitle{min-width:0;display:flex;align-items:center;flex:1;flex-wrap:wrap;gap:8px 10px}
-.dshRemotePage .dshRemoteSectionTitle>strong{font-size:13px;font-weight:600;line-height:1.5}
-.dshRemotePage .dshRemoteSectionTitle>.dshRemoteConnectedMenu{margin-left:auto}
-.dshRemotePage .dshRemoteManageHosts{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:1.5;white-space:nowrap;text-decoration:none}
-.dshRemotePage .dshRemoteManageHosts:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}
-.dshRemotePage .dshRemoteManageHosts:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;border-radius:3px}
-.dshRemotePage .dshRemoteManageHostsIcon{width:11px;height:11px;flex:0 0 auto}
-.dshRemotePage .dshRemoteConnectedCount{font-size:12px}
-.dshRemotePage .dshRemoteHostControlToggle{display:flex;align-items:center;min-height:30px;gap:8px;padding:0 2px;border-radius:8px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;white-space:nowrap;cursor:pointer}
-.dshRemotePage .dshRemoteHostControlToggle:hover{color:var(--dsw-alias-label-primary)}
-.dshRemotePage .dshRemoteHostControlToggle>input{appearance:none;box-sizing:border-box;position:relative;width:32px;height:18px;flex:0 0 auto;margin:0;border:1px solid var(--dsw-alias-label-secondary);border-radius:999px;background:var(--dsw-alias-bg-layer-3);cursor:pointer;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2);transition:background .16s ease-out,border-color .16s ease-out,box-shadow .16s ease-out}
-.dshRemotePage .dshRemoteHostControlToggle>input::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--dsw-alias-label-secondary);transition:transform .16s ease-out,background .16s ease-out}
-.dshRemotePage .dshRemoteHostControlToggle>input:checked{border-color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-state-success-primary);box-shadow:none}
-.dshRemotePage .dshRemoteHostControlToggle>input:checked::after{transform:translateX(14px);background:var(--dsw-alias-bg-layer-1)}
-.dshRemotePage .dshRemoteHostControlToggle>input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.dshRemotePage .dshRemoteHostControlToggle>input:disabled{opacity:.5;cursor:default}
-.dshRemotePage .dshRemoteAccountFooter{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin:2px 0 0;padding:14px 0 0;border:0;border-top:1px solid var(--dsw-alias-border-l2);border-radius:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px}
-.dshRemotePage .dshRemoteAccountProfile{display:flex;align-items:center;gap:10px;flex:1 1 220px;min-width:0}
-.dshRemotePage .dshRemoteAccountText{display:flex;flex-direction:column;gap:2px;min-width:0}
-.dshRemotePage .dshRemoteHostNameLine{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.dshRemotePage .dshRemoteAccountFooter .dshRemoteHostNameLine{flex-direction:row;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0}
-.dshRemotePage .dshRemoteAccountFooter .dshRemoteHostNameLine>span:first-child{max-width:100%;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
-.dshRemotePage .dshRemoteAccountFooter .dshRemoteServerNotice{font-size:11px;line-height:1.45}
-.dshRemotePage .dshRemoteHostLoading{display:inline-flex;align-items:center;justify-content:center;gap:8px;position:static;transform:none;flex:0 0 auto;align-self:center;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
-.dshRemotePage .dshRemoteAccountPlanHint{display:block;min-width:0;margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
-.dshRemotePage .dshRemoteAccountPlan{display:inline;padding:0;color:var(--dsw-alias-label-primary);font-weight:500;text-decoration:underline;text-underline-offset:2px;white-space:normal}
-.dshRemotePage .dshRemoteAccountPlan:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-@media(max-width:760px){.dshRemotePage .dshRemoteAccountPlanCopy{display:none}}
-.dshRemotePage .dshRemoteAccountActions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0;min-width:0}
-.dshRemotePage .dshRemoteAccountSettings{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;font-weight:500;line-height:1.2;white-space:nowrap;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
-.dshRemotePage .dshRemoteAccountSettings:hover{border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);text-decoration:none}
-.dshRemotePage .dshRemoteSettingsIcon{width:15px;height:15px;flex:0 0 auto}
-.dshRemotePage .dshRemoteAccountExit{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 12px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-state-error-primary);font-size:13px;font-weight:500;line-height:1.2;white-space:nowrap;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
-.dshRemotePage .dshRemoteAccountExit:hover:not(:disabled){border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 26%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 9%,transparent);color:var(--dsw-alias-state-error-primary);text-decoration:none}
-.dshRemotePage .dshRemoteAccountExit:disabled{opacity:.45;cursor:default}
-.dshRemotePage .dshRemoteAccountUpdate{display:inline-flex;align-items:center;justify-content:center;min-width:0;min-height:30px;padding:0 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,transparent);border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,transparent);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:500;line-height:1.35;white-space:normal;text-align:center;overflow-wrap:anywhere;text-decoration:none;cursor:pointer}
-.dshRemotePage .dshRemoteAccountUpdate:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);text-decoration:none}
-.dshRemotePage .dshRemoteAccountUpdate:disabled{opacity:.45;cursor:default}
-.dshRemotePage .dshRemoteAccountUpdate:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;border-radius:999px}
-.dshRemotePage .dshRemoteHostList{display:flex;flex-direction:column;box-sizing:border-box;max-height:348px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:auto}
-.dshRemotePage .dshRemoteHostList.isCollapsed{max-height:none;overflow-y:visible}
-.dshRemotePage .dshRemoteHostList>button{min-height:62px;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 16px;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l3);background:transparent;cursor:pointer;transition:background .14s ease-out}
-.dshRemotePage .dshRemoteHostList>button:last-child{border-bottom:0}
-.dshRemotePage .dshRemoteHostList>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.dshRemotePage .dshRemoteHostList>button:focus-visible{outline-offset:-2px}
-.dshRemotePage .dshRemoteHostList>button:disabled{opacity:.55;cursor:default}
-.dshRemotePage .dshRemoteHostList>button[aria-current="true"]{background:var(--dsw-alias-interactive-bg-hover)}
-.dshRemotePage .dshRemoteHostList>button>span{min-width:0;display:flex;flex-direction:column;gap:3px}
-.dshRemotePage .dshRemoteHostList>button>.dshRemoteHostName{flex:1 1 120px;min-width:0}
-.dshRemotePage .dshRemoteHostList>button strong{font-size:14px;font-weight:600;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
-.dshRemotePage .dshRemoteHostList>button small{font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
-.dshRemotePage .dshRemoteHostList>button>.dshRemoteHostName>small{display:block;word-break:keep-all;overflow-wrap:anywhere}
-.dshRemotePage .dshRemoteHostList>button>small{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;order:3;align-self:center;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:1.5;white-space:nowrap}
-.dshRemotePage .dshRemoteHostList>button>small::before{content:"";width:6px;height:6px;flex:0 0 auto;border-radius:50%;background:currentColor}
-.dshRemotePage .dshRemoteHostList>button>small.isOnline{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent)}
-.dshRemotePage .dshRemoteHostList>button>small.isUnavailable{color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent)}
-.dshRemotePage .dshRemoteHostChevron{display:block;flex:0 0 auto;order:2;color:var(--dsw-alias-label-tertiary);font-size:18px;line-height:1;opacity:.35;transform:translateX(-2px);transition:opacity .16s,transform .16s}
-.dshRemotePage .dshRemoteHostList>button:hover:not(:disabled) .dshRemoteHostChevron,.dshRemotePage .dshRemoteHostList>button:focus-visible .dshRemoteHostChevron{opacity:1;transform:none}
-.dshRemotePage .dshRemoteHostList>button:disabled .dshRemoteHostChevron{display:none}
-.dshRemotePage .dshRemoteHostList>p{margin:0;padding:18px 16px;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5;text-align:center}
-.dshRemotePage .dshRemoteHostEmpty{display:flex;align-items:center;justify-content:center;gap:10px;min-height:64px;padding:14px 16px;box-sizing:border-box;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5}
-.dshRemotePage .dshRemoteEnable{box-sizing:border-box;width:min(460px,100%);max-width:100%;min-height:388px;margin:4px auto 0;display:flex;flex-direction:column;align-items:stretch;gap:10px}
-.dshRemotePage .dshRemoteEnable p{margin:0;color:var(--dsw-alias-label-secondary);line-height:1.5}
-.dshRemotePage .dshRemoteLoginHeading{box-sizing:border-box;width:100%;display:flex;align-items:baseline;justify-content:flex-start;margin-bottom:14px;font-size:14px;white-space:normal;overflow:visible}
-.dshRemotePage .dshRemoteLoginHeading>a{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;color:var(--dsw-alias-label-primary);font-size:inherit;font-weight:700;text-align:left;text-decoration:none;border-bottom:1px solid transparent}
-.dshRemotePage .dshRemoteLoginHeading>a:hover{text-decoration:none;border-bottom-color:currentColor}
-.dshRemotePage .dshRemoteLoginHeading>a:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:3px}
-.dshRemotePage .dshRemoteLoginTitle{min-width:0;font-size:16px;white-space:normal;overflow-wrap:anywhere}
-.dshRemotePage .dshRemoteLoginHeading>a>span{flex:0 0 auto;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:400;white-space:normal}
-.dshRemotePage .dshRemoteLoginTabs{border:1px solid var(--dsw-alias-border-l2);border-radius:11px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);padding:3px;gap:2px;margin-bottom:14px}
-.dshRemotePage .dshRemoteLoginTabs>button{min-height:34px;border:1px solid transparent;border-radius:8px;color:var(--dsw-alias-label-secondary);font-weight:500}
-.dshRemotePage .dshRemoteLoginTabs>button:hover:not(:disabled){color:var(--dsw-alias-label-primary)}
-.dshRemotePage .dshRemoteLoginTabs>button.isActive{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 2px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);font-weight:600}
-.dshRemotePage .dshRemoteLoginTabs>button.isActive::after{display:none}
-.dshRemotePage .dshRemoteLoginContent{height:auto;min-height:272px}
-.dshRemotePage .dshRemoteLoginContent>.dshRemoteClientLogin,.dshRemotePage .dshRemoteLoginContent>.dshRemoteQrLogin{height:auto;min-height:0}
-.dshRemotePage .dshRemoteClientLogin input{height:42px;border-radius:10px}
-.dshRemotePage .dshRemoteClientLogin>button{width:100%;min-height:44px;border-radius:10px;font-weight:600}
-.dshRemotePage .dshRemoteQrOpen img{border-radius:14px}
-.dshRemotePage .dshRemoteServiceAddress{margin-top:18px;padding-top:14px;border-top:1px solid var(--dsw-alias-border-l3)}
-.dshRemotePage .dshRemoteBrowser{display:flex;flex-direction:column}
-.dshRemotePage .dshRemoteCrumbs{display:flex;align-items:center;gap:6px;overflow:auto;padding:2px 0 12px}
-.dshRemotePage .dshRemoteCrumbs>button{flex:0 0 auto;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);padding:5px 10px;cursor:pointer}
-.dshRemotePage .dshRemoteCrumbs>button:not(:last-child)::after{display:none}
-.dshRemotePage .dshRemoteCrumbs>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.dshRemotePage .dshRemoteCrumbs>button:disabled{color:var(--dsw-alias-label-primary);font-weight:600}
-.dshRemotePage .dshRemoteAddWorkspace{box-sizing:border-box;width:32px;height:32px;display:inline-grid;place-items:center;flex:0 0 auto;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary);padding:0;cursor:pointer}
-.dshRemotePage .dshRemoteAddWorkspace:hover:not(:disabled){border-color:color-mix(in srgb,var(--dsw-alias-label-primary) 26%,transparent);background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);color:var(--dsw-alias-label-primary)}
-.dshRemotePage .dshRemoteAddWorkspace:disabled{opacity:.5;cursor:default}
-.dshRemotePage .dshRemoteAddWorkspaceIcon{width:16px;height:16px}
-.dshRemotePage .dshRemoteWorkspaceHeading{align-items:center;flex-direction:row;gap:12px}
-.dshRemotePage .dshRemoteWorkspaceHeading>strong{font-size:14px;font-weight:600;line-height:1.4}
-.dshRemotePage .dshRemoteDirectoryList{min-height:72px;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
-.dshRemotePage .dshRemoteDirectoryList>button{min-height:52px;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l3);background:transparent;padding:10px 14px;cursor:pointer}
-.dshRemotePage .dshRemoteDirectoryList>button:last-child{border-bottom:0}
-.dshRemotePage .dshRemoteDirectoryList>button:hover,.dshRemotePage .dshRemoteDirectoryList>button.isSelected{background:var(--dsw-alias-interactive-bg-hover)}
-.dshRemotePage .dshRemoteDirectoryList>button.isSelected{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);box-shadow:inset 3px 0 0 var(--dsw-alias-label-primary)}
-.dshRemotePage .dshRemoteDirectoryList>button>span:first-child,.dshRemotePage .dshRemoteDirectoryList>button>.dshRemoteWorkspaceIcon{grid-row:1/3}
-.dshRemotePage .dshRemoteWorkspaceIcon{box-sizing:border-box;width:22px;height:22px;align-self:center;object-fit:contain}
-.dshRemotePage .dshRemoteWorkspaceIcon.isGpt{border-radius:6px}
-.dshRemotePage .dshRemoteDirectoryList>button>span:not(:first-child),.dshRemotePage .dshRemoteDirectoryList>button>small{min-width:0;white-space:normal;overflow-wrap:anywhere}
-.dshRemotePage .dshRemoteDirectoryList>button>small{grid-column:2;color:var(--dsw-alias-label-secondary)}
-.dshRemotePage .dshRemoteDirectoryList>p{margin:12px 0;color:var(--dsw-alias-label-secondary);font-size:13px}
-.dshRemotePage .dshRemoteDirectoryList>button:focus-visible,.dshRemotePage .dshRemoteFolderList>button:focus-visible,.dshRemotePage .dshRemoteCrumbs>button:focus-visible{outline-offset:-2px}
-.dshRemotePage .dshRemoteCodexWorkspaceGroup{margin-top:16px}
-.dshRemotePage .dshRemoteWorkspaceSourceHeading{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 4px 7px}
-.dshRemotePage .dshRemoteWorkspaceSourceText{min-width:0;display:flex;flex-direction:column;gap:2px}
-.dshRemotePage .dshRemoteWorkspaceSourceText>strong{font-size:13px}
-.dshRemotePage .dshRemoteWorkspaceSourceText>small{color:var(--dsw-alias-label-secondary);font-size:11px}
-.dshRemotePage .dshRemoteCodexWorkspaceList{min-height:0}
-.dshRemotePage .dshRemoteDirectoryList>.dshRemoteWorkspaceMore,.dshRemotePage .dshRemoteCodexWorkspaceGroup>.dshRemoteWorkspaceMore{box-sizing:border-box;width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;border:0;border-bottom:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);padding:8px 4px;text-align:center;font-size:16px;cursor:pointer}
-.dshRemotePage .dshRemoteWorkspaceMore>span{display:block;line-height:1;transform:translateY(-2px)}
-.dshRemotePage .dshRemoteWorkspaceMore:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:transparent}
-.dshRemotePage .dshRemoteWorkspaceMore:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
-.dshRemotePage .dshRemoteWorkspaceMore:disabled{opacity:.5;cursor:default}
-.dshRemotePage .dshRemoteFolderBrowser{margin-top:14px}
-.dshRemotePage .dshRemoteFolderBrowser>p,.dshRemotePage .dshRemoteFolderList>p{margin:12px 0;color:var(--dsw-alias-label-secondary);font-size:13px}
-.dshRemotePage .dshRemoteFolderList{max-height:260px;overflow:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:12px}
-.dshRemotePage .dshRemoteFolderList>button{width:100%;min-height:42px;display:flex;align-items:center;gap:9px;border:0;border-bottom:1px solid var(--dsw-alias-border-l2);background:transparent;padding:7px 6px;text-align:left;cursor:pointer}
-.dshRemotePage .dshRemoteFolderList>button:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dshRemotePage .dshRemoteFolderBrowser>small{display:block;margin-top:8px;color:var(--dsw-alias-state-warn-label)}
-.dshRemotePage .dshRemotePathBar{display:flex;gap:8px;margin-bottom:8px}
-.dshRemotePage .dshRemotePathBar button{flex:none;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:0 12px;cursor:pointer}
-.dshRemotePage .dshRemotePathBar input{flex:1;min-height:40px;min-width:0;width:100%;box-sizing:border-box;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:7px 9px}
-.dshRemotePage .dshRemoteOpenBar{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:20px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2)}
-.dshRemotePage .dshRemoteOpenBar>div{min-width:0;display:flex;flex-direction:column;gap:3px}
-.dshRemotePage .dshRemoteOpenBar span{color:var(--dsw-alias-label-secondary);font-size:12px}
-.dshRemotePage .dshRemoteOpenBar strong{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;font-size:13px}
-.dshRemotePage .dshRemoteOpenBar>button,.dshRemotePage .dshRemoteEnable>button{min-height:40px;flex:0 0 auto;border:0;border-radius:9px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);padding:8px 16px;cursor:pointer}
-.dshRemotePage .dshRemoteEnable>button{border-radius:8px}
-.dshRemotePage .dshRemoteOpenBar>button:disabled,.dshRemotePage .dshRemoteEnable>button:disabled{opacity:.5;cursor:default}
-@keyframes dshRemotePageIn{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
-@media(max-width:700px){
-.dshRemotePage .dshRemotePageBody{padding:16px}
-.dshRemotePage .dshRemotePageHeader{padding:14px 16px;min-height:0}
-.dshRemotePage .dshRemoteHosts{gap:12px}
-.dshRemotePage .dshRemoteAccountFooter{align-items:flex-start}
-.dshRemotePage .dshRemoteAccountActions{justify-content:flex-start}
-}
-@media(max-width:620px){
-.dshRemoteBackdrop{padding:12px}
-.dshRemotePage{max-height:calc(100vh - 24px)}
-.dshRemotePage .dshRemotePageHeader{flex-wrap:wrap;gap:10px}
-.dshRemotePage .dshRemotePageActions{margin-left:auto}
-.dshRemotePage .dshRemoteAccountProfile{flex-basis:100%}
-.dshRemotePage .dshRemoteSectionHeading{align-items:flex-start;flex-direction:column;gap:8px}
-.dshRemotePage .dshRemoteWorkspaceHeading{align-items:center;flex-direction:row}
-.dshRemotePage .dshRemoteSectionTitle{width:100%}
-.dshRemotePage .dshRemoteOpenBar{align-items:flex-end}
-.dshRemotePage .dshRemotePathBar input,.dshRemotePage .dshRemoteOpenBar>button{min-height:48px}
-}
-@media(max-width:480px){
-.dshRemotePage .dshRemoteHostList>button{flex-wrap:wrap}
-.dshRemotePage .dshRemoteHostChevron{display:none}
-}
-@media(any-pointer:coarse){
-.dshRemotePage .dshRemoteManageHosts,.dshRemotePage .dshRemoteAccountSettings,.dshRemotePage .dshRemoteAccountExit,.dshRemotePage .dshRemoteAccountUpdate{min-height:40px}
-.dshRemotePage .dshRemotePageActions>button{width:38px;height:38px;min-width:38px}
-.dshRemotePage .dshRemoteAddWorkspace{width:38px;height:38px}
-}
-@media(prefers-reduced-motion:reduce){.dshRemotePage{animation:none}.dshRemotePage *,.dshRemotePage *::before,.dshRemotePage *::after{transition:none!important;animation:none!important}}`,
+      ".dshRemotePage{box-sizing:border-box;width:min(780px,100%);max-height:min(760px,calc(100vh - 40px));display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#fff));color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:18px;box-shadow:var(--dsw-shadow-lv3,0 24px 64px rgba(0,0,0,.28));overflow:hidden;animation:dshRemotePageIn .18s cubic-bezier(.25,1,.5,1);-webkit-app-region:no-drag}",
+      ".dshRemotePageHeader{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:14px;box-sizing:border-box;min-height:76px;padding:16px 20px;border-bottom:1px solid var(--dsw-alias-border-l2);-webkit-app-region:no-drag}",
+      ".dshRemotePageHeader strong{overflow:hidden;text-overflow:ellipsis;white-space:normal;overflow-wrap:anywhere;font-size:17px;line-height:1.4;font-weight:600}.dshRemotePageHeader p{grid-column:1/-1;margin:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}",
+      ".dshRemotePageActions{grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px}.dshRemotePageActions>button{height:34px;min-width:34px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:20px;cursor:pointer;-webkit-app-region:no-drag}",
+      ".dshRemotePageActions>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dshRemotePageActions>button:active:not(:disabled){background:var(--dsw-alias-border-l2)}.dshRemotePageActions>button:disabled{opacity:.5;cursor:default}",
+      `.dshRemotePage:focus { outline:none }
+    .dshRemotePageActions>button { color:var(--dsw-alias-label-secondary); border-radius:10px }
+    .dshRemotePageRefresh span { display:none }
+    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack{width:auto;min-width:0;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500}
+    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);color:var(--dsw-alias-label-primary)}`,
+      "@keyframes dshRemoteRefresh{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:no-preference){.dshRemotePageRefresh[aria-busy=true] svg{animation:dshRemoteRefresh 1s linear infinite}}",
+      ".dshRemotePageBody{padding:20px 22px 22px;overflow:auto;display:flex;flex-direction:column;gap:18px}.dshRemotePageBody button{font:inherit;color:inherit}",
+      ".dshRemotePageTitleRow{display:flex;align-items:center;gap:10px;min-width:0}.dshRemotePageTitleRow>strong{min-width:0;flex:0 1 auto}.dshRemoteStarLink{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:400;text-decoration:none}.dshRemoteStarLink:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}.dshRemoteStarLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;border-radius:3px}",
       // Update affordances in the host's own update-indicator look: the labeled
       // sidebar entry button (full width again, as before cab95ec) carries the
       // DesktopUpdateIndicator palette (8% brand fill, 20% brand border, 12px/500
       // suffix); icon-only rail/compact entries get the official 6px brand dot.
       ".dshRemoteSidebarEntry.isWide.hasUpdate .dshRemoteModeButton{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary-new-colorprimary-new-color,var(--dsw-alias-brand-primary)) 20%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary-new-colorprimary-new-color,var(--dsw-alias-brand-primary)) 8%,transparent);color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,var(--dsw-alias-brand-primary));font-weight:500}.dshRemoteSidebarEntry .dshRemoteModeButton,.dshRemoteAccountEntry .dshRemoteAccountEntryButton{position:relative}.dshRemoteUpdateSuffix{flex:0 0 auto;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:18px;font-weight:500}.dshRemoteUpdateDot{position:absolute;inset-inline-end:2px;top:2px;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary-new-colorprimary-new-color,var(--dsw-alias-brand-primary))}",
+      ".dshRemoteSectionHeading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}.dshRemoteSectionActions{display:flex;align-items:center;gap:14px}.dshRemoteSectionActions>button{border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;padding:5px 0;font-size:12px}.dshRemoteSectionActions>button:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}",
       ".dshRemoteAcpSetting{display:block!important;width:100%}.dshRemoteAcpSetting>summary{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;cursor:pointer;list-style:none}.dshRemoteAcpSetting>summary::-webkit-details-marker{display:none}.dshRemoteAcpSummaryText{min-width:0;flex:1}.dshRemoteAcpSummaryText strong{display:block;line-height:1.45}.dshRemoteAcpSummaryText p{margin:4px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.45}.dshRemoteDocLink{color:var(--dsw-alias-brand-primary);font-weight:500;text-decoration:none}.dshRemoteDocLink:hover{text-decoration:underline;text-underline-offset:3px}.dshRemoteDocLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:3px}.dshRemoteAcpSummaryMeta{flex:0 0 auto;display:inline-flex;align-items:center;gap:10px}.dshRemoteAcpCountText{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpChevron{flex:0 0 auto;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);transition:transform .18s ease-out,color .15s}.dshRemoteAcpSetting>summary:hover .dshRemoteAcpChevron{color:var(--dsw-alias-label-primary)}.dshRemoteAcpSetting[open]>summary .dshRemoteAcpChevron{transform:rotate(180deg)}",
       ".dshRemoteAcpList{display:flex;flex-direction:column;margin-top:10px;padding-left:16px;border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpRow{display:flex;flex-direction:column;gap:4px;padding:10px 0}.dshRemoteAcpRow+.dshRemoteAcpRow{border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpRowMain{display:grid;grid-template-columns:minmax(0,1fr) auto 38px;align-items:center;column-gap:16px;min-width:0}.dshRemoteAcpRowInfo{display:flex;align-items:center;gap:12px;min-width:0}.dshRemoteAcpName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-primary)}",
       ".dshRemoteAcpSetting .dshRemoteAgentList{padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:10px}.dshRemoteAgentList>.dshRemoteAcpRow{padding:12px}.dshRemoteAgentList>.dshRemoteAcpRow+.dshRemoteAcpRow{border-top:1px solid var(--dsw-alias-border-l2)}",
@@ -7752,7 +7707,6 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       --model-share-inset: 16px;
       --model-share-border: 1px;
       --model-share-action: 32px;
-      --model-share-end: calc(var(--model-share-inset) + var(--model-share-border) + var(--model-share-action));
     }
     .dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
@@ -7798,9 +7752,8 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     }
     .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading {
       display: grid;
-      /* Align the number field with the right edge of the display names. */
-      grid-template-columns: minmax(0, 1fr) auto var(--model-share-end);
-      column-gap: 8px;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      column-gap: 12px;
     }
     .dshRemoteModelShareHeading>.dshRemoteAcpSummaryMeta { justify-self: end; }
     .dshRemoteModelShareControls {
@@ -8006,11 +7959,11 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         flex-wrap: wrap;
         justify-content: flex-start;
         gap: 8px;
-        padding-inline-end: calc(var(--model-share-end) + 8px);
+        padding-inline-end: 0;
       }
     }
     @container (max-width: 420px) {
-      .dshRemoteModelShareControls { padding-inline-end: calc(var(--model-share-inset) + var(--model-share-border)); }
+      .dshRemoteModelShareControls { padding-inline-end: 0; }
       .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) auto; }
       .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 1; grid-row: 2; }
       .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 2; grid-row: 1 / 3; }
@@ -8020,27 +7973,447 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       .dshRemoteModelShareRow input { grid-column: 1 / -1; grid-row: 2; }
       .dshRemoteModelShareRow button { grid-column: 2; grid-row: 1; }
     }`,
-      ".dshRemoteCancelWorkspace{min-height:36px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 0;cursor:pointer}.dshRemoteCancelWorkspace:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteCancelWorkspace:disabled{opacity:.5;cursor:default}",
-      '.dshRemoteConnectedMenu{position:relative;flex:0 0 auto;margin-right:4px}.dshRemoteConnectedCount{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:22px;border:0;border-radius:999px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 1px rgba(255,255,255,.04) inset;padding:0 10px;font:inherit;font-size:11px;font-weight:500;line-height:17px;white-space:nowrap;cursor:default}.dshRemoteConnectedCount.isOnline{color:var(--dsw-alias-state-success-primary)}.dshRemoteConnectedCount.isInteractive{cursor:pointer}.dshRemoteConnectedCount.isInteractive:hover{filter:brightness(1.08)}.dshRemoteConnectedCount:disabled{opacity:1;cursor:default}.dshRemoteConnectedCount:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteConnectedPanel{position:absolute;top:calc(100% + 8px);right:0;z-index:4;width:min(320px,calc(100vw - 48px));max-height:min(280px,40vh);overflow:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2);box-shadow:0 10px 28px rgba(0,0,0,.28);padding:10px 12px}.dshRemoteConnectedPanelTitle{display:block;margin:0 0 6px;color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}.dshRemoteClientList{display:flex;flex-direction:column}.dshRemoteClientRow{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteClientRow:last-child{border-bottom:0}.dshRemoteClientRow>span{min-width:0;display:flex;flex-direction:column;gap:2px}.dshRemoteClientRow strong{font-size:13px;font-weight:500}.dshRemoteClientRow small{color:var(--dsw-alias-label-secondary);font-size:11px}.dshRemoteClientOnline{display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-state-success-primary)!important}.dshRemoteClientOnline::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}',
-      ".dshRemoteConnectedCount{height:auto;border-radius:0;background:transparent;box-shadow:none;padding:0 4px;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);text-underline-offset:3px}.dshRemoteConnectedCount.isInteractive:hover{filter:none;text-decoration-color:currentColor}.dshRemoteConnectedCount:focus-visible{outline-offset:3px;border-radius:3px}",
+      `.dshRemotePageBody>.dshRemoteHint { margin:0; line-height:1.5; }
+    .dshRemoteHosts { container-type: inline-size; position: relative; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+    .dshRemoteHosts .dshRemoteHostAccount { grid-template-columns: minmax(0,1fr); padding: 16px; margin-bottom: 16px; border: 0; border-radius: 12px; background: var(--dsw-alias-bg-layer-2); }
+    .dshRemoteHostRegister { display: flex; flex-wrap: wrap; gap: 8px; }
+    .dshRemoteHostRegister input, .dshRemoteHostRegister button { box-sizing: border-box; min-height: 38px; min-width: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); font: inherit; color: inherit; background: transparent; }
+    .dshRemoteHostRegister input { flex: 1 1 180px; background: var(--dsw-alias-bg-layer-1); }
+    .dshRemoteHostRegister input::placeholder { color: var(--dsw-alias-label-secondary); }
+    .dshRemoteHostRegister button { cursor: pointer; }
+    .dshRemoteHostRegister button:last-child { flex: 0 1 32%; background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-1); border-color: transparent; }
+    .dshRemoteHostRegister button:hover:enabled { opacity: .85; }
+    .dshRemoteHostRegister button:active:enabled { opacity: .7; }
+    .dshRemoteHostRegister :disabled { cursor: default; opacity: .5; }
+    @container (max-width: 580px) {
+      .dshRemoteHostRegister { flex-direction: column; }
+      .dshRemoteHostRegister input, .dshRemoteHostRegister button:last-child { flex: auto; }
+      .dshRemoteHostRegister + .dshRemoteHostRegister { margin-top: 8px; }
+    }
+
+    .dshRemoteHostToolbar, .dshRemoteHostList { scrollbar-width: thin; }
+    .dshRemoteHostToolbar { scrollbar-gutter: stable; }
+    .dshRemoteHostToolbar { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 0 12px 8px 0; overflow: hidden; }
+    .dshRemoteDeviceActions { display:flex; align-items:center; justify-content:space-between; gap:8px 20px; flex-wrap:wrap; margin-top:14px; }
+    .dshRemoteDeviceActions:empty { display:none; }
+    .dshRemoteSectionTitle, .dshRemoteHostControlToggle { display: flex; align-items: center; gap: 12px; min-height: 30px; min-width: 0; }
+    .dshRemoteSectionTitle { flex-wrap: wrap; }
+    .dshRemoteSectionTitle>strong, .dshRemoteHosts .dshRemoteHostAccount>strong { font-size: 15px; font-weight: 600; line-height: 22px; }
+    .dshRemoteManageHosts { margin-inline-start:auto; color: var(--dsw-alias-label-secondary); text-decoration: none; padding-block: 5px; }
+    .dshRemoteManageHosts:hover { color: var(--dsw-alias-label-primary); text-decoration: underline; text-underline-offset: 3px; }
+    .dshRemoteHostControlToggle { gap: 8px; color: var(--dsw-alias-label-secondary); }
+    .dshRemoteHostControlToggle>span { min-width: 0; }
+    .dshRemoteHostControlToggle>:last-child { flex-shrink: 0; }
+    .dshRemoteConnectedMenu { margin-inline-start: auto; min-width: 0; }
+    .dshRemoteConnectedMenu>button { min-height: 30px; padding: 5px 0; background: transparent; border: 0; color: var(--dsw-alias-state-success-primary); font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb,currentColor 45%,transparent); text-underline-offset: 3px; }
+    .dshRemoteConnectedCount:is(:hover,[aria-expanded=true]) { text-decoration-color: currentColor; }
+    .dshRemoteConnectedCount:disabled { color: var(--dsw-alias-label-secondary); text-decoration: none; cursor: default; }
+    .dshRemoteHostList { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter:stable both-edges; padding-block:8px; border-radius: 12px; background: var(--dsw-alias-bg-layer-2); }
+    .dshRemoteHostList.isCollapsed { max-height: none; }
+    .dshRemoteHostList>p { margin: 8px 12px; color: var(--dsw-alias-label-secondary); }
+    .dshRemoteHostList>button { width: 100%; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px; text-align: start; background: transparent; border: 0; border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }
+    .dshRemoteHostList>button:focus-visible { outline-offset: -2px; }
+    .dshRemoteHostList>button:disabled { cursor: default; }
+    .dshRemoteHostList>button:disabled:not([aria-current]) { color: var(--dsw-alias-label-secondary); }
+    .dshRemoteHostList>button>span, .dshRemoteClientRow>span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .dshRemoteHostList strong, .dshRemoteClientRow strong { font-size: 14px; font-weight: 500; line-height: 22px; }
+    .dshRemoteHostList small, .dshRemoteClientRow small { color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
+    .dshRemoteHostList>button>small, .dshRemoteClientRow>small { flex: none; max-width: 45%; text-align: end; }
+    .dshRemoteHostList>button:enabled>small, .dshRemoteHostList>button[aria-current]>small { color: var(--dsw-alias-state-success-primary); }
+
+
+    .dshRemoteConnectedPanel { box-sizing: border-box; position: absolute; inset-inline-end: 0; z-index: 4; width: min(340px,100%); max-height: min(280px,40vh); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-2); box-shadow: 0 10px 28px var(--dsw-alias-shadow-l2); padding: 12px 14px 4px; }
+    .dshRemoteConnectedPanelHeader { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding-bottom: 4px; }
+    .dshRemoteConnectedPanelTitle { font-size: 14px; font-weight: 600; }
+    .dshRemoteClientRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+    .dshRemoteClientRow + .dshRemoteClientRow { border-top: 1px solid var(--dsw-alias-border-l2); }
+    .dshRemoteClientRow .dshRemoteClientOnline { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-state-success-primary); }
+    .dshRemoteClientOnline::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .dshRemoteFooterStatus { display:flex; align-items:center; justify-content:center; gap:8px; flex:1 1 88px; min-width:24px; min-height:16px; text-align:center; }
+    .dshRemoteAccountProfile { display:flex; flex-wrap:wrap; align-items:center; flex:1 1 220px; gap:4px 16px; min-width:0; overflow-wrap:anywhere; }
+    .dshRemoteAccountFooter, .dshRemoteAccountActions { display:flex; align-items:center; flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; }
+    .dshRemotePage .dshRemoteAccountFooter{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin:2px 0 0;padding:14px 0 0;border:0;border-top:1px solid var(--dsw-alias-border-l2);border-radius:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px}
+    .dshRemotePage .dshRemoteAccountActions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0;min-width:0}
+
+    .dshRemoteAccountFooter button, .dshRemoteAccountFooter a { padding: 6px 0; border: 0; background: transparent; cursor: pointer; text-underline-offset: 3px; }
+    .dshRemoteAccountFooter .dshRemoteAccountUpdate { color: var(--dsw-alias-brand-primary); font-weight: 500; text-decoration: none; }
+    .dshRemoteAccountPlan { color: var(--dsw-alias-label-primary); text-decoration: underline; }
+    @media (max-width: 760px) { .dshRemoteAccountPlanCopy { display: none; } }
+    .dshRemoteAccountFooter :is(a,button:enabled):hover { color: var(--dsw-alias-label-primary); text-decoration: underline; }
+    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemoteAccountExit) {
+      display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:0 12px;
+      border:1px solid transparent; border-radius:9px; color:var(--dsw-alias-label-secondary);
+      font-size:13px; font-weight:500; line-height:1.2; white-space:nowrap; transition:background .16s,color .16s;
+    }
+    .dshRemotePage .dshRemoteAccountSettings:enabled:hover {
+      background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); text-decoration:none;
+    }
+    .dshRemotePage .dshRemoteAccountExit { color:var(--dsw-alias-state-error-primary); }
+    .dshRemotePage .dshRemoteAccountExit:hover:not(:disabled){border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 26%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 9%,transparent);color:var(--dsw-alias-state-error-primary);text-decoration:none}
+    .dshRemoteAccountFooter button:disabled { opacity: .6; cursor: default; }
+    .dshRemoteHosts :is(input,a,.dshRemoteConnectedPanel):focus-visible, .dshRemoteAccountFooter a:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+    .dshRemoteHosts :is(a,button:enabled):active, .dshRemoteAccountFooter :is(a,button:enabled):active { opacity: .8; }`,
       ".dshRemoteProgressStatus{display:inline-flex;align-items:center;gap:8px}",
       '.dshRemoteProgress{display:flex;flex-direction:column;gap:8px;margin:12px 0;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}.dshRemoteProgressHeader{display:flex;align-items:center;justify-content:space-between;gap:12px}.dshRemoteProgressHeader strong{font-size:13px;font-weight:600}.dshRemoteProgressHeader span{color:var(--dsw-alias-label-secondary);font-size:12px}.dshRemoteProgressBar{height:6px;overflow:hidden;border-radius:999px;background:var(--dsw-alias-bg-layer-3)}.dshRemoteProgressBar>span{display:block;width:100%;height:100%;border-radius:inherit;background:var(--dsw-alias-brand-primary);transform-origin:left center;transition:transform .22s ease-out}[dir="rtl"] .dshRemoteProgressBar>span{transform-origin:right center}.dshRemoteProgress p{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.45}.dshRemoteProgressRoute{font-weight:500}.dshRemoteProgressRoute .isActive{color:var(--dsw-alias-state-success-primary);font-weight:700}.dshRemoteProgressRouteArrow{color:var(--dsw-alias-label-tertiary)}@media(prefers-reduced-motion:reduce){.dshRemoteProgressBar>span{transition:none}}',
-      ".dshRemotePage.hasSelectedHost>.dshRemotePageHeader{flex-shrink:0}.dshRemotePage.hasSelectedHost>.dshRemotePageBody{min-height:0;overflow:hidden}.dshRemotePage.hasSelectedHost .dshRemotePageBody>button,.dshRemotePage.hasSelectedHost .dshRemotePageBody>p{flex-shrink:0}.dshRemotePage.hasSelectedHost .dshRemoteBrowser{min-height:0;flex:1 1 auto}.dshRemoteBrowser>.dshRemoteWorkspaceHeading{flex-shrink:0}.dshRemoteWorkspaceLists,.dshRemoteFolderBrowser{min-height:0;overflow:auto;overscroll-behavior:contain;flex:1 1 auto}",
-      ".dshRemoteDevelopmentSettings{width:100%;margin:0}.dshRemoteDevelopmentSettings .dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin:8px 0}.dshRemoteDevelopmentSettings .dshRemotePathField>label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}.dshRemoteDevelopmentSettings .dshRemoteDevelopmentSettings .dshRemoteDevelopmentSettings ",
+      ".dshRemoteHint{margin:12px 0;color:var(--dsw-alias-label-secondary);font-size:13px}",
+      ".dshRemotePage.hasSelectedHost>.dshRemotePageHeader{flex-shrink:0}",
+      `
+    .dshRemotePage.hasSelectedHost>.dshRemotePageBody { min-height:0; gap:12px; overflow-wrap:anywhere }
+    .dshRemotePage.hasSelectedHost .dshRemotePageBody>p { flex:none; font-size:13px; line-height:1.5 }
+    .dshRemoteBrowser { display:flex; flex-direction:column; min-height:0; flex:1 1 auto; font-size:14px; line-height:1.5 }
+    .dshRemoteWorkspaceLists { overflow:auto; min-height:120px; overscroll-behavior:contain }
+    .dshRemoteBrowser :is(button,input):focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:-2px }
+    .dshRemoteBrowser :is(button,input):disabled { opacity:.55; cursor:default }
+    .dshRemoteBrowser :is(.dshRemoteWorkspaceHeading,.dshRemoteWorkspaceSourceHeading) {
+      display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px;
+    }
+    .dshRemoteBrowser strong { font-weight:600 }
+    .dshRemoteCodexWorkspaceGroup { margin-top:16px; padding-top:10px; border-top:1px solid var(--dsw-alias-border-l2) }
+    .dshRemoteWorkspaceLists button { border:0; border-radius:8px; background:transparent; cursor:pointer; padding:8px 12px }
+    .dshRemoteWorkspaceLists button:enabled:hover { background:var(--dsw-alias-interactive-bg-hover) }
+    .dshRemoteWorkspaceLists button:enabled:active { background:var(--dsw-alias-interactive-bg-active,var(--dsw-alias-interactive-bg-hover)) }
+    .dshRemoteWorkspaceLists .dshRemoteAddWorkspace { width:32px; height:32px; display:grid; place-items:center; flex:none; padding:0; border:1px solid var(--dsw-alias-border-l2); border-radius:9px }
+    .dshRemoteAddWorkspaceIcon { width:20px; height:20px }
+    .dshRemoteWorkspaceLists .dshRemoteCancelWorkspace { flex:none; color:var(--dsw-alias-label-secondary); font-size:13px }
+    .dshRemoteDirectoryList,.dshRemoteFolderList { display:grid; grid-template-columns:minmax(0,1fr); gap:2px }
+    .dshRemoteDirectoryList:not(:empty),.dshRemoteFolderList:not(:empty) {
+      gap:0; border:1px solid var(--dsw-alias-border-l2); border-radius:12px; overflow:hidden;
+    }
+    .dshRemoteWorkspaceLists :is(.dshRemoteDirectoryList,.dshRemoteFolderList)>button {
+      border-radius:0; border-bottom:1px solid var(--dsw-alias-border-l3);
+    }
+    .dshRemoteWorkspaceLists :is(.dshRemoteDirectoryList,.dshRemoteFolderList)>button:last-child { border-bottom:0 }
+    .dshRemoteDirectoryList>button:not(.dshRemoteWorkspaceMore) {
+      min-height:52px; padding:10px 14px;
+      display:grid; grid-template-columns:22px minmax(0,1fr); gap:2px 10px; text-align:start;
+    }
+    .dshRemoteDirectoryList>button.isSelected {
+      background:var(--dsw-alias-interactive-bg-hover); box-shadow:inset 3px 0 0 var(--dsw-alias-label-primary);
+    }
+    .dshRemoteWorkspaceIcon { grid-row:1/3; align-self:center; width:22px; height:22px; object-fit:contain; border-radius:6px }
+    .dshRemoteWorkspaceIcon:not(.isGpt) { box-sizing:border-box; padding:2px; background:color-mix(in srgb,var(--dsw-alias-label-secondary) 65%,var(--dsw-alias-bg-base)) }
+    .dshRemoteDirectoryList>button>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500 }
+    .dshRemoteDirectoryList>button>small { display:flex; gap:4px; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:13px }
+    .dshRemotePathTail { overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left }
+    .dshRemoteWorkspaceLists .dshRemoteWorkspaceMore { width:100%; min-height:36px; padding:6px; font-size:13px; color:var(--dsw-alias-label-secondary) }
+    .dshRemoteWorkspaceLists .dshRemoteWorkspaceMore:hover { color:var(--dsw-alias-label-primary) }
+    .dshRemoteWorkspaceLists p { margin:12px 0; color:var(--dsw-alias-label-secondary); font-size:13px }
+    .dshRemoteDirectoryLoading { display:flex; align-items:center; justify-content:center; gap:8px; min-height:64px }
+    .dshRemoteDirectoryLoading .dshRemoteLoginSpinner { order:0 }
+    .dshRemoteFolderBrowser { min-height:min(280px,36vh) }
+    .dshRemotePathBar { display:flex; gap:8px; margin-bottom:8px }
+    .dshRemotePathBar input,.dshRemotePathBar button { min-height:40px; color:inherit; background:transparent; border:1px solid var(--dsw-alias-border-l2); border-radius:8px }
+    .dshRemotePathBar input { flex:1; min-width:0; padding:7px 10px; font:inherit }
+    .dshRemoteCrumbs { display:flex; flex-wrap:wrap; align-items:center; gap:2px; margin-bottom:8px }
+    .dshRemoteCrumbs>button { max-width:100%; min-height:32px; padding:5px 7px; color:var(--dsw-alias-label-secondary); font-size:13px; overflow-wrap:anywhere }
+    .dshRemoteCrumbs>button:not(:last-child)::after { content:" /"; color:var(--dsw-alias-label-tertiary) }
+    .dshRemoteBrowser .dshRemoteCrumbs>button[aria-current] { opacity:1; color:var(--dsw-alias-label-primary); font-weight:600 }
+    .dshRemoteFolderList>button { min-height:40px; display:flex; align-items:center; gap:10px; text-align:start; overflow-wrap:anywhere }
+    .dshRemoteFolderList svg { flex:none; color:var(--dsw-alias-label-secondary) }
+    .dshRemoteFolderBrowser>small { display:block; margin-top:8px; color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary)); font-size:13px }
+    .dshRemoteOpenBar { display:flex; flex:none; align-items:center; flex-wrap:wrap; gap:20px; margin-top:20px; padding:12px 14px; border:1px solid var(--dsw-alias-border-l2); border-radius:12px; background:var(--dsw-alias-bg-layer-2) }
+    .dshRemoteOpenBar>div { min-width:0; flex:1 1 200px; display:flex; flex-direction:column; gap:3px }
+    .dshRemoteOpenBar span { color:var(--dsw-alias-label-secondary); font-size:13px }
+    .dshRemoteOpenBar strong { overflow:auto; max-height:4.5em; overflow-wrap:anywhere; user-select:text; font-size:13px; font-weight:500 }
+    .dshRemoteOpenBar>button { max-width:100%; margin-inline-start:auto; overflow-wrap:anywhere }
+    .dshRemoteOpenBar>button:enabled:hover { opacity:.88 }
+    .dshRemoteOpenBar>button:enabled:active { opacity:.75 }
+    @media(max-width:460px) { .dshRemoteOpenBar>button { width:100% } }
+    @media(max-height:440px) {
+      .dshRemotePage.hasSelectedHost .dshRemoteBrowser { flex:none }
+      .dshRemoteWorkspaceLists { overflow:visible; min-height:0 }
+    }`,
+      ".dshRemoteDevelopmentSettings{width:100%;margin:0}.dshRemoteDevelopmentSettings .dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin:8px 0}.dshRemoteDevelopmentSettings .dshRemotePathField>label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}",
       ".dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin-top:20px}.dshRemotePathField>span{font-size:13px;font-weight:600}.dshRemotePathField>input{min-height:40px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:inherit;padding:0 12px;font:inherit}.dshRemotePathField>small{color:var(--dsw-alias-label-secondary)}",
-      '.dshRemoteLoginTabs{width:min(440px,100%);display:flex;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteLoginTabs>button{position:relative;min-height:38px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}.dshRemoteLoginTabs>button:hover:not(:disabled){color:var(--dsw-alias-label-primary)}.dshRemoteLoginTabs>button.isActive{color:var(--dsw-alias-label-primary);font-weight:600}.dshRemoteLoginTabs>button.isActive::after{content:"";position:absolute;right:12px;bottom:-1px;left:12px;height:2px;border-radius:2px 2px 0 0;background:var(--dsw-alias-brand-primary)}.dshRemoteLoginTabs>button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:6px}',
-      ".dshRemoteSettingsServer{width:100%;flex:initial!important;margin:0 0 16px!important}.dshRemoteSettingsServer>label{flex:0 0 auto;font-size:13px}.dshRemotePairingInstructions,.dshRemotePairing .dshRemoteError{white-space:pre-line}",
-      ".dshRemoteLoginServer{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;flex:0 1 680px;min-width:0;margin:0}.dshRemoteLoginServer button{font-size:12px}.dshRemoteLoginServer input{box-sizing:border-box;flex:1 1 220px;min-width:0;min-height:40px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:inherit;padding:0 12px;font:inherit}.dshRemoteLoginServer button{flex:0 0 auto;min-height:40px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:inherit;padding:8px 12px;font:inherit;cursor:pointer}",
-      ".dshRemoteClientLogin{width:min(440px,100%);display:flex;flex-direction:column;gap:8px}.dshRemoteClientLogin input{box-sizing:border-box;width:100%;min-height:40px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:inherit;padding:0 12px;font:inherit}.dshRemoteClientLogin button{align-self:flex-start;min-height:40px;border:0;border-radius:8px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);padding:8px 16px;cursor:pointer}.dshRemotePasswordHint{margin:0;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}",
+      ".dshRemoteOpenBar>button,.dshRemoteEnable>button{min-height:40px;flex:0 0 auto;border:0;border-radius:8px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);padding:8px 16px;cursor:pointer}.dshRemoteOpenBar>button:disabled,.dshRemoteEnable>button:disabled{opacity:.5;cursor:default}",
+      `
+      .dshRemoteEnable,.dshRemoteInlineSignIn {
+        box-sizing:border-box; width:min(440px,calc(100% - 32px)); min-width:0; margin:0 auto;
+        display:flex; flex-direction:column; flex:none; gap:10px; line-height:1.5; overflow-wrap:anywhere;
+      }
+      .dshRemoteInlineSignIn { margin-bottom:24px; }
+      .dshRemoteLoginHeading { text-align:center; font-size:14px; }
+      .dshRemoteLoginHeading>a { display:inline-flex; flex-wrap:wrap; justify-content:center; gap:2px 6px; color:inherit; text-decoration:none; }
+      .dshRemoteLoginHeading>a>span { color:var(--dsw-alias-label-secondary); }
+      .dshRemoteLoginHeading>a:hover { text-decoration:underline; text-underline-offset:3px; }
+      .dshRemoteLoginTabs,.dshRemoteLoginContent { width:min(400px,calc(100% - 32px)); margin-inline:auto; }
+      .dshRemoteEnable>.dshRemoteLoginTabs,.dshRemoteEnable>.dshRemoteLoginContent,
+      .dshRemoteInlineSignIn>.dshRemoteLoginTabs,.dshRemoteInlineSignIn>.dshRemoteLoginContent { width:100%; }
+      .dshRemoteLoginTabs { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--dsw-alias-border-l2); }
+      .dshRemoteLoginTabs>button {
+        min-width:0; flex:1 0 auto; max-width:100%; min-height:38px; padding:6px 10px; border:0; border-radius:6px 6px 0 0;
+        background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:13px; cursor:pointer;
+      }
+      .dshRemoteLoginTabs>button:hover:not(:disabled) { color:var(--dsw-alias-label-primary); background-color:var(--dsw-alias-interactive-bg-hover); }
+      .dshRemoteLoginTabs>button.isActive { color:var(--dsw-alias-label-primary); font-weight:600; background-image:linear-gradient(var(--dsw-alias-brand-primary) 0 0); background-size:100% 2px; background-position:bottom; background-repeat:no-repeat; }
+      .dshRemoteLoginTabs>button:disabled { cursor:default; }
+      .dshRemoteLoginTabs>button:only-child { flex:none; padding-inline:0; text-align:start; }
+      .dshRemoteLoginContent {
+        display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+        box-sizing:border-box; min-height:360px; padding:12px 0; font-size:13px; text-align:center;
+      }
+      .dshRemoteLoginHeading+.dshRemoteLoginContent,.dshRemoteInlineSignIn>.dshRemoteLoginContent:first-child { min-height:409px; }
+      .dshRemoteLoginContent:has(.dshRemoteClientLogin) { justify-content:flex-start; align-items:stretch; min-height:0; padding-block:18px 12px; text-align:start; }
+      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; min-height:0; }
+      .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p { justify-content:flex-start; }
+      .dshRemoteLoginContent>[role=tabpanel] { width:100%; min-width:0; }
+      .dshRemoteLoginContent p { margin:0; line-height:1.5; }
+      .dshRemoteLoginContent>p { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; color:var(--dsw-alias-label-secondary); }
+      .dshRemoteLoginContent>p>button { border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-brand-primary); padding:4px; cursor:pointer; }
+      .dshRemoteLoginContent>p>button:hover:not(:disabled) { text-decoration:underline; }
+      .dshRemoteLoginContent button:disabled,.dshRemoteServiceAddress button:disabled { opacity:.5; cursor:default; }
+      :is(.dshRemoteEnable,.dshRemoteInlineSignIn) :is(input,button,a):focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
+      .dshRemoteLoginTabs>button:focus-visible { outline-offset:-2px; }
+      .dshRemoteClientLogin { width:100%; display:flex; flex-direction:column; gap:12px; font-size:14px; }
+      .dshRemoteClientLogin input::placeholder { color:var(--dsw-alias-label-secondary); opacity:1; }
+      .dshRemoteClientLogin input,.dshRemoteLoginServer input,.dshRemotePairing input {
+        box-sizing:border-box; min-width:0; width:100%; min-height:40px; padding:0 12px; font:inherit; border-radius:8px;
+        border:1px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-3);
+      }
+      .dshRemoteClientLogin button { min-height:40px; border:0; border-radius:8px; background:var(--dsw-alias-label-primary); color:var(--dsw-alias-bg-layer-1); padding:8px 16px; cursor:pointer; }
+      .dshRemoteClientLogin input[autocomplete=one-time-code]+button { background:transparent; border:1px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-primary); }
+      .dshRemoteClientLogin input[autocomplete=one-time-code]+button:hover:enabled { background:var(--dsw-alias-interactive-bg-hover); }
+      .dshRemotePasswordHint { color:var(--dsw-alias-label-secondary); font-size:13px; text-wrap:pretty; }
+      .dshRemoteLoginLoader { box-sizing:border-box; flex:none; width:14px; height:14px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:dshRemoteLoginSpin .8s linear infinite; }
+      @keyframes dshRemoteLoginSpin { to { transform:rotate(360deg); } }
+      @media(prefers-reduced-motion:reduce) { .dshRemoteLoginLoader { animation:none; } }
+    `,
       '.dshRemoteLoginProgress{display:flex;align-items:center;justify-content:center;gap:8px;min-height:24px;color:var(--dsw-alias-label-secondary);font-size:12px}.dshRemoteLoginSpinner{order:1;display:inline-flex;align-items:center;justify-content:center;gap:12px;width:24px;height:16px;flex:0 0 auto}.dshRemoteLoginSpinner::before,.dshRemoteLoginSpinner::after{content:"";width:4px;height:4px;border-radius:50%;background:currentColor;animation:dshRemoteLoginPulse 1.2s ease-in-out infinite}.dshRemoteLoginSpinner::after{animation-delay:.2s}.dshRemoteLoginSpinner{background:radial-gradient(circle,currentColor 2px,transparent 2.5px) center/4px 4px no-repeat;animation:dshRemoteLoginPulse 1.2s ease-in-out .1s infinite}@keyframes dshRemoteLoginPulse{0%,80%,100%{opacity:.35}40%{opacity:1}}@media(prefers-reduced-motion:reduce){.dshRemoteLoginSpinner,.dshRemoteLoginSpinner::before,.dshRemoteLoginSpinner::after{animation:none;opacity:.65}}',
-      ".dshRemoteQrLogin{width:min(440px,100%);display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 0 2px;text-align:center}.dshRemoteQrLogin img,.dshRemoteQrPlaceholder{box-sizing:border-box;width:200px;height:200px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:#fff;padding:8px}.dshRemoteQrOpen{display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--dsw-alias-label-secondary);font-size:12px;text-decoration:none}.dshRemoteQrOpen:hover{color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteQrOpen:hover img{border-color:var(--dsw-alias-label-dimmed)}.dshRemoteQrOpen:focus-visible{border-radius:12px;outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px}.dshRemoteQrPlaceholder{display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary)}.dshRemoteQrLogin>strong{font-size:14px}.dshRemoteQrLogin>p{max-width:48ch;margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}.dshRemoteServiceAddress{box-sizing:border-box;display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:6px;width:100%;height:44px;min-height:44px;margin:8px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}.dshRemoteServiceAddress>span{flex:0 0 auto;white-space:nowrap}.dshRemoteServiceAddress>a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);text-decoration:none}.dshRemoteServiceAddress>a:hover{color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteServiceAddressEdit{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}.dshRemoteServiceAddressEdit:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dshRemoteServiceAddressEdit:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteServiceAddressEdit:disabled{opacity:.5;cursor:default}.dshRemoteQrLogin>button,.dshRemoteClientLogin>.dshRemoteLoginSwitch{min-height:32px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:4px 8px;font:inherit;font-size:12px;cursor:pointer}.dshRemoteQrLogin>button:hover,.dshRemoteClientLogin>.dshRemoteLoginSwitch:hover{color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteClientLogin>.dshRemoteLoginSwitch{align-self:flex-start;background:transparent;color:var(--dsw-alias-label-secondary);padding-left:0}",
-      ".dshRemoteLoginTabs{box-sizing:border-box;width:100%;flex-wrap:nowrap;overflow-x:auto}.dshRemoteLoginTabs>button{min-width:max-content;flex:1 0 auto;display:flex;align-items:center;justify-content:center;padding:6px 10px;white-space:nowrap;text-align:center}.dshRemoteLoginTabs>button.isActive::after{right:0;left:0;bottom:0;border-radius:0}.dshRemoteClientLogin,.dshRemoteQrLogin{box-sizing:border-box;width:100%;height:300px;min-height:300px}.dshRemoteClientLogin{align-items:stretch;padding-top:16px}.dshRemoteClientLogin>button{align-self:stretch;width:100%}.dshRemoteQrLogin{padding-top:12px}",
+      `
+      .dshRemoteQrLogin,.dshRemotePairing { display:flex; flex-direction:column; width:100%; align-items:center; gap:14px; text-align:center; }
+      .dshRemoteQrLogin { --browser-link-space:28px; }
+      .dshRemoteQrOpen {
+        display:flex; flex-direction:column; align-items:center; width:min(200px,100%); border-radius:12px;
+        color:var(--dsw-alias-label-secondary); text-decoration:none;
+      }
+      .dshRemoteQrOpen>span { display:flex; align-items:flex-end; min-height:var(--browser-link-space); }
+      .dshRemoteQrOpen:hover>span { color:var(--dsw-alias-label-primary); text-decoration:underline; text-underline-offset:3px; }
+      .dshRemoteQrLogin>.dshRemoteQrPlaceholder { margin-bottom:var(--browser-link-space); }
+      .dshRemoteQrOpen>img,.dshRemotePairingQr,.dshRemoteQrPlaceholder {
+        display:block; box-sizing:border-box; flex:none; width:min(200px,100%); height:auto; aspect-ratio:1;
+        border:1px solid var(--dsw-alias-border-l2); border-radius:12px; padding:8px; background:#fff;
+      }
+      .dshRemoteQrOpen:hover,.dshRemoteQrOpen:hover>img,.dshRemotePairingQr:hover { transform:none; scale:none; }
+      .dshRemoteQrPlaceholder { display:grid; place-items:center; background:var(--dsw-alias-bg-layer-2); }
+      .dshRemoteQrInstructions { display:grid; gap:4px; }
+      .dshRemoteQrInstructions>strong { font-size:14px; font-weight:600; }
+      .dshRemoteQrLogin p,.dshRemotePairingCodeWarning,.dshRemotePairingInstructions>span+span { color:var(--dsw-alias-label-secondary); }
+      .dshRemoteQrLogin p.dshRemoteError { color:var(--dsw-alias-state-error-primary); }
+      .dshRemoteLoginContent .dshRemoteLoginProgress { font-size:13px; }
+      .dshRemoteServiceAddress { display:flex; align-items:center; justify-content:center; gap:6px; min-height:36px; font-size:13px; color:var(--dsw-alias-label-secondary); }
+      .dshRemoteServiceAddress>span { flex-shrink:0; max-width:65%; }
+      .dshRemoteServiceAddress>a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:inherit; text-decoration:none; }
+      .dshRemoteServiceAddress>a:hover { color:var(--dsw-alias-label-primary); text-decoration:underline; }
+      .dshRemoteServiceAddressEdit { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; border:0; border-radius:6px; background:transparent; color:inherit; cursor:pointer; }
+      .dshRemoteServiceAddress:has(form) { flex-direction:column; align-items:stretch; }
+      .dshRemoteServiceAddress:has(form)>span { max-width:none; }
+      .dshRemoteLoginServer { margin:0; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+      .dshRemoteLoginServer>input { flex:1 1 180px; min-height:36px; }
+      @media(max-width:480px) {
+        .dshRemoteLoginServer>input { flex-basis:100%; }
+        .dshRemoteLoginServer button { flex:1 1 auto; }
+      }
+      .dshRemoteLoginServer button { padding:6px 10px; min-height:36px; border:1px solid var(--dsw-alias-border-l2); border-radius:8px; color:var(--dsw-alias-label-primary); background:transparent; font:inherit; cursor:pointer; }
+      .dshRemoteServiceAddress button:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); }
+      .dshRemotePairingHeading,.dshRemotePairingQrActions,.dshRemotePairingActions,.dshRemotePairingCodeActions {
+        display:flex; align-items:center; justify-content:center; gap:6px 12px; flex-wrap:wrap; max-width:100%;
+      }
+      .dshRemotePairingActions:empty { display:none; }
+      .dshRemotePairingQrActions { min-height:36px; }
+      .dshRemotePairingCountdown { font-size:12px; font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-secondary); }
+      .dshRemotePairingInstructions,.dshRemotePairingIdentity { display:grid; gap:4px; min-width:0; max-width:100%; }
+      .dshRemotePairingInstructionPrimary,.dshRemotePairingIdentity>strong { font-size:14px; font-weight:500; color:var(--dsw-alias-label-primary); }
+      .dshRemotePairingInstructions a { color:inherit; text-underline-offset:3px; }
+      .dshRemotePairingIdentity code { font:13px/1.5 var(--dsw-font-mono,ui-monospace,monospace); color:var(--dsw-alias-label-secondary); }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) { align-items:stretch; gap:8px; text-align:start; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingHeading { flex-direction:column; justify-content:flex-start; gap:2px; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingInstructions { justify-items:center; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingInstructionPrimary { font-size:15px; font-weight:600; line-height:22px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingIdentity { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:center; gap:2px 10px; padding:0; border-radius:0; background:transparent; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingIdentity>strong { font-size:14px; font-weight:600; line-height:22px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingIdentity code { font-size:12px; line-height:18px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingCodeForm { gap:6px; text-align:center; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingCodeForm label { justify-items:center; gap:4px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingCodeWarning { font-size:12px; text-align:center; line-height:18px; }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) :is(.dshRemotePairingActions,.dshRemotePairingCodeActions) { margin-top:0; }
+      .dshRemotePairingIdentity { padding:12px 14px; border-radius:10px; background:var(--dsw-alias-bg-layer-2); }
+      .dshRemotePairingCodeForm { width:100%; display:grid; gap:10px; text-align:start; }
+      .dshRemotePairingCodeForm label { display:grid; gap:6px; font-weight:500; }
+      .dshRemotePairingCodeForm input { text-align:center; font-size:18px; letter-spacing:.18em; font-variant-numeric:tabular-nums; }
+      .dshRemotePairingCodeForm input::placeholder { font-size:13px; letter-spacing:normal; color:var(--dsw-alias-label-secondary); opacity:1; }
+      .dshRemotePairingCodeActions,.dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingActions { justify-content:flex-start; margin-top:4px; }
+      .dshRemotePairingCodeActions button { flex:1; }
+      .dshRemotePairing button,.dshRemoteLoginContent .dshRemoteReconnect { min-height:36px; white-space:normal; font-size:13px; line-height:1.5; }
+      .dshRemotePairing .dshRemoteSave { background:var(--dsw-alias-label-primary); color:var(--dsw-alias-bg-layer-1); }
+      .dshRemoteQrLogin button.dshRemoteSave { background:var(--dsw-alias-label-primary); color:var(--dsw-alias-bg-layer-1); border:0; }
+      .dshRemoteLoginContent :is(.dshRemoteSave,.dshRemoteClientLogin button):hover:not(:disabled) { opacity:.88; }
+      .dshRemoteLoginContent button:active:not(:disabled),.dshRemoteServiceAddress button:active:not(:disabled) { opacity:.75; }
+      .dshRemotePairing .dshRemoteError { white-space:pre-line; }
+    `,
+      `
+      .dshRemoteHosts { --dsh-remote-status-ok: color-mix(in srgb, var(--dsw-alias-state-success-primary) 58%, var(--dsw-alias-label-primary)); }
+      .dshRemoteHostToolbar {
+        display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px;
+        padding:0 0 14px; overflow:visible; scrollbar-gutter:auto;
+      }
+      .dshRemoteHostToolbar>.dshRemoteHostTitle { font-size:13px; font-weight:600; line-height:22px; white-space:nowrap; }
+      .dshRemoteHostToolbar .dshRemoteManageHosts {
+        margin-inline-start:0; color:var(--dsw-alias-label-secondary); font-size:12px; font-weight:500; line-height:20px;
+        padding-block:5px; white-space:nowrap;
+      }
+      .dshRemoteHostToolbar .dshRemoteManageHosts:hover { color:var(--dsw-alias-label-primary); }
+      .dshRemoteHostToolbar .dshRemoteHostControlToggle {
+        display:flex; align-items:center; gap:8px; min-height:30px; min-width:0;
+        color:var(--dsw-alias-label-secondary); font-size:12px; line-height:20px;
+      }
+      .dshRemoteHostToolbar .dshRemoteHostControlToggle>span:first-child { white-space:nowrap; }
+      .dshRemoteHostToolbar .dshRemoteConnectedMenu { margin-inline-start:auto; }
+      .dshRemoteHostToolbar .dshRemoteConnectedMenu>button { color:var(--dsh-remote-status-ok); font-size:12px; }
+      .dshRemoteHostToolbar .dshRemoteConnectedMenu>button:disabled { color:var(--dsw-alias-label-secondary); text-decoration:none; }
+      .dshRemoteHostList {
+        --host-row-height:64px;
+        display:flex; flex-direction:column; box-sizing:border-box; max-height:calc(5 * var(--host-row-height) + 2px); padding-block:0;
+        border:1px solid var(--dsw-alias-border-l2); border-radius:14px; background:var(--dsw-alias-bg-layer-1);
+        overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:auto;
+      }
+      .dshRemoteHostList[aria-busy=true]:empty { min-height:180px; }
+      .dshRemoteHostList.isCollapsed { max-height:none; overflow-y:visible; }
+      .dshRemoteHostList>p { margin:12px 4px; }
+      .dshRemoteHostList:has(>p:only-child) { box-sizing:border-box; min-height:180px; padding:24px 16px; display:flex; align-items:center; justify-content:center; }
+      .dshRemoteHostList:has(>p:only-child)>p { max-width:100%; margin:0; text-align:center; }
+      .dshRemoteHostList>button {
+        position:relative; width:100%; min-height:var(--host-row-height); flex:0 0 auto; box-sizing:border-box;
+        display:flex; align-items:center; justify-content:space-between; gap:12px;
+        padding:11px 8px; border:0; border-inline:8px solid transparent; border-radius:0;
+        background:transparent padding-box; text-align:left; cursor:pointer; overflow-wrap:anywhere;
+      }
+      .dshRemoteHostList>button+button::before {
+        content:''; position:absolute; inset-inline:0; top:0; height:1px; background:var(--dsw-alias-border-l2);
+      }
+      .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
+      .dshRemoteHostList>button[aria-current=true] { background-color:var(--dsw-alias-interactive-bg-hover); }
+      .dshRemoteHostList>button:enabled:active { background-color:var(--dsw-alias-interactive-bg-active); }
+      .dshRemoteHostList>button:focus-visible { outline-offset:-2px; }
+      .dshRemoteHostList>button:disabled { cursor:default; }
+
+      .dshRemoteHostList>button:disabled:not(.isOffline):not([aria-current]) { color:inherit; }
+      .dshRemoteHostList>button>span { min-width:0; display:flex; flex-direction:column; gap:1px; }
+      .dshRemoteHostList>button strong { font-size:14px; font-weight:500; line-height:22px; }
+      .dshRemoteHostList>button small { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:18px; }
+      .dshRemoteHostList>button>small {
+        flex:0 0 auto; min-width:52px; max-width:45%; display:inline-flex; align-items:center; justify-content:flex-end;
+        gap:6px; text-align:end; white-space:nowrap;
+      }
+      .dshRemoteHostList>button>small::before {
+        content:''; flex:none; width:6px; height:6px; border-radius:50%; background:currentColor;
+      }
+      .dshRemoteHostList>button:not(.isOffline)>small { color:var(--dsh-remote-status-ok); }
+      .dshRemoteHostList>button>small::after {
+        content:''; flex:none; width:6px; height:6px; margin-inline:4px 2px;
+        border:solid var(--dsw-alias-label-tertiary); border-width:1.5px 1.5px 0 0;
+        transform:rotate(45deg); visibility:hidden;
+      }
+      .dshRemoteHostList>button:enabled>small::after { visibility:visible; }
+      .dshRemoteHostList>button:enabled:is(:hover,:focus-visible)>small::after {
+        border-color:var(--dsw-alias-label-primary); transform:translateX(2px) rotate(45deg);
+      }
+
+      .dshRemoteConnectedPanel {
+        position:fixed; inset:auto; z-index:2147483000; box-sizing:border-box;
+        width:min(340px,calc(100vw - 16px)); max-height:280px; overflow:auto; overscroll-behavior:contain;
+        border:1px solid var(--dsw-alias-border-l2); border-radius:12px; background:var(--dsw-alias-bg-layer-1);
+        box-shadow:0 10px 28px rgba(0,0,0,.28); padding:12px 14px 4px;
+      }
+      .dshRemoteClientRow .dshRemoteClientOnline { color:var(--dsh-remote-status-ok); }
+      .dshRemoteClientOnline::before { background:var(--dsw-alias-state-success-primary); }
+
+      .dshRemoteEnable,.dshRemoteInlineSignIn { width:min(480px,calc(100% - 32px)); }
+      .dshRemoteLoginHeading { color:var(--dsw-alias-label-primary); font-weight:700; text-align:center; font-size:14px; }
+      .dshRemoteLoginHeading>a { color:inherit; font-weight:inherit; }
+      .dshRemoteLoginHeading>a>strong { font-weight:700; }
+      .dshRemoteLoginHeading>a>span { color:inherit; font-weight:inherit; font-size:inherit; }
+      .dshRemoteLoginTabs:has(>button:only-child) { justify-content:center; border-bottom-color:transparent; }
+      .dshRemoteLoginTabs>button:only-child { flex:none; padding-inline:10px; justify-content:center; text-align:center; }
+      .dshRemoteLoginTabs>button:only-child.isActive { background-image:none; }
+      .dshRemoteLoginContent>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
+      .dshRemoteLoginContent>p.dshRemoteLoginFailure { flex-direction:column; gap:10px; }
+      .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
+      .dshRemoteLoginContent:has(.dshRemoteClientLogin) {
+        justify-content:flex-start; align-items:stretch; min-height:360px; padding-block:18px 12px; text-align:start;
+      }
+      .dshRemoteEnable.isSinglePassword>.dshRemoteLoginContent,
+      .dshRemoteInlineSignIn.isSinglePassword>.dshRemoteLoginContent { min-height:0; padding-block:10px 6px; }
+      .dshRemoteClientLogin>input[autocomplete=one-time-code]+button {
+        background:var(--dsw-alias-label-primary); border:0; color:var(--dsw-alias-bg-layer-1);
+      }
+      .dshRemoteClientLogin>input[autocomplete=one-time-code]+button:hover:enabled {
+        background:var(--dsw-alias-label-primary); opacity:.88;
+      }
+      .dshRemoteSecondFactorHeader { display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; }
+      .dshRemoteSecondFactorTitle { font-size:15px; font-weight:600; line-height:22px; color:var(--dsw-alias-label-primary); }
+      .dshRemoteSecondFactorHint { margin:0; max-width:44ch; color:var(--dsw-alias-label-secondary); font-size:13px; line-height:1.5; }
+      .dshRemoteClientLogin>button.dshRemoteSecondaryAction {
+        align-self:center; min-height:32px; padding:4px 8px; border:0; border-radius:6px; background:transparent;
+        color:var(--dsw-alias-label-secondary); font-size:13px; font-weight:400; line-height:1.5;
+      }
+      .dshRemoteLoginContent .dshRemoteClientLogin>button.dshRemoteSecondaryAction:hover:enabled {
+        background:transparent; color:var(--dsw-alias-label-primary); opacity:1; text-decoration:underline; text-underline-offset:3px;
+      }
+      .dshRemoteQrReload { display:flex; flex-direction:column; align-items:center; gap:12px; width:100%; }
+      .dshRemoteQrReload>p { margin:0; color:var(--dsw-alias-state-error-primary); font-size:13px; line-height:1.5; text-align:center; }
+
+      .dshRemoteServiceAddress { flex-wrap:wrap; row-gap:2px; min-height:36px; height:auto; }
+      .dshRemoteServiceAddress>span { flex:0 1 auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+      .dshRemoteServiceAddress>a {
+        flex:0 1 auto; min-width:0; max-width:100%; overflow:visible; text-overflow:clip; white-space:normal;
+        overflow-wrap:anywhere; word-break:break-word;
+      }
+
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingActions,
+      .dshRemotePairingCodeActions {
+        display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:10px;
+        width:100%; margin:0; justify-content:stretch; align-items:stretch;
+      }
+      .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingActions>button,
+      .dshRemotePairingCodeActions>button { width:100%; min-width:0; flex:none; }
+    `,
+      `@scope (.dshRemoteHostControlToggle) { .Switch_switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;height:20px;padding:2px;border:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l3);cursor:pointer}.Switch_switch[aria-checked=true]{background:var(--dsw-alias-brand-primary)}.Switch_switch:disabled{cursor:default;opacity:.5}.Switch_switch:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:2px}.Switch_thumb{display:block;width:16px;height:16px;border-radius:50%;corner-shape:round;background:var(--dsw-alias-label-primary-foreground);transition:transform .12s ease}.Switch_switch[aria-checked=false] .Switch_thumb{background:var(--dsw-alias-switch-thumb)}.Switch_switch[aria-checked=true] .Switch_thumb{transform:translate(16px)}
+ }`,
+      ".dshRemoteLocalLink{align-self:flex-start;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:4px 0;cursor:pointer}.dshRemoteLocalLink:hover{color:var(--dsw-alias-label-primary)}",
+      ".dshRemoteBackdrop{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-mask-3);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:20px;-webkit-app-region:no-drag}",
+      `@keyframes dshRemotePageIn { from { opacity:0;transform:translateY(6px) } to { opacity:1;transform:none } }
+    @media(prefers-reduced-motion:reduce) { .dshRemotePage { animation:none } }
+    .dshRemoteStarSlot { flex:auto; min-width:0; max-width:100%; container-type:inline-size; display:flex; align-items:center; min-height:34px }
+    .dshRemoteStarLink { flex:0 1 auto; min-width:0; max-width:100%; display:flex; align-items:center; min-height:34px }
+    .dshRemoteStarLink span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    .dshRemoteStarLink svg { display:none; flex:0 0 auto }
+    .dshRemotePageTitleRow>strong:has(+.dshRemoteStarSlot) { flex-shrink:0; max-width:calc(100% - 44px); white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
+    @container (max-width:240px) {
+      .dshRemoteStarLink { margin-inline-start:auto }
+      .dshRemoteStarLink span { display:none }
+      .dshRemoteStarLink svg { display:block; margin-inline:8px }
+    }
+    @media(max-width:620px) {
+      .dshRemoteBackdrop { padding:12px }
+      .dshRemotePage { max-height:calc(100vh - 24px) }
+      .dshRemotePageHeader { column-gap:8px; padding:14px 16px; min-height:0 }
+      .dshRemotePageHeader strong { font-size:16px }
+      .dshRemotePageActions span { display:none }
+      .dshRemoteSectionHeading { align-items:flex-start; flex-direction:column; gap:8px }
+      .dshRemoteWorkspaceHeading { align-items:center; flex-direction:row }
+      .dshRemoteSectionActions { width:100%; justify-content:space-between }
+      .dshRemotePageBody { padding:16px }
+      .dshRemoteAccountProfile { flex-basis:100% }
+      .dshRemotePage .dshRemoteAccountActions { justify-content:flex-start }
+      .dshRemotePathBar input,.dshRemoteOpenBar>button { min-height:48px }
+    }`,
       ".dshRemoteDialog{width:min(460px,100%);max-height:80vh;overflow:auto;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:14px;padding:18px;display:grid;gap:12px;box-shadow:var(--dsw-shadow-lv2)}",
       ".dshRemoteDialog button,.dshRemoteDialog input{font:inherit;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:9px 10px;background:transparent;color:inherit}",
       ".dshRemoteDialog button:not(:disabled){cursor:pointer}.dshRemoteDialog button:disabled{opacity:.5}",
       ".dshRemoteHeader{display:flex;align-items:center;justify-content:space-between}.dshRemoteHeader button{border:0;font-size:22px;padding:0 6px}",
       ".dshRemoteDevices{display:grid;gap:8px}.dshRemoteDevices p{margin:4px 0;color:var(--dsw-alias-label-secondary)}",
-      ".dshRemoteError{margin:0;color:var(--dsw-alias-state-error-primary)}",
+      `.dshRemoteError{margin:0;color:var(--dsw-alias-state-error-primary)}
+    .dshRemotePageBody p.dshRemoteError { color:var(--dsw-alias-state-error-primary); font-size:13px; line-height:20px; overflow-wrap:anywhere; }`,
       ".dshRemoteHostAccount{display:grid;gap:8px;border-top:1px solid var(--dsw-alias-border-l3);padding-top:12px}.dshRemoteHostAccount p{margin:0;color:var(--dsw-alias-label-secondary);font-size:13px}",
       ".dshRemoteLogin{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dshRemoteLogin button{grid-column:1/-1}",
       // The plugin manager already supplies DSH's detail page chrome and
@@ -8056,17 +8429,8 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       ".dshRemotePluginCardBody{border-top:1px solid var(--dsw-alias-border-l2);margin:0 16px;padding-bottom:8px}.dshRemoteSettings{display:flex;flex-direction:column;max-width:none}.dshRemoteSettingsTop{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:2px 0 14px}.dshRemoteSettingsState{margin:0;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1.5}",
       ".dshRemotePluginModern .dshRemoteField input{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);height:40px}.dshRemotePluginModern .dshRemoteSettingsFooter button{border-radius:var(--dsw-radius-md,8px);min-height:32px}",
       ".dshRemoteSettingsSignIn{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 0 12px;border-top:1px solid var(--dsw-alias-border-l2)}.dshRemoteSettingsSignIn p{max-width:70ch;margin:0;font-size:13px;line-height:1.5}.dshRemoteSettingsSignIn button{flex-shrink:0}",
-      ".dshRemoteInlineSignIn{box-sizing:border-box;width:100%;margin-top:4px;padding-top:12px;padding-bottom:12px;border-top:1px solid var(--dsw-alias-border-l2)}.dshRemoteInlineSignIn .dshRemoteClientLogin,.dshRemoteInlineSignIn .dshRemoteQrLogin{height:auto;min-height:0;padding-bottom:8px}",
       ".dshRemoteHostIdentity{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;padding:14px 0;border-top:1px solid var(--dsw-alias-border-l2);border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteSettings>.dshRemoteHostIdentity:first-child{border-top:0;padding-top:2px}.dshRemoteHostIdentity>div{min-width:0;display:flex;flex-direction:column;gap:4px}.dshRemoteHostIdentity span{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.4}.dshRemoteHostIdentity strong,.dshRemoteHostIdentity code{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.45}.dshRemoteHostIdentity code{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12.5px;font-weight:400;color:var(--dsw-alias-label-secondary)}",
       ".dshRemoteField{display:flex;flex-direction:column;gap:6px;padding:12px 0}.dshRemoteField+.dshRemoteField{border-top:1px solid var(--dsw-alias-border-l2)}.dshRemoteField label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}.dshRemoteField input{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);height:34px;font:inherit;color:var(--dsw-alias-label-primary);border-radius:8px;padding:0 12px;font-size:13px;line-height:1.5}.dshRemoteField input:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}.dshRemoteField input:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}.dshRemoteFieldValue{min-width:0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5;overflow-wrap:anywhere}.dshRemoteField p{color:var(--dsw-alias-label-tertiary);margin:0;font-size:12px;line-height:1.5}",
-      ".dshRemotePairing{padding:16px 0;border-bottom:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}.dshRemotePairing h3{font-size:14px;margin:0 0 8px}.dshRemotePairing p{font-size:13px;line-height:1.5;margin:8px 0}.dshRemotePairingQr{box-sizing:border-box;display:block;width:min(200px,100%);height:auto;margin:12px auto;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:8px;background:#fff}.dshRemotePairingIdentity code{overflow-wrap:anywhere;font-size:12px}.dshRemotePairing label{display:grid;gap:8px}.dshRemotePairing input{width:100%;max-width:240px;box-sizing:border-box;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:20px;letter-spacing:.15em}.dshRemotePairing input:focus-visible,.dshRemotePairing button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemotePairingActions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}",
-      ".dshRemoteServiceAddress:has(form){height:auto;flex-wrap:wrap;justify-content:flex-start;row-gap:6px}.dshRemoteServiceAddress:has(form)>span{width:100%;text-align:left}.dshRemoteServiceAddress .dshRemoteLoginServer{box-sizing:border-box;width:100%;flex:1 0 100%;display:flex;flex-wrap:wrap;gap:6px}.dshRemoteServiceAddress .dshRemoteLoginServer>input,.dshRemoteServiceAddress .dshRemoteLoginServer>button{box-sizing:border-box;height:36px;min-height:36px;font-size:13px;line-height:normal;border-radius:8px;padding:0 10px}.dshRemoteServiceAddress .dshRemoteLoginServer>input{flex:1 1 180px;width:0;min-width:180px}.dshRemoteServiceAddress .dshRemoteLoginServer>button{flex:0 1 auto}",
-      ".dshRemotePairing .dshRemotePairingCountdown{text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);margin:4px 0}",
-      ".dshRemoteLoginContent{box-sizing:border-box;height:360px;min-height:360px;overflow:auto;scrollbar-gutter:stable;overflow-anchor:none;padding-top:12px}.dshRemoteLoginContent>.dshRemoteClientLogin,.dshRemoteLoginContent>.dshRemoteQrLogin{height:auto;min-height:0;padding-top:4px}.dshRemoteLoginContent .dshRemoteQrPlaceholder,.dshRemoteLoginContent .dshRemoteInlineSignInQrState{box-sizing:border-box;height:228px;min-height:228px;display:flex;flex-direction:column;align-items:center;justify-content:center}.dshRemoteLoginContent .dshRemoteQrOpen{box-sizing:border-box;min-height:228px}.dshRemoteInlineSignIn .dshRemoteLoginContent>.dshRemoteClientLogin,.dshRemoteInlineSignIn .dshRemoteLoginContent>.dshRemoteQrLogin{padding-top:4px}.dshRemoteLoginContent .dshRemotePairing,.dshRemoteInlineSignIn .dshRemoteLoginContent .dshRemotePairing{padding:4px 0}.dshRemoteLoginContent .dshRemotePairing .dshRemotePairingInstructions,.dshRemoteLoginContent .dshRemotePairing .dshRemotePairingPolicy{margin:0 0 8px}.dshRemoteLoginContent .dshRemotePairingQr{margin:8px auto}",
-      ".dshRemoteInlineSignIn>.dshRemoteServiceAddress{justify-content:center;margin:8px 0 0;font-size:12px;height:36px;min-height:36px}.dshRemoteInlineSignIn>.dshRemoteServiceAddress:has(form){height:auto;min-height:0;margin-bottom:24px;position:relative;z-index:1;background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#fff))}.dshRemotePanelPairing{width:100%;min-width:0}.dshRemotePanelPairing .dshRemoteSave{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);border:0}.dshRemotePanelPairing .dshRemotePairing{border-bottom:0}.dshRemotePanelPairing .dshRemotePairingPolicy{color:var(--dsw-alias-label-secondary);font-size:12px}",
-      ".dshRemoteInlineSignIn .dshRemoteClientLogin{max-width:440px}.dshRemoteInlineSignIn .dshRemoteClientLogin>input,.dshRemoteInlineSignIn .dshRemoteClientLogin>button{height:36px;min-height:36px;font-size:13px}.dshRemoteInlineSignIn{width:min(440px,100%);max-width:100%;margin:0 auto 48px;padding-top:0;border-top:0}.dshRemoteInlineSignIn .dshRemoteSettingsServer{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 20px!important}.dshRemoteInlineSignIn .dshRemoteSettingsServer>label{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}.dshRemoteInlineSignIn .dshRemoteSettingsServer>input{height:34px;min-height:34px;font-size:13px;padding:0 10px;background:transparent;border-radius:6px}.dshRemoteInlineSignIn .dshRemoteSettingsServer>button{height:34px;min-height:34px;padding:0 12px;font-size:12px;border-radius:6px;background:transparent}.dshRemoteInlineSignIn .dshRemoteLoginTabs{width:100%;justify-content:stretch;gap:0}.dshRemoteInlineSignIn .dshRemoteLoginTabs>button{flex:1 0 0;min-width:max-content;min-height:38px;padding:6px 10px;font-size:13px}.dshRemoteInlineSignIn .dshRemotePairing{padding:20px 0 8px;border-bottom:0}.dshRemoteInlineSignIn .dshRemotePairing h3{margin:0 0 12px;font-size:14px}.dshRemoteInlineSignIn .dshRemotePairingInstructions{font-size:13px;line-height:1.8;margin:0 0 12px}.dshRemoteInlineSignIn .dshRemotePairingPolicy{font-size:12px;color:var(--dsw-alias-label-secondary);margin:0 0 20px}.dshRemoteInlineSignIn .dshRemotePairingActions{margin:16px 0 0}.dshRemoteInlineSignIn .dshRemotePairingActions>button{width:100%;min-height:36px;padding:8px 14px;font-size:13px;border-radius:8px}.dshRemoteInlineSignIn .dshRemotePairing .dshRemoteError{font-size:12px;line-height:1.7}",
-      ".dshRemoteLoginContent .dshRemotePairingQr{margin:4px auto}.dshRemotePairingActions:empty{display:none}.dshRemotePairingQrActions{display:flex;align-items:center;justify-content:center;gap:16px;min-height:48px}.dshRemotePairingQrActions>.dshRemotePairingCountdown{font-size:18px;line-height:1.4}.dshRemotePairingQrActions>button{min-height:44px;padding:8px 18px;font-size:15px}.dshRemoteLoginContent .dshRemotePairing .dshRemotePairingInstructions{font-size:15px;line-height:1.6}.dshRemotePairingInstructionPrimary{font-size:18px}.dshRemotePairingInstructionSecondary{font-size:15px}.dshRemoteLoginContent .dshRemotePairing .dshRemotePairingInstructions,.dshRemoteLoginContent .dshRemotePairing .dshRemotePairingPolicy{margin-bottom:4px}",
-      ".dshRemotePairingHeading{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-bottom:12px}.dshRemotePairingHeading>.dshRemotePairingInstructions{margin:0!important}.dshRemotePairingHeading>.dshRemotePairingCountdown{white-space:nowrap}.dshRemotePairing .dshRemotePairingIdentity{margin:12px 0 20px}.dshRemotePairingIdentity>strong{display:inline-block;margin-bottom:4px}.dshRemotePairingIdentity code{display:inline-block;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-secondary)}.dshRemotePairingCodeForm{display:grid;gap:12px;margin-top:20px}.dshRemotePairingCodeForm>label{font-size:13px;gap:8px}.dshRemotePairingCodeForm input{height:44px;padding:8px 12px;font-size:20px}.dshRemotePairing .dshRemotePairingCodeWarning{margin:0;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary)}.dshRemotePairingCodeActions{display:flex;gap:8px;flex-wrap:wrap}.dshRemotePairingCodeActions>button{min-height:36px;font-size:13px}",
       `
     .dshRemoteAuthorizationSetting:has(> .dshRemoteEntryStyleChoices) {
       flex-wrap: wrap;
@@ -8218,6 +8582,12 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     if (typeof sessions.open == "function") return sessions.open(sessionId);
     throw new Error2("Session navigation unavailable");
   }
+  function closeNotice(notice) {
+    try {
+      typeof notice?.close == "function" && notice.close();
+    } catch {
+    }
+  }
   function isAttentionItem(value) {
     if (typeof value != "object" || value === null) return !1;
     let item = value;
@@ -8228,7 +8598,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       clearTimeout(bannerTimer), bannerKey = void 0, banner?.remove(), banner = void 0;
     }, closeNotices = () => {
       generation += 1;
-      for (let notice of notices.values()) notice.close();
+      for (let notice of notices.values()) closeNotice(notice);
       notices.clear(), closeBanner();
     }, openItem = (item) => {
       let status = statusFeed.getSnapshot();
@@ -8265,14 +8635,14 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         if (typeof NotificationCtor != "function" || NotificationCtor.permission === "denied" || NotificationCtor.permission !== "granted" && (permission ??= NotificationCtor.requestPermission().finally(() => {
           permission = void 0;
         }), await permission !== "granted") || disposed || at !== generation || !preference.read() || !seen.has(key)) return;
-        notices.get(key)?.close();
+        closeNotice(notices.get(key));
         let notice = new NotificationCtor(item.sessionTitle, { body: taskNotificationBody(item, t), tag: key });
         notices.set(key, notice);
         let forget = () => {
           notices.get(key) === notice && notices.delete(key);
         };
         notice.onclose = forget, notice.onerror = forget, notice.onclick = () => {
-          at !== generation || notices.get(key) !== notice || (forget(), notice.close(), closeBanner(), openItem(item));
+          at !== generation || notices.get(key) !== notice || (forget(), closeNotice(notice), closeBanner(), openItem(item));
         };
       } catch {
       }
@@ -8291,7 +8661,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       });
       (decision.clear || !preference.read()) && closeNotices(), previousSnapshot = snapshot, hostId = decision.hostId, baselined = decision.baselined, seen = decision.seen, bannerKey && !seen.has(bannerKey) && closeBanner();
       for (let [key, notice] of notices)
-        seen.has(key) || (notice.close(), notices.delete(key));
+        seen.has(key) || (closeNotice(notice), notices.delete(key));
       decision.banner && showBanner(decision.banner);
       for (let item of decision.alerts)
         notify(item, attentionAlertKey(snapshot.hostId, item));
@@ -8401,11 +8771,19 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
   function footerFormFor(facts, wide) {
     return wide ? facts.row === null || !facts.lane || facts.wrapped ? "label" : resolveFooterForm(facts.count, facts.rowWidth) : "icon";
   }
-  function watchFooterLane(entry, wide, onForm, view = globalThis) {
-    let reported, row = null, resize, mutation, disposed = !1, sync = () => {
+  function watchFooterLane(entry, wide, onForm, view) {
+    let slot = entry.parentElement, reported, row = null, resize, mutation, disposed = !1, sync = () => {
       if (disposed) return;
-      let facts = measureFooterSeat(entry, view), nextForm = footerFormFor(facts, wide());
-      nextForm !== reported && (reported = nextForm, onForm(nextForm)), facts.row !== row && (resize?.disconnect(), mutation?.disconnect(), resize = void 0, mutation = void 0, row = facts.row, row !== null && (typeof ResizeObserver == "function" && (resize = new ResizeObserver(sync), resize.observe(row), resize.observe(entry)), typeof MutationObserver == "function" && (mutation = new MutationObserver(sync), mutation.observe(row, { childList: !0, subtree: !0, attributes: !0, attributeFilter: ["style", "class", "hidden"] }))));
+      if (!entry.isConnected) {
+        if (entry.parentElement !== null || !slot?.isConnected || !slot.hasAttribute("data-slot-item") || slot.childElementCount !== 0) return;
+        slot.append(entry);
+      }
+      let facts = measureFooterSeat(entry, view ?? entry.ownerDocument.defaultView ?? void 0), expanded = wide();
+      if (facts.rowWidth !== 0 || !expanded) {
+        let nextForm = footerFormFor(facts, expanded);
+        nextForm !== reported && (reported = nextForm, onForm(nextForm));
+      }
+      facts.row !== row && (resize?.disconnect(), mutation?.disconnect(), resize = void 0, mutation = void 0, row = facts.row, row !== null && (typeof ResizeObserver == "function" && (resize = new ResizeObserver(sync), resize.observe(row), resize.observe(entry)), typeof MutationObserver == "function" && (mutation = new MutationObserver(sync), mutation.observe(row, { childList: !0, subtree: !0, attributes: !0, attributeFilter: ["style", "class", "hidden"] }))));
     };
     return sync(), typeof page < "u" && page.addEventListener("resize", sync), () => {
       disposed = !0, resize?.disconnect(), mutation?.disconnect(), typeof page < "u" && page.removeEventListener("resize", sync);
@@ -8483,13 +8861,32 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
   // packages/plugin/src/client/workspaces.ts
   var hostedServerUrl = "https://dsh.r2049.cn";
   function createRemoteWorkspaceAction(React, portal) {
-    let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), RemoteProgressView = createRemoteProgressView(React);
+    let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), RemoteProgressView = createRemoteProgressView(React), Switch = typeof createRemoteSwitch == "function" ? createRemoteSwitch(React) : ({ label, checked, disabled, onChange }) => React.createElement("input", {
+      type: "checkbox",
+      role: "switch",
+      "aria-label": label,
+      checked,
+      disabled,
+      onChange: (event) => onChange(event.target.checked)
+    });
+    function workspaceLabel(workspace) {
+      return React.createElement(
+        React.Fragment,
+        null,
+        React.createElement("span", { title: workspace.title }, workspace.title),
+        React.createElement(
+          "small",
+          { title: workspace.path },
+          React.createElement("span", { className: "dshRemotePathTail" }, React.createElement("bdi", { dir: "ltr" }, workspace.path)),
+          workspace.sessionCount === void 0 ? null : ` \xB7 ${workspace.sessionCount}`
+        )
+      );
+    }
     function useFooterLane(wide) {
-      let [form, setForm] = React.useState(wide ? "label" : "icon"), [node, setNode] = React.useState(null);
-      return React.useEffect(() => {
-        if (node !== null)
-          return watchFooterLane(node, () => wide, (next) => setForm((previous) => previous === next ? previous : next));
-      }, [wide, node]), [setNode, wide ? form : "icon"];
+      let [form, setForm] = React.useState(wide ? "label" : "icon"), stop = React.useRef(void 0);
+      return [React.useCallback((node) => {
+        stop.current?.(), stop.current = node === null ? void 0 : watchFooterLane(node, () => wide, setForm);
+      }, [wide]), wide ? form : "icon"];
     }
     function RemoteAccountEntry(props) {
       let [container, setContainer] = React.useState(null), { portal: portal2 } = props;
@@ -8510,7 +8907,14 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
           if (typeof code == "string") return connectionErrorMessage(code, translate);
         }
         return messageOf(reason, translate);
-      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [copilotWorkspaces, setCopilotWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [copilotWorkspaceId, setCopilotWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [previewPath, setPreviewPath] = React.useState(void 0), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCopilotWorkspaces, setShowAllCopilotWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", copilotWorkspaceHeadingId = "dsh-remote-copilot-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", copilotWorkspaceListId = "dsh-remote-copilot-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), restorePageFocusRef = React.useRef(!0), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read());
+      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [copilotWorkspaces, setCopilotWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [copilotWorkspaceId, setCopilotWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [directoryRequest, setDirectoryRequest] = React.useState(void 0), browseRun = React.useRef(0), workspaceLists = React.useRef(null), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), connectedCountRef = React.useRef(null), [connectedPanelStyle, setConnectedPanelStyle] = React.useState(void 0), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCopilotWorkspaces, setShowAllCopilotWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", copilotWorkspaceHeadingId = "dsh-remote-copilot-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", copilotWorkspaceListId = "dsh-remote-copilot-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), restorePageFocusRef = React.useRef(!0), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read()), updateConnectedPanelLayout = () => {
+        let anchor = connectedCountRef.current, page2 = pageRef.current;
+        if (anchor === null || page2 === null) return;
+        let button = anchor.getBoundingClientRect(), dialog = page2.getBoundingClientRect();
+        if (dialog.width === 0 || dialog.height === 0) return;
+        let gap = 8, below = Math.floor(page.innerHeight - button.bottom - gap - 12), above = Math.floor(button.top - gap - 12), openUp = below < 150 && above > below, maxHeight = Math.max(96, Math.min(280, openUp ? above : below)), panelWidth = Math.min(340, page.innerWidth - 16), right = Math.max(8, Math.min(Math.round(page.innerWidth - button.right), Math.round(page.innerWidth - 8 - panelWidth)));
+        setConnectedPanelStyle(openUp ? { top: "auto", bottom: Math.round(page.innerHeight - button.top + gap), right, maxHeight } : { top: Math.round(button.bottom + gap), bottom: "auto", right, maxHeight });
+      };
       React.useEffect(
         () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
         [props.sidebarEntry]
@@ -8522,7 +8926,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         () => props.pluginNavigation?.subscribe(() => setPluginNavigationAvailable(props.pluginNavigation?.available() ?? !1)),
         [props.pluginNavigation]
       ), React.useEffect(() => {
-        open || (setDevicesOpen(!1), qrFlowRun.current += 1, setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setBusy(!1));
+        open || (setDevicesOpen(!1), qrFlowRun.current += 1, browseRun.current += 1, setDirectoryRequest(void 0), setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setBusy(!1));
       }, [open]), React.useEffect(() => {
         if (!open) return;
         let active = pageDocument.activeElement, trigger = active != null && typeof active.focus == "function" && pageRef.current?.contains(active) !== !0 ? active : null;
@@ -8536,7 +8940,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         let onKeyDown = (event) => {
           if (event.key === "Escape") {
             if (devicesOpen) {
-              event.stopPropagation(), setDevicesOpen(!1);
+              event.stopPropagation(), connectedCountRef.current?.focus(), setDevicesOpen(!1);
               return;
             }
             setOpen(!1);
@@ -8564,6 +8968,12 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         };
         return page.addEventListener("mousedown", closeOnPointer), () => page.removeEventListener("mousedown", closeOnPointer);
       }, [devicesOpen]), React.useEffect(() => {
+        if (!devicesOpen) return;
+        let reposition = () => updateConnectedPanelLayout();
+        return page.addEventListener("resize", reposition), page.addEventListener("scroll", reposition, !0), () => {
+          page.removeEventListener("resize", reposition), page.removeEventListener("scroll", reposition, !0);
+        };
+      }, [devicesOpen, status?.host?.connectedClients?.length]), React.useEffect(() => {
         (status?.host?.connectedClients?.length ?? 0) === 0 && setDevicesOpen(!1);
       }, [status?.host?.connectedClients?.length]), React.useEffect(() => {
         status?.serverUrl !== void 0 && setLoginServerUrl(status.serverUrl), setPairingServerUrl(void 0), setLoginMethod((current) => current === "device_pairing" ? "password" : current);
@@ -8618,7 +9028,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
           polling || settled || (polling = !0, props.control("client.account.qr.poll", { qrId: qrSession.qrId }).then(async (result) => {
             if (!(!active || settled || run !== qrFlowRun.current))
               if (result.status === "complete") {
-                settled = !0, timer !== void 0 && page.clearInterval(timer), setBusy(!0), setError(void 0), setQrExpired(!1), setQrFailed(!1), setNeedsAuthorization(!1);
+                settled = !0, timer !== void 0 && page.clearInterval(timer), setBusy(!0), setError(void 0), setNeedsAuthorization(!1), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1);
                 try {
                   let [statusResult, devicesResult] = await Promise.allSettled([
                     props.control("status"),
@@ -8647,15 +9057,29 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       }, [open, loginMethod, qrSession, savingServer, serverDirty]);
       let selectLoginMethod = (method) => {
         loginMethodManuallySelected.current = !0, method !== loginMethod && (qrFlowRun.current += 1, setLoginMethod(method), setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setError(void 0));
-      }, orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), qrLoginTab = (provider) => React.createElement("button", {
+      }, orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), pairingTabAvailable = pairingAvailable && status?.hostAuthorizationAvailable === !0, singlePasswordOnly = !providersLoading && !pairingTabAvailable && oauthProviders.length === 0, loginTabs = [
+        ...pairingTabAvailable ? [{ id: "dsh-remote-pairing-tab", disabled: busy || savingServer, select: () => selectLoginMethod("device_pairing") }] : [],
+        ...orderedQrProviders.map((provider) => ({
+          id: `dsh-remote-oauth:${provider.id}-tab`,
+          disabled: busy,
+          select: () => selectLoginMethod(`oauth:${provider.id}`)
+        })),
+        ...providersLoading ? [] : [{
+          id: "dsh-remote-password-tab",
+          disabled: busy || savingServer || serverDirty,
+          select: () => selectLoginMethod("password")
+        }]
+      ], activeLoginTabId = loginMethod === "device_pairing" && pairingTabAvailable ? "dsh-remote-pairing-tab" : loginMethod.startsWith("oauth:") && selectedProvider !== void 0 ? `dsh-remote-${loginMethod}-tab` : passwordVisible ? "dsh-remote-password-tab" : void 0, onLoginTabKeyDown = (event) => handleLoginTabKeyDown(event, loginTabs, activeLoginTabId), qrLoginTab = (provider) => React.createElement("button", {
         key: provider.id,
         type: "button",
         role: "tab",
         id: `dsh-remote-oauth:${provider.id}-tab`,
         "aria-selected": loginMethod === `oauth:${provider.id}`,
         "aria-controls": `dsh-remote-oauth:${provider.id}-panel`,
+        tabIndex: activeLoginTabId === `dsh-remote-oauth:${provider.id}-tab` ? 0 : -1,
         className: loginMethod === `oauth:${provider.id}` ? "isActive" : "",
         disabled: busy,
+        onKeyDown: onLoginTabKeyDown,
         onClick: () => selectLoginMethod(`oauth:${provider.id}`)
       }, t("providerLogin", { provider: provider.displayName })), selectHost = async (host) => {
         setBusy(!0), setError(void 0), setConnectingHost(host), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setCopilotWorkspaces([]), setCustomAcpWorkspaces({}), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setShowAllCopilotWorkspaces(!1), setShowAllCustomAcpWorkspaces({});
@@ -8723,37 +9147,40 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       };
       React.useEffect(() => {
         let targetDeviceId = selectedHost?.deviceId;
-        if (!addingWorkspace || !previewPath || !targetDeviceId || busy) return;
+        if (!open || !addingWorkspace || directoryRequest?.kind !== "preview" || !targetDeviceId || busy) return;
         let active = !0, timer = page.setTimeout(() => {
-          props.control("directory.list", { targetDeviceId, path: previewPath }).then((listing) => {
+          props.control("directory.list", { targetDeviceId, path: directoryRequest.path }).then((listing) => {
             active && setDirectory(listing);
           }).catch(() => {
             active && setDirectory(void 0);
+          }).finally(() => {
+            active && setDirectoryRequest(void 0);
           });
         }, 350);
         return () => {
           active = !1, page.clearTimeout(timer);
         };
-      }, [addingWorkspace, previewPath, selectedHost?.deviceId, busy, props.control]);
+      }, [open, addingWorkspace, directoryRequest, selectedHost?.deviceId, busy, props.control]);
       let browseDirectory = async (nextPath) => {
-        if (selectedHost !== void 0) {
-          setPreviewPath(void 0), setBusy(!0), setError(void 0);
-          try {
-            let listing = await props.control("directory.list", {
-              targetDeviceId: selectedHost.deviceId,
-              ...nextPath === void 0 ? {} : { path: nextPath }
-            });
-            setDirectory(listing), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setPath(listing.path);
-          } catch (reason) {
-            setError(connectionErrorMessageFor(reason, t));
-          } finally {
-            setBusy(!1);
-          }
+        if (selectedHost === void 0) return;
+        let run = ++browseRun.current;
+        workspaceLists.current && (workspaceLists.current.scrollTop = 0), setDirectoryRequest({ kind: "browse" }), setBusy(!0), setError(void 0);
+        try {
+          let listing = await props.control("directory.list", {
+            targetDeviceId: selectedHost.deviceId,
+            ...nextPath === void 0 ? {} : { path: nextPath }
+          });
+          if (run !== browseRun.current) return;
+          setDirectory(listing), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setPath(listing.path);
+        } catch (reason) {
+          run === browseRun.current && setError(connectionErrorMessageFor(reason, t));
+        } finally {
+          run === browseRun.current && (setDirectoryRequest(void 0), setBusy(!1));
         }
       }, startAddingWorkspace = (backend) => {
         setAddingWorkspace(!0), setWorkspaceBackend(backend), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setShowAllCopilotWorkspaces(!1), setShowAllCustomAcpWorkspaces({}), setDirectory(void 0), setPath(""), browseDirectory();
       }, cancelAddingWorkspace = () => {
-        setAddingWorkspace(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setDirectory(void 0), setPath("");
+        setDirectoryRequest(void 0), setError(void 0), setAddingWorkspace(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setDirectory(void 0), setPath("");
       }, refreshRemote = async () => {
         setBusy(!0), setRefreshingHosts(!0), setNotice(void 0), setError(void 0);
         try {
@@ -8893,7 +9320,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       }, openWorkspace = async (selection) => {
         let targetBackend = selection?.backend ?? workspaceBackend, targetPath = (selection?.path ?? path).trim(), targetCodexWorkspaceId = selection?.backend === "codex" ? selection.workspaceId : selection === void 0 ? codexWorkspaceId : void 0, targetCursorWorkspaceId = selection?.backend === "cursor" ? selection.workspaceId : selection === void 0 ? cursorWorkspaceId : void 0, targetAntigravityWorkspaceId = selection?.backend === "antigravity" ? selection.workspaceId : selection === void 0 ? antigravityWorkspaceId : void 0, targetPiWorkspaceId = selection?.backend === "pi" ? selection.workspaceId : selection === void 0 ? piWorkspaceId : void 0, targetOpencodeWorkspaceId = selection?.backend === "opencode" ? selection.workspaceId : selection === void 0 ? opencodeWorkspaceId : void 0, targetClaudeWorkspaceId = selection?.backend === "claude" ? selection.workspaceId : selection === void 0 ? claudeWorkspaceId : void 0, targetHermesWorkspaceId = selection?.backend === "hermes" ? selection.workspaceId : selection === void 0 ? hermesWorkspaceId : void 0, targetKimiWorkspaceId = selection?.backend === "kimi" ? selection.workspaceId : selection === void 0 ? kimiWorkspaceId : void 0, targetCopilotWorkspaceId = selection?.backend === "copilot" ? selection.workspaceId : selection === void 0 ? copilotWorkspaceId : void 0, createWorkspace = selection === void 0 && addingWorkspace;
         if (!(selectedHost === void 0 || targetPath === "" || !createWorkspace && targetBackend === "codex" && targetCodexWorkspaceId === void 0 || !createWorkspace && targetBackend === "cursor" && targetCursorWorkspaceId === void 0 && targetPath === "" || !createWorkspace && targetBackend === "antigravity" && targetAntigravityWorkspaceId === void 0 && targetPath === "")) {
-          setBusy(!0), setError(void 0);
+          setDirectoryRequest(void 0), setBusy(!0), setError(void 0);
           try {
             let nextStatus = await (targetBackend === "codex" ? createWorkspace ? props.control("codex.workspace.create", {
               targetDeviceId: selectedHost.deviceId,
@@ -8922,7 +9349,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             setError(messageOf(reason, t)), setBusy(!1);
           }
         }
-      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
+      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
         if (!(!canUpgradeInPlace || updateInfo === void 0)) {
           setUpgradePhase("running"), setUpgradeError(void 0);
           try {
@@ -8957,20 +9384,27 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       ].filter(Boolean).join(" \xB7 "), connectedClients = status?.host?.connectedClients ?? [], clientDisplayName = (client) => {
         let name = client.name.trim();
         return name === "" ? t("unknownDevice") : client.platform === "web" && isRemoteWebDefaultBrowserName(name) ? t("webBrowserDevice") : name;
-      }, connectedCount = connectedClients.length, connectedCountLabel = t("connectedClientCount", { count: connectedCount }), connectedMenu = !needsAuthorization && status?.hostAuthorizationAvailable === !0 ? React.createElement(
+      }, connectedCount = connectedClients.length, connectedCountLabel = connectedCount === 0 ? t("noConnectedDevices") : t("connectedClientCount", { count: connectedCount }), connectedMenu = !needsAuthorization && status?.hostAuthorizationAvailable === !0 ? React.createElement(
         "div",
         {
-          className: `dshRemoteConnectedMenu${devicesOpen ? " isOpen" : ""}`
+          className: "dshRemoteConnectedMenu",
+          onBlur: (event) => {
+            event.currentTarget.contains(event.relatedTarget) || setDevicesOpen(!1);
+          }
         },
-        React.createElement("a", {
-          href: connectedCount > 0 ? "#connected-devices" : void 0,
-          className: `dshRemoteConnectedCount${connectedCount > 0 ? " isOnline isInteractive" : ""}`,
+        React.createElement("button", {
+          type: "button",
+          className: "dshRemoteConnectedCount",
+          ref: connectedCountRef,
+          disabled: connectedCount === 0,
           "aria-expanded": connectedCount > 0 ? devicesOpen : void 0,
-          "aria-haspopup": connectedCount > 0 ? "dialog" : void 0,
-          title: connectedCountLabel,
-          "aria-label": connectedCountLabel,
-          onClick: (event) => {
-            event.preventDefault(), connectedCount !== 0 && setDevicesOpen((current) => !current);
+          "aria-controls": devicesOpen ? "connected-devices" : void 0,
+          onClick: () => {
+            if (devicesOpen) {
+              setDevicesOpen(!1);
+              return;
+            }
+            updateConnectedPanelLayout(), setDevicesOpen(!0);
           }
         }, connectedCountLabel),
         devicesOpen && connectedCount > 0 ? React.createElement(
@@ -8978,8 +9412,10 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
           {
             className: "dshRemoteConnectedPanel",
             id: "connected-devices",
-            role: "dialog",
-            "aria-label": t("currentConnectedDevices")
+            role: "region",
+            tabIndex: 0,
+            "aria-label": t("currentConnectedDevices"),
+            style: connectedPanelStyle
           },
           React.createElement(
             "div",
@@ -9005,22 +9441,17 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
               React.createElement(
                 "span",
                 null,
-                React.createElement(
-                  "span",
-                  { className: "dshRemoteHostNameLine" },
-                  React.createElement("strong", null, clientDisplayName(client)),
-                  null
-                ),
+                React.createElement("strong", null, clientDisplayName(client)),
                 React.createElement("small", null, [
                   client.platform === void 0 ? void 0 : formatPlatform(client.platform),
-                  connectedClientModeLabel(client.mode, t)
+                  client.mode === void 0 ? void 0 : connectedClientModeLabel(client.mode, t)
                 ].filter(Boolean).join(" \xB7 "))
               ),
               React.createElement("small", { className: "dshRemoteClientOnline" }, t("connected"))
             ))
           )
         ) : null
-      ) : null, serverUnavailable = discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting && (status.host.lastActiveAt !== void 0 || status.host.error === "CONNECTION_FAILED"), listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === void 0 ? devices : [connectingHost], selectedHostStatus = selectedHost === void 0 ? void 0 : status !== void 0 && status.connected === !0 && (status.connectedTargetDeviceId ?? status.target?.deviceId) === selectedHost.deviceId ? { className: "isOnline", label: t("connected") } : serverUnavailable ? { className: "isUnavailable", label: t("unavailable") } : selectedHost.online ? { className: "isOnline", label: t("online") } : { className: "isOffline", label: t("offline") }, computerIcon = React.createElement(
+      ) : null, serverUnavailable = discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting && (status.host.lastActiveAt !== void 0 || status.host.error === "CONNECTION_FAILED"), listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === void 0 ? devices : [connectingHost], showHeaderDescription = !(needsAuthorization === !1 && selectedHost === void 0 && connectingHost === void 0), computerIcon = React.createElement(
         "svg",
         {
           className: "dshRemoteComputerIcon",
@@ -9074,7 +9505,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
           "aria-label": remoteActionLabel,
           onClick: () => void (remoteActive && !reauth ? openLocalWorkspaces() : show())
         }, computerIcon, updateDot)
-      ), compact = sidebarEntry === "compact" && props.wide && props.portal !== void 0;
+      ), compact = sidebarEntry === "compact" && props.wide && props.portal !== void 0, alert = error === void 0 || serverUnavailable && error === t("serverUnavailableError") ? null : React.createElement("p", { className: "dshRemoteError", role: "alert" }, error);
       return React.createElement(
         React.Fragment,
         null,
@@ -9100,54 +9531,78 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             { className: "dshRemotePageHeader" },
             React.createElement(
               "div",
-              { className: "dshRemotePageIntro" },
-              React.createElement(
-                "div",
-                { className: "dshRemotePageTitleRow" },
-                React.createElement("strong", null, selectedHost?.name ?? t("remoteTitle")),
-                selectedHost === void 0 ? React.createElement("a", {
-                  className: "dshRemoteStarLink",
-                  href: "https://github.com/liguobao/ds-harness-remote",
-                  target: "_blank",
-                  rel: "noreferrer"
-                }, t("starProject")) : null
-              ),
-              React.createElement("p", null, selectedHostDetails ?? t(status?.host?.pairingHostOnly ? "pairingHostOnly" : "remoteDescription")),
-              needsAuthorization === !1 && selectedHostStatus !== void 0 ? React.createElement(
+              { className: "dshRemotePageTitleRow" },
+              React.createElement("strong", { title: selectedHost?.name ?? t("remoteTitle") }, selectedHost?.name ?? t("remoteTitle")),
+              selectedHost === void 0 ? React.createElement(
                 "span",
-                { className: `dshRemoteStatusPill ${selectedHostStatus.className}` },
-                React.createElement("i", { "aria-hidden": !0 }),
-                selectedHostStatus.label
+                { className: "dshRemoteStarSlot" },
+                React.createElement(
+                  "a",
+                  {
+                    className: "dshRemoteStarLink",
+                    title: t("starProject"),
+                    "aria-label": t("starProject"),
+                    href: "https://github.com/liguobao/ds-harness-remote",
+                    target: "_blank",
+                    rel: "noreferrer"
+                  },
+                  React.createElement("span", null, t("starProject")),
+                  React.createElement(
+                    "svg",
+                    { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": !0 },
+                    React.createElement("path", { d: "M8 1 10 5.5 15 6 11.3 9.4 12.3 14.4 8 12 3.7 14.4 4.7 9.4 1 6 6 5.5Z", stroke: "currentColor", strokeLinejoin: "round", fill: "none" })
+                  )
+                )
               ) : null
             ),
+            showHeaderDescription ? React.createElement("p", null, selectedHostDetails ?? t(status?.host?.pairingHostOnly ? "pairingHostOnly" : "remoteDescription")) : null,
             React.createElement(
               "div",
               { className: "dshRemotePageActions" },
-              selectedHost === void 0 ? null : React.createElement("button", {
-                type: "button",
-                className: "dshRemotePageBack",
-                disabled: busy,
-                title: t("backToHosts"),
-                onClick: chooseAnotherHost
-              }, React.createElement("span", { "aria-hidden": !0 }, "\u2190 "), t("backToHosts")),
-              React.createElement("button", {
-                type: "button",
-                className: "dshRemotePageRefresh",
-                disabled: busy,
-                title: t("refreshRemote"),
-                "aria-label": t("refreshRemote"),
-                onClick: () => void refreshRemote()
-              }, React.createElement("svg", {
-                className: "dshRemoteRefreshIcon",
-                viewBox: "0 0 24 24",
-                fill: "none",
-                stroke: "currentColor",
-                strokeWidth: 1.8,
-                strokeLinecap: "round",
-                strokeLinejoin: "round",
-                "aria-hidden": !0
-              }, React.createElement("path", { d: "M20 12a8 8 0 1 1-2.34-5.66M20 3v5h-5" }))),
-              React.createElement("button", { type: "button", className: "dshRemotePageClose", onClick: () => setOpen(!1), "aria-label": t("close") }, "\xD7")
+              selectedHost === void 0 ? null : React.createElement(
+                "button",
+                {
+                  type: "button",
+                  className: "dshRemotePageBack",
+                  disabled: busy,
+                  title: t("backToHosts"),
+                  "aria-label": t("backToHosts"),
+                  onClick: chooseAnotherHost
+                },
+                React.createElement(
+                  "svg",
+                  { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": !0 },
+                  React.createElement("path", { d: "M7 3 2 8l5 5M2 8h12", stroke: "currentColor", strokeWidth: 1.5, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" })
+                ),
+                React.createElement("span", null, t("backToHosts"))
+              ),
+              React.createElement(
+                "button",
+                {
+                  type: "button",
+                  className: "dshRemotePageRefresh",
+                  disabled: busy,
+                  title: t("refreshRemote"),
+                  "aria-label": t("refreshRemote"),
+                  onClick: () => void refreshRemote(),
+                  "aria-busy": refreshingHosts
+                },
+                React.createElement(
+                  "svg",
+                  { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": !0 },
+                  React.createElement("path", { d: "M13.5 6A5.7 5.7 0 1 0 13.5 10M13.5 2v4h-4", stroke: "currentColor", strokeWidth: 1.5, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" })
+                ),
+                React.createElement("span", null, t("refreshRemoteShort"))
+              ),
+              React.createElement(
+                "button",
+                { type: "button", className: "dshRemotePageClose", onClick: () => setOpen(!1), "aria-label": t("close") },
+                React.createElement(
+                  "svg",
+                  { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": !0 },
+                  React.createElement("path", { d: "M3 3l10 10M3 13 13 3", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" })
+                )
+              )
             )
           ),
           React.createElement(
@@ -9158,14 +9613,14 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
               className: "dshRemoteLocalLink",
               disabled: busy,
               onClick: () => void openLocalWorkspaces()
-            }, React.createElement("span", { "aria-hidden": !0 }, "\u2302"), t("openLocalWorkspaces")) : null,
+            }, t("openLocalWorkspaces")) : null,
             React.createElement(
               React.Fragment,
               null,
-              needsAuthorization === void 0 && busy ? React.createElement("p", null, t("checkingConnection")) : null,
+              needsAuthorization === void 0 && busy ? loginLoading(React, t("checkingConnection")) : null,
               needsAuthorization ? React.createElement(
                 "section",
-                { className: "dshRemoteEnable" },
+                { className: `dshRemoteEnable${singlePasswordOnly ? " isSinglePassword" : ""}` },
                 React.createElement(
                   "div",
                   { className: "dshRemoteLoginHeading" },
@@ -9180,39 +9635,44 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                     React.createElement("span", null, t("signInClientDescription"))
                   )
                 ),
-                React.createElement(
+                providersLoading && !pairingTabAvailable || singlePasswordOnly ? null : React.createElement(
                   "div",
                   { className: "dshRemoteLoginTabs", role: "tablist" },
-                  pairingAvailable && status?.hostAuthorizationAvailable ? React.createElement("button", {
+                  pairingTabAvailable ? React.createElement("button", {
                     type: "button",
                     role: "tab",
                     id: "dsh-remote-pairing-tab",
                     "aria-selected": loginMethod === "device_pairing",
                     "aria-controls": "dsh-remote-pairing-panel",
+                    tabIndex: activeLoginTabId === "dsh-remote-pairing-tab" ? 0 : -1,
                     className: loginMethod === "device_pairing" ? "isActive" : "",
                     disabled: busy || savingServer,
+                    onKeyDown: onLoginTabKeyDown,
                     onClick: () => selectLoginMethod("device_pairing")
                   }, t("pairingLoginTab")) : null,
                   ...orderedQrProviders.map(qrLoginTab),
-                  React.createElement("button", {
+                  providersLoading ? null : React.createElement("button", {
                     type: "button",
                     role: "tab",
                     id: "dsh-remote-password-tab",
                     "aria-selected": passwordVisible,
                     "aria-controls": "dsh-remote-password-panel",
+                    tabIndex: activeLoginTabId === "dsh-remote-password-tab" ? 0 : -1,
                     className: passwordVisible ? "isActive" : "",
                     disabled: busy || savingServer || serverDirty,
+                    onKeyDown: onLoginTabKeyDown,
                     onClick: () => selectLoginMethod("password")
                   }, t("accountPasswordLogin"))
                 ),
                 React.createElement(
                   "div",
                   { className: "dshRemoteLoginContent" },
-                  providersLoading && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status" }, t("loadingLoginProviders")) : null,
+                  qrFailed && selectedProvider !== void 0 && !serverDirty && !savingServer ? null : alert,
+                  savingServer ? loginLoading(React, t("saving")) : serverDirty && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status" }, t("saveServerBeforeLogin")) : providersLoading && loginMethod !== "device_pairing" ? loginLoading(React, t("loadingLoginProviders")) : null,
                   providersFailed ? React.createElement(
                     "p",
-                    { role: "status" },
-                    t("noLoginProviders"),
+                    { role: "status", className: "dshRemoteLoginNote dshRemoteLoginFailure" },
+                    t("loginProvidersLoadFailed"),
                     " ",
                     React.createElement("button", {
                       type: "button",
@@ -9220,7 +9680,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                       onClick: () => setProviderReload((value) => value + 1)
                     }, t("retryLoginProviders"))
                   ) : null,
-                  !savingServer && !serverDirty && !providersLoading && !providersFailed && oauthProviders.length === 0 && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status" }, t("noLoginProviders")) : null,
+                  !savingServer && !serverDirty && !providersLoading && !providersFailed && oauthProviders.length === 0 && loginMethod !== "device_pairing" ? React.createElement("p", { role: "status", className: "dshRemoteLoginNote" }, t("noLoginProviders")) : null,
                   loginMethod === "device_pairing" && pairingAvailable && status?.hostAuthorizationAvailable ? React.createElement(
                     "div",
                     { role: "tabpanel", id: "dsh-remote-pairing-panel", "aria-labelledby": "dsh-remote-pairing-tab", className: "dshRemotePanelPairing" },
@@ -9232,17 +9692,46 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                       t,
                       onComplete: () => refreshRemote()
                     })
-                  ) : passwordVisible ? React.createElement(
+                  ) : providersLoading ? null : passwordVisible ? React.createElement(
                     "div",
                     {
                       className: "dshRemoteClientLogin",
-                      role: "tabpanel",
                       id: "dsh-remote-password-panel",
-                      "aria-labelledby": "dsh-remote-password-tab"
+                      role: singlePasswordOnly ? void 0 : "tabpanel",
+                      "aria-labelledby": singlePasswordOnly ? void 0 : "dsh-remote-password-tab"
                     },
-                    clientVerification.fields(
-                      t,
-                      busy,
+                    clientVerification.pending ? React.createElement(
+                      React.Fragment,
+                      null,
+                      React.createElement(
+                        "div",
+                        { className: "dshRemoteSecondFactorHeader" },
+                        React.createElement("strong", { className: "dshRemoteSecondFactorTitle" }, t("twoFactorTitle")),
+                        React.createElement("p", { className: "dshRemoteSecondFactorHint" }, t("twoFactorHint"))
+                      ),
+                      React.createElement("input", {
+                        value: clientVerification.code,
+                        disabled: busy,
+                        autoComplete: "one-time-code",
+                        maxLength: 64,
+                        placeholder: t("twoFactorCode"),
+                        "aria-label": t("twoFactorCode"),
+                        onChange: (event) => clientVerification.setCode(event.target.value)
+                      }),
+                      React.createElement("button", {
+                        type: "button",
+                        disabled: busy || savingServer || serverDirty || !clientVerification.ready,
+                        onClick: () => void signInClient()
+                      }, t(busy ? "signingIn" : "confirmSignIn")),
+                      React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteSecondaryAction",
+                        disabled: busy,
+                        onClick: () => clientVerification.clear()
+                      }, t("twoFactorRestart"))
+                    ) : React.createElement(
+                      React.Fragment,
+                      null,
                       React.createElement("input", {
                         type: "email",
                         value: email,
@@ -9260,69 +9749,23 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                         placeholder: t("password"),
                         "aria-label": t("password"),
                         onChange: (event) => setPassword(event.target.value)
-                      })
-                    ),
-                    React.createElement("button", { type: "button", disabled: busy || savingServer || serverDirty || loginServerUrl.trim() === "" || (clientVerification.pending ? !clientVerification.ready : email.trim() === "" || password === ""), onClick: () => void signInClient() }, t(busy ? "signingIn" : "startSignIn")),
-                    React.createElement("p", { className: "dshRemotePasswordHint" }, t("passwordHint"))
-                  ) : selectedProvider !== void 0 ? React.createElement(
-                    "div",
-                    {
-                      className: "dshRemoteQrLogin",
-                      role: "tabpanel",
-                      id: `dsh-remote-${loginMethod}-panel`,
-                      "aria-labelledby": `dsh-remote-${loginMethod}-tab`
-                    },
-                    qrFailed ? React.createElement(
-                      "div",
-                      { className: "dshRemoteInlineSignInQrState" },
-                      React.createElement("p", null, t("retryLoginProviders")),
-                      React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteReconnect",
-                        disabled: busy,
-                        onClick: () => {
-                          setError(void 0), setQrFailed(!1), setQrExpired(!1), setQrSession(void 0), setQrImage(void 0);
-                        }
-                      }, t("retryLoginProviders"))
-                    ) : qrImage === void 0 ? React.createElement(
-                      "div",
-                      { className: "dshRemoteQrPlaceholder", "aria-busy": busy },
-                      qrExpired ? React.createElement("p", null, t("qrLoginExpired")) : React.createElement("span", null, t("checkingConnection"))
-                    ) : qrSession !== void 0 ? React.createElement(
-                      "a",
-                      {
-                        className: "dshRemoteQrOpen",
-                        href: qrSession.scanUrl,
-                        target: "_blank",
-                        rel: "noopener noreferrer",
-                        "aria-label": t("openInBrowser")
-                      },
-                      React.createElement("img", {
-                        src: qrImage,
-                        width: 184,
-                        height: 184,
-                        alt: scanLabel
                       }),
-                      React.createElement("span", null, t("openInBrowser"), " \u2197")
-                    ) : null,
-                    React.createElement("strong", null, scanLabel),
-                    React.createElement("p", null, t("scanLoginHint")),
-                    !qrFailed && !qrExpired && (busy || qrSession !== void 0) ? React.createElement(
-                      "div",
-                      {
-                        className: "dshRemoteLoginProgress",
-                        role: "status",
-                        "aria-live": "polite"
-                      },
-                      React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }),
-                      t(busy && qrSession !== void 0 ? "loginLoadingDevices" : "loginWaitingAuthorization")
-                    ) : null,
-                    qrExpired ? React.createElement("button", {
-                      type: "button",
-                      disabled: busy,
-                      onClick: () => setQrExpired(!1)
-                    }, t("refreshQrCode")) : null
-                  ) : null
+                      React.createElement("button", { type: "button", disabled: busy || savingServer || serverDirty || loginServerUrl.trim() === "" || email.trim() === "" || password === "", onClick: () => void signInClient() }, t(busy ? "signingIn" : "startSignIn")),
+                      React.createElement("p", { className: "dshRemotePasswordHint" }, t("passwordHint"))
+                    )
+                  ) : selectedProvider === void 0 ? null : loginQr(React, t, {
+                    tab: `dsh-remote-${loginMethod}`,
+                    scanLabel,
+                    session: qrSession,
+                    image: qrImage,
+                    failed: qrFailed,
+                    expired: qrExpired,
+                    disabled: busy,
+                    reason: error,
+                    retry: () => {
+                      setError(void 0), setQrFailed(!1), setQrExpired(!1), setQrSession(void 0), setQrImage(void 0);
+                    }
+                  })
                 ),
                 React.createElement(
                   "div",
@@ -9372,6 +9815,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                     null,
                     React.createElement("a", {
                       href: status?.serverUrl ?? loginServerUrl,
+                      title: status?.serverUrl ?? loginServerUrl,
                       target: "_blank",
                       rel: "noreferrer"
                     }, status?.serverUrl ?? loginServerUrl),
@@ -9396,7 +9840,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                   )
                 )
               ) : null,
-              needsAuthorization !== !1 ? null : React.createElement(
+              needsAuthorization !== !1 ? null : qrSession !== void 0 && busy ? React.createElement("div", { className: "dshRemoteLoginContent" }, loginLoading(React, t("loginLoadingDevices"))) : React.createElement(
                 React.Fragment,
                 null,
                 selectedHost === void 0 ? React.createElement(
@@ -9409,78 +9853,67 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                     React.createElement("p", null, t("hostSignInHint")),
                     React.createElement(
                       "div",
-                      { className: "dshRemoteLogin" },
+                      { className: "dshRemoteHostRegister" },
                       hostVerification.fields(
                         t,
                         busy,
                         React.createElement("input", { type: "email", value: hostEmail, disabled: busy, autoComplete: "username", placeholder: t("serverAccountEmail"), "aria-label": t("serverAccountEmail"), onChange: (event) => setHostEmail(event.target.value) }),
                         React.createElement("input", { type: "password", value: hostPassword, disabled: busy, autoComplete: "current-password", placeholder: t("serverAccountPassword"), "aria-label": t("serverAccountPassword"), onChange: (event) => setHostPassword(event.target.value) })
                       ),
-                      React.createElement("button", { type: "button", disabled: busy || (hostVerification.pending ? !hostVerification.ready : hostEmail.trim() === "" || hostPassword === ""), onClick: () => void authorizeHost("account") }, t(busy ? "signingIn" : "signInRegisterHost")),
+                      React.createElement("button", { type: "button", disabled: busy || (hostVerification.pending ? !hostVerification.ready : hostEmail.trim() === "" || hostPassword === ""), onClick: () => void authorizeHost("account") }, t(busy ? "signingIn" : "signInRegisterHost"))
+                    ),
+                    React.createElement(
+                      "div",
+                      { className: "dshRemoteHostRegister" },
                       React.createElement("input", { value: hostRegistrationCode, disabled: busy, autoComplete: "one-time-code", placeholder: t("hostRegistrationCode"), "aria-label": t("hostRegistrationCode"), onChange: (event) => setHostRegistrationCode(event.target.value) }),
                       React.createElement("button", { type: "button", disabled: busy || hostRegistrationCode.trim() === "", onClick: () => void authorizeHost("code") }, t(busy ? "registering" : "useRegistrationCode"))
                     )
                   ) : null,
                   React.createElement(
                     "div",
-                    { className: "dshRemoteSectionHeading" },
-                    React.createElement(
+                    { className: "dshRemoteHostToolbar" },
+                    React.createElement("strong", { className: "dshRemoteHostTitle" }, t(status?.host?.pairingHostOnly ? "thisMachineHost" : "chooseHost")),
+                    status?.serverUrl !== void 0 && !status.host?.pairingHostOnly ? React.createElement("a", {
+                      className: "dshRemoteManageHosts",
+                      href: `${status.serverUrl}/app/hosts`,
+                      target: "_blank",
+                      rel: "noreferrer",
+                      title: t("manageHosts")
+                    }, t("manageHosts"), React.createElement("span", { "aria-hidden": !0 }, " \u2197")) : null,
+                    status?.hostAuthorizationAvailable ? React.createElement(
                       "div",
-                      { className: "dshRemoteSectionTitle" },
-                      React.createElement("strong", null, t(status?.host?.pairingHostOnly ? "thisMachineHost" : "chooseHost")),
-                      status?.serverUrl !== void 0 && !status.host?.pairingHostOnly ? React.createElement("a", {
-                        className: "dshRemoteManageHosts",
-                        href: `${status.serverUrl}/app/hosts`,
-                        target: "_blank",
-                        rel: "noreferrer",
-                        title: t("manageHosts")
-                      }, t("manageHosts"), React.createElement("svg", {
-                        className: "dshRemoteManageHostsIcon",
-                        viewBox: "0 0 24 24",
-                        fill: "none",
-                        stroke: "currentColor",
-                        strokeWidth: 2,
-                        strokeLinecap: "round",
-                        strokeLinejoin: "round",
-                        "aria-hidden": !0
-                      }, React.createElement("path", { d: "M15 3h6v6M10 14L21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" }))) : null,
-                      status?.hostAuthorizationAvailable ? React.createElement(
-                        "label",
-                        { className: "dshRemoteHostControlToggle" },
-                        React.createElement("span", null, t("allowControlDevice")),
-                        React.createElement("input", {
-                          type: "checkbox",
-                          role: "switch",
-                          disabled: busy,
-                          "aria-label": t("allowControlDevice"),
-                          checked: status.host?.authorized === !0,
-                          onChange: (event) => void setCurrentDeviceControl(event.target.checked)
-                        })
-                      ) : null,
-                      connectedMenu
-                    )
+                      { className: "dshRemoteHostControlToggle" },
+                      React.createElement("span", null, t("allowControlDevice")),
+                      React.createElement(Switch, {
+                        label: t("allowControlDevice"),
+                        disabled: busy,
+                        checked: status.host?.authorized === !0,
+                        onChange: (next) => void setCurrentDeviceControl(next)
+                      })
+                    ) : null,
+                    connectedMenu
                   ),
-                  error !== void 0 && listedHosts.length === 0 ? null : React.createElement("div", {
+                  React.createElement("div", {
                     className: `dshRemoteHostList${connectingHost === void 0 ? "" : " isCollapsed"}`,
                     "aria-busy": refreshingHosts || connectingHost !== void 0
-                  }, listedHosts.length === 0 ? refreshingHosts ? React.createElement(
-                    "div",
-                    { className: "dshRemoteHostEmpty", role: "status" },
-                    React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }),
-                    t("checkingConnection")
-                  ) : React.createElement("p", null, t(status?.host?.pairingHostOnly ? "pairingHostOnlyDetail" : "noRemoteHosts")) : listedHosts.map((device) => React.createElement(
+                  }, listedHosts.length === 0 ? error !== void 0 || refreshingHosts ? null : React.createElement(
+                    "p",
+                    { role: "status" },
+                    t(status?.host?.pairingHostOnly ? "pairingHostOnlyDetail" : serverUnavailable ? "serverUnavailableShort" : "noRemoteHosts")
+                  ) : listedHosts.map((device) => React.createElement(
                     "button",
                     {
                       type: "button",
                       key: device.deviceId,
+                      className: serverUnavailable || !device.online ? "isOffline" : void 0,
                       disabled: busy || serverUnavailable || !device.online,
                       "aria-current": connectingHost?.deviceId === device.deviceId ? "true" : void 0,
                       onClick: () => void selectHost(device)
                     },
                     React.createElement(
                       "span",
-                      { className: "dshRemoteHostName" },
-                      React.createElement("strong", null, device.name),
+                      null,
+                      React.createElement("strong", null, device.name.trim() === "" ? t("unknownDevice") : device.name),
                       React.createElement("small", null, [
                         formatPlatform(device.platform),
                         device.harnessVersion === void 0 ? void 0 : t("harnessVersion", { version: device.harnessVersion }),
@@ -9488,52 +9921,48 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                         deviceUpdateAvailable(device) ? t("updateAvailableTag") : void 0
                       ].filter(Boolean).join(" \xB7 "))
                     ),
-                    React.createElement("span", { className: "dshRemoteHostChevron", "aria-hidden": !0 }, "\u203A"),
-                    React.createElement("small", { className: serverUnavailable ? "isUnavailable" : device.online ? "isOnline" : "isOffline" }, t(serverUnavailable ? "unavailable" : device.online ? "online" : "offline"))
+                    React.createElement("small", null, t(serverUnavailable ? "unavailable" : device.online ? "online" : "offline"))
                   )))
                 ) : null,
                 React.createElement(RemoteProgressView, { progress, t }),
                 selectedHost === void 0 ? connectingHost === void 0 ? React.createElement(
                   React.Fragment,
                   null,
-                  status?.host?.pairingHostOnly ? null : React.createElement("p", { className: "dshRemoteHint" }, t("selectHostHint")),
+                  connectingHost === void 0 && !serverUnavailable && listedHosts.some((device) => device.online) ? React.createElement("p", { className: "dshRemoteHint" }, t("selectHostHint")) : null,
+                  alert,
                   React.createElement(
                     "footer",
                     { className: "dshRemoteAccountFooter" },
                     React.createElement(
                       "div",
                       { className: "dshRemoteAccountProfile" },
+                      React.createElement("span", null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === void 0 ? t("account") : displayRemoteAccount(status.host.account))),
+                      status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly ? React.createElement(
+                        "span",
+                        { className: "dshRemoteAccountPlanHint" },
+                        React.createElement("span", { className: "dshRemoteAccountPlanCopy" }, t("membershipPlansIntro")),
+                        React.createElement("a", {
+                          className: "dshRemoteAccountPlan",
+                          href: `${hostedServerUrl}/pricing`,
+                          target: "_blank",
+                          rel: "noreferrer"
+                        }, t("membershipPlans")),
+                        React.createElement("span", { className: "dshRemoteAccountPlanCopy" }, t("membershipPlansOutro"))
+                      ) : null,
                       React.createElement(
-                        "div",
-                        { className: "dshRemoteAccountText" },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteHostNameLine" },
-                          React.createElement("span", null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === void 0 ? t("account") : displayRemoteAccount(status.host.account))),
-                          React.createElement(ServerNotice, {
-                            offline: discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting,
-                            linked: connectedCount > 0 || status?.connected === !0,
-                            expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt,
-                            t
-                          }),
-                          refreshingHosts ? React.createElement(
-                            "span",
-                            { className: "dshRemoteHostLoading", role: "status", "aria-label": t("checkingConnection") },
-                            React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 })
-                          ) : null
-                        ),
-                        status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly ? React.createElement(
-                          "span",
-                          { className: "dshRemoteAccountPlanHint" },
-                          React.createElement("span", { className: "dshRemoteAccountPlanCopy" }, t("membershipPlansIntro")),
-                          React.createElement("a", {
-                            className: "dshRemoteAccountPlan",
-                            href: `${hostedServerUrl}/pricing`,
-                            target: "_blank",
-                            rel: "noreferrer"
-                          }, t("membershipPlans")),
-                          React.createElement("span", { className: "dshRemoteAccountPlanCopy" }, t("membershipPlansOutro"))
-                        ) : null
+                        "span",
+                        { className: "dshRemoteFooterStatus" },
+                        React.createElement(ServerNotice, {
+                          offline: discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting,
+                          linked: connectedCount > 0 || status?.connected === !0,
+                          expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt,
+                          t
+                        }),
+                        refreshingHosts ? React.createElement("span", {
+                          className: "dshRemoteLoginSpinner",
+                          role: "status",
+                          "aria-label": t("checkingConnection")
+                        }) : null
                       )
                     ),
                     React.createElement(
@@ -9574,15 +10003,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                         },
                         "aria-label": t("settings"),
                         title: t("settings")
-                      }, React.createElement("svg", {
-                        className: "dshRemoteSettingsIcon",
-                        viewBox: "0 0 24 24",
-                        fill: "none",
-                        stroke: "currentColor",
-                        strokeWidth: 1.7,
-                        strokeLinecap: "round",
-                        "aria-hidden": !0
-                      }, React.createElement("circle", { cx: 12, cy: 12, r: 3.2 }), React.createElement("path", { d: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" })), t("settings")),
+                      }, t("settings")),
                       React.createElement("button", {
                         type: "button",
                         className: "dshRemoteAccountExit",
@@ -9596,75 +10017,96 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                   { className: "dshRemoteBrowser", "aria-label": t("chooseDirectory") },
                   React.createElement(
                     "div",
-                    { className: "dshRemoteSectionHeading dshRemoteWorkspaceHeading" },
-                    React.createElement("strong", null, addingWorkspace ? workspaceBackend === "codex" ? t("addCodexWorkspace") : workspaceBackend === "cursor" ? t("addCursorWorkspace") : workspaceBackend === "antigravity" ? t("addAntigravityWorkspace") : workspaceBackend === "pi" ? t("addPiWorkspace") : workspaceBackend === "claude" ? t("addClaudeWorkspace") : workspaceBackend === "hermes" ? t("addHermesWorkspace") : workspaceBackend === "kimi" ? t("addKimiWorkspace") : workspaceBackend === "copilot" ? t("addCopilotWorkspace") : workspaceBackend === "opencode" ? t("addOpencodeWorkspace") : workspaceBackend === "harness" ? t("addRemoteWorkspace") : t("addCustomAcpWorkspace", { name: customAcpBackends.find((w) => w.id === workspaceBackend)?.name ?? workspaceBackend }) : t("existingWorkspaces")),
-                    addingWorkspace ? React.createElement("button", {
-                      type: "button",
-                      className: "dshRemoteCancelWorkspace",
-                      disabled: busy,
-                      onClick: cancelAddingWorkspace
-                    }, t("cancelAddWorkspace")) : React.createElement("button", {
-                      type: "button",
-                      className: "dshRemoteAddWorkspace",
-                      disabled: busy,
-                      title: t("addRemoteWorkspace"),
-                      "aria-label": t("addRemoteWorkspace"),
-                      onClick: () => startAddingWorkspace("harness")
-                    }, React.createElement("svg", {
-                      className: "dshRemoteAddWorkspaceIcon",
-                      viewBox: "0 0 16 16",
-                      "aria-hidden": !0,
-                      focusable: !1
-                    }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                  ),
-                  addingWorkspace ? React.createElement(
-                    "div",
-                    { className: "dshRemoteFolderBrowser" },
-                    React.createElement("form", {
-                      className: "dshRemotePathBar",
-                      onSubmit: (event) => {
-                        event.preventDefault(), !busy && path.trim() && browseDirectory(path.trim());
-                      }
-                    }, React.createElement("input", {
-                      type: "text",
-                      value: path,
-                      disabled: busy,
-                      spellCheck: !1,
-                      autoComplete: "off",
-                      "aria-label": t("currentDirectory"),
-                      onChange: (event) => {
-                        let value = event.target.value;
-                        setPath(value), setPreviewPath(value.trim()), setDirectory(void 0), setError(void 0);
-                      }
-                    }), React.createElement("button", {
-                      type: "submit",
-                      disabled: busy || !path.trim()
-                    }, t("browsePath"))),
-                    directory === void 0 ? busy ? React.createElement("p", null, t("loadingDirectory")) : null : React.createElement(
-                      React.Fragment,
-                      null,
-                      React.createElement(
-                        "nav",
-                        { className: "dshRemoteCrumbs", "aria-label": t("currentDirectory") },
-                        directory.crumbs.map((crumb) => React.createElement("button", {
-                          type: "button",
-                          key: crumb.path,
-                          disabled: busy || crumb.path === directory.path,
-                          onClick: () => void browseDirectory(crumb.path)
-                        }, crumb.path === directory.home ? "\u2302" : crumb.name))
-                      ),
-                      React.createElement("div", { className: "dshRemoteFolderList" }, directory.entries.filter((entry2) => !entry2.hidden).length === 0 ? React.createElement("p", null, t("emptyDirectory")) : directory.entries.filter((entry2) => !entry2.hidden).map((entry2) => React.createElement("button", {
-                        type: "button",
-                        key: entry2.path,
-                        disabled: busy,
-                        onClick: () => void browseDirectory(entry2.path)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u25B1"), React.createElement("span", null, entry2.name)))),
-                      directory.truncated ? React.createElement("small", null, t("directoryTruncated")) : null
-                    )
-                  ) : React.createElement(
-                    "div",
-                    { className: "dshRemoteWorkspaceLists" },
+                    { className: "dshRemoteWorkspaceLists", ref: workspaceLists, key: addingWorkspace ? "folders" : "workspaces" },
                     React.createElement(
+                      "div",
+                      { className: "dshRemoteSectionHeading dshRemoteWorkspaceHeading" },
+                      React.createElement("strong", null, addingWorkspace ? workspaceBackend === "codex" ? t("addCodexWorkspace") : workspaceBackend === "cursor" ? t("addCursorWorkspace") : workspaceBackend === "antigravity" ? t("addAntigravityWorkspace") : workspaceBackend === "pi" ? t("addPiWorkspace") : workspaceBackend === "claude" ? t("addClaudeWorkspace") : workspaceBackend === "hermes" ? t("addHermesWorkspace") : workspaceBackend === "kimi" ? t("addKimiWorkspace") : workspaceBackend === "copilot" ? t("addCopilotWorkspace") : workspaceBackend === "opencode" ? t("addOpencodeWorkspace") : workspaceBackend === "harness" ? t("addRemoteWorkspace") : t("addCustomAcpWorkspace", { name: customAcpBackends.find((w) => w.id === workspaceBackend)?.name ?? workspaceBackend }) : t("existingWorkspaces")),
+                      addingWorkspace ? React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteCancelWorkspace",
+                        disabled: busy,
+                        onClick: cancelAddingWorkspace
+                      }, t("cancelAddWorkspace")) : React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteAddWorkspace",
+                        disabled: busy,
+                        title: t("addRemoteWorkspace"),
+                        "aria-label": t("addRemoteWorkspace"),
+                        onClick: () => startAddingWorkspace("harness")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                    ),
+                    addingWorkspace ? React.createElement(
+                      "div",
+                      { className: "dshRemoteFolderBrowser" },
+                      React.createElement("form", {
+                        className: "dshRemotePathBar",
+                        onSubmit: (event) => {
+                          event.preventDefault(), !busy && path.trim() && browseDirectory(path.trim());
+                        }
+                      }, React.createElement("input", {
+                        type: "text",
+                        value: path,
+                        disabled: busy,
+                        spellCheck: !1,
+                        autoComplete: "off",
+                        dir: "ltr",
+                        "aria-label": t("currentDirectory"),
+                        onChange: (event) => {
+                          let value = event.target.value;
+                          setPath(value), setDirectoryRequest(value.trim() ? { kind: "preview", path: value.trim() } : void 0), setDirectory(void 0), setError(void 0);
+                        }
+                      }), React.createElement("button", {
+                        type: "submit",
+                        disabled: busy || !path.trim()
+                      }, t("browsePath"))),
+                      alert,
+                      directoryRequest === void 0 ? null : React.createElement(
+                        "p",
+                        { className: "dshRemoteDirectoryLoading", role: "status" },
+                        React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }),
+                        t("loadingDirectory")
+                      ),
+                      directory === void 0 ? directoryRequest || error ? null : React.createElement("p", null, t("remotePathHint")) : React.createElement(
+                        React.Fragment,
+                        null,
+                        React.createElement(
+                          "nav",
+                          { className: "dshRemoteCrumbs", "aria-label": t("currentDirectory") },
+                          directory.crumbs.map((crumb) => React.createElement("button", {
+                            type: "button",
+                            key: crumb.path,
+                            disabled: busy || crumb.path === directory.path,
+                            title: crumb.path,
+                            "aria-label": crumb.path,
+                            "aria-current": crumb.path === directory.path ? "location" : void 0,
+                            onClick: () => void browseDirectory(crumb.path)
+                          }, crumb.path === directory.home ? "\u2302" : crumb.name))
+                        ),
+                        React.createElement("div", { className: "dshRemoteFolderList", key: directory.path }, visibleFolders.length === 0 ? React.createElement("p", null, t("emptyDirectory")) : visibleFolders.map((entry2) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: entry2.path,
+                            title: entry2.path,
+                            disabled: busy,
+                            onClick: () => void browseDirectory(entry2.path)
+                          },
+                          React.createElement(
+                            "svg",
+                            { viewBox: "0 0 20 20", width: 18, height: 18, "aria-hidden": !0 },
+                            React.createElement("path", { d: "M2 5a1.5 1.5 0 0 1 1.5-1.5H8l2 2h6.5A1.5 1.5 0 0 1 18 7v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 15Z", fill: "none", stroke: "currentColor", strokeWidth: 1.5 })
+                          ),
+                          React.createElement("span", null, entry2.name)
+                        ))),
+                        directory.truncated ? React.createElement("small", null, t("directoryTruncated")) : null
+                      )
+                    ) : React.createElement(
                       React.Fragment,
                       null,
                       React.createElement(
@@ -9684,573 +10126,273 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             onDoubleClick: () => void openWorkspace({ backend: "harness", path: workspace.path })
                           },
                           React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          React.createElement("span", null, workspace.title),
-                          React.createElement("small", null, workspace.path)
+                          workspaceLabel(workspace)
                         )),
                         workspaces.length <= 3 || showAllWorkspaces ? null : React.createElement("button", {
                           type: "button",
                           className: "dshRemoteWorkspaceMore",
                           disabled: busy,
                           "aria-controls": workspaceListId,
-                          "aria-label": t("showAllWorkspaces"),
                           onClick: () => setShowAllWorkspaces(!0)
-                        }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                      )
-                    ),
-                    codexAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: codexWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("codexVirtualWorkspace"))
-                        ),
-                        codexAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addCodexWorkspace"),
-                          "aria-label": t("addCodexWorkspace"),
-                          onClick: () => startAddingWorkspace("codex")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        }, t("showAllWorkspaces"))
                       ),
-                      React.createElement("div", {
-                        id: codexWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": codexWorkspaceHeadingId
-                      }, visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "codex",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon isGpt", src: gptWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": codexWorkspaceListId,
-                        "aria-label": t("showAllCodexWorkspaces"),
-                        onClick: () => setShowAllCodexWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    cursorAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: cursorWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("cursorVirtualWorkspace"))
-                        ),
-                        cursorAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addCursorWorkspace"),
-                          "aria-label": t("addCursorWorkspace"),
-                          onClick: () => startAddingWorkspace("cursor")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
-                      ),
-                      React.createElement("div", {
-                        id: cursorWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": cursorWorkspaceHeadingId
-                      }, visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "cursor",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": cursorWorkspaceListId,
-                        "aria-label": t("showAllCursorWorkspaces"),
-                        onClick: () => setShowAllCursorWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    antigravityAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: antigravityWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("antigravityVirtualWorkspace"))
-                        ),
-                        antigravityAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addAntigravityWorkspace"),
-                          "aria-label": t("addAntigravityWorkspace"),
-                          onClick: () => startAddingWorkspace("antigravity")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
-                      ),
-                      React.createElement("div", {
-                        id: antigravityWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": antigravityWorkspaceHeadingId
-                      }, visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "antigravity",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": antigravityWorkspaceListId,
-                        "aria-label": t("showAllAntigravityWorkspaces"),
-                        onClick: () => setShowAllAntigravityWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    piAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: piWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("piVirtualWorkspace"))
-                        ),
-                        piAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addPiWorkspace"),
-                          "aria-label": t("addPiWorkspace"),
-                          onClick: () => startAddingWorkspace("pi")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
-                      ),
-                      React.createElement("div", {
-                        id: piWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": piWorkspaceHeadingId
-                      }, visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "pi",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": piWorkspaceListId,
-                        "aria-label": t("showAllPiWorkspaces"),
-                        onClick: () => setShowAllPiWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    opencodeAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: opencodeWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("opencodeVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addOpencodeWorkspace"),
-                          "aria-label": t("addOpencodeWorkspace"),
-                          onClick: () => startAddingWorkspace("opencode")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: opencodeWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": opencodeWorkspaceHeadingId
-                      }, visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "opencode",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": opencodeWorkspaceListId,
-                        "aria-label": t("showAllOpencodeWorkspaces"),
-                        onClick: () => setShowAllOpencodeWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    hermesAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: hermesWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("hermesVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addHermesWorkspace"),
-                          "aria-label": t("addHermesWorkspace"),
-                          onClick: () => startAddingWorkspace("hermes")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: hermesWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": hermesWorkspaceHeadingId
-                      }, visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "hermes",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": hermesWorkspaceListId,
-                        "aria-label": t("showAllHermesWorkspaces"),
-                        onClick: () => setShowAllHermesWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    kimiAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: kimiWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("kimiVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addKimiWorkspace"),
-                          "aria-label": t("addKimiWorkspace"),
-                          onClick: () => startAddingWorkspace("kimi")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: kimiWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": kimiWorkspaceHeadingId
-                      }, visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "kimi",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": kimiWorkspaceListId,
-                        "aria-label": t("showAllKimiWorkspaces"),
-                        onClick: () => setShowAllKimiWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    copilotAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: copilotWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("copilotVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addCopilotWorkspace"),
-                          "aria-label": t("addCopilotWorkspace"),
-                          onClick: () => startAddingWorkspace("copilot")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: copilotWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": copilotWorkspaceHeadingId
-                      }, visibleCopilotWorkspaces.length === 0 ? React.createElement("p", null, t("noCopilotWorkspaces")) : visibleCopilotWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("copilot"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "copilot",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      copilotWorkspaces.length <= 3 || showAllCopilotWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": copilotWorkspaceListId,
-                        "aria-label": t("showAllCopilotWorkspaces"),
-                        onClick: () => setShowAllCopilotWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    claudeAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: claudeWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("claudeVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addClaudeWorkspace"),
-                          "aria-label": t("addClaudeWorkspace"),
-                          onClick: () => startAddingWorkspace("claude")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: claudeWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": claudeWorkspaceHeadingId
-                      }, visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "claude",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": claudeWorkspaceListId,
-                        "aria-label": t("showAllClaudeWorkspaces"),
-                        onClick: () => setShowAllClaudeWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    ...customAcpBackends.map((customBackend) => {
-                      let list = customAcpWorkspaces[customBackend.id] ?? [], showAll = showAllCustomAcpWorkspaces[customBackend.id] === !0, visible = showAll ? list : list.slice(0, 3), selectedCustomId = customAcpWorkspaceIds[customBackend.id], headingId = `dsh-remote-${customBackend.id}-workspace-heading`, listId = `dsh-remote-${customBackend.id}-workspace-list`;
-                      return React.createElement(
+                      codexAvailable ? React.createElement(
                         "section",
-                        { key: customBackend.id, className: "dshRemoteCodexWorkspaceGroup" },
+                        { className: "dshRemoteCodexWorkspaceGroup" },
                         React.createElement(
                           "div",
-                          { id: headingId, className: "dshRemoteWorkspaceSourceHeading" },
-                          React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("customAcpWorkspaces", { name: customBackend.name }))),
+                          {
+                            id: codexWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement(
+                            "span",
+                            { className: "dshRemoteWorkspaceSourceText" },
+                            React.createElement("strong", null, t("codexVirtualWorkspace"))
+                          ),
+                          codexAvailable ? React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addCodexWorkspace"),
+                            "aria-label": t("addCodexWorkspace"),
+                            onClick: () => startAddingWorkspace("codex")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        ),
+                        React.createElement("div", {
+                          id: codexWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": codexWorkspaceHeadingId
+                        }, visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "codex",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon isGpt", src: gptWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": codexWorkspaceListId,
+                          onClick: () => setShowAllCodexWorkspaces(!0)
+                        }, t("showAllCodexWorkspaces"))
+                      ) : null,
+                      cursorAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: cursorWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement(
+                            "span",
+                            { className: "dshRemoteWorkspaceSourceText" },
+                            React.createElement("strong", null, t("cursorVirtualWorkspace"))
+                          ),
+                          cursorAvailable ? React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addCursorWorkspace"),
+                            "aria-label": t("addCursorWorkspace"),
+                            onClick: () => startAddingWorkspace("cursor")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        ),
+                        React.createElement("div", {
+                          id: cursorWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": cursorWorkspaceHeadingId
+                        }, visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "cursor",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": cursorWorkspaceListId,
+                          onClick: () => setShowAllCursorWorkspaces(!0)
+                        }, t("showAllCursorWorkspaces"))
+                      ) : null,
+                      antigravityAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: antigravityWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement(
+                            "span",
+                            { className: "dshRemoteWorkspaceSourceText" },
+                            React.createElement("strong", null, t("antigravityVirtualWorkspace"))
+                          ),
+                          antigravityAvailable ? React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addAntigravityWorkspace"),
+                            "aria-label": t("addAntigravityWorkspace"),
+                            onClick: () => startAddingWorkspace("antigravity")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        ),
+                        React.createElement("div", {
+                          id: antigravityWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": antigravityWorkspaceHeadingId
+                        }, visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "antigravity",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": antigravityWorkspaceListId,
+                          onClick: () => setShowAllAntigravityWorkspaces(!0)
+                        }, t("showAllAntigravityWorkspaces"))
+                      ) : null,
+                      piAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: piWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement(
+                            "span",
+                            { className: "dshRemoteWorkspaceSourceText" },
+                            React.createElement("strong", null, t("piVirtualWorkspace"))
+                          ),
+                          piAvailable ? React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addPiWorkspace"),
+                            "aria-label": t("addPiWorkspace"),
+                            onClick: () => startAddingWorkspace("pi")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        ),
+                        React.createElement("div", {
+                          id: piWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": piWorkspaceHeadingId
+                        }, visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "pi",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": piWorkspaceListId,
+                          onClick: () => setShowAllPiWorkspaces(!0)
+                        }, t("showAllPiWorkspaces"))
+                      ) : null,
+                      opencodeAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: opencodeWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("opencodeVirtualWorkspace"))),
                           React.createElement("button", {
                             type: "button",
                             className: "dshRemoteAddWorkspace",
                             disabled: busy,
-                            title: t("addCustomAcpWorkspace", { name: customBackend.name }),
-                            "aria-label": t("addCustomAcpWorkspace", { name: customBackend.name }),
-                            onClick: () => startAddingWorkspace(customBackend.id)
+                            title: t("addOpencodeWorkspace"),
+                            "aria-label": t("addOpencodeWorkspace"),
+                            onClick: () => startAddingWorkspace("opencode")
                           }, React.createElement("svg", {
                             className: "dshRemoteAddWorkspaceIcon",
                             viewBox: "0 0 16 16",
@@ -10259,55 +10401,335 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
                         React.createElement("div", {
-                          id: listId,
+                          id: opencodeWorkspaceListId,
                           className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": headingId
-                        }, visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => React.createElement(
+                          "aria-labelledby": opencodeWorkspaceHeadingId
+                        }, visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => React.createElement(
                           "button",
                           {
                             type: "button",
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                            className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
                             onClick: () => {
-                              setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                             },
                             onDoubleClick: () => void openWorkspace({
-                              backend: customBackend.id,
+                              backend: "opencode",
                               path: workspace.path,
                               workspaceId: workspace.workspaceId
                             })
                           },
                           React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          React.createElement("span", null, workspace.title),
-                          React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
+                          workspaceLabel(workspace)
                         ))),
-                        list.length <= 3 || showAll ? null : React.createElement("button", {
+                        opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : React.createElement("button", {
                           type: "button",
                           className: "dshRemoteWorkspaceMore",
                           disabled: busy,
-                          "aria-controls": listId,
-                          onClick: () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
-                        }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                      );
-                    })
+                          "aria-controls": opencodeWorkspaceListId,
+                          onClick: () => setShowAllOpencodeWorkspaces(!0)
+                        }, t("showAllOpencodeWorkspaces"))
+                      ) : null,
+                      hermesAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: hermesWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("hermesVirtualWorkspace"))),
+                          React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addHermesWorkspace"),
+                            "aria-label": t("addHermesWorkspace"),
+                            onClick: () => startAddingWorkspace("hermes")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                        ),
+                        React.createElement("div", {
+                          id: hermesWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": hermesWorkspaceHeadingId
+                        }, visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "hermes",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": hermesWorkspaceListId,
+                          onClick: () => setShowAllHermesWorkspaces(!0)
+                        }, t("showAllHermesWorkspaces"))
+                      ) : null,
+                      kimiAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: kimiWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("kimiVirtualWorkspace"))),
+                          React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addKimiWorkspace"),
+                            "aria-label": t("addKimiWorkspace"),
+                            onClick: () => startAddingWorkspace("kimi")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                        ),
+                        React.createElement("div", {
+                          id: kimiWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": kimiWorkspaceHeadingId
+                        }, visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "kimi",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": kimiWorkspaceListId,
+                          onClick: () => setShowAllKimiWorkspaces(!0)
+                        }, t("showAllKimiWorkspaces"))
+                      ) : null,
+                      copilotAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: copilotWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("copilotVirtualWorkspace"))),
+                          React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addCopilotWorkspace"),
+                            "aria-label": t("addCopilotWorkspace"),
+                            onClick: () => startAddingWorkspace("copilot")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                        ),
+                        React.createElement("div", {
+                          id: copilotWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": copilotWorkspaceHeadingId
+                        }, visibleCopilotWorkspaces.length === 0 ? React.createElement("p", null, t("noCopilotWorkspaces")) : visibleCopilotWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("copilot"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "copilot",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        copilotWorkspaces.length <= 3 || showAllCopilotWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": copilotWorkspaceListId,
+                          onClick: () => setShowAllCopilotWorkspaces(!0)
+                        }, t("showAllCopilotWorkspaces"))
+                      ) : null,
+                      claudeAvailable ? React.createElement(
+                        "section",
+                        { className: "dshRemoteCodexWorkspaceGroup" },
+                        React.createElement(
+                          "div",
+                          {
+                            id: claudeWorkspaceHeadingId,
+                            className: "dshRemoteWorkspaceSourceHeading"
+                          },
+                          React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("claudeVirtualWorkspace"))),
+                          React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteAddWorkspace",
+                            disabled: busy,
+                            title: t("addClaudeWorkspace"),
+                            "aria-label": t("addClaudeWorkspace"),
+                            onClick: () => startAddingWorkspace("claude")
+                          }, React.createElement("svg", {
+                            className: "dshRemoteAddWorkspaceIcon",
+                            viewBox: "0 0 16 16",
+                            "aria-hidden": !0,
+                            focusable: !1
+                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                        ),
+                        React.createElement("div", {
+                          id: claudeWorkspaceListId,
+                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                          "aria-labelledby": claudeWorkspaceHeadingId
+                        }, visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => React.createElement(
+                          "button",
+                          {
+                            type: "button",
+                            key: workspace.workspaceId,
+                            disabled: busy,
+                            className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
+                            onClick: () => {
+                              setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                            },
+                            onDoubleClick: () => void openWorkspace({
+                              backend: "claude",
+                              path: workspace.path,
+                              workspaceId: workspace.workspaceId
+                            })
+                          },
+                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                          workspaceLabel(workspace)
+                        ))),
+                        claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : React.createElement("button", {
+                          type: "button",
+                          className: "dshRemoteWorkspaceMore",
+                          disabled: busy,
+                          "aria-controls": claudeWorkspaceListId,
+                          onClick: () => setShowAllClaudeWorkspaces(!0)
+                        }, t("showAllClaudeWorkspaces"))
+                      ) : null,
+                      ...customAcpBackends.map((customBackend) => {
+                        let list = customAcpWorkspaces[customBackend.id] ?? [], showAll = showAllCustomAcpWorkspaces[customBackend.id] === !0, visible = showAll ? list : list.slice(0, 3), selectedCustomId = customAcpWorkspaceIds[customBackend.id], headingId = `dsh-remote-${customBackend.id}-workspace-heading`, listId = `dsh-remote-${customBackend.id}-workspace-list`;
+                        return React.createElement(
+                          "section",
+                          { key: customBackend.id, className: "dshRemoteCodexWorkspaceGroup" },
+                          React.createElement(
+                            "div",
+                            { id: headingId, className: "dshRemoteWorkspaceSourceHeading" },
+                            React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("customAcpWorkspaces", { name: customBackend.name }))),
+                            React.createElement("button", {
+                              type: "button",
+                              className: "dshRemoteAddWorkspace",
+                              disabled: busy,
+                              title: t("addCustomAcpWorkspace", { name: customBackend.name }),
+                              "aria-label": t("addCustomAcpWorkspace", { name: customBackend.name }),
+                              onClick: () => startAddingWorkspace(customBackend.id)
+                            }, React.createElement("svg", {
+                              className: "dshRemoteAddWorkspaceIcon",
+                              viewBox: "0 0 16 16",
+                              "aria-hidden": !0,
+                              focusable: !1
+                            }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                          ),
+                          React.createElement("div", {
+                            id: listId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": headingId
+                          }, visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: customBackend.id,
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          ))),
+                          list.length <= 3 || showAll ? null : React.createElement("button", {
+                            type: "button",
+                            className: "dshRemoteWorkspaceMore",
+                            disabled: busy,
+                            "aria-controls": listId,
+                            onClick: () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
+                          }, t("showAllCustomAcpWorkspaces", { name: customBackend.name }))
+                        );
+                      })
+                    )
                   ),
+                  addingWorkspace ? null : alert,
                   React.createElement(
                     "footer",
                     { className: "dshRemoteOpenBar" },
-                    React.createElement("div", null, React.createElement("span", null, t("currentDirectory")), React.createElement("strong", null, path || "\u2014")),
+                    React.createElement("div", null, React.createElement("span", null, t("currentDirectory")), React.createElement("strong", { title: path, dir: "ltr" }, path || "\u2014")),
                     React.createElement("button", {
                       type: "button",
                       disabled: busy || path.trim() === "" || !addingWorkspace && workspaceBackend === "codex" && codexWorkspaceId === void 0 || !addingWorkspace && workspaceBackend === "cursor" && cursorWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "antigravity" && antigravityWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "pi" && piWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "opencode" && opencodeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "claude" && claudeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "hermes" && hermesWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "kimi" && kimiWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "copilot" && copilotWorkspaceId === void 0 && path === "",
                       onClick: () => void openWorkspace()
-                    }, t(busy ? "openingWorkspace" : addingWorkspace ? "confirmAddWorkspace" : "openWorkspace"))
+                    }, t(busy && !refreshingHosts && directoryRequest?.kind !== "browse" ? "openingWorkspace" : addingWorkspace ? "confirmAddWorkspace" : "openWorkspace"))
                   )
                 )
               )
             ),
             notice === void 0 ? null : React.createElement("p", { className: "dshRemoteNotice", role: "status" }, notice),
-            error === void 0 || serverUnavailable && error === t("serverUnavailableError") ? null : React.createElement("p", { className: "dshRemoteError", role: "alert" }, error)
+            needsAuthorization === void 0 || connectingHost !== void 0 ? alert : null
           )
         ))) : null
       );
@@ -11295,4 +11717,5 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       return module.exports.apply = apply, module.exports.inject = inject, module.exports;
     }
   });
+})();
 })();

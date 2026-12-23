@@ -91,6 +91,10 @@ vi.mock('../src/services/secure-transport', () => ({ SecureTransport: class {
   get authenticatedReceiveCount() { return testState.received }
 } }))
 
+vi.mock('../src/services/foreground-service', () => ({
+  foregroundService: { start: vi.fn(), stop: vi.fn(), setStatus: vi.fn() },
+}))
+import { AndroidRemoteRuntime } from '../src/services/remote-runtime'
 import { AndroidRemoteConnection } from '../src/services/connection'
 import type { DeviceIdentity, RemoteDevice } from '../src/types'
 
@@ -144,6 +148,35 @@ afterEach(async () => {
     expect(connection.hasOpencode()).toBe(false)
   })
 
+  it('keeps the mobile Relay carrier through periodic checks even on an upgrade-capable Host', async () => {
+    vi.useFakeTimers()
+    await runScenarios([false, true].map(forceRelay => ({
+      name: forceRelay ? 'fast recovery' : 'initial fallback',
+      run: async () => {
+        testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+        const runtime = new AndroidRemoteRuntime()
+        try {
+          await runtime.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+            forceRelay, preferredTransports: ['lan', 'p2p', 'turn', 'relay'],
+          })
+          const core = testState.cores[0]!
+          const calls = () => core.rpcCalls.filter(call => call.method === 'harness.transport.describe').length
+          const initial = calls()
+          await vi.advanceTimersByTimeAsync(24_999)
+          expect(calls()).toBe(initial)
+          await vi.advanceTimersByTimeAsync(275_001)
+          expect(calls()).toBe(initial + 12)
+          expect(testState.cores).toHaveLength(1)
+          expect(testState.upgrades).toBe(0)
+          expect(testState.promote).not.toHaveBeenCalled()
+          expect(runtime.getStats()?.mode).toBe('Relay')
+        } finally {
+          await runtime.close()
+        }
+      },
+    })), prepareScenario1)
+  })
+
   it('tries direct transport before authentication and upgrades only a Relay fallback', async () => {
     await runScenarios([
       { name: 'LAN', mode: 'LAN', capable: true, forceRelay: false, upgrades: 0 },
@@ -168,21 +201,40 @@ afterEach(async () => {
     } })), prepareScenario1)
   })
 
-  it('respects automatic Relay cooldown and cancels promotion on replacement', async () => {
+  it('aligns foreground health checks to Relay retries and cancels the old schedule on replacement', async () => {
     vi.useFakeTimers()
     testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
     const connection = new AndroidRemoteConnection()
-    const connect = (delay: number) => connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
-      forceRelay: true, preferredTransports: ['relay'], deferredUpgrade: { after: Date.now() + delay, preferLan: true },
+    const connect = () => connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      forceRelay: true, preferredTransports: ['relay'], deferredUpgrade: { preferLan: true },
     })
-    await connect(1_000)
-    await connect(30_000)
-    await vi.advanceTimersByTimeAsync(29_999)
-    await connection.promoteTransport()
-    expect(testState.promote).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(45_001)
+    await connect()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await connect()
+    for (const delay of [15_000, 30_000, 60_000, 120_000, 120_000]) {
+      const attempts = testState.promote.mock.calls.length
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(testState.promote).toHaveBeenCalledTimes(attempts)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(testState.promote).toHaveBeenCalledTimes(attempts + 1)
+      expect(testState.promote).toHaveBeenLastCalledWith({ preferLan: true })
+    }
+    await connection.close()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(testState.promote).toHaveBeenCalledTimes(5)
+  })
+
+  it('advances the first healthy retry after an immediate automatic upgrade fails', async () => {
+    vi.useFakeTimers()
+    testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      liveTransportUpgrade: true,
+    })
+    await vi.advanceTimersByTimeAsync(14_999)
     expect(testState.promote).toHaveBeenCalledOnce()
-    expect(testState.promote).toHaveBeenCalledWith({ preferLan: true })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(testState.promote).toHaveBeenCalledTimes(2)
     await connection.close()
   })
 
@@ -197,7 +249,8 @@ afterEach(async () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(testState.promote.mock.calls).toEqual([[{ preferLan: true }], [{ preferLan: false }]])
     active = false
-    await vi.advanceTimersByTimeAsync(75_000)
+    // The first check is at 15s, then normal background checks at 40s and 65s.
+    await vi.advanceTimersByTimeAsync(65_000)
     expect(testState.promote).toHaveBeenCalledTimes(2)
     active = true
     vi.spyOn(testState.cores[0]!, 'rpc').mockRejectedValueOnce(new Error('timeout'))
@@ -660,6 +713,117 @@ afterEach(async () => {
     await connection.close()
   })
 
+  it('learns only a confirmed WebRTC data-channel loss even when control diagnostics include a transport', async () => {
+    await runScenarios((['control-error', 'webrtc-closed'] as const).map(reason => ({ name: reason, run: async () => {
+      const connection = new AndroidRemoteConnection()
+      const closed = vi.fn()
+      await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
+      testState.transportOptions[0]!.onDisconnect?.({ reason, transport: 'p2p' })
+      await testState.cores[0]!.close()
+      expect(closed.mock.calls).toEqual([[reason === 'control-error' ? { retryable: true } : { retryable: true, lastTransport: 'p2p' }]])
+      await connection.close()
+    } })), prepareScenario1)
+  })
+
+  it('respects an explicit refusal to retry a normally transient subscription open failure', async () => {
+    vi.useFakeTimers()
+    const connection = new AndroidRemoteConnection()
+    const closed = vi.fn()
+    testState.connectGate = async () => {
+      const core = testState.cores[0]!
+      const rpc = core.rpc.bind(core)
+      vi.spyOn(core, 'rpc').mockImplementation(async (method, params) => {
+        if (method === 'harness.remote.stream.open') {
+          throw Object.assign(new Error('refused'), { code: 'CONNECTION_FAILED', retryable: false })
+        }
+        return rpc(method, params)
+      })
+    }
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(closed.mock.calls).toEqual([[{ retryable: false }]])
+    await connection.close()
+  })
+
+  it('restarts only interrupted read streams on a healthy carrier and bounds repeated failures', async () => {
+    await runScenarios(['events', 'control', 'refused', 'replaced', 'unhealthy', 'close', 'exhausted'].map(outcome => ({
+      name: outcome, run: async () => {
+        vi.useFakeTimers()
+        const connection = new AndroidRemoteConnection()
+        const closed = vi.fn()
+        await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
+        const core = testState.cores[0]!
+        const opened = (endpoint: string) => core.rpcCalls.filter(call => call.method === 'harness.remote.stream.open'
+          && (call.params as { endpoint: string }).endpoint === endpoint)
+        const target = outcome === 'control' ? 'session/control' : '$events'
+        const interrupt = () => {
+          const streamId = (opened(target).at(-1)!.params as { streamId: string }).streamId
+          const code = outcome === 'refused' ? 'MEMBERSHIP_REQUIRED' : outcome === 'replaced' ? 'CONNECTION_REPLACED' : 'gateway/service-unavailable'
+          core.emit({ event: 'harness.remote.stream.closed', data: { streamId, reason: outcome === 'control' ? 'completed' : 'failed',
+            failure: { code, message: 'failed', details: {} } } })
+        }
+        if (outcome === 'unhealthy') vi.spyOn(connection, 'checkHealth').mockResolvedValue(false)
+        interrupt()
+        await vi.advanceTimersByTimeAsync(100)
+        if (outcome === 'close') await connection.close()
+        await vi.advanceTimersByTimeAsync(2_000)
+        const recovered = ['events', 'control', 'exhausted'].includes(outcome)
+        expect(opened(target)).toHaveLength(recovered ? 2 : 1)
+        expect(opened(outcome === 'control' ? '$events' : 'session/control')).toHaveLength(1)
+        if (recovered) {
+          expect(closed).not.toHaveBeenCalled()
+          expect(connection.requireProxy()).toBeDefined()
+          expect(core.rpcCalls.filter(call => call.method === 'harness.transport.describe')).toHaveLength(2)
+          if (outcome === 'exhausted') {
+            interrupt()
+            await vi.advanceTimersByTimeAsync(5_000)
+            interrupt()
+            await vi.advanceTimersByTimeAsync(5_000)
+            expect(opened(target)).toHaveLength(3)
+            expect(closed.mock.calls).toEqual([[{ retryable: true }]])
+          }
+        } else if (outcome === 'close') expect(closed).not.toHaveBeenCalled()
+        else expect(closed.mock.calls).toEqual([[{ retryable: outcome === 'unhealthy' }]])
+        expect(core.rpcCalls.some(call => call.method === 'harness.remote.call')).toBe(false)
+        await connection.close()
+      },
+    })), prepareScenario1)
+  })
+
+  it('restores a failed follow only for the original selection and never retries a prompt', async () => {
+    vi.useFakeTimers()
+    const connection = new AndroidRemoteConnection()
+    const closed = vi.fn()
+    const restore = vi.fn<(matches: (id: string) => boolean) => void>()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      onClose: closed, onFollowInterrupted: restore,
+    })
+    const core = testState.cores[0]!
+    const select = async (id: string) => {
+      const reading = connection.requireProxy().sessionHistory(id)
+      await vi.advanceTimersByTimeAsync(0)
+      const opening = core.rpcCalls.filter(call => call.method === 'harness.remote.stream.open').at(-1)!
+      const { streamId } = opening.params as { streamId: string }
+      core.emit({ event: 'harness.remote.frame', data: {
+        streamId, hasValue: true, value: { type: 'snapshot', cursor: 1, records: [] },
+      } })
+      await reading
+      return streamId
+    }
+    const streamId = await select('s1')
+    core.emit({ event: 'harness.remote.stream.closed', data: { streamId, reason: 'completed' } })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(restore).toHaveBeenCalledOnce()
+    const matches = restore.mock.calls[0]![0]
+    expect(matches('s1')).toBe(true)
+    expect(matches('other')).toBe(false)
+    await select('s1')
+    expect(matches('s1')).toBe(false)
+    expect(closed).not.toHaveBeenCalled()
+    expect(core.rpcCalls.some(call => call.method === 'harness.remote.call')).toBe(false)
+    await connection.close()
+  })
+
   it('marks a failed native event stream offline instead of keeping a silent connected channel', async () => {
     testState.capabilities = ['harness.remote.v1', 'harness.remote.transfer.v1']
     const connection = new AndroidRemoteConnection()
@@ -670,11 +834,65 @@ afterEach(async () => {
       && (call.params as { endpoint?: string }).endpoint === '$events')!
     core.emit({ event: 'harness.remote.stream.closed', data: {
       streamId: (opening.params as { streamId: string }).streamId, reason: 'failed',
-      failure: { code: 'TRANSPORT_CLOSED', message: 'synthetic', details: {} },
+      failure: { code: 'TRANSPORT_CLOSED', message: 'private-stream-message', details: { sessionId: 'private-session' } },
     } })
     await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    const diagnostic = connectionLogEntries().filter(line => line.includes(' stream-failed ')).at(-1)
+    expect(diagnostic).toContain('"stream":"events"')
+    expect(diagnostic).toContain('"code":"TRANSPORT_CLOSED"')
+    expect(diagnostic).not.toContain('private-')
     expect(() => connection.requireProxy()).toThrow()
     await connection.close()
+  })
+
+  it('correlates Relay attachment, connection and disconnect without carrying old nodes to a new dial', async () => {
+    const connection = new AndroidRemoteConnection()
+    const relay = { path: 'node' as const, host: 'node.example.com:9443', id: 'private-node' }
+    testState.connectGate = async () => {
+      testState.transportOptions[0]!.onRelayPath?.('starting', relay)
+      testState.transportOptions[0]!.onRelayPath?.('ready', relay)
+    }
+    await connection.connect('https://gw.example.com', identity, host, 'access-token', () => undefined, { generation: 42 })
+    testState.transportOptions[0]!.onDisconnect?.({ reason: 'control-error' })
+    const lines = connectionLogEntries().filter(line => / (relay-path|connect|disconnect) /.test(line)).slice(-5)
+    const events = lines.map(line => JSON.parse(line.slice(line.indexOf('{'))))
+    expect(events.map(event => event.phase ?? event.reason)).toEqual(['starting', 'starting', 'ready', 'ready', 'control-error'])
+    expect(events[0]).not.toHaveProperty('relayHost')
+    for (const event of events.slice(1)) {
+      expect(event).toMatchObject({ attempt: 1, generation: 42, gatewayHost: 'gw.example.com', transport: 'Relay',
+        relayPath: 'node', relayHost: relay.host, relayNodeRef: events[1].relayNodeRef })
+    }
+    expect(lines.join()).not.toMatch(/private-node|access-token/)
+    testState.connectGate = async () => {
+      testState.transportOptions[0]!.onRelayPath?.('ready', relay)
+      testState.transportOptions[1]!.onRelayPath?.('starting', { path: 'node', host: 'other.example.com' })
+      throw new Error('Relay attach timed out')
+    }
+    await expect(connection.connect('https://new.example.com', identity, host, 'access-token', () => undefined, { generation: 43 }))
+      .rejects.toThrow('timed out')
+    const latest = connectionLogEntries()
+    const retry = latest.slice(latest.lastIndexOf(lines.at(-1)!) + 1).filter(line => line.includes(' relay-path '))
+    expect(retry).toHaveLength(1)
+    expect(retry[0]).toContain('"relayHost":"other.example.com"')
+    const failure = connectionLogEntries().filter(line => line.includes(' connect ')).at(-1)!
+    expect(failure).toContain('"gatewayHost":"new.example.com"')
+    expect(failure).not.toContain('relayHost')
+  })
+
+  it('reports the connection stage and duration when the control wait times out', async () => {
+    vi.useFakeTimers()
+    testState.connectGate = async () => {
+      vi.setSystemTime(Date.now() + 15_700)
+      throw Object.assign(new Error('private timeout message'), { code: 'TRANSPORT_SETUP_FAILED' })
+    }
+    const connection = new AndroidRemoteConnection()
+    await expect(connection.connect('https://server.example.com', identity, host, 'access-token', () => undefined))
+      .rejects.toMatchObject({ code: 'TRANSPORT_SETUP_FAILED' })
+    const line = connectionLogEntries().filter(entry => entry.includes(' connect ')).at(-1)!
+    expect(line).toContain('"stage":"control"')
+    expect(line).toContain('"stageMs":15700')
+    expect(line).toContain('"reason":"timeout"')
+    expect(line).not.toContain('private')
   })
 
   it('requires independent backend capability and readiness and refreshes Host switches live', async () => {

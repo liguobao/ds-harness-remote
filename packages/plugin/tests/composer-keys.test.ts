@@ -191,6 +191,13 @@ describe('Web composer key preference (#783)', () => {
     listeners[0]!.listener(composing)
     expect(composing.preventDefault).not.toHaveBeenCalled()
 
+    const singleLine = new FakeElement('INPUT', ['[data-composer-card]'])
+    const fieldEnter = makeEvent({ target: singleLine })
+    listeners[0]!.listener(fieldEnter)
+    expect(fieldEnter.preventDefault).not.toHaveBeenCalled()
+    expect(fieldEnter.stopImmediatePropagation).not.toHaveBeenCalled()
+    expect(singleLine.events).toHaveLength(0)
+
     const otherTarget = new FakeTextArea([])
     const outsideComposer = makeEvent({ target: otherTarget })
     listeners[0]!.listener(outsideComposer)

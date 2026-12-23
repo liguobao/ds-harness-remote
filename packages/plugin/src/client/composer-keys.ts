@@ -54,11 +54,11 @@ export interface ComposerKeyPreference {
 function isComposerEditable(target: EventTarget | null): target is Element {
   if (!(target instanceof Element)) return false
   if (target.closest('[data-composer-card]') === null) return false
-  const element = target as Element & { isContentEditable?: boolean; tagName?: string }
-  return element.tagName === 'TEXTAREA'
-    || element.tagName === 'INPUT'
-    || element.isContentEditable === true
-    || target.closest('[contenteditable="true"]') !== null
+  // Let single-line fields and open autocomplete menus handle Enter themselves.
+  if (target.closest('[aria-expanded="true"][role="combobox"], [aria-activedescendant]') !== null) return false
+  if (target.tagName === 'INPUT') return false
+  if (target.tagName === 'TEXTAREA') return !(target as HTMLTextAreaElement).readOnly
+  return (target as HTMLElement).isContentEditable === true
 }
 
 function dispatchComposerEnter(target: Element): void {
@@ -98,7 +98,7 @@ function insertComposerNewline(target: Element): void {
     selectionEnd?: number | null
     setSelectionRange?: (start: number, end: number) => void
   }
-  if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
+  if (element.tagName === 'TEXTAREA') {
     const value = element.value ?? ''
     const start = typeof element.selectionStart === 'number' ? element.selectionStart : value.length
     const end = typeof element.selectionEnd === 'number' ? element.selectionEnd : start
@@ -154,7 +154,7 @@ export function installComposerKeyHandler(preference: ComposerKeyPreference): ()
     if (synthetic) return
     const mode = preference.read()
     if (mode === 'enter-send') return
-    if (event.isComposing || event.keyCode === 229 || event.altKey) return
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey) return
     if (!isComposerEditable(event.target)) return
     const action = composerKeyAction(mode, event)
     if (action === 'default') return

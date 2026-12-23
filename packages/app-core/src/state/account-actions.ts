@@ -74,7 +74,7 @@ type AccountActions = Pick<AppState,
 
 export function createAccountActions({ set, get }: StoreAccess): AccountActions {
   let accountGeneration = 0
-  let refreshGeneration = 0
+  let directoryRequest: AbortController | undefined
   let accountChanges = 0
   let lastDirectoryError: string | undefined
   let effects: Promise<unknown> = Promise.resolve()
@@ -95,7 +95,8 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
 
   async function change<T>(operation: () => Promise<T>, refresh = false): Promise<T> {
     const generation = ++accountGeneration
-    ++refreshGeneration
+    directoryRequest?.abort()
+    directoryRequest = undefined
     ++accountChanges
     set({ refreshing: false, pendingAutoConnectDeviceId: undefined })
     let result: T
@@ -420,8 +421,10 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       const { config, identity } = get()
       if (accountChanges > 0 || config === undefined || identity === undefined) return
       const sameAccount = captureAccount()
-      const refresh = ++refreshGeneration
-      const current = () => sameAccount() && refresh === refreshGeneration && accountChanges === 0
+      directoryRequest?.abort()
+      const refresh = new AbortController()
+      directoryRequest = refresh
+      const current = () => sameAccount() && !refresh.signal.aborted && accountChanges === 0
       set({ refreshing: true })
       try {
         const authenticated = await exclusive(async () => {
@@ -432,7 +435,9 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           return { ...session, trusted }
         })
         if (!current() || authenticated === undefined) return
-        const result = await reconcileTrustedDevices(authenticated.api, authenticated.trusted)
+        const result = await reconcileTrustedDevices(authenticated.api, authenticated.trusted, {
+          preferredId: get().lastConnectedDeviceId, signal: refresh.signal,
+        })
         if (!current()) return
         await exclusive(async () => {
           // Sequential read/modify/write avoids losing removals from the same
@@ -488,6 +493,8 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         const message = friendlyError(error)
         lastDirectoryError = message
         set({ refreshing: false, error: message })
+      } finally {
+        if (directoryRequest === refresh) directoryRequest = undefined
       }
     },
 

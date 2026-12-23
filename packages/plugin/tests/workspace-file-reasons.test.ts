@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
@@ -56,6 +57,30 @@ function bridgeFor(root: string, dispatch: LocalTypertGateway['dispatch']) {
 }
 
 describe('workspace file denial reasons', () => {
+  it.skipIf(process.platform === 'win32')('resolves sandbox downloads only for authorized file reads', async () => {
+    const { root } = await fixture()
+    const bridge = bridgeFor(root, vi.fn())
+    const codex = new CodexWorkspaceBridge(async () => root, () => false, undefined, undefined, id => id === 'one')
+    const signal = AbortSignal.timeout(5_000)
+    const file = randomUUID() + '.png'
+    const path = '/mnt/data/' + file
+    const read = 'workspaceFiles/readBytes'
+    const call = (endpoint: string, path: string, scope = 's1') =>
+      bridge.call({ endpoint, payload: { args: { workspaceFileScopeId: scope, path } } })
+    const missing = { details: { reason: 'not-found' } }
+    const denied = { details: { reason: 'outside-root' } }
+
+    // A nonexistent file reaches the filesystem only after the read scope check.
+    await expect(call(read, path)).rejects.toMatchObject(missing)
+    await expect(codex.call(read, { args: { workspaceFileScopeId: 'codex:one', path } }, signal)).rejects.toMatchObject(missing)
+    await expect(codex.call(read, { args: { workspaceFileScopeId: 'codex:other', path } }, signal)).rejects.toMatchObject(denied)
+    await expect(call(read, path, 'other')).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE' })
+    await expect(call('workspaceFiles/list', '/mnt/data')).rejects.toMatchObject(denied)
+    for (const invalid of ['/mnt/data-other/', '/mnt/data/../', '/mnt/data/.private/']) {
+      await expect(call(read, invalid + file)).rejects.toMatchObject(denied)
+    }
+  })
+
   if (process.platform !== 'win32') it('downloads a regular /tmp file only through an authorized session', async () => {
     const { root, outside } = await fixture()
     const temporary = await mkdtemp('/tmp/dsh-remote-download-')
