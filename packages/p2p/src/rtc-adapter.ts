@@ -57,6 +57,7 @@ export interface RtcDataChannel {
   readonly ordered: boolean
   readyState: 'connecting' | 'open' | 'closing' | 'closed'
   bufferedAmount: number
+  bufferedAmountLowThreshold?: number
   binaryType: string
   onopen: (() => void) | null
   onmessage: ((event: { data: ArrayBuffer | string }) => void) | null
@@ -254,6 +255,8 @@ function adaptDataChannel(raw: RTCDataChannel, sendBinary?: RtcBinarySender): Rt
     get ordered(): boolean { return raw.ordered },
     get readyState() { return raw.readyState },
     get bufferedAmount(): number { return raw.bufferedAmount },
+    get bufferedAmountLowThreshold(): number { return raw.bufferedAmountLowThreshold },
+    set bufferedAmountLowThreshold(value: number) { raw.bufferedAmountLowThreshold = value },
     get binaryType(): string { return raw.binaryType },
     set binaryType(value: string) { raw.binaryType = value as typeof raw.binaryType },
     set onopen(value) { raw.onopen = value },

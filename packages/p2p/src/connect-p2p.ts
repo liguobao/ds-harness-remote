@@ -1,5 +1,5 @@
 import { browserRtcFactory, type RtcIceServer, type RtcPeerConnectionFactory } from './rtc-adapter.js'
-import { RtcConnectError, RtcDataChannelTransport, type RtcSignal } from './rtc-data-channel.js'
+import { RtcConnectError, RtcDataChannelTransport, type RtcSendOptions, type RtcSignal } from './rtc-data-channel.js'
 import { authenticate, pairingKey, type Negotiation } from './shared-key.js'
 
 export interface ConnectOptions {
@@ -22,14 +22,14 @@ export interface ConnectOptions {
 
 export type Peer = Pick<RtcDataChannelTransport,
   'onMessage' | 'close' | 'onClose' | 'onError' | 'getStats' | 'connectionDetails'> & {
-  send(data: string | Uint8Array): Promise<void>
+  send(data: string | Uint8Array, options?: RtcSendOptions): Promise<void>
   onText(handler: (text: string) => void): () => void
 }
 
 export function asPeer(transport: RtcDataChannelTransport): Peer {
   const decoder = new TextDecoder()
   return {
-    send: data => transport.send(typeof data === 'string' ? new TextEncoder().encode(data) : data),
+    send: (data, options) => transport.send(typeof data === 'string' ? new TextEncoder().encode(data) : data, options),
     onText: handler => transport.onMessage(bytes => handler(decoder.decode(bytes))),
     onMessage: handler => transport.onMessage(handler),
     onClose: handler => transport.onClose(handler),
