@@ -15,7 +15,11 @@ export function useInputFocus({ onFocus, onBlur, invalid, cursorColor }: InputFo
     : invalid ? { borderColor: colors.danger } : undefined
   const inputProps: Pick<TextInputProps, 'onFocus' | 'onBlur' | 'selectionColor' | 'cursorColor'> = {
     selectionColor: colors.selectionBg,
-    cursorColor: highContrast ? focusColor : cursorColor,
+    // Default to the theme focus color in every scheme (matching Field);
+    // leaving it undefined in normal themes falls back to the native cursor
+    // color, which ignores the user's accent palette. An explicit caller
+    // color (composer accent) still wins outside high contrast.
+    cursorColor: highContrast ? focusColor : cursorColor ?? focusColor,
     onFocus: event => {
       setFocused(true)
       onFocus?.(event)

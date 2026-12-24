@@ -272,6 +272,20 @@ describe('high-contrast component branches', () => {
     expect(onBlur).toHaveBeenCalledWith(event)
   })
 
+  it('defaults the cursor to the theme focus color in normal themes and honors an explicit color', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const normal = setTheme(scheme, false)
+      const defaultProps = findNodes(ThemedTextInput({}), 'TextInput')[0]!.props!
+      expect(defaultProps.cursorColor, `${scheme} default`).toBe(normal.focusRing ?? normal.primary)
+      const explicitProps = findNodes(ThemedTextInput({ cursorColor: normal.accent }), 'TextInput')[0]!.props!
+      expect(explicitProps.cursorColor, `${scheme} explicit`).toBe(normal.accent)
+
+      const hc = setTheme(scheme, true)
+      const hcProps = findNodes(ThemedTextInput({ cursorColor: hc.accent }), 'TextInput')[0]!.props!
+      expect(hcProps.cursorColor, `${scheme} hc overrides explicit`).toBe(hc.focusRing)
+    }
+  })
+
   it('keeps the disabled Toggle opacity floor at 0.75 in high contrast', () => {
     setTheme('dark', true)
     const hcTree = expandNode(Toggle({ value: true, disabled: true }))
