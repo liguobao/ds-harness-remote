@@ -6011,7 +6011,7 @@ var require_multicast_dns = __commonJS({
         var net2 = networks[names[i]];
         for (var j = 0; j < net2.length; j++) {
           var iface = net2[j];
-          if (isIPv47(iface.family) && !iface.internal) {
+          if (isIPv48(iface.family) && !iface.internal) {
             if (os2.platform() === "darwin" && names[i] === "en0") return iface.address;
             return "0.0.0.0";
           }
@@ -6027,7 +6027,7 @@ var require_multicast_dns = __commonJS({
         var net2 = networks[names[i]];
         for (var j = 0; j < net2.length; j++) {
           var iface = net2[j];
-          if (isIPv47(iface.family)) {
+          if (isIPv48(iface.family)) {
             res.push(iface.address);
             break;
           }
@@ -6035,7 +6035,7 @@ var require_multicast_dns = __commonJS({
       }
       return res;
     }
-    function isIPv47(family) {
+    function isIPv48(family) {
       return family === 4 || family === "IPv4";
     }
   }
@@ -96633,7 +96633,7 @@ function normalizeTerminalEnvironment(endpoint, value) {
 // packages/plugin/src/werift-rtc.ts
 import { randomBytes as randomBytes12 } from "node:crypto";
 import { createSocket as createSocket4 } from "node:dgram";
-import { isIPv6 as isIPv63 } from "node:net";
+import { isIPv4 as isIPv47, isIPv6 as isIPv63 } from "node:net";
 import { networkInterfaces as networkInterfaces2 } from "node:os";
 
 // packages/plugin/src/native-rtc-helper.ts
@@ -97507,8 +97507,17 @@ var DeferredFallbackDataChannel = class {
   }
 };
 var DeferredFallbackPeerConnection = class {
-  constructor(realPromise, onClose) {
-    this.onClose = onClose;
+  onconnectionstatechange = null;
+  oniceconnectionstatechange = null;
+  onicegatheringstatechange = null;
+  onicecandidate = null;
+  ondatachannel = null;
+  real;
+  closed = false;
+  failed = false;
+  channels = [];
+  ready;
+  constructor(realPromise) {
     this.ready = realPromise.then((real) => {
       if (real === void 0) {
         if (!this.closed) this.markFailed();
@@ -97534,16 +97543,6 @@ var DeferredFallbackPeerConnection = class {
     });
     void this.ready.catch(() => void 0);
   }
-  onconnectionstatechange = null;
-  oniceconnectionstatechange = null;
-  onicegatheringstatechange = null;
-  onicecandidate = null;
-  ondatachannel = null;
-  real;
-  closed = false;
-  failed = false;
-  channels = [];
-  ready;
   get connectionState() {
     return this.failed ? "failed" : this.closed ? "closed" : this.real?.connectionState ?? "new";
   }
@@ -97591,7 +97590,6 @@ var DeferredFallbackPeerConnection = class {
   close() {
     if (this.closed) return;
     this.closed = true;
-    this.onClose?.();
     for (const entry2 of this.channels) entry2.wrapper.close();
     this.real?.close();
   }
@@ -97606,24 +97604,15 @@ var DeferredFallbackPeerConnection = class {
     this.oniceconnectionstatechange?.();
   }
 };
-var DEFAULT_STUN_PROBE_TIMEOUT_MS = 1500;
+var DEFAULT_STUN_PROBE_TIMEOUT_MS = 500;
 var STUN_BINDING_REQUEST = 1;
 var STUN_BINDING_SUCCESS_RESPONSE = 257;
 var STUN_MAGIC_COOKIE = 554869826;
 function buildWeriftFactory(werift, options = {}) {
   return {
     create(configuration) {
-      const orderedIceServers = stripIpv6StunUrls(orderIceServersForWerift(configuration.iceServers ?? []));
-      if (configuration.iceTransportPolicy === "relay" || collectProbeableStunUrls(orderedIceServers).length <= 1) {
-        return buildWeriftPeerConnection(werift, orderedIceServers, configuration, options);
-      }
-      const controller = new AbortController();
-      const resolved = resolveWeriftStunIceServers(orderedIceServers, {
-        timeoutMs: options.stunProbeTimeoutMs,
-        logger: options.logger,
-        signal: controller.signal
-      }).then((iceServers) => controller.signal.aborted ? void 0 : buildWeriftPeerConnection(werift, iceServers, configuration, options));
-      return new DeferredFallbackPeerConnection(resolved, () => controller.abort());
+      const servers = weriftIceServers(orderIceServersForWerift(configuration.iceServers ?? []));
+      return buildWeriftPeerConnection(werift, servers, configuration, options);
     }
   };
 }
@@ -97654,6 +97643,16 @@ function buildWeriftPeerConnection(werift, orderedIceServers, configuration, opt
     }
   });
   const stunUrlCount = collectProbeableStunUrls(orderedIceServers).length;
+  const probe = configuration.iceTransportPolicy !== "relay" && stunUrlCount > 1 ? new AbortController() : void 0;
+  const selection = probe && resolveWeriftStunIceServers(orderedIceServers, {
+    timeoutMs: options.stunProbeTimeoutMs,
+    logger: options.logger,
+    signal: probe.signal
+  }).then((iceServers) => {
+    if (!probe.signal.aborted) raw.setConfiguration({ iceServers });
+  }).catch(() => {
+    if (!probe.signal.aborted) options.logger?.warn("STUN selection failed; keeping configured order", { stunUrlCount });
+  });
   let sawReflexiveCandidate = false;
   let warnedNoReflexiveCandidate = false;
   let onIceCandidate = null;
@@ -97740,8 +97739,10 @@ function buildWeriftPeerConnection(werift, orderedIceServers, configuration, opt
     createAnswer() {
       return raw.createAnswer();
     },
-    setLocalDescription(description) {
-      return raw.setLocalDescription(description).then(() => void 0);
+    async setLocalDescription(description) {
+      if (selection) await selection;
+      if (probe?.signal.aborted) throw new Error("Peer connection closed");
+      await raw.setLocalDescription(description);
     },
     setRemoteDescription(description) {
       return raw.setRemoteDescription(description);
@@ -97753,36 +97754,20 @@ function buildWeriftPeerConnection(werift, orderedIceServers, configuration, opt
       return raw.getStats();
     },
     close() {
+      probe?.abort();
       void raw.close().catch(() => void 0);
     }
   };
 }
 function parseStunServerUrl(url2) {
-  const matched = /^(stuns?):(.+)$/i.exec(url2.trim());
+  const matched = /^stun:(?:\/\/)?([^\s:/?#\[\]]+)(?::(\d+))?(?:\?(.*))?$/i.exec(url2.trim());
   if (!matched) return void 0;
-  const scheme = matched[1].toLowerCase();
-  const [authority] = matched[2].split("?", 1);
-  if (authority === void 0 || authority.length === 0) return void 0;
-  const value = authority.startsWith("//") ? authority.slice(2) : authority;
-  if (value.length === 0) return void 0;
-  const defaultPort2 = scheme === "stuns" ? 5349 : 3478;
-  if (value.startsWith("[")) {
-    const end = value.indexOf("]");
-    if (end <= 1) return void 0;
-    const host2 = value.slice(1, end);
-    const rest = value.slice(end + 1);
-    if (rest.length === 0) return { host: host2, port: defaultPort2, ipv6: true };
-    if (!rest.startsWith(":")) return void 0;
-    const port2 = Number(rest.slice(1));
-    return isValidPort(port2) ? { host: host2, port: port2, ipv6: true } : void 0;
+  const [, host, rawPort, query] = matched;
+  for (const [key, value] of new URLSearchParams(query)) {
+    if (key.toLowerCase() === "transport" && value.toLowerCase() !== "udp") return void 0;
   }
-  const colon = value.indexOf(":");
-  if (colon === -1) return { host: value, port: defaultPort2, ipv6: isIPv63(value) };
-  if (value.indexOf(":", colon + 1) !== -1) return { host: value, port: defaultPort2, ipv6: true };
-  const host = value.slice(0, colon);
-  const port = Number(value.slice(colon + 1));
-  if (host.length === 0 || !isValidPort(port)) return void 0;
-  return { host, port, ipv6: isIPv63(host) };
+  const port = rawPort === void 0 ? 3478 : Number(rawPort);
+  return isValidPort(port) ? { host, port } : void 0;
 }
 function isValidPort(port) {
   return Number.isSafeInteger(port) && port > 0 && port <= 65535;
@@ -97795,20 +97780,20 @@ function collectProbeableStunUrls(iceServers) {
     for (const url2 of list2) {
       const trimmed = url2.trim();
       const parsed = parseStunServerUrl(trimmed);
-      if (seen.has(trimmed) || parsed === void 0 || parsed.ipv6) continue;
+      if (seen.has(trimmed) || parsed === void 0) continue;
       seen.add(trimmed);
       urls.push(trimmed);
     }
   }
   return urls;
 }
-function stripIpv6StunUrls(iceServers) {
+function weriftIceServers(iceServers) {
   const result = [];
   for (const server of iceServers) {
     const source = Array.isArray(server.urls) ? server.urls : [server.urls];
     const urls = source.filter((url2) => {
-      const parsed = parseStunServerUrl(url2.trim());
-      return parsed === void 0 || !parsed.ipv6;
+      if (!/^stuns?:/i.test(url2.trim())) return true;
+      return parseStunServerUrl(url2) !== void 0;
     });
     if (urls.length === 0) continue;
     result.push({ ...server, urls: Array.isArray(server.urls) ? urls : urls[0] });
@@ -97816,10 +97801,11 @@ function stripIpv6StunUrls(iceServers) {
   return result;
 }
 async function resolveWeriftStunIceServers(iceServers, options = {}) {
-  const usableIceServers = stripIpv6StunUrls(iceServers);
+  const usableIceServers = weriftIceServers(iceServers);
   const stunUrls = collectProbeableStunUrls(usableIceServers);
   if (stunUrls.length <= 1) return usableIceServers;
-  const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal);
+  const { parseMessage: parseMessage2 } = await Promise.resolve().then(() => (init_lib(), lib_exports));
+  const reachable = await firstReachableStunUrl(parseMessage2, stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal);
   if (options.signal?.aborted) return usableIceServers;
   if (reachable === void 0) {
     options.logger?.warn("no configured STUN server responded; keeping configured order", { stunUrlCount: stunUrls.length });
@@ -97845,9 +97831,9 @@ function prioritizeStunUrl(iceServers, targetUrl) {
   }
   return result;
 }
-function firstReachableStunUrl(urls, timeoutMs, signal) {
+function firstReachableStunUrl(parseMessage2, urls, timeoutMs, signal) {
   if (signal?.aborted) return Promise.resolve(void 0);
-  const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0 && !entry2.address.ipv6);
+  const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0);
   if (candidates.length === 0) return Promise.resolve(void 0);
   return new Promise((resolve13) => {
     let pending = candidates.length;
@@ -97864,7 +97850,7 @@ function firstReachableStunUrl(urls, timeoutMs, signal) {
     onAbort = () => settle2(void 0);
     signal?.addEventListener("abort", onAbort, { once: true });
     for (const { url: url2, address: address2 } of candidates) {
-      cancels.push(startStunProbe(address2, timeoutMs, (reachable) => {
+      cancels.push(startStunProbe(parseMessage2, address2, timeoutMs, (reachable) => {
         if (settled) return;
         if (reachable) settle2(url2);
         else if (--pending === 0) settle2(void 0);
@@ -97872,7 +97858,7 @@ function firstReachableStunUrl(urls, timeoutMs, signal) {
     }
   });
 }
-function startStunProbe(address2, timeoutMs, onResult) {
+function startStunProbe(parseMessage2, address2, timeoutMs, onResult) {
   const socket = createSocket4("udp4");
   const transactionId = randomBytes12(12);
   const request2 = Buffer.alloc(20);
@@ -97902,11 +97888,14 @@ function startStunProbe(address2, timeoutMs, onResult) {
   socket.on("message", (message) => {
     if (message.length < 20 || message.readUInt16BE(0) !== STUN_BINDING_SUCCESS_RESPONSE) return;
     if (message.readUInt32BE(4) !== STUN_MAGIC_COOKIE || !message.subarray(8, 20).equals(transactionId)) return;
-    finish(true);
+    const mapped = parseMessage2(message)?.getAttributeValue("XOR-MAPPED-ADDRESS");
+    if (Array.isArray(mapped) && isIPv47(mapped[0]) && mapped[0] !== "0.0.0.0" && isValidPort(mapped[1])) finish(true);
   });
   try {
-    socket.send(request2, address2.port, address2.host, (error62) => {
-      if (error62) finish(false);
+    socket.connect(address2.port, address2.host, () => {
+      if (!settled) socket.send(request2, (error62) => {
+        if (error62) finish(false);
+      });
     });
   } catch {
     finish(false);
