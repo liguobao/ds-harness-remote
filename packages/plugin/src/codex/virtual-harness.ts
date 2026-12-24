@@ -1,3 +1,4 @@
+import { DesktopUploadReceipts } from '../desktop-upload-receipts.js'
 import type { DisplaySession } from '@ds-harness-remote/client-core'
 import { CodexRemoteClient, projectCodexThread } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
@@ -241,9 +242,9 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       undefined)?.id
   }
 
-  private readonly desktopFileReceipts = new Map<string, { sessionId: string; part: JsonRecord }>()
+  private readonly desktopFileReceipts = new DesktopUploadReceipts()
 
-  async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<void> {
+  async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<string> {
     let catalog = await this.currentCatalog(signal)
     // session/create returns before the background catalog includes the new Thread.
     if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some(item => item.id === sessionId)) {
@@ -254,18 +255,11 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       ? catalog.workspaces.find(item => item.sessionIds.includes(sessionId))
       : this.selectedWorkspace(catalog)
     if (!workspace?.sessionIds.includes(sessionId)) throw new Error('The selected CodeX session is no longer in this workspace.')
+    return catalog.sessions.find(item => item.id === sessionId)?.cwd ?? workspace.path
   }
 
   registerDesktopUpload(sessionId: string, receiptId: string, part: JsonRecord): void {
-    if (part.type === 'image' && typeof part.data === 'string') {
-      let pending = part.data.length
-      for (const receipt of this.desktopFileReceipts.values()) {
-        if (typeof receipt.part.data === 'string') pending += receipt.part.data.length
-      }
-      if (pending > Math.ceil(100 * 1024 * 1024 / 3) * 4) throw new Error('Too many pending CodeX images.')
-    }
-    this.desktopFileReceipts.set(receiptId, { sessionId, part })
-    if (this.desktopFileReceipts.size > 64) this.desktopFileReceipts.delete(this.desktopFileReceipts.keys().next().value!)
+    this.desktopFileReceipts.register(sessionId, receiptId, part)
   }
 
   async invoke(request: TypertGatewayRequest): Promise<unknown> {
@@ -778,17 +772,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private async prompt(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
-    const receipts = new Set<string>()
-    const content = array(request.content).map(part => {
-      const block = record(part)
-      const receiptId = block.type === 'file' ? string(block.receiptId) : undefined
-      if (receiptId === undefined) return part
-      const receipt = this.desktopFileReceipts.get(receiptId)
-      if (receipt?.sessionId !== sessionId || receipts.has(receiptId)) return part
-      receipts.add(receiptId)
-      return receipt.part
-    })
-    const input = codexPromptInput(content)
+    const receipts = this.desktopFileReceipts.resolve(sessionId, request.content)
+    const input = codexPromptInput(receipts.content)
     if (input === undefined) return failure('attachment-error', 'CodeX requires supported images or a current upload receipt from this session.')
     const threadId = nativeThreadId(sessionId)
     // Session follow/history normally hydrates this selection before the
@@ -820,16 +805,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     this.pendingRequestIds.set(sessionId, string(request.requestId) ?? '')
     const mode = request.mode === 'steer' ? 'turn/steer' : 'turn/start'
-    if ([...receipts].some(id => !this.desktopFileReceipts.has(id))) {
+    const active = mode === 'turn/steer' ? this.activeTurnId(threadId) : undefined
+    if (mode === 'turn/steer' && active === undefined) return failure('steer-unavailable', 'The CodeX Thread has no active turn to steer.')
+    if (!receipts.consume()) {
       return failure('attachment-error', 'A CodeX upload was already submitted. Select the attachment again.')
     }
     if (mode === 'turn/steer') {
-      const active = this.activeTurnId(threadId)
-      if (active === undefined) return failure('steer-unavailable', 'The CodeX Thread has no active turn to steer.')
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
       await this.client.request(mode, { threadId, expectedTurnId: active, input }, signal)
     } else {
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
       await this.client.request(mode, {
         threadId,
         input,

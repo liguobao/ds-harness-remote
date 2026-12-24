@@ -1729,10 +1729,13 @@ Minimum version required to store current data is: ` + bestVersion + `.
       if ((init?.method ?? source?.method ?? "GET").toUpperCase() !== "POST") return original(input, init);
       let signal = AbortSignal.any([init?.signal ?? source?.signal ?? new AbortController().signal, AbortSignal.timeout(6e4)]), status = await control("status", {}, signal);
       if (status.mode !== "remote" || !status.connected) throw new Error2("Remote Host is disconnected. Reconnect before uploading a file.");
-      if (status.backend !== void 0 && status.backend !== "harness" && status.backend !== "codex") throw new Error2("Remote attachment receipts require a Harness or CodeX session.");
       let sessionId = url.searchParams.get("sessionId"), mediaType = url.searchParams.get("mediaType");
       if (!sessionId || mediaType !== null && !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType))
         throw new Error2("A Session and a supported image media type, when provided, are required.");
+      if (status.backend && status.backend !== "harness") {
+        let prefix = status.backend === "antigravity" ? "acp" : status.backend;
+        if (!sessionId.startsWith(prefix + ":")) throw new Error2("The selected upload backend changed.");
+      }
       let reader = (source ? new Request(source, init) : new Request(url, init)).body?.getReader(), abortRead = () => {
         reader?.cancel(signal.reason).catch(() => {
         });
@@ -1754,7 +1757,7 @@ Minimum version required to store current data is: ` + bestVersion + `.
       signal.throwIfAborted();
       let binary = "";
       for (let chunk of chunks) for (let i = 0; i < chunk.length; i += 32768) binary += String.fromCharCode(...chunk.subarray(i, i + 32768));
-      let result = await control("plugin.route", { route: "api/session/uploadFileBinary", targetDeviceId: status.target?.deviceId, body: {
+      let result = await control("plugin.route", { route: "api/session/uploadFileBinary", targetDeviceId: status.target?.deviceId, backend: status.backend, body: {
         endpoint: mediaType === null ? "file" : "image",
         payload: {
           sessionId,

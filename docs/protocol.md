@@ -2542,6 +2542,17 @@ text mentions for remote Host resolution.
 At most four files and 192 MiB total are accepted per prompt. Non-absolute and non-native `@` references keep their existing behavior. The remote Host's
 attachment service still controls file acceptance and storage.
 
+Desktop can also convert files selected with **+**, dropped or pasted into absolute
+mentions. In CodeX and ACP sessions, the Client checks references inside the
+session root using `workspaceFiles/stat`. Existing remote references stay text.
+For local regular files the Client uses the negotiated `workspace.upload.v1`
+channel, then substitutes the committed relative path (including any collision
+suffix). Repeated paths in one prompt reuse the same commit. The same four-file
+and 192 MiB aggregate limits apply, subject to the per-transport limit. A failed
+or uncertain upload stops the prompt without automatic retry. Browser file
+uploads use session-bound, one-use receipts on the Client. No local path is
+accepted as an argument to a Host upload RPC.
+
 ### Optional independent connection racing
 
 A Gateway may include a positive `webrtcFallbackTimeoutMs` (at most 2,147,483,647 ms) in `connect.accepted` to override the hello timeout for that connection, and `parallelConnections: true` when it supports independent Client control sockets with the same identity and the selected Host supports multiple logical connections. Absence means Clients must use sequential attempts. This is a Server-to-Client extension; Host frames, SDP and ICE payloads remain unchanged. Each attempt owns its own `connectionId`, authorization and ICE budget. Never send two offers on one logical connection or bypass membership/peer authorization.

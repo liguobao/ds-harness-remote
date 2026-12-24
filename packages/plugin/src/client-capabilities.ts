@@ -68,6 +68,7 @@ export async function probeRemoteHostFeatures(
     ...(capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {}),
     ...(capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {}),
     ...(capabilities.has(ATTENTION_INBOX_CAPABILITY) ? { attentionInbox: true } : {}),
+    ...(capabilities.has('workspace.upload.v1') ? { workspaceUpload: true } : {}),
     ...(capabilities.has('workspace.upload.v1') && capabilities.has('workspace.upload.binary.v1') ? { binaryUpload: true } : {}),
     commandList: remoteGateway,
     terminal,

@@ -81447,13 +81447,13 @@ import { constants } from "node:fs";
 import { open as open2 } from "node:fs/promises";
 import { randomUUID as randomUUID4 } from "node:crypto";
 var CHUNK = 64 * 1024;
-async function uploadRemoteFile(client, sessionId, localPath, name2, signal, assertCurrent, features = {}) {
+async function uploadRemoteFile(client, sessionId, localPath, name2, signal, assertCurrent, features = {}, expected) {
   let file2;
   try {
     file2 = await open2(localPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const handle = file2;
     const before = await handle.stat();
-    if (!before.isFile()) return { status: "rejected" };
+    if (!before.isFile() || expected && (before.dev !== expected.dev || before.ino !== expected.ino || before.size !== expected.size)) return { status: "rejected" };
     return await uploadWorkspaceSource(client, sessionId, name2, before.size, signal, assertCurrent, features, async (offset2, length) => {
       const buffer3 = Buffer.alloc(length);
       const read = await handle.read(buffer3, 0, length, offset2);
@@ -81482,7 +81482,7 @@ async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, asser
     (offset2, size2) => data2.subarray(offset2, offset2 + size2)
   );
   if (result.status === "accepted") return result;
-  throw new Error(result.status === "unknown" ? "The upload result is uncertain. Check the remote workspace before retrying." : "The file could not be uploaded to the selected CodeX workspace.");
+  throw new Error(result.status === "unknown" ? "The upload result is uncertain. Check the remote workspace before retrying." : "The file could not be uploaded to the selected remote workspace.");
 }
 async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signal, assertCurrent, features, read, beforeCommit) {
   const uploadId = randomUUID4();
@@ -81540,6 +81540,9 @@ async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signa
     check2();
     committing = true;
     const result = external_exports.object({ name: external_exports.string().min(1), path: external_exports.string().min(1), bytes: external_exports.literal(totalBytes) }).parse(await call2("workspace.upload.commit", scope3));
+    if (result.path !== "./" + result.name || /[/\\\x00-\x1f]/u.test(result.name) || result.name === "." || result.name === "..") {
+      throw new Error("UPLOAD_INVALID_RECEIPT");
+    }
     return { status: "accepted", ...result };
   } catch {
     await Promise.all(pending);
@@ -81552,69 +81555,117 @@ async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signa
 import { lstat as lstat2, readFile as readFile2 } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 var MAX_MENTION_BYTES = 192 * 1024 * 1024;
-var LOCAL_MENTION = /(^|\s)@(?:"([^"\r\n]+)"|([^\s]+))/gu;
-async function uploadLocalMentions(payload, remote, signal, platform3 = process.platform, fileIO = { lstat: lstat2, readFile: readFile2 }) {
+var LOCAL_MENTION = /(^|\s)@(?:"([^"\r\n]+)"|([^\s"]+))/gu;
+function withLocalMentions(gateway, workspace2) {
+  const prepare = (payload, signal) => uploadLocalMentions(payload, gateway, signal, process.platform, { lstat: lstat2, readFile: readFile2 }, workspace2);
+  return {
+    async invoke(request2) {
+      if (request2.namespace !== "session" || request2.method !== "prompt") return gateway.invoke(request2);
+      const signal = request2.signal ?? new AbortController().signal;
+      const payload = await prepare({ args: request2.args }, signal);
+      return gateway.invoke({ ...request2, args: payload.args });
+    },
+    async dispatch(endpoint, payload, signal) {
+      return gateway.dispatch(endpoint, endpoint === "session/prompt" ? await prepare(payload, signal) : payload, signal);
+    },
+    open: (endpoint, payload, signal) => gateway.open(endpoint, payload, signal)
+  };
+}
+async function uploadLocalMentions(payload, remote, signal, platform3 = process.platform, fileIO = { lstat: lstat2, readFile: readFile2 }, workspace2) {
   if (!isMentionRecord(payload) || !isMentionRecord(payload.args) || !isMentionRecord(payload.args.request)) return payload;
   const request2 = payload.args.request;
-  if (typeof request2.sessionId !== "string" || !Array.isArray(request2.content)) return payload;
+  const sessionId = request2.sessionId;
+  if (typeof sessionId !== "string" || !Array.isArray(request2.content)) return payload;
+  const paths = platform3 === "win32" ? win32 : posix;
   const content = [];
+  const uploadedPaths = /* @__PURE__ */ new Map();
   let uploaded = 0;
-  let seen = 0;
   let staged = 0;
+  let cwd2;
+  const stage = async (path) => {
+    if (platform3 === "win32" && !/^[a-z]:[\\/]/iu.test(path)) return void 0;
+    const cached2 = uploadedPaths.get(path);
+    if (cached2 !== void 0) return cached2;
+    const name2 = paths.basename(path);
+    if (workspace2) {
+      workspace2.assertCurrent();
+      cwd2 ??= await workspace2.resolveRoot(sessionId, signal);
+      const relative9 = paths.relative(cwd2, path);
+      if (paths.isAbsolute(cwd2) && !paths.isAbsolute(relative9) && relative9 !== ".." && !relative9.startsWith(".." + paths.sep)) {
+        const stat17 = await remote.dispatch("workspaceFiles/stat", { args: {
+          workspaceFileScopeId: sessionId,
+          path: relative9
+        } }, signal);
+        if (stat17.ok && isMentionRecord(stat17.value) && typeof stat17.value.absolutePath === "string") return void 0;
+      }
+    } else {
+      const candidates = await remote.dispatch("fileReferences/list", { args: { agentId: sessionId, query: path } }, signal);
+      if (candidates.ok && Array.isArray(candidates.value) && candidates.value.some((candidate) => isMentionRecord(candidate) && candidate.kind === "file" && candidate.path === path)) return void 0;
+    }
+    let file2;
+    try {
+      file2 = await fileIO.lstat(path);
+    } catch (error62) {
+      if (isMentionRecord(error62) && (error62.code === "ENOENT" || error62.code === "ENOTDIR")) return void 0;
+      if (!workspace2) throw error62;
+      throw new Error("The selected local file is unavailable.");
+    }
+    if (staged >= 4) throw new Error("Remote supports at most four absolute local file mentions per message.");
+    if (!file2.isFile() || file2.isSymbolicLink() || uploaded + file2.size > MAX_MENTION_BYTES) {
+      throw new Error("The selected local file is unavailable or exceeds the Remote transfer limit.");
+    }
+    staged++;
+    uploaded += file2.size;
+    signal.throwIfAborted();
+    if (workspace2) {
+      const { remote: connection, assertCurrent } = workspace2;
+      assertCurrent();
+      if (!connection.features.workspaceUpload) throw new Error("The Host does not support workspace uploads.");
+      const result2 = await uploadRemoteFile(connection.client, sessionId, path, name2, signal, assertCurrent, connection.features, file2);
+      if (result2.status !== "accepted") throw new Error(result2.status === "unknown" ? "The upload result is uncertain. Check the remote workspace before retrying." : "The selected file could not be uploaded to the remote workspace.");
+      const replacement = "@" + JSON.stringify(result2.path);
+      uploadedPaths.set(path, replacement);
+      return replacement;
+    }
+    const data2 = (await fileIO.readFile(path, { signal })).toString("base64");
+    const result = await remote.dispatch("fileUploads/upload", { args: { agentId: sessionId, request: { data: data2, name: name2 } } }, signal);
+    if (!result.ok) throw new Error(result.error.message);
+    const receiptId = isMentionRecord(result.value) ? result.value.receiptId : void 0;
+    if (typeof receiptId !== "string" || !receiptId) throw new Error("The Remote Host did not return a file receipt.");
+    return { type: "file", receiptId };
+  };
   for (const block of request2.content) {
     if (!isMentionRecord(block) || block.type !== "text" || typeof block.text !== "string") {
       content.push(block);
       continue;
     }
-    const matches = [...block.text.matchAll(LOCAL_MENTION)].filter((match) => (platform3 === "win32" ? win32 : posix).isAbsolute(match[2] ?? match[3]));
-    if (matches.length === 0) {
-      content.push(block);
-      continue;
-    }
     let cursor3 = 0;
-    for (const match of matches) {
-      signal.throwIfAborted();
-      const start = match.index + (match[1]?.length ?? 0);
-      if (start > cursor3) content.push({ ...block, text: block.text.slice(cursor3, start) });
+    let text = "";
+    for (const match of block.text.matchAll(LOCAL_MENTION)) {
       const path = match[2] ?? match[3];
-      const candidates = await remote.dispatch("fileReferences/list", { args: {
-        agentId: request2.sessionId,
-        query: path
-      } }, signal);
-      if (candidates.ok && Array.isArray(candidates.value) && candidates.value.some((candidate) => isMentionRecord(candidate) && candidate.kind === "file" && candidate.path === path)) continue;
-      if (++seen > 4) throw new Error("Remote supports at most four absolute local file mentions per message.");
-      let file2;
-      try {
-        file2 = await fileIO.lstat(path);
-      } catch (error62) {
-        if (isMissingFile(error62)) continue;
-        throw error62;
+      if (!paths.isAbsolute(path)) continue;
+      signal.throwIfAborted();
+      const replacement = await stage(path);
+      if (replacement === void 0) continue;
+      const start = match.index + match[1].length;
+      text += block.text.slice(cursor3, start);
+      if (typeof replacement === "string") text += replacement;
+      else {
+        if (text) content.push({ ...block, text });
+        content.push(replacement);
+        text = "";
       }
-      if (!file2.isFile() || file2.isSymbolicLink() || uploaded + file2.size > MAX_MENTION_BYTES) {
-        throw new Error("The selected local file is unavailable or exceeds the Remote transfer limit.");
-      }
-      uploaded += file2.size;
-      const data2 = (await fileIO.readFile(path, { signal })).toString("base64");
-      const result = await remote.dispatch("fileUploads/upload", { args: {
-        agentId: request2.sessionId,
-        request: { data: data2, name: (platform3 === "win32" ? win32 : posix).basename(path) }
-      } }, signal);
-      if (!result.ok) throw new Error(result.error.message);
-      const value = result.value;
-      if (typeof value?.receiptId !== "string" || value.receiptId.length === 0) throw new Error("The Remote Host did not return a file receipt.");
-      content.push({ type: "file", receiptId: value.receiptId });
-      staged++;
       cursor3 = match.index + match[0].length;
     }
-    if (cursor3 < block.text.length) content.push({ ...block, text: block.text.slice(cursor3) });
+    text += block.text.slice(cursor3);
+    if (text || !cursor3) content.push(cursor3 ? { ...block, text } : block);
   }
+  signal.throwIfAborted();
+  workspace2?.assertCurrent();
   return staged === 0 ? payload : { ...payload, args: { ...payload.args, request: { ...request2, content } } };
 }
 function isMentionRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function isMissingFile(error62) {
-  return isMentionRecord(error62) && (error62.code === "ENOENT" || error62.code === "ENOTDIR");
 }
 
 // packages/client-core/dist/errors.js
@@ -87335,6 +87386,42 @@ var AcpVirtualHistory = class {
   }
 };
 
+// packages/plugin/src/desktop-upload-receipts.ts
+var DesktopUploadReceipts = class {
+  pending = /* @__PURE__ */ new Map();
+  register(sessionId, receiptId, part) {
+    if (part.type === "image" && typeof part.data === "string") {
+      let size2 = part.data.length;
+      for (const receipt of this.pending.values()) {
+        if (typeof receipt.part.data === "string") size2 += receipt.part.data.length;
+      }
+      if (size2 > Math.ceil(100 * 1024 * 1024 / 3) * 4) throw new Error("Too many pending images.");
+    }
+    this.pending.set(receiptId, { sessionId, part });
+    if (this.pending.size > 64) this.pending.delete(this.pending.keys().next().value);
+  }
+  resolve(sessionId, raw) {
+    const ids = /* @__PURE__ */ new Set();
+    const content = array2(raw).map((part) => {
+      const block = record5(part);
+      if (block.type !== "file" || typeof block.receiptId !== "string") return part;
+      const receipt = this.pending.get(block.receiptId);
+      if (receipt?.sessionId !== sessionId || ids.has(block.receiptId)) return part;
+      ids.add(block.receiptId);
+      return receipt.part;
+    });
+    const consume = () => {
+      for (const id7 of ids) if (!this.pending.has(id7)) return false;
+      for (const id7 of ids) this.pending.delete(id7);
+      return true;
+    };
+    return { content, consume };
+  }
+  clear() {
+    this.pending.clear();
+  }
+};
+
 // packages/plugin/src/acp/virtual-prompt-commands.ts
 var IMAGE_PROMPT_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "hermes", "kimi"]);
 function parsePromptContent(rawContent, backend) {
@@ -87386,11 +87473,20 @@ var AcpPromptCommands = class {
   }
   commandSeq = 0;
   permissionChanges = /* @__PURE__ */ new Set();
+  uploads = new DesktopUploadReceipts();
+  registerDesktopUpload(sessionId, receiptId, part) {
+    if (part.type === "image") {
+      if (!IMAGE_PROMPT_BACKENDS.has(this.ctx.backend)) throw new Error("This ACP backend does not support images.");
+      parseAcpImage(part);
+    }
+    this.uploads.register(sessionId, receiptId, part);
+  }
   async prompt(request2, signal) {
     const session2 = this.ctx.lookupSession(extractSessionId(request2));
     if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
     await this.ctx.hydrateSession(session2);
-    const parsed = parsePromptContent(request2.content, this.ctx.backend);
+    const receipts = this.uploads.resolve(session2.sessionId, request2.content);
+    const parsed = parsePromptContent(receipts.content, this.ctx.backend);
     if (!parsed.ok) return parsed.error;
     const { text, images, imageBlocks } = parsed.value;
     const snapshot2 = this.snapshotPromptState(session2);
@@ -87400,6 +87496,10 @@ var AcpPromptCommands = class {
     } catch (error62) {
       rollbackNewAttachments(this.ctx.imageAttachments, snapshot2.prevAttachmentIds);
       throw error62;
+    }
+    if (!receipts.consume()) {
+      rollbackNewAttachments(this.ctx.imageAttachments, snapshot2.prevAttachmentIds);
+      return failure2("attachment-error", "An ACP upload was already submitted. Select the attachment again.");
     }
     const follow = [...this.ctx.follows].find((f) => f.sessionId === session2.sessionId);
     const followSnapshot = { turn: follow?.turn, stepOpen: follow?.stepOpen, nextSeq: follow?.nextSeq };
@@ -88465,6 +88565,19 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   preferredSessionId(preferredSessionId) {
     return this.workspaceSessions.preferredSessionId(preferredSessionId);
   }
+  async assertDesktopUploadSession(sessionId, signal) {
+    signal.throwIfAborted();
+    nativeAcpId(sessionId, this.backend);
+    const session2 = this.sessions.get(sessionId);
+    const workspace2 = [...this.workspaceById.values()].find((item) => item.sessionIds.includes(sessionId));
+    if (this.closed || !session2 || !workspace2 || this.archivedSessionIds.has(sessionId) || workspace2.workspaceId !== this.workspaceSessions.selectedWorkspaceId && sessionId !== this.openedSessionId) {
+      throw new Error("The selected ACP session is no longer in this workspace.");
+    }
+    return session2.cwd;
+  }
+  registerDesktopUpload(sessionId, receiptId, part) {
+    this.promptCommands.registerDesktopUpload(sessionId, receiptId, part);
+  }
   async invoke(request2) {
     const result = await this.dispatch(
       `${request2.namespace}/${request2.method}`,
@@ -88510,6 +88623,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   async close() {
     if (this.closed) return;
     this.closed = true;
+    this.promptCommands.uploads.clear();
     for (const session2 of this.sessions.values()) {
       if (session2.hydrated || session2.events.length > 0) this.history.syncSessionCache(session2);
     }
@@ -88610,6 +88724,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {},
     ...capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {},
     ...capabilities.has(ATTENTION_INBOX_CAPABILITY) ? { attentionInbox: true } : {},
+    ...capabilities.has("workspace.upload.v1") ? { workspaceUpload: true } : {},
     ...capabilities.has("workspace.upload.v1") && capabilities.has("workspace.upload.binary.v1") ? { binaryUpload: true } : {},
     commandList: remoteGateway,
     terminal,
@@ -90847,7 +90962,7 @@ function buildHostAndRouteHandlers(context) {
       if (typeof value.route !== "string" || !isAllowedPluginRoute(value.route)) {
         throw new ClientModeError("INVALID_MESSAGE", "A valid plugin route is required.");
       }
-      if (value.route === "api/session/uploadFileBinary" && (typeof value.targetDeviceId !== "string" || context.activeRemote()?.target.deviceId !== value.targetDeviceId)) {
+      if (value.route === "api/session/uploadFileBinary" && (typeof value.targetDeviceId !== "string" || context.activeRemote()?.target.deviceId !== value.targetDeviceId || value.backend !== void 0 && value.backend !== context.activeBackend())) {
         throw new ClientModeError("REMOTE_NOT_CONNECTED", "The selected upload Host changed. Select the file again.");
       }
       if (!isRecord(value.body)) throw new ClientModeError("INVALID_MESSAGE", "A plugin route body object is required.");
@@ -93149,7 +93264,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       void 0
     )?.id;
   }
-  desktopFileReceipts = /* @__PURE__ */ new Map();
+  desktopFileReceipts = new DesktopUploadReceipts();
   async assertDesktopUploadSession(sessionId, signal) {
     let catalog = await this.currentCatalog(signal);
     if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some((item) => item.id === sessionId)) {
@@ -93157,17 +93272,10 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     }
     const workspace2 = sessionId === this.lastOpenedSessionId ? catalog.workspaces.find((item) => item.sessionIds.includes(sessionId)) : this.selectedWorkspace(catalog);
     if (!workspace2?.sessionIds.includes(sessionId)) throw new Error("The selected CodeX session is no longer in this workspace.");
+    return catalog.sessions.find((item) => item.id === sessionId)?.cwd ?? workspace2.path;
   }
   registerDesktopUpload(sessionId, receiptId, part) {
-    if (part.type === "image" && typeof part.data === "string") {
-      let pending = part.data.length;
-      for (const receipt of this.desktopFileReceipts.values()) {
-        if (typeof receipt.part.data === "string") pending += receipt.part.data.length;
-      }
-      if (pending > Math.ceil(100 * 1024 * 1024 / 3) * 4) throw new Error("Too many pending CodeX images.");
-    }
-    this.desktopFileReceipts.set(receiptId, { sessionId, part });
-    if (this.desktopFileReceipts.size > 64) this.desktopFileReceipts.delete(this.desktopFileReceipts.keys().next().value);
+    this.desktopFileReceipts.register(sessionId, receiptId, part);
   }
   async invoke(request2) {
     const result = await this.dispatch(
@@ -93652,17 +93760,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async prompt(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
-    const receipts = /* @__PURE__ */ new Set();
-    const content = array2(request2.content).map((part) => {
-      const block = record5(part);
-      const receiptId = block.type === "file" ? string4(block.receiptId) : void 0;
-      if (receiptId === void 0) return part;
-      const receipt = this.desktopFileReceipts.get(receiptId);
-      if (receipt?.sessionId !== sessionId || receipts.has(receiptId)) return part;
-      receipts.add(receiptId);
-      return receipt.part;
-    });
-    const input4 = codexPromptInput(content);
+    const receipts = this.desktopFileReceipts.resolve(sessionId, request2.content);
+    const input4 = codexPromptInput(receipts.content);
     if (input4 === void 0) return failure2("attachment-error", "CodeX requires supported images or a current upload receipt from this session.");
     const threadId = nativeThreadId(sessionId);
     const knownSelection = this.selectedModels.get(sessionId) ?? (() => {
@@ -93687,16 +93786,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     }
     this.pendingRequestIds.set(sessionId, string4(request2.requestId) ?? "");
     const mode2 = request2.mode === "steer" ? "turn/steer" : "turn/start";
-    if ([...receipts].some((id7) => !this.desktopFileReceipts.has(id7))) {
+    const active2 = mode2 === "turn/steer" ? this.activeTurnId(threadId) : void 0;
+    if (mode2 === "turn/steer" && active2 === void 0) return failure2("steer-unavailable", "The CodeX Thread has no active turn to steer.");
+    if (!receipts.consume()) {
       return failure2("attachment-error", "A CodeX upload was already submitted. Select the attachment again.");
     }
     if (mode2 === "turn/steer") {
-      const active2 = this.activeTurnId(threadId);
-      if (active2 === void 0) return failure2("steer-unavailable", "The CodeX Thread has no active turn to steer.");
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId);
       await this.client.request(mode2, { threadId, expectedTurnId: active2, input: input4 }, signal);
     } else {
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId);
       await this.client.request(mode2, {
         threadId,
         input: input4,
@@ -106051,6 +106148,7 @@ var ClientModeRuntime = class {
     });
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
+      activeBackend: () => owner.status().backend,
       devices: (...args) => owner.devices(...args),
       get server() {
         return owner.server;
@@ -106898,7 +106996,7 @@ var ClientModeRuntime = class {
       assertCurrent();
       this.codexVirtual = virtual;
       this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId };
-      this.selectCodexTarget(virtual, remote);
+      this.selectVirtualTarget(virtual, remote);
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId,
@@ -106984,7 +107082,7 @@ var ClientModeRuntime = class {
       this.cursorVirtual = virtual;
       this.cursorVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId: workspace2.workspaceId, backend };
       this.acpVirtualBackend = backend;
-      this.selectCursorTarget(virtual, remote);
+      this.selectVirtualTarget(virtual, remote);
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace2.workspaceId,
@@ -107028,7 +107126,7 @@ var ClientModeRuntime = class {
       this.cursorVirtual = virtual;
       this.cursorVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId: workspace2.workspaceId, backend };
       this.acpVirtualBackend = backend;
-      this.selectCursorTarget(virtual, remote);
+      this.selectVirtualTarget(virtual, remote);
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace2.workspaceId,
@@ -107096,16 +107194,16 @@ var ClientModeRuntime = class {
     if (route === "plugin.http" && this.status().backend !== "harness") {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Plugin HTTP requires a Harness workspace.");
     }
-    if (route === "api/session/uploadFileBinary" && this.codexVirtual !== void 0) {
-      const virtual = this.codexVirtual;
+    const virtual = this.codexVirtual ?? this.cursorVirtual;
+    if (route === "api/session/uploadFileBinary" && virtual !== void 0) {
       const request2 = record4(body);
       const payload = record4(request2.payload);
-      const session2 = parseCodexSessionId(payload.sessionId);
+      const sessionId = payload.sessionId;
       const data2 = typeof payload.data === "string" ? payload.data : void 0;
       const mode2 = remote.client.getStats().mode;
       const limit = workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload);
-      if (session2 === void 0 || data2 === void 0 || request2.endpoint !== "file" && request2.endpoint !== "image") {
-        throw new ClientModeError("INVALID_MESSAGE", "The CodeX upload is invalid.");
+      if (typeof sessionId !== "string" || virtual === this.codexVirtual && !parseCodexSessionId(sessionId) || data2 === void 0 || request2.endpoint !== "file" && request2.endpoint !== "image") {
+        throw new ClientModeError("INVALID_MESSAGE", "The remote upload is invalid.");
       }
       const checkSize = (oversized) => {
         if (!oversized) return;
@@ -107116,34 +107214,35 @@ var ClientModeRuntime = class {
       checkSize(data2.length > Math.ceil(limit / 3) * 4);
       const assertCurrent = () => {
         this.assertRemoteCurrent(remote, signal);
-        if (this.codexVirtual !== virtual) throw new ClientModeError("REMOTE_NOT_CONNECTED", "The selected CodeX workspace changed.");
+        if ((this.codexVirtual ?? this.cursorVirtual) !== virtual) throw new ClientModeError("REMOTE_NOT_CONNECTED", "The selected remote workspace changed.");
       };
       assertCurrent();
-      await virtual.assertDesktopUploadSession(session2.sessionId, signal);
+      await virtual.assertDesktopUploadSession(sessionId, signal);
       assertCurrent();
       const bytes = Buffer.from(data2, "base64");
       checkSize(bytes.length > limit);
       if (bytes.toString("base64") !== data2) {
-        throw new ClientModeError("INVALID_MESSAGE", "The CodeX upload is invalid.");
+        throw new ClientModeError("INVALID_MESSAGE", "The remote upload is invalid.");
       }
       const name2 = typeof payload.name === "string" && payload.name.length > 0 ? payload.name : "attachment";
       const receiptId = uuidV7();
       if (request2.endpoint === "image") {
         const mediaType = payload.mediaType;
         if (typeof mediaType !== "string" || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType) || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
-          throw new ClientModeError("INVALID_MESSAGE", "The CodeX image is unsupported or exceeds the image limit.");
+          throw new ClientModeError("INVALID_MESSAGE", "The remote image is unsupported or exceeds the image limit.");
         }
         const dimensions2 = codexImageDimensions(mediaType, data2);
-        if (!dimensions2) throw new ClientModeError("INVALID_MESSAGE", "The CodeX image dimensions are invalid.");
-        virtual.registerDesktopUpload(session2.sessionId, receiptId, { type: "image", mediaType, data: data2 });
+        if (!dimensions2) throw new ClientModeError("INVALID_MESSAGE", "The remote image dimensions are invalid.");
+        virtual.registerDesktopUpload(sessionId, receiptId, { type: "image", mediaType, data: data2 });
         return { status: 200, json: { ok: true, value: {
           receiptId,
           image: { attachmentId: receiptId, name: name2, mediaType, bytes: bytes.length, ...dimensions2 }
         } } };
       }
-      const uploaded = await uploadRemoteBuffer(remote.client, session2.sessionId, name2, bytes, signal, assertCurrent, remote.features);
+      if (!remote.features.workspaceUpload) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The Host does not support workspace uploads.");
+      const uploaded = await uploadRemoteBuffer(remote.client, sessionId, name2, bytes, signal, assertCurrent, remote.features);
       assertCurrent();
-      virtual.registerDesktopUpload(session2.sessionId, receiptId, {
+      virtual.registerDesktopUpload(sessionId, receiptId, {
         type: "text",
         text: `
 Attached workspace file: ${JSON.stringify(uploaded.path)}
@@ -107172,20 +107271,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.clientAuthRequired = false;
     const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
     const gateway = this.remoteTypertGateway(remote);
-    const selected = {
-      invoke: async (request2) => {
-        if (`${request2.namespace}/${request2.method}` !== "session/prompt") return gateway.invoke(request2);
-        const payload = await uploadLocalMentions({ args: request2.args }, gateway, request2.signal ?? new AbortController().signal);
-        return gateway.invoke({ ...request2, args: payload.args });
-      },
-      dispatch: async (endpoint, payload, signal) => gateway.dispatch(
-        endpoint,
-        endpoint === "session/prompt" ? await uploadLocalMentions(payload, gateway, signal) : payload,
-        signal
-      ),
-      open: (endpoint, payload, signal) => gateway.open(endpoint, payload, signal)
-    };
-    this.gatewaySwitch.selectRemote(selected, void 0, target3);
+    this.gatewaySwitch.selectRemote(withLocalMentions(gateway), void 0, target3);
     this.recoverable = remote;
   }
   remoteTypertGateway(remote) {
@@ -107255,10 +107341,20 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.codexHistoryCaches.clear();
     this.acpHistoryCaches.clear();
   }
-  selectCodexTarget(virtual, remote) {
+  selectVirtualTarget(virtual, remote) {
     this.recoverable = void 0;
     const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
-    this.gatewaySwitch.selectRemote(virtual, void 0, target3);
+    const selected = withLocalMentions(virtual, {
+      remote,
+      resolveRoot: (sessionId, signal) => virtual.assertDesktopUploadSession(sessionId, signal),
+      assertCurrent: () => {
+        this.assertRemoteCurrent(remote);
+        if ((this.codexVirtual ?? this.cursorVirtual) !== virtual) {
+          throw new ClientModeError("REMOTE_NOT_CONNECTED", "The selected remote workspace changed.");
+        }
+      }
+    });
+    this.gatewaySwitch.selectRemote(selected, void 0, target3);
   }
   async closeCodexVirtual(invalidatePending = true) {
     if (invalidatePending) this.codexOpenGeneration += 1;
@@ -107294,11 +107390,6 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       }
     }
     await virtual?.close();
-  }
-  selectCursorTarget(virtual, remote) {
-    this.recoverable = void 0;
-    const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
-    this.gatewaySwitch.selectRemote(virtual, void 0, target3);
   }
   assertRemoteCompatible(remote) {
     const localRemoteGateway = this.gatewaySwitch.supportsCarrier();
