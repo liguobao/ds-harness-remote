@@ -55,6 +55,20 @@ interface PendingRequest {
   reject: (error: Error) => void
 }
 
+// Count encoded commands until the helper confirms each send.
+const MAX_HELPER_IPC_BUFFER_BYTES = 1024 * 1024
+
+function normalizeBufferedAmount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+interface HelperWrite {
+  line: string
+  bytes: number
+  channel?: ExternalNativeDataChannel
+  sendId?: number
+}
+
 export interface ExternalNativeCrashEvent {
   code: number | null
   signal: NodeJS.Signals | null
@@ -273,12 +287,17 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
   private readonly child: ChildProcessWithoutNullStreams
   private readonly pending = new Map<number, PendingRequest>()
   private readonly channels = new Map<number, ExternalNativeDataChannel>()
+  private readonly writes: HelperWrite[] = []
+  private readonly pendingSends = new Map<number, { channel: ExternalNativeDataChannel; bytes: number }>()
+  private pendingWriteBytes = 0
+  private stdinBlocked = false
   private nextRequestId = 1
   private nextChannelId = 1
   private stdout = ''
   private closed = false
   private closeInvoked = false
   private closeRequestedByCaller = false
+  private suppressCrashReport = false
   private failedNotified = false
   private crashReported = false
   private readonly ready: Promise<void>
@@ -304,6 +323,10 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
       error: new Error(`native rtc helper stdin is closed: ${error.message}`),
       reportCrash: false,
     }))
+    this.child.stdin.on('drain', () => {
+      this.stdinBlocked = false
+      this.flushWrites()
+    })
     this.ready = this.request('init', { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => undefined)
     void this.ready.catch(() => undefined)
   }
@@ -352,7 +375,13 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     const alreadyClosed = this.closed
     if (!alreadyClosed) this.closeRequestedByCaller = true
     this.closed = true
-    if (!alreadyClosed) this.notify('close', {})
+    if (!alreadyClosed) {
+      this.connectionState = 'closed'
+      this.iceConnectionState = 'closed'
+      this.signalingState = 'closed'
+      this.terminateLocalState(new Error('native rtc helper is closed'))
+      this.notify('close', {})
+    }
     const timer = setTimeout(() => {
       if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill()
     }, 1_000)
@@ -360,10 +389,15 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
   }
 
   sendChannelData(channelId: number, data: ArrayBuffer | string): void {
+    if (this.closed) throw new Error('native rtc helper is closed')
+    const channel = this.channels.get(channelId)
+    if (channel === undefined || channel.readyState === 'closed') {
+      throw new Error('native rtc helper data channel is closed')
+    }
     const payload = typeof data === 'string'
       ? { channelId, text: data }
       : { channelId, base64: Buffer.from(data).toString('base64') }
-    this.notify('channelSend', payload)
+    this.write({ id: this.nextRequestId++, method: 'channelSend', payload }, channel)
   }
 
   closeChannel(channelId: number): void {
@@ -385,15 +419,74 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     this.write({ method, payload })
   }
 
-  private write(message: unknown): void {
+  private write(message: unknown, channel?: ExternalNativeDataChannel): void {
+    if (this.closed && (message as { method?: string }).method !== 'close') return
+    let line: string
+    let bytes: number
     try {
-      this.child.stdin.write(`${JSON.stringify(message)}\n`)
+      line = `${JSON.stringify(message)}\n`
+      bytes = Buffer.byteLength(line)
     } catch {
-      this.handleExit({ error: new Error('native rtc helper stdin is closed') })
+      const error = new Error('native rtc helper stdin is closed')
+      this.handleExit({ error })
+      if (channel !== undefined) throw error
+      return
     }
+    if (this.pendingWriteBytes + bytes > MAX_HELPER_IPC_BUFFER_BYTES) {
+      const error = new Error('native rtc helper IPC buffer limit exceeded')
+      this.handleExit({ error, suppressCrashReport: true })
+      try { this.child.kill() } catch { /* already exited */ }
+      if (channel !== undefined) throw error
+      return
+    }
+    this.pendingWriteBytes += bytes
+    channel?.addIpcBytes(bytes)
+    const sendId = channel === undefined ? undefined : (message as { id: number }).id
+    if (channel !== undefined && sendId !== undefined) this.pendingSends.set(sendId, { channel, bytes })
+    this.writes.push({ line, bytes, channel, sendId })
+    const flushError = this.flushWrites()
+    if (flushError !== undefined && channel !== undefined) throw flushError
+  }
+
+  private flushWrites(): Error | undefined {
+    if ((this.closed && !this.closeRequestedByCaller) || this.stdinBlocked) return undefined
+    while (this.writes.length > 0 && (!this.closed || this.closeRequestedByCaller)) {
+      const write = this.writes.shift()!
+      try {
+        this.stdinBlocked = !this.child.stdin.write(write.line, () => {
+          if (write.sendId === undefined) this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - write.bytes)
+        })
+      } catch {
+        const error = new Error('native rtc helper stdin is closed')
+        this.handleExit({ error })
+        return error
+      }
+      if (this.stdinBlocked) return undefined
+    }
+    return undefined
+  }
+
+  private clearQueuedWrites(): void {
+    for (const write of this.writes) {
+      if (write.sendId !== undefined) this.pendingSends.delete(write.sendId)
+      write.channel?.releaseIpcBytes(write.bytes, false)
+      this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - write.bytes)
+    }
+    this.writes.length = 0
+  }
+
+  private terminateLocalState(reason: Error): void {
+    for (const pending of this.pending.values()) pending.reject(reason)
+    this.pending.clear()
+    this.clearQueuedWrites()
+    for (const send of this.pendingSends.values()) send.channel.releaseIpcBytes(send.bytes, false)
+    this.pendingSends.clear()
+    this.pendingWriteBytes = 0
+    for (const channel of this.channels.values()) channel.closeLocal()
   }
 
   private handleStdout(chunk: string): void {
+    if (this.closed) return
     this.stdout += chunk
     for (;;) {
       const newline = this.stdout.indexOf('\n')
@@ -405,12 +498,28 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
         this.handleMessage(JSON.parse(line) as HelperResponse | HelperEvent)
       } catch {
         this.handleExit({ error: new Error('native rtc helper sent invalid JSON') })
+        return
       }
     }
   }
 
   private handleMessage(message: HelperResponse | HelperEvent): void {
+    if (this.closed) return
     if ('id' in message) {
+      const send = this.pendingSends.get(message.id)
+      if (send !== undefined) {
+        this.pendingSends.delete(message.id)
+        this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - send.bytes)
+        if (message.ok) {
+          const value = message.value as { bufferedAmount?: unknown } | undefined
+          const nativeBuffered = typeof value?.bufferedAmount === 'number' ? value.bufferedAmount : undefined
+          send.channel.acknowledgeSend(send.bytes, nativeBuffered)
+        } else {
+          send.channel.releaseIpcBytes(send.bytes, false)
+          send.channel.emitError()
+        }
+        return
+      }
       const pending = this.pending.get(message.id)
       if (pending === undefined) return
       this.pending.delete(message.id)
@@ -467,14 +576,17 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     code?: number | null
     signal?: NodeJS.Signals | null
     reportCrash?: boolean
+    suppressCrashReport?: boolean
   } = {}): void {
-    const { error, code = null, signal = null, reportCrash = false } = options
+    const { error, code = null, signal = null, reportCrash = false, suppressCrashReport = false } = options
+    if (suppressCrashReport) this.suppressCrashReport = true
     const unexpected = !this.closeRequestedByCaller
     this.closed = true
     // Switch backends before channel callbacks can start another connection.
     if (
       reportCrash
       && unexpected
+      && !this.suppressCrashReport
       && !this.crashReported
       && (signal !== null || (code !== null && code !== 0) || error !== undefined)
     ) {
@@ -487,9 +599,7 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
         : code !== null && code !== 0
           ? new Error(`native rtc helper exited with code ${code}`)
           : new Error('native rtc helper exited'))
-    for (const pending of this.pending.values()) pending.reject(reason)
-    this.pending.clear()
-    for (const channel of this.channels.values()) channel.updateState('closed', 0)
+    this.terminateLocalState(reason)
     if (unexpected && !this.failedNotified) {
       this.failedNotified = true
       this.connectionState = 'failed'
@@ -503,7 +613,10 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
 
 class ExternalNativeDataChannel implements RtcDataChannel {
   readyState: RtcDataChannel['readyState'] = 'connecting'
-  bufferedAmount = 0
+  private nativeBufferedAmount = 0
+  private ipcBytes = 0
+  bufferedAmountLowThreshold = 0
+  get bufferedAmount(): number { return this.nativeBufferedAmount + this.ipcBytes }
   binaryType = 'arraybuffer'
   onopen: (() => void) | null = null
   onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
@@ -527,12 +640,47 @@ class ExternalNativeDataChannel implements RtcDataChannel {
   }
 
   updateState(readyState: RtcDataChannel['readyState'], bufferedAmount: number): void {
+    if (this.readyState === 'closed') return
     const previous = this.readyState
+    const before = this.bufferedAmount
     this.readyState = readyState
-    this.bufferedAmount = bufferedAmount
+    this.nativeBufferedAmount = normalizeBufferedAmount(bufferedAmount)
     if (previous !== 'open' && readyState === 'open') this.onopen?.()
-    if (previous !== 'closed' && readyState === 'closed') this.onclose?.()
-    if (bufferedAmount === 0) this.onbufferedamountlow?.()
+    if (readyState === 'closed') this.onclose?.()
+    this.emitBufferedAmountLow(before)
+  }
+
+  addIpcBytes(bytes: number): void {
+    this.ipcBytes += bytes
+  }
+
+  acknowledgeSend(bytes: number, nativeBufferedAmount?: number): void {
+    const before = this.bufferedAmount
+    if (nativeBufferedAmount !== undefined) {
+      this.nativeBufferedAmount = normalizeBufferedAmount(nativeBufferedAmount)
+    }
+    this.ipcBytes = Math.max(0, this.ipcBytes - bytes)
+    this.emitBufferedAmountLow(before)
+  }
+
+  releaseIpcBytes(bytes: number, emitLow = true): void {
+    const before = this.bufferedAmount
+    this.ipcBytes = Math.max(0, this.ipcBytes - bytes)
+    if (emitLow) this.emitBufferedAmountLow(before)
+  }
+
+  closeLocal(): void {
+    const previous = this.readyState
+    this.readyState = 'closed'
+    this.nativeBufferedAmount = 0
+    this.ipcBytes = 0
+    if (previous !== 'closed') this.onclose?.()
+  }
+
+  private emitBufferedAmountLow(before: number): void {
+    if (this.readyState === 'open' && before > this.bufferedAmountLowThreshold && this.bufferedAmount <= this.bufferedAmountLowThreshold) {
+      this.onbufferedamountlow?.()
+    }
   }
 
   emitMessage(data: ArrayBuffer | string): void {
@@ -561,7 +709,58 @@ if (typeof RTCPeerConnection !== 'function') throw new Error('missing RTCPeerCon
 let pc
 let nextRemoteChannelId = 100000
 const channels = new Map()
+const bufferedPolls = new Map()
+const BUFFERED_POLL_INTERVAL_MS = 20
 let chain = Promise.resolve()
+
+function readBufferedAmount(channel) {
+  const value = channel?.bufferedAmount
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+function stopBufferedPoll(channelId) {
+  const entry = bufferedPolls.get(channelId)
+  if (entry === undefined) return
+  clearInterval(entry.timer)
+  bufferedPolls.delete(channelId)
+}
+
+function stopAllBufferedPolls() {
+  for (const entry of bufferedPolls.values()) clearInterval(entry.timer)
+  bufferedPolls.clear()
+}
+
+function scheduleBufferedPoll(channelId, channel, reportedAmount) {
+  if (reportedAmount <= 0 || channel.readyState !== 'open') {
+    stopBufferedPoll(channelId)
+    return
+  }
+  const existing = bufferedPolls.get(channelId)
+  if (existing !== undefined) {
+    existing.lastReported = reportedAmount
+    return
+  }
+  const entry = { timer: null, lastReported: reportedAmount }
+  entry.timer = setInterval(() => {
+    if (channels.get(channelId) !== channel || channel.readyState !== 'open') {
+      stopBufferedPoll(channelId)
+      return
+    }
+    const current = readBufferedAmount(channel)
+    if (current !== entry.lastReported) {
+      entry.lastReported = current
+      send({
+        event: 'channel-state',
+        channelId,
+        readyState: channel.readyState,
+        bufferedAmount: current,
+      })
+    }
+    if (current === 0) stopBufferedPoll(channelId)
+  }, BUFFERED_POLL_INTERVAL_MS)
+  entry.timer.unref?.()
+  bufferedPolls.set(channelId, entry)
+}
 
 function send(message) {
   process.stdout.write(JSON.stringify(message) + '\n')
@@ -612,14 +811,34 @@ function normalizeCandidate(candidate) {
 function attachChannel(channelId, channel) {
   channels.set(channelId, channel)
   try { channel.binaryType = 'arraybuffer' } catch {}
-  const emitChannel = () => send({
-    event: 'channel-state',
-    channelId,
-    readyState: channel.readyState,
-    bufferedAmount: channel.bufferedAmount ?? 0,
-  })
+  const emitChannel = () => {
+    const bufferedAmount = readBufferedAmount(channel)
+    if (channel.readyState === 'open' && bufferedAmount > 0) {
+      scheduleBufferedPoll(channelId, channel, bufferedAmount)
+    } else {
+      stopBufferedPoll(channelId)
+    }
+    send({
+      event: 'channel-state',
+      channelId,
+      readyState: channel.readyState,
+      bufferedAmount,
+    })
+  }
   channel.onopen = emitChannel
   channel.onclose = emitChannel
+  channel.onbufferedamountlow = () => {
+    const current = readBufferedAmount(channel)
+    const entry = bufferedPolls.get(channelId)
+    if (entry !== undefined) entry.lastReported = current
+    send({
+      event: 'channel-state',
+      channelId,
+      readyState: channel.readyState,
+      bufferedAmount: current,
+    })
+    if (current === 0) stopBufferedPoll(channelId)
+  }
   channel.onerror = () => send({ event: 'channel-error', channelId })
   channel.onmessage = event => {
     const data = event.data
@@ -635,7 +854,7 @@ function attachChannel(channelId, channel) {
     label: channel.label,
     ordered: channel.ordered,
     readyState: channel.readyState,
-    bufferedAmount: channel.bufferedAmount ?? 0,
+    bufferedAmount: readBufferedAmount(channel),
   })
 }
 
@@ -708,15 +927,19 @@ async function handle(command) {
       const channel = channels.get(payload.channelId)
       if (channel === undefined) throw new Error('unknown data channel')
       channel.send(payload.text ?? Buffer.from(payload.base64, 'base64'))
-      respond(id, true, {})
+      const bufferedAmount = readBufferedAmount(channel)
+      scheduleBufferedPoll(payload.channelId, channel, bufferedAmount)
+      respond(id, true, { bufferedAmount })
       return
     }
     if (method === 'channelClose') {
+      stopBufferedPoll(payload.channelId)
       channels.get(payload.channelId)?.close()
       respond(id, true, {})
       return
     }
     if (method === 'close') {
+      stopAllBufferedPolls()
       for (const channel of channels.values()) {
         try { channel.close() } catch {}
       }
@@ -742,6 +965,7 @@ rl.on('line', line => {
   })
 })
 process.stdin.on('end', () => {
+  stopAllBufferedPolls()
   try { pc?.close() } catch {}
   process.exit(0)
 })
