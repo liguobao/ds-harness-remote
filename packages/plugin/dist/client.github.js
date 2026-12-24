@@ -5605,6 +5605,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     "dsbot",
     "dsh-remote",
     "dynamiccordis",
+    "exechostoption",
     "filepicker",
     "filereferences",
     "files",
@@ -5664,7 +5665,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     "web",
     "webserver",
     "workspace",
-    "workspacefiles"
+    "workspacefiles",
+    "worktreeui"
   ]);
 
   // packages/plugin/src/plugin-http-policy.ts

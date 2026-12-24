@@ -5,10 +5,10 @@
 | 组件 | 范围 |
 | --- | --- |
 | Remote | 见[源码版本](../package.json)、[Android versionCode](../apps/android/app.json) 与 [iOS buildNumber](../apps/ios/app.json) |
-| Harness 开发基线 | 0.3.0-rc.4，Node.js `^24.22.3 || >=26.13.1` |
-| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时及 0.3.0-rc.4 的 npm Gateway 契约 |
+| Harness 开发基线 | 0.4.0-alpha.1，Node.js `^24.22.3 || >=26.13.1` |
+| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时及 0.3.0-rc.4、0.4.0-alpha.1 的 npm Gateway 契约 |
 | 旧 Harness | 保留 0.2.2 RC、0.2.1-rc.5、0.2.0-rc.2 / rc.1 的官方 Typert / Session V3 路径 |
-| peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3 与 0.3.0-alpha.1 及后续版本（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
+| peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3、0.3.0-alpha.1 起的 0.3.0 预发布版、0.4.0-alpha.1 起的 0.4.0 预发布版及 0.3.0 起的正式版（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
 | TUI | 同版本独立 `ds-harness-remote-tui` 组合包复用 DSH 安装中的官方 Host API；已验证 dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 的 Android 核心 Relay 链路 |
 | DS-Bot | 固定路由对齐 0.4.6（含 <0.4.6 旧版兼容端点）；0.4.5+ 主机的后台任务端点返回 `bot/unsupported`；覆盖命名接口不代表所有接口均完成手机端到端验证 |
 
@@ -26,6 +26,7 @@ Host 从已安装的 `@deepseek-ai/dsh` 元包读取 Harness 版本。bundle 或
 
 Host、随包 Remote Client 和 Android 只使用官方 Typert carrier。缺少 capability discovery 或仅提供早期 ApiProxy 的 Host 会被拒绝；不恢复 `sessions.*`、`session.send`、`permissions.respond` 或 `sync.from` 自定义业务协议。
 
+- Harness 0.4.0-alpha.1 移除了 `session/page`。Remote 保留旧分页请求，0.4 Host 改用 `session/events` 读取历史与附件引用。恢复待处理队列使用 `session/resumeQueue`，失败不重放。远程不开放 `workspace/updateEnvironment`、`execHostOption` 和 `worktreeUi`。
 - Harness 0.3.0-rc.4 的限时提问支持倒计时。手机端选择选项或聚焦输入框时会请求取消本次倒计时，Host 确认后生效。Computer Use 可查询本会话应用、图标和动画、预览能力。应用访问和系统输入需要在 Host 上授权。
 - Harness 0.2.3-alpha.4 将模型目录和默认模型初始化移到 `models`，文件关联查询移到 `desktopFiles`。Remote 延用原有连接端点，与旧 Host、旧移动端和虚拟会话后端兼容。Host 根据本机 Harness 版本选择一个默认模型初始化端点，只发送一次。
 - Harness 0.2.2 的图片附件请求使用完整 `ImageAttachmentRef`；Android 保留字节数与尺寸。Host 桥对旧 Harness 降级为 attachmentId；旧客户端不能为新 Host 补齐引用时，由官方 Gateway 明确拒绝。

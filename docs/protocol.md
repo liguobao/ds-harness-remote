@@ -1319,6 +1319,8 @@ Open Params：`{ "streamId", "endpoint", "payload" }`；Close Params：`{ "strea
 `session/control`）或 `$events`。每个 authenticated connection 最多 64 条 Harness Remote stream；
 stream id、取消和断开清理均按 `connectionId` 隔离。
 
+DSH 0.4 移除了 `session/page`。桌面端远程分页沿用 `session/page`，0.4 Host 将同一请求交给 `session/events`，保留地址、分页边界与返回游标。仅当旧分页接口返回 `gateway/invocation-unavailable` 时才尝试别名。恢复待处理队列的 `session/resumeQueue` 仅允许单次调用，禁止重放。
+
 `session/follow` 与 `session/page` 复用官方 `SessionAddress`：仅 catalog 明确标记
 `origin: 'subagent'` 的会话使用 `{ kind: 'subagent', parentSessionId, childSessionId, mode }`；
 普通会话和 fork 会话使用 `{ kind: 'session', sessionId }`。`parentSessionId` 也表示 fork
@@ -1478,7 +1480,7 @@ Host 在每次文件读取和原文件下载分块时重新校验会话、工作
 `outside-root`、`symlink`、`not-regular-file`、`not-found`、`too-large`、`io`），不得包含路径、文件名、
 文件正文或原始文件系统错误。
 桌面端点击已提交用户消息中的上传附件时，侧栏以会话 ID、附件摘要 ID 和文件名定位原件。
-Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/page` 交付给该会话的结构化附件引用，
+Host 仅接受同一加密连接上通过官方 `session/follow`、`session/page` 或 `session/events` 交付给该会话的结构化附件引用，
 再通过 Host 附件服务定位原件并复用只读文件预览。浏览器提交的本机路径和消息正文中的路径均不能授予附件访问权限。
 附件引用索引随连接回收。该预览沿用现有 Typert 请求与文件大小限制。
 

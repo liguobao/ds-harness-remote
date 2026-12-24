@@ -5,10 +5,10 @@
 | Component | Scope |
 | --- | --- |
 | Remote | See the [source version](../package.json), [Android versionCode](../apps/android/app.json) and [iOS buildNumber](../apps/ios/app.json) |
-| Harness development baseline | 0.3.0-rc.4, Node.js `^24.22.3 || >=26.13.1` |
-| Harness 0.3+ | 0.3 and later versions use the official Typert / Session V3 path, subject to Gateway capability checks on connection. Validated against the 0.3.0-alpha.1 source runtime and the 0.3.0-rc.4 npm Gateway contract |
+| Harness development baseline | 0.4.0-alpha.1, Node.js `^24.22.3 || >=26.13.1` |
+| Harness 0.3+ | 0.3 and later versions use the official Typert / Session V3 path, subject to Gateway capability checks on connection. Validated against the 0.3.0-alpha.1 source runtime and the 0.3.0-rc.4 and 0.4.0-alpha.1 npm Gateway contracts |
 | Older Harness | Official Typert / Session V3 paths for 0.2.2 RCs, 0.2.1-rc.5 and 0.2.0-rc.2 / rc.1 |
-| Peer range | 0.2.1 / 0.2.2 / 0.2.3 and 0.3.0-alpha.1 or later, without a DSH upper version bound; range acceptance is not runtime validation of every version |
+| Peer range | 0.2.1 / 0.2.2 / 0.2.3 plus 0.3.0 and 0.4.0 prereleases from alpha.1 and all stable releases from 0.3.0. Peer acceptance alone does not establish runtime compatibility |
 | TUI | Matching standalone `ds-harness-remote-tui` using official Host API modules from the DSH installation; core Android Relay flow validated with dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 |
 | DS-Bot | Fixed named routes aligned with 0.4.6 (plus legacy compat for <0.4.6); background-task endpoints return `bot/unsupported` on 0.4.5+ Hosts; route coverage is not full mobile E2E coverage |
 
@@ -23,6 +23,8 @@ Enable only one Remote Host entry per TUI profile. Use the `ds-harness-remote` C
 The Host reads the Harness version from the installed `@deepseek-ai/dsh` meta package. Bundle or patch distributions pin the `@deepseek-ai/dsh-*` packages to one version without shipping that meta package; there the Host resolves the same version from the sibling `dsh-app-boot` manifest, which DSH's own `getDshRuntimeVersion()` also reads. The Host's own install location is always consulted before any other location, so a meta package left behind in a global npm prefix never describes the running Host. When neither manifest is reachable from the Host process, set `DSH_REMOTE_HARNESS_VERSION` to the installed DSH version. A Typert Host with an unresolved version advertises the legacy Session v1 wire. A Session V3 Desktop client accepts a legacy Typert Host. A legacy Desktop client rejects a V3 Host with `HARNESS_VERSION_INCOMPATIBLE`.
 
 ## Harness carrier and attachments
+
+Harness 0.4.0-alpha.1 removed `session/page`. Remote keeps the existing page request on the wire. The 0.4 Host uses `session/events` for history and attachment references. Queue resumption calls `session/resumeQueue` once without replay. Remote does not expose `workspace/updateEnvironment`, `execHostOption` or `worktreeUi`.
 
 Harness 0.3.0-rc.4 supports blocking question countdowns. Selecting an option or focusing the mobile answer field requests a hold for that question. The countdown clears on Host confirmation. Computer Use exposes session apps and icons plus animation and preview availability. Approve application access and system input on the Host.
 

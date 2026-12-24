@@ -206,6 +206,7 @@ export function extractSessionIdFromGatewayPayload(payload: unknown): string | u
 export function isSessionMutationEndpoint(endpoint: string): boolean {
   return endpoint === 'session/prompt'
     || endpoint === 'session/cancel'
+    || endpoint === 'session/resumeQueue'
     || endpoint === 'session/rename'
     || endpoint === 'session/selectModel'
     || endpoint === 'session/selectPermission'

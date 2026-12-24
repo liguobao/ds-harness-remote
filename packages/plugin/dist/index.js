@@ -76164,6 +76164,7 @@ var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
   "dsbot",
   "dsh-remote",
   "dynamiccordis",
+  "exechostoption",
   "filepicker",
   "filereferences",
   "files",
@@ -76223,7 +76224,8 @@ var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
   "web",
   "webserver",
   "workspace",
-  "workspacefiles"
+  "workspacefiles",
+  "worktreeui"
 ]);
 function isValidAdditionalRemoteRpcEndpoint(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH) {
@@ -83766,7 +83768,7 @@ function extractSessionIdFromGatewayPayload(payload) {
   return void 0;
 }
 function isSessionMutationEndpoint(endpoint) {
-  return endpoint === "session/prompt" || endpoint === "session/cancel" || endpoint === "session/rename" || endpoint === "session/selectModel" || endpoint === "session/selectPermission" || endpoint === "session/fork" || endpoint === "agentPresets/select" || endpoint === "agentTeams/setEnabled" || endpoint === "commands/execute" || endpoint === "workspace/archiveSession";
+  return endpoint === "session/prompt" || endpoint === "session/cancel" || endpoint === "session/resumeQueue" || endpoint === "session/rename" || endpoint === "session/selectModel" || endpoint === "session/selectPermission" || endpoint === "session/fork" || endpoint === "agentPresets/select" || endpoint === "agentTeams/setEnabled" || endpoint === "commands/execute" || endpoint === "workspace/archiveSession";
 }
 function canonicalUnaryHistoryKey(endpoint, payload) {
   if (!isRecord5(payload)) return endpoint;
@@ -94204,6 +94206,10 @@ function isLiveSessionEventsHarnessVersion(version3) {
   if (parsed === void 0) return false;
   return parsed.major > 0 || parsed.major === 0 && parsed.minor >= 2;
 }
+function sessionPageEndpoint(version3) {
+  const parsed = parseHarnessVersion(version3);
+  return parsed && (parsed.major > 0 || parsed.minor >= 4) ? "session/events" : "session/page";
+}
 function hasModelsNamespace(version3) {
   if (version3 === void 0) return false;
   const parsed = parseHarnessVersion(version3);
@@ -96359,6 +96365,7 @@ function isRecord11(value) {
 
 // packages/plugin/src/typert-unary-compat.ts
 var remoteEndpoints = /* @__PURE__ */ new Map([
+  ["session/events", "session/page"],
   ["models/catalog", "session/modelCatalog"],
   ["models/initializeDefaultModel", "session/initializeDefaultModel"],
   ["desktopFiles/canOpen", "session/canOpenWorkspacePath"],
@@ -100114,7 +100121,8 @@ function createTraceable(ctx, value, tracker) {
       if (prop === symbols.caller) return defSite;
       if (prop === tracker.property) return useSite;
       if (typeof prop === "symbol") return Reflect.get(target3, prop, receiver);
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver));
+      const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`);
+      if (associated && useSite.reflect.props[associated]) return Reflect.get(ctx, associated, withProp(ctx, symbols.receiver, receiver));
       let shadow, innerValue;
       const desc = getPropertyDescriptor(target3, prop);
       if (desc && "value" in desc) innerValue = desc.value;
@@ -100134,7 +100142,8 @@ function createTraceable(ctx, value, tracker) {
       if (prop === symbols.caller) return false;
       if (prop === tracker.property) return false;
       if (typeof prop === "symbol") return Reflect.set(target3, prop, value2, receiver);
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) return Reflect.set(ctx, `${tracker.associate}.${prop}`, value2, withProp(ctx, symbols.receiver, receiver));
+      const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`);
+      if (associated && useSite.reflect.props[associated]) return Reflect.set(ctx, associated, value2, withProp(ctx, symbols.receiver, receiver));
       const shadow = createShadow(useSite, target3, tracker.property, receiver);
       return Reflect.set(target3, prop, value2, shadow);
     },
@@ -100193,6 +100202,9 @@ function composeError(callback, getOuterStack = buildOuterStack()) {
 function buildOuterStack(offset2 = 0) {
   const outerError = /* @__PURE__ */ new Error();
   return () => outerError.stack.split("\n").slice(3 + offset2);
+}
+function normalizeServiceName(name2) {
+  return name2.includes(".") ? name2.replaceAll(".", ":") : name2;
 }
 var kValidationError2 = Symbol.for("ValidationError");
 var ValidationError2 = class ValidationError3 extends TypeError {
@@ -100968,11 +100980,10 @@ var EventsService = class {
   *
   * @param name — the event name to listen for.
   * @param listener — called with the dispatch arguments.
-  * @param options — listener options; a boolean is shorthand for `prepend`.
+  * @param options — listener options.
   * @returns a disposer removing the listener; `true` if it was still registered.
   */
-  on(name2, listener, options) {
-    if (typeof options !== "object") options = { prepend: options };
+  on(name2, listener, options = {}) {
     this.ctx.fiber.assertActive();
     listener = this.ctx.reflect.bind(listener);
     const result = this.bail(this.ctx, "internal/listener", name2, listener, options);
@@ -100985,7 +100996,7 @@ var EventsService = class {
   *
   * @param name — the event name to listen for.
   * @param listener — called at most once with the dispatch arguments.
-  * @param options — listener options; a boolean is shorthand for `prepend`.
+  * @param options — listener options.
   * @returns a disposer removing the listener; `true` if it was still registered.
   */
   once(name2, listener, options) {
@@ -101013,6 +101024,7 @@ function isSpecialProperty(prop) {
   return typeof prop === "symbol" || RESERVED_WORDS.includes(prop) || parseInt(prop).toString() === prop || prop.startsWith("_");
 }
 function locate(ctx, name2) {
+  name2 = normalizeServiceName(name2);
   const key = ctx[symbols.isolate][name2];
   let table = ctx[symbols.isolate];
   let fiber = ctx.fiber;
@@ -101040,17 +101052,18 @@ var ReflectService = class {
     get: (target3, prop, ctx) => {
       if (isSpecialProperty(prop)) return Reflect.get(target3, prop, ctx);
       if (Reflect.has(target3, prop)) return getTraceable(ctx, Reflect.get(target3, prop, ctx));
-      const error62 = createAccessError(`cannot get property "${prop}" without inject`);
+      const name2 = normalizeServiceName(prop);
+      const error62 = createAccessError(`cannot get property "${name2}" without inject`);
       try {
-        const def = target3.reflect.props[prop];
+        const def = target3.reflect.props[name2];
         if (def?.type === "accessor") return def.get.call(ctx, ctx[symbols.receiver], error62);
         const defSite = ctx[symbols.shadow] ?? ctx;
-        if (!defSite.fiber.runtime) return ctx.reflect.get(prop, false);
-        return ctx.events.waterfall("internal/get", ctx, prop, error62, () => {
-          const result = locate(defSite, prop);
+        if (!defSite.fiber.runtime) return ctx.reflect.get(name2, false);
+        return ctx.events.waterfall("internal/get", ctx, name2, error62, () => {
+          const result = locate(defSite, name2);
           if (!result) throw error62;
           if (result.impl) return getTraceable(ctx, result.impl.value);
-          error62.message = `cannot get required service "${prop}" in inactive context`;
+          error62.message = `cannot get required service "${name2}" in inactive context`;
           throw error62;
         });
       } catch (e) {
@@ -101059,8 +101072,9 @@ var ReflectService = class {
     },
     set: (target3, prop, value, ctx) => {
       if (isSpecialProperty(prop)) return Reflect.set(target3, prop, value, ctx);
-      const error62 = createAccessError(`cannot set property "${prop}" without provide`);
-      const def = target3.reflect.props[prop];
+      const name2 = normalizeServiceName(prop);
+      const error62 = createAccessError(`cannot set property "${name2}" without provide`);
+      const def = target3.reflect.props[name2];
       if (!def) {
         if (!ctx.fiber.runtime) return Reflect.set(target3, prop, value, ctx);
         throw enhanceAccessError(error62);
@@ -101070,8 +101084,8 @@ var ReflectService = class {
           if (!def.set) return false;
           return def.set.call(ctx, value, ctx[symbols.receiver], error62);
         }
-        return ctx.events.waterfall("internal/set", ctx, prop, value, error62, () => {
-          return ctx.reflect.set(prop, value, error62);
+        return ctx.events.waterfall("internal/set", ctx, name2, value, error62, () => {
+          return ctx.reflect.set(name2, value, error62);
         });
       } catch (e) {
         throw e === error62 ? enhanceAccessError(e) : e;
@@ -101080,7 +101094,7 @@ var ReflectService = class {
     has: (target3, prop) => {
       if (isSpecialProperty(prop)) return Reflect.has(target3, prop);
       if (Reflect.has(target3, prop)) return true;
-      return !!target3.reflect.props[prop];
+      return !!target3.reflect.props[normalizeServiceName(prop)];
     }
   };
   /** Service implementations, keyed by isolation label. */
@@ -101125,6 +101139,7 @@ var ReflectService = class {
     return getTraceable(this.ctx, this._getImpl(name2, strict)?.value);
   }
   _getImpl(name2, strict = true) {
+    name2 = normalizeServiceName(name2);
     const key = this.ctx[symbols.isolate][name2];
     const impl = key && this.store[key];
     if (!impl) return;
@@ -101141,6 +101156,7 @@ var ReflectService = class {
   * @throws when `name` was never provided, or was provided by another fiber.
   */
   set(name2, value, error62) {
+    name2 = normalizeServiceName(name2);
     const key = this.ctx[symbols.isolate][name2];
     const impl = this.store[key];
     if (!impl) throw new Error(`cannot set property "${name2}" without provide`);
@@ -101159,6 +101175,7 @@ var ReflectService = class {
   * @returns a disposer that unregisters the service.
   */
   provide(name2, value, check2) {
+    name2 = normalizeServiceName(name2);
     return this.ctx.fiber.effect(() => {
       if (!this.props[name2]) this.props[name2] ??= { type: "service" };
       else if (this.props[name2].type !== "service") throw new Error(`property "${name2}" is already declared as ${this.props[name2].type}`);
@@ -101197,6 +101214,7 @@ var ReflectService = class {
   * @param filter — restricts notification to matching isolation scopes.
   */
   notify(names, filter = (ctx, name2) => ctx[symbols.isolate][name2] === this.ctx[symbols.isolate][name2]) {
+    names = names.map(normalizeServiceName);
     for (const runtime of this.ctx.registry.values()) for (const fiber of runtime.fibers) {
       let hasUpdate = false;
       for (const name2 of names) {
@@ -101222,6 +101240,7 @@ var ReflectService = class {
   * @returns a disposer that removes the accessor.
   */
   accessor(name2, options) {
+    name2 = normalizeServiceName(name2);
     return this.ctx.fiber.effect(() => {
       if (name2 in this.props) throw new Error(`property "${name2}" is already declared as ${this.props[name2].type}`);
       this.props[name2] = {
@@ -101323,6 +101342,7 @@ var Service = class Service2 {
   constructor(ctx, name2) {
     this.ctx = ctx;
     name2 ??= this.constructor["provide"];
+    if (typeof name2 === "string") name2 = normalizeServiceName(name2);
     let self = this;
     const tracker = {
       associate: name2,
@@ -101650,11 +101670,11 @@ function Inject(name2, config2) {
 (function(Inject2) {
   function resolve13(inject, result = /* @__PURE__ */ Object.create(null)) {
     if (!inject) return result;
-    if (Array.isArray(inject)) for (const name2 of inject) result[name2] = null;
+    if (Array.isArray(inject)) for (const name2 of inject) result[normalizeServiceName(name2)] = null;
     else if (Reflect.has(inject, symbols.checkProto)) {
       Object.assign(result, resolve13(Object.getPrototypeOf(inject)));
-      for (const name2 of Object.keys(inject)) result[name2] = inject[name2] ?? null;
-    } else for (const name2 of Object.keys(inject)) result[name2] = inject[name2] ?? null;
+      for (const name2 of Object.keys(inject)) result[normalizeServiceName(name2)] = inject[name2] ?? null;
+    } else for (const name2 of Object.keys(inject)) result[normalizeServiceName(name2)] = inject[name2] ?? null;
     return result;
   }
   Inject2.resolve = resolve13;
@@ -101872,11 +101892,13 @@ var Context2 = class Context3 {
   * @returns a child context whose `name` service resolves in the new scope.
   */
   isolate(name2, label) {
+    name2 = normalizeServiceName(name2);
     const shadow = Object.create(this[symbols.isolate]);
     shadow[name2] = label ?? Symbol(name2);
     return this.extend({ [symbols.isolate]: shadow });
   }
   intercept(name2, config2) {
+    name2 = normalizeServiceName(name2);
     const intercept = Object.create(this[symbols.intercept]);
     intercept[name2] = config2;
     return this.extend({ [symbols.intercept]: intercept });
@@ -102870,6 +102892,60 @@ function callConfigEquals(a, b) {
   if (a.stop === void 0 || b.stop === void 0) return a.stop === b.stop;
   return a.stop.length === b.stop.length && a.stop.every((s, i) => s === b.stop?.[i]);
 }
+var CHARS_PER_TOKEN = 4;
+var BLOCK_OVERHEAD = 4;
+var ROLE_OVERHEAD = 4;
+var MARGIN_TOKENS = 32768;
+var MARGIN_ROOM_SHARE = 4;
+var MIN_REQUEST_TOKENS = 1024;
+function estimateContent(blocks) {
+  let tokens = 0;
+  for (const block of blocks) switch (block.type) {
+    case "text":
+    case "reasoning":
+      tokens += Math.ceil(block.text.length / CHARS_PER_TOKEN) + BLOCK_OVERHEAD;
+      break;
+    case "tool-call":
+      tokens += Math.ceil(block.name.length / CHARS_PER_TOKEN) + Math.ceil(block.arguments.length / CHARS_PER_TOKEN) + BLOCK_OVERHEAD;
+      break;
+    case "image": {
+      const { offloaded: _offloaded, ...reference } = block;
+      tokens += BLOCK_OVERHEAD + Math.ceil(JSON.stringify(reference).length / CHARS_PER_TOKEN);
+      break;
+    }
+    default:
+      tokens += BLOCK_OVERHEAD + Math.ceil(JSON.stringify(block).length / CHARS_PER_TOKEN);
+  }
+  return tokens;
+}
+function estimateSystemMessage(message) {
+  let characters = 0;
+  for (const block of message.content) {
+    const text = block.type === "text" ? block.text.trim() : JSON.stringify(block);
+    if (text.length === 0) continue;
+    if (characters > 0) characters += 2;
+    characters += text.length;
+  }
+  return characters === 0 ? 0 : Math.ceil(characters / CHARS_PER_TOKEN) + ROLE_OVERHEAD;
+}
+function estimateRequestInputTokens(options) {
+  let tokens = 0;
+  if (options.system !== void 0 && options.system.length > 0) tokens += Math.ceil(options.system.length / CHARS_PER_TOKEN) + ROLE_OVERHEAD;
+  for (const message of options.messages) if (message.role === "system") tokens += estimateSystemMessage(message);
+  else tokens += estimateContent(message.content) + ROLE_OVERHEAD;
+  if (options.tools !== void 0 && options.tools.length > 0) tokens += Math.ceil(JSON.stringify(options.tools).length / CHARS_PER_TOKEN) + BLOCK_OVERHEAD;
+  return tokens;
+}
+function fittedRequestCap(maxTokens, contextWindow, inputTokens) {
+  const room = contextWindow - inputTokens;
+  const fitted = Math.min(maxTokens, Math.floor(room - Math.min(MARGIN_TOKENS, room / MARGIN_ROOM_SHARE)));
+  return Math.max(Math.min(MIN_REQUEST_TOKENS, maxTokens), fitted);
+}
+function fitOutputCap(options, contextWindow) {
+  const configured = options.maxTokens;
+  if (configured === void 0 || contextWindow === void 0) return configured;
+  return fittedRequestCap(configured, contextWindow, estimateRequestInputTokens(options));
+}
 function normalizeLlmFailure(value) {
   const error62 = value instanceof Error ? value : new HarnessError(thrownMessage(value), "UNKNOWN", { cause: value });
   const carried = ownFailureSnapshot(error62);
@@ -102912,14 +102988,16 @@ function failureSnapshot(value) {
     const status2 = candidate.status;
     const providerRetryAfterMs = candidate.providerRetryAfterMs;
     const requestId2 = candidate.requestId;
+    const traceId = candidate.traceId;
     const offloadImages = candidate.offloadImages;
-    if (typeof message !== "string" || message.length === 0 || typeof code !== "string" || code.length === 0 || status2 !== void 0 && (!Number.isInteger(status2) || status2 < 100 || status2 > 599) || providerRetryAfterMs !== void 0 && (!Number.isFinite(providerRetryAfterMs) || providerRetryAfterMs <= 0) || requestId2 !== void 0 && (typeof requestId2 !== "string" || requestId2.length === 0) || offloadImages !== void 0 && (!Number.isSafeInteger(offloadImages) || offloadImages <= 0)) return void 0;
+    if (typeof message !== "string" || message.length === 0 || typeof code !== "string" || code.length === 0 || status2 !== void 0 && (!Number.isInteger(status2) || status2 < 100 || status2 > 599) || providerRetryAfterMs !== void 0 && (!Number.isFinite(providerRetryAfterMs) || providerRetryAfterMs <= 0) || requestId2 !== void 0 && (typeof requestId2 !== "string" || requestId2.length === 0) || traceId !== void 0 && (typeof traceId !== "string" || traceId.length === 0) || offloadImages !== void 0 && (!Number.isSafeInteger(offloadImages) || offloadImages <= 0)) return void 0;
     return Object.freeze({
       message,
       code,
       ...status2 === void 0 ? {} : { status: status2 },
       ...providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs },
       ...requestId2 === void 0 ? {} : { requestId: requestId2 },
+      ...traceId === void 0 ? {} : { traceId },
       ...offloadImages === void 0 ? {} : { offloadImages }
     });
   } catch (_sdkFailureGetter) {
@@ -103180,6 +103258,7 @@ var LlmError = class LlmError2 extends HarnessError {
     if (options?.status !== void 0 && (!Number.isInteger(options.status) || options.status < 100 || options.status > 599)) throw new Error("LlmError status must be an integer from 100 through 599");
     if (options?.providerRetryAfterMs !== void 0 && (!Number.isFinite(options.providerRetryAfterMs) || options.providerRetryAfterMs <= 0)) throw new Error("LlmError providerRetryAfterMs must be a positive finite number");
     if (options?.requestId !== void 0 && (typeof options.requestId !== "string" || options.requestId.length === 0)) throw new Error("LlmError requestId must be a non-empty string");
+    if (options?.traceId !== void 0 && (typeof options.traceId !== "string" || options.traceId.length === 0)) throw new Error("LlmError traceId must be a non-empty string");
     super(message, code, options);
     this.name = "LlmError";
     this.failure = Object.freeze({
@@ -103188,6 +103267,7 @@ var LlmError = class LlmError2 extends HarnessError {
       ...options?.status === void 0 ? {} : { status: options.status },
       ...options?.providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs: options.providerRetryAfterMs },
       ...options?.requestId === void 0 ? {} : { requestId: options.requestId },
+      ...options?.traceId === void 0 ? {} : { traceId: options.traceId },
       ...options?.offloadImages === void 0 ? {} : { offloadImages: options.offloadImages }
     });
   }
@@ -103854,6 +103934,7 @@ var LlmRuntime = (() => {
     */
     async *adapterStream(options, prepared) {
       let iterator;
+      let lowered;
       try {
         const registration = prepared?.registration ?? this.registration(options.provider);
         const adapter = registration.adapter;
@@ -103892,6 +103973,15 @@ var LlmRuntime = (() => {
           };
           if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions);
         }
+        const maxTokens = fitOutputCap(projectedOptions, modelInfo.context?.contextWindow);
+        if (maxTokens !== void 0 && projectedOptions.maxTokens !== void 0 && maxTokens < projectedOptions.maxTokens) {
+          projectedOptions = {
+            ...projectedOptions,
+            maxTokens
+          };
+          if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions);
+          lowered = maxTokens;
+        }
         iterator = dispatch(this.forAdapter(projectedOptions, adapter))[Symbol.asyncIterator]();
       } catch (error62) {
         yield adapterFailureChunk(error62, options.signal);
@@ -103916,7 +104006,14 @@ var LlmRuntime = (() => {
             completed = true;
             return;
           }
-          yield item.value;
+          const chunk = item.value;
+          yield lowered !== void 0 && chunk.type === "finish" && chunk.reason.kind === "max-tokens" ? {
+            ...chunk,
+            reason: {
+              ...chunk.reason,
+              maxTokens: lowered
+            }
+          } : chunk;
         }
       } finally {
         if (!completed) {
@@ -136813,6 +136910,7 @@ var SESSION_LIST_INVALIDATING_ENDPOINTS = /* @__PURE__ */ new Set([
   "session/rename",
   "session/prompt",
   "session/cancel",
+  "session/resumeQueue",
   "session/selectModel",
   "session/selectPermission",
   "session/initializeDefaultModel",
@@ -136832,7 +136930,7 @@ var SESSION_LIST_INVALIDATING_EVENTS = /* @__PURE__ */ new Set([
   "api-session/status",
   "api-session/updated"
 ]);
-var core03Calls = [
+var unaryOnlyCalls = [
   "actionCards/act",
   "cuaAccess/animationsAvailable",
   "cuaAccess/previewAvailable",
@@ -136842,6 +136940,7 @@ var core03Calls = [
   "mcpManager/probe",
   "mcpManager/restart",
   "pluginRecommendations/describe",
+  "session/resumeQueue",
   "sessionAutoResume/decide",
   "sessionStatus/mark",
   "subagents/interruptByUser",
@@ -136860,7 +136959,7 @@ function requiresLocalCuaConsent(frame) {
   return Array.isArray(questions) && questions.some((question) => isRecord32(question) && (question.id === "cua-app-access" || question.id === "cua-system-input"));
 }
 var HARNESS_REMOTE_ALLOWLIST = [
-  ...core03Calls,
+  ...unaryOnlyCalls,
   ...core03Streams,
   "$events",
   "$events/result",
@@ -136999,6 +137098,7 @@ var OFFICE_RENDER_ENDPOINTS = /* @__PURE__ */ new Set([
   "officeKit/render"
 ]);
 var COMPATIBLE_ENDPOINT_FALLBACKS = /* @__PURE__ */ new Map([
+  ["session/page", "session/events"],
   ["session/modelCatalog", "models/catalog"],
   ["models/catalog", "session/modelCatalog"],
   ["session/workspacePathApplications", "desktopFiles/applications"],
@@ -137262,7 +137362,7 @@ var HarnessRemoteBridge = class {
           value: sanitizeBotResponseJson(validatedDsBotBody.endpoint, nativeResult.value)
         };
       }
-      if (params.endpoint === "session/page" && nativeResult.ok) {
+      if ((params.endpoint === "session/page" || params.endpoint === "session/events") && nativeResult.ok) {
         const sessionId = journalSessionId(nativePayload);
         if (sessionId !== void 0) this.messageFiles.observe(sessionId, nativeResult.value);
       }
@@ -137354,6 +137454,9 @@ var HarnessRemoteBridge = class {
     if (endpoint === "session/initializeDefaultModel" || endpoint === "models/initializeDefaultModel") {
       const nativeEndpoint = hasModelsNamespace(this.harnessVersion) ? "models/initializeDefaultModel" : "session/initializeDefaultModel";
       return this.gateway.dispatch(nativeEndpoint, nativePayload, signal);
+    }
+    if (endpoint === "session/page" && sessionPageEndpoint(this.harnessVersion) === "session/events") {
+      return this.gateway.dispatch("session/events", nativePayload, signal);
     }
     const fallbackEndpoint = COMPATIBLE_ENDPOINT_FALLBACKS.get(endpoint);
     if (fallbackEndpoint === void 0) {
@@ -137503,7 +137606,7 @@ var HarnessRemoteBridge = class {
     const params = streamOpenSchema3.parse(input4);
     const hive = params.endpoint === "agentBackends/watch" ? this.hive : void 0;
     if (!hive) this.assertAllowed(params.endpoint);
-    if (core03Calls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
+    if (unaryOnlyCalls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
     if (params.endpoint === "directoryPicker/createDirectory") throw new RpcError("METHOD_NOT_ALLOWED", "Folder creation is not a stream.");
     if (params.endpoint === "workspace/create" || params.endpoint === "session/create" || params.endpoint === "schedule/create") {
       throw new RpcError("METHOD_NOT_ALLOWED", "Creation endpoints are not streams.");
@@ -138155,18 +138258,20 @@ async function normalizeSessionAttachmentPayload(endpoint, payload, harnessVersi
     return { ...payload, args: { ...payload.args, request: { sessionId, attachmentId } } };
   }
   if (attachment !== void 0 && isCompleteImageReference(attachment)) return payload;
-  const reference = await findSessionAttachmentReference(gateway, request2.sessionId, attachmentId, signal);
+  const reference = await findSessionAttachmentReference(gateway, request2.sessionId, attachmentId, signal, sessionPageEndpoint(harnessVersion));
   if (reference === void 0) return payload;
   const mergedAttachment = attachment !== void 0 ? { ...reference, ...attachment } : reference;
   return { ...payload, args: { ...payload.args, request: { ...request2, attachment: mergedAttachment } } };
 }
-async function findSessionAttachmentReference(gateway, sessionId, attachmentId, signal) {
+async function findSessionAttachmentReference(gateway, sessionId, attachmentId, signal, pageEndpoint) {
   if (typeof sessionId !== "string" || sessionId.length === 0) return void 0;
-  try {
-    const result = await gateway.dispatch("session/events", { args: { request: { address: { kind: "session", sessionId } } } }, signal);
-    const reference = extractAttachmentReference(result, attachmentId);
-    if (reference !== void 0) return reference;
-  } catch {
+  if (pageEndpoint === "session/page") {
+    try {
+      const result = await gateway.dispatch("session/events", { args: { request: { address: { kind: "session", sessionId } } } }, signal);
+      const reference = extractAttachmentReference(result, attachmentId);
+      if (reference !== void 0) return reference;
+    } catch {
+    }
   }
   let beforeSeq = void 0;
   for (let page = 0; page < 10; page += 1) {
@@ -138176,12 +138281,14 @@ async function findSessionAttachmentReference(gateway, sessionId, attachmentId, 
         maxMessages: 200,
         ...beforeSeq !== void 0 ? { beforeSeq } : {}
       };
-      const result = await gateway.dispatch("session/page", { args: { request: pageRequest } }, signal);
+      const result = await gateway.dispatch(pageEndpoint, { args: { request: pageRequest } }, signal);
       const reference = extractAttachmentReference(result, attachmentId);
       if (reference !== void 0) return reference;
       if (result.ok === true && isRecord32(result.value)) {
-        if (result.value.hasMore === true && typeof result.value.beforeSeq === "number") {
-          beforeSeq = result.value.beforeSeq;
+        const oldest = Array.isArray(result.value.records) ? result.value.records[0] : void 0;
+        const next = result.value.beforeSeq ?? oldest?.event?.seq;
+        if (result.value.hasMore === true && Number.isSafeInteger(next) && next > 0 && (beforeSeq === void 0 || next < beforeSeq)) {
+          beforeSeq = next;
           continue;
         }
       }
@@ -138190,6 +138297,7 @@ async function findSessionAttachmentReference(gateway, sessionId, attachmentId, 
       break;
     }
   }
+  if (pageEndpoint === "session/events") return void 0;
   try {
     const result = await gateway.dispatch("session/history", { args: { request: { sessionId, maxMessages: 200 } } }, signal);
     const reference = extractAttachmentReference(result, attachmentId);

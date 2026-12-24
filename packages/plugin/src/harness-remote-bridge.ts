@@ -34,7 +34,7 @@ import {
 } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-policy.js'
-import { harnessSessionGeneration, hasModelsNamespace } from './harness-version.js'
+import { harnessSessionGeneration, hasModelsNamespace, sessionPageEndpoint } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
 import { assertAllowedWorkspacePath, inspectWorkspacePath } from './workspace-path-guard.js'
@@ -139,6 +139,7 @@ const SESSION_LIST_INVALIDATING_ENDPOINTS = new Set([
   'session/rename',
   'session/prompt',
   'session/cancel',
+  'session/resumeQueue',
   'session/selectModel',
   'session/selectPermission',
   'session/initializeDefaultModel',
@@ -159,7 +160,7 @@ const SESSION_LIST_INVALIDATING_EVENTS = new Set([
   'api-session/updated',
 ])
 
-const core03Calls = [
+const unaryOnlyCalls = [
   'actionCards/act',
   'cuaAccess/animationsAvailable',
   'cuaAccess/previewAvailable',
@@ -169,6 +170,7 @@ const core03Calls = [
   'mcpManager/probe',
   'mcpManager/restart',
   'pluginRecommendations/describe',
+  'session/resumeQueue',
   'sessionAutoResume/decide',
   'sessionStatus/mark',
   'subagents/interruptByUser',
@@ -193,7 +195,7 @@ function requiresLocalCuaConsent(frame: Record<string, unknown>): boolean {
 
 /** Fixed Typert Remote subset exposed to authenticated peers. */
 export const HARNESS_REMOTE_ALLOWLIST = [
-  ...core03Calls,
+  ...unaryOnlyCalls,
   ...core03Streams,
   '$events',
   '$events/result',
@@ -342,6 +344,7 @@ const OFFICE_RENDER_ENDPOINTS = new Set([
  * business errors keep their original meaning.
  */
 const COMPATIBLE_ENDPOINT_FALLBACKS: ReadonlyMap<string, string> = new Map([
+  ['session/page', 'session/events'],
   ['session/modelCatalog', 'models/catalog'],
   ['models/catalog', 'session/modelCatalog'],
   ['session/workspacePathApplications', 'desktopFiles/applications'],
@@ -668,7 +671,7 @@ export class HarnessRemoteBridge {
           value: sanitizeBotResponseJson(validatedDsBotBody.endpoint, nativeResult.value),
         }
       }
-      if (params.endpoint === 'session/page' && nativeResult.ok) {
+      if ((params.endpoint === 'session/page' || params.endpoint === 'session/events') && nativeResult.ok) {
         const sessionId = journalSessionId(nativePayload)
         if (sessionId !== undefined) this.messageFiles.observe(sessionId, nativeResult.value)
       }
@@ -782,6 +785,9 @@ export class HarnessRemoteBridge {
         ? 'models/initializeDefaultModel'
         : 'session/initializeDefaultModel'
       return this.gateway.dispatch(nativeEndpoint, nativePayload, signal)
+    }
+    if (endpoint === 'session/page' && sessionPageEndpoint(this.harnessVersion) === 'session/events') {
+      return this.gateway.dispatch('session/events', nativePayload, signal)
     }
     const fallbackEndpoint = COMPATIBLE_ENDPOINT_FALLBACKS.get(endpoint)
     if (fallbackEndpoint === undefined) {
@@ -948,7 +954,7 @@ export class HarnessRemoteBridge {
     const params = streamOpenSchema.parse(input) as HarnessRemoteStreamOpenParams
     const hive = params.endpoint === 'agentBackends/watch' ? this.hive : undefined
     if (!hive) this.assertAllowed(params.endpoint)
-    if (core03Calls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'This endpoint is not a stream.')
+    if (unaryOnlyCalls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'This endpoint is not a stream.')
     if (params.endpoint === 'directoryPicker/createDirectory') throw new RpcError('METHOD_NOT_ALLOWED', 'Folder creation is not a stream.')
     if (params.endpoint === 'workspace/create' || params.endpoint === 'session/create' || params.endpoint === 'schedule/create') {
       throw new RpcError('METHOD_NOT_ALLOWED', 'Creation endpoints are not streams.')
@@ -1750,7 +1756,7 @@ async function normalizeSessionAttachmentPayload(
   }
   // If the client already supplied a complete reference, keep it honest.
   if (attachment !== undefined && isCompleteImageReference(attachment)) return payload
-  const reference = await findSessionAttachmentReference(gateway, request.sessionId, attachmentId, signal)
+  const reference = await findSessionAttachmentReference(gateway, request.sessionId, attachmentId, signal, sessionPageEndpoint(harnessVersion))
   if (reference === undefined) return payload
   const mergedAttachment = attachment !== undefined ? { ...reference, ...attachment } : reference
   return { ...payload, args: { ...payload.args, request: { ...request, attachment: mergedAttachment } } }
@@ -1762,19 +1768,21 @@ async function findSessionAttachmentReference(
   sessionId: unknown,
   attachmentId: string,
   signal: AbortSignal,
+  pageEndpoint: 'session/page' | 'session/events',
 ): Promise<Record<string, unknown> | undefined> {
   if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined
 
-  // 1. Try session/events first (complete live stream if available)
-  try {
-    const result = await gateway.dispatch('session/events', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
-    const reference = extractAttachmentReference(result, attachmentId)
-    if (reference !== undefined) return reference
-  } catch {
-    // Fall back to paginated session/page
+  // Older Hosts may expose a separate non-paginated events reader.
+  if (pageEndpoint === 'session/page') {
+    try {
+      const result = await gateway.dispatch('session/events', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
+      const reference = extractAttachmentReference(result, attachmentId)
+      if (reference !== undefined) return reference
+    } catch {
+      // Continue with the legacy page reader.
+    }
   }
 
-  // 2. Try paginating through session/page
   let beforeSeq: number | undefined = undefined
   for (let page = 0; page < 10; page += 1) {
     try {
@@ -1783,12 +1791,14 @@ async function findSessionAttachmentReference(
         maxMessages: 200,
         ...(beforeSeq !== undefined ? { beforeSeq } : {}),
       }
-      const result = await gateway.dispatch('session/page', { args: { request: pageRequest } }, signal)
+      const result = await gateway.dispatch(pageEndpoint, { args: { request: pageRequest } }, signal)
       const reference = extractAttachmentReference(result, attachmentId)
       if (reference !== undefined) return reference
       if (result.ok === true && isRecord(result.value)) {
-        if (result.value.hasMore === true && typeof result.value.beforeSeq === 'number') {
-          beforeSeq = result.value.beforeSeq
+        const oldest = Array.isArray(result.value.records) ? result.value.records[0] : undefined
+        const next = result.value.beforeSeq ?? oldest?.event?.seq
+        if (result.value.hasMore === true && Number.isSafeInteger(next) && next > 0 && (beforeSeq === undefined || next < beforeSeq)) {
+          beforeSeq = next
           continue
         }
       }
@@ -1798,7 +1808,8 @@ async function findSessionAttachmentReference(
     }
   }
 
-  // 3. Fallback to session/history for older 0.2.x shapes
+  if (pageEndpoint === 'session/events') return undefined
+  // Fallback to session/history for older 0.2.x shapes
   try {
     const result = await gateway.dispatch('session/history', { args: { request: { sessionId, maxMessages: 200 } } }, signal)
     const reference = extractAttachmentReference(result, attachmentId)

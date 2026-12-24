@@ -1549,6 +1549,36 @@ describe('HarnessRemoteBridge', () => {
     expect(businessDispatch).toHaveBeenCalledTimes(1)
   })
 
+  it('preserves history cuts across the removal of session/page and never retries queue mutations', async () => {
+    const payload = { args: { request: { address: { kind: 'session', sessionId: 's' }, throughSeq: 90, beforeSeq: 50, maxMessages: 10 } } }
+    const page = { ok: true as const, value: { cursor: 90, records: [], hasMore: true } }
+    const missing = { ok: false as const, error: { code: 'gateway/invocation-unavailable', message: 'missing', details: {} } }
+    const denied = { ok: false as const, error: { ...missing.error, code: 'gateway/forbidden' } }
+    await runScenarios([
+      { version: '0.3.0-rc.4', calls: ['session/page'], result: page },
+      { version: 'dsh-v0.4.0-alpha.1', calls: ['session/events'], result: page },
+      { version: '0.4.0', calls: ['session/events'], result: denied },
+      { version: undefined, calls: ['session/page', 'session/events'], result: page },
+      { version: undefined, calls: ['session/page'], result: denied },
+    ].map(({ version, calls, result }) => ({
+      name: `${version} ${calls.join(',')}`,
+      run: async () => {
+        const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async endpoint =>
+          calls.length === 2 && endpoint === 'session/page' ? missing : result)
+        const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, version)
+        await expect(bridge.call({ endpoint: 'session/page', payload })).resolves.toEqual(result)
+        expect(dispatch.mock.calls).toEqual(calls.map(endpoint => [endpoint, payload, expect.any(AbortSignal)]))
+      },
+    })))
+    const dispatch = vi.fn(async () => missing)
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, '0.4.0-alpha.1')
+    const resume = { endpoint: 'session/resumeQueue', payload: { args: { request: { sessionId: 's' } } } }
+    await expect(bridge.call(resume)).resolves.toEqual(missing)
+    await expect(bridge.openStream({ ...resume, streamId: 'queue' })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    expect(dispatch).toHaveBeenCalledWith(resume.endpoint, resume.payload, expect.any(AbortSignal))
+  })
+
   it('sends default-model initialization once to the native endpoint for the Host version', async () => {
     const unavailable = { ok: false as const, error: { code: 'gateway/invocation-unavailable', message: 'Unavailable', details: {} } }
     const oldEndpoint = 'session/initializeDefaultModel'
@@ -2796,6 +2826,18 @@ describe('HarnessRemoteBridge 0.2.2 attachment reference recovery', () => {
       args: { request: { sessionId: 's1', attachmentId: 'a1', attachment: reference } },
     })
     expect(dispatch.mock.calls.some(([method]) => method === 'session/events')).toBe(true)
+  })
+
+  it('recovers an older attachment from 0.4 events using the earliest record as the exclusive boundary', async () => {
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>()
+      .mockResolvedValueOnce({ ok: true, value: { cursor: 30, records: [{ event: { seq: 12 } }], hasMore: true } })
+      .mockResolvedValueOnce({ ok: true, value: { records: [{ event: { seq: 3, data: { content: [{ type: 'image', attachment: reference }] } } }] } })
+      .mockResolvedValueOnce({ ok: true })
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, '0.4.0-alpha.1')
+    await bridge.call({ endpoint: 'session/attachment', payload: { args: { request: { sessionId: 's1', attachmentId: 'a1' } } } })
+    expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual(['session/events', 'session/events', 'session/attachment'])
+    expect(dispatch.mock.calls[1]?.[1]).toMatchObject({ args: { request: { beforeSeq: 12 } } })
+    expect(dispatch.mock.calls[2]?.[1]).toMatchObject({ args: { request: { attachment: reference } } })
   })
 
   it('keeps the id-only request unchanged when no persisted reference is found', async () => {

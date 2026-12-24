@@ -56,6 +56,7 @@ export const RESERVED_REMOTE_RPC_NAMESPACES: ReadonlySet<string> = new Set([
   'dsbot',
   'dsh-remote',
   'dynamiccordis',
+  'exechostoption',
   'filepicker',
   'filereferences',
   'files',
@@ -116,6 +117,7 @@ export const RESERVED_REMOTE_RPC_NAMESPACES: ReadonlySet<string> = new Set([
   'webserver',
   'workspace',
   'workspacefiles',
+  'worktreeui',
 ])
 
 export function isValidAdditionalRemoteRpcEndpoint(value: string): boolean {
