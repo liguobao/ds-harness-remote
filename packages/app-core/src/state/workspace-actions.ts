@@ -12,6 +12,7 @@ import { strings as zhCN } from '../locales/i18n'
 import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-backends'
 import * as browseMemory from '../services/browse-memory'
 import { createNativeRpcId } from '../services/rpc-id'
+import { mergeCodexTitle } from './codex-session-state'
 import { codexPermissionPreset, createCodexWorkspace, loadCodexCatalog, withCodexPermission } from '../services/codex'
 import { createAcpWorkspace } from '../services/cursor'
 import type { AndroidRemoteRuntime } from '../services/remote-runtime'
@@ -143,7 +144,15 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             break
           }
           case 'codex': {
+            const titles = new Map(get().sessions.map(item => [item.sessionId, item.title]))
             catalog = await loadCodexCatalog(scope.bind(() => connection.requireCodex()))
+            const previous = new Map(get().sessions.map(item => [item.sessionId, item]))
+            catalog.sessions = catalog.sessions.map(item => {
+              const latest = previous.get(item.sessionId)
+              const incoming = latest?.title && latest.title !== titles.get(item.sessionId)
+                ? { ...item, title: latest.title } : item
+              return mergeCodexTitle(incoming, latest)
+            })
             const current = get().selectedSession
             if (current?.backend === 'codex' && get().codexReadySessionId === current.sessionId) {
               catalog.sessions = catalog.sessions.map(session => session.sessionId === current.sessionId

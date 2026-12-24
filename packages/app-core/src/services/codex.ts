@@ -295,9 +295,17 @@ export function codexModelSelectionFromSession(session: RemoteSession): ModelSel
 export function updateCodexSession(
   current: RemoteSession,
   display: DisplaySession,
+  previousDisplay?: DisplaySession,
 ): RemoteSession {
   const permission = codexPermissionPreset(current)
+  // A status or token frame carries the timeline's old metadata, even after
+  // thread/list has supplied a newer title.
   const next = codexSession(display, permission)
+  if (previousDisplay && previousDisplay.title === display.title && current.title?.trim()) next.title = current.title
+  if (previousDisplay && previousDisplay.preview === display.preview && current.projections?.values?.summary) {
+    next.projections = { values: { ...next.projections?.values, summary: current.projections.values.summary } }
+  }
+  if (next.title || current.title || current.projections?.values?.summary) next.blank = false
   return {
     ...current,
     ...next,

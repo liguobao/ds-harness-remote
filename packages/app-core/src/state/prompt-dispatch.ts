@@ -11,7 +11,7 @@ import { cursorNativeId } from '../services/cursor'
 import { createNativeRpcId } from '../services/rpc-id'
 import type { ChatFile, ChatItem, PromptImage, RemoteSession, SendMessageResult } from '../types'
 import { acpClientForBackend } from './acp-backend-helpers'
-import { withCodexPermissionState } from './codex-session-state'
+import { mergeCodexTitle, withCodexPermissionState } from './codex-session-state'
 import { inboxRpcIds } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
 import { isRecord, record, stringValue } from './session-state'
@@ -400,20 +400,25 @@ function markCodexTurnRunning(
   sessionId: string,
   threadId: string,
   turnId: string | undefined,
+  firstPrompt?: string,
 ): void {
   const alreadyCompleted = turnId !== undefined && runtime.isCodexTurnCompleted(threadId, turnId)
-  if (alreadyCompleted) return
-  if (runtime.activeCodexTimeline?.session.nativeId === threadId) {
+  if (alreadyCompleted && !firstPrompt) return
+  if (!alreadyCompleted && runtime.activeCodexTimeline?.session.nativeId === threadId) {
     runtime.activeCodexTimeline = {
       ...runtime.activeCodexTimeline,
       ...(turnId === undefined ? {} : { activeTurnId: turnId }),
       session: { ...runtime.activeCodexTimeline.session, status: 'running' },
     }
   }
+  const update = (item: RemoteSession) => {
+    const next = alreadyCompleted ? item : { ...item, running: true }
+    return firstPrompt ? mergeCodexTitle(next, undefined, firstPrompt) : next
+  }
   set(state => ({
-    sessions: state.sessions.map(item => item.sessionId === sessionId ? { ...item, running: true } : item),
+    sessions: state.sessions.map(item => item.sessionId === sessionId ? update(item) : item),
     selectedSession: state.selectedSession?.sessionId === sessionId
-      ? { ...state.selectedSession, running: true }
+      ? update(state.selectedSession)
       : state.selectedSession,
   }))
 }
@@ -460,7 +465,8 @@ export async function startCodexTurn(
   }
   const turnId = stringValue(record(result.turn).id)
   if (turnId !== undefined) confirmCodexPrompt(set, session.sessionId, optimisticId, turnId, 'start')
-  markCodexTurnRunning(access, session.sessionId, threadId, turnId)
+  const firstPrompt = session.blank ? promptInput.find(part => part.type === 'text')?.text : undefined
+  markCodexTurnRunning(access, session.sessionId, threadId, turnId, firstPrompt)
   return undefined
 }
 

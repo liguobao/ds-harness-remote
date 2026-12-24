@@ -141,10 +141,12 @@ export function enforceSessionMessageLimits(
 }
 
 function safeSession(session: RemoteSession): RemoteSession {
+  const summary = session.backend === 'codex' ? session.projections?.values?.summary : undefined
   return { sessionId: session.sessionId, nativeId: session.nativeId, backend: session.backend,
     title: session.title, ...(session.titleOverridden ? { titleOverridden: true } : {}), cwd: session.cwd, updatedAt: session.updatedAt, blank: session.blank,
     parentSessionId: session.parentSessionId, origin: session.origin, running: false,
-    projections: {values: {remoteStatusKnown: false, codexStatus: 'unknown'}} }
+    projections: {values: {remoteStatusKnown: false, codexStatus: 'unknown',
+      ...(typeof summary === 'string' && summary.trim() ? { summary: summary.trim().slice(0, 160) } : {})}} }
 }
 function sanitizeHandoffOrigin(value: unknown): SessionHandoffOrigin | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined

@@ -5,18 +5,37 @@ import type { ChatItem } from '../src/types'
 import {
   codexItemsToChat,
   codexSession,
+  updateCodexSession,
   codexPermissionPresetFromResponse,
   loadCodexCatalog,
   mergeCodexLive,
   normalizeCachedCodexItems,
   readCodexHistoryPage,
 } from '../src/services/codex'
+import { mergeCodexTitle } from '../src/state/codex-session-state'
 import { codexChildSessions } from '../src/services/codex-subagents'
 import { isCodexImageView, processSegments } from '../src/screens/chat-process'
 import { foldHistory } from '../src/state/event-reducer'
 import { mergeHistoryAndLive } from '../src/state/message-helpers'
 
 describe('Android CodeX Remote projection', () => {
+  it('retains Codex titles through sparse reads and status frames while accepting live renames', () => {
+    const timeline = createCodexTimelineState({ id: 'thread', name: 'Old', preview: 'Old preview' })!
+    const empty = codexSession(createCodexTimelineState({ id: 'thread' })!.session)
+    const initial = mergeCodexTitle(empty, undefined, '  First\n prompt ')
+    expect(initial).toMatchObject({ blank: false, projections: { values: { summary: 'First prompt' } } })
+    const opened = mergeCodexTitle(empty, initial)
+    expect(opened).toEqual(initial)
+    expect(mergeCodexTitle({ ...empty, sessionId: 'codex:other' }, initial).blank).toBe(true)
+    const refreshed = mergeCodexTitle({ ...empty, title: 'New' }, opened)
+    const status = updateCodexSession(refreshed, { ...timeline.session, status: 'running' }, timeline.session)
+    expect(status).toMatchObject({ title: 'New', running: true, projections: { values: { summary: 'First prompt' } } })
+    const renamed = reduceCodexTimelineFrame(timeline, {
+      method: 'thread/name/updated', params: { threadId: 'thread', threadName: 'Renamed' },
+    })
+    expect(updateCodexSession(status, renamed.session, timeline.session).title).toBe('Renamed')
+  })
+
   it('keeps image reads on their tool across live delivery and history replay without losing generated images', async () => {
     const path = 'preview.png'
     const savedPath = 'output.png'
