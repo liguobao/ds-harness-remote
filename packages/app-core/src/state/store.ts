@@ -58,6 +58,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       reconcileCodexSessionIfNeeded({ get, set, runtime }, selected, previousSelected),
   }),
   bootPhase: 'loading',
+  serverProfiles: [],
+  activeServerProfileId: undefined,
   devices: [],
   connection: disconnected,
   connectionProbeOrder: [],

@@ -251,6 +251,8 @@ const mocks = vi.hoisted(() => {
   const storeState: Record<string, unknown> = {
     language: 'zh-CN',
     config: { baseUrl: 'https://example.invalid', account: 'alice' },
+    serverProfiles: [],
+    activeServerProfileId: undefined,
     devices: [],
     selectedDevice: undefined,
     connection: { phase: 'offline', stats: { mode: 'Disconnected', connected: false } },
@@ -300,7 +302,10 @@ const mocks = vi.hoisted(() => {
   }
 
   const storage = Object.fromEntries([
-    'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
+    'adoptLegacyCredentialsToProfile', 'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials', 'clearLegacyCredentials',
+    'clearProfileCredentials', 'clearProfileStorage', 'clearServerConfig', 'loadServerProfileIndex', 'saveServerProfileIndex', 'setActiveProfileId',
+    'loadOrCreateProfileIdentity', 'createProfileIdentity', 'saveProfileIdentity', 'generateDeviceIdentity', 'loadProfileCredentials',
+    'loadProfileFavoriteWorkspaces', 'loadProfileRecentWorkspaces', 'loadProfileLastConnectedDeviceId', 'loadProfileTrustedHosts',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity',
     'saveLanguagePreference', 'saveCompactHistory', 'saveThemePreference', 'saveHighContrast', 'saveChatAppearance', 'loadChatAppearance',
     'loadHighContrast',
@@ -555,6 +560,7 @@ vi.mock('../src/services/browse-memory', () => ({
   isHostHidden: () => false,
   saveHostMode: vi.fn(),
   clearBrowseMemory: vi.fn(async () => undefined),
+  clearBrowseMemoryForServer: vi.fn(async () => undefined),
   pruneHiddenOfflineHosts: vi.fn(),
   useBrowseMemory: Object.assign(
     <T,>(selector: (state: Record<string, unknown>) => T) => selector({
@@ -570,7 +576,7 @@ vi.mock('../src/services/browse-memory', () => ({
 }))
 
 vi.mock('../src/services/storage', () => mocks.storage)
-vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate, clearCredentials: (clear: () => Promise<void>) => clear() } }))
+vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate, clearCredentials: (clear: () => Promise<void>) => clear(), invalidateSession: vi.fn(async () => undefined) } }))
 vi.mock('../src/services/device-directory', () => ({ reconcileTrustedDevices: mocks.reconcile }))
 vi.mock('../src/services/login', () => ({
   loginFlow: { createContext: mocks.createContext, signInWith: mocks.signInWith, completeRedirect: mocks.completeRedirect },

@@ -334,6 +334,7 @@ export function ChatScreen({
   onOpenWorkspaces,
   onOpenDeviceInfo,
   onOpenHostSwitcher,
+  onOpenServerSwitcher,
   onOpenAttentionInbox,
   onOpenSettings,
   onOpenAbout,
@@ -353,6 +354,7 @@ export function ChatScreen({
   onOpenWorkspaces?: (focusWorkspaceKey?: string) => void
   onOpenDeviceInfo?: () => void
   onOpenHostSwitcher?: () => void
+  onOpenServerSwitcher?: () => void
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
@@ -418,6 +420,8 @@ export function ChatScreen({
   onOpenDeviceInfoRef.current = onOpenDeviceInfo
   const onOpenHostSwitcherRef = useRef(onOpenHostSwitcher)
   onOpenHostSwitcherRef.current = onOpenHostSwitcher
+  const onOpenServerSwitcherRef = useRef(onOpenServerSwitcher)
+  onOpenServerSwitcherRef.current = onOpenServerSwitcher
   const onOpenSettingsRef = useRef(onOpenSettings)
   onOpenSettingsRef.current = onOpenSettings
   const onOpenAboutRef = useRef(onOpenAbout)
@@ -553,6 +557,10 @@ export function ChatScreen({
   const handleDrawerOpenHostSwitcher = useCallback(() => {
     Keyboard.dismiss()
     onOpenHostSwitcherRef.current?.()
+  }, [])
+  const handleDrawerOpenServerSwitcher = useCallback(() => {
+    Keyboard.dismiss()
+    onOpenServerSwitcherRef.current?.()
   }, [])
   const handleDrawerOpenSettings = useCallback(() => {
     Keyboard.dismiss()
@@ -823,6 +831,7 @@ export function ChatScreen({
       onOpenAutomationTasks={handleDrawerOpenAutomationTasks}
       onOpenPlugins={pluginsAvailable ? handleDrawerOpenPlugins : undefined}
       onOpenHostSwitcher={hasOpenHostSwitcher ? handleDrawerOpenHostSwitcher : undefined}
+      onOpenServerSwitcher={onOpenServerSwitcher !== undefined ? handleDrawerOpenServerSwitcher : undefined}
       onOpenAbout={hasOpenAbout ? stableOnOpenAbout : undefined}
       onOpenAttentionInbox={openAttentionInbox}
       onOpenSettings={handleDrawerOpenSettings}

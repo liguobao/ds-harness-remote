@@ -36,6 +36,7 @@ export interface RenderRouteScreenParams {
   renderMissingRoute: (onBack: () => void) => ReactNode
   openHomeMenu: () => void
   setHostSwitcherOpen: (open: boolean) => void
+  setServerSwitcherOpen: (open: boolean) => void
   setAttentionInboxOpen: (open: boolean) => void
   setSigningOut: (signingOut: boolean) => void
 }
@@ -59,6 +60,7 @@ export function renderRouteScreen({
   renderMissingRoute,
   openHomeMenu,
   setHostSwitcherOpen,
+  setServerSwitcherOpen,
   setAttentionInboxOpen,
   setSigningOut,
 }: RenderRouteScreenParams): ReactNode {
@@ -143,6 +145,7 @@ export function renderRouteScreen({
           onSelectBot={botConversationId => nav.updateChatBotConversation(botConversationId)}
           onBack={nav.pop}
           onOpenHostSwitcher={() => setHostSwitcherOpen(true)}
+          onOpenServerSwitcher={() => setServerSwitcherOpen(true)}
           onOpenAttentionInbox={() => setAttentionInboxOpen(true)}
           onOpenSettings={() => nav.push({ name: 'settings' })}
           onOpenAbout={() => nav.push({ name: 'about' })}
@@ -156,6 +159,8 @@ export function renderRouteScreen({
       return (
         <SettingsScreen
           active={active}
+          initialOpenServers={entry.openServers}
+          onServerSwitched={() => nav.goHomeChat()}
           onBack={nav.pop}
           onSigningOutChange={setSigningOut}
           onReset={() => nav.reset({ name: 'server' })}

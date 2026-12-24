@@ -97,6 +97,7 @@ function AppNavigator() {
   const [signingOut, setSigningOut] = useState(false)
   const [homeMenuOpen, setHomeMenuOpen] = useState(false)
   const [hostSwitcherOpen, setHostSwitcherOpen] = useState(false)
+  const [serverSwitcherOpen, setServerSwitcherOpen] = useState(false)
   const [serverEditorOpen, setServerEditorOpen] = useState(false)
 
   const nav = useNavigationStack()
@@ -137,7 +138,7 @@ function AppNavigator() {
 
   const hostSwitcherVisible = hostSwitcherOpen || (startupConnection && deviceForRoute !== undefined)
   const hostSwitcherConnecting = startupConnection && deviceForRoute !== undefined
-  const overlayVisible = attentionInboxOpen || hostSwitcherVisible || homeMenuVisible
+  const overlayVisible = attentionInboxOpen || hostSwitcherVisible || serverSwitcherOpen || homeMenuVisible
   const deviceErrorMatchesConnection = nav.route.name === 'device' && deviceForRoute !== undefined
     && selectedDevice?.deviceId === deviceForRoute.deviceId && connectionError !== undefined && error === connectionError
   const errorBannerOwner = resolveErrorBannerOwner({
@@ -174,16 +175,16 @@ function AppNavigator() {
               entry: layer.route, index: layer.index, active, exiting: layer.exiting, nav, routing, deepLinks,
               serverEditorOpen, setServerEditorOpen, autoConnectHost, botMode, hostScope, selectedDevice,
               suppressAutoSelect, resolveDeviceForRoute, renderMissingRoute: onBack => <MissingRoute onBack={onBack} />,
-              openHomeMenu: () => setHomeMenuOpen(true), setHostSwitcherOpen, setAttentionInboxOpen, setSigningOut,
+              openHomeMenu: () => setHomeMenuOpen(true), setHostSwitcherOpen, setServerSwitcherOpen, setAttentionInboxOpen, setSigningOut,
             })}
           </RouteLayer>
         )
       })}
       <RootOverlays
         nav={nav} routing={routing} deepLinks={deepLinks} error={error} errorBannerOwner={errorBannerOwner}
-        clearError={clearError} hostSwitcherVisible={hostSwitcherVisible} startupConnection={startupConnection}
+        clearError={clearError} hostSwitcherVisible={hostSwitcherVisible} serverSwitcherOpen={serverSwitcherOpen} startupConnection={startupConnection}
         deviceForRoute={deviceForRoute} attentionInboxOpen={attentionInboxOpen} homeMenuVisible={homeMenuVisible}
-        setHostSwitcherOpen={setHostSwitcherOpen} setAttentionInboxOpen={setAttentionInboxOpen}
+        setHostSwitcherOpen={setHostSwitcherOpen} setServerSwitcherOpen={setServerSwitcherOpen} setAttentionInboxOpen={setAttentionInboxOpen}
         setHomeMenuOpen={setHomeMenuOpen} setServerEditorOpen={setServerEditorOpen}
       />
     </View>

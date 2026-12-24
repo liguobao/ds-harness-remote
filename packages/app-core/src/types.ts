@@ -31,6 +31,16 @@ export interface ServerConfig {
   loginMethod?: LoginMethod
 }
 
+export interface ServerProfile {
+  id: string
+  name: string
+  baseUrl: string
+  account?: string
+  loginMethod?: LoginMethod
+  createdAt: number
+  updatedAt: number
+}
+
 export interface DeviceIdentity {
   deviceId: string
   name: string

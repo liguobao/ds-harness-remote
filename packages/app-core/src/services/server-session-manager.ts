@@ -141,6 +141,17 @@ export class ServerSessionManager {
     return this.replaceCredentials(clear)
   }
 
+  /**
+   * Drop in-flight refreshes and bump the credential epoch without deleting any
+   * persisted credentials (used when switching between isolated server profiles).
+   */
+  invalidateSession(): Promise<void> {
+    this.inFlight.clear()
+    return this.withPersistenceLock(async () => {
+      this.credentialEpoch++
+    })
+  }
+
   private async authenticateWithAccountOnce(
     baseUrl: string,
     identity: DeviceIdentity,

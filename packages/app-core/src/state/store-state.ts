@@ -29,6 +29,7 @@ import type {
   ScheduleUpdateResult,
   SendMessageResult,
   ServerConfig,
+  ServerProfile,
   SessionModels,
   TransportPreference,
   WorkspaceShortcut,
@@ -75,6 +76,8 @@ export interface HandoffSessionResult {
 export interface AppState {
   bootPhase: BootPhase
   config?: ServerConfig
+  serverProfiles: ServerProfile[]
+  activeServerProfileId?: string
   identity?: DeviceIdentity
   account?: string
   devices: RemoteDevice[]
@@ -186,6 +189,10 @@ export interface AppState {
   requireReauth(message?: string): Promise<void>
   consumePendingAutoConnect(): string | undefined
   selectServer(input: string): Promise<string | undefined>
+  addServerProfile(input: { name?: string; baseUrl: string }): Promise<ServerProfile | undefined>
+  updateServerProfile(profileId: string, patch: { name?: string; baseUrl?: string }): Promise<boolean>
+  deleteServerProfile(profileId: string): Promise<boolean>
+  switchServerProfile(profileId: string): Promise<'switched' | 'reauth' | 'failed'>
   configureServer(input: string, email: string, password: string, verification?: { challenge: string; code: string }): Promise<boolean | { challenge: string } | { expired: true }>
   startOAuth(input: string): Promise<string | undefined>
   startGithubOAuth(input: string): Promise<string | undefined>
@@ -284,12 +291,14 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'serverProfiles' | 'activeServerProfileId' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'archivedSessionsLoading' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'pendingHarnessCommand' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
   return {
     config: undefined,
+    serverProfiles: [],
+    activeServerProfileId: undefined,
     account: undefined,
     devices: [],
     selectedDevice: undefined,
