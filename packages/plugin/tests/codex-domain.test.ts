@@ -43,6 +43,23 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('marks Go turn dispatch only after workspace authorization and before App Server submission', async () => {
+    const { root, outside } = await directories()
+    const app = new FakeAppServer(root, outside)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    try {
+      const peer = domain.createPeer({ connectionId: 'owner', peerDeviceId: 'phone' } as never, async () => {})!
+      const dispatched = vi.fn(() => expect(app.calls.some(call => call.method === 'turn/start')).toBe(false))
+      const start = (threadId: string) => peer.startHiveTurn({ threadId, input: [{ type: 'text', text: 'hello' }] }, dispatched)
+      await expect(start('unprojected-thread')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      expect(dispatched).not.toHaveBeenCalled()
+      await start('allowed-thread')
+      expect(dispatched).toHaveBeenCalledTimes(1)
+      expect(app.calls.filter(call => call.method === 'turn/start')).toHaveLength(1)
+    } finally { await domain.close() }
+  })
+
   it('changes only the selected Go Codex thread after opening with workspace defaults', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)
