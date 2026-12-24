@@ -1489,8 +1489,10 @@ Host 仅接受同一加密连接上通过官方 `session/follow`、`session/page
 ACP 和 Codex 通过当前连接及会话归属校验后，适用上述只读规则。预览无需恢复线程或切换执行预设。
 
 Codex `dsh/sessionHistory` 的 `permissionPreset` 为当前已确认的权限，未知时为 `null`。
-此时可附带只用于展示的 `lastConfirmedPermissionPreset`（`workspace-write` 或 `danger-full-access`）。
-客户端不得将提示视为当前权限、用于授权或作为下一轮的参数。旧 Host 可省略这些字段。
+此时可附带 `lastConfirmedPermissionPreset`（`workspace-write` 或 `danger-full-access`）。打开对话时客户端可请求
+`thread/resume {threadId, restoreLastConfirmed: true}`，不能同时传 model 或 permissionPreset。
+Host 仅在已卸载且无活动任务、写入者或待审批时使用自身保存的记录恢复，以 App Server 回执为准。
+历史值不得作为当前权限或下一轮参数。旧 Host 可省略这些字段或拒绝恢复请求，客户端仍可浏览历史。
 
 `terminal.enabled` 默认 true。Host 本地开关切换即保存并更新拦截，在后续加密 capability 探测中宣告 `harness.terminal.v1`。
 只允许 unary `terminal/environment|shells|list|create|write|resize|rename|close` 与 stream

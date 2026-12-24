@@ -199,6 +199,78 @@ describe('CodexVirtualHarness', () => {
     await expect(discoverCodexVirtualWorkspaces(client, signal)).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
   })
 
+  it('rechecks permissions after unsubscribe even if the Codex thread timestamp did not change', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    let released = false
+    client.request.mockImplementation(async (method, params, signal) => {
+      if (method === 'thread/resume') throw new Error('Old Host does not support restoration')
+      const response = await request(method, params, signal)
+      if (method !== 'dsh/sessionHistory') return response
+      return released ? { ...response, permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' }
+        : { ...response, permissionPreset: 'danger-full-access' }
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const open = async () => (await target.open('session/follow', {
+      args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+    }, signal))[Symbol.asyncIterator]()
+    try {
+      const first = await open()
+      expect(await first.next()).toMatchObject({ value: { projections: { values: { permissions: { currentValue: 'danger-full-access' } } } } })
+      await first.return?.()
+      released = true
+      const second = await open()
+      expect(await second.next()).toMatchObject({ value: { projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } } })
+      expect(client.request.mock.calls.filter(([method]) => method === 'thread/resume')).toHaveLength(1)
+      await second.return?.()
+    } finally { await target.close() }
+  })
+
+  it('restores an unloaded thread only on follow and never supplies a cached preset to a turn', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method: string, params: unknown, signal?: AbortSignal) => {
+      if (method === 'thread/resume' && (params as Record<string, unknown>).restoreLastConfirmed) {
+        return { thread: { id: 'thr_1' }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } }
+      }
+      const response = await request(method, params, signal)
+      return method === 'dsh/sessionHistory'
+        ? { ...response, permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' }
+        : response
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const sessionId = 'codex:thr_1'
+    try {
+      const history = await target.dispatch('session/history', { args: { request: { sessionId } } }, signal)
+      const projection = { projections: { values: { permissions: { currentValue: 'danger-full-access' } } } }
+      expect(history).toMatchObject({ value: { projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } } })
+      expect(client.request.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false)
+      const stream = await target.open('session/follow', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
+      expect(await stream[Symbol.asyncIterator]().next()).toMatchObject({ value: projection })
+      expect(client.request.mock.calls.filter(([method]) => method === 'thread/resume')).toEqual([
+        ['thread/resume', { threadId: 'thr_1', restoreLastConfirmed: true }, signal],
+      ])
+      client.request.mockClear()
+      client.emit('thr_1', { method: 'thread/settings/updated', params: { threadSettings: {
+        approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' },
+      } } })
+      expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({
+        value: { items: [{ projections: { values: { permissions: { currentValue: 'workspace-write' } } } }] },
+      })
+      await target.dispatch('session/prompt', { args: { request: {
+        sessionId, content: [{ type: 'text', text: 'Continue' }],
+      } } }, signal)
+      for (const method of ['thread/resume', 'turn/start']) {
+        const call = client.request.mock.calls.find(([name]) => name === method)
+        expect(call?.[1]).toMatchObject({ threadId: 'thr_1' })
+        expect(call?.[1]).not.toHaveProperty('permissionPreset')
+        expect(call?.[1]).not.toHaveProperty('lastConfirmedPermissionPreset')
+      }
+    } finally { await target.close() }
+  })
+
   it('hydrates read-only permission snapshots through Typert history and follow and clears unsupported live policies', async () => {
     for (const carrier of ['history', 'follow']) {
       const client = fakeCodex()
@@ -1341,6 +1413,9 @@ describe('CodexVirtualHarness', () => {
       permissionPreset: 'workspace-write',
     }), expect.any(AbortSignal))
 
+    const control = await target.open('session/control', { args: {} }, new AbortController().signal)
+    const events = control[Symbol.asyncIterator]()
+    await events.next() // initial snapshot
     const prompted = await target.dispatch('session/prompt', {
       args: {
         request: {
@@ -1360,6 +1435,14 @@ describe('CodexVirtualHarness', () => {
       model: 'gpt-5.6-sol',
       effort: 'low',
     }, expect.any(AbortSignal))
+    expect((await events.next()).value).toMatchObject({
+      type: 'projection', sessionId: 'codex:new_1', key: 'title', value: 'Start here',
+    })
+    await expect(target.dispatch('session/projections', {
+      args: { request: { sessionId: 'codex:new_1' } },
+    }, new AbortController().signal)).resolves.toMatchObject({
+      ok: true, value: { values: { title: 'Start here' } },
+    })
     await target.close()
   })
 

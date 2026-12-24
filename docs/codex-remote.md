@@ -111,9 +111,10 @@ Project create、Thread create、rename、archive、restore、prompt、interrupt
 扩权。
 
 Host 仅将 Codex 已确认的当前权限作为 Thread 的生效设置。显式切换需上游确认，并同步给观察者。
-普通发送和 fork 不重放缓存的 preset，新 Thread 使用 `workspace-write`。纯查看只读取已授权的历史和
-Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，Web 可单独显示上次确认的值。
-这项提示由 Host 在内存中按线程保存，最多 256 项，App Server 重置后清空，不能用于执行或文件授权。
+普通发送和 fork 不重放客户端缓存的 preset，新 Thread 使用 `workspace-write`。仅查看历史或文件不会恢复会话。
+桌面 Remote 和移动端打开对话时，若当前权限未知且有上次确认记录，可以请求 Host 恢复已卸载的 Thread。
+Host 按 Thread 保存最多 256 条内存记录，App Server 重置后清空。恢复完全访问会取消后续命令的逐次审批。
+以 Codex 实际返回的权限为准，未确认时仍显示 Host 设置，不强制改写已加载线程的策略。
 
 文件预览与执行权限分开。Host 对每次读取和下载分块校验连接及 Thread 工作区，允许按绝对路径
 读取 Host 用户主目录中的普通文件，例如 Downloads 中的图片。工作区和 POSIX 临时目录沿用原有读取范围。

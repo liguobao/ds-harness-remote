@@ -923,6 +923,28 @@ describe('session restore state machine', () => {
     }) })), prepareScenario1)
   })
 
+  it('restores released Codex permissions on open and uses the actual Host response before sending', async () => {
+    const selected = { ...session, backend: 'codex' as const, sessionId: 'codex:thread-1', nativeId: 'thread-1' }
+    useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never,
+      selectedSession: selected, sessions: [selected] })
+    transport.hasCodex.mockReturnValue(true)
+    codex.request.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: { id: 'thread-1', cwd: '/project', status: { type: 'notLoaded' } } }
+      if (method === 'dsh/sessionHistory') return { header: { id: 'codex:thread-1' }, records: [], hasMore: false,
+        permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' }
+      if (method === 'thread/resume') return { approvalPolicy: 'on-request', sandbox: { type: 'workspaceWrite' } }
+      if (method === 'model/list') return { data: [] }
+      throw new Error('unexpected request')
+    })
+    codex.subscribe.mockResolvedValue({ streamId: 'restored', close: async () => undefined })
+    expect(await useAppStore.getState().reconnect()).toBe(true)
+    expect(codex.request.mock.calls.filter(([method]) => method === 'thread/resume')).toEqual([
+      ['thread/resume', { threadId: 'thread-1', restoreLastConfirmed: true }, expect.any(AbortSignal)],
+    ])
+    expect(useAppStore.getState().selectedSession?.projections?.values?.permissions).toMatchObject({ currentValue: 'workspace-write' })
+    expect(codex.request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false)
+  })
+
   it('recovers a timed-out CodeX subscription without reconnecting or starting a turn', () =>
     withRecoveryClock(async () => {
       const selected = { ...session, backend: 'codex' as const, sessionId: 'codex:thread-1', nativeId: 'thread-1' }

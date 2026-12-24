@@ -92543,6 +92543,16 @@ var CodexLiveProjection = class {
     const directoryPromise = this.context.models(signal).catch(() => void 0);
     const [page, directory] = await Promise.all([historyPromise, directoryPromise]);
     signal.throwIfAborted();
+    const hint = page.lastConfirmedPermissionPreset;
+    if (page.permissionPreset === null && typeof hint === "string" && isCodexPermissionPreset(hint) && !page.activeTurnId && !page.goalActive && this.context.permissionSelection(sessionId) === void 0) {
+      const result = await this.context.client.request("thread/resume", { threadId, restoreLastConfirmed: true }, signal).catch(() => void 0);
+      signal.throwIfAborted();
+      const confirmed = codexPermissionPresetFromResponse(result);
+      if (confirmed && !this.context.closed) {
+        this.context.invalidateThreadHistory?.(threadId);
+        this.context.setPermissionSelection(sessionId, confirmed);
+      }
+    }
     const history2 = shiftHistoryPage(page, this.context.openJournal(threadId, page.cursor));
     const queue = new AsyncValueQueue(signal);
     const follow = {
@@ -92622,7 +92632,10 @@ var CodexLiveProjection = class {
         signal.throwIfAborted();
         throw new Error(streamClosedBeforeReady ? "The CodeX remote stream closed before ready." : "The CodeX virtual Harness is closed.");
       }
-      follow.close = () => stream.close();
+      follow.close = () => {
+        this.invalidateReleasedPermission(follow);
+        return stream.close();
+      };
       if (follow.goalActive) this.context.emitRemoteEvent("api-session/status", [sessionId, true]);
       void this.context.refreshAndPublishWorkspaces().catch(() => void 0);
     } catch (error62) {
@@ -92648,6 +92661,7 @@ var CodexLiveProjection = class {
       return;
     }
     if (frame.method === "thread/settings/updated") {
+      this.context.invalidateThreadHistory?.(follow.threadId);
       const preset = codexPermissionPresetFromResponse(params);
       this.context.setPermissionSelection(follow.sessionId, preset);
       return;
@@ -93106,7 +93120,13 @@ var CodexLiveProjection = class {
     follow.liveToolResultSeq.clear();
     follow.pendingToolImages = [];
   }
+  invalidateReleasedPermission(follow) {
+    if (this.context.permissionSelection(follow.sessionId) !== void 0) {
+      this.context.invalidateThreadHistory?.(follow.threadId);
+    }
+  }
   closeFollowAfterRemoteStreamClosed(follow) {
+    this.invalidateReleasedPermission(follow);
     this.context.follows.delete(follow);
     follow.queue.close();
     this.context.emitRemoteEvent("api-session/status", [follow.sessionId, false]);
@@ -93205,6 +93225,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   pendingRequestIds = /* @__PURE__ */ new Map();
   pendingApprovals = /* @__PURE__ */ new Map();
   pendingThreads = /* @__PURE__ */ new Map();
+  firstPreviews = /* @__PURE__ */ new Map();
   blankThreads = /* @__PURE__ */ new Set();
   selectedModels = /* @__PURE__ */ new Map();
   selectedPermissions = /* @__PURE__ */ new Map();
@@ -93433,6 +93454,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     this.pendingRequestIds.clear();
     await Promise.allSettled([...this.blankThreads].map((threadId) => this.client.request("thread/unsubscribe", { threadId })));
     this.pendingThreads.clear();
+    this.firstPreviews.clear();
     this.blankThreads.clear();
     this.selectedModels.clear();
     this.selectedPermissions.clear();
@@ -93455,6 +93477,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const current = loadCatalog(this.client, void 0, this.pendingThreads).then((catalog) => {
       if (this.selectedWorkspaceId !== void 0 && !catalog.workspaces.some((workspace2) => workspace2.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = void 0;
+      }
+      for (const session2 of catalog.sessions) {
+        if (displayTitle(session2) !== null) this.firstPreviews.delete(session2.id);
       }
       this.catalog = catalog;
       this.catalogLoadedAt = Date.now();
@@ -93535,6 +93560,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     };
     const result = await this.client.request("thread/resume", { threadId, permissionPreset: requested }, signal);
     const effective = codexPermissionPresetFromResponse(result);
+    this.historyCache.invalidateThread(threadId);
     this.setPermissionSelection(sessionId, effective);
     if (effective === void 0) throw new Error("The Host did not confirm the CodeX permission preset.");
     if (effective !== requested) throw new Error("The Host did not apply the requested CodeX permission preset.");
@@ -93542,7 +93568,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   sessionTitle(sessionId) {
     const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
-    return session2 === void 0 ? null : displayTitle(session2);
+    const pending = this.pendingThreads.get(nativeThreadId(sessionId));
+    const projected = session2 ?? projectCodexThread(pending);
+    return (projected && displayTitle(projected)) ?? this.firstPreviews.get(sessionId) ?? null;
   }
   async selectModel(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
@@ -93590,7 +93618,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const catalog = await this.refreshCatalog(signal);
     const directory = await this.models(signal).catch(() => void 0);
     return catalog.sessions.map((session2) => {
-      const blank = this.blankThreads.has(session2.nativeId) || this.pendingThreads.has(session2.nativeId);
+      const blank = this.blankThreads.has(session2.nativeId);
       return this.sessionSummary(session2, {
         blank,
         modelSelection: this.modelSelection(session2.id, directory),
@@ -93609,7 +93637,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         kind: "sequenced",
         asOfSeq: options.asOfSeq ?? 0,
         values: {
-          title: displayTitle(session2),
+          title: displayTitle(session2) ?? this.firstPreviews.get(session2.id) ?? null,
           sessionListMetadata: { blank: options.blank, lastPromptAt: options.lastPromptAt },
           modelSelection: modelSelectionProjection(options.modelSelection),
           permissions: codexPermissionsProjection(this.permissionSelection(session2.id)),
@@ -93700,6 +93728,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const threadId = nativeThreadId(sessionId);
     await this.client.request("thread/archive", { threadId }, signal);
+    this.firstPreviews.delete(sessionId);
     this.pendingThreads.delete(threadId);
     this.blankThreads.delete(threadId);
     this.historyCache.removeThread(threadId);
@@ -93800,7 +93829,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         ...codexModelParams(selection)
       }, signal);
     }
-    this.blankThreads.delete(threadId);
+    const firstTurn = this.blankThreads.delete(threadId);
+    if (firstTurn && mode2 === "turn/start" && this.sessionTitle(sessionId) === null) {
+      const preview = input4.filter((part) => part.type === "text").map((part) => part.text).join(" ").replace(/\s+/g, " ").trim().slice(0, 160);
+      if (preview) {
+        this.firstPreviews.set(sessionId, preview);
+        this.events.publishProjection(sessionId, "title", preview, this.nextProjectionSeq());
+      }
+    }
     this.historyCache.invalidateThread(threadId);
     return success2({ accepted: true });
   }
@@ -93858,7 +93894,10 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async sessionProjections(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
-    const catalog = await this.currentCatalog(signal);
+    let catalog = await this.currentCatalog(signal);
+    if (!catalog.sessions.some((item) => item.id === sessionId) && this.catalogPromise) {
+      catalog = await awaitWithAbort(this.catalogPromise, signal);
+    }
     const session2 = catalog.sessions.find((item) => item.id === sessionId);
     if (session2 === void 0) return success2(null);
     const threadId = nativeThreadId(sessionId);
@@ -113246,11 +113285,14 @@ var schemas2 = {
     personality: external_exports.string().min(1).max(64).optional(),
     permissionPreset: permissionPreset.optional()
   }).strict(),
-  "thread/resume": external_exports.object({
-    threadId: id4,
-    model: external_exports.string().min(1).max(128).optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
+  "thread/resume": external_exports.union([
+    external_exports.object({
+      threadId: id4,
+      model: external_exports.string().min(1).max(128).optional(),
+      permissionPreset: permissionPreset.optional()
+    }).strict(),
+    external_exports.object({ threadId: id4, restoreLastConfirmed: external_exports.literal(true) }).strict()
+  ]),
   "thread/fork": external_exports.object({
     threadId: id4,
     lastTurnId: id4.optional(),
@@ -118316,6 +118358,26 @@ async function handleThreadResume(ctx, connectionId, params, assertCurrent, diag
   const threadId = params.threadId;
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
   assertCurrent();
+  if (params.restoreLastConfirmed === true) {
+    const snapshot2 = ctx.getPermissionSnapshot(threadId);
+    const preset = snapshot2.lastConfirmedPermissionPreset;
+    const status2 = allowedThread.thread.status;
+    if (snapshot2.permissionPreset !== null || !preset || !isRecord16(status2) || status2.type !== "notLoaded" || ctx.threadLifecycle.isActive(threadId) || ctx.getThreadGoalActive(threadId) || ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+      return { thread: allowedThread.thread };
+    }
+    const result2 = await ctx.callUpstream("thread/resume", {
+      threadId,
+      ...allowedThread.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
+      ...codexThreadPermissionParams(codexPermission({ threadId }, preset)),
+      excludeTurns: true
+    });
+    assertCurrent();
+    if (extractThread(result2)?.id !== threadId) throw new RpcError("CODEX_INVALID_RESPONSE", "Unexpected resumed thread.");
+    await ctx.workspaceAuthority.assertResultThreadAllowed(result2);
+    assertCurrent();
+    ctx.rememberPermission(threadId, result2);
+    return result2;
+  }
   if (params.permissionPreset !== void 0) {
     const owner = ctx.approvalsAndTurns.getTurnOwner(threadId);
     if (owner !== void 0 && owner.connectionId !== connectionId) {
@@ -118747,7 +118809,7 @@ var CodexRemoteDomain = class {
   threadGoals = /* @__PURE__ */ new Map();
   peerDeviceIds = /* @__PURE__ */ new Map();
   permissionPresets = /* @__PURE__ */ new Map();
-  // A released thread has no live policy. Keep a bounded display hint only.
+  // A released thread has no live policy. Only the Host may restore its bounded record.
   lastConfirmedPresets = /* @__PURE__ */ new Map();
   threadMeta = /* @__PURE__ */ new Map();
   pendingTaskNames = /* @__PURE__ */ new Map();
@@ -119369,8 +119431,10 @@ var CodexRemoteDomain = class {
   }
   rememberPermission(threadId, value) {
     const preset = codexPermissionPresetFromResponse(value);
-    if (preset === void 0) this.permissionPresets.delete(threadId);
-    else {
+    if (preset === void 0) {
+      this.permissionPresets.delete(threadId);
+      if (value !== void 0) this.lastConfirmedPresets.delete(threadId);
+    } else {
       this.permissionPresets.set(threadId, preset);
       setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES);
     }

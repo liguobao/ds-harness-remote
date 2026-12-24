@@ -5,18 +5,37 @@ import type { ChatItem } from '../src/types'
 import {
   codexItemsToChat,
   codexSession,
+  updateCodexSession,
   codexPermissionPresetFromResponse,
   loadCodexCatalog,
   mergeCodexLive,
   normalizeCachedCodexItems,
   readCodexHistoryPage,
 } from '../src/services/codex'
+import { mergeCodexTitle } from '../src/state/codex-session-state'
 import { codexChildSessions } from '../src/services/codex-subagents'
 import { isCodexImageView, processSegments } from '../src/screens/chat-process'
 import { foldHistory } from '../src/state/event-reducer'
 import { mergeHistoryAndLive } from '../src/state/message-helpers'
 
 describe('Android CodeX Remote projection', () => {
+  it('retains Codex titles through sparse reads and status frames while accepting live renames', () => {
+    const timeline = createCodexTimelineState({ id: 'thread', name: 'Old', preview: 'Old preview' })!
+    const empty = codexSession(createCodexTimelineState({ id: 'thread' })!.session)
+    const initial = mergeCodexTitle(empty, undefined, '  First\n prompt ')
+    expect(initial).toMatchObject({ blank: false, projections: { values: { summary: 'First prompt' } } })
+    const opened = mergeCodexTitle(empty, initial)
+    expect(opened).toEqual(initial)
+    expect(mergeCodexTitle({ ...empty, sessionId: 'codex:other' }, initial).blank).toBe(true)
+    const refreshed = mergeCodexTitle({ ...empty, title: 'New' }, opened)
+    const status = updateCodexSession(refreshed, { ...timeline.session, status: 'running' }, timeline.session)
+    expect(status).toMatchObject({ title: 'New', running: true, projections: { values: { summary: 'First prompt' } } })
+    const renamed = reduceCodexTimelineFrame(timeline, {
+      method: 'thread/name/updated', params: { threadId: 'thread', threadName: 'Renamed' },
+    })
+    expect(updateCodexSession(status, renamed.session, timeline.session).title).toBe('Renamed')
+  })
+
   it('keeps image reads on their tool across live delivery and history replay without losing generated images', async () => {
     const path = 'preview.png'
     const savedPath = 'output.png'
@@ -307,6 +326,25 @@ describe('Android CodeX Remote projection', () => {
     request.mockImplementation(async method => method === 'project/list'
       ? { data: [] } : { data: [], nextCursor: 'stuck' })
     await expect(loadCodexCatalog(client)).rejects.toThrow()
+  })
+
+  it('accepts restoration hints only for explicitly unknown Codex permissions', async () => {
+    const base = { header: { id: 'codex:thread' }, records: [], hasMore: false }
+    const hint = 'danger-full-access'
+    const request = vi.fn().mockResolvedValueOnce({ ...base, permissionPreset: null, lastConfirmedPermissionPreset: hint })
+      .mockResolvedValueOnce({ ...base, permissionPreset: 'workspace-write', lastConfirmedPermissionPreset: hint })
+      .mockResolvedValueOnce({ ...base, lastConfirmedPermissionPreset: hint })
+      .mockResolvedValueOnce({ ...base, permissionPreset: null, lastConfirmedPermissionPreset: 'unknown' })
+    const read = () => readCodexHistoryPage({ request } as unknown as CodexRemoteClient, 'thread')
+    const page = await read()
+    expect(page.permissionPreset).toBeUndefined()
+    expect(page.lastConfirmedPermissionPreset).toBe(hint)
+    const confirmed = await read()
+    expect(confirmed.permissionPreset).toBe('workspace-write')
+    expect(confirmed.lastConfirmedPermissionPreset).toBeUndefined()
+    expect((await read()).lastConfirmedPermissionPreset).toBeUndefined()
+    expect((await read()).lastConfirmedPermissionPreset).toBeUndefined()
+    expect(request.mock.calls.every(([method]) => method === 'dsh/sessionHistory')).toBe(true)
   })
 
   it('allows an empty filtered Codex page only with an advancing boundary', async () => {

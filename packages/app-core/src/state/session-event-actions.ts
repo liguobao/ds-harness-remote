@@ -588,9 +588,10 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const current = state.sessions.find(item => item.sessionId === next.session.id)
           ?? state.selectedSession
         if (current === undefined || current.backend !== 'codex') return {}
+        const updated = updateCodexSession(current, next.session, timeline.session)
         const session = framePermission === undefined
-          ? updateCodexSession(current, next.session)
-          : withCodexPermission(updateCodexSession(current, next.session), framePermission ?? undefined)
+          ? updated
+          : withCodexPermission(updated, framePermission ?? undefined)
         const withUsage = codexUsage === undefined ? session : {
           ...session,
           projections: {
