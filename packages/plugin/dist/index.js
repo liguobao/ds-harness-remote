@@ -7934,9 +7934,9 @@ function dePacketizeRtpPackets(codec2, packets, frameFragmentBuffer) {
   };
   switch (codec2.toUpperCase()) {
     case "AV1": {
-      const chunks = packets.map((p) => AV1RtpPayload.deSerialize(p.payload));
-      const isKeyframe = !!chunks.find((f) => f.isKeyframe);
-      const data2 = AV1RtpPayload.getFrame(chunks);
+      const chunks2 = packets.map((p) => AV1RtpPayload.deSerialize(p.payload));
+      const isKeyframe = !!chunks2.find((f) => f.isKeyframe);
+      const data2 = AV1RtpPayload.getFrame(chunks2);
       return {
         isKeyframe,
         data: data2,
@@ -9075,7 +9075,7 @@ function parsePacket2(data2) {
     ])
   );
   if (checkSum !== expect) throw new Error("SCTP packet has invalid checksum");
-  const chunks = [];
+  const chunks2 = [];
   let pos = SCTP_COMMON_HEADER_SIZE;
   while (pos + 4 <= data2.length) {
     const chunkType = data2.readUInt8(pos);
@@ -9084,13 +9084,13 @@ function parsePacket2(data2) {
     const chunkBody = data2.slice(pos + 4, pos + chunkLength);
     const ChunkClass = CHUNK_BY_TYPE[chunkType.toString()];
     if (ChunkClass) {
-      chunks.push(new ChunkClass(chunkFlags, chunkBody));
+      chunks2.push(new ChunkClass(chunkFlags, chunkBody));
     } else {
       throw new Error("unknown");
     }
     pos += chunkLength + padL(chunkLength);
   }
-  return [sourcePort, destinationPort, verificationTag, chunks];
+  return [sourcePort, destinationPort, verificationTag, chunks2];
 }
 function serializePacket(sourcePort, destinationPort, verificationTag, chunk) {
   const header = Buffer.alloc(SCTP_COMMON_HEADER_SIZE - 4);
@@ -15123,7 +15123,7 @@ var init_lib = __esm({
             this.fbPktCount
           ]
         );
-        const chunks = Buffer.concat(
+        const chunks2 = Buffer.concat(
           this.packetChunks.map((chunk) => chunk.serialize())
         );
         const deltas = Buffer.concat(
@@ -15136,7 +15136,7 @@ var init_lib = __esm({
             }
           }).filter((v) => v)
         );
-        const buf = Buffer.concat([constBuf, chunks, deltas]);
+        const buf = Buffer.concat([constBuf, chunks2, deltas]);
         if (this.header.padding && buf.length % 4 !== 0) {
           const rest = 4 - buf.length % 4;
           const padding = Buffer.alloc(rest);
@@ -15365,13 +15365,13 @@ var init_lib = __esm({
         );
       }
       static deSerialize(payload, header) {
-        const chunks = [];
+        const chunks2 = [];
         for (let i = 0; i < payload.length; ) {
           const chunk = SourceDescriptionChunk.deSerialize(payload.slice(i));
-          chunks.push(chunk);
+          chunks2.push(chunk);
           i += chunk.length;
         }
-        return new _RtcpSourceDescriptionPacket({ chunks });
+        return new _RtcpSourceDescriptionPacket({ chunks: chunks2 });
       }
     };
     SourceDescriptionChunk = class _SourceDescriptionChunk {
@@ -22788,10 +22788,10 @@ var init_lib = __esm({
       async handleData(data2) {
         if (this.isStopped) return;
         let expectedTag;
-        const [, , verificationTag, chunks] = parsePacket2(data2);
-        const initChunk = chunks.filter((v) => v.type === InitChunk.type).length;
+        const [, , verificationTag, chunks2] = parsePacket2(data2);
+        const initChunk = chunks2.filter((v) => v.type === InitChunk.type).length;
         if (initChunk > 0) {
-          if (chunks.length != 1) {
+          if (chunks2.length != 1) {
             throw new Error();
           }
           expectedTag = 0;
@@ -22802,7 +22802,7 @@ var init_lib = __esm({
           return;
         }
         this.sackHasNewDataInPacket = false;
-        for (const chunk of chunks) {
+        for (const chunk of chunks2) {
           await this.receiveChunk(chunk);
         }
         if (this.sackNeeded) {
@@ -23327,7 +23327,7 @@ var init_lib = __esm({
         const streamSeqNum = ordered ? this.outboundStreamSeq[streamId] || 0 : 0;
         const fragments = Math.ceil(userData.length / this.maxPayloadSize);
         let pos = 0;
-        const chunks = [];
+        const chunks2 = [];
         for (let fragment = 0; fragment < fragments; fragment++) {
           const chunk = new DataChunk(0, void 0);
           chunk.flags = 0;
@@ -23350,15 +23350,15 @@ var init_lib = __esm({
           chunk.maxRetransmits = maxRetransmits;
           pos += this.maxPayloadSize;
           this.localTsn = tsnPlusOne(this.localTsn);
-          chunks.push(chunk);
+          chunks2.push(chunk);
         }
-        for (const chunk of chunks) {
+        for (const chunk of chunks2) {
           this.outboundQueue.push(chunk);
         }
         if (ordered) {
           this.outboundStreamSeq[streamId] = uint16Add(streamSeqNum, 1);
         }
-        const lastChunk = chunks[chunks.length - 1];
+        const lastChunk = chunks2[chunks2.length - 1];
         const sent = lastChunk && !this.isStopped ? new Promise((resolve13) => {
           this.sendWaiters.push({ chunk: lastChunk, resolve: resolve13 });
         }) : void 0;
@@ -43884,11 +43884,11 @@ var require_packer_sync = __commonJS({
       }
       let options = opt || {};
       let packer = new Packer(options);
-      let chunks = [];
-      chunks.push(Buffer.from(constants9.PNG_SIGNATURE));
-      chunks.push(packer.packIHDR(metaData.width, metaData.height));
+      let chunks2 = [];
+      chunks2.push(Buffer.from(constants9.PNG_SIGNATURE));
+      chunks2.push(packer.packIHDR(metaData.width, metaData.height));
       if (metaData.gamma) {
-        chunks.push(packer.packGAMA(metaData.gamma));
+        chunks2.push(packer.packGAMA(metaData.gamma));
       }
       let filteredData = packer.filterData(
         metaData.data,
@@ -43903,9 +43903,9 @@ var require_packer_sync = __commonJS({
       if (!compressedData || !compressedData.length) {
         throw new Error("bad png - invalid compressed data response");
       }
-      chunks.push(packer.packIDAT(compressedData));
-      chunks.push(packer.packIEND());
-      return Buffer.concat(chunks);
+      chunks2.push(packer.packIDAT(compressedData));
+      chunks2.push(packer.packIEND());
+      return Buffer.concat(chunks2);
     };
   }
 });
@@ -76487,7 +76487,7 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
   }
   const reader = response.body?.getReader();
   if (!reader) refused();
-  const chunks = [];
+  const chunks2 = [];
   let length = 0;
   try {
     while (true) {
@@ -76495,10 +76495,10 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
       if (done) break;
       length += value.byteLength;
       if (length > MAX_SECURE_MESSAGE_BYTES) throw new RpcError("RESPONSE_TOO_LARGE", "Plugin response too large.");
-      chunks.push(value);
+      chunks2.push(value);
     }
     if (!allowed()) refused();
-    return { status: response.status, json: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
+    return { status: response.status, json: JSON.parse(Buffer.concat(chunks2).toString("utf8")) };
   } finally {
     void reader.cancel().catch(() => {
     });
@@ -80814,6 +80814,8 @@ function throwIfAborted(signal) {
 var DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 var DEFAULT_MAX_COUNT = 256;
 var DEFAULT_MAX_CONSECUTIVE_HIGH = 8;
+var CONTROL_RESERVE_BYTES = 8 * 1024;
+var CONTROL_RESERVE_COUNT = 2;
 var SerialSend = class {
   maxBytes;
   maxCount;
@@ -80825,15 +80827,50 @@ var SerialSend = class {
   active = false;
   drainScheduled = false;
   consecutiveHigh = 0;
+  wakeHead;
   constructor(config2 = {}) {
     const options = typeof config2 === "function" ? {} : config2;
     this.maxBytes = typeof config2 === "function" ? config2 : () => options.maxBytes ?? DEFAULT_MAX_BYTES;
     this.maxCount = options.maxCount ?? DEFAULT_MAX_COUNT;
     this.maxConsecutiveHigh = options.maxConsecutiveHigh ?? DEFAULT_MAX_CONSECUTIVE_HIGH;
   }
+  fits(bytes) {
+    return this.bytes + bytes <= this.maxBytes() && this.count < this.maxCount;
+  }
+  // A directory must leave room for a heartbeat and a rate-limit reply.
+  // On an empty queue let run() enforce the hard cap alone, so a full-size
+  // head or a single-slot queue never waits for a send that cannot finish.
+  fitsHead(bytes) {
+    return this.count === 0 || this.bytes + bytes + CONTROL_RESERVE_BYTES <= this.maxBytes() && this.count + 1 + CONTROL_RESERVE_COUNT <= this.maxCount;
+  }
+  // One upstream FIFO may keep its head in its own bounded budget while this
+  // queue drains. Check and admit in one turn, before a competing sender can
+  // take the newly released space. Never retry the send callback itself.
+  async runWhenAvailable(bytes, send, signal) {
+    signal.throwIfAborted();
+    if (this.wakeHead || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > this.maxBytes() || this.maxCount < 1) {
+      throw new Error("Encrypted send queue exceeds its limit");
+    }
+    if (this.fitsHead(bytes))
+      return this.run(bytes, send);
+    return new Promise((resolve13, reject) => {
+      const cancel = () => {
+        this.wakeHead = void 0;
+        reject(signal.reason);
+      };
+      this.wakeHead = () => {
+        if (!this.fitsHead(bytes))
+          return;
+        this.wakeHead = void 0;
+        signal.removeEventListener("abort", cancel);
+        resolve13(this.run(bytes, send));
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+  }
   async run(bytes, send, priority = "normal") {
     const safeBytes = Math.max(0, bytes);
-    if (this.bytes + safeBytes > this.maxBytes() || this.count >= this.maxCount) {
+    if (!this.fits(safeBytes)) {
       throw new Error("Encrypted send queue exceeds its limit");
     }
     this.bytes += safeBytes;
@@ -80888,13 +80925,13 @@ var SerialSend = class {
           break;
         try {
           await item.send();
-          this.bytes -= item.bytes;
-          this.count -= 1;
           item.resolve();
         } catch (error62) {
+          item.reject(error62);
+        } finally {
           this.bytes -= item.bytes;
           this.count -= 1;
-          item.reject(error62);
+          this.wakeHead?.();
         }
       }
     } finally {
@@ -81316,7 +81353,7 @@ var DesktopWorkspaceDownload = class {
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff"
       });
-      const chunks = async function* () {
+      const chunks2 = async function* () {
         for (let offset2 = 0, index = 0; offset2 < opened.totalBytes; index += 1) {
           assertCurrent();
           const chunk = chunkSchema.parse(await remote.client.rpc("workspace.download.chunk", {
@@ -81331,7 +81368,7 @@ var DesktopWorkspaceDownload = class {
           yield chunk.data;
         }
       };
-      await pipeline(Readable.from(chunks(), { objectMode: false, highWaterMark: 1 }), response, { signal: controller.signal });
+      await pipeline(Readable.from(chunks2(), { objectMode: false, highWaterMark: 1 }), response, { signal: controller.signal });
     } catch (error62) {
       if (!response.headersSent && !response.destroyed) {
         const code = error62 instanceof Error && "code" in error62 ? error62.code : void 0;
@@ -82830,7 +82867,7 @@ var AgentAcpClient = class {
         return commit.response;
       if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > MAX_AGENT_ACP_TRANSFER_BYTES || commit.totalChunks !== Math.ceil(commit.totalBytes / AGENT_ACP_TRANSFER_CHUNK_BYTES))
         throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor.");
-      const chunks = [];
+      const chunks2 = [];
       for (let index = 0; index < commit.totalChunks; index += 1) {
         const part = await this.core.rpc("agent.acp.transfer.read", { transferId: transferId2, index }, signal);
         if (part.transferId !== transferId2 || part.index !== index || typeof part.data !== "string" || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4 || !isImageBase64(part.data) || !CANONICAL_TAIL.test(part.data.slice(-4))) {
@@ -82840,9 +82877,9 @@ var AgentAcpClient = class {
         const expected = Math.min(AGENT_ACP_TRANSFER_CHUNK_BYTES, commit.totalBytes - index * AGENT_ACP_TRANSFER_CHUNK_BYTES);
         if (chunk.length !== expected)
           throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk size or encoding.");
-        chunks.push(chunk);
+        chunks2.push(chunk);
       }
-      const bytes = concat2(chunks, commit.totalBytes);
+      const bytes = concat2(chunks2, commit.totalBytes);
       return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     } finally {
       await this.core.rpc("agent.acp.transfer.close", { transferId: transferId2 }).catch(() => void 0);
@@ -82879,10 +82916,10 @@ function frameMatchesSubscription(data2, streamId, sessionId) {
 function sessionScopedStreamId(sessionId) {
   return `session:${sessionId}`;
 }
-function concat2(chunks, totalBytes) {
+function concat2(chunks2, totalBytes) {
   const output2 = new Uint8Array(totalBytes);
   let offset2 = 0;
-  for (const chunk of chunks) {
+  for (const chunk of chunks2) {
     output2.set(chunk, offset2);
     offset2 += chunk.byteLength;
   }
@@ -89843,12 +89880,12 @@ var LoopbackPreview = class {
     res.once("close", abort);
     const signal = AbortSignal.any([controller.signal, this.lifetime.signal]);
     try {
-      const chunks = [];
+      const chunks2 = [];
       let length = 0;
       for await (const chunk of req) {
         length += chunk.length;
         if (length > LOOPBACK_MAX_BODY_BYTES) throw new RpcError("PAYLOAD_TOO_LARGE", "Preview request body is limited to 1 MiB.");
-        chunks.push(chunk);
+        chunks2.push(chunk);
       }
       const head = await this.client.rpc("loopback.call", {
         op: "http.open",
@@ -89857,7 +89894,7 @@ var LoopbackPreview = class {
         path: req.url ?? "/",
         method: req.method ?? "GET",
         headers: this.headers(req, port),
-        ...length === 0 ? {} : { body: Buffer.concat(chunks).toString("base64") }
+        ...length === 0 ? {} : { body: Buffer.concat(chunks2).toString("base64") }
       }, signal);
       const headers = {};
       for (let [name2, value] of cleanHeaders(head.headers)) {
@@ -93774,9 +93811,9 @@ function contentType(headers) {
   return value?.split(";", 1)[0]?.trim().toLowerCase();
 }
 async function readJsonBody(req) {
-  const chunks = [];
-  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const chunks2 = [];
+  for await (const chunk of req) chunks2.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  return JSON.parse(Buffer.concat(chunks2).toString("utf8"));
 }
 function requestSignal(req) {
   const abort = new AbortController();
@@ -104105,8 +104142,8 @@ var ModelShareHost = class {
     if (active2.chunks.length === 0 && active2.finished === void 0 && (request2.waitMs ?? 0) > 0) {
       await this.waitForChunks(active2, request2.waitMs ?? 0);
     }
-    const chunks = active2.chunks.splice(0, MAX_DRAIN_CHUNKS);
-    const drainedBytes = active2.chunkBytes.splice(0, chunks.length);
+    const chunks2 = active2.chunks.splice(0, MAX_DRAIN_CHUNKS);
+    const drainedBytes = active2.chunkBytes.splice(0, chunks2.length);
     let subtracted = 0;
     for (const size2 of drainedBytes) subtracted += size2;
     active2.bufferedBytes = active2.chunks.length === 0 ? 0 : Math.max(0, active2.bufferedBytes - subtracted);
@@ -104116,8 +104153,8 @@ var ModelShareHost = class {
     }
     return {
       streamId: request2.streamId,
-      chunks,
-      done: finished !== void 0 && chunks.length === 0,
+      chunks: chunks2,
+      done: finished !== void 0 && chunks2.length === 0,
       ...finished === void 0 ? {} : { finished }
     };
   }
@@ -113159,10 +113196,10 @@ function decodeCanonicalBase64(value, label = "Harness Remote") {
   }
   return bytes;
 }
-function concatChunks(chunks, totalBytes) {
+function concatChunks(chunks2, totalBytes) {
   const result = new Uint8Array(totalBytes);
   let offset2 = 0;
-  for (const chunk of chunks) {
+  for (const chunk of chunks2) {
     result.set(chunk, offset2);
     offset2 += chunk.byteLength;
   }
@@ -115143,7 +115180,7 @@ new file mode 100644
   };
 }
 async function readHandleBounded(handle, maxBytes2) {
-  const chunks = [];
+  const chunks2 = [];
   let total = 0;
   const chunkSize = 32 * 1024;
   while (total <= maxBytes2) {
@@ -115151,10 +115188,10 @@ async function readHandleBounded(handle, maxBytes2) {
     const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
     const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
     if (bytesRead === 0) break;
-    chunks.push(buffer3.subarray(0, bytesRead));
+    chunks2.push(buffer3.subarray(0, bytesRead));
     total += bytesRead;
   }
-  const combined = Buffer.concat(chunks);
+  const combined = Buffer.concat(chunks2);
   if (combined.length > maxBytes2) {
     return { data: combined.subarray(0, maxBytes2), exceededLimit: true };
   }
@@ -124297,7 +124334,7 @@ var OpencodeNativeApi = class {
     }
     const reader = response.body?.getReader();
     if (!reader) throw unavailable();
-    const chunks = [];
+    const chunks2 = [];
     let bytes = 0;
     try {
       for (; ; ) {
@@ -124305,12 +124342,12 @@ var OpencodeNativeApi = class {
         if (chunk.done) break;
         bytes += chunk.value.byteLength;
         if (bytes > maxBytes2) throw unavailable();
-        chunks.push(chunk.value);
+        chunks2.push(chunk.value);
       }
     } finally {
       await reader.cancel().catch(() => void 0);
     }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(Buffer.concat(chunks2).toString("utf8"));
   }
 };
 function isNativeRecord(value) {
@@ -125074,7 +125111,7 @@ var TRANSCRIPT_SEQ_SCALE = 4;
 var DEFAULT_TRANSCRIPT_PAGE_MESSAGES = 60;
 var MAX_TRANSCRIPT_PAGE_MESSAGES = 200;
 async function readFirstLine(handle) {
-  const chunks = [];
+  const chunks2 = [];
   let totalBytes = 0;
   while (totalBytes <= MAX_FIRST_LINE_BYTES) {
     const chunk = Buffer12.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
@@ -125085,14 +125122,14 @@ async function readFirstLine(handle) {
     if (newlineIndex !== -1) {
       const lineBytes = totalBytes + newlineIndex;
       if (lineBytes > MAX_FIRST_LINE_BYTES) return void 0;
-      chunks.push(slice.subarray(0, newlineIndex));
-      return Buffer12.concat(chunks, lineBytes).toString("utf-8");
+      chunks2.push(slice.subarray(0, newlineIndex));
+      return Buffer12.concat(chunks2, lineBytes).toString("utf-8");
     }
     totalBytes += bytesRead;
     if (totalBytes > MAX_FIRST_LINE_BYTES) return void 0;
-    chunks.push(slice);
+    chunks2.push(slice);
   }
-  return totalBytes > 0 ? Buffer12.concat(chunks, totalBytes).toString("utf-8") : void 0;
+  return totalBytes > 0 ? Buffer12.concat(chunks2, totalBytes).toString("utf-8") : void 0;
 }
 function cleanUserPrompt(raw) {
   if (!raw) return "";
@@ -132297,6 +132334,252 @@ function unavailable3() {
   return new RpcError("UPLOAD_WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.");
 }
 
+// packages/plugin/src/relay-session-queue.ts
+var MAX_LISTS = 8;
+var MAX_BYTES2 = 16 * 1024 * 1024;
+var MAX_DELAY_MS = 8e3;
+var READ_TIMEOUT_MS = 5e3;
+var ROUND_TRIP_MS = 850;
+var MAX_READS = 8;
+var DIRECTORY_BUDGET_MS = 2e4;
+var SEND_BYTES_PER_MS = 256 * 1024 / 1e3;
+var transferSchemas = createTransferSchemas(MAX_HARNESS_API_TRANSFER_BYTES);
+var transferMethod = /^(harness\.remote|agent\.acp|codex\.app)\.transfer\.(commit|read|close)$/;
+function successfulResult(response) {
+  return response?.type === "rpc.response" ? record5(record5(response.payload).result) : void 0;
+}
+function chunks(value, id7) {
+  if (!isRecord6(value) || value.kind !== "chunked" || value.transferId !== id7) return;
+  const count = value.totalChunks;
+  if (typeof count === "number" && Number.isSafeInteger(count) && count > 0) return count;
+}
+var RelaySessionQueue = class {
+  constructor(channel) {
+    this.channel = channel;
+  }
+  lists = [];
+  reads = /* @__PURE__ */ new Set();
+  nodes = /* @__PURE__ */ new Map();
+  handoffUntil = 0;
+  bytes = 0;
+  sending = false;
+  timer;
+  waitForList(request2, bytes, receivedAt) {
+    if (bytes <= 128 * 1024 || request2.type !== "rpc.request" || !isRecord6(request2.payload) || request2.payload.method !== "harness.remote.call" || !isRecord6(request2.payload.params) || request2.payload.params.endpoint !== "session/list" && request2.payload.params.endpoint !== "pluginManager/listBundles" && request2.payload.params.endpoint !== "pluginManager/listPlugins") return;
+    if (this.channel.mode !== "Relay" && !this.lists.length) return;
+    if (this.lists.length >= MAX_LISTS || this.bytes + bytes > MAX_BYTES2) return "full";
+    const earliest = performance.now() + (bytes >= 512 * 1024 ? 160 : 32);
+    this.bytes += bytes;
+    const deadline = receivedAt + Math.min(MAX_DELAY_MS, DIRECTORY_BUDGET_MS - ROUND_TRIP_MS - this.bytes / SEND_BYTES_PER_MS);
+    return new Promise((ready) => {
+      this.lists.push({ bytes, earliest, deadline, ready });
+      this.schedule();
+    });
+  }
+  sent() {
+    const head = this.lists.shift();
+    if (!head) return;
+    this.bytes -= head.bytes;
+    this.sending = false;
+    this.schedule();
+  }
+  transportChanged() {
+    if (this.channel.mode !== "Relay" && this.lists.length) this.schedule();
+  }
+  // The bridge can publish the snapshot before stream.open returns. Register
+  // the read before dispatch; a rejected open must release only its own slot.
+  beginRequest(message) {
+    if (this.channel.mode !== "Relay") {
+      this.transportChanged();
+      return;
+    }
+    if (message.type !== "rpc.request" || !isRecord6(message.payload)) return;
+    const { method, params } = message.payload;
+    if (typeof method !== "string" || !isRecord6(params)) return;
+    this.expire(performance.now());
+    const transfer = transferMethod.exec(method);
+    if (transfer) return this.beginTransfer(transfer[1], transfer[2], params);
+    const request2 = record5(record5(record5(params.payload).args).request);
+    if (method === "harness.remote.stream.open" || method === "harness.remote.stream.close") {
+      const id7 = params.streamId;
+      if (typeof id7 !== "string" || !id7 || id7.length > 128) return;
+      const previous = [...this.reads].find((read3) => read3.streamId === id7);
+      if (method === "harness.remote.stream.close") {
+        return (response) => {
+          if (previous && successfulResult(response)) this.finish(previous);
+        };
+      }
+      const node2 = params.endpoint === "agentBackends/watch" && request2.hiveOnly !== true && typeof request2.node === "string" && Object.keys(request2).every((k) => k === "node" || k === "hiveOnly") ? request2.node : void 0;
+      if (params.endpoint !== "session/follow" && !node2) return;
+      if (previous && !previous.closing) return;
+      if (previous) this.reads.delete(previous);
+      const read2 = this.reserve({ streamId: id7, node: node2 });
+      if (read2) return (response) => {
+        if (!successfulResult(response)) this.finish(read2);
+      };
+      return;
+    }
+    let awaitingFeed = false;
+    if (method === "harness.remote.call" && params.endpoint === "agentBackends/call") {
+      const { op, feed } = request2;
+      if (op === "frames") return this.beginFeeds(request2);
+      awaitingFeed = (op === "open" || op === "attach") && feed === true;
+      if (!awaitingFeed && op !== "preview") return;
+    } else if (method === "codex.app.call" || method === "agent.acp.call") {
+      if (params.method !== "dsh/sessionHistory") return;
+    } else if (method !== "harness.remote.call" || params.endpoint !== "session/page") return;
+    const read = this.reserve({});
+    if (!read) return;
+    return (response) => {
+      const result = successfulResult(response);
+      const business3 = record5(result?.value);
+      const feed = record5(business3.result).feed;
+      if (awaitingFeed && result?.ok === true && business3.ok === true && typeof feed === "string") {
+        read.feed = feed;
+        this.finish(read, true);
+        return;
+      }
+      const code = response?.type === "rpc.error" ? record5(response.payload).code : void 0;
+      this.finish(read, code === "RESPONSE_TOO_LARGE" || method === "codex.app.call" && code === "INVALID_MESSAGE");
+    };
+  }
+  // The real Hive stream multiplexes channels. Only an open for a feed
+  // actually returned by this connection may extend the short handoff.
+  beginFeeds(request2) {
+    if (!Array.isArray(request2.frames) || request2.frames.length > 256) return;
+    const stream = [...this.nodes].find(([, node2]) => node2 === request2.node)?.[0];
+    if (!stream) return;
+    const pending = [];
+    for (const frame of request2.frames) {
+      if (!Array.isArray(frame) || frame[0] !== "open" || !Number.isSafeInteger(frame[1])) continue;
+      for (const read of this.reads) {
+        if (!read.feed || read.subscription || read.feed !== frame[2]) continue;
+        read.subscription = { stream, channel: frame[1] };
+        read.until = performance.now() + READ_TIMEOUT_MS;
+        pending.push(read);
+        break;
+      }
+    }
+    if (!pending.length) return;
+    this.schedule();
+    return (response) => {
+      const result = successfulResult(response);
+      if (result?.ok !== true || record5(result.value).ok !== true) {
+        for (const read of pending) this.finish(read);
+      }
+    };
+  }
+  // A commit's inner method is opaque at this layer. Protect the commit
+  // itself (including inline replies), then follow only its own descriptor.
+  beginTransfer(domain2, op, params) {
+    const parsed = (op === "read" ? transferSchemas.read : transferSchemas.id).safeParse(params);
+    if (!parsed.success) return;
+    const id7 = parsed.data.transferId;
+    const current = [...this.reads].find((row) => row.transfer?.domain === domain2 && row.transfer.id === id7);
+    if (op === "commit") {
+      if (current) return;
+      const read = this.reserve({ transfer: { domain: domain2, id: id7 } });
+      if (!read) return;
+      return (response) => {
+        const count2 = chunks(successfulResult(response), id7);
+        if (count2) read.transfer = { domain: domain2, id: id7, chunks: count2 };
+        this.finish(read, count2 !== void 0);
+      };
+    }
+    if (!current?.transfer) return;
+    const count = current.transfer.chunks;
+    if (op === "read" && (count === void 0 || params.index >= count)) return;
+    current.until = performance.now() + READ_TIMEOUT_MS;
+    this.schedule();
+    return (response) => {
+      const more = op === "read" && count !== void 0 && params.index !== count - 1;
+      this.finish(current, !!successfulResult(response) && more);
+    };
+  }
+  beginFrame(message) {
+    if (message.type !== "event" || !isRecord6(message.payload) || !isRecord6(message.payload.data)) return;
+    const { streamId, value, transfer } = message.payload.data;
+    if (typeof streamId !== "string") return;
+    this.expire(performance.now());
+    if (message.payload.event === "harness.remote.stream.closed") {
+      this.nodes.delete(streamId);
+      const closing = [...this.reads].filter((r) => r.streamId === streamId || r.subscription?.stream === streamId);
+      for (const read of closing) read.closing = true;
+      return () => {
+        for (const read of closing) this.finish(read);
+      };
+    }
+    if (!this.reads.size || message.payload.event !== "harness.remote.frame") return;
+    if (isRecord6(value) && Array.isArray(value.frames)) {
+      const frames = value.frames;
+      const delivered = [...this.reads].filter((r) => !r.closing && r.subscription?.stream === streamId && frames.some((f) => Array.isArray(f) && f[0] === "data" && f[1] === r.subscription?.channel));
+      return () => {
+        for (const read of delivered) this.finish(read);
+      };
+    }
+    for (const read of this.reads) {
+      if (read.streamId !== streamId || read.closing || read.transfer) continue;
+      if (isRecord6(value)) {
+        if (read.node && value.v === 1 && typeof value.node === "string") return () => {
+          if (this.reads.has(read) && !read.closing) {
+            if (this.nodes.size < MAX_READS) this.nodes.set(streamId, read.node);
+            this.handoffUntil = performance.now() + ROUND_TRIP_MS;
+          }
+          this.finish(read);
+        };
+        if (!read.node && value.type === "snapshot") return () => this.finish(read);
+      }
+      if (isRecord6(transfer) && typeof transfer.transferId === "string") {
+        const id7 = transfer.transferId;
+        const count = chunks(transfer, id7);
+        if (!count) return;
+        read.transfer = { domain: "harness.remote", id: id7, chunks: count };
+        return () => this.finish(read, true);
+      }
+    }
+  }
+  close() {
+    clearTimeout(this.timer);
+    this.reads.clear();
+    this.nodes.clear();
+    this.handoffUntil = 0;
+    for (const item of this.lists.splice(0)) item.ready();
+    this.bytes = 0;
+  }
+  reserve(fields) {
+    if (this.reads.size >= MAX_READS) return;
+    const read = { ...fields, until: performance.now() + READ_TIMEOUT_MS };
+    this.reads.add(read);
+    this.schedule();
+    return read;
+  }
+  finish(read, more = false) {
+    if (!this.reads.has(read)) return;
+    if (more) read.until = performance.now() + ROUND_TRIP_MS;
+    else this.reads.delete(read);
+    this.schedule();
+  }
+  expire(now) {
+    for (const read of this.reads) if (read.until <= now) this.reads.delete(read);
+  }
+  schedule() {
+    const head = this.lists[0];
+    if (!head || this.sending) return;
+    clearTimeout(this.timer);
+    const now = performance.now();
+    this.expire(now);
+    let until = Math.max(head.earliest, this.handoffUntil);
+    for (const read of this.reads) until = Math.max(until, read.until);
+    const delay2 = Math.min(head.deadline, until) - now;
+    if (this.channel.mode === "Relay" && delay2 > 0) {
+      this.timer = setTimeout(() => this.schedule(), Math.ceil(delay2));
+      return;
+    }
+    this.sending = true;
+    head.ready();
+  }
+};
+
 // packages/plugin/src/connection-controller.ts
 var ConnectionController = class {
   constructor(identities, createRouter, logger2) {
@@ -132350,6 +132633,7 @@ var ConnectionController = class {
     const connection = {
       channel,
       router,
+      relay: channel.mode === "Relay" ? new RelaySessionQueue(channel) : void 0,
       unsubscribe: () => void 0
     };
     this.active.set(connectionId, connection);
@@ -132427,13 +132711,35 @@ var ConnectionController = class {
   }
   async handle(connection, message) {
     if (!this.isActive(connection)) return;
+    const receivedAt = performance.now();
+    const finishRead = connection.relay?.beginRequest(message);
+    let delivered;
     try {
       const response = await connection.router.handle(message);
       if (!this.isActive(connection)) return;
+      connection.relay?.transportChanged();
       const encodedResponse = encodeMessage(response);
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES;
       if (encodedResponse.byteLength <= limit) {
-        await this.deliverToChannel(connection.channel, response, encodedResponse);
+        const wait = response.type === "rpc.response" ? connection.relay?.waitForList(message, encodedResponse.byteLength, receivedAt) : void 0;
+        if (wait === "full") {
+          await connection.channel.send(createRpcError(
+            message.id,
+            "RATE_LIMITED",
+            "Too many pending directory responses.",
+            void 0,
+            true
+          ));
+          return;
+        }
+        if (wait) {
+          await wait;
+          if (!this.isActive(connection)) return;
+        }
+        if (wait && connection.channel.sendDirectory) await connection.channel.sendDirectory(response, encodedResponse);
+        else await this.deliverToChannel(connection.channel, response, encodedResponse);
+        delivered = response;
+        if (wait) connection.relay?.sent();
       } else {
         const endpoint = extractEndpoint(message);
         this.logger?.warn("host response exceeds secure channel", {
@@ -132449,6 +132755,7 @@ var ConnectionController = class {
           true
         );
         await connection.channel.send(outbound);
+        delivered = outbound;
       }
     } catch (error62) {
       this.logger?.warn("peer message handling failed; disconnecting", {
@@ -132456,6 +132763,8 @@ var ConnectionController = class {
         reason: diagnosticReason(error62)
       });
       await this.disconnect(connection);
+    } finally {
+      finishRead?.(delivered);
     }
   }
   async sendTo(connectionId, channel, message, encoded) {
@@ -132476,8 +132785,10 @@ var ConnectionController = class {
     if (!this.isActive(connection)) {
       throw new Error("peer channel is not active");
     }
+    const finishFrame = connection.relay?.beginFrame(message);
     try {
       await this.deliverToChannel(connection.channel, message, encoded);
+      finishFrame?.();
     } catch (error62) {
       this.logger?.warn("peer send failed; disconnecting", {
         peerDeviceId: shortId2(connection.channel.peerDeviceId),
@@ -132491,6 +132802,7 @@ var ConnectionController = class {
   async disconnect(connection, code, detail) {
     if (!this.isActive(connection)) return;
     this.active.delete(connection.channel.security.connectionId);
+    connection.relay?.close();
     connection.unsubscribe();
     try {
       await connection.router.closePeerStreams();
@@ -134950,6 +135262,7 @@ var ServerNoiseChannel = class {
     return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now();
   }
   sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes);
+  directoryLifetime = new AbortController();
   security;
   peerDeviceId;
   peerIdentityKey;
@@ -135060,11 +135373,14 @@ var ServerNoiseChannel = class {
     if (this.closed) throw new Error("secure channel is closed");
     await this.sendEncoded(message, encodeMessage(message));
   }
-  async sendEncoded(message, encoded) {
+  async sendDirectory(message, encoded) {
+    return this.sendEncoded(message, encoded, this.directoryLifetime.signal);
+  }
+  async sendEncoded(message, encoded, directory) {
     if (this.closed) throw new Error("secure channel is closed");
     const prioritizeInteractive = this.mode === "Relay" || this.mode === "P2P";
     const priority = prioritizeInteractive && (message.type !== "rpc.response" || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES) ? "high" : "normal";
-    await this.sends.run(encoded.byteLength, async () => {
+    const transmit = async () => {
       try {
         if (this.closed) throw new Error("secure channel is closed");
         if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error("Control lease expired");
@@ -135082,7 +135398,9 @@ var ServerNoiseChannel = class {
         await this.close().catch(() => void 0);
         throw error62;
       }
-    }, priority);
+    };
+    if (directory) await this.sends.runWhenAvailable(encoded.byteLength, transmit, directory);
+    else await this.sends.run(encoded.byteLength, transmit, priority);
   }
   onMessage(handler) {
     this.handlers.add(handler);
@@ -135131,6 +135449,7 @@ var ServerNoiseChannel = class {
   async close(_code) {
     if (this.closed) return;
     this.closed = true;
+    this.directoryLifetime.abort(new Error("secure channel is closed"));
     this.reorderBuffer.clear();
     for (const [, leg] of this.drainingLegs) {
       clearTimeout(leg.timer);
