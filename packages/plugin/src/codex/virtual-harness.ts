@@ -488,7 +488,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(args.agentId, 'agentId')
     const threadId = nativeThreadId(sessionId)
     const line = requiredString(args.line, 'command line').trim()
-    const lists = [args.attachments, args.images].filter(value => value !== undefined)
+    const lists = [args.submittedAttachments, args.attachments, args.images].filter(value => value !== undefined)
     if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error('The CodeX command attachment list is required.')
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
     if (match === null) return undefined

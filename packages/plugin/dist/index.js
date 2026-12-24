@@ -87527,7 +87527,7 @@ var AcpPromptCommands = class {
     const line = requiredString(args.line, "command line").trim();
     const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (permissionMatch !== null) {
-      if ([args.attachments, args.images].some((list2) => list2 !== void 0 && (!Array.isArray(list2) || list2.length > 0))) {
+      if ([args.submittedAttachments, args.attachments, args.images].some((list2) => list2 !== void 0 && (!Array.isArray(list2) || list2.length > 0))) {
         throw new Error("ACP permission commands do not accept attachments.");
       }
       return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "", signal);
@@ -93292,7 +93292,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(args.agentId, "agentId");
     const threadId = nativeThreadId(sessionId);
     const line = requiredString2(args.line, "command line").trim();
-    const lists = [args.attachments, args.images].filter((value) => value !== void 0);
+    const lists = [args.submittedAttachments, args.attachments, args.images].filter((value) => value !== void 0);
     if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error("The CodeX command attachment list is required.");
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (match === null) return void 0;

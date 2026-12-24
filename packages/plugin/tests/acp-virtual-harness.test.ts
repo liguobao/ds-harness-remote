@@ -1214,8 +1214,18 @@ describe('AcpVirtualHarness', () => {
         .toMatchObject({ ok: false })
       expect(await target.dispatch('session/projections', { args: { request } }, signal))
         .toMatchObject({ value: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } })
-      const switchResult = await target.dispatch('commands/execute', { args: { agentId: sessionId, line: '/permission danger-full-access', attachments: [] } }, signal)
-      expect(switchResult).toMatchObject({ ok: true, value: { result: { kind: 'success', text: 'preset danger-full-access' } } })
+      const args = { agentId: sessionId, line: '/permission danger-full-access' }
+      expect(await target.dispatch('commands/execute', { args: {
+        ...args, submittedAttachments: [{ type: 'file', receiptId: 'file' }],
+      } }, signal)).toMatchObject({ ok: false })
+      expect(client.selectPermission).toHaveBeenCalledTimes(1)
+      await runScenarios(['submittedAttachments', 'attachments', 'images'].map(field => ({
+        name: field,
+        run: async () => {
+          const switchResult = await target.dispatch('commands/execute', { args: { ...args, [field]: [] } }, signal)
+          expect(switchResult).toMatchObject({ ok: true, value: { result: { kind: 'success', text: 'preset danger-full-access' } } })
+        },
+      })))
       expect(client.selectPermission).toHaveBeenCalledWith('remote-history', 'opencode', 'danger-full-access', signal)
 
       const updated = await target.dispatch('session/projections', { args: { request } }, signal)
