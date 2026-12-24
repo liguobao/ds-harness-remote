@@ -143,9 +143,20 @@ it('drops queued sends, rejects pending requests, and ignores delayed events aft
     let onopenCalls = 0
     let onmessageCalls = 0
     let bufferedAmountDuringClose = -1
+    let connectionStateDuringClose = ''
     channel.onopen = () => { onopenCalls++ }
     channel.onmessage = () => { onmessageCalls++ }
-    channel.onclose = () => { bufferedAmountDuringClose = channel.bufferedAmount }
+    channel.onclose = () => {
+      bufferedAmountDuringClose = channel.bufferedAmount
+      connectionStateDuringClose = pc.connectionState
+    }
+    stdout.emit('data', `${JSON.stringify({
+      event: 'state',
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      iceGatheringState: 'complete',
+      signalingState: 'stable',
+    })}\n`)
     channel.send('queued')
     expect(stdin.writes).toHaveLength(1)
     expect(channel.bufferedAmount).toBeGreaterThan(0)
@@ -153,6 +164,10 @@ it('drops queued sends, rejects pending requests, and ignores delayed events aft
     pc.close()
     await expect(offerPromise).rejects.toThrow('native rtc helper is closed')
     expect(bufferedAmountDuringClose).toBe(0)
+    expect(connectionStateDuringClose).toBe('closed')
+    expect(pc.connectionState).toBe('closed')
+    expect(pc.iceConnectionState).toBe('closed')
+    expect(pc.signalingState).toBe('closed')
     expect(channel.readyState).toBe('closed')
     expect(channel.bufferedAmount).toBe(0)
     expect(() => channel.send('late')).toThrow('native rtc helper is closed')
@@ -174,7 +189,9 @@ it('drops queued sends, rejects pending requests, and ignores delayed events aft
     expect(channel.readyState).toBe('closed')
     expect(onopenCalls).toBe(0)
     expect(onmessageCalls).toBe(0)
-    expect(pc.connectionState).toBe('new')
+    expect(pc.connectionState).toBe('closed')
+    expect(pc.iceConnectionState).toBe('closed')
+    expect(pc.signalingState).toBe('closed')
 
     stdin.drainOne(stdout)
     expect(stdin.writes).toHaveLength(1)

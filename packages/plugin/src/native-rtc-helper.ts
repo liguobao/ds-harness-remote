@@ -376,6 +376,9 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     if (!alreadyClosed) this.closeRequestedByCaller = true
     this.closed = true
     if (!alreadyClosed) {
+      this.connectionState = 'closed'
+      this.iceConnectionState = 'closed'
+      this.signalingState = 'closed'
       this.terminateLocalState(new Error('native rtc helper is closed'))
       this.notify('close', {})
     }
