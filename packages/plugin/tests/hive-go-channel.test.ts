@@ -30,6 +30,43 @@ function paired(total: number) {
 }
 
 describe('stock Go per-session transport', () => {
+  it('delivers native mode changes on their own and alongside regular messages without repeating idle ticks', async () => {
+    const { host, watch, peer } = paired(2)
+    const key = 'codex/chat'
+    await host.call(wrap({ op: 'open', backend: 'codex', target: { kind: 'resume', sessionId: 'chat', cwd: '/project' } }))
+    const { streamId } = peer.openStream.mock.calls[0]![0]
+    const reader = watch({ key })
+    expect((await reader.next()).value).toMatchObject({ key })
+    const mode = (full: boolean) => host.consume({ streamId, frame: { method: 'thread/settings/updated',
+      params: full ? { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+        : { approvalPolicy: 'on-request', sandbox: 'workspace-write' } } })
+    mode(true)
+    expect((await reader.next()).value).toMatchObject({ op: 'events', events: [
+      { type: 'mode.changed', modeId: 'full-access', synthetic: false },
+    ] })
+    mode(true)
+    const next = reader.next()
+    await new Promise<void>(resolve => setImmediate(resolve))
+    mode(false)
+    host.consume({ streamId, frame: { method: 'turn/started', params: { turn: { id: 'turn' } } } })
+    expect((await next).value).toMatchObject({ op: 'events', events: expect.arrayContaining([
+      expect.objectContaining({ type: 'mode.changed', modeId: 'auto', synthetic: false }),
+      expect.objectContaining({ type: 'turn.start' }),
+    ]) })
+  })
+
+  it('stops marking a promoted writer as an observer on the same owner stream', async () => {
+    const { host, watch } = paired(2)
+    const key = 'codex/chat'
+    const reader = watch({ key })
+    const previous = (await reader.next()).value as { instanceId: string }
+    expect(await host.call(wrap({ op: 'submit', key, input: { clientMessageId: 'once', text: 'hello' } })))
+      .toMatchObject({ ok: true, result: { accepted: true } })
+    const frame = (await reader.next()).value as { instanceId: string; events: { type: string }[] }
+    expect(frame.instanceId).not.toBe(previous.instanceId)
+    expect(frame.events.map(row => row.type)).toEqual(['user.message', 'turn.start'])
+  })
+
   it('replays beyond the ring, payload and mobile feed windows, including after channel replacement', async () => {
     const total = 21437
     const { watch, peer } = paired(total)

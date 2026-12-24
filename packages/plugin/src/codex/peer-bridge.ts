@@ -82,6 +82,12 @@ export class CodexPeerBridge {
     return this.callDomain(input, true)
   }
 
+  // Private Host callback, never a field in a client-supplied request.
+  async startHiveTurn(params: unknown, onDispatch: () => void): Promise<unknown> {
+    this.requireOpen()
+    return this.domain.call(this.context.connectionId, { method: 'turn/start', params }, onDispatch)
+  }
+
   async hiveRevision(threadId: string) {
     this.requireOpen()
     const revision = await this.domain.hiveRevision(this.context.connectionId, this, threadId)

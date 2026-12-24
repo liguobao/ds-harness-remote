@@ -231,6 +231,44 @@ describe('stock Go conversation follow', () => {
     expect(await preview(again)).toEqual(['earlier', 'native', 'steered'])
   })
 
+  it('releases both submission guards on a pre-dispatch refusal without creating a phantom user message', async () => {
+    const { send, mock, host } = fixture()
+    await send(attach)
+    const startHiveTurn = vi.fn(async (_params: unknown, dispatch: () => void) => {
+      dispatch()
+      return { turn: { id: 'turn' } }
+    })
+    Object.assign(mock, { startHiveTurn })
+    startHiveTurn.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'CODEX_THREAD_BUSY' }))
+    expect(await send(submit)).toMatchObject({ ok: false, error: { code: 'failed' } })
+    expect(await send(submit)).toMatchObject({ ok: true, result: { accepted: true } })
+    const reader = host.pairedWatch(wrap({ key: submit.key }), new AbortController().signal)[Symbol.asyncIterator]()
+    const page = (await reader.next()).value as { events: { type: string; id?: string }[] }
+    expect(page.events.filter(e => e.type === 'user.message' && e.id === 'once')).toHaveLength(1)
+    expect(startHiveTurn).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps an in-flight receipt unknown after the connection becomes Hive-only', async () => {
+    const ledger = new CodexSubmissions()
+    const { send, mock, host, stream } = fixture(ledger)
+    await stream.next()
+    await stream.return?.()
+    await send(attach)
+    const restricted = vi.fn()
+    Object.assign(mock, { startHiveTurn: async (_params: unknown, dispatch: () => void) => {
+      dispatch()
+      host.watch(wrap({ node: 'phone', hiveOnly: true }), new AbortController().signal)
+      restricted()
+      throw new Error('offline')
+    } })
+    expect(await send(submit)).toMatchObject({ ok: false, error: { code: 'submission-unknown' } })
+    expect(restricted).toHaveBeenCalledOnce()
+    const next = fixture(ledger)
+    await next.send(attach)
+    expect(await next.send(submit)).toMatchObject({ ok: false, error: { code: 'submission-unknown' } })
+    expect(next.mock.call).not.toHaveBeenCalled()
+  })
+
   it('never retries unknown submissions across a reconnect, and scopes receipts by device', async () => {
     const ledger = new CodexSubmissions()
     const { mock, send } = fixture(ledger)

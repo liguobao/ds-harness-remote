@@ -42,7 +42,10 @@ export class CodexHistoryReader {
 
   async revision(threadId: string) {
     const { thread } = await this.readKnownThread(threadId)
-    return { thread: { id: thread.id, cwd: thread.cwd, updatedAt: thread.updatedAt, archived: thread.archived } }
+    // Polling needs the activity bit even when updatedAt has not ticked yet.
+    // Do not project the rest of the native thread or its active flags.
+    return { thread: { id: thread.id, cwd: thread.cwd, updatedAt: thread.updatedAt, archived: thread.archived,
+      ...(isRecord(thread.status) && thread.status.type === 'active' ? { status: { type: 'active' } } : {}) } }
   }
 
   async probeDesktop(threadId: string, cwd: string, cursor: DesktopActivity, check: () => void) {

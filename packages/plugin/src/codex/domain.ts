@@ -264,11 +264,11 @@ export class CodexRemoteDomain {
     return bridge
   }
 
-  async call(connectionId: string, input: unknown): Promise<unknown> {
+  async call(connectionId: string, input: unknown, onTurnDispatch?: () => void): Promise<unknown> {
     const envelope = parseCallEnvelope(input)
     const call = parseCodexCall(envelope.method, envelope.params)
     const assertCurrent = this.captureCallScope(connectionId)
-    const diagnosticScope = { authorized: false }
+    const diagnosticScope = { authorized: false, onTurnDispatch }
     const threadId = threadIdFromParams(call.params)
     const action = async () => {
       try {

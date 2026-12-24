@@ -13,6 +13,17 @@ const reader = (call: (method: string, params: Record<string, unknown>) => Promi
     new SafeLogger({ debug: noop, info: noop, warn: noop, error: noop }))
 
 describe('private Go history backfill', () => {
+  it('retains activity at an unchanged timestamp without projecting native thread details', async () => {
+    const thread = { ...header, updatedAt: 7, status: { type: 'active', activeFlags: ['private'] } }
+    const history = new CodexHistoryReader(async () => ({ thread }), vi.fn(),
+      new SafeLogger({ debug: noop, info: noop, warn: noop, error: noop }))
+    expect((await history.revision('thread')).thread).toEqual({
+      id: 'thread', cwd: '/work', updatedAt: 7, status: { type: 'active' },
+    })
+    thread.status.type = 'idle'
+    expect((await history.revision('thread')).thread.status).toBeUndefined()
+  })
+
   it('preserves a direct conversation title without a synthetic event or a preview field', () => {
     const thread = { ...header, name: '  Saved title  ', preview: 'Preview',
       turns: [{ id: 'turn', items: [prompt('First request'), answer('Answer')] }] }

@@ -67,7 +67,7 @@ export type CodexRpcHandler = (
   connectionId: string,
   params: Record<string, unknown>,
   assertCurrent: () => void,
-  diagnosticScope: { authorized: boolean },
+  diagnosticScope: { authorized: boolean; onTurnDispatch?: () => void },
 ) => Promise<unknown>
 
 async function authorizeThread(
@@ -541,7 +541,7 @@ async function handleTurnStart(
   connectionId: string,
   params: Record<string, unknown>,
   assertCurrent: () => void,
-  diagnosticScope: { authorized: boolean },
+  diagnosticScope: { authorized: boolean; onTurnDispatch?: () => void },
 ): Promise<unknown> {
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
@@ -562,11 +562,15 @@ async function handleTurnStart(
     assertCurrent()
     let result: unknown
     try {
-      result = await ctx.callUpstream('turn/start', {
+      const request = {
         ...permission.params,
         ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
         ...codexTurnPermissionParams(permission, allowedThread.cwd),
-      })
+      }
+      // All local checks have passed. Once handed to the App Server, a
+      // timeout or a disappearing connection cannot prove non-delivery.
+      diagnosticScope.onTurnDispatch?.()
+      result = await ctx.callUpstream('turn/start', request)
     } catch (error) {
       assertCurrent()
       throw error
@@ -686,7 +690,7 @@ export async function dispatchCodexRpcCall(
   connectionId: string,
   call: { method: AllowedCodexAppMethod; params: Record<string, unknown> },
   assertCurrent: () => void,
-  diagnosticScope: { authorized: boolean },
+  diagnosticScope: { authorized: boolean; onTurnDispatch?: () => void },
 ): Promise<unknown> {
   assertCurrent()
   return CODEX_RPC_HANDLERS[call.method](ctx, connectionId, call.params, assertCurrent, diagnosticScope)
