@@ -682,6 +682,50 @@ export async function clearBrowseMemory(): Promise<void> {
   await enqueueFlush()
 }
 
+function scopeMatchesServer(scope: string, baseUrl: string): boolean {
+  try {
+    const parsed = JSON.parse(scope) as unknown
+    return Array.isArray(parsed) && parsed[0] === baseUrl
+  } catch {
+    return false
+  }
+}
+
+function entryKeyMatchesServer(key: string, baseUrl: string): boolean {
+  try {
+    const parsed = JSON.parse(key) as unknown
+    return Array.isArray(parsed) && typeof parsed[0] === 'string' && scopeMatchesServer(parsed[0], baseUrl)
+  } catch {
+    return false
+  }
+}
+
+function omitMatching<T>(record: Record<string, T>, predicate: (key: string) => boolean): Record<string, T> {
+  const next: Record<string, T> = {}
+  for (const [k, v] of Object.entries(record)) {
+    if (!predicate(k)) next[k] = v
+  }
+  return next
+}
+
+export async function clearBrowseMemoryForServer(baseUrl: string): Promise<void> {
+  if (!baseUrl) return
+  clearPendingTimer()
+  while (activeWrite !== undefined) {
+    await activeWrite
+  }
+  useBrowseMemory.setState(state => ({
+    entries: omitMatching(state.entries, key => entryKeyMatchesServer(key, baseUrl)),
+    catalogs: omitMatching(state.catalogs, scope => scopeMatchesServer(scope, baseUrl)),
+    deletedWorkspaces: omitMatching(state.deletedWorkspaces, scope => scopeMatchesServer(scope, baseUrl)),
+    hiddenHosts: omitMatching(state.hiddenHosts, scope => scopeMatchesServer(scope, baseUrl)),
+    hostModes: omitMatching(state.hostModes, scope => scopeMatchesServer(scope, baseUrl)),
+    handoffOrigins: omitMatching(state.handoffOrigins, scope => scopeMatchesServer(scope, baseUrl)),
+    last: state.last !== undefined && scopeMatchesServer(state.last.scope, baseUrl) ? undefined : state.last,
+  }))
+  await enqueueFlush()
+}
+
 /** Local display preference, isolated by server, account, device and pinned identity. */
 export function saveHostMode(scope: string, mode: 'agent' | 'bot'): void {
   useBrowseMemory.setState(state => ({hostModes: {...state.hostModes, [scope]: mode}}))

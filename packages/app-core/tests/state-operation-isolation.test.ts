@@ -8,7 +8,10 @@ import type { DeviceIdentity, RemoteSession, WorkspaceView } from '../src/types'
 const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(), reconcile: vi.fn(), createContext: vi.fn(), signInWith: vi.fn(), completeRedirect: vi.fn(),
   storage: Object.fromEntries([
-    'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
+    'adoptLegacyCredentialsToProfile', 'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials', 'clearLegacyCredentials',
+    'clearProfileCredentials', 'clearProfileStorage', 'clearServerConfig', 'loadServerProfileIndex', 'saveServerProfileIndex', 'setActiveProfileId',
+    'loadOrCreateProfileIdentity', 'createProfileIdentity', 'saveProfileIdentity', 'generateDeviceIdentity', 'loadProfileCredentials',
+    'loadProfileFavoriteWorkspaces', 'loadProfileRecentWorkspaces', 'loadProfileLastConnectedDeviceId', 'loadProfileTrustedHosts',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity', 'saveLanguagePreference',
     'saveCompactHistory', 'saveThemePreference', 'saveChatAppearance', 'loadChatAppearance', 'saveActivityDockMode', 'loadActivityDockMode', 'saveQuickPromptActionMode', 'loadQuickPromptActionMode', 'saveBusySendMode', 'loadBusySendMode', 'saveStatusBarVisible', 'saveDefaultPermissionPreset', 'saveFavoriteWorkspaces',
     'saveHighContrast', 'loadHighContrast', 'saveHapticsEnabled',
@@ -18,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('expo-haptics', () => ({ notificationAsync: vi.fn(), NotificationFeedbackType: { Success: 'success' } }))
 vi.mock('../src/services/storage', () => mocks.storage)
-vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate, clearCredentials: (clear: () => Promise<void>) => clear() } }))
+vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: mocks.authenticate, clearCredentials: (clear: () => Promise<void>) => clear(), invalidateSession: vi.fn(async () => undefined) } }))
 vi.mock('../src/services/device-directory', () => ({ reconcileTrustedDevices: mocks.reconcile }))
 vi.mock('../src/services/login', () => ({
   loginFlow: { createContext: mocks.createContext, signInWith: mocks.signInWith, completeRedirect: mocks.completeRedirect },
@@ -85,6 +88,13 @@ function prepare() {
   mocks.storage.loadTrustedHosts!.mockResolvedValue([])
   mocks.storage.loadCodexPermissionPresets!.mockResolvedValue({})
   mocks.storage.loadOrCreateIdentity!.mockResolvedValue({ deviceId: 'new-phone' })
+  mocks.storage.loadOrCreateProfileIdentity!.mockResolvedValue({ deviceId: 'new-profile-phone' })
+  mocks.storage.generateDeviceIdentity!.mockReturnValue({ deviceId: 'ephemeral-phone', name: 'Test', platform: 'ios', publicKey: 'pub', privateKey: 'priv' })
+  mocks.storage.loadProfileFavoriteWorkspaces!.mockResolvedValue([])
+  mocks.storage.loadProfileRecentWorkspaces!.mockResolvedValue([])
+  mocks.storage.loadProfileLastConnectedDeviceId!.mockResolvedValue(undefined)
+  mocks.storage.loadProfileCredentials!.mockResolvedValue(undefined)
+  mocks.storage.loadProfileTrustedHosts!.mockResolvedValue([])
   mocks.authenticate.mockResolvedValue({ api: { removeSelf: vi.fn() } })
   mocks.reconcile.mockResolvedValue({ devices: [], missingTrustedDeviceIds: [] })
   mocks.createContext.mockResolvedValue({ baseUrl: 'https://example.invalid' })
@@ -157,11 +167,15 @@ describe('account directory operation isolation', () => {
         if (name === 'new-server') {
           expect(saved).toBe('https://new.example.com')
           expect(mocks.storage.saveServerConfig).toHaveBeenCalledWith({ baseUrl: saved })
+          expect(mocks.storage.saveServerProfileIndex).toHaveBeenCalled()
           expect(store.get().disconnect).toHaveBeenCalledOnce()
-          expect(mocks.storage.clearDeviceCredentials).toHaveBeenCalledOnce()
-          expect(mocks.storage.forgetHost).toHaveBeenCalledWith('old-host')
-          expect(mocks.storage.clearCodexPermissionPresets).toHaveBeenCalledWith('old-host')
+          // Multi-server profiles keep old server credentials and trusted hosts isolated instead of deleting them.
+          expect(mocks.storage.clearDeviceCredentials).not.toHaveBeenCalled()
+          expect(mocks.storage.forgetHost).not.toHaveBeenCalled()
+          expect(mocks.storage.clearCodexPermissionPresets).not.toHaveBeenCalled()
           expect(store.get()).toMatchObject({ config: { baseUrl: saved }, reauthRequired: true, devices: [] })
+          expect(store.get().serverProfiles).toHaveLength(1)
+          expect(store.get().activeServerProfileId).toBe(store.get().serverProfiles[0]?.id)
           expect(store.get().pendingOAuthBaseUrl).toBeUndefined()
           expect(store.get().pendingOAuthLoginMethod).toBeUndefined()
           expect(store.get().account).toBeUndefined()
@@ -250,9 +264,8 @@ describe('account directory operation isolation', () => {
         expect(store.get().account).toBe(transition === 'login' ? 'B' : undefined)
         expect(store.get().reauthRequired).toBe(transition === 'reauth')
         if (transition === 'sign-out') {
-          expect(mocks.storage.saveHapticsEnabled).toHaveBeenCalledWith(false)
+          expect(mocks.storage.clearLocalData).not.toHaveBeenCalled()
           expect(store.get().hapticsEnabled).toBe(false)
-          expect(mocks.storage.saveBusySendMode).toHaveBeenCalledWith('steer')
           expect(store.get().busySendMode).toBe('steer')
         } else if (transition === 'reset') {
           expect(store.get().hapticsEnabled).toBe(true)

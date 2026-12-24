@@ -9,6 +9,7 @@ import { DsBotSettingsModal } from './bot/ds-bot-settings-screen'
 import { ChatAppearanceScreen } from './chat-appearance-screen'
 import { DeviceConnectionInfo } from './device-screens'
 import { DiagnosticsScreen } from './diagnostics-screen'
+import { ServerProfilesManager } from './server-profiles-sheet'
 import { useUpdateCheck } from '../services/app-update'
 import { clearDownloads } from '../services/download-cache'
 import { browsePreference, useBrowseMemory } from '../services/browse-memory'
@@ -81,6 +82,8 @@ type SettingsDetailSubpage = 'language' | 'activityDock' | 'quickPromptAction' |
 
 export function SettingsScreen({
   active = true,
+  initialOpenServers = false,
+  onServerSwitched,
   onBack,
   onReset,
   onSigningOutChange,
@@ -89,6 +92,8 @@ export function SettingsScreen({
   onOpenAbout,
 }: {
   active?: boolean
+  initialOpenServers?: boolean
+  onServerSwitched?: () => void
   onBack: () => void
   onReset: () => void
   onSigningOutChange?: (busy: boolean) => void
@@ -97,6 +102,12 @@ export function SettingsScreen({
   onOpenAbout?: () => void
 }) {
   const config = useAppStore(state => state.config)
+  const serverProfiles = useAppStore(state => state.serverProfiles)
+  const activeServerProfileId = useAppStore(state => state.activeServerProfileId)
+  const activeServerProfile = serverProfiles.find(profile => profile.id === activeServerProfileId)
+  const serversSummary = serverProfiles.length > 1
+    ? `${activeServerProfile?.name ?? ''} (${serverProfiles.length})`.trim()
+    : (activeServerProfile?.name ?? zhCN.settings.notConfigured)
   const identity = useAppStore(state => state.identity)
   const account = useAppStore(state => state.account)
   const comfort = useBrowseMemory()
@@ -122,6 +133,7 @@ export function SettingsScreen({
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [serversOpen, setServersOpen] = useState(Boolean(initialOpenServers))
   const [networkDetailsExpanded, setNetworkDetailsExpanded] = useState(false)
   const [wideNetworkDetailsExpanded, setWideNetworkDetailsExpanded] = useState(false)
   const selectedDeviceId = useAppStore(state => state.selectedDevice?.deviceId)
@@ -176,10 +188,10 @@ export function SettingsScreen({
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const { contentMaxWidth, landscape, sheetMaxHeight, splitNav } = useResponsiveLayout()
-  const [section, setSection] = useState<SettingsSection>('general')
+  const [section, setSection] = useState<SettingsSection>(initialOpenServers ? 'account' : 'general')
   const [sectionResetKey, setSectionResetKey] = useState(0)
   const [detailSubpage, setDetailSubpage] = useState<SettingsDetailSubpage>()
-  const detailSubpageOpen = splitNav && detailSubpage !== undefined
+  const detailSubpageOpen = splitNav && (detailSubpage !== undefined || serversOpen)
   useEffect(() => {
     if (!splitNav) {
       setDetailSubpage(undefined)
@@ -195,13 +207,17 @@ export function SettingsScreen({
     setAboutOpen(false)
   }, [splitNav])
   useEffect(() => {
-    if (!active || !detailSubpageOpen) return
+    if (!active || (!detailSubpageOpen && !serversOpen)) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (serversOpen) {
+        setServersOpen(false)
+        return true
+      }
       setDetailSubpage(undefined)
       return true
     })
     return () => subscription.remove()
-  }, [active, detailSubpageOpen])
+  }, [active, detailSubpageOpen, serversOpen])
 
   const openNotificationSettings = async () => {
     if (Platform.OS === 'android' && Application.applicationId) {
@@ -333,7 +349,7 @@ export function SettingsScreen({
   )
 
   const switchColors = { trackColor: { false: colors.disabled, true: colors.primary }, thumbColor: colors.white } as const
-  const inlineSubpageOpen = (diagnosticsOpen && !onOpenDiagnostics) || (aboutOpen && !onOpenAbout) || (appearanceOpen && !onOpenAppearance)
+  const inlineSubpageOpen = (diagnosticsOpen && !onOpenDiagnostics) || (aboutOpen && !onOpenAbout) || (appearanceOpen && !onOpenAppearance) || (!splitNav && serversOpen)
 
   const fontLabel = chatAppearance.fontScale === 'sm' ? zhCN.settings.fontSizeSm
     : chatAppearance.fontScale === 'lg' ? zhCN.settings.fontSizeLg
@@ -408,7 +424,7 @@ export function SettingsScreen({
     ], busySendMode, toggleBusySendMode,
       busySendPickerOpen, setBusySendPickerOpen),
   }
-  const detailPicker = detailSubpageOpen ? detailPickers[detailSubpage] : undefined
+  const detailPicker = splitNav && detailSubpage !== undefined ? detailPickers[detailSubpage] : undefined
 
   function openSettingsDetail(id: SettingsDetailSubpage) {
     if (splitNav) setDetailSubpage(id)
@@ -599,6 +615,16 @@ export function SettingsScreen({
     <GroupCard>
       <GroupRow
         first
+        icon={Server}
+        label={zhCN.serverProfiles.manageTitle}
+        value={serversSummary}
+        chevron
+        onPress={() => {
+          setDetailSubpage(undefined)
+          setServersOpen(true)
+        }}
+      />
+      <GroupRow
         icon={Globe}
         label={zhCN.settings.server}
         value={config?.baseUrl.replace(/^https?:\/\//, '') ?? zhCN.settings.notConfigured}
@@ -676,6 +702,7 @@ export function SettingsScreen({
                     <GroupRow first icon={sections[id].icon} label={sections[id].label} selected={selected}
                       chevron={false} onPress={() => {
                         setDetailSubpage(undefined)
+                        setServersOpen(false)
                         setSectionResetKey(value => value + 1)
                         setSection(id)
                       }} />
@@ -748,7 +775,22 @@ export function SettingsScreen({
             </BlurHeaderFrame>
           </View>
         </View>
-        {detailPicker !== undefined && (
+        {serversOpen ? (
+          <View style={styles.settingsDetailSubpage}>
+            <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={zhCN.serverProfiles.manageTitle} onBack={() => setServersOpen(false)} />}>
+              <Screen key="servers">
+                <View style={styles.settingsDetailColumn}>
+                  <ServerProfilesManager
+                    onSwitched={outcome => {
+                      setServersOpen(false)
+                      if (outcome === 'switched') onServerSwitched?.()
+                    }}
+                  />
+                </View>
+              </Screen>
+            </BlurHeaderFrame>
+          </View>
+        ) : detailPicker !== undefined && (
           <View style={styles.settingsDetailSubpage}>
             <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={detailPicker.title} onBack={() => setDetailSubpage(undefined)} />}>
               <Screen key={detailSubpage}>
@@ -879,6 +921,22 @@ export function SettingsScreen({
       {appearanceOpen && !onOpenAppearance && (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, zIndex: 20 }]}>
           <ChatAppearanceScreen active={active && appearanceOpen} onBack={() => setAppearanceOpen(false)} />
+        </View>
+      )}
+      {!splitNav && serversOpen && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, zIndex: 20 }]}>
+          <BlurHeaderFrame header={<TopBar title={zhCN.serverProfiles.manageTitle} onBack={() => setServersOpen(false)} />}>
+            <Screen>
+              <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
+                <ServerProfilesManager
+                  onSwitched={outcome => {
+                    setServersOpen(false)
+                    if (outcome === 'switched') onServerSwitched?.()
+                  }}
+                />
+              </View>
+            </Screen>
+          </BlurHeaderFrame>
         </View>
       )}
     </View>

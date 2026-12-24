@@ -56,6 +56,15 @@ export function normalizeServerUrl(input: string): string {
   return url.toString().replace(/\/$/, '')
 }
 
+export function defaultServerProfileName(baseUrl: string): string {
+  try {
+    const url = new URL(normalizeServerUrl(baseUrl))
+    return url.host || baseUrl.trim()
+  } catch {
+    return baseUrl.trim()
+  }
+}
+
 // Cached routes only carry an origin. Do not infer membership from its hostname.
 export function gatewayLane(baseUrl: string, gateway: string): string {
   return gateway === baseUrl ? 'primary' : 'other'

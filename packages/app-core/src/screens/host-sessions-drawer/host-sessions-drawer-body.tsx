@@ -64,6 +64,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   onOpenAutomationTasks,
   onOpenPlugins,
   onOpenHostSwitcher,
+  onOpenServerSwitcher,
   onOpenAttentionInbox,
   onOpenSettings,
   onOpenAbout,
@@ -76,6 +77,14 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   dragActiveRef,
   onBotTabActiveChange,
 }: HostSessionsDrawerBodyProps) {
+  const activeServerName = useAppStore(state => {
+    if (state.serverProfiles.length === 0) return undefined
+    return state.serverProfiles.find(profile => profile.id === state.activeServerProfileId)?.name
+  })
+  const multiServerLabel = useAppStore(state => {
+    if (state.serverProfiles.length < 2) return undefined
+    return state.serverProfiles.find(profile => profile.id === state.activeServerProfileId)?.name
+  })
   const [backend, setBackend] = useState<AgentBackend>(
     () => useAppStore.getState().selectedSession?.backend ?? useAppStore.getState().workspaceCatalog?.backend ?? 'harness',
   )
@@ -867,6 +876,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           hasTrustedHost={store.hasTrustedHost}
           connectionPhase={store.connectionPhase}
           deviceName={store.deviceName}
+          serverLabel={multiServerLabel}
           platform={store.platform}
           footerToolbarRef={footerToolbarRef}
           colors={colors}
@@ -983,6 +993,8 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         onUnarchiveSession={store.unarchiveSession}
         onOpenPlugins={onOpenPlugins}
         onOpenAutomationTasks={onOpenAutomationTasks}
+        onOpenServerSwitcher={onOpenServerSwitcher}
+        serverSwitcherSubtitle={activeServerName}
         onOpenSettings={onOpenSettings}
         onOpenAbout={onOpenAbout}
       />

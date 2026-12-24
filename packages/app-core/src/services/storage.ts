@@ -10,7 +10,8 @@ import type { Messages } from '../locales/types'
 import zhCN from '../locales/zh-CN'
 import { isActivityDockMode, isThemePreference, normalizeChatAppearance, parseHighContrastPreference, type ActivityDockMode, type ChatAppearance, type HighContrastPreference, type ThemePreference } from '../ui/theme'
 import { isBusySendMode, isQuickPromptActionMode, type BusySendMode, type QuickPromptActionMode } from '../screens/chat/composer-gate'
-import type { AgentBackend, CodexPermissionPreset, DefaultPermissionPreset, DeviceCredentials, DeviceIdentity, RemoteDevice, ServerConfig, WorkspaceShortcut } from '../types'
+import { defaultServerProfileName } from '../lib/server-url'
+import type { AgentBackend, CodexPermissionPreset, DefaultPermissionPreset, DeviceCredentials, DeviceIdentity, RemoteDevice, ServerConfig, ServerProfile, WorkspaceShortcut } from '../types'
 
 /** Durable compaction attempt shape shared with `compaction-store`. */
 export interface StoredCompactionRecord {
@@ -23,6 +24,8 @@ export interface StoredCompactionRecord {
 
 const KEYS = {
   config: 'dshremote.server.v1',
+  serverProfiles: 'dshremote.server-profiles.v1',
+  pendingProfileCleanups: 'dshremote.server-profiles-cleanup.v1',
   identity: 'dshremote.identity.v1',
   credentials: 'dshremote.credentials.v1',
   trustedHosts: 'dshremote.trusted-hosts.v1',
@@ -57,6 +60,222 @@ const secureOptions: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 }
 
+export interface ServerProfileIndex {
+  activeProfileId?: string
+  profiles: ServerProfile[]
+  migrated?: boolean
+}
+
+const PROFILE_ID_RE = /^[a-zA-Z0-9._-]+$/
+
+let activeProfileId: string | undefined
+
+export function getActiveProfileId(): string | undefined {
+  return activeProfileId
+}
+
+export function setActiveProfileId(id: string | undefined): void {
+  if (id !== undefined && !PROFILE_ID_RE.test(id)) {
+    throw new Error('Invalid server profile id.')
+  }
+  activeProfileId = id
+}
+
+function profileKeys(id: string) {
+  if (!PROFILE_ID_RE.test(id)) {
+    throw new Error('Invalid server profile id.')
+  }
+  return {
+    identity: `dshremote.p.${id}.identity.v1`,
+    credentials: `dshremote.p.${id}.credentials.v1`,
+    trustedHosts: `dshremote.p.${id}.trusted-hosts.v1`,
+    lastConnectedDeviceId: `dshremote.p.${id}.last-device.v1`,
+    favoriteWorkspaces: `dshremote.p.${id}.favorites.v1`,
+    recentWorkspaces: `dshremote.p.${id}.recents.v1`,
+  } as const
+}
+
+function sanitizeServerProfile(value: unknown): ServerProfile | undefined {
+  if (!isRecord(value)) return undefined
+  const { id, name, baseUrl, account, loginMethod, createdAt, updatedAt } = value
+  if (typeof id !== 'string' || !PROFILE_ID_RE.test(id)) return undefined
+  if (typeof name !== 'string' || name.trim() === '') return undefined
+  if (typeof baseUrl !== 'string' || baseUrl.trim() === '') return undefined
+  const now = Date.now()
+  return {
+    id,
+    name: name.trim(),
+    baseUrl,
+    ...(typeof account === 'string' && account.trim() !== '' ? { account } : {}),
+    ...(loginMethod === 'oauth' || loginMethod === 'github-oauth' || loginMethod === 'google-oauth' || loginMethod === 'qq-oauth' || loginMethod === 'password' ? { loginMethod } : {}),
+    createdAt: typeof createdAt === 'number' && Number.isFinite(createdAt) ? createdAt : now,
+    updatedAt: typeof updatedAt === 'number' && Number.isFinite(updatedAt) ? updatedAt : now,
+  }
+}
+
+async function copySecureKey(from: string, to: string): Promise<void> {
+  const raw = await SecureStore.getItemAsync(from, secureOptions)
+  if (raw !== null) {
+    await SecureStore.setItemAsync(to, raw, secureOptions)
+  }
+}
+
+async function clearLegacyServerKeys(): Promise<void> {
+  await Promise.all([
+    KEYS.config,
+    KEYS.identity,
+    KEYS.credentials,
+    KEYS.trustedHosts,
+    KEYS.lastConnectedDeviceId,
+    KEYS.favoriteWorkspaces,
+    KEYS.recentWorkspaces,
+  ].map(key => SecureStore.deleteItemAsync(key, secureOptions)))
+}
+
+export async function clearServerConfig(): Promise<void> {
+  await SecureStore.deleteItemAsync(KEYS.config, secureOptions)
+}
+
+async function loadPendingProfileCleanups(): Promise<string[]> {
+  const stored = await readJson<unknown>(KEYS.pendingProfileCleanups)
+  if (!Array.isArray(stored)) return []
+  const seen = new Set<string>()
+  for (const item of stored) {
+    if (typeof item === 'string' && PROFILE_ID_RE.test(item)) seen.add(item)
+  }
+  return [...seen]
+}
+
+async function savePendingProfileCleanups(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) {
+    await SecureStore.deleteItemAsync(KEYS.pendingProfileCleanups, secureOptions)
+    return
+  }
+  await writeJson(KEYS.pendingProfileCleanups, [...ids])
+}
+
+async function recordPendingProfileCleanup(profileId: string): Promise<void> {
+  if (!PROFILE_ID_RE.test(profileId)) return
+  const current = await loadPendingProfileCleanups()
+  if (current.includes(profileId)) return
+  await savePendingProfileCleanups([...current, profileId])
+}
+
+async function removePendingProfileCleanup(profileId: string): Promise<void> {
+  const current = await loadPendingProfileCleanups()
+  const next = current.filter(id => id !== profileId)
+  if (next.length !== current.length) {
+    await savePendingProfileCleanups(next)
+  }
+}
+
+export async function retryPendingProfileCleanups(): Promise<void> {
+  const pending = await loadPendingProfileCleanups()
+  if (pending.length === 0) return
+  const activeIds = new Set<string>()
+  const stored = await readJson<unknown>(KEYS.serverProfiles)
+  if (isRecord(stored) && Array.isArray(stored.profiles)) {
+    for (const item of stored.profiles) {
+      if (isRecord(item) && typeof item.id === 'string' && PROFILE_ID_RE.test(item.id)) {
+        activeIds.add(item.id)
+      }
+    }
+  }
+  const remaining: string[] = []
+  for (const id of pending) {
+    if (activeIds.has(id)) continue
+    const results = await Promise.allSettled(
+      Object.values(profileKeys(id)).map(key => SecureStore.deleteItemAsync(key, secureOptions)),
+    )
+    if (results.some(result => result.status === 'rejected')) {
+      remaining.push(id)
+    }
+  }
+  await savePendingProfileCleanups(remaining)
+}
+
+export async function loadServerProfileIndex(): Promise<ServerProfileIndex> {
+  const stored = await readJson<unknown>(KEYS.serverProfiles)
+  if (isRecord(stored) && Array.isArray(stored.profiles)) {
+    const profiles = stored.profiles.flatMap(item => {
+      const profile = sanitizeServerProfile(item)
+      return profile === undefined ? [] : [profile]
+    })
+    const requestedActive = typeof stored.activeProfileId === 'string' ? stored.activeProfileId : undefined
+    const resolvedActive = requestedActive !== undefined && profiles.some(p => p.id === requestedActive)
+      ? requestedActive
+      : profiles[0]?.id
+    activeProfileId = resolvedActive
+    await retryPendingProfileCleanups().catch(() => {})
+    return {
+      ...(resolvedActive !== undefined ? { activeProfileId: resolvedActive } : {}),
+      profiles,
+      migrated: true,
+    }
+  }
+
+  const legacyConfig = await loadServerConfig()
+  if (legacyConfig === undefined || typeof legacyConfig.baseUrl !== 'string' || legacyConfig.baseUrl.trim() === '') {
+    activeProfileId = undefined
+    await retryPendingProfileCleanups().catch(() => {})
+    return { profiles: [], migrated: false }
+  }
+
+  const id = Crypto.randomUUID()
+  const target = profileKeys(id)
+  // Copy all legacy server-scoped keys before committing the profile index so an
+  // interrupted migration retries cleanly on the next launch without data loss.
+  await Promise.all([
+    copySecureKey(KEYS.identity, target.identity),
+    copySecureKey(KEYS.credentials, target.credentials),
+    copySecureKey(KEYS.trustedHosts, target.trustedHosts),
+    copySecureKey(KEYS.lastConnectedDeviceId, target.lastConnectedDeviceId),
+    copySecureKey(KEYS.favoriteWorkspaces, target.favoriteWorkspaces),
+    copySecureKey(KEYS.recentWorkspaces, target.recentWorkspaces),
+  ])
+  const now = Date.now()
+  const profile: ServerProfile = {
+    id,
+    name: defaultServerProfileName(legacyConfig.baseUrl),
+    baseUrl: legacyConfig.baseUrl,
+    ...(legacyConfig.account !== undefined ? { account: legacyConfig.account } : {}),
+    ...(legacyConfig.loginMethod !== undefined ? { loginMethod: legacyConfig.loginMethod } : {}),
+    createdAt: now,
+    updatedAt: now,
+  }
+  const index: ServerProfileIndex = { activeProfileId: id, profiles: [profile] }
+  await saveServerProfileIndex(index)
+  // Clear legacy keys once committed so deleting the migrated profile can never
+  // resurrect stale credentials or config on a subsequent launch.
+  await clearLegacyServerKeys()
+  activeProfileId = id
+  return { ...index, migrated: true }
+}
+
+export async function saveServerProfileIndex(index: ServerProfileIndex): Promise<void> {
+  await writeJson(KEYS.serverProfiles, {
+    ...(index.activeProfileId !== undefined ? { activeProfileId: index.activeProfileId } : {}),
+    profiles: index.profiles,
+  })
+}
+
+export async function clearProfileStorage(profileId: string): Promise<void> {
+  const keys = profileKeys(profileId)
+  const results = await Promise.allSettled(
+    Object.values(keys).map(key => SecureStore.deleteItemAsync(key, secureOptions)),
+  )
+  const firstFailure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+  if (firstFailure !== undefined) {
+    await recordPendingProfileCleanup(profileId).catch(() => {})
+    throw firstFailure.reason
+  }
+  await removePendingProfileCleanup(profileId).catch(() => {})
+}
+
+export async function clearLegacyCredentials(): Promise<void> {
+  await SecureStore.deleteItemAsync(KEYS.credentials, secureOptions)
+}
+
 export async function loadServerConfig(): Promise<ServerConfig | undefined> {
   return readJson<ServerConfig>(KEYS.config)
 }
@@ -65,23 +284,23 @@ export async function saveServerConfig(config: ServerConfig): Promise<void> {
   await writeJson(KEYS.config, config)
 }
 
-export async function loadOrCreateIdentity(): Promise<DeviceIdentity> {
-  const stored = await readJson<DeviceIdentity>(KEYS.identity)
+async function loadOrCreateIdentityAtKey(key: string): Promise<DeviceIdentity> {
+  const stored = await readJson<DeviceIdentity>(key)
   if (stored !== undefined) {
     const platform = Platform.OS === 'ios' ? 'ios' : 'android'
     // Repair identities created when the shared mobile client assumed Android.
     // Keep the device ID and keys so existing credentials remain valid.
     if (stored.platform !== platform) {
       stored.platform = platform
-      await writeJson(KEYS.identity, stored)
+      await writeJson(key, stored)
     }
     return stored
   }
 
-  return createDeviceIdentity()
+  return createDeviceIdentityAtKey(key)
 }
 
-export async function createDeviceIdentity(): Promise<DeviceIdentity> {
+export function generateDeviceIdentity(): DeviceIdentity {
   const platform = Platform.OS === 'ios' ? 'ios' : 'android'
   const keyPair = generateKeyPair(Crypto.getRandomBytes(32))
   const model = Device.modelName?.trim()
@@ -95,12 +314,62 @@ export async function createDeviceIdentity(): Promise<DeviceIdentity> {
     privateKey: keyPair.privateKey,
   }
   if (appId === null) identity.name = model ?? `${platformName} phone`
-  await writeJson(KEYS.identity, identity)
   return identity
 }
 
-export async function loadTrustedHosts(): Promise<RemoteDevice[]> {
-  const stored = (await readJson<Array<RemoteDevice & { publicKey?: string }>>(KEYS.trustedHosts)) ?? []
+async function createDeviceIdentityAtKey(key: string): Promise<DeviceIdentity> {
+  const identity = generateDeviceIdentity()
+  await writeJson(key, identity)
+  return identity
+}
+
+export async function saveProfileIdentity(profileId: string, identity: DeviceIdentity): Promise<void> {
+  await writeJson(profileKeys(profileId).identity, identity)
+}
+
+export async function adoptLegacyCredentialsToProfile(
+  profileId: string,
+  serverUrl: string,
+  identity?: DeviceIdentity,
+  options?: { deleteLegacy?: boolean },
+): Promise<void> {
+  const target = profileKeys(profileId)
+  if (identity !== undefined) {
+    await writeJson(target.identity, identity)
+  } else {
+    await copySecureKey(KEYS.identity, target.identity)
+  }
+  const legacyCreds = await readJson<DeviceCredentials>(KEYS.credentials)
+  if (legacyCreds !== undefined && legacyCreds.serverUrl === serverUrl) {
+    await writeJson(target.credentials, legacyCreds)
+    if (options?.deleteLegacy !== false) {
+      await SecureStore.deleteItemAsync(KEYS.credentials, secureOptions)
+    }
+  }
+}
+
+export async function loadOrCreateProfileIdentity(profileId: string): Promise<DeviceIdentity> {
+  return loadOrCreateIdentityAtKey(profileKeys(profileId).identity)
+}
+
+export async function createProfileIdentity(profileId: string): Promise<DeviceIdentity> {
+  return createDeviceIdentityAtKey(profileKeys(profileId).identity)
+}
+
+export async function loadOrCreateIdentity(): Promise<DeviceIdentity> {
+  return activeProfileId !== undefined
+    ? loadOrCreateProfileIdentity(activeProfileId)
+    : loadOrCreateIdentityAtKey(KEYS.identity)
+}
+
+export async function createDeviceIdentity(): Promise<DeviceIdentity> {
+  return activeProfileId !== undefined
+    ? createProfileIdentity(activeProfileId)
+    : createDeviceIdentityAtKey(KEYS.identity)
+}
+
+async function loadTrustedHostsAtKey(key: string): Promise<RemoteDevice[]> {
+  const stored = (await readJson<Array<RemoteDevice & { publicKey?: string }>>(key)) ?? []
   return stored.flatMap(host => {
     const identityKey = host.identityKey ?? host.publicKey
     if (identityKey === undefined || identityKey.length === 0) return []
@@ -109,37 +378,145 @@ export async function loadTrustedHosts(): Promise<RemoteDevice[]> {
   })
 }
 
-export async function loadDeviceCredentials(serverUrl: string, deviceId: string): Promise<DeviceCredentials | undefined> {
-  const credentials = await readJson<DeviceCredentials>(KEYS.credentials)
+export async function loadProfileTrustedHosts(profileId: string): Promise<RemoteDevice[]> {
+  return loadTrustedHostsAtKey(profileKeys(profileId).trustedHosts)
+}
+
+export async function loadTrustedHosts(): Promise<RemoteDevice[]> {
+  return activeProfileId !== undefined
+    ? loadProfileTrustedHosts(activeProfileId)
+    : loadTrustedHostsAtKey(KEYS.trustedHosts)
+}
+
+async function loadCredentialsAtKey(key: string, serverUrl: string, deviceId: string): Promise<DeviceCredentials | undefined> {
+  const credentials = await readJson<DeviceCredentials>(key)
   return credentials?.serverUrl === serverUrl && credentials.deviceId === deviceId ? credentials : undefined
 }
 
+export async function loadProfileCredentials(profileId: string, serverUrl: string, deviceId: string): Promise<DeviceCredentials | undefined> {
+  return loadCredentialsAtKey(profileKeys(profileId).credentials, serverUrl, deviceId)
+}
+
+export async function saveProfileCredentials(profileId: string, credentials: DeviceCredentials): Promise<void> {
+  await writeJson(profileKeys(profileId).credentials, credentials)
+}
+
+export async function clearProfileCredentials(profileId: string): Promise<void> {
+  await SecureStore.deleteItemAsync(profileKeys(profileId).credentials, secureOptions)
+}
+
+async function findProfileIdByServerUrl(serverUrl: string): Promise<string | undefined> {
+  const stored = await readJson<unknown>(KEYS.serverProfiles)
+  if (!isRecord(stored) || !Array.isArray(stored.profiles)) return undefined
+  for (const item of stored.profiles) {
+    const profile = sanitizeServerProfile(item)
+    if (profile?.baseUrl === serverUrl) return profile.id
+  }
+  return undefined
+}
+
+async function findProfileUrlById(profileId: string): Promise<string | undefined> {
+  const stored = await readJson<unknown>(KEYS.serverProfiles)
+  if (!isRecord(stored) || !Array.isArray(stored.profiles)) return undefined
+  for (const item of stored.profiles) {
+    const profile = sanitizeServerProfile(item)
+    if (profile?.id === profileId) return profile.baseUrl
+  }
+  return undefined
+}
+
+export async function loadDeviceCredentials(serverUrl: string, deviceId: string): Promise<DeviceCredentials | undefined> {
+  const stored = await readJson<unknown>(KEYS.serverProfiles)
+  if (isRecord(stored) && Array.isArray(stored.profiles)) {
+    for (const item of stored.profiles) {
+      const profile = sanitizeServerProfile(item)
+      if (profile?.baseUrl === serverUrl) {
+        return loadProfileCredentials(profile.id, serverUrl, deviceId)
+      }
+    }
+    return undefined
+  }
+  if (activeProfileId !== undefined) {
+    return loadProfileCredentials(activeProfileId, serverUrl, deviceId)
+  }
+  return loadCredentialsAtKey(KEYS.credentials, serverUrl, deviceId)
+}
+
 export async function saveDeviceCredentials(credentials: DeviceCredentials): Promise<void> {
+  const matchedProfileId = await findProfileIdByServerUrl(credentials.serverUrl)
+  if (matchedProfileId !== undefined) {
+    await saveProfileCredentials(matchedProfileId, credentials)
+    return
+  }
+  if (activeProfileId !== undefined) {
+    const activeUrl = await findProfileUrlById(activeProfileId)
+    if (activeUrl === undefined || activeUrl === credentials.serverUrl) {
+      await saveProfileCredentials(activeProfileId, credentials)
+      return
+    }
+  }
   await writeJson(KEYS.credentials, credentials)
 }
 
 export async function clearDeviceCredentials(): Promise<void> {
+  if (activeProfileId !== undefined) {
+    await clearProfileCredentials(activeProfileId)
+    return
+  }
   await SecureStore.deleteItemAsync(KEYS.credentials, secureOptions)
 }
 
+export async function trustProfileHost(profileId: string, host: RemoteDevice): Promise<void> {
+  const key = profileKeys(profileId).trustedHosts
+  const hosts = await loadTrustedHostsAtKey(key)
+  const next = [...hosts.filter(item => item.deviceId !== host.deviceId), { ...host, trusted: true }]
+  await writeJson(key, next)
+}
+
 export async function trustHost(host: RemoteDevice): Promise<void> {
-  const hosts = await loadTrustedHosts()
+  if (activeProfileId !== undefined) {
+    await trustProfileHost(activeProfileId, host)
+    return
+  }
+  const hosts = await loadTrustedHostsAtKey(KEYS.trustedHosts)
   const next = [...hosts.filter(item => item.deviceId !== host.deviceId), { ...host, trusted: true }]
   await writeJson(KEYS.trustedHosts, next)
 }
 
-export async function forgetHost(deviceId: string): Promise<void> {
-  const hosts = await loadTrustedHosts()
-  await writeJson(KEYS.trustedHosts, hosts.filter(host => host.deviceId !== deviceId))
-  const lastConnectedDeviceId = await loadLastConnectedDeviceId()
-  if (lastConnectedDeviceId === deviceId) await clearLastConnectedDeviceId()
+export async function forgetProfileHost(profileId: string, deviceId: string): Promise<void> {
+  const keys = profileKeys(profileId)
+  const hosts = await loadTrustedHostsAtKey(keys.trustedHosts)
+  await writeJson(keys.trustedHosts, hosts.filter(host => host.deviceId !== deviceId))
+  const lastConnectedDeviceId = await loadProfileLastConnectedDeviceId(profileId)
+  if (lastConnectedDeviceId === deviceId) await clearProfileLastConnectedDeviceId(profileId)
 }
 
-export async function loadLastConnectedDeviceId(): Promise<string | undefined> {
-  const stored = await readJson<{ deviceId?: unknown }>(KEYS.lastConnectedDeviceId)
+export async function forgetHost(deviceId: string): Promise<void> {
+  if (activeProfileId !== undefined) {
+    await forgetProfileHost(activeProfileId, deviceId)
+    return
+  }
+  const hosts = await loadTrustedHostsAtKey(KEYS.trustedHosts)
+  await writeJson(KEYS.trustedHosts, hosts.filter(host => host.deviceId !== deviceId))
+  const lastConnectedDeviceId = await loadLastConnectedDeviceIdAtKey(KEYS.lastConnectedDeviceId)
+  if (lastConnectedDeviceId === deviceId) await SecureStore.deleteItemAsync(KEYS.lastConnectedDeviceId, secureOptions)
+}
+
+async function loadLastConnectedDeviceIdAtKey(key: string): Promise<string | undefined> {
+  const stored = await readJson<{ deviceId?: unknown }>(key)
   return typeof stored?.deviceId === 'string' && stored.deviceId.trim() !== ''
     ? stored.deviceId.trim()
     : undefined
+}
+
+export async function loadProfileLastConnectedDeviceId(profileId: string): Promise<string | undefined> {
+  return loadLastConnectedDeviceIdAtKey(profileKeys(profileId).lastConnectedDeviceId)
+}
+
+export async function loadLastConnectedDeviceId(): Promise<string | undefined> {
+  return activeProfileId !== undefined
+    ? loadProfileLastConnectedDeviceId(activeProfileId)
+    : loadLastConnectedDeviceIdAtKey(KEYS.lastConnectedDeviceId)
 }
 
 async function gatewayStorageKey(scope: string): Promise<string> {
@@ -179,29 +556,75 @@ export async function saveHostGateway(scope: string, origin: string | null): Pro
   else await SecureStore.setItemAsync(key, JSON.stringify({ origin, savedAt: Date.now() }), secureOptions)
 }
 
+export async function saveProfileLastConnectedDeviceId(profileId: string, deviceId: string): Promise<void> {
+  const trimmed = deviceId.trim()
+  if (trimmed === '') return
+  await writeJson(profileKeys(profileId).lastConnectedDeviceId, { deviceId: trimmed })
+}
+
+export async function clearProfileLastConnectedDeviceId(profileId: string): Promise<void> {
+  await SecureStore.deleteItemAsync(profileKeys(profileId).lastConnectedDeviceId, secureOptions)
+}
+
 export async function saveLastConnectedDeviceId(deviceId: string): Promise<void> {
+  if (activeProfileId !== undefined) {
+    await saveProfileLastConnectedDeviceId(activeProfileId, deviceId)
+    return
+  }
   const trimmed = deviceId.trim()
   if (trimmed === '') return
   await writeJson(KEYS.lastConnectedDeviceId, { deviceId: trimmed })
 }
 
 export async function clearLastConnectedDeviceId(): Promise<void> {
+  if (activeProfileId !== undefined) {
+    await clearProfileLastConnectedDeviceId(activeProfileId)
+    return
+  }
   await SecureStore.deleteItemAsync(KEYS.lastConnectedDeviceId, secureOptions)
 }
 
+export async function loadProfileFavoriteWorkspaces(profileId: string): Promise<WorkspaceShortcut[]> {
+  return loadWorkspaceShortcuts(profileKeys(profileId).favoriteWorkspaces)
+}
+
+export async function saveProfileFavoriteWorkspaces(profileId: string, items: readonly WorkspaceShortcut[]): Promise<void> {
+  await writeJson(profileKeys(profileId).favoriteWorkspaces, { items })
+}
+
+export async function loadProfileRecentWorkspaces(profileId: string): Promise<WorkspaceShortcut[]> {
+  return loadWorkspaceShortcuts(profileKeys(profileId).recentWorkspaces)
+}
+
+export async function saveProfileRecentWorkspaces(profileId: string, items: readonly WorkspaceShortcut[]): Promise<void> {
+  await writeJson(profileKeys(profileId).recentWorkspaces, { items })
+}
+
 export async function loadFavoriteWorkspaces(): Promise<WorkspaceShortcut[]> {
-  return loadWorkspaceShortcuts(KEYS.favoriteWorkspaces)
+  return activeProfileId !== undefined
+    ? loadProfileFavoriteWorkspaces(activeProfileId)
+    : loadWorkspaceShortcuts(KEYS.favoriteWorkspaces)
 }
 
 export async function saveFavoriteWorkspaces(items: readonly WorkspaceShortcut[]): Promise<void> {
+  if (activeProfileId !== undefined) {
+    await saveProfileFavoriteWorkspaces(activeProfileId, items)
+    return
+  }
   await writeJson(KEYS.favoriteWorkspaces, { items })
 }
 
 export async function loadRecentWorkspaces(): Promise<WorkspaceShortcut[]> {
-  return loadWorkspaceShortcuts(KEYS.recentWorkspaces)
+  return activeProfileId !== undefined
+    ? loadProfileRecentWorkspaces(activeProfileId)
+    : loadWorkspaceShortcuts(KEYS.recentWorkspaces)
 }
 
 export async function saveRecentWorkspaces(items: readonly WorkspaceShortcut[]): Promise<void> {
+  if (activeProfileId !== undefined) {
+    await saveProfileRecentWorkspaces(activeProfileId, items)
+    return
+  }
   await writeJson(KEYS.recentWorkspaces, { items })
 }
 
@@ -462,7 +885,83 @@ const LEGACY_KEYS = [
 ] as const
 
 export async function clearLocalData(): Promise<void> {
-  await Promise.all([...Object.values(KEYS), ...LEGACY_KEYS].map(key => SecureStore.deleteItemAsync(key, secureOptions)))
+  const profileIds = new Set<string>()
+  if (activeProfileId !== undefined && PROFILE_ID_RE.test(activeProfileId)) {
+    profileIds.add(activeProfileId)
+  }
+  // Read both tracking indexes fail-closed before deleting anything so a read
+  // error cannot drop the only record of residual per-profile credentials.
+  const stored = await readJson<unknown>(KEYS.serverProfiles)
+  if (isRecord(stored) && Array.isArray(stored.profiles)) {
+    for (const item of stored.profiles) {
+      if (isRecord(item) && typeof item.id === 'string' && PROFILE_ID_RE.test(item.id)) {
+        profileIds.add(item.id)
+      }
+    }
+  }
+  for (const id of await loadPendingProfileCleanups()) {
+    profileIds.add(id)
+  }
+
+  let firstFailure: unknown
+  let hasFailure = false
+  const recordFailure = (reason: unknown) => {
+    if (!hasFailure) {
+      hasFailure = true
+      firstFailure = reason
+    }
+  }
+
+  // Phase 1: delete all per-profile keys before touching tracking keys.
+  const failedProfileIds: string[] = []
+  for (const id of profileIds) {
+    const results = await Promise.allSettled(
+      Object.values(profileKeys(id)).map(key => SecureStore.deleteItemAsync(key, secureOptions)),
+    )
+    let profileFailed = false
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        profileFailed = true
+        recordFailure(result.reason)
+      }
+    }
+    if (profileFailed) failedProfileIds.push(id)
+  }
+
+  // Phase 2: delete non-tracking global and legacy keys.
+  const nonTrackingKeys = [...Object.values(KEYS), ...LEGACY_KEYS]
+    .filter(key => key !== KEYS.serverProfiles && key !== KEYS.pendingProfileCleanups)
+  const globalResults = await Promise.allSettled(
+    nonTrackingKeys.map(key => SecureStore.deleteItemAsync(key, secureOptions)),
+  )
+  for (const result of globalResults) {
+    if (result.status === 'rejected') recordFailure(result.reason)
+  }
+
+  // Phase 3: retain failed profile IDs until every per-profile key is gone.
+  if (failedProfileIds.length > 0) {
+    let persistedPending = false
+    try {
+      await savePendingProfileCleanups(failedProfileIds)
+      persistedPending = true
+    } catch (reason) {
+      recordFailure(reason)
+    }
+    if (persistedPending) {
+      await SecureStore.deleteItemAsync(KEYS.serverProfiles, secureOptions).catch(() => {})
+    }
+    activeProfileId = undefined
+    throw firstFailure
+  }
+
+  const trackingResults = await Promise.allSettled(
+    [KEYS.serverProfiles, KEYS.pendingProfileCleanups].map(key => SecureStore.deleteItemAsync(key, secureOptions)),
+  )
+  for (const result of trackingResults) {
+    if (result.status === 'rejected') recordFailure(result.reason)
+  }
+  activeProfileId = undefined
+  if (hasFailure) throw firstFailure
 }
 
 /** Persisted compaction attempts keyed by Host scope and Session id. */

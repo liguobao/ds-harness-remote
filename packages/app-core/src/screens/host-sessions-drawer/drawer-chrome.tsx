@@ -219,6 +219,7 @@ export interface DrawerHostFooterProps {
   hasTrustedHost: boolean
   connectionPhase: string
   deviceName?: string
+  serverLabel?: string
   platform?: string
   footerToolbarRef: RefObject<View | null>
   colors: ThemeColors
@@ -254,6 +255,7 @@ export function DrawerHostFooter({
   hasTrustedHost,
   connectionPhase,
   deviceName,
+  serverLabel,
   platform,
   footerToolbarRef,
   colors,
@@ -304,6 +306,9 @@ export function DrawerHostFooter({
         >
           <View style={[styles.hostFooterNameRow, inline && styles.inlineHostNameRow]}>
             <Text numberOfLines={inline ? undefined : 1} style={styles.hostFooterName}>{hostTitle}</Text>
+            {serverLabel !== undefined && (
+              <Text numberOfLines={1} style={styles.hostFooterServer}>{serverLabel}</Text>
+            )}
           </View>
           <View style={styles.hostFooterStatusRow}>
             <View style={[styles.hostFooterDot, { backgroundColor: hostStatusDotColor }]} />
