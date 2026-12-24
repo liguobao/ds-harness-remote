@@ -66,6 +66,8 @@ export interface FollowState {
   queue: AsyncValueQueue
   nextSeq: number
   turn: number
+  step: number
+  stepMessageId?: string
   stepOpen: boolean
   startedItems: Set<string>
   completedItems: Set<string>

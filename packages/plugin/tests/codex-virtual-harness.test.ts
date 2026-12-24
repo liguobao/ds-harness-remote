@@ -680,6 +680,71 @@ describe('CodexVirtualHarness', () => {
     }
   })
 
+  it('preserves intermediate Codex replies as distinct DSH steps across tools, follow and replay', async () => {
+    const items = [
+      { id: 'progress', type: 'agentMessage', phase: 'commentary', text: 'Checking' },
+      { id: 'command', type: 'commandExecution', command: 'pwd', status: 'completed' },
+      { id: 'update', type: 'agentMessage', phase: 'commentary', text: 'Found it' },
+      { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: 'Done' },
+    ]
+    const turn = { id: 'multi', status: 'completed', items }
+    const thread = { id: 'thr_multi', cwd: '/workspace/repo', turns: [turn] }
+    const expected = [
+      ['step/start', 1], ['assistant/message', 1], ['tool/call', 1], ['tool/result', 1],
+      ['step/end', 1], ['step/start', 2], ['assistant/message', 2],
+      ['step/end', 2], ['step/start', 3], ['assistant/message', 3], ['step/end', 3],
+    ]
+    await runScenarios((['legacy', 'v3'] as const).map(generation => ({
+      name: generation,
+      run: async () => {
+        const history = projectCodexNativeHistory(thread, 'codex:thr_multi', generation)
+        const coordinates = history.entries.slice(1, -1).map(({ event }) =>
+          [event.type, (event.data as { step: number }).step])
+        expect(coordinates).toEqual(expected)
+        const client = fakeCodex([{ ...thread, turns: [{ ...turn, status: 'inProgress', items: items.slice(0, 3) }] }])
+        const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, generation)
+        const controller = new AbortController()
+        try {
+          const stream = await target.open('session/follow', { args: { request: {
+            address: { kind: 'session', sessionId: 'codex:thr_multi' },
+          } } }, controller.signal)
+          const iterator = stream[Symbol.asyncIterator]()
+          const snapshot = (await iterator.next()).value
+          expect(snapshot.records.at(-1).event.data).toMatchObject({ step: 2, message: { id: 'update' } })
+          client.emit('thr_multi', { method: 'item/agentMessage/delta', params: {
+            turnId: turn.id, itemId: 'answer', delta: 'Done',
+          } })
+          client.emit('thr_multi', { method: 'turn/completed', params: { turn } })
+          for (const [type, step] of expected.slice(7, 9)) {
+            expect((await iterator.next()).value.event).toMatchObject({ type, data: { step } })
+          }
+          const start = (await iterator.next()).value
+          expect(generation === 'v3' ? start.frame : start.event.data).toMatchObject({ step: 3 })
+          const settled = []
+          for (;;) {
+            const { event } = (await iterator.next()).value
+            if (event?.type === 'turn/end') break
+            if (event) expect(event.type).not.toMatch(/^tool\//u)
+            if (event?.type === 'assistant/message') settled.push(event.data)
+          }
+          expect(settled).toMatchObject([{ step: 3, message: { id: 'answer', content: [{ text: 'Done' }] } }])
+
+          client.emit('thr_multi', { method: 'turn/started', params: { turn: { id: 'fresh', items: [] } } })
+          for (const item of items) client.emit('thr_multi', { method: 'item/completed', params: { turnId: 'fresh', item } })
+          client.emit('thr_multi', { method: 'turn/completed', params: { turn: { ...turn, id: 'fresh' } } })
+          expect((await iterator.next()).value.event.type).toBe('turn/start')
+          for (const [type, step] of expected) {
+            expect((await iterator.next()).value.event).toMatchObject({ type, data: { turn: 2, step } })
+          }
+          expect((await iterator.next()).value.event.type).toBe('turn/end')
+        } finally {
+          controller.abort()
+          await target.close()
+        }
+      },
+    })))
+  })
+
   it('emits Session V3 history, replacements, and assistant stream frames for v0.1.5', async () => {
     const sessionSurface = await import('@deepseek-ai/dsh-session/types') as unknown as {
       validateSurfaceMetadata(event: unknown): void

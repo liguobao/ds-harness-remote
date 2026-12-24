@@ -91650,9 +91650,20 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     const nativeTurnId = typeof turn.id === "string" && turn.id.length > 0 ? turn.id : void 0;
     const time3 = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now();
     append("turn/start", { turn: turnNumber, ...nativeTurnId === void 0 ? {} : { nativeTurnId } }, time3);
-    append("step/start", { turn: turnNumber, step: 1 }, time3);
+    let step = 1;
+    let hasMessage = false;
+    append("step/start", { turn: turnNumber, step }, time3);
     for (let itemIndex = 0; itemIndex < turnItems.length; itemIndex += 1) {
       const item = turnItems[itemIndex];
+      if (isAssistantItem(item.type)) {
+        if (hasMessage) {
+          const boundary = normalizeTime(item.createdAt) || time3;
+          append("step/end", { turn: turnNumber, step }, boundary);
+          step += 1;
+          append("step/start", { turn: turnNumber, step }, boundary);
+        }
+        hasMessage = true;
+      }
       let toolCallSeq;
       const turnModel = projectCodexModel(turn);
       const selection = turnModel.model === void 0 ? fallbackSelection : {
@@ -91663,7 +91674,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
       for (const event2 of itemEvents(
         item,
         turnNumber,
-        1,
+        step,
         void 0,
         selection,
         sessionId,
@@ -91689,7 +91700,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     }
     finalReply?.push(...toolImages);
     if (turnActive) continue;
-    append("step/end", { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
+    append("step/end", { turn: turnNumber, step }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
     append("turn/end", {
       turn: turnNumber,
       ...nativeTurnId === void 0 ? {} : { nativeTurnId },
@@ -91802,6 +91813,9 @@ function adaptCodexHistoryPage(value, sessionGeneration) {
     header: { ...header, version: 3, isSeeded: sourceHeader.isSeeded === true },
     records
   };
+}
+function isAssistantItem(type) {
+  return type === "agentMessage" || type === "reasoning" || type === "plan" || type === "error";
 }
 function itemEvents(item, turn, step, requestId2, selection = modelSelection(), sessionId = CODEX_SESSION_PREFIX, supplementalImages = [], cacheToolImages) {
   const type = string4(item.type);
@@ -92184,6 +92198,7 @@ var CodexLiveProjection = class {
       queue,
       nextSeq: history2.cursor + 1,
       turn: history2.nextTurn,
+      step: 1,
       stepOpen: history2.activeTurnId !== void 0,
       goalActive: history2.goalActive,
       startedItems: /* @__PURE__ */ new Set(),
@@ -92199,6 +92214,25 @@ var CodexLiveProjection = class {
       requestId: this.context.pendingRequestIds.get(sessionId),
       ...history2.activeTurnId === void 0 ? {} : { activeTurnId: history2.activeTurnId }
     };
+    if (follow.stepOpen) {
+      for (const { event: event2 } of history2.records) {
+        const data2 = record5(event2.data);
+        if (data2.turn !== follow.turn) continue;
+        follow.step = integer2(data2.step) ?? follow.step;
+        if (event2.type === "tool/result") {
+          const callId2 = string4(record5(record5(data2.message).source).callId);
+          if (callId2 !== void 0) {
+            follow.startedItems.add(callId2);
+            follow.liveToolResultSeq.set(callId2, event2.seq);
+          }
+        }
+        if (event2.type !== "assistant/message") continue;
+        for (const id7 of follow.liveToolResultSeq.keys()) follow.completedItems.add(id7);
+        follow.liveToolResultSeq.clear();
+        if (follow.stepMessageId !== void 0) follow.completedItems.add(follow.stepMessageId);
+        follow.stepMessageId = string4(record5(data2.message).id);
+      }
+    }
     this.context.follows.add(follow);
     queue.push({
       type: "snapshot",
@@ -92306,6 +92340,7 @@ var CodexLiveProjection = class {
           this.context.nextProjectionSeq()
         );
       }
+      if (follow.stepOpen && follow.activeTurnId !== void 0 && turn.id === follow.activeTurnId) return;
       this.endAssistantAttempt(follow, { kind: "abandoned" });
       this.resetLiveTurn(follow);
       follow.turn += 1;
@@ -92313,7 +92348,7 @@ var CodexLiveProjection = class {
       follow.requestId = this.context.pendingRequestIds.get(follow.sessionId);
       follow.stepOpen = true;
       this.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
+      this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.step });
       this.context.emitRemoteEvent("api-session/status", [follow.sessionId, true]);
       for (const item of array2(turn.items)) this.acceptCompletedItem(follow, record5(item), false);
       return;
@@ -92463,7 +92498,7 @@ var CodexLiveProjection = class {
       this.closeAllStreamBlocks(follow);
       if (follow.streamActive) this.finishStream(follow);
       this.endAssistantAttempt(follow, { kind: "abandoned" });
-      this.pushEvent(follow, "step/end", { turn: follow.turn, step: 1 });
+      this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
       follow.stepOpen = false;
     }
     this.pushEvent(follow, "turn/end", { turn: follow.turn, reason: turnEndReason(turn) });
@@ -92479,15 +92514,16 @@ var CodexLiveProjection = class {
     if (follow.completedItems.has(itemId)) return;
     const type = string4(item.type);
     if (type === "agentMessage" && !settleAssistant) return;
+    if (isAssistantItem(type)) this.prepareAssistantStep(follow, itemId);
     follow.completedItems.add(itemId);
     this.closeItemStreamBlocks(follow, itemId, itemText2(item));
-    if (type === "agentMessage" && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow);
+    if (isAssistantItem(type) && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow);
     const supplementalImages = type === "agentMessage" ? follow.pendingToolImages : [];
     let assistantMessageSeq;
     for (const event2 of itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
@@ -92504,7 +92540,8 @@ var CodexLiveProjection = class {
         if (event2.type === "assistant/message") assistantMessageSeq = seq;
       }
     }
-    if (type === "agentMessage" && assistantMessageSeq !== void 0) {
+    if (assistantMessageSeq !== void 0) {
+      follow.stepMessageId = itemId;
       this.endAssistantAttempt(follow, {
         kind: "committed",
         eventType: "assistant/message",
@@ -92550,9 +92587,19 @@ var CodexLiveProjection = class {
       this.context.imageAttachments.set(attachmentId, { sessionId, attachment, data: data2 });
     }
   }
+  prepareAssistantStep(follow, itemId) {
+    if (follow.stepMessageId === void 0 || follow.stepMessageId === itemId) return;
+    follow.completedItems.add(follow.stepMessageId);
+    this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
+    follow.step += 1;
+    follow.stepMessageId = void 0;
+    follow.nextBlockIndex = 0;
+    this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.step });
+  }
   ensureStreamBlock(follow, key, itemId, kind) {
     const current = follow.streamedBlocks.get(key);
     if (current !== void 0) return current;
+    this.prepareAssistantStep(follow, itemId);
     const block = { itemId, index: follow.nextBlockIndex++, kind, text: "" };
     follow.streamedBlocks.set(key, block);
     follow.streamActive = true;
@@ -92596,7 +92643,7 @@ var CodexLiveProjection = class {
   }
   pushAssistantChunk(follow, chunk) {
     if (this.context.sessionGeneration !== "v3") {
-      this.pushEvent(follow, "assistant/chunk", { turn: follow.turn, step: 1, chunk });
+      this.pushEvent(follow, "assistant/chunk", { turn: follow.turn, step: follow.step, chunk });
       return;
     }
     let attempt = follow.assistantAttempt;
@@ -92617,7 +92664,7 @@ var CodexLiveProjection = class {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: 1
+          step: follow.step
         }
       });
     }
@@ -92663,7 +92710,7 @@ var CodexLiveProjection = class {
     const call2 = itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId
@@ -92676,7 +92723,7 @@ var CodexLiveProjection = class {
   emitToolResult(follow, item, resultText) {
     const itemId = string4(item.id);
     if (itemId === void 0) return;
-    const result = toolResultEvent(item, follow.turn, 1, itemId, resultText);
+    const result = toolResultEvent(item, follow.turn, follow.step, itemId, resultText);
     this.pushToolResult(follow, itemId, result);
   }
   pushToolResult(follow, itemId, event2) {
@@ -92692,6 +92739,8 @@ var CodexLiveProjection = class {
     follow.liveToolResultSeq.set(itemId, seq);
   }
   resetLiveTurn(follow) {
+    follow.step = 1;
+    follow.stepMessageId = void 0;
     follow.startedItems.clear();
     follow.completedItems.clear();
     follow.streamedBlocks.clear();

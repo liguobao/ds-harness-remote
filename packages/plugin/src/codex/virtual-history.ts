@@ -119,9 +119,22 @@ export function projectCodexNativeHistory(
     const nativeTurnId = typeof turn.id === 'string' && turn.id.length > 0 ? turn.id : undefined
     const time = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now()
     append('turn/start', { turn: turnNumber, ...(nativeTurnId === undefined ? {} : { nativeTurnId }) }, time)
-    append('step/start', { turn: turnNumber, step: 1 }, time)
+    let step = 1
+    let hasMessage = false
+    append('step/start', { turn: turnNumber, step }, time)
     for (let itemIndex = 0;itemIndex < turnItems.length;itemIndex += 1) {
       const item = turnItems[itemIndex]!
+      // DSH settles one assistant node per (turn, step). Keep intervening
+      // tool calls with their preceding message until the next reply starts.
+      if (isAssistantItem(item.type)) {
+        if (hasMessage) {
+          const boundary = normalizeTime(item.createdAt) || time
+          append('step/end', { turn: turnNumber, step }, boundary)
+          step += 1
+          append('step/start', { turn: turnNumber, step }, boundary)
+        }
+        hasMessage = true
+      }
       let toolCallSeq: number | undefined
       const turnModel = projectCodexModel(turn)
       const selection: CodexModelSelection = turnModel.model === undefined
@@ -134,7 +147,7 @@ export function projectCodexNativeHistory(
       for (const event of itemEvents(
         item,
         turnNumber,
-        1,
+        step,
         undefined,
         selection,
         sessionId,
@@ -164,7 +177,7 @@ export function projectCodexNativeHistory(
     // attachment IDs and the Host never decodes a second copy of the image.
     finalReply?.push(...toolImages)
     if (turnActive) continue
-    append('step/end', { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
+    append('step/end', { turn: turnNumber, step }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
     append('turn/end', {
       turn: turnNumber,
       ...(nativeTurnId === undefined ? {} : { nativeTurnId }),
@@ -312,6 +325,10 @@ export function adaptCodexHistoryPage(value: unknown, sessionGeneration: Harness
     header: { ...header, version: 3, isSeeded: sourceHeader.isSeeded === true },
     records,
   }
+}
+
+export function isAssistantItem(type: unknown): boolean {
+  return type === 'agentMessage' || type === 'reasoning' || type === 'plan' || type === 'error'
 }
 
 export function itemEvents(
