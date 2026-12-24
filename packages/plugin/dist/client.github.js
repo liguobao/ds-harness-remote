@@ -7543,9 +7543,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       ".dshRemotePageActions>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dshRemotePageActions>button:active:not(:disabled){background:var(--dsw-alias-border-l2)}.dshRemotePageActions>button:disabled{opacity:.5;cursor:default}",
       `.dshRemotePage:focus { outline:none }
     .dshRemotePageActions>button { color:var(--dsw-alias-label-secondary); border-radius:10px }
-    .dshRemotePageRefresh span { display:none }
-    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack{width:auto;min-width:0;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500}
-    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);color:var(--dsw-alias-label-primary)}`,
+    .dshRemotePageRefresh span { display:none }`,
       "@keyframes dshRemoteRefresh{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:no-preference){.dshRemotePageRefresh[aria-busy=true] svg{animation:dshRemoteRefresh 1s linear infinite}}",
       ".dshRemotePageBody{padding:20px 22px 22px;overflow:auto;display:flex;flex-direction:column;gap:18px}.dshRemotePageBody button{font:inherit;color:inherit}",
       ".dshRemotePageTitleRow{display:flex;align-items:center;gap:10px;min-width:0}.dshRemotePageTitleRow>strong{min-width:0;flex:0 1 auto}.dshRemoteStarLink{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:400;text-decoration:none}.dshRemoteStarLink:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}.dshRemoteStarLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;border-radius:3px}",
@@ -8045,12 +8043,12 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     .dshRemoteAccountPlan { color: var(--dsw-alias-label-primary); text-decoration: underline; }
     @media (max-width: 760px) { .dshRemoteAccountPlanCopy { display: none; } }
     .dshRemoteAccountFooter :is(a,button:enabled):hover { color: var(--dsw-alias-label-primary); text-decoration: underline; }
-    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemoteAccountExit) {
+    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemoteAccountExit,.dshRemotePageBack) {
       display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:0 12px;
       border:1px solid transparent; border-radius:9px; color:var(--dsw-alias-label-secondary);
       font-size:13px; font-weight:500; line-height:1.2; white-space:nowrap; transition:background .16s,color .16s;
     }
-    .dshRemotePage .dshRemoteAccountSettings:enabled:hover {
+    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemotePageBack):enabled:hover {
       background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); text-decoration:none;
     }
     .dshRemotePage .dshRemoteAccountExit { color:var(--dsw-alias-state-error-primary); }
@@ -8066,7 +8064,10 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     .dshRemotePage.hasSelectedHost>.dshRemotePageBody { min-height:0; gap:12px; overflow-wrap:anywhere }
     .dshRemotePage.hasSelectedHost .dshRemotePageBody>p { flex:none; font-size:13px; line-height:1.5 }
     .dshRemoteBrowser { display:flex; flex-direction:column; min-height:0; flex:1 1 auto; font-size:14px; line-height:1.5 }
-    .dshRemoteWorkspaceLists { overflow:auto; min-height:120px; overscroll-behavior:contain }
+    .dshRemoteWorkspaceLists {
+      overflow:auto; min-height:120px; overscroll-behavior:contain;
+      margin-inline-end:-12px; padding-inline-end:12px;
+    }
     .dshRemoteBrowser :is(button,input):focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:-2px }
     .dshRemoteBrowser :is(button,input):disabled { opacity:.55; cursor:default }
     .dshRemoteBrowser :is(.dshRemoteWorkspaceHeading,.dshRemoteWorkspaceSourceHeading) {
@@ -8126,7 +8127,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     @media(max-width:460px) { .dshRemoteOpenBar>button { width:100% } }
     @media(max-height:440px) {
       .dshRemotePage.hasSelectedHost .dshRemoteBrowser { flex:none }
-      .dshRemoteWorkspaceLists { overflow:visible; min-height:0 }
+      .dshRemoteWorkspaceLists { overflow:visible; min-height:0; margin-inline-end:0; padding-inline-end:0 }
     }`,
       ".dshRemoteDevelopmentSettings{width:100%;margin:0}.dshRemoteDevelopmentSettings .dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin:8px 0}.dshRemoteDevelopmentSettings .dshRemotePathField>label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}",
       ".dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin-top:20px}.dshRemotePathField>span{font-size:13px;font-weight:600}.dshRemotePathField>input{min-height:40px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:inherit;padding:0 12px;font:inherit}.dshRemotePathField>small{color:var(--dsw-alias-label-secondary)}",
