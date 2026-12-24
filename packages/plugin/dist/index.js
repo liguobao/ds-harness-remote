@@ -72382,6 +72382,7 @@ var NqHandshake = class {
     return p;
   }
   mapDh(t) {
+    const dh = this.config.dh ?? x25519Dh;
     const needS = (kp) => {
       if (!kp) {
         throw new HandshakeError("MissingMaterial");
@@ -72397,21 +72398,21 @@ var NqHandshake = class {
     let ss;
     try {
       if (t === 2) {
-        ss = x25519Dh(needS(this.e).secretKey, needB(this.re));
+        ss = dh(needS(this.e).secretKey, needB(this.re));
       } else if (t === 3) {
         if (this.isInitiator()) {
-          ss = x25519Dh(needS(this.e).secretKey, needB(this.rs));
+          ss = dh(needS(this.e).secretKey, needB(this.rs));
         } else {
-          ss = x25519Dh(needS(this.s).secretKey, needB(this.re));
+          ss = dh(needS(this.s).secretKey, needB(this.re));
         }
       } else if (t === 4) {
         if (this.isInitiator()) {
-          ss = x25519Dh(needS(this.s).secretKey, needB(this.re));
+          ss = dh(needS(this.s).secretKey, needB(this.re));
         } else {
-          ss = x25519Dh(needS(this.e).secretKey, needB(this.rs));
+          ss = dh(needS(this.e).secretKey, needB(this.rs));
         }
       } else if (t === 5) {
-        ss = x25519Dh(needS(this.s).secretKey, needB(this.rs));
+        ss = dh(needS(this.s).secretKey, needB(this.rs));
       } else {
         throw new Error("mapDh");
       }
@@ -74404,6 +74405,16 @@ var NoiseIkSession = class {
     const initiator = options.role === "initiator";
     const encryptChaChaPoly = options.encryptChaChaPoly ?? defaultNodeChaChaEncryptor();
     const decryptChaChaPoly = options.decryptChaChaPoly ?? defaultNodeChaChaDecryptor();
+    const rng = options.random ?? randomBytes;
+    const provider = options.x25519;
+    const dh = provider && ((secret, peer) => {
+      const result = provider(secret, peer);
+      if (!(result instanceof Uint8Array) || result.byteLength !== 32 || constantTimeEqual(result, new Uint8Array(32))) {
+        throw new NoiseSessionError("INVALID_DH_OUTPUT", "Invalid X25519 output.");
+      }
+      return result;
+    });
+    const ephemeral = dh ? rng(32) : void 0;
     this.handshake = new NqHandshake(noiseIk(), {
       prologue: Uint8Array.from(options.prologue),
       initiator,
@@ -74438,7 +74449,11 @@ var NoiseIkSession = class {
         } : {}
       } : chachaPoly,
       hash: sha256H,
-      rng: options.random ?? randomBytes
+      rng,
+      ...dh && ephemeral ? {
+        dh,
+        e: { secretKey: ephemeral, publicKey: dh(ephemeral, Uint8Array.of(9, ...new Uint8Array(31))) }
+      } : {}
     });
     if (this.handshake.getName() !== NOISE_IK_PROTOCOL) {
       throw new NoiseSessionError("NOISE_SUITE_MISMATCH", "The Noise provider selected an unexpected cipher suite.");

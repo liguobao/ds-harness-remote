@@ -85,6 +85,7 @@
       "source-map-js@1": "^1.2.2"
     },
     "patchedDependencies": {
+      "@lukeburns/clatterjs@1.0.0": "patches/clatterjs@1.0.0.patch",
       "react-native@0.86.2": "patches/react-native@0.86.2.patch",
       "react-native-webview@13.16.1": "patches/react-native-webview@13.16.1.patch",
       "react-native-safe-area-context@5.7.0": "patches/react-native-safe-area-context@5.7.0.patch",
