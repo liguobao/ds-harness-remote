@@ -789,17 +789,24 @@ export class AcpRemoteGateway {
       const requestedBackend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
       const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend)
       assertCurrent()
+      // Keep activity local to the Host. Older clients consume the same rows.
+      const activity = new Map<string, number>()
+      const byActivity = (a: { path: string }, b: { path: string }) =>
+        (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0)
       const merged = new Map<string, { path: string; title: string; sessionCount?: number }>()
       for (const item of persisted) {
         const canonical = await this.requireExistingDirectory(item.path).catch(() => undefined)
         assertCurrent()
         if (!canonical || deletedPaths.has(canonical)) continue
+        activity.set(canonical, Date.parse(item.updatedAt) || 0)
         merged.set(canonical, { path: canonical, title: item.title ?? (basename(canonical) || 'workspace') })
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend)
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue
+          const updatedAt = Date.parse(item.updatedAt ?? '') || 0
+          if (updatedAt > (activity.get(item.cwd) ?? 0)) activity.set(item.cwd, updatedAt)
           if (!merged.has(item.cwd)) {
             merged.set(item.cwd, { path: item.cwd, title: basename(item.cwd) || 'workspace' })
           }
@@ -814,7 +821,7 @@ export class AcpRemoteGateway {
           }
           return [...defaultCandidates].map(path => ({ path, title: basename(path) || 'workspace' }))
         }
-        return [...merged.values()]
+        return [...merged.values()].sort(byActivity)
       }
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
@@ -845,6 +852,8 @@ export class AcpRemoteGateway {
           try {
             const sessions = await discoverAntigravitySessions(entry.path, 100)
             sessionCount = sessions.length
+            const latest = sessions[0]?.updatedAt
+            if (latest !== undefined && latest > (activity.get(entry.path) ?? 0)) activity.set(entry.path, latest)
           } catch {
             // ignore
           }
@@ -855,7 +864,7 @@ export class AcpRemoteGateway {
           ...(sessionCount > 0 ? { sessionCount } : {}),
         }
       }))
-      return results
+      return results.sort(byActivity)
     }
 
     if (call.method === 'dsh/sessionList') {

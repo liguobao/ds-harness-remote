@@ -2511,6 +2511,8 @@ describe('AcpRemoteGateway', () => {
           return {
             sessions: [
               { sessionId: 's-uri', cwd: fileUriA, title: 'URI Session', updatedAt: '2026-11-25T10:00:00Z' },
+              { sessionId: 'recent', cwd: projB, updatedAt: '2026-11-26T10:00:00Z' },
+              { sessionId: 'older', cwd: projB, updatedAt: '2026-11-24T10:00:00Z' },
               { sessionId: 's-remote-rejected', cwd: 'file://remote/share/bad' },
             ],
             nextCursor: null,
@@ -2528,6 +2530,7 @@ describe('AcpRemoteGateway', () => {
       await gw1.start()
       try {
         expect(await gw1.call('c1', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } })).toEqual([
+          { path: projB, title: 'other-proj' },
           { path: projA, title: 'vue fabric 中文' },
         ])
         await expect(gw1.call('c1', { method: 'dsh/sessionList', params: { backend: 'antigravity', path: projA } })).resolves.toMatchObject({

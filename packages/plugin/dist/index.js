@@ -87858,7 +87858,11 @@ var AcpWorkspaceSessions = class {
   }
   async workspaces() {
     for (const workspace2 of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
-    return [...this.ctx.workspaceById.values()];
+    const latest = (workspace2) => {
+      const first2 = workspace2.sessionIds[0];
+      return first2 === void 0 ? 0 : this.ctx.sessions.get(first2)?.updatedAt ?? 0;
+    };
+    return [...this.ctx.workspaceById.values()].sort((a, b) => latest(b) - latest(a));
   }
   visibleWorkspaces() {
     for (const workspace2 of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
@@ -90835,19 +90839,34 @@ var ClientControl = class {
 };
 
 // packages/plugin/src/client-workspace-queries.ts
-async function readRemoteWorkspaceBaseline(gateway, signal) {
+async function readRemoteWorkspaceBaseline(gateway, signal, order = "source") {
   const lifetime2 = new AbortController();
   const activeSignal = signal === void 0 ? lifetime2.signal : AbortSignal.any([signal, lifetime2.signal]);
   const source = await gateway.open("workspace/follow", { args: {} }, activeSignal);
   const iterator = source[Symbol.asyncIterator]();
+  const activity = /* @__PURE__ */ new Map();
+  const memberships = /* @__PURE__ */ new Map();
+  let rows;
   try {
     const first2 = await iterator.next();
     if (first2.done || !isRecord(first2.value) || first2.value.type !== "baseline" || !isRecord(first2.value.value) || !Array.isArray(first2.value.value.items)) {
       throw new ClientModeError("INVALID_MESSAGE", "The remote Host returned an invalid Workspace baseline.");
     }
-    return first2.value.value.items.map((item) => {
+    rows = first2.value.value.items.map((item) => {
       if (!isRecord(item) || typeof item.workspaceId !== "string" || typeof item.path !== "string" || typeof item.title !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "The remote Host returned an invalid Workspace row.");
+      }
+      if (order === "recent") {
+        const updatedAt = typeof item.updatedAt === "string" ? Date.parse(item.updatedAt) : item.updatedAt;
+        activity.set(item.workspaceId, typeof updatedAt === "number" && Number.isFinite(updatedAt) ? updatedAt : 0);
+        if (Array.isArray(item.sessionIds)) {
+          for (const id7 of item.sessionIds) {
+            if (typeof id7 !== "string") continue;
+            const ids = memberships.get(id7) ?? [];
+            ids.push(item.workspaceId);
+            memberships.set(id7, ids);
+          }
+        }
       }
       return { workspaceId: item.workspaceId, path: item.path, title: item.title };
     });
@@ -90855,6 +90874,22 @@ async function readRemoteWorkspaceBaseline(gateway, signal) {
     lifetime2.abort("workspace-baseline-read");
     await iterator.return?.();
   }
+  if (order === "source" || rows.length < 2) return rows;
+  if (memberships.size > 0) {
+    const timeout = AbortSignal.timeout(1500);
+    const readSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const result = await gateway.dispatch("session/list", { args: { _request: {} } }, readSignal).catch(() => void 0);
+    signal?.throwIfAborted();
+    if (result?.ok && isRecord(result.value) && Array.isArray(result.value.items)) {
+      for (const session2 of result.value.items) {
+        if (!isRecord(session2) || typeof session2.sessionId !== "string" || typeof session2.updatedAt !== "number" || !Number.isFinite(session2.updatedAt)) continue;
+        for (const id7 of memberships.get(session2.sessionId) ?? []) {
+          activity.set(id7, Math.max(activity.get(id7) ?? 0, session2.updatedAt));
+        }
+      }
+    }
+  }
+  return rows.sort((a, b) => (activity.get(b.workspaceId) ?? 0) - (activity.get(a.workspaceId) ?? 0));
 }
 function workspaceRecordId(value) {
   if (typeof value !== "object" || value === null || !("workspaceId" in value) || typeof value.workspaceId !== "string" || value.workspaceId.length === 0) {
@@ -90991,8 +91026,20 @@ var MAX_CODEX_PAGES = 32;
 function codexProjectWorkspaceId(projectId) {
   return `${CODEX_WORKSPACE_PREFIX}project:${projectId}`;
 }
-async function discoverCodexVirtualWorkspaces(client, signal) {
-  return (await loadCatalog(client, signal)).workspaces;
+async function discoverCodexVirtualWorkspaces(client, signal, order = "source") {
+  const { workspaces, projects, sessions } = await loadCatalog(client, signal);
+  if (order === "source") return workspaces;
+  const activity = new Map(projects.map((project2) => [
+    codexProjectWorkspaceId(project2.id),
+    project2.updatedAt || project2.createdAt
+  ]));
+  const times = new Map(sessions.map((session2) => [session2.id, session2.updatedAt || session2.createdAt]));
+  for (const workspace2 of workspaces) {
+    let latest = activity.get(workspace2.workspaceId) ?? 0;
+    for (const id7 of workspace2.sessionIds) latest = Math.max(latest, times.get(id7) ?? 0);
+    activity.set(workspace2.workspaceId, latest);
+  }
+  return workspaces.sort((a, b) => (activity.get(b.workspaceId) ?? 0) - (activity.get(a.workspaceId) ?? 0));
 }
 async function loadCatalog(client, signal, pendingThreads) {
   const [projectsResult, threads] = await Promise.all([
@@ -106306,7 +106353,7 @@ var ClientModeRuntime = class {
   }
   async listRemoteWorkspaces(targetDeviceId, signal) {
     const remote = await this.ensureConnected(targetDeviceId, signal);
-    return readRemoteWorkspaceBaseline(new RemoteTypertGateway2(remote.client), signal);
+    return readRemoteWorkspaceBaseline(new RemoteTypertGateway2(remote.client), signal, "recent");
   }
   async discoverToolWebServices(targetDeviceId, signal) {
     return this.withToolRemote(targetDeviceId, signal, async (remote, activeSignal) => {
@@ -106406,7 +106453,7 @@ var ClientModeRuntime = class {
     if (!remote.features.codex) {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
     }
-    return discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal);
+    return discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal, "recent");
   }
   async openCodexWorkspace(targetDeviceId, workspaceId, signal) {
     const generation = ++this.codexOpenGeneration;
@@ -127009,17 +127056,22 @@ var AcpRemoteGateway = class {
       const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
       const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend);
       assertCurrent();
+      const activity = /* @__PURE__ */ new Map();
+      const byActivity = (a, b) => (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0);
       const merged = /* @__PURE__ */ new Map();
       for (const item of persisted) {
         const canonical = await this.requireExistingDirectory(item.path).catch(() => void 0);
         assertCurrent();
         if (!canonical || deletedPaths.has(canonical)) continue;
+        activity.set(canonical, Date.parse(item.updatedAt) || 0);
         merged.set(canonical, { path: canonical, title: item.title ?? (basename9(canonical) || "workspace") });
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend);
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue;
+          const updatedAt = Date.parse(item.updatedAt ?? "") || 0;
+          if (updatedAt > (activity.get(item.cwd) ?? 0)) activity.set(item.cwd, updatedAt);
           if (!merged.has(item.cwd)) {
             merged.set(item.cwd, { path: item.cwd, title: basename9(item.cwd) || "workspace" });
           }
@@ -127033,7 +127085,7 @@ var AcpRemoteGateway = class {
           }
           return [...defaultCandidates].map((path) => ({ path, title: basename9(path) || "workspace" }));
         }
-        return [...merged.values()];
+        return [...merged.values()].sort(byActivity);
       }
       const candidates = /* @__PURE__ */ new Set();
       if (merged.size === 0 && deletedPaths.size === 0) {
@@ -127063,6 +127115,8 @@ var AcpRemoteGateway = class {
           try {
             const sessions = await discoverAntigravitySessions(entry2.path, 100);
             sessionCount = sessions.length;
+            const latest = sessions[0]?.updatedAt;
+            if (latest !== void 0 && latest > (activity.get(entry2.path) ?? 0)) activity.set(entry2.path, latest);
           } catch {
           }
         }
@@ -127072,7 +127126,7 @@ var AcpRemoteGateway = class {
           ...sessionCount > 0 ? { sessionCount } : {}
         };
       }));
-      return results;
+      return results.sort(byActivity);
     }
     if (call2.method === "dsh/sessionList") {
       const limit = typeof call2.params.limit === "number" ? call2.params.limit : 30;

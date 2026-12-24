@@ -925,7 +925,7 @@ export class ClientModeRuntime {
 
   async listRemoteWorkspaces(targetDeviceId: string, signal?: AbortSignal): Promise<RemoteWorkspaceView[]> {
     const remote = await this.ensureConnected(targetDeviceId, signal)
-    return readRemoteWorkspaceBaseline(new RemoteTypertGateway(remote.client), signal)
+    return readRemoteWorkspaceBaseline(new RemoteTypertGateway(remote.client), signal, 'recent')
   }
 
   async discoverToolWebServices(targetDeviceId: string, signal: AbortSignal): Promise<{ ports: number[] }> {
@@ -1041,7 +1041,7 @@ export class ClientModeRuntime {
     if (!remote.features.codex) {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
     }
-    return discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal)
+    return discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal, 'recent')
   }
 
   async openCodexWorkspace(
