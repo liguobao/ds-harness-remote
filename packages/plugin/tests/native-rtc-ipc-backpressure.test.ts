@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { RtcChunkCodec, RtcDataChannelTransport } from '@ds-harness-remote/webrtc'
 import { expect, it, vi } from 'vitest'
 
 class FakeStdin extends EventEmitter {
@@ -371,5 +372,173 @@ exports.RTCPeerConnection = FakeNativePeerConnection
   } finally {
     pc.close()
     await rm(sandboxDir, { recursive: true, force: true })
+  }
+})
+
+it('pauses and resumes a large chunked RtcDataChannelTransport send under delayed helper ACKs without exiting the helper', async () => {
+  const { child, stdin, stdout } = fakeProcess()
+  let killCount = 0
+  const originalKill = child.kill
+  child.kill = () => {
+    killCount++
+    return originalKill()
+  }
+
+  const pendingSendAcks: Array<{ id: number; bytes: number }> = []
+  const codec = new RtcChunkCodec()
+  let reassembled: Uint8Array | undefined
+  let receivedChunks = 0
+  let pendingIpcBytes = 0
+  let peakPendingIpcBytes = 0
+
+  stdin.write = (line: string, done: () => void): boolean => {
+    const bytes = Buffer.byteLength(line)
+    const command = JSON.parse(line) as {
+      id?: number
+      method: string
+      payload?: { channelId?: number; base64?: string }
+    }
+    done()
+    if (command.method === 'channelSend') {
+      receivedChunks++
+      pendingIpcBytes += bytes
+      peakPendingIpcBytes = Math.max(peakPendingIpcBytes, pendingIpcBytes)
+      if (typeof command.payload?.base64 === 'string') {
+        const decoded = codec.decode(new Uint8Array(Buffer.from(command.payload.base64, 'base64')))
+        if (decoded !== undefined) reassembled = decoded
+      }
+      if (command.id !== undefined) pendingSendAcks.push({ id: command.id, bytes })
+      return true
+    }
+    queueMicrotask(() => {
+      if (command.method === 'createDataChannel' && typeof command.payload?.channelId === 'number') {
+        stdout.emit('data', `${JSON.stringify({
+          event: 'channel-state',
+          channelId: command.payload.channelId,
+          readyState: 'open',
+          bufferedAmount: 0,
+        })}\n`)
+      }
+      if (command.method === 'close') {
+        child.exitCode = 0
+        child.emit('exit', 0, null)
+        return
+      }
+      if (command.id === undefined) return
+      const value = command.method === 'createOffer'
+        ? { type: 'offer', sdp: 'v=0\r\n' }
+        : command.method === 'getStats'
+          ? [
+              ['pair', { type: 'candidate-pair', state: 'succeeded', selected: true, localCandidateId: 'l', remoteCandidateId: 'r' }],
+              ['l', { type: 'local-candidate', candidateType: 'host', address: '127.0.0.1' }],
+              ['r', { type: 'remote-candidate', candidateType: 'host', address: '127.0.0.1' }],
+            ]
+          : {}
+      stdout.emit('data', `${JSON.stringify({ id: command.id, ok: true, value })}\n`)
+    })
+    return true
+  }
+
+  const ackSome = (count: number): void => {
+    for (let acked = 0; acked < count && pendingSendAcks.length > 0; acked++) {
+      const next = pendingSendAcks.shift()!
+      pendingIpcBytes -= next.bytes
+      stdout.emit('data', `${JSON.stringify({ id: next.id, ok: true, value: { bufferedAmount: 0 } })}\n`)
+    }
+  }
+
+  vi.resetModules()
+  vi.doMock('node:child_process', async importOriginal => ({
+    ...await importOriginal<typeof import('node:child_process')>(),
+    spawn: () => child,
+  }))
+  let transport: RtcDataChannelTransport | undefined
+  try {
+    const { buildExternalNativeRtcFactory } = await import('../src/native-rtc-helper.js')
+    let unexpectedCrashes = 0
+    const factory = buildExternalNativeRtcFactory(process.execPath, undefined, {
+      onUnexpectedCrash: () => { unexpectedCrashes++ },
+    })
+    transport = new RtcDataChannelTransport({
+      role: 'initiator',
+      factory,
+      onSignal: () => undefined,
+    })
+    const transportErrors: Error[] = []
+    transport.onError(error => { transportErrors.push(error) })
+    await transport.connect()
+
+    // 1.5 MiB splits into 192 x 8 KiB chunks (~2.1 MiB Base64+JSON IPC), > 2x the 1 MiB helper IPC cap.
+    const payload = new Uint8Array(1536 * 1024)
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 17) & 0xff
+    const totalChunks = Math.ceil(payload.byteLength / (8 * 1024))
+
+    let sendSettled = false
+    const sendPromise = transport.send(payload).finally(() => { sendSettled = true })
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    // Wave 1 must pause right above the default 512 KiB high-water mark and stay well below the 1 MiB IPC cap.
+    const wave1Chunks = receivedChunks
+    expect(sendSettled).toBe(false)
+    expect(wave1Chunks).toBeGreaterThan(0)
+    expect(wave1Chunks).toBeLessThan(totalChunks)
+    expect(pendingIpcBytes).toBeGreaterThan(512 * 1024)
+    expect(pendingIpcBytes).toBeLessThan(1024 * 1024)
+    expect(killCount).toBe(0)
+    expect(child.exitCode).toBeNull()
+    expect(child.signalCode).toBeNull()
+
+    // Partial delayed ACK keeps bufferedAmount above the 256 KiB low-water mark, so sending stays paused.
+    ackSome(10)
+    await new Promise(resolve => setTimeout(resolve, 25))
+    expect(pendingIpcBytes).toBeGreaterThan(256 * 1024)
+    expect(receivedChunks).toBe(wave1Chunks)
+    expect(sendSettled).toBe(false)
+
+    // ACKing past the 256 KiB low-water mark resumes chunked sending and pauses again on the next wave.
+    ackSome(20)
+    const resumeDeadline = Date.now() + 1_000
+    while (receivedChunks === wave1Chunks && Date.now() < resumeDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    expect(receivedChunks).toBeGreaterThan(wave1Chunks)
+    expect(receivedChunks).toBeLessThan(totalChunks)
+    expect(sendSettled).toBe(false)
+    expect(pendingIpcBytes).toBeGreaterThan(512 * 1024)
+    expect(pendingIpcBytes).toBeLessThan(1024 * 1024)
+
+    // Drain remaining waves with delayed helper ACKs until the full message completes.
+    let resumeWaves = 1
+    let previousChunks = receivedChunks
+    const finishDeadline = Date.now() + 5_000
+    while (!sendSettled && Date.now() < finishDeadline) {
+      ackSome(12)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      if (receivedChunks > previousChunks) {
+        resumeWaves++
+        previousChunks = receivedChunks
+      }
+    }
+
+    await sendPromise
+    ackSome(pendingSendAcks.length)
+
+    expect(receivedChunks).toBe(totalChunks)
+    expect(resumeWaves).toBeGreaterThanOrEqual(3)
+    expect(peakPendingIpcBytes).toBeGreaterThan(512 * 1024)
+    expect(peakPendingIpcBytes).toBeLessThan(1024 * 1024)
+    expect(pendingIpcBytes).toBe(0)
+    expect(reassembled).toBeDefined()
+    expect(Buffer.compare(Buffer.from(reassembled!), Buffer.from(payload))).toBe(0)
+    expect(transportErrors).toEqual([])
+    expect(unexpectedCrashes).toBe(0)
+    expect(killCount).toBe(0)
+    expect(child.exitCode).toBeNull()
+    expect(child.signalCode).toBeNull()
+    expect(transport.getStats()).toMatchObject({ connected: true, bytesSent: payload.byteLength })
+  } finally {
+    await transport?.close()
+    vi.doUnmock('node:child_process')
+    vi.resetModules()
   }
 })
