@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes18, createHash: createHash12 } = __require("crypto");
+    var { randomBytes: randomBytes19, createHash: createHash12 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2816,7 +2816,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort2 = isSecure ? 443 : 80;
-      const key = randomBytes18(16).toString("base64");
+      const key = randomBytes19(16).toString("base64");
       const request2 = isSecure ? https2.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -68844,7 +68844,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
   });
   const { prehash } = eddsaOpts;
   const { BASE, Fp: Fp2, Fn: Fn2 } = Point;
-  const randomBytes18 = eddsaOpts.randomBytes || randomBytes2;
+  const randomBytes19 = eddsaOpts.randomBytes || randomBytes2;
   const adjustScalarBytes3 = eddsaOpts.adjustScalarBytes || ((bytes) => bytes);
   const domain2 = eddsaOpts.domain || ((data2, ctx, phflag) => {
     _abool2(phflag, "phflag");
@@ -68926,7 +68926,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     signature: 2 * _size2,
     seed: _size2
   };
-  function randomSecretKey(seed = randomBytes18(lengths.seed)) {
+  function randomSecretKey(seed = randomBytes19(lengths.seed)) {
     return _abytes2(seed, lengths.seed, "seed");
   }
   function keygen(seed) {
@@ -71250,18 +71250,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes18, length) {
-  if (randomBytes18 === void 0)
+function probeRandomBytes(randomBytes19, length) {
+  if (randomBytes19 === void 0)
     return void 0;
-  afunction(randomBytes18, "randomBytes");
+  afunction(randomBytes19, "randomBytes");
   try {
-    const probe = randomBytes18(length);
+    const probe = randomBytes19(length);
     if (!isBytes3(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes18;
+  return randomBytes19;
 }
 function validateMSMPoints2(points, c) {
   aarray(points, "points");
@@ -71354,9 +71354,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point, randomBytes18) {
+  constructor(Point, randomBytes19) {
     validatePointCons(Point);
-    this.randomBytes = probeRandomBytes(randomBytes18, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes19, BLIND_BYTES);
     this.Point = Point;
     this.BASE = Point.BASE;
     this.ZERO = Point.ZERO;
@@ -71627,7 +71627,7 @@ function edwards2(params, extraOpts = {}) {
   if (FpLegendre2(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject2(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes18 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
+  const randomBytes19 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
   const MASK = _2n6 << BigInt(Fp2.BYTES * 8) - _1n10;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -71888,7 +71888,7 @@ function edwards2(params, extraOpts = {}) {
     }
   }
   const normalize2 = (points) => normalizeZ2(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes18);
+  const wnaf = new ScalarMultiplier(Point, randomBytes19);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -96308,6 +96308,7 @@ function normalizeTerminalEnvironment(endpoint, value) {
 }
 
 // packages/plugin/src/werift-rtc.ts
+import { randomBytes as randomBytes12 } from "node:crypto";
 import { createSocket as createSocket4 } from "node:dgram";
 import { isIPv6 as isIPv63 } from "node:net";
 import { networkInterfaces as networkInterfaces2 } from "node:os";
@@ -97183,17 +97184,8 @@ var DeferredFallbackDataChannel = class {
   }
 };
 var DeferredFallbackPeerConnection = class {
-  onconnectionstatechange = null;
-  oniceconnectionstatechange = null;
-  onicegatheringstatechange = null;
-  onicecandidate = null;
-  ondatachannel = null;
-  real;
-  closed = false;
-  failed = false;
-  channels = [];
-  ready;
-  constructor(realPromise) {
+  constructor(realPromise, onClose) {
+    this.onClose = onClose;
     this.ready = realPromise.then((real) => {
       if (real === void 0) {
         if (!this.closed) this.markFailed();
@@ -97219,6 +97211,16 @@ var DeferredFallbackPeerConnection = class {
     });
     void this.ready.catch(() => void 0);
   }
+  onconnectionstatechange = null;
+  oniceconnectionstatechange = null;
+  onicegatheringstatechange = null;
+  onicecandidate = null;
+  ondatachannel = null;
+  real;
+  closed = false;
+  failed = false;
+  channels = [];
+  ready;
   get connectionState() {
     return this.failed ? "failed" : this.closed ? "closed" : this.real?.connectionState ?? "new";
   }
@@ -97266,6 +97268,7 @@ var DeferredFallbackPeerConnection = class {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.onClose?.();
     for (const entry2 of this.channels) entry2.wrapper.close();
     this.real?.close();
   }
@@ -97280,123 +97283,316 @@ var DeferredFallbackPeerConnection = class {
     this.oniceconnectionstatechange?.();
   }
 };
+var DEFAULT_STUN_PROBE_TIMEOUT_MS = 1500;
+var STUN_BINDING_REQUEST = 1;
+var STUN_BINDING_SUCCESS_RESPONSE = 257;
+var STUN_MAGIC_COOKIE = 554869826;
 function buildWeriftFactory(werift, options = {}) {
   return {
     create(configuration) {
-      const interfaces = options.interfaces ?? networkInterfaces2();
-      const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates);
-      const hostIpv6Candidates = detectHostIpv6Candidates(interfaces);
-      const allowedHostAddresses = /* @__PURE__ */ new Set([...hostIpv4Candidates, ...hostIpv6Candidates]);
-      const raw = new werift.RTCPeerConnection({
-        iceServers: orderIceServersForWerift(configuration.iceServers ?? []),
-        iceTransportPolicy: configuration.iceTransportPolicy,
-        iceUseIpv4: true,
-        iceUseIpv6: hostIpv6Candidates.length > 0,
-        iceUseLinkLocalAddress: false,
-        ...allowedHostAddresses.size === 0 ? {} : {
-          iceAdditionalHostAddresses: [...allowedHostAddresses],
-          iceFilterCandidatePair: (pair) => {
-            const allowed = shouldUseCandidatePair(pair, allowedHostAddresses);
-            if (!allowed) {
-              configuration.onDiagnostic?.({
-                type: "candidate-pair-filtered",
-                localCandidate: summarizeWeriftCandidate(localCandidate(pair)),
-                reason: "local-host-not-allowed"
-              });
-            }
-            return allowed;
-          }
-        }
-      });
-      let onIceCandidate = null;
-      let onDataChannel = null;
-      raw.onicecandidate = (event2) => {
-        if (onIceCandidate === null) return;
-        const candidate = event2.candidate === void 0 ? null : event2.candidate.toJSON();
-        if (candidate !== null && !shouldAdvertiseCandidate(candidate, allowedHostAddresses)) {
+      const orderedIceServers = stripIpv6StunUrls(orderIceServersForWerift(configuration.iceServers ?? []));
+      if (configuration.iceTransportPolicy === "relay" || collectProbeableStunUrls(orderedIceServers).length <= 1) {
+        return buildWeriftPeerConnection(werift, orderedIceServers, configuration, options);
+      }
+      const controller = new AbortController();
+      const resolved = resolveWeriftStunIceServers(orderedIceServers, {
+        timeoutMs: options.stunProbeTimeoutMs,
+        logger: options.logger,
+        signal: controller.signal
+      }).then((iceServers) => controller.signal.aborted ? void 0 : buildWeriftPeerConnection(werift, iceServers, configuration, options));
+      return new DeferredFallbackPeerConnection(resolved, () => controller.abort());
+    }
+  };
+}
+function buildWeriftPeerConnection(werift, orderedIceServers, configuration, options) {
+  const interfaces = options.interfaces ?? networkInterfaces2();
+  const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates);
+  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces);
+  const allowedHostAddresses = /* @__PURE__ */ new Set([...hostIpv4Candidates, ...hostIpv6Candidates]);
+  const raw = new werift.RTCPeerConnection({
+    iceServers: [...orderedIceServers],
+    iceTransportPolicy: configuration.iceTransportPolicy,
+    iceUseIpv4: true,
+    iceUseIpv6: hostIpv6Candidates.length > 0,
+    iceUseLinkLocalAddress: false,
+    ...allowedHostAddresses.size === 0 ? {} : {
+      iceAdditionalHostAddresses: [...allowedHostAddresses],
+      iceFilterCandidatePair: (pair) => {
+        const allowed = shouldUseCandidatePair(pair, allowedHostAddresses);
+        if (!allowed) {
           configuration.onDiagnostic?.({
-            type: "local-candidate-filtered",
-            candidate: summarizeIceCandidate(candidate),
+            type: "candidate-pair-filtered",
+            localCandidate: summarizeWeriftCandidate(localCandidate(pair)),
             reason: "local-host-not-allowed"
           });
-          return;
         }
-        onIceCandidate({ candidate });
-      };
-      raw.ondatachannel = (event2) => {
-        if (onDataChannel === null) return;
-        onDataChannel({ channel: adaptDataChannel2(event2.channel) });
-      };
-      const pc = {
-        get connectionState() {
-          return raw.connectionState;
-        },
-        get iceConnectionState() {
-          return raw.iceConnectionState;
-        },
-        get iceGatheringState() {
-          return raw.iceGatheringState;
-        },
-        get signalingState() {
-          return raw.signalingState;
-        },
-        set onconnectionstatechange(value) {
-          raw.onconnectionstatechange = value;
-        },
-        get onconnectionstatechange() {
-          return raw.onconnectionstatechange;
-        },
-        set oniceconnectionstatechange(value) {
-          raw.oniceconnectionstatechange = value;
-        },
-        get oniceconnectionstatechange() {
-          return raw.oniceconnectionstatechange;
-        },
-        set onicegatheringstatechange(value) {
-          raw.onicegatheringstatechange = value;
-        },
-        get onicegatheringstatechange() {
-          return raw.onicegatheringstatechange;
-        },
-        set onicecandidate(value) {
-          onIceCandidate = value;
-        },
-        get onicecandidate() {
-          return onIceCandidate;
-        },
-        set ondatachannel(value) {
-          onDataChannel = value;
-        },
-        get ondatachannel() {
-          return onDataChannel;
-        },
-        createDataChannel(label, options2) {
-          return adaptDataChannel2(raw.createDataChannel(label, { ordered: options2?.ordered ?? true }));
-        },
-        createOffer() {
-          return raw.createOffer();
-        },
-        createAnswer() {
-          return raw.createAnswer();
-        },
-        setLocalDescription(description) {
-          return raw.setLocalDescription(description).then(() => void 0);
-        },
-        setRemoteDescription(description) {
-          return raw.setRemoteDescription(description);
-        },
-        addIceCandidate(candidate) {
-          return raw.addIceCandidate(candidate);
-        },
-        getStats() {
-          return raw.getStats();
-        },
-        close() {
-          void raw.close().catch(() => void 0);
-        }
-      };
-      return pc;
+        return allowed;
+      }
     }
+  });
+  const stunUrlCount = collectProbeableStunUrls(orderedIceServers).length;
+  let sawReflexiveCandidate = false;
+  let warnedNoReflexiveCandidate = false;
+  let onIceCandidate = null;
+  let onIceGatheringStateChange = null;
+  let onDataChannel = null;
+  raw.onicecandidate = (event2) => {
+    const candidate = event2.candidate === void 0 ? null : event2.candidate.toJSON();
+    if (candidate !== null && summarizeIceCandidate(candidate).candidateType === "srflx") {
+      sawReflexiveCandidate = true;
+    }
+    if (onIceCandidate === null) return;
+    if (candidate !== null && !shouldAdvertiseCandidate(candidate, allowedHostAddresses)) {
+      configuration.onDiagnostic?.({
+        type: "local-candidate-filtered",
+        candidate: summarizeIceCandidate(candidate),
+        reason: "local-host-not-allowed"
+      });
+      return;
+    }
+    onIceCandidate({ candidate });
+  };
+  raw.onicegatheringstatechange = () => {
+    if (raw.iceGatheringState === "complete" && stunUrlCount > 0 && configuration.iceTransportPolicy !== "relay" && !sawReflexiveCandidate && !warnedNoReflexiveCandidate) {
+      warnedNoReflexiveCandidate = true;
+      options.logger?.warn("STUN configured but no srflx ICE candidate gathered", {
+        stunUrlCount
+      });
+    }
+    onIceGatheringStateChange?.();
+  };
+  raw.ondatachannel = (event2) => {
+    if (onDataChannel === null) return;
+    onDataChannel({ channel: adaptDataChannel2(event2.channel) });
+  };
+  return {
+    get connectionState() {
+      return raw.connectionState;
+    },
+    get iceConnectionState() {
+      return raw.iceConnectionState;
+    },
+    get iceGatheringState() {
+      return raw.iceGatheringState;
+    },
+    get signalingState() {
+      return raw.signalingState;
+    },
+    set onconnectionstatechange(value) {
+      raw.onconnectionstatechange = value;
+    },
+    get onconnectionstatechange() {
+      return raw.onconnectionstatechange;
+    },
+    set oniceconnectionstatechange(value) {
+      raw.oniceconnectionstatechange = value;
+    },
+    get oniceconnectionstatechange() {
+      return raw.oniceconnectionstatechange;
+    },
+    set onicegatheringstatechange(value) {
+      onIceGatheringStateChange = value;
+    },
+    get onicegatheringstatechange() {
+      return onIceGatheringStateChange;
+    },
+    set onicecandidate(value) {
+      onIceCandidate = value;
+    },
+    get onicecandidate() {
+      return onIceCandidate;
+    },
+    set ondatachannel(value) {
+      onDataChannel = value;
+    },
+    get ondatachannel() {
+      return onDataChannel;
+    },
+    createDataChannel(label, options2) {
+      return adaptDataChannel2(raw.createDataChannel(label, { ordered: options2?.ordered ?? true }));
+    },
+    createOffer() {
+      return raw.createOffer();
+    },
+    createAnswer() {
+      return raw.createAnswer();
+    },
+    setLocalDescription(description) {
+      return raw.setLocalDescription(description).then(() => void 0);
+    },
+    setRemoteDescription(description) {
+      return raw.setRemoteDescription(description);
+    },
+    addIceCandidate(candidate) {
+      return raw.addIceCandidate(candidate);
+    },
+    getStats() {
+      return raw.getStats();
+    },
+    close() {
+      void raw.close().catch(() => void 0);
+    }
+  };
+}
+function parseStunServerUrl(url2) {
+  const matched = /^(stuns?):(.+)$/i.exec(url2.trim());
+  if (!matched) return void 0;
+  const scheme = matched[1].toLowerCase();
+  const [authority] = matched[2].split("?", 1);
+  if (authority === void 0 || authority.length === 0) return void 0;
+  const value = authority.startsWith("//") ? authority.slice(2) : authority;
+  if (value.length === 0) return void 0;
+  const defaultPort2 = scheme === "stuns" ? 5349 : 3478;
+  if (value.startsWith("[")) {
+    const end = value.indexOf("]");
+    if (end <= 1) return void 0;
+    const host2 = value.slice(1, end);
+    const rest = value.slice(end + 1);
+    if (rest.length === 0) return { host: host2, port: defaultPort2, ipv6: true };
+    if (!rest.startsWith(":")) return void 0;
+    const port2 = Number(rest.slice(1));
+    return isValidPort(port2) ? { host: host2, port: port2, ipv6: true } : void 0;
+  }
+  const colon = value.indexOf(":");
+  if (colon === -1) return { host: value, port: defaultPort2, ipv6: isIPv63(value) };
+  if (value.indexOf(":", colon + 1) !== -1) return { host: value, port: defaultPort2, ipv6: true };
+  const host = value.slice(0, colon);
+  const port = Number(value.slice(colon + 1));
+  if (host.length === 0 || !isValidPort(port)) return void 0;
+  return { host, port, ipv6: isIPv63(host) };
+}
+function isValidPort(port) {
+  return Number.isSafeInteger(port) && port > 0 && port <= 65535;
+}
+function collectProbeableStunUrls(iceServers) {
+  const urls = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const server of iceServers) {
+    const list2 = Array.isArray(server.urls) ? server.urls : [server.urls];
+    for (const url2 of list2) {
+      const trimmed = url2.trim();
+      const parsed = parseStunServerUrl(trimmed);
+      if (seen.has(trimmed) || parsed === void 0 || parsed.ipv6) continue;
+      seen.add(trimmed);
+      urls.push(trimmed);
+    }
+  }
+  return urls;
+}
+function stripIpv6StunUrls(iceServers) {
+  const result = [];
+  for (const server of iceServers) {
+    const source = Array.isArray(server.urls) ? server.urls : [server.urls];
+    const urls = source.filter((url2) => {
+      const parsed = parseStunServerUrl(url2.trim());
+      return parsed === void 0 || !parsed.ipv6;
+    });
+    if (urls.length === 0) continue;
+    result.push({ ...server, urls: Array.isArray(server.urls) ? urls : urls[0] });
+  }
+  return result;
+}
+async function resolveWeriftStunIceServers(iceServers, options = {}) {
+  const usableIceServers = stripIpv6StunUrls(iceServers);
+  const stunUrls = collectProbeableStunUrls(usableIceServers);
+  if (stunUrls.length <= 1) return usableIceServers;
+  const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal);
+  if (options.signal?.aborted) return usableIceServers;
+  if (reachable === void 0) {
+    options.logger?.warn("no configured STUN server responded; keeping configured order", { stunUrlCount: stunUrls.length });
+    return usableIceServers;
+  }
+  return prioritizeStunUrl(usableIceServers, reachable);
+}
+function prioritizeStunUrl(iceServers, targetUrl) {
+  const result = [];
+  let placed = false;
+  for (const server of iceServers) {
+    const source = Array.isArray(server.urls) ? server.urls : [server.urls];
+    if (!source.some((url2) => parseStunServerUrl(url2) !== void 0)) {
+      result.push({ ...server, urls: Array.isArray(server.urls) ? [...source] : server.urls });
+      continue;
+    }
+    const remaining = source.filter((url2) => url2.trim() !== targetUrl);
+    const target3 = source.find((url2) => url2.trim() === targetUrl);
+    const urls = placed ? remaining : [target3 ?? targetUrl, ...remaining];
+    if (!placed) placed = true;
+    if (urls.length === 0) continue;
+    result.push({ ...server, urls });
+  }
+  return result;
+}
+function firstReachableStunUrl(urls, timeoutMs, signal) {
+  if (signal?.aborted) return Promise.resolve(void 0);
+  const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0 && !entry2.address.ipv6);
+  if (candidates.length === 0) return Promise.resolve(void 0);
+  return new Promise((resolve13) => {
+    let pending = candidates.length;
+    let settled = false;
+    const cancels = [];
+    let onAbort;
+    const settle2 = (url2) => {
+      if (settled) return;
+      settled = true;
+      if (onAbort !== void 0) signal?.removeEventListener("abort", onAbort);
+      for (const cancel of cancels) cancel();
+      resolve13(url2);
+    };
+    onAbort = () => settle2(void 0);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    for (const { url: url2, address: address2 } of candidates) {
+      cancels.push(startStunProbe(address2, timeoutMs, (reachable) => {
+        if (settled) return;
+        if (reachable) settle2(url2);
+        else if (--pending === 0) settle2(void 0);
+      }));
+    }
+  });
+}
+function startStunProbe(address2, timeoutMs, onResult) {
+  const socket = createSocket4("udp4");
+  const transactionId = randomBytes12(12);
+  const request2 = Buffer.alloc(20);
+  request2.writeUInt16BE(STUN_BINDING_REQUEST, 0);
+  request2.writeUInt16BE(0, 2);
+  request2.writeUInt32BE(STUN_MAGIC_COOKIE, 4);
+  transactionId.copy(request2, 8);
+  let settled = false;
+  const cleanup = () => {
+    clearTimeout(timer2);
+    socket.removeAllListeners();
+    socket.on("error", () => void 0);
+    try {
+      socket.close();
+    } catch {
+    }
+  };
+  const finish = (reachable) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    onResult(reachable);
+  };
+  const timer2 = setTimeout(() => finish(false), timeoutMs);
+  timer2.unref?.();
+  socket.once("error", () => finish(false));
+  socket.on("message", (message) => {
+    if (message.length < 20 || message.readUInt16BE(0) !== STUN_BINDING_SUCCESS_RESPONSE) return;
+    if (message.readUInt32BE(4) !== STUN_MAGIC_COOKIE || !message.subarray(8, 20).equals(transactionId)) return;
+    finish(true);
+  });
+  try {
+    socket.send(request2, address2.port, address2.host, (error62) => {
+      if (error62) finish(false);
+    });
+  } catch {
+    finish(false);
+  }
+  socket.unref?.();
+  return () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
   };
 }
 function adaptDataChannel2(raw) {
@@ -108646,7 +108842,7 @@ function isRecord14(value) {
 import { randomUUID as randomUUID15 } from "node:crypto";
 
 // packages/plugin/src/attention-tracker.ts
-import { randomBytes as randomBytes12 } from "node:crypto";
+import { randomBytes as randomBytes13 } from "node:crypto";
 
 // packages/plugin/src/attention-tracker/helpers.ts
 var DEFAULT_OBSERVER_BACKOFF_MS = [2e3, 5e3, 1e4, 3e4, 6e4];
@@ -110739,7 +110935,7 @@ var HostAttentionTracker = class {
       if (oldest === void 0) break;
       this.tokens.delete(oldest);
     }
-    const token = randomBytes12(16).toString("hex");
+    const token = randomBytes13(16).toString("hex");
     this.tokens.set(token, {
       target: {
         kind: "session",
@@ -123994,7 +124190,7 @@ import { Buffer as Buffer11 } from "node:buffer";
 import { realpath as realpath8 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
-import { randomBytes as randomBytes13 } from "node:crypto";
+import { randomBytes as randomBytes14 } from "node:crypto";
 import { createServer as createServer3 } from "node:net";
 import { realpath as realpath7 } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
@@ -124029,7 +124225,7 @@ var OpencodeNativeApi = class {
     this.request = request2;
     if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin) || Number(new URL(origin).port) > 65535) throw unavailable();
   }
-  password = randomBytes13(32).toString("hex");
+  password = randomBytes14(32).toString("hex");
   shutdown = new AbortController();
   async isArchived(sessionId, cwd2) {
     const session2 = await this.session("GET", sessionId, cwd2);
@@ -130722,7 +130918,7 @@ function redact(value, key = "") {
 }
 
 // packages/plugin/src/dsh-web-lan.ts
-import { randomBytes as randomBytes14, randomUUID as randomUUID21 } from "node:crypto";
+import { randomBytes as randomBytes15, randomUUID as randomUUID21 } from "node:crypto";
 import { createServer as createServer4, request } from "node:http";
 import { request as secureRequest } from "node:https";
 import { networkInterfaces as networkInterfaces3 } from "node:os";
@@ -130843,9 +131039,9 @@ var DshWebLanPeer = class {
       const peerHostname = sameLinkIpv6Pair && new URL(`http://[${sameLinkIpv6Pair.peerAddress}]`).hostname;
       const upstream = await openDshWebUpstream(this.runtime, AbortSignal.any([signal, AbortSignal.timeout(5e3)]));
       signal.throwIfAborted();
-      let ticket = randomBytes14(32).toString("base64url");
+      let ticket = randomBytes15(32).toString("base64url");
       const expiresAt = Date.now() + 3e4;
-      const cookie = "dsh_lan_" + lease.id.replaceAll("-", "") + "=" + randomBytes14(32).toString("base64url");
+      const cookie = "dsh_lan_" + lease.id.replaceAll("-", "") + "=" + randomBytes15(32).toString("base64url");
       let redeemed = false;
       let origin;
       const live = () => {
@@ -131310,7 +131506,7 @@ var SessionTransferPeer = class {
 };
 
 // packages/plugin/src/lan-upload.ts
-import { randomBytes as randomBytes15 } from "node:crypto";
+import { randomBytes as randomBytes16 } from "node:crypto";
 import { createServer as createServer5 } from "node:http";
 import { networkInterfaces as networkInterfaces4 } from "node:os";
 var LanUploadHost = class {
@@ -131351,7 +131547,7 @@ var LanUploadHost = class {
       if (!this.live() || entry2.disposed) throw unavailable2();
       const address2 = server.address();
       if (!address2 || typeof address2 === "string") throw unavailable2();
-      const token = randomBytes15(32).toString("base64url");
+      const token = randomBytes16(32).toString("base64url");
       const path = `/ds-harness-remote/upload/${token}`;
       const offer = {
         sessionId: p.sessionId,
@@ -131501,7 +131697,7 @@ function unavailable2() {
 }
 
 // packages/plugin/src/host-pairing.ts
-import { createHash as createHash10, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes16, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
+import { createHash as createHash10, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes17, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
 import { join as join20 } from "node:path";
 import { rm as rm6 } from "node:fs/promises";
 var root = "/api/v1/device-pairing/sessions";
@@ -131734,7 +131930,7 @@ var HostPairing = class {
     const key = createHash10("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
     try {
       if (encrypt) {
-        const iv = randomBytes16(12);
+        const iv = randomBytes17(12);
         const c2 = createCipheriv5("aes-256-gcm", key, iv);
         c2.setAAD(Buffer.from(id7));
         const data2 = Buffer.concat([c2.update(value, "utf8"), c2.final()]);
@@ -132101,151 +132297,6 @@ function unavailable3() {
   return new RpcError("UPLOAD_WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.");
 }
 
-// packages/plugin/src/relay-session-queue.ts
-var MAX_LISTS = 8;
-var MAX_BYTES2 = 16 * 1024 * 1024;
-var MAX_DELAY_MS = 8e3;
-var READ_TIMEOUT_MS = 5e3;
-var ROUND_TRIP_MS = 850;
-var RelaySessionQueue = class {
-  constructor(channel) {
-    this.channel = channel;
-  }
-  lists = [];
-  reads = /* @__PURE__ */ new Set();
-  handoffUntil = 0;
-  bytes = 0;
-  sending = false;
-  timer;
-  waitForList(request2, bytes) {
-    if (bytes <= 128 * 1024 || request2.type !== "rpc.request" || !isRecord6(request2.payload) || request2.payload.method !== "harness.remote.call" || !isRecord6(request2.payload.params) || request2.payload.params.endpoint !== "session/list" && request2.payload.params.endpoint !== "pluginManager/listBundles" && request2.payload.params.endpoint !== "pluginManager/listPlugins") return;
-    if (this.channel.mode !== "Relay" && !this.lists.length) return;
-    if (this.lists.length >= MAX_LISTS || this.bytes + bytes > MAX_BYTES2) return "full";
-    const now = performance.now();
-    const earliest = now + (bytes >= 512 * 1024 ? 160 : 32);
-    this.bytes += bytes;
-    return new Promise((ready) => {
-      this.lists.push({ bytes, earliest, deadline: now + MAX_DELAY_MS, ready });
-      this.schedule();
-    });
-  }
-  sent() {
-    const head = this.lists.shift();
-    if (!head) return;
-    this.bytes -= head.bytes;
-    this.sending = false;
-    this.schedule();
-  }
-  // The bridge can publish the snapshot before stream.open returns. Register
-  // the read before dispatch; a rejected open must release only its own slot.
-  beginRequest(message) {
-    if (this.channel.mode !== "Relay") {
-      if (this.lists.length) this.schedule();
-      return;
-    }
-    if (message.type !== "rpc.request" || !isRecord6(message.payload)) return;
-    const { method, params } = message.payload;
-    if (!isRecord6(params)) return;
-    const now = performance.now();
-    this.expire(now);
-    if (method === "harness.remote.transfer.read" || method === "harness.remote.transfer.close") {
-      for (const read2 of this.reads) {
-        if (!read2.transfer || read2.transfer.id !== params.transferId) continue;
-        const more = method === "harness.remote.transfer.read" && params.index !== read2.transfer.chunks - 1;
-        read2.until = now + READ_TIMEOUT_MS;
-        this.schedule();
-        return (ok4) => this.finish(read2, ok4 && more);
-      }
-      return;
-    }
-    const args = isRecord6(params.payload) && isRecord6(params.payload.args) ? params.payload.args : void 0;
-    const request2 = record5(args?.request);
-    const agentWatch = params.endpoint === "agentBackends/watch" && request2.hiveOnly !== true && (typeof request2.node === "string" || typeof request2.key === "string");
-    const follow = method === "harness.remote.stream.open" && (params.endpoint === "session/follow" || agentWatch);
-    let streamId;
-    let awaitingFeed = false;
-    if (follow || method === "harness.remote.stream.close") {
-      if (typeof params.streamId !== "string" || !params.streamId || params.streamId.length > 128) return;
-      streamId = params.streamId;
-      for (const read2 of this.reads) {
-        if (read2.streamId === streamId) return follow ? void 0 : (ok4) => {
-          if (ok4) this.finish(read2);
-        };
-      }
-      if (!follow) return;
-    } else {
-      if (method === "harness.remote.call" && params.endpoint === "agentBackends/call") {
-        const { op, feed } = request2;
-        awaitingFeed = (op === "open" || op === "attach") && feed === true;
-        if (!awaitingFeed && op !== "preview") return;
-      } else if (method === "codex.app.call" || method === "agent.acp.call") {
-        if (params.method !== "dsh/sessionHistory") return;
-      } else if (method !== "harness.remote.call" || params.endpoint !== "session/page") return;
-    }
-    if (this.reads.size >= 8) return;
-    if (follow && agentWatch && typeof request2.key === "string") this.handoffUntil = 0;
-    const read = { streamId, agentWatch, until: now + READ_TIMEOUT_MS };
-    this.reads.add(read);
-    this.schedule();
-    return (ok4) => {
-      if (!ok4 || !follow) this.finish(read, ok4 && awaitingFeed);
-    };
-  }
-  beginFrame(message) {
-    if (!this.reads.size || message.type !== "event" || !isRecord6(message.payload) || !isRecord6(message.payload.data)) return;
-    const { streamId, value, transfer } = message.payload.data;
-    if (typeof streamId !== "string") return;
-    this.expire(performance.now());
-    for (const read of this.reads) {
-      if (streamId !== read.streamId) continue;
-      if (message.payload.event === "harness.remote.stream.closed") return () => this.finish(read);
-      if (message.payload.event !== "harness.remote.frame" || read.transfer) return;
-      if (isRecord6(value)) {
-        if (read.agentWatch && typeof value.node === "string") return () => {
-          if (this.reads.has(read)) this.handoffUntil = performance.now() + ROUND_TRIP_MS;
-          this.finish(read);
-        };
-        if (read.agentWatch ? Array.isArray(value.events) : value.type === "snapshot") return () => this.finish(read);
-      }
-      if (isRecord6(transfer) && transfer.kind === "chunked" && typeof transfer.transferId === "string" && typeof transfer.totalChunks === "number") {
-        read.transfer = { id: transfer.transferId, chunks: transfer.totalChunks };
-        return () => this.finish(read, true);
-      }
-    }
-  }
-  close() {
-    clearTimeout(this.timer);
-    this.reads.clear();
-    this.handoffUntil = 0;
-    for (const item of this.lists.splice(0)) item.ready();
-    this.bytes = 0;
-  }
-  finish(read, more = false) {
-    if (more) read.until = performance.now() + ROUND_TRIP_MS;
-    else this.reads.delete(read);
-    this.schedule();
-  }
-  expire(now) {
-    for (const read of this.reads) if (read.until <= now) this.reads.delete(read);
-  }
-  schedule() {
-    const head = this.lists[0];
-    if (!head || this.sending) return;
-    clearTimeout(this.timer);
-    const now = performance.now();
-    this.expire(now);
-    let until = Math.max(head.earliest, this.handoffUntil);
-    for (const read of this.reads) until = Math.max(until, read.until);
-    const delay2 = Math.min(head.deadline, until) - now;
-    if (this.channel.mode === "Relay" && delay2 > 0) {
-      this.timer = setTimeout(() => this.schedule(), Math.ceil(delay2));
-      return;
-    }
-    this.sending = true;
-    head.ready();
-  }
-};
-
 // packages/plugin/src/connection-controller.ts
 var ConnectionController = class {
   constructor(identities, createRouter, logger2) {
@@ -132299,7 +132350,6 @@ var ConnectionController = class {
     const connection = {
       channel,
       router,
-      relay: channel.mode === "Relay" ? new RelaySessionQueue(channel) : void 0,
       unsubscribe: () => void 0
     };
     this.active.set(connectionId, connection);
@@ -132377,32 +132427,13 @@ var ConnectionController = class {
   }
   async handle(connection, message) {
     if (!this.isActive(connection)) return;
-    const finishRead = connection.relay?.beginRequest(message);
-    let replied = false;
     try {
       const response = await connection.router.handle(message);
       if (!this.isActive(connection)) return;
       const encodedResponse = encodeMessage(response);
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES;
       if (encodedResponse.byteLength <= limit) {
-        const wait = response.type === "rpc.response" ? connection.relay?.waitForList(message, encodedResponse.byteLength) : void 0;
-        if (wait === "full") {
-          await connection.channel.send(createRpcError(
-            message.id,
-            "RATE_LIMITED",
-            "Too many pending directory responses.",
-            void 0,
-            true
-          ));
-          return;
-        }
-        if (wait) {
-          await wait;
-          if (!this.isActive(connection)) return;
-        }
         await this.deliverToChannel(connection.channel, response, encodedResponse);
-        replied = response.type === "rpc.response";
-        if (wait) connection.relay?.sent();
       } else {
         const endpoint = extractEndpoint(message);
         this.logger?.warn("host response exceeds secure channel", {
@@ -132425,8 +132456,6 @@ var ConnectionController = class {
         reason: diagnosticReason(error62)
       });
       await this.disconnect(connection);
-    } finally {
-      finishRead?.(replied);
     }
   }
   async sendTo(connectionId, channel, message, encoded) {
@@ -132447,10 +132476,8 @@ var ConnectionController = class {
     if (!this.isActive(connection)) {
       throw new Error("peer channel is not active");
     }
-    const finishFrame = connection.relay?.beginFrame(message);
     try {
       await this.deliverToChannel(connection.channel, message, encoded);
-      finishFrame?.();
     } catch (error62) {
       this.logger?.warn("peer send failed; disconnecting", {
         peerDeviceId: shortId2(connection.channel.peerDeviceId),
@@ -132464,7 +132491,6 @@ var ConnectionController = class {
   async disconnect(connection, code, detail) {
     if (!this.isActive(connection)) return;
     this.active.delete(connection.channel.security.connectionId);
-    connection.relay?.close();
     connection.unsubscribe();
     try {
       await connection.router.closePeerStreams();
@@ -134597,12 +134623,13 @@ var HostServerConnection = class {
     };
     const usingDataSocket = tunnel.dataSocket !== void 0;
     const wireFrame = usingDataSocket ? encodeRelayDataFrame(createRelayDataFrame("relay", relayPayload), this.controlFrameLimits) : encodeControlFrame(createControlFrame("relay", relayPayload), this.controlFrameLimits);
-    const pacer = tunnel.relayPacer ??= new RelaySendPacer();
+    const wireBytes = Buffer.byteLength(wireFrame, "utf8");
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer({ burstBytes: HOST_RELAY_WINDOW_BYTES });
     await pacer.consume(
-      Buffer.byteLength(wireFrame, "utf8"),
+      wireBytes,
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== void 0 && socket.readyState === 1
     );
-    await waitForRelayCapacity(socket);
+    await waitForRelayCapacity(socket, { highWaterBytes: Math.max(0, HOST_RELAY_WINDOW_BYTES - wireBytes) });
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
       throw new Error("Relay tunnel closed");
     }
@@ -134896,6 +134923,7 @@ var TERMINAL_AUTH_ERRORS = /* @__PURE__ */ new Set([
   "DEVICE_REVOKED",
   "TOKEN_EXPIRED"
 ]);
+var HOST_RELAY_WINDOW_BYTES = 256 * 1024;
 var LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024;
 var ServerNoiseChannel = class {
   constructor(tunnel, transmit, onClose, mode2, createTransportUpgradeHost, reorderOptions) {
@@ -135034,7 +135062,8 @@ var ServerNoiseChannel = class {
   }
   async sendEncoded(message, encoded) {
     if (this.closed) throw new Error("secure channel is closed");
-    const priority = this.mode === "Relay" && (message.type !== "rpc.response" || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES) ? "high" : "normal";
+    const prioritizeInteractive = this.mode === "Relay" || this.mode === "P2P";
+    const priority = prioritizeInteractive && (message.type !== "rpc.response" || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES) ? "high" : "normal";
     await this.sends.run(encoded.byteLength, async () => {
       try {
         if (this.closed) throw new Error("secure channel is closed");
@@ -138429,7 +138458,7 @@ function projectText(records, hasMore) {
 }
 
 // packages/plugin/src/hive/feed.ts
-import { randomBytes as randomBytes17 } from "node:crypto";
+import { randomBytes as randomBytes18 } from "node:crypto";
 
 // packages/plugin/src/hive/neighbours.ts
 var routingId = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
@@ -138570,7 +138599,7 @@ var HiveNeighbours = class {
 };
 
 // packages/plugin/src/hive/feed.ts
-var hiveId = () => randomBytes17(6).toString("base64url");
+var hiveId = () => randomBytes18(6).toString("base64url");
 var nodeName = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 var hiveChannel = external_exports.number().int().nonnegative().safe();
 var hivePosition = external_exports.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() });

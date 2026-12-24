@@ -252,6 +252,14 @@ It configures a systemd system service, so the Host, Agent tools and remote term
 
 It is in TestFlight beta today and not publicly released; see [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20).
 
+**Why do sidebar plugins differ in Remote mode?**
+
+The Harness interface and its sidebar plugins load from the device where you opened Harness. Switching to a remote Host redirects standard Harness workspace, session, and plugin-manager calls to that Host, but it does not load the Host's plugin frontends. Extra Typert/HTTP endpoints registered by local plugins only reach the remote Host after Host authorization and fail without falling back to the local route; unregistered HTTP routes, `dynamicCordisRunner`, and desktop actions stay local. To use a sidebar plugin such as recent activity while connected remotely, enable it on this device too. Local-only entries remain visible because they still act on this device.
+
+**Can I change what Enter does in the Web composer?**
+
+Yes. In the Web client, open **Plugins → Remote settings → Web composer keys** and choose Enter sends, Enter newline (Ctrl/Cmd+Enter sends), or Ctrl/Cmd+Enter newline. The preference is stored in this browser and applies only to this device.
+
 **How is this different from frp, a tunnel, or remote desktop?**
 
 Conventional server-based TCP port forwarding routes traffic through a Server, making its bandwidth a potential bottleneck.

@@ -3723,6 +3723,13 @@ exports.RTCPeerConnection = FakeNativePeerConnection
 }, 25_000)
 
 it('prioritizes interactive responses over queued large responses and reports secure channel closure instead of Control lease expired', async () => {
+  await runScenarios((['Relay', 'P2P'] as const).map(mode => ({
+    name: mode,
+    run: () => verifyResponsePriority(mode),
+  })))
+})
+
+async function verifyResponsePriority(mode: 'Relay' | 'P2P') {
   const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
   const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))
   const initiator = new NoiseIkSession({
@@ -3763,9 +3770,9 @@ it('prioritizes interactive responses over queued large responses and reports se
         trustedAt: 1,
         membershipId: 'mem-prio',
       },
-      preferredTransports: ['relay'],
+      preferredTransports: [mode === 'Relay' ? 'relay' : 'p2p'],
       noise: responder,
-      transport: 'relay',
+      transport: mode === 'Relay' ? 'relay' : 'p2p',
       lease,
     } as never,
     async ciphertext => {
@@ -3790,7 +3797,7 @@ it('prioritizes interactive responses over queued large responses and reports se
     async () => {
       lease.stop()
     },
-    'Relay',
+    mode,
   )
 
   try {
@@ -3830,7 +3837,7 @@ it('prioritizes interactive responses over queued large responses and reports se
     initiator.destroy()
     await channel.close().catch(() => undefined)
   }
-})
+}
 
 it('paces bursts of 4 concurrent large session/list responses over HostServerConnection Relay without leaking timers', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
@@ -3934,7 +3941,14 @@ it('paces bursts of 4 concurrent large session/list responses over HostServerCon
     await vi.advanceTimersByTimeAsync(0)
     const initialBytes = data.sent.slice(1).reduce((sum, raw) => sum + Buffer.byteLength(raw, 'utf8'), 0)
     expect(initialBytes).toBeGreaterThan(0)
-    expect(initialBytes).toBeLessThanOrEqual(384 * 1024)
+    expect(initialBytes).toBeLessThanOrEqual(256 * 1024)
+
+    // Tokens refill while the socket is slow. The next full frame still has to fit.
+    const socket = Object.assign(data, { bufferedAmount: 240 * 1024 })
+    const before = data.sent.length
+    await vi.advanceTimersByTimeAsync(250)
+    expect(data.sent).toHaveLength(before)
+    socket.bufferedAmount = 0
 
     await vi.advanceTimersByTimeAsync(5_000)
     await Promise.all(sends)
