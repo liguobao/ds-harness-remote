@@ -2,6 +2,8 @@ import { ControlLease } from './control-lease.js'
 import { waitForRelayCapacity } from './websocket-backpressure.js'
 import {
   DEFAULT_HEARTBEAT_INTERVAL_MS,
+  FAST_LAN_CAPABILITY,
+  FAST_LAN_TIMEOUT_MS,
   PROTOCOL_VERSION,
   errorCodeSchema,
   type ErrorCode,
@@ -44,6 +46,11 @@ import { BaseTransport } from './transport.js'
 
 type RelayAssignment = Pick<ConnectAcceptedPayload, 'relayEndpoint' | 'relayTicket' | 'relayNodeId' | 'relayEpoch'>
 
+// A hint only: a new connection still authenticates both endpoints.
+export function recentLanSuccess(savedAt: number, now = Date.now()): boolean {
+  return savedAt > 0 && now >= savedAt && now - savedAt < 30 * 60_000
+}
+
 export interface AdaptiveTransportOptions {
   role: 'client'
   deviceId: string
@@ -52,6 +59,8 @@ export interface AdaptiveTransportOptions {
   targetDeviceId: string
   capabilities?: string[]
   preferredTransports?: Array<'lan' | 'p2p' | 'turn' | 'relay'>
+  /** Caller has a recent authenticated LAN path on a local-capable network. */
+  fastLan?: boolean
   failOnWebRtcFallback?: boolean
   onParallelConnections?: () => void
   onConnectAccepted?: (info: { parallelConnections: boolean; turnAvailable: boolean }) => void
@@ -87,6 +96,7 @@ export interface AdaptiveDisconnectDiagnostic {
 }
 
 export interface AdaptiveConnectionDetails {
+  fastLan?: 'hit' | 'miss'
   /** Milestones since socket creation, except ICE fetch and Noise which are phase durations. */
   timings?: {
     controlReadyMs?: number
@@ -160,6 +170,9 @@ export class AdaptiveTransport extends BaseTransport {
   private recoveryOpeningTimer?: ReturnType<typeof setTimeout>
   private recoveryAttempt = 0
   private controlReady = false
+  private offered: readonly string[] = []
+  private fastLan = false
+  private probeResult?: 'hit' | 'miss'
   private dialStarted = 0
   private noiseStarted?: number
   private timings: NonNullable<AdaptiveConnectionDetails['timings']> = {}
@@ -174,7 +187,20 @@ export class AdaptiveTransport extends BaseTransport {
 
   async connect(): Promise<void> {
     if (this.socket !== undefined || this.connectedAt !== undefined) return
+    this.probeResult = undefined
+    return this.dial(this.options.fastLan === true)
+  }
+
+  private async dial(probe: boolean): Promise<void> {
     throwIfAborted(this.options.signal)
+    this.fastLan = false
+    const base = this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES
+    this.offered = base.filter(c => c !== FAST_LAN_CAPABILITY)
+    if (probe && !this.options.forceRelay && base.includes('transport.lan')
+      && (this.options.preferredTransports ?? DEFAULT_PREFERRED_TRANSPORTS).includes('lan')
+      && (this.options.rtcFactory || typeof RTCPeerConnection !== 'undefined')) {
+      this.offered = [...this.offered, FAST_LAN_CAPABILITY]
+    }
     const lifetime = new AbortController()
     this.lifetime = lifetime
     this.dialStarted = performance.now()
@@ -210,7 +236,7 @@ export class AdaptiveTransport extends BaseTransport {
           deviceId: this.options.deviceId,
           accessToken: this.options.accessToken,
           protocols: [PROTOCOL_VERSION],
-          capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES,
+          capabilities: this.offered,
         })
       }
       socket.onerror = () => {
@@ -288,6 +314,7 @@ export class AdaptiveTransport extends BaseTransport {
     const relay = this.relayPath('ready')
     return {
       ...(this.connectionId === undefined ? {} : { connectionId: this.connectionId }),
+      ...(this.probeResult && { fastLan: this.probeResult }),
       timings: { ...this.timings },
       ...(this.connectedAt === undefined ? {} : { connectedAt: this.connectedAt }),
       ...(this.heartbeatIntervalMs === undefined ? {} : { heartbeatIntervalMs: this.heartbeatIntervalMs }),
@@ -358,8 +385,7 @@ export class AdaptiveTransport extends BaseTransport {
         const payload = frame.payload as Partial<HelloAckPayload>
         if (payload.protocol !== PROTOCOL_VERSION) throw new Error('Server selected an unsupported protocol version')
         this.heartbeatIntervalMs = payload.heartbeatIntervalMs
-        const offered = this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES
-        this.negotiatedCapabilities = acceptNegotiatedCapabilities(offered, payload.capabilities)
+        this.negotiatedCapabilities = acceptNegotiatedCapabilities(this.offered, payload.capabilities)
         this.controlFrameLimits = {
           maxControlFrameBytes: payload.maxControlFrameBytes,
           maxRelayFrameBytes: payload.maxRelayFrameBytes,
@@ -399,12 +425,17 @@ export class AdaptiveTransport extends BaseTransport {
         if (this.options.useServerNegotiateTimeout && typeof payload.webrtcFallbackTimeoutMs === 'number') {
           this.serverNegotiateTimeoutMs = payload.webrtcFallbackTimeoutMs
         }
+        if (payload.fastLan) {
+          if (!this.webrtcEnabled || !this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY)
+            || !this.negotiatedTransports().includes('lan')) throw new Error('Unnegotiated fast LAN probe')
+          this.fastLan = true
+        }
         this.parallelConnectionsSupported = payload.parallelConnections === true
         this.options.onConnectAccepted?.({
           parallelConnections: this.parallelConnectionsSupported,
           turnAvailable: this.webrtcEnabled && this.negotiatedCapabilities.includes('transport.turn'),
         })
-        if (this.parallelConnectionsSupported) this.options.onParallelConnections?.()
+        if (!this.fastLan && this.parallelConnectionsSupported) this.options.onParallelConnections?.()
         if (this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY)) this.recoveryTicket = payload.recoveryTicket
         if (this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY)) this.relayRecoveryTicket = payload.relayRecoveryTicket
         const assignment = payload as RelayAssignment
@@ -502,6 +533,10 @@ export class AdaptiveTransport extends BaseTransport {
       try {
         const rtcSelected = (await this.tryWebRtc(signal)).transport
         throwIfAborted(signal)
+        if (this.fastLan) {
+          if (rtcSelected !== 'lan') throw new Error('Fast probe did not select LAN')
+          this.probeResult = 'hit'
+        }
         const wireSelected = rtcSelected === 'lan' && !preferred.includes('lan') && preferred.includes('p2p')
           ? 'p2p'
           : rtcSelected
@@ -521,6 +556,17 @@ export class AdaptiveTransport extends BaseTransport {
         }
       } catch (error) {
         throwIfAborted(signal)
+        if (this.fastLan) {
+          // No path was selected, and no Noise or application bytes were sent.
+          // A fresh socket gets a new connectionId and the full normal ICE budget.
+          const resolve = this.readyResolve!
+          const reject = this.readyReject!
+          this.readyReject = undefined
+          this.probeResult = 'miss'
+          this.failConnection(new Error('LAN probe missed'), undefined, true)
+          void this.dial(false).then(resolve, reject)
+          return
+        }
         const reason = error instanceof Error ? error : new Error('WebRTC negotiation failed.')
         try { this.options.onWebRtcFallback?.(reason, this.lastRtcDiagnostics) } catch { /* diagnostics must not block fallback */ }
         await this.rtc?.close()
@@ -571,25 +617,26 @@ export class AdaptiveTransport extends BaseTransport {
     if (factory === undefined) {
       throw new RtcConnectError('RTC_UNAVAILABLE', 'No RTC backend is available in this environment.')
     }
-    const iceStarted = performance.now()
     let iceServers: RtcIceServer[] = []
-    try {
-      iceServers = await this.fetchIceServers(connectionId, signal)
-    } catch {
-      // TURN/STUN unavailable: still attempt direct P2P with host candidates.
-      iceServers = []
+    if (!this.fastLan) {
+      const iceStarted = performance.now()
+      try {
+        iceServers = await this.fetchIceServers(connectionId, signal)
+      } catch {
+        // TURN/STUN unavailable: still attempt direct P2P with host candidates.
+      }
+      throwIfAborted(signal)
+      this.timings.clientIceMs = Math.round(performance.now() - iceStarted)
     }
-    throwIfAborted(signal)
-    this.timings.clientIceMs = Math.round(performance.now() - iceStarted)
     const negotiatedMs = this.options.useServerNegotiateTimeout
       ? Math.min(2_147_483_647, this.serverNegotiateTimeoutMs ?? this.options.negotiateTimeoutMs ?? 8_000)
       : negotiateTimeout(this.serverNegotiateTimeoutMs, this.options.negotiateTimeoutMs)
     // Without STUN/TURN servers only same-LAN host candidates can succeed;
     // fail fast instead of waiting the full timeout on cross-network links.
-    const effectiveNegotiateTimeoutMs = iceServers.length === 0
+    const effectiveNegotiateTimeoutMs = this.fastLan ? Math.min(negotiatedMs ?? FAST_LAN_TIMEOUT_MS, FAST_LAN_TIMEOUT_MS) : iceServers.length === 0
       ? Math.min(negotiatedMs ?? DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS, DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS)
       : negotiatedMs
-    this.options.onWebRtcStarted?.(effectiveNegotiateTimeoutMs ?? 8_000)
+    if (!this.fastLan) this.options.onWebRtcStarted?.(effectiveNegotiateTimeoutMs ?? 8_000)
     const rtc = new RtcDataChannelTransport({
       role: 'initiator',
       factory,
@@ -600,16 +647,18 @@ export class AdaptiveTransport extends BaseTransport {
         && !this.negotiatedTransports().some(transport => transport === 'lan' || transport === 'p2p')
         ? 'relay'
         : 'all',
-      onSignal: signal => this.sendRtcSignal(signal),
+      onSignal: frame => { if (!signal.aborted) this.sendRtcSignal(frame) },
       negotiateTimeoutMs: effectiveNegotiateTimeoutMs,
       label: `client->${this.options.targetDeviceId}`,
       onDiagnostic: event => {
+        if (signal.aborted) return
         this.lastRtcDiagnostics = event.diagnostics
         try { this.options.onWebRtcDiagnostic?.(event) } catch { /* diagnostics must not block negotiation */ }
       },
     })
     this.rtc = rtc
     rtc.onMessage(data => {
+      if (signal.aborted || this.rtc !== rtc) return
       if (this.lease && !this.lease.valid()) return
       this.bytesReceived += data.byteLength
       for (const handler of this.sequencedHandlers) handler(undefined, data)
@@ -740,7 +789,7 @@ export class AdaptiveTransport extends BaseTransport {
       socket.onopen = () => {
         if (this.socket !== socket || this.lifetime !== lifetime) return
         this.sendControl('hello', { role: this.options.role, deviceId: this.options.deviceId,
-          accessToken: token, protocols: [PROTOCOL_VERSION], capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES })
+          accessToken: token, protocols: [PROTOCOL_VERSION], capabilities: this.offered })
       }
       socket.onmessage = event => {
         if (this.socket === socket && this.lifetime === lifetime) void this.handleSocketMessage(event.data, lifetime)
@@ -965,7 +1014,7 @@ export class AdaptiveTransport extends BaseTransport {
     this.readyReject = undefined
   }
 
-  private failConnection(error: Error, diagnostic?: AdaptiveDisconnectDiagnostic): void {
+  private failConnection(error: Error, diagnostic?: AdaptiveDisconnectDiagnostic, redialing = false): void {
     if (this.lease && this.connectionId && this.socket?.readyState === WebSocket.OPEN) {
       try { this.sendControl('connection.lease.close', { connectionId: this.connectionId }) } catch { /* local cleanup proceeds */ }
     }
@@ -1014,7 +1063,7 @@ export class AdaptiveTransport extends BaseTransport {
     if (established && diagnostic !== undefined) {
       try { this.options.onDisconnect?.(diagnostic) } catch { /* diagnostics must not prevent close */ }
     }
-    if (socket !== undefined || established) this.emitClose(error)
+    if (!redialing && (socket !== undefined || established)) this.emitClose(error)
   }
 
   private clearHandshake(): void {

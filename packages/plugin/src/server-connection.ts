@@ -13,6 +13,7 @@ import {
   PROTOCOL_VERSION,
   SequencedCiphertextReorderBuffer,
   wireFromTransportTier,
+  FAST_LAN_CAPABILITY,
   ICE_PREFETCH_CAPABILITY,
   WEBRTC_RESUME_CAPABILITY,
   RELAY_RESUME_CAPABILITY,
@@ -95,6 +96,7 @@ interface PendingTunnel {
   transport: 'negotiating' | SelectedTransport
   transportMode?: 'LAN' | 'P2P' | 'TURN'
   rtc?: RtcDataChannelTransport
+  fastLan?: boolean
   iceRequest?: {
     controller: AbortController
     result: Promise<{ servers: RtcIceServer[] } | { error: unknown }>
@@ -334,7 +336,7 @@ export class HostServerConnection {
     if (this.stopped) return
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
-      : [ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
+      : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
     const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
     let socket: WebSocketLike
     try { socket = this.createWebSocket(websocketUrl(gatewayBaseUrl)) }
@@ -840,6 +842,12 @@ export class HostServerConnection {
 
   private async handleConnectIncoming(payload: ConnectIncomingPayload): Promise<void> {
     const sourceSocket = this.socket
+    if (payload.fastLan && (!this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY)
+      || !this.negotiatedCapabilities.includes('transport.lan') || !payload.preferredTransports.includes('lan')
+      || this.config.forceRelay)) {
+      this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+      return
+    }
     let descriptor: AuthorizedPeerDevice
     try {
       descriptor = await this.api.deviceFor(payload.clientDeviceId)
@@ -916,6 +924,7 @@ export class HostServerConnection {
       membershipId: descriptor.membershipId,
       peer,
       preferredTransports: payload.preferredTransports,
+      fastLan: payload.fastLan,
       noise,
       transport: 'negotiating',
       ...(typeof payload.relayEndpoint === 'string' && typeof payload.relayTicket === 'string'
@@ -924,7 +933,7 @@ export class HostServerConnection {
     }
     this.tunnels.set(payload.connectionId, tunnel)
     this.sendControl('connect.accepted', { connectionId: payload.connectionId })
-    if (!this.config.forceRelay && this.rtcFactoryProvider && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY)
+    if (!tunnel.fastLan && !this.config.forceRelay && this.rtcFactoryProvider && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY)
       && tunnel.preferredTransports.some(t => t !== 'relay' && this.negotiatedCapabilities.includes(`transport.${t}`))) {
       void this.startIceRequest(tunnel, true)
     }
@@ -1218,29 +1227,31 @@ export class HostServerConnection {
     }
     let iceServers: RtcIceServer[] = []
     let iceFetchFailed = false
-    try {
-      if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.transport !== 'negotiating') return
-      const prefetched = tunnel.iceRequest
-      let result = await (prefetched?.result ?? this.startIceRequest(tunnel, false))
-      // HTTP can overtake connect.accepted on the control socket. An Offer
-      // proves the gateway has now accepted this particular connection.
-      if (prefetched && !prefetched.controller.signal.aborted && 'error' in result
-        && result.error instanceof ServerApiError && result.error.status === 404
-        && result.error.code === 'CONNECTION_NOT_FOUND' && this.tunnels.get(tunnel.connectionId) === tunnel
-        && tunnel.transport === 'negotiating') {
-        result = await this.startIceRequest(tunnel, false)
+    if (!tunnel.fastLan) {
+      try {
+        if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.transport !== 'negotiating') return
+        const prefetched = tunnel.iceRequest
+        let result = await (prefetched?.result ?? this.startIceRequest(tunnel, false))
+        // HTTP can overtake connect.accepted on the control socket. An Offer
+        // proves the gateway has now accepted this particular connection.
+        if (prefetched && !prefetched.controller.signal.aborted && 'error' in result
+          && result.error instanceof ServerApiError && result.error.status === 404
+          && result.error.code === 'CONNECTION_NOT_FOUND' && this.tunnels.get(tunnel.connectionId) === tunnel
+          && tunnel.transport === 'negotiating') {
+          result = await this.startIceRequest(tunnel, false)
+        }
+        if ('error' in result) throw result.error
+        iceServers = result.servers
+      } catch (error) {
+        if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.transport !== 'negotiating') return
+        iceFetchFailed = true
+        this.logger.warn('TURN credentials unavailable; trying direct candidates', {
+          connectionId: shortId(tunnel.connectionId),
+          code: errorCode(error),
+        })
+      } finally {
+        tunnel.iceRequest = undefined
       }
-      if ('error' in result) throw result.error
-      iceServers = result.servers
-    } catch (error) {
-      if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.transport !== 'negotiating') return
-      iceFetchFailed = true
-      this.logger.warn('TURN credentials unavailable; trying direct candidates', {
-        connectionId: shortId(tunnel.connectionId),
-        code: errorCode(error),
-      })
-    } finally {
-      tunnel.iceRequest = undefined
     }
     // Authorization/credentials can finish after this connection was dropped
     // or after the initiator gave up and selected the relay data plane.
@@ -1252,7 +1263,7 @@ export class HostServerConnection {
     // Empty / TURN-only lists must not silently fall back to a hardcoded
     // public STUN server in the RTC backend (#965): warn explicitly and
     // gather host candidates only (plus TURN relay candidates if present).
-    warnIfNoStunIceServer(this.logger, iceServers, {
+    if (!tunnel.fastLan) warnIfNoStunIceServer(this.logger, iceServers, {
       connectionId: shortId(tunnel.connectionId),
       reason: iceFetchFailed
         ? 'fetch-failed'

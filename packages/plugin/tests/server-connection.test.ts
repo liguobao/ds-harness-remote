@@ -295,7 +295,7 @@ describe('HostServerConnection', () => {
   })
 
   it('scopes ICE prefetch to an accepted WebRTC tunnel and handles the HTTP/WS race', async () => {
-    await runScenarios(['legacy', 'prefetch', 'pending', 'forbidden', 'cancel', 'relay'].map(row => ({ name: row, run: async () => {
+    await runScenarios(['fast', 'legacy', 'prefetch', 'pending', 'forbidden', 'cancel', 'relay'].map(row => ({ name: row, run: async () => {
       vi.useFakeTimers()
       const hostKeys = generateKeyPair(new Uint8Array(32).fill(51))
       const clientKeys = generateKeyPair(new Uint8Array(32).fill(52))
@@ -327,15 +327,17 @@ describe('HostServerConnection', () => {
         await vi.advanceTimersByTimeAsync(0)
         socket.open()
         socket.receive(createControlFrame('hello.ack', { ...helloAck('control-1'),
-          capabilities: ['transport.p2p', 'transport.turn', 'transport.relay', ...(row === 'legacy' ? [] : ['transport.ice.prefetch.v1'])],
+          capabilities: [...(row === 'fast' ? ['transport.lan', 'transport.lan.fast.v1'] : []),
+            'transport.p2p', 'transport.turn', 'transport.relay', ...(row === 'legacy' ? [] : ['transport.ice.prefetch.v1'])],
         }))
         socket.receive(createControlFrame('connect.incoming', { connectionId: 'connection-1',
           clientDeviceId: 'client-1', clientIdentityKey: clientKeys.publicKey,
-          authorization: 'account', preferredTransports: row === 'relay' ? ['relay'] : ['p2p', 'turn', 'relay'],
+          ...(row === 'fast' && { fastLan: true }),
+          authorization: 'account', preferredTransports: row === 'fast' ? ['lan', 'relay'] : row === 'relay' ? ['relay'] : ['p2p', 'turn', 'relay'],
         }))
         await vi.advanceTimersByTimeAsync(0)
         expect(socket.sent.map(frame => JSON.parse(frame).type)).toContain('connect.accepted')
-        expect(turnCredentials).toHaveBeenCalledTimes(row === 'legacy' || row === 'relay' ? 0 : 1)
+        expect(turnCredentials).toHaveBeenCalledTimes(row === 'fast' || row === 'legacy' || row === 'relay' ? 0 : 1)
         if (row === 'relay') return
         if (row === 'cancel') {
           socket.receive(createControlFrame('transport.selected', { connectionId: 'connection-1', targetDeviceId: 'host-1', transport: 'relay' }))
@@ -347,7 +349,7 @@ describe('HostServerConnection', () => {
         socket.receive(offer)
         socket.receive(offer)
         await vi.advanceTimersByTimeAsync(0)
-        expect(turnCredentials).toHaveBeenCalledTimes(row === 'pending' ? 2 : 1)
+        expect(turnCredentials).toHaveBeenCalledTimes(row === 'fast' ? 0 : row === 'pending' ? 2 : 1)
         expect(socket.sent.filter(frame => JSON.parse(frame).type === 'signal.answer')).toHaveLength(1)
       } finally {
         try { await server.stop() } finally { vi.useRealTimers() }
