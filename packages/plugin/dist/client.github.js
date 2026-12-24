@@ -9355,7 +9355,17 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
             setError(messageOf(reason, t)), setBusy(!1);
           }
         }
-      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
+      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel;
+      function showMoreWorkspaces(listId, label, onClick) {
+        return React.createElement("button", {
+          type: "button",
+          className: "dshRemoteWorkspaceMore",
+          disabled: busy,
+          "aria-controls": listId,
+          onClick
+        }, label);
+      }
+      let visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
         if (!(!canUpgradeInPlace || updateInfo === void 0)) {
           setUpgradePhase("running"), setUpgradeError(void 0);
           try {
@@ -10134,13 +10144,11 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                           React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
                           workspaceLabel(workspace)
                         )),
-                        workspaces.length <= 3 || showAllWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": workspaceListId,
-                          onClick: () => setShowAllWorkspaces(!0)
-                        }, t("showAllWorkspaces"))
+                        workspaces.length <= 3 || showAllWorkspaces ? null : showMoreWorkspaces(
+                          workspaceListId,
+                          t("showAllWorkspaces"),
+                          () => setShowAllWorkspaces(!0)
+                        )
                       ),
                       codexAvailable ? React.createElement(
                         "section",
@@ -10170,37 +10178,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: codexWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": codexWorkspaceHeadingId
-                        }, visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "codex",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: codexWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": codexWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon isGpt", src: gptWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": codexWorkspaceListId,
-                          onClick: () => setShowAllCodexWorkspaces(!0)
-                        }, t("showAllCodexWorkspaces"))
+                          visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "codex",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon isGpt", src: gptWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : showMoreWorkspaces(
+                            codexWorkspaceListId,
+                            t("showAllCodexWorkspaces"),
+                            () => setShowAllCodexWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       cursorAvailable ? React.createElement(
                         "section",
@@ -10230,37 +10240,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: cursorWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": cursorWorkspaceHeadingId
-                        }, visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "cursor",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: cursorWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": cursorWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": cursorWorkspaceListId,
-                          onClick: () => setShowAllCursorWorkspaces(!0)
-                        }, t("showAllCursorWorkspaces"))
+                          visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "cursor",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : showMoreWorkspaces(
+                            cursorWorkspaceListId,
+                            t("showAllCursorWorkspaces"),
+                            () => setShowAllCursorWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       antigravityAvailable ? React.createElement(
                         "section",
@@ -10290,37 +10302,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: antigravityWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": antigravityWorkspaceHeadingId
-                        }, visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "antigravity",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: antigravityWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": antigravityWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": antigravityWorkspaceListId,
-                          onClick: () => setShowAllAntigravityWorkspaces(!0)
-                        }, t("showAllAntigravityWorkspaces"))
+                          visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "antigravity",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : showMoreWorkspaces(
+                            antigravityWorkspaceListId,
+                            t("showAllAntigravityWorkspaces"),
+                            () => setShowAllAntigravityWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       piAvailable ? React.createElement(
                         "section",
@@ -10350,37 +10364,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: piWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": piWorkspaceHeadingId
-                        }, visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "pi",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: piWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": piWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": piWorkspaceListId,
-                          onClick: () => setShowAllPiWorkspaces(!0)
-                        }, t("showAllPiWorkspaces"))
+                          visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "pi",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : showMoreWorkspaces(
+                            piWorkspaceListId,
+                            t("showAllPiWorkspaces"),
+                            () => setShowAllPiWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       opencodeAvailable ? React.createElement(
                         "section",
@@ -10406,37 +10422,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: opencodeWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": opencodeWorkspaceHeadingId
-                        }, visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "opencode",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: opencodeWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": opencodeWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": opencodeWorkspaceListId,
-                          onClick: () => setShowAllOpencodeWorkspaces(!0)
-                        }, t("showAllOpencodeWorkspaces"))
+                          visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "opencode",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : showMoreWorkspaces(
+                            opencodeWorkspaceListId,
+                            t("showAllOpencodeWorkspaces"),
+                            () => setShowAllOpencodeWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       hermesAvailable ? React.createElement(
                         "section",
@@ -10462,37 +10480,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: hermesWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": hermesWorkspaceHeadingId
-                        }, visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "hermes",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: hermesWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": hermesWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": hermesWorkspaceListId,
-                          onClick: () => setShowAllHermesWorkspaces(!0)
-                        }, t("showAllHermesWorkspaces"))
+                          visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "hermes",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : showMoreWorkspaces(
+                            hermesWorkspaceListId,
+                            t("showAllHermesWorkspaces"),
+                            () => setShowAllHermesWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       kimiAvailable ? React.createElement(
                         "section",
@@ -10518,37 +10538,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: kimiWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": kimiWorkspaceHeadingId
-                        }, visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "kimi",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: kimiWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": kimiWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": kimiWorkspaceListId,
-                          onClick: () => setShowAllKimiWorkspaces(!0)
-                        }, t("showAllKimiWorkspaces"))
+                          visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "kimi",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : showMoreWorkspaces(
+                            kimiWorkspaceListId,
+                            t("showAllKimiWorkspaces"),
+                            () => setShowAllKimiWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       copilotAvailable ? React.createElement(
                         "section",
@@ -10574,37 +10596,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: copilotWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": copilotWorkspaceHeadingId
-                        }, visibleCopilotWorkspaces.length === 0 ? React.createElement("p", null, t("noCopilotWorkspaces")) : visibleCopilotWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("copilot"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "copilot",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: copilotWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": copilotWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        copilotWorkspaces.length <= 3 || showAllCopilotWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": copilotWorkspaceListId,
-                          onClick: () => setShowAllCopilotWorkspaces(!0)
-                        }, t("showAllCopilotWorkspaces"))
+                          visibleCopilotWorkspaces.length === 0 ? React.createElement("p", null, t("noCopilotWorkspaces")) : visibleCopilotWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("copilot"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "copilot",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          copilotWorkspaces.length <= 3 || showAllCopilotWorkspaces ? null : showMoreWorkspaces(
+                            copilotWorkspaceListId,
+                            t("showAllCopilotWorkspaces"),
+                            () => setShowAllCopilotWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       claudeAvailable ? React.createElement(
                         "section",
@@ -10630,37 +10654,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: claudeWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": claudeWorkspaceHeadingId
-                        }, visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "claude",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: claudeWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": claudeWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": claudeWorkspaceListId,
-                          onClick: () => setShowAllClaudeWorkspaces(!0)
-                        }, t("showAllClaudeWorkspaces"))
+                          visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "claude",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : showMoreWorkspaces(
+                            claudeWorkspaceListId,
+                            t("showAllClaudeWorkspaces"),
+                            () => setShowAllClaudeWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       ...customAcpBackends.map((customBackend) => {
                         let list = customAcpWorkspaces[customBackend.id] ?? [], showAll = showAllCustomAcpWorkspaces[customBackend.id] === !0, visible = showAll ? list : list.slice(0, 3), selectedCustomId = customAcpWorkspaceIds[customBackend.id], headingId = `dsh-remote-${customBackend.id}-workspace-heading`, listId = `dsh-remote-${customBackend.id}-workspace-list`;
@@ -10685,37 +10711,39 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
                               focusable: !1
                             }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                           ),
-                          React.createElement("div", {
-                            id: listId,
-                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                            "aria-labelledby": headingId
-                          }, visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => React.createElement(
-                            "button",
+                          React.createElement(
+                            "div",
                             {
-                              type: "button",
-                              key: workspace.workspaceId,
-                              disabled: busy,
-                              className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
-                              "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
-                              onClick: () => {
-                                setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                              },
-                              onDoubleClick: () => void openWorkspace({
-                                backend: customBackend.id,
-                                path: workspace.path,
-                                workspaceId: workspace.workspaceId
-                              })
+                              id: listId,
+                              className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                              "aria-labelledby": headingId
                             },
-                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                            workspaceLabel(workspace)
-                          ))),
-                          list.length <= 3 || showAll ? null : React.createElement("button", {
-                            type: "button",
-                            className: "dshRemoteWorkspaceMore",
-                            disabled: busy,
-                            "aria-controls": listId,
-                            onClick: () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
-                          }, t("showAllCustomAcpWorkspaces", { name: customBackend.name }))
+                            visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => React.createElement(
+                              "button",
+                              {
+                                type: "button",
+                                key: workspace.workspaceId,
+                                disabled: busy,
+                                className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
+                                "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                                onClick: () => {
+                                  setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                                },
+                                onDoubleClick: () => void openWorkspace({
+                                  backend: customBackend.id,
+                                  path: workspace.path,
+                                  workspaceId: workspace.workspaceId
+                                })
+                              },
+                              React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                              workspaceLabel(workspace)
+                            )),
+                            list.length <= 3 || showAll ? null : showMoreWorkspaces(
+                              listId,
+                              t("showAllCustomAcpWorkspaces", { name: customBackend.name }),
+                              () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
+                            )
+                          )
                         );
                       })
                     )
