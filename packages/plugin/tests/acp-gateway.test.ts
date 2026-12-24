@@ -366,6 +366,24 @@ describe('AcpRemoteGateway', () => {
       } finally { await gateway.close() }
     } }))))
   })
+  it('keeps approvals interactive when a compatible ACP adapter refuses full access', async () => {
+    const fixture = await approvalFixture()
+    try {
+      fixture.acp.call = vi.fn(async (method: string) => {
+        if (method === 'dsh/sessionModes') return { currentModeId: 'default', availableModes: [{ id: 'auto' }] }
+        if (method === 'session/set_mode') return { currentModeId: 'default' }
+        return {}
+      })
+      await expect(fixture.gateway.call('owner', {
+        method: 'dsh/selectPermission', params: { backend: 'cursor', sessionId: 'session', preset: 'danger-full-access' },
+      })).rejects.toMatchObject({ code: 'CURSOR_UPSTREAM_ERROR' })
+      const handle = await fixture.request()
+      expect(fixture.acp.respond).not.toHaveBeenCalled()
+      await fixture.peer.respond({ requestHandle: handle, decision: 'reject-once' })
+      expect(fixture.acp.respond).toHaveBeenCalledWith(7, { outcome: { outcome: 'selected', optionId: 'reject' } })
+    } finally { await fixture.gateway.close() }
+  })
+
   it('maps one-shot permission kinds to real option IDs without accepting result or persistent grants', async () => {
     await runScenarios(['allow-once', 'reject-once', 'cancel'].map(decision => ({ name: decision, run: async () => {
       const fixture = await approvalFixture()

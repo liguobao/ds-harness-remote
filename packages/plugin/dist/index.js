@@ -85043,6 +85043,10 @@ function acpPermissionsProjection(preset) {
     currentValue: preset ?? "Host settings (not reported)"
   };
 }
+function acpPermissionCatalog() {
+  const { options } = acpPermissionsProjection(void 0);
+  return { options, defaultOptions: options.filter((option) => option.value === "workspace-write"), defaultPreset: "workspace-write" };
+}
 
 // packages/plugin/src/acp/virtual-event-carrier.ts
 var AcpEventCarrier = class {
@@ -85778,7 +85782,7 @@ var AcpHistoryAccumulator = class {
   emittedCount = 0;
   turn = 0;
   step = 1;
-  afterTools = false;
+  advanceStep = false;
   pending;
   toolPendingBytes = 0;
   truncated = false;
@@ -85804,7 +85808,18 @@ var AcpHistoryAccumulator = class {
       const raw = update.content ?? update.text;
       const messageId = role2 === "assistant" ? sanitizeAcpMessageId(update.messageId) : void 0;
       const blocks = typeof raw === "string" ? [{ type: "text", text: raw }] : acpContentBlocks(raw);
-      if (kind === "agent_message" && !blocks.some((block) => block.type === "image")) return true;
+      if (role2 === "assistant" && messageId && this.pending?.messageId && messageId !== this.pending.messageId) {
+        this.flushMessage();
+        this.advanceStep = true;
+      }
+      if (kind === "agent_message" && this.pending?.role === "assistant" && blocks.length === 1) {
+        const text = blocks[0]?.text;
+        const previous = this.pending.content.filter((block) => block.type === "text").map((block) => block.text).join("");
+        if (typeof text === "string" && previous && text.startsWith(previous)) {
+          if (text === previous) return true;
+          blocks[0] = { type: "text", text: text.slice(previous.length) };
+        }
+      }
       for (const block of blocks) {
         if (!this.appendMessageBlock(role2, block, thought, messageId)) return false;
       }
@@ -85815,7 +85830,7 @@ var AcpHistoryAccumulator = class {
       this.flushMessage();
       if (!this.turn) this.startNewTurn(false);
       if (this.reachedPageEnd) return true;
-      this.afterTools = true;
+      this.advanceStep = true;
       let tool = this.tools.get(toolCallId);
       if (!tool) {
         tool = {
@@ -85899,11 +85914,11 @@ var AcpHistoryAccumulator = class {
     if (this.reachedPageEnd) return true;
     if (this.pending && this.pending.role !== role2) this.flushMessage();
     this.flushTools();
-    if (role2 === "assistant" && this.afterTools) {
+    if (role2 === "assistant" && this.advanceStep) {
       this.pushEvent("step/end", { turn: this.turn, step: this.step });
       this.step++;
       this.pushEvent("step/start", { turn: this.turn, step: this.step });
-      this.afterTools = false;
+      this.advanceStep = false;
     }
     this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
     if (role2 === "assistant" && messageId !== void 0) {
@@ -86014,7 +86029,7 @@ var AcpHistoryAccumulator = class {
     }
     this.tools.clear();
     this.toolPendingBytes = 0;
-    this.afterTools = false;
+    this.advanceStep = false;
   }
   startNewTurn(resetStep) {
     this.endTurn();
@@ -86091,13 +86106,30 @@ var AcpLiveProjection = class {
     return void 0;
   }
   createFollowState(session2, queue, hasConsumer, stepOpen) {
+    const turn = Math.max(0, ...session2.events.map(({ event: event2 }) => {
+      const data2 = record5(event2.data);
+      return typeof data2.turn === "number" ? data2.turn : 0;
+    }));
+    let step = 1;
+    let advanceStep = false;
+    if (stepOpen) {
+      for (const { event: event2 } of session2.events) {
+        const data2 = record5(event2.data);
+        if (data2.turn !== turn) continue;
+        if (typeof data2.step === "number") step = data2.step;
+        if (event2.type === "step/start") advanceStep = false;
+        if (event2.type === "assistant/message" || event2.type === "tool/call" || event2.type === "tool/result") advanceStep = true;
+      }
+    }
     return {
       sessionId: session2.sessionId,
       acpSessionId: session2.acpSessionId,
       queue,
       hasConsumer,
       nextSeq: session2.events.length === 0 ? 0 : Math.max(...session2.events.map((entry2) => entry2.event.seq)) + 1,
-      turn: Math.max(0, ...session2.events.map((entry2) => isRecord6(entry2.event.data) && typeof entry2.event.data.turn === "number" ? entry2.event.data.turn : 0)),
+      turn,
+      step,
+      advanceStep,
       stepOpen,
       streamActive: false,
       assistantStreamRevision: 0,
@@ -86109,7 +86141,7 @@ var AcpLiveProjection = class {
     };
   }
   snapshotFrame(session2, history2, follow) {
-    const step = this.context.backend === "pi" ? follow.piStep ?? 1 : 1;
+    const step = follow.step;
     const assistantStream = follow.assistantAttempt === void 0 ? { revision: follow.assistantStreamRevision } : {
       revision: follow.assistantStreamRevision,
       activeAttempt: {
@@ -86157,7 +86189,7 @@ var AcpLiveProjection = class {
     await this.context.hydrateSession(session2);
     this.context.rememberOpenedSession?.(sessionId);
     const existing = this.findFollow(sessionId);
-    const step = this.context.backend === "pi" ? existing?.piStep ?? 1 : 1;
+    const step = existing?.step ?? 1;
     const existingAssistantStream = existing?.assistantAttempt === void 0 ? void 0 : {
       revision: existing.assistantStreamRevision,
       activeAttempt: {
@@ -86359,6 +86391,12 @@ var AcpLiveProjection = class {
     if (kind === "agent_message_chunk" || kind === "agent_message") {
       const text = extractText(update);
       if (text === void 0 || text.length === 0) return;
+      this.prepareMessage(follow, update);
+      if (kind === "agent_message" && follow.accumulatedText && text.startsWith(follow.accumulatedText)) {
+        const suffix = text.slice(follow.accumulatedText.length);
+        if (suffix) this.appendAssistantDelta(follow, suffix);
+        return;
+      }
       this.appendAssistantDelta(follow, text);
       return;
     }
@@ -86388,12 +86426,12 @@ var AcpLiveProjection = class {
         }
         if (!terminal && status2 !== "in_progress") return;
         if (!follow.activeToolCalls.has(callId2)) {
-          this.ensurePiStep(follow, false);
-          this.finishPiAssistant(follow);
-          follow.piAfterTools = true;
+          this.ensureStep(follow, false);
+          this.finishAssistant(follow);
+          follow.advanceStep = true;
           this.pushEvent(follow, "tool/call", {
             turn: follow.turn,
-            step: follow.piStep ?? 1,
+            step: follow.step,
             callId: callId2,
             toolCallId: callId2,
             name: call3.name,
@@ -86411,7 +86449,7 @@ var AcpLiveProjection = class {
           }] : output2.content;
           this.pushEvent(follow, "tool/result", {
             turn: follow.turn,
-            step: follow.piStep ?? 1,
+            step: follow.step,
             message: {
               id: `${callId2}:result`,
               role: "user",
@@ -86454,15 +86492,12 @@ var AcpLiveProjection = class {
           if (session2 !== void 0) session2.updatedAt = Date.now();
           return;
         }
-        if (!follow.stepOpen) {
-          follow.turn += 1;
-          follow.stepOpen = true;
-          this.pushEvent(follow, "turn/start", { turn: follow.turn });
-          this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-        }
+        this.ensureStep(follow, false);
+        this.finishAssistant(follow);
+        follow.advanceStep = true;
         this.pushEvent(follow, "tool/call", {
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
           callId: callId2,
           name: call2.name,
           arguments: toolCallArguments(call2, update),
@@ -86484,7 +86519,7 @@ var AcpLiveProjection = class {
         }] : typeof update.rawOutput === "string" && update.rawOutput.length > 0 ? [{ type: "text", text: update.rawOutput }] : update.rawOutput !== void 0 && update.rawOutput !== null ? [{ type: "text", text: JSON.stringify(update.rawOutput) }] : [];
         this.pushEvent(follow, "tool/result", {
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
           message: {
             id: `${callId2}:result`,
             role: "user",
@@ -86507,6 +86542,7 @@ var AcpLiveProjection = class {
     if (kind === "agent_thought_chunk" || kind === "agent_thought") {
       const text = extractText(update);
       if (text === void 0 || text.length === 0) return;
+      this.prepareMessage(follow, update);
       this.appendReasoningDelta(follow, text);
       return;
     }
@@ -86533,11 +86569,6 @@ var AcpLiveProjection = class {
   acceptApproval(follow, params, method) {
     const requestHandle = string4(params.requestHandle);
     if (requestHandle === void 0) return;
-    const currentPermission = this.context.permissionSelection(follow.sessionId);
-    if (currentPermission === "danger-full-access" && method === "session/request_permission") {
-      void this.context.client.respond(requestHandle, "allow-once").catch(() => void 0);
-      return;
-    }
     this.context.pendingApprovals.set(requestHandle, { requestHandle, sessionId: follow.sessionId });
     const toolName = method === "cursor/create_plan" ? string4(params.name) ?? "plan" : method === "cursor/ask_question" ? string4(params.title) ?? "question" : string4(params.toolName) ?? string4(record5(params.toolCall).title) ?? "permission";
     const reason = method === "cursor/create_plan" ? string4(params.overview) ?? string4(params.plan) : method === "cursor/ask_question" ? summarizeQuestions(params) : string4(params.reason) ?? string4(record5(record5(params.toolCall).rawInput).message);
@@ -86561,7 +86592,7 @@ var AcpLiveProjection = class {
     let attempt = follow.assistantAttempt;
     if (attempt === void 0) {
       attempt = {
-        attemptId: this.context.backend === "pi" ? `pi-attempt:${follow.sessionId}:${follow.turn}:${follow.piStep ?? 1}:${follow.nextSeq}` : `cursor-attempt:${follow.turn}:${follow.nextSeq}`,
+        attemptId: this.context.backend === "pi" ? `pi-attempt:${follow.sessionId}:${follow.turn}:${follow.step}:${follow.nextSeq}` : `cursor-attempt:${follow.turn}:${follow.nextSeq}`,
         startedAfterSeq: follow.nextSeq - 1,
         nextIndex: 0,
         stream: []
@@ -86576,7 +86607,7 @@ var AcpLiveProjection = class {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: this.context.backend === "pi" ? follow.piStep ?? 1 : 1
+          step: follow.step
         }
       });
     }
@@ -86613,13 +86644,7 @@ var AcpLiveProjection = class {
     });
   }
   appendAssistantDelta(follow, delta) {
-    if (this.context.backend === "pi") this.ensurePiStep(follow, true);
-    if (!follow.stepOpen) {
-      follow.turn += 1;
-      follow.stepOpen = true;
-      this.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-    }
+    this.ensureStep(follow, true);
     if (follow.blockIndex === void 0) {
       follow.blockIndex = (follow.reasoningBlockIndex ?? -1) + 1;
       follow.streamActive = true;
@@ -86629,17 +86654,8 @@ var AcpLiveProjection = class {
     this.pushAssistantChunk(follow, { type: "text-delta", index: follow.blockIndex, text: delta });
   }
   appendReasoningDelta(follow, delta) {
-    if (this.context.backend === "pi") {
-      this.ensurePiStep(follow, true);
-      follow.piReasoning = (follow.piReasoning ?? "") + delta;
-    }
+    this.ensureStep(follow, true);
     follow.accumulatedReasoning = (follow.accumulatedReasoning ?? "") + delta;
-    if (!follow.stepOpen) {
-      follow.turn += 1;
-      follow.stepOpen = true;
-      this.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-    }
     if (follow.reasoningBlockIndex === void 0) {
       follow.reasoningBlockIndex = (follow.blockIndex ?? -1) + 1;
       follow.streamActive = true;
@@ -86647,20 +86663,29 @@ var AcpLiveProjection = class {
     }
     this.pushAssistantChunk(follow, { type: "reasoning-delta", index: follow.reasoningBlockIndex, text: delta });
   }
-  /** Pi model steps settle before tools; a tool round does not end the turn. */
-  ensurePiStep(follow, advanceAfterTools) {
+  prepareMessage(follow, update) {
+    const id7 = sanitizeAcpMessageId(update.messageId);
+    if (id7 === void 0) return;
+    if (follow.messageId !== void 0 && id7 !== follow.messageId && follow.streamActive) {
+      this.finishAssistant(follow);
+      follow.advanceStep = true;
+    }
+    follow.messageId = id7;
+  }
+  /** Parallel tools share the previous step until the next model output. */
+  ensureStep(follow, modelOutput) {
     if (!follow.stepOpen) {
       follow.turn++;
-      follow.piStep = 1;
+      follow.step = 1;
       follow.stepOpen = true;
       this.pushEvent(follow, "turn/start", { turn: follow.turn });
       this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-    } else if (advanceAfterTools && follow.piAfterTools) {
-      this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.piStep ?? 1 });
-      follow.piStep = (follow.piStep ?? 1) + 1;
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.piStep });
+    } else if (modelOutput && follow.advanceStep) {
+      this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
+      follow.step += 1;
+      this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.step });
     }
-    if (advanceAfterTools) follow.piAfterTools = false;
+    if (modelOutput) follow.advanceStep = false;
   }
   finishReason(outcome) {
     if (outcome.kind === "error") return { kind: "error", failure: outcome.error };
@@ -86672,11 +86697,11 @@ var AcpLiveProjection = class {
     }
     return { kind: outcome.kind === "max-tokens" ? "max-tokens" : "stop" };
   }
-  finishPiAssistant(follow, outcome = { kind: "completed" }, usage) {
+  finishAssistant(follow, outcome = { kind: "completed" }, usage) {
     if (!follow.streamActive) return;
     const isPi = this.context.backend === "pi";
-    const step = isPi ? follow.piStep ?? 1 : 1;
-    const reasoningText = follow.accumulatedReasoning ?? follow.piReasoning ?? "";
+    const step = follow.step;
+    const reasoningText = follow.accumulatedReasoning ?? "";
     const blocks = [
       { index: follow.reasoningBlockIndex, type: "reasoning", text: reasoningText },
       { index: follow.blockIndex, type: "text", text: follow.accumulatedText }
@@ -86689,8 +86714,9 @@ var AcpLiveProjection = class {
     const seq = this.pushEvent(follow, "assistant/message", {
       turn: follow.turn,
       step,
+      ...follow.messageId === void 0 ? {} : { acpMessageId: follow.messageId },
       message: {
-        id: isPi ? `${follow.sessionId}:${follow.turn}:${step}` : `${follow.sessionId}:${follow.turn}`,
+        id: isPi || step > 1 ? `${follow.sessionId}:${follow.turn}:${step}` : `${follow.sessionId}:${follow.turn}`,
         role: "assistant",
         content: blocks.map(({ type, text }) => ({ type, text })),
         source: { kind: "model", provider: selection.provider, model: selection.model },
@@ -86705,15 +86731,14 @@ var AcpLiveProjection = class {
     follow.reasoningBlockIndex = void 0;
     follow.accumulatedText = "";
     follow.accumulatedReasoning = "";
-    follow.piReasoning = "";
+    follow.messageId = void 0;
   }
   closeFollowAfterRemoteStreamClosed(follow, outcome = { kind: "completed" }, remoteClosed = false, usage) {
     if (follow.closed) return;
     const session2 = this.context.sessions.get(follow.sessionId);
     if (session2 !== void 0) session2.running = false;
-    const isPi = this.context.backend === "pi";
-    const step = isPi ? follow.piStep ?? 1 : 1;
-    this.finishPiAssistant(follow, outcome, usage);
+    const step = follow.step;
+    this.finishAssistant(follow, outcome, usage);
     if (follow.stepOpen) {
       this.pushEvent(follow, "step/end", { turn: follow.turn, step });
       this.pushEvent(follow, "turn/end", {
@@ -86723,10 +86748,8 @@ var AcpLiveProjection = class {
       });
     }
     follow.stepOpen = false;
-    if (isPi) {
-      follow.piStep = 1;
-      follow.piAfterTools = false;
-    }
+    follow.step = 1;
+    follow.advanceStep = false;
     follow.piToolOutputs.clear();
     follow.piToolCalls.clear();
     follow.activeToolCalls.clear();
@@ -87257,6 +87280,7 @@ var AcpPromptCommands = class {
     this.ctx = ctx;
   }
   commandSeq = 0;
+  permissionChanges = /* @__PURE__ */ new Set();
   async prompt(request2, signal) {
     const session2 = this.ctx.lookupSession(extractSessionId(request2));
     if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
@@ -87420,7 +87444,28 @@ var AcpPromptCommands = class {
   permissionsProjection(sessionId) {
     return acpPermissionsProjection(this.permissionSelection(sessionId));
   }
-  setPermissionSelection(sessionId, preset) {
+  async setPermissionSelection(sessionId, preset, signal) {
+    const resolved = this.ctx.resolveSessionId(sessionId);
+    const session2 = this.ctx.sessions.get(resolved);
+    if (this.ctx.isClosed() || !session2 || !this.ctx.client.selectPermission) throw new Error("ACP permission selection is unavailable.");
+    if (this.permissionChanges.has(resolved)) throw new Error("An ACP permission change is already pending.");
+    this.permissionChanges.add(resolved);
+    try {
+      const result = await this.ctx.client.selectPermission(nativeAcpId(resolved, this.ctx.backend), this.ctx.backend, preset, signal);
+      signal?.throwIfAborted();
+      if (this.ctx.isClosed() || this.ctx.sessions.get(resolved) !== session2) throw new Error("The ACP session changed.");
+      const effective = record5(result).preset;
+      if (typeof effective !== "string" || !isAcpPermissionPreset(effective)) throw new Error("The Host did not confirm the ACP permission preset.");
+      this.publishPermission(sessionId, effective);
+    } catch (error62) {
+      if (!this.ctx.isClosed() && this.ctx.sessions.get(resolved) === session2 && this.permissionSelection(sessionId) !== void 0) this.publishPermission(sessionId, void 0);
+      throw error62;
+    } finally {
+      this.permissionChanges.delete(resolved);
+    }
+    if (this.permissionSelection(sessionId) !== preset) throw new Error("The Host did not apply the requested ACP permission preset.");
+  }
+  publishPermission(sessionId, preset) {
     const resolved = this.ctx.resolveSessionId(sessionId);
     if (preset === void 0) {
       this.ctx.selectedPermissions.delete(resolved);
@@ -87434,17 +87479,14 @@ var AcpPromptCommands = class {
     if (resolved !== sessionId) this.ctx.events.publishProjection(sessionId, "permissions", this.permissionsProjection(resolved), seq);
     const session2 = this.ctx.sessions.get(resolved);
     if (session2 !== void 0) this.ctx.syncSessionCache(session2);
-    if (this.ctx.client.selectPermission) {
-      void this.ctx.client.selectPermission(nativeAcpId(resolved, this.ctx.backend), this.ctx.backend, preset ?? "workspace-write").catch(() => void 0);
-    }
   }
   async commandList(args) {
-    const rawId = extractSessionId(args);
+    const rawId = string4(args.agentId) ?? extractSessionId(args);
     const sessionId = rawId ? this.ctx.resolveSessionId(rawId) : void 0;
     const session2 = sessionId ? this.ctx.sessions.get(sessionId) : void 0;
     const base = [{
       name: "permission",
-      description: `Switch the ${this.ctx.backendLabel()} Remote sandbox mode and approval policy`,
+      description: `Switch the ${this.ctx.backendLabel()} Remote tool approval policy`,
       input: { hint: "<preset>" }
     }];
     const remote = await this.loadRemoteCommands(sessionId, session2);
@@ -87466,7 +87508,12 @@ var AcpPromptCommands = class {
     const session2 = this.ctx.sessions.get(sessionId);
     const line = requiredString(args.line, "command line").trim();
     const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
-    if (permissionMatch !== null) return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "");
+    if (permissionMatch !== null) {
+      if ([args.attachments, args.images].some((list2) => list2 !== void 0 && (!Array.isArray(list2) || list2.length > 0))) {
+        throw new Error("ACP permission commands do not accept attachments.");
+      }
+      return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "", signal);
+    }
     const slashMatch = /^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/u.exec(line);
     if (slashMatch === null || session2 === void 0) return void 0;
     const commandName = slashMatch[1].toLowerCase();
@@ -87476,7 +87523,7 @@ var AcpPromptCommands = class {
     await this.prompt({ sessionId, content: [{ type: "text", text: line }] }, signal ?? new AbortController().signal);
     return { commandId, result: { kind: "success", text: `Ran ${line}` } };
   }
-  executePermissionCommand(sessionId, rawArg) {
+  async executePermissionCommand(sessionId, rawArg, signal) {
     const commandId = `acp-permission:${++this.commandSeq}`;
     const requested = rawArg.trim();
     if (requested === "") {
@@ -87485,7 +87532,7 @@ var AcpPromptCommands = class {
     if (!isAcpPermissionPreset(requested)) {
       return { commandId, result: { kind: "error", text: `unknown preset "${requested}" (available: workspace-write, danger-full-access)` } };
     }
-    this.setPermissionSelection(sessionId, requested);
+    await this.setPermissionSelection(sessionId, requested, signal);
     return { commandId, result: { kind: "success", text: `preset ${requested}` } };
   }
   async hostSessionModels(sessionId) {
@@ -87538,7 +87585,6 @@ var ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES = [
 ];
 var ALLOWED_HOST_CARRIER_DISPATCH_EXACT = /* @__PURE__ */ new Set([
   "pluginInventory/list",
-  "permissionPresets/catalog",
   "speech/catalog",
   "speech/transcribe",
   "speech/prepare",
@@ -87592,12 +87638,12 @@ async function handleSessionModels(ctx, args) {
     return failure2("model-unavailable", "The Host model catalog is unavailable.");
   }
 }
-function handleSelectPermission(ctx, args) {
+async function handleSelectPermission(ctx, args, signal) {
   const req = requestArg(args);
   const sessionId = ctx.workspaceSessions.resolveSessionId(extractSessionId(req));
   const preset = requiredString(req.preset, "preset");
   if (!isAcpPermissionPreset(preset)) return failure2("invalid-preset", `unknown preset "${preset}"`);
-  ctx.promptCommands.setPermissionSelection(sessionId, preset);
+  await ctx.promptCommands.setPermissionSelection(sessionId, preset, signal);
   return success2({ preset });
 }
 var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
@@ -87638,7 +87684,8 @@ var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
   "models/catalog": (ctx) => handleModelCatalog(ctx),
   "session/models": (ctx, args) => handleSessionModels(ctx, args),
   "session/selectModel": (ctx, args) => ctx.promptCommands.selectModel(requestArg(args)),
-  "session/selectPermission": (ctx, args) => handleSelectPermission(ctx, args),
+  "permissionPresets/catalog": () => acpPermissionCatalog(),
+  "session/selectPermission": handleSelectPermission,
   "session/initializeDefaultModel": () => success2(void 0),
   "models/initializeDefaultModel": () => success2(void 0),
   // Workspace paths, host metadata, skills, jobs & commands
@@ -88221,11 +88268,11 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       emitApproval: (input4) => owner.events.emitApproval(input4),
       modelSelection: (sessionId) => owner.promptCommands.modelSelection(sessionId),
       permissionsProjection: (sessionId) => owner.promptCommands.permissionsProjection(sessionId),
-      permissionSelection: (sessionId) => owner.promptCommands.permissionSelection(sessionId),
       rememberOpenedSession: (sessionId) => owner.workspaceSessions.rememberOpenedSession(sessionId),
       syncSessionCache: (session2, appendedEvent) => owner.history.syncSessionCache(session2, appendedEvent)
     });
     this.promptCommands = new AcpPromptCommands({
+      isClosed: () => owner.closed,
       client: this.client,
       backend: this.backend,
       sessions: this.sessions,
@@ -125285,6 +125332,8 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
   const events = [];
   let currentTurn = 0;
   let turnOpen = false;
+  let step = 1;
+  let hasReply = false;
   for (let index = 0; index < records.length; index += 1) {
     options.signal?.throwIfAborted();
     const entry2 = records[index];
@@ -125311,7 +125360,7 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
       currentTurn = entry2.offset + 1;
       turnOpen = true;
       push2("turn/start", { turn: currentTurn }, time3);
-      push2("step/start", { turn: currentTurn, step: 1 }, time3);
+      push2("step/start", { turn: currentTurn, step }, time3);
       const text = cleanUserPrompt(record15.content);
       const images = (await Promise.all(agyImageReferences(record15.content ?? "").map((path) => options.readImage(conversationId, path)))).filter((image) => image !== void 0);
       push2("user/message", {
@@ -125325,7 +125374,13 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
         currentTurn = entry2.offset + 1;
         turnOpen = true;
         push2("turn/start", { turn: currentTurn }, time3);
-        push2("step/start", { turn: currentTurn, step: 1 }, time3);
+        push2("step/start", { turn: currentTurn, step }, time3);
+      }
+      if (hasReply) {
+        push2("step/end", { turn: currentTurn, step }, time3);
+        step += 1;
+        push2("step/start", { turn: currentTurn, step }, time3);
+        hasReply = false;
       }
       if (Array.isArray(record15.tool_calls)) {
         const seenNames = /* @__PURE__ */ new Map();
@@ -125337,7 +125392,7 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
           const isError = call2.status === "ERROR";
           push2("tool/call", {
             turn: currentTurn,
-            step: 1,
+            step,
             callId: callId2,
             name: toolName,
             arguments: typeof call2.args === "object" && call2.args !== null ? JSON.stringify(call2.args) : "{}",
@@ -125361,7 +125416,7 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
             }
             push2("tool/result", {
               turn: currentTurn,
-              step: 1,
+              step,
               message: {
                 id: `${sessionId}:${record15.step_index}:tool-result:${callId2}`,
                 role: "user",
@@ -125384,9 +125439,10 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
         }
         if (record15.content?.trim()) contentBlocks2.push({ type: "text", text: record15.content.trim() });
         contentBlocks2.push(...acpOutputImages(record15.images ?? [], `${sessionId}:${record15.step_index}`));
+        hasReply = true;
         push2("assistant/message", {
           turn: currentTurn,
-          step: 1,
+          step,
           message: {
             id: `${sessionId}:${record15.step_index}`,
             role: "assistant",
@@ -125399,9 +125455,11 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
       }
     }
     if (turnOpen && (next === void 0 || next.record.type === "USER_INPUT")) {
-      push2("step/end", { turn: currentTurn, step: 1 }, time3);
+      push2("step/end", { turn: currentTurn, step }, time3);
       push2("turn/end", { turn: currentTurn, reason: { kind: "completed" } }, time3);
       turnOpen = false;
+      step = 1;
+      hasReply = false;
     }
   }
   return events;
@@ -127384,6 +127442,8 @@ var AcpRemoteGateway = class {
         throw new RpcError("INVALID_MESSAGE", "Unknown permission preset.");
       }
       const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId);
+      const boundBackend = this.sessionBackends.get(sessionId);
+      if (boundBackend !== void 0 && boundBackend !== backend) throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
       const client = backend === void 0 ? void 0 : this.backendInstances.get(backend)?.client;
       if (backend !== void 0 && client?.isSessionLoaded?.(sessionId) === false) {
         const cwd2 = await this.catalogSessionCwd(backend, sessionId);
@@ -127391,21 +127451,20 @@ var AcpRemoteGateway = class {
         await client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
         assertCurrent();
       }
-      this.sessionPermissions.set(sessionId, preset);
-      await this.workspaceStore.setSessionPermission(sessionId, preset);
-      assertCurrent();
-      if (backend) {
-        const token = client?.sessionLoadToken?.(sessionId);
-        if (token) this.appliedPermissionPresets.delete(token);
-        try {
-          await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
-          assertCurrent();
-          if (token) this.appliedPermissionPresets.set(token, preset);
-        } catch (error62) {
-          if (client?.sessionLoadToken) throw error62;
-        } finally {
-          this.invalidateSessionHistory(sessionId);
-        }
+      if (preset === "workspace-write") this.sessionPermissions.set(sessionId, preset);
+      const token = client?.sessionLoadToken?.(sessionId);
+      if (token) this.appliedPermissionPresets.delete(token);
+      try {
+        if (preset === "workspace-write") await this.workspaceStore.setSessionPermission(sessionId, preset);
+        assertCurrent();
+        if (backend) await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
+        assertCurrent();
+        if (preset === "danger-full-access") await this.workspaceStore.setSessionPermission(sessionId, preset);
+        assertCurrent();
+        this.sessionPermissions.set(sessionId, preset);
+        if (token) this.appliedPermissionPresets.set(token, preset);
+      } finally {
+        this.invalidateSessionHistory(sessionId);
       }
       return { preset };
     }
@@ -128818,7 +128877,10 @@ var AcpRemoteGateway = class {
     const ids = modes.availableModes.filter((item) => isRecord28(item) && typeof item.id === "string").map((item) => item.id);
     const target3 = preset === "danger-full-access" ? ["auto", "bypassPermissions", "yolo", "full-auto", "accept-edits", "acceptEdits"].find((id7) => ids.includes(id7)) : ids.find((id7) => id7 === "default");
     if (target3 && target3 !== current) {
-      await client.call("session/set_mode", { sessionId, modeId: target3 });
+      const result = await client.call("session/set_mode", { sessionId, modeId: target3 });
+      if (isRecord28(result) && typeof result.currentModeId === "string" && result.currentModeId !== target3) {
+        throw new RpcError("CURSOR_UPSTREAM_ERROR", "The ACP backend did not apply the requested mode.");
+      }
     }
   }
   initializeResult(params, backend) {
