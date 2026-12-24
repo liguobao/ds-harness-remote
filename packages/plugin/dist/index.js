@@ -93090,6 +93090,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   pendingRequestIds = /* @__PURE__ */ new Map();
   pendingApprovals = /* @__PURE__ */ new Map();
   pendingThreads = /* @__PURE__ */ new Map();
+  firstPreviews = /* @__PURE__ */ new Map();
   blankThreads = /* @__PURE__ */ new Set();
   selectedModels = /* @__PURE__ */ new Map();
   selectedPermissions = /* @__PURE__ */ new Map();
@@ -93325,6 +93326,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     this.pendingRequestIds.clear();
     await Promise.allSettled([...this.blankThreads].map((threadId) => this.client.request("thread/unsubscribe", { threadId })));
     this.pendingThreads.clear();
+    this.firstPreviews.clear();
     this.blankThreads.clear();
     this.selectedModels.clear();
     this.selectedPermissions.clear();
@@ -93347,6 +93349,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const current = loadCatalog(this.client, void 0, this.pendingThreads).then((catalog) => {
       if (this.selectedWorkspaceId !== void 0 && !catalog.workspaces.some((workspace2) => workspace2.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = void 0;
+      }
+      for (const session2 of catalog.sessions) {
+        if (displayTitle(session2) !== null) this.firstPreviews.delete(session2.id);
       }
       this.catalog = catalog;
       this.catalogLoadedAt = Date.now();
@@ -93434,7 +93439,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   sessionTitle(sessionId) {
     const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
-    return session2 === void 0 ? null : displayTitle(session2);
+    const pending = this.pendingThreads.get(nativeThreadId(sessionId));
+    const projected = session2 ?? projectCodexThread(pending);
+    return (projected && displayTitle(projected)) ?? this.firstPreviews.get(sessionId) ?? null;
   }
   async selectModel(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
@@ -93482,7 +93489,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const catalog = await this.refreshCatalog(signal);
     const directory = await this.models(signal).catch(() => void 0);
     return catalog.sessions.map((session2) => {
-      const blank = this.blankThreads.has(session2.nativeId) || this.pendingThreads.has(session2.nativeId);
+      const blank = this.blankThreads.has(session2.nativeId);
       return this.sessionSummary(session2, {
         blank,
         modelSelection: this.modelSelection(session2.id, directory),
@@ -93501,7 +93508,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         kind: "sequenced",
         asOfSeq: options.asOfSeq ?? 0,
         values: {
-          title: displayTitle(session2),
+          title: displayTitle(session2) ?? this.firstPreviews.get(session2.id) ?? null,
           sessionListMetadata: { blank: options.blank, lastPromptAt: options.lastPromptAt },
           modelSelection: modelSelectionProjection(options.modelSelection),
           permissions: codexPermissionsProjection(this.permissionSelection(session2.id)),
@@ -93592,6 +93599,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const threadId = nativeThreadId(sessionId);
     await this.client.request("thread/archive", { threadId }, signal);
+    this.firstPreviews.delete(sessionId);
     this.pendingThreads.delete(threadId);
     this.blankThreads.delete(threadId);
     this.historyCache.removeThread(threadId);
@@ -93703,7 +93711,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         ...codexModelParams(selection)
       }, signal);
     }
-    this.blankThreads.delete(threadId);
+    const firstTurn = this.blankThreads.delete(threadId);
+    if (firstTurn && mode2 === "turn/start" && this.sessionTitle(sessionId) === null) {
+      const preview = input4.filter((part) => part.type === "text").map((part) => part.text).join(" ").replace(/\s+/g, " ").trim().slice(0, 160);
+      if (preview) {
+        this.firstPreviews.set(sessionId, preview);
+        this.events.publishProjection(sessionId, "title", preview, this.nextProjectionSeq());
+      }
+    }
     this.historyCache.invalidateThread(threadId);
     return success2({ accepted: true });
   }
@@ -93761,7 +93776,10 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async sessionProjections(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
-    const catalog = await this.currentCatalog(signal);
+    let catalog = await this.currentCatalog(signal);
+    if (!catalog.sessions.some((item) => item.id === sessionId) && this.catalogPromise) {
+      catalog = await awaitWithAbort(this.catalogPromise, signal);
+    }
     const session2 = catalog.sessions.find((item) => item.id === sessionId);
     if (session2 === void 0) return success2(null);
     const threadId = nativeThreadId(sessionId);

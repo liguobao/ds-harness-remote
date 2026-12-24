@@ -1341,6 +1341,9 @@ describe('CodexVirtualHarness', () => {
       permissionPreset: 'workspace-write',
     }), expect.any(AbortSignal))
 
+    const control = await target.open('session/control', { args: {} }, new AbortController().signal)
+    const events = control[Symbol.asyncIterator]()
+    await events.next() // initial snapshot
     const prompted = await target.dispatch('session/prompt', {
       args: {
         request: {
@@ -1360,6 +1363,14 @@ describe('CodexVirtualHarness', () => {
       model: 'gpt-5.6-sol',
       effort: 'low',
     }, expect.any(AbortSignal))
+    expect((await events.next()).value).toMatchObject({
+      type: 'projection', sessionId: 'codex:new_1', key: 'title', value: 'Start here',
+    })
+    await expect(target.dispatch('session/projections', {
+      args: { request: { sessionId: 'codex:new_1' } },
+    }, new AbortController().signal)).resolves.toMatchObject({
+      ok: true, value: { values: { title: 'Start here' } },
+    })
     await target.close()
   })
 
