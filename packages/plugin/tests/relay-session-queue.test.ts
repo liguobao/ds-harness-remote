@@ -41,6 +41,9 @@ function fixture(custom?: (message: RemoteMessage) => Promise<RemoteMessage> | u
           if (message.id === 'attach') {
             return createRpcResponse(message.id, { ok: true, value: { ok: true, result: { feed: 'host/s/codex/session' } } })
           }
+          if (message.id === 'frames') {
+            return createRpcResponse(message.id, { ok: true, value: { ok: true, result: {} } })
+          }
           const size = message.id.startsWith('huge') ? 3 * 1024 * 1024
             : message.id === 'tiny' ? 1 : 160 * 1024
           return createRpcResponse(message.id, { ok: true, value: { items: [{ sessionId: message.id, title: 'x'.repeat(size) }] } })
