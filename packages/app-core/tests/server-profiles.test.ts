@@ -323,7 +323,8 @@ describe('multi-server profiles', () => {
     expect(await loadProfileCredentials(pA.id, pA.baseUrl, idA.deviceId)).toBeUndefined()
     expect(await loadProfileCredentials(pB.id, pB.baseUrl, idB.deviceId)).toEqual(credsB)
     expect(store.get().serverProfiles).toHaveLength(2)
-    expect(store.get().activeServerProfileId).toBe(pA.id)
+    expect(store.get().activeServerProfileId).not.toBe(pA.id)
+    expect(store.get().config?.baseUrl).toBe(pA.baseUrl)
     expect(store.get().account).toBeUndefined()
     expect(store.get().reauthRequired).toBe(true)
     expect(store.get().transportPreference).toBe('relay')
@@ -460,7 +461,9 @@ describe('multi-server profiles', () => {
     expect(await loadProfileFavoriteWorkspaces(pA.id)).toEqual([])
     expect(await loadProfileRecentWorkspaces(pA.id)).toEqual([])
     expect(await loadProfileLastConnectedDeviceId(pA.id)).toBeUndefined()
-    const rotatedId = await loadOrCreateProfileIdentity(pA.id)
+    const nextProfileId = store.get().activeServerProfileId!
+    expect(nextProfileId).not.toBe(pA.id)
+    const rotatedId = await loadOrCreateProfileIdentity(nextProfileId)
     expect(rotatedId.deviceId).not.toBe(idA.deviceId)
     expect(store.get().favoriteWorkspaces).toEqual([])
     expect(store.get().recentWorkspaces).toEqual([])
@@ -818,5 +821,129 @@ describe('multi-server profiles', () => {
     await clearLocalData()
     expect(mem.secure.has(credKey)).toBe(false)
     expect(mem.secure.size).toBe(0)
+  })
+
+  it('ignores stale switchServerProfile probes when superseded by signOut or another switch', async () => {
+    const createDeferred = <T,>() => {
+      let resolve!: (value: T) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+      return { promise, resolve, reject }
+    }
+    const health = vi.spyOn(RemoteServerApi.prototype, 'health')
+    vi.spyOn(RemoteServerApi.prototype, 'removeSelf').mockResolvedValue(undefined)
+    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+
+    const { store } = createStore()
+    await store.get().bootstrap()
+
+    const pA = (await store.get().addServerProfile({ name: 'Alpha', baseUrl: 'https://alpha-race.example.com' }))!
+    const pB = (await store.get().addServerProfile({ name: 'Beta', baseUrl: 'https://beta-race.example.com' }))!
+    const pC = (await store.get().addServerProfile({ name: 'Gamma', baseUrl: 'https://gamma-race.example.com' }))!
+    const idA = await loadOrCreateProfileIdentity(pA.id)
+    const idB = await loadOrCreateProfileIdentity(pB.id)
+    const idC = await loadOrCreateProfileIdentity(pC.id)
+    await saveProfileCredentials(pA.id, makeCreds(pA.baseUrl, idA.deviceId, 'alice'))
+    await saveProfileCredentials(pB.id, makeCreds(pB.baseUrl, idB.deviceId, 'bob'))
+    await saveProfileCredentials(pC.id, makeCreds(pC.baseUrl, idC.deviceId, 'carol'))
+
+    health.mockResolvedValueOnce(undefined)
+    expect(await store.get().switchServerProfile(pA.id)).toBe('switched')
+
+    // Case 1: slow probe resolves AFTER signOut() -> must return 'failed' and leave signed-out state untouched.
+    const slowResolve = createDeferred<void>()
+    health.mockReturnValueOnce(slowResolve.promise)
+    const staleSwitch1 = store.get().switchServerProfile(pB.id)
+    await store.get().signOut()
+    const signedOutId = store.get().activeServerProfileId
+    slowResolve.resolve(undefined)
+    expect(await staleSwitch1).toBe('failed')
+    expect(store.get().activeServerProfileId).toBe(signedOutId)
+    expect(store.get().account).toBeUndefined()
+    expect(store.get().reauthRequired).toBe(true)
+
+    // Case 2: slow probe rejects AFTER switching to pC -> must return 'failed' and not clobber pC's state/error.
+    const slowReject = createDeferred<void>()
+    health.mockReturnValueOnce(slowReject.promise)
+    const staleSwitch2 = store.get().switchServerProfile(pB.id)
+    health.mockResolvedValueOnce(undefined)
+    expect(await store.get().switchServerProfile(pC.id)).toBe('switched')
+    slowReject.reject(new Error('stale probe failure'))
+    expect(await staleSwitch2).toBe('failed')
+    expect(store.get().activeServerProfileId).toBe(pC.id)
+    expect(store.get().account).toBe('carol')
+    expect(store.get().error).toBeUndefined()
+    expect(store.get().busyAction).toBeUndefined()
+  })
+
+  it('returns failed when switchServerProfile is superseded while waiting in change()', async () => {
+    let releaseDisconnect!: () => void
+    const disconnectGate = new Promise<undefined>(resolve => { releaseDisconnect = () => resolve(undefined) })
+    const { store, disconnect } = createStore()
+    vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
+    vi.spyOn(RemoteServerApi.prototype, 'removeSelf').mockResolvedValue(undefined)
+    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    await store.get().bootstrap()
+
+    const pA = (await store.get().addServerProfile({ name: 'Alpha', baseUrl: 'https://alpha-chg.example.com' }))!
+    const pB = (await store.get().addServerProfile({ name: 'Beta', baseUrl: 'https://beta-chg.example.com' }))!
+    const idA = await loadOrCreateProfileIdentity(pA.id)
+    const idB = await loadOrCreateProfileIdentity(pB.id)
+    await saveProfileCredentials(pA.id, makeCreds(pA.baseUrl, idA.deviceId, 'alice'))
+    await saveProfileCredentials(pB.id, makeCreds(pB.baseUrl, idB.deviceId, 'bob'))
+
+    expect(await store.get().switchServerProfile(pA.id)).toBe('switched')
+
+    disconnect.mockImplementationOnce(() => disconnectGate)
+    const switchPromise = store.get().switchServerProfile(pB.id)
+    await vi.waitFor(() => expect(disconnect).toHaveBeenCalledTimes(2))
+    const signOutPromise = store.get().signOut()
+    releaseDisconnect()
+    const [switchResult] = await Promise.all([switchPromise, signOutPromise])
+    expect(switchResult).toBe('failed')
+    expect(store.get().account).toBeUndefined()
+    expect(store.get().reauthRequired).toBe(true)
+  })
+
+  it('completes local signOut on partial cleanup failure and retries the old profile key on restart', async () => {
+    vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
+    vi.spyOn(RemoteServerApi.prototype, 'removeSelf').mockResolvedValue(undefined)
+    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+
+    const { store } = createStore()
+    await store.get().bootstrap()
+
+    const pA = (await store.get().addServerProfile({ name: 'Alpha', baseUrl: 'https://alpha-part.example.com' }))!
+    const idA = await loadOrCreateProfileIdentity(pA.id)
+    const favA = makeShortcut('host-a', 'ws-fav-part')
+    await saveProfileCredentials(pA.id, makeCreds(pA.baseUrl, idA.deviceId, 'alice'))
+    await saveProfileFavoriteWorkspaces(pA.id, [favA])
+
+    expect(await store.get().switchServerProfile(pA.id)).toBe('switched')
+
+    const staleFavKey = `dshremote.p.${pA.id}.favorites.v1`
+    mem.failDeleteKey = staleFavKey
+    await store.get().signOut()
+
+    // Local sign-out completed cleanly even though deleting favorites failed.
+    const rotatedId = store.get().activeServerProfileId!
+    expect(rotatedId).not.toBe(pA.id)
+    expect(store.get().account).toBeUndefined()
+    expect(store.get().reauthRequired).toBe(true)
+    expect(store.get().favoriteWorkspaces).toEqual([])
+    expect(store.get().error).toBeTruthy()
+    expect(mem.secure.has(staleFavKey)).toBe(true)
+    expect(mem.secure.get('dshremote.server-profiles-cleanup.v1')).toContain(pA.id)
+    expect(mem.secure.get('dshremote.server-profiles.v1')).not.toContain(pA.id)
+
+    // After storage recovers, restarting retries and removes the leftover key.
+    mem.failDeleteKey = undefined
+    setActiveProfileId(undefined)
+    const { store: restarted } = createStore()
+    await restarted.get().bootstrap()
+    expect(mem.secure.has(staleFavKey)).toBe(false)
+    expect(mem.secure.has('dshremote.server-profiles-cleanup.v1')).toBe(false)
+    expect(restarted.get().activeServerProfileId).toBe(rotatedId)
+    expect(restarted.get().favoriteWorkspaces).toEqual([])
   })
 })
