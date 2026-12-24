@@ -85,12 +85,23 @@ describe('CodexVirtualHarness', () => {
     const iterator = control[Symbol.asyncIterator]()
     await iterator.next()
 
+    await expect(target.invoke({ namespace: 'permissionPresets', method: 'catalog', args: {} }))
+      .resolves.toMatchObject({
+        options: [{ value: 'workspace-write' }, { value: 'danger-full-access' }],
+        defaultOptions: [{ value: 'workspace-write' }],
+        defaultPreset: 'workspace-write',
+      })
+    await expect(target.invoke({
+      namespace: 'commands', method: 'execute',
+      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', images: [], attachments: [{}] },
+    })).resolves.toMatchObject({ result: { kind: 'error' } })
+    expect(client.request).not.toHaveBeenCalled()
     await expect(target.invoke({ namespace: 'commands', method: 'list', args: { agentId: 'codex:thr_1' } }))
       .resolves.toEqual([expect.objectContaining({ name: 'permission' })])
     await expect(target.invoke({
       namespace: 'commands',
       method: 'execute',
-      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', images: [] },
+      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', attachments: [] },
     })).resolves.toMatchObject({ result: { kind: 'success' } })
     const projectionFrame = await iterator.next()
     expect(projectionFrame).toMatchObject({ value: {
@@ -109,7 +120,7 @@ describe('CodexVirtualHarness', () => {
     expect(client.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({
       threadId: 'thr_1',
     }), expect.any(AbortSignal))
-    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).toHaveProperty('permissionPreset', 'danger-full-access')
+    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).not.toHaveProperty('permissionPreset')
     await iterator.return?.()
     await target.close()
   })
@@ -207,6 +218,13 @@ describe('CodexVirtualHarness', () => {
           permissions: expect.objectContaining({ currentValue: 'Host settings (not reported)' }),
         }) }) })],
       } })
+      client.emit('thr_1', { method: 'thread/settings/updated', params: { threadSettings: {
+        approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' },
+      } } })
+      client.emit('thr_1', { method: 'thread/status/changed', params: { status: { type: 'notLoaded' } } })
+      expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({
+        value: { items: [{ projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } }] },
+      })
       await stream?.return?.()
       await target.close()
     }
@@ -886,7 +904,7 @@ describe('CodexVirtualHarness', () => {
     expect(client.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({
       threadId: 'thr_full',
     }), expect.any(AbortSignal))
-    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).toHaveProperty('permissionPreset', 'danger-full-access')
+    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).not.toHaveProperty('permissionPreset')
     expect(await target.dispatch('session/list', { args: {} }, new AbortController().signal))
       .toMatchObject({ value: { items: expect.arrayContaining([expect.objectContaining({
         sessionId: 'codex:thr_full', projections: { kind: 'sequenced', asOfSeq: 0, values: expect.objectContaining({ permissions: expect.objectContaining({ currentValue: 'danger-full-access' }) }) },
@@ -894,7 +912,7 @@ describe('CodexVirtualHarness', () => {
     await target.close()
   })
 
-  it('keeps the confirmed permission when resuming resets the upstream settings', async () => {
+  it('reflects stricter resume settings without replaying cached full access', async () => {
     const client = fakeCodex()
     const request = client.request.getMockImplementation()!
     client.request.mockImplementation(async (method, params, signal) => {
@@ -910,9 +928,16 @@ describe('CodexVirtualHarness', () => {
     await target.dispatch('session/prompt', { args: { request: {
       sessionId: 'codex:thr_1', content: [{ type: 'text', text: 'Continue' }],
     } } }, new AbortController().signal)
-    expect(client.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({
-      threadId: 'thr_1', permissionPreset: 'danger-full-access',
-    }), expect.any(AbortSignal))
+    const turn = client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]
+    expect(turn).toMatchObject({ threadId: 'thr_1' })
+    expect(turn).not.toHaveProperty('permissionPreset')
+    expect(await target.dispatch('session/list', { args: {} }, new AbortController().signal))
+      .toMatchObject({ value: { items: [expect.objectContaining({
+        sessionId: 'codex:thr_1',
+        projections: expect.objectContaining({ values: expect.objectContaining({
+          permissions: expect.objectContaining({ currentValue: 'workspace-write' }),
+        }) }),
+      })] } })
     await target.close()
   })
 
@@ -1176,6 +1201,9 @@ describe('CodexVirtualHarness', () => {
       args: { request: { workspaceId: 'codex-workspace:project:repo-project' } },
     }, new AbortController().signal)
     expect(created).toEqual({ ok: true, value: { sessionId: 'codex:new_1' } })
+    expect(client.request).toHaveBeenCalledWith('thread/start', expect.objectContaining({
+      permissionPreset: 'workspace-write',
+    }), expect.any(AbortSignal))
 
     const prompted = await target.dispatch('session/prompt', {
       args: {
@@ -1195,7 +1223,6 @@ describe('CodexVirtualHarness', () => {
       input: [{ type: 'text', text: 'Start here' }],
       model: 'gpt-5.6-sol',
       effort: 'low',
-      permissionPreset: 'workspace-write',
     }, expect.any(AbortSignal))
     await target.close()
   })

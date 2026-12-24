@@ -91455,20 +91455,32 @@ function codexPromptInput(content) {
   }
   return input4;
 }
+function permissionOptions() {
+  return [
+    {
+      value: "workspace-write",
+      name: "workspace-write",
+      description: "Write inside the workspace; wider command and file access requires one-time approval."
+    },
+    {
+      value: "danger-full-access",
+      name: "danger-full-access",
+      description: "Full Host file access without approval prompts for subsequent turns in this virtual Session."
+    }
+  ];
+}
+function codexPermissionCatalog() {
+  const options = permissionOptions();
+  return {
+    options,
+    defaultOptions: options.filter((option) => option.value === CODEX_DEFAULT_PERMISSION),
+    defaultPreset: CODEX_DEFAULT_PERMISSION
+  };
+}
 function codexPermissionsProjection(preset) {
   return {
-    options: [
-      {
-        value: "workspace-write",
-        name: "workspace-write",
-        description: "Write inside the workspace; wider command and file access requires one-time approval."
-      },
-      {
-        value: "danger-full-access",
-        name: "danger-full-access",
-        description: "Full Host file access without approval prompts for subsequent turns in this virtual Session."
-      }
-    ],
+    // Older DSH clients read options from the Session instead of the catalog.
+    options: permissionOptions(),
     currentValue: preset ?? "Host settings (not reported)"
   };
 }
@@ -92268,6 +92280,10 @@ var CodexLiveProjection = class {
       return;
     }
     this.context.invalidateThreadHistory?.(follow.threadId);
+    if (frame.method === "thread/closed" || frame.method === "thread/status/changed" && record5(params.status).type === "notLoaded") {
+      this.context.setPermissionSelection(follow.sessionId, void 0);
+      return;
+    }
     if (frame.method === "dsh/goalStatus" && typeof params.goalActive === "boolean") {
       follow.goalActive = params.goalActive;
       this.context.emitRemoteEvent("api-session/status", [follow.sessionId, follow.goalActive || follow.stepOpen]);
@@ -92959,6 +92975,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           return business2(success2({ items: [] }));
         case "job/kill":
           return this.hostCarrier === void 0 ? business2(success2({ outcome: "already-finished" })) : await this.hostCarrier.dispatch(endpoint, payload, signal);
+        case "permissionPresets/catalog":
+          return ok2(codexPermissionCatalog());
         case "commands/list":
           return ok2(this.commandList(args));
         case "commands/execute":
@@ -93092,11 +93110,12 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(args.agentId, "agentId");
     const threadId = nativeThreadId(sessionId);
     const line = requiredString2(args.line, "command line").trim();
-    if (!Array.isArray(args.images)) throw new Error("The CodeX command image list is required.");
+    const lists = [args.attachments, args.images].filter((value) => value !== void 0);
+    if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error("The CodeX command attachment list is required.");
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (match === null) return void 0;
     const commandId = `codex-permission:${++this.commandSeq}`;
-    if (args.images.length > 0) return {
+    if (lists.some((list2) => list2.length > 0)) return {
       commandId,
       result: { kind: "error", text: "CodeX Remote permission commands do not accept attachments." }
     };
@@ -93114,8 +93133,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     };
     const result = await this.client.request("thread/resume", { threadId, permissionPreset: requested }, signal);
     const effective = codexPermissionPresetFromResponse(result);
-    if (effective === void 0) throw new Error("The Host did not confirm the CodeX permission preset.");
     this.setPermissionSelection(sessionId, effective);
+    if (effective === void 0) throw new Error("The Host did not confirm the CodeX permission preset.");
     if (effective !== requested) throw new Error("The Host did not apply the requested CodeX permission preset.");
     return { commandId, result: { kind: "success", text: `preset ${effective}` } };
   }
@@ -93303,14 +93322,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       model: selection.model,
       permissionPreset: requestedPreset
     }, signal));
-    const permissionPreset2 = codexPermissionPresetFromResponse(result) ?? requestedPreset;
+    const permissionPreset2 = codexPermissionPresetFromResponse(result);
     const thread = { ...record5(result.thread), cwd: cwd2, turns: array2(record5(result.thread).turns) };
     const projected = projectCodexThread(thread);
     if (projected === void 0) return failure2("internal", "CodeX returned an invalid Thread.");
     this.pendingThreads.set(projected.nativeId, thread);
     this.blankThreads.add(projected.nativeId);
     this.selectedModels.set(projected.id, selection);
-    this.selectedPermissions.set(projected.id, permissionPreset2);
+    if (permissionPreset2 !== void 0) this.selectedPermissions.set(projected.id, permissionPreset2);
     void this.refreshAndPublishWorkspaces(true).catch(() => void 0);
     const seq = this.nextProjectionSeq();
     this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(projected, {
@@ -93361,17 +93380,15 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       };
     })();
     const selection = knownSelection ?? this.modelSelection(sessionId, await this.models(signal));
-    let selectedPermission = this.permissionSelection(sessionId);
     const isFreshBlankThread = this.blankThreads.has(threadId) || this.pendingThreads.has(threadId);
     if (!isFreshBlankThread) {
       const resumeResult = await this.client.request("thread/resume", {
         threadId,
         model: selection.model
       }, signal);
-      const serverPreset = codexPermissionPresetFromResponse(resumeResult);
-      if (selectedPermission === void 0 && serverPreset !== void 0) {
-        selectedPermission = serverPreset;
-        this.setPermissionSelection(sessionId, serverPreset);
+      const settings = record5(resumeResult);
+      if (["approvalPolicy", "sandbox", "sandboxPolicy", "threadSettings"].some((key) => Object.hasOwn(settings, key))) {
+        this.setPermissionSelection(sessionId, codexPermissionPresetFromResponse(settings));
       }
     }
     this.pendingRequestIds.set(sessionId, string4(request2.requestId) ?? "");
@@ -93389,8 +93406,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       await this.client.request(mode2, {
         threadId,
         input: input4,
-        ...codexModelParams(selection),
-        ...selectedPermission === void 0 ? {} : { permissionPreset: selectedPermission }
+        ...codexModelParams(selection)
       }, signal);
     }
     this.blankThreads.delete(threadId);
@@ -128263,7 +128279,7 @@ var AcpRemoteGateway = class {
     let options = [];
     try {
       if (message.method === "session/request_permission") {
-        options = permissionOptions(message.params);
+        options = permissionOptions2(message.params);
         const allowOption = options.find((item) => item.kind === "allow_once");
         if (this.sessionPermissions.get(sessionId) === "danger-full-access" && allowOption) {
           await client.respond(message.id, { outcome: { outcome: "selected", optionId: allowOption.optionId } });
@@ -128990,7 +129006,7 @@ function parseRespondEnvelope(input4) {
   }
   return input4;
 }
-function permissionOptions(params) {
+function permissionOptions2(params) {
   if (!isRecord28(params) || !Array.isArray(params.options) || params.options.length === 0) {
     throw new Error("Missing permission options");
   }

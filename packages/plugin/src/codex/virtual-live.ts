@@ -209,6 +209,10 @@ export class CodexLiveProjection {
       return
     }
     this.context.invalidateThreadHistory?.(follow.threadId)
+    if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
+      this.context.setPermissionSelection(follow.sessionId, undefined)
+      return
+    }
     if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
       follow.goalActive = params.goalActive
       this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive || follow.stepOpen])

@@ -39,6 +39,7 @@ import {
   CODEX_DEFAULT_PERMISSION,
   CODEX_IMAGE_ATTACHMENT_PREFIX,
   codexImageLimitsProjection,
+  codexPermissionCatalog,
   codexPermissionsProjection,
   codexPromptInput,
   fail,
@@ -329,6 +330,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'directoryPicker/list': return business(await this.listDirectory(requestArg(args), signal))
         case 'skills/list': return business(success({ items: [] }))
         case 'job/kill': return this.hostCarrier === undefined ? business(success({ outcome: 'already-finished' })) : await this.hostCarrier.dispatch(endpoint, payload, signal)
+        case 'permissionPresets/catalog': return ok(codexPermissionCatalog())
         case 'commands/list': return ok(this.commandList(args))
         case 'commands/execute': return ok(await this.executeCommand(args, signal))
         default: return this.hostCarrier === undefined
@@ -483,12 +485,13 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(args.agentId, 'agentId')
     const threadId = nativeThreadId(sessionId)
     const line = requiredString(args.line, 'command line').trim()
-    if (!Array.isArray(args.images)) throw new Error('The CodeX command image list is required.')
+    const lists = [args.attachments, args.images].filter(value => value !== undefined)
+    if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error('The CodeX command attachment list is required.')
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
     if (match === null) return undefined
 
     const commandId = `codex-permission:${++this.commandSeq}`
-    if (args.images.length > 0) return {
+    if (lists.some(list => list.length > 0)) return {
       commandId,
       result: { kind: 'error', text: 'CodeX Remote permission commands do not accept attachments.' },
     }
@@ -506,8 +509,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     const result = await this.client.request('thread/resume', { threadId, permissionPreset: requested }, signal)
     const effective = codexPermissionPresetFromResponse(result)
-    if (effective === undefined) throw new Error('The Host did not confirm the CodeX permission preset.')
     this.setPermissionSelection(sessionId, effective)
+    if (effective === undefined) throw new Error('The Host did not confirm the CodeX permission preset.')
     if (effective !== requested) throw new Error('The Host did not apply the requested CodeX permission preset.')
     return { commandId, result: { kind: 'success', text: `preset ${effective}` } }
   }
@@ -721,14 +724,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       model: selection.model,
       permissionPreset: requestedPreset,
     }, signal))
-    const permissionPreset = codexPermissionPresetFromResponse(result) ?? requestedPreset
+    const permissionPreset = codexPermissionPresetFromResponse(result)
     const thread = { ...record(result.thread), cwd, turns: array(record(result.thread).turns) }
     const projected = projectCodexThread(thread)
     if (projected === undefined) return failure('internal', 'CodeX returned an invalid Thread.')
     this.pendingThreads.set(projected.nativeId, thread)
     this.blankThreads.add(projected.nativeId)
     this.selectedModels.set(projected.id, selection)
-    this.selectedPermissions.set(projected.id, permissionPreset)
+    if (permissionPreset !== undefined) this.selectedPermissions.set(projected.id, permissionPreset)
     // A new Thread is not materialized in the upstream index until its first
     // user message. Do not make the create response wait for a full
     // project/thread rescan that cannot observe the new Thread yet. The
@@ -791,17 +794,17 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         }
       })()
     const selection = knownSelection ?? this.modelSelection(sessionId, await this.models(signal))
-    let selectedPermission = this.permissionSelection(sessionId)
     const isFreshBlankThread = this.blankThreads.has(threadId) || this.pendingThreads.has(threadId)
     if (!isFreshBlankThread) {
       const resumeResult = await this.client.request('thread/resume', {
         threadId,
         model: selection.model,
       }, signal)
-      const serverPreset = codexPermissionPresetFromResponse(resumeResult)
-      if (selectedPermission === undefined && serverPreset !== undefined) {
-        selectedPermission = serverPreset
-        this.setPermissionSelection(sessionId, serverPreset)
+      // An already-loaded thread can return only its metadata. A reported
+      // policy supersedes the display cache, even when it has no matching preset.
+      const settings = record(resumeResult)
+      if (['approvalPolicy', 'sandbox', 'sandboxPolicy', 'threadSettings'].some(key => Object.hasOwn(settings, key))) {
+        this.setPermissionSelection(sessionId, codexPermissionPresetFromResponse(settings))
       }
     }
     this.pendingRequestIds.set(sessionId, string(request.requestId) ?? '')
@@ -820,7 +823,6 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         threadId,
         input,
         ...codexModelParams(selection),
-        ...(selectedPermission === undefined ? {} : { permissionPreset: selectedPermission }),
       }, signal)
     }
     this.blankThreads.delete(threadId)
