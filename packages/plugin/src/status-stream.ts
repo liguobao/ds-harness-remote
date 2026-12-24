@@ -76,9 +76,19 @@ export function createStatusFeed<T>(options: StatusStreamOptions<T>): StatusFeed
   let openTimer: ReturnType<typeof setTimeout> | undefined
   let pollTimer: ReturnType<typeof setInterval> | undefined
 
+  // A failing integration must not prevent the remaining subscribers from
+  // seeing a target switch. Never log the status or the subscriber error.
+  const notify = (listener: (status: T) => void, next: T): void => {
+    try {
+      listener(next)
+    } catch {
+      console.warn('ds-harness-remote: status subscriber failed')
+    }
+  }
+
   const publish = (next: T): void => {
     status = next
-    for (const listener of [...listeners]) listener(next)
+    for (const listener of [...listeners]) notify(listener, next)
   }
 
   const teardown = (): void => {
@@ -125,25 +135,27 @@ export function createStatusFeed<T>(options: StatusStreamOptions<T>): StatusFeed
       return
     }
     source = opened
-    let received = false
-    openTimer = setTimeout(() => {
-      if (!received) fallbackToPolling('silent')
-    }, openTimeoutMs)
+    const awaitSnapshot = (): void => {
+      if (openTimer !== undefined) return
+      openTimer = setTimeout(() => fallbackToPolling('silent'), openTimeoutMs)
+    }
+    awaitSnapshot()
     opened.onmessage = event => {
-      received = true
-      if (openTimer !== undefined) {
-        clearTimeout(openTimer)
-        openTimer = undefined
-      }
+      if (source !== opened) return
       const next = parseStatus<T>(event.data)
-      if (next !== undefined) publish(next)
+      if (next === undefined) return
+      clearTimeout(openTimer)
+      openTimer = undefined
+      publish(next)
     }
     opened.onerror = () => {
+      if (source !== opened) return
       // A permanent failure (a non-2xx response or a non-event-stream content
       // type) closes the source and never retries; a transient one stays
       // CONNECTING, and the browser's own reconnect delivers the current status
       // as the next first frame.
       if (opened.readyState === SOURCE_CLOSED) fallbackToPolling('unavailable')
+      else awaitSnapshot()
     }
   }
 
@@ -151,7 +163,7 @@ export function createStatusFeed<T>(options: StatusStreamOptions<T>): StatusFeed
     getSnapshot: () => status,
     subscribe: listener => {
       listeners.add(listener)
-      if (status !== undefined) listener(status)
+      if (status !== undefined) notify(listener, status)
       if (listeners.size === 1) openStream()
       return () => {
         listeners.delete(listener)

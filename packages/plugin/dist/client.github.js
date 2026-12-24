@@ -7465,13 +7465,17 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         syncObserved([]), applyClearance(root, void 0);
         return;
       }
-      let overlay = header.getBoundingClientRect(), chrome = collectChrome(pageDocument);
-      syncObserved([header, ...chrome]), applyClearance(root, measureHeaderOverlayClearance({
-        viewportWidth: page.innerWidth,
-        narrow: page.innerWidth <= 760,
+      let overlay = header.getBoundingClientRect(), chrome = collectChrome(pageDocument), panel = pageDocument.querySelector("[data-sidebar-right-open]"), panelBox = panel?.getBoundingClientRect(), rightEdge = panelBox && panelBox.width > 0 && panelBox.left > 120 && panelBox.top < overlay.bottom ? panelBox.left : page.innerWidth;
+      panel && chrome.push(...Array.from(pageDocument.querySelectorAll('[data-slot="conversation.session.header.utilities"] button')));
+      let title = pageDocument.querySelector('[data-slot="conversation.session.header"] nav');
+      syncObserved([header, ...chrome, ...panel ? [panel] : [], ...title ? [title] : []]);
+      let clearance = measureHeaderOverlayClearance({
+        viewportWidth: rightEdge,
+        narrow: rightEdge <= 760,
         overlay: { top: overlay.top - 6, bottom: overlay.bottom + 6 },
         chrome: chrome.map(boxOf)
-      }));
+      });
+      title && (clearance.left = Math.max(clearance.left, Math.ceil(title.getBoundingClientRect().right + 12))), clearance.right += page.innerWidth - rightEdge, applyClearance(root, clearance);
     }, schedule = () => {
       frame === 0 && (typeof page.requestAnimationFrame == "function" ? frame = page.requestAnimationFrame(update) : update());
     }, mutations = new MutationObserver(schedule);
@@ -7497,10 +7501,8 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       'html.dshRemoteTargetActive button[aria-label="\u6DFB\u52A0\u5DE5\u4F5C\u533A"],html.dshRemoteTargetActive button[aria-label="Add workspace"]{display:none!important}',
       'html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="\u6307\u4EE4"],html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="Commands"]{display:none!important}',
       "[data-dsh-remote-hidden-action]{display:none!important}",
-      // The 0.1.6 right sidebar occupies the same shell header area as the
-      // remote status strip. Hide the strip while that sidebar is expanded;
-      // the sidebar itself remains the active context for terminal/files.
-      ":has([data-sidebar-right-open]) .dshRemoteSessionHeader{display:none!important}",
+      // Reserve room beside long session titles for the native overlay exit.
+      'html:has(.dshRemoteSessionHeader:not(.dshRemoteHeaderSeat)) [data-slot="conversation.session.header"] div:has(>[data-slot="conversation.session.header.utilities"]){margin-inline-start:96px}',
       // TerminalRecovery renders a retry action in the conversation header.
       // A failed remote terminal is reported when its tab is opened/closed;
       // keeping this background recovery action out of the top-left header
@@ -7523,7 +7525,9 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       ".dshRemoteSidebarEntry:not(.isAccountRow){position:relative;z-index:0}",
       // Share the row with neighbouring actions. In Compact mode the portal
       // wrapper, rather than the entry itself, is the account row's flex item.
-      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow),span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}",
+      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow){min-width:76px;max-width:100%}",
+      "span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:76px;max-width:calc(100% - 104px);flex:0 1 auto}",
+      ".dshRemoteSidebarEntry.isWide.isActive{width:240px;container-type:inline-size}@container(max-width:200px){.dshRemoteModeButton .dshRemoteScopeBadge{display:none}}",
       ".dshRemoteComputerIcon{box-sizing:border-box;width:18px;height:18px;flex:0 0 18px;color:var(--dsw-alias-label-primary)}.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon{width:16px;height:16px;flex-basis:16px}",
       // Stretch the portal and button to the host account row without setting its height.
       "span:has(>.dshRemoteAccountEntry){display:flex;align-self:stretch;flex:none}",
@@ -9490,7 +9494,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         },
         React.createElement("rect", { x: 1.5, y: 2.5, width: 13, height: 9, rx: 1.5 }),
         React.createElement("path", { d: "M5 14h6M8 11.5v2.5" })
-      ), remoteActive = status?.mode === "remote", labelled = props.wide && entryForm === "label", updateDot = localUpdateAvailable ? React.createElement("span", { className: "dshRemoteUpdateDot", title: t("updateBadge"), "aria-hidden": !0 }) : null, renderEntry = (entryLabelled, options = {}) => {
+      ), remoteActive = status?.mode === "remote", labelled = props.wide && (remoteActive || entryForm === "label"), updateDot = localUpdateAvailable ? React.createElement("span", { className: "dshRemoteUpdateDot", title: t("updateBadge"), "aria-hidden": !0 }) : null, renderEntry = (entryLabelled, options = {}) => {
         let updateSuffix = localUpdateAvailable && entryLabelled ? React.createElement("span", {
           className: "dshRemoteUpdateSuffix",
           title: updateNotice,
@@ -11049,9 +11053,15 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
       }
   }
   function createStatusFeed(options) {
-    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, publish = (next) => {
+    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, notify = (listener, next) => {
+      try {
+        listener(next);
+      } catch {
+        console.warn("ds-harness-remote: status subscriber failed");
+      }
+    }, publish = (next) => {
       status = next;
-      for (let listener of [...listeners]) listener(next);
+      for (let listener of [...listeners]) notify(listener, next);
     }, teardown = () => {
       openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0), pollTimer !== void 0 && (clearInterval(pollTimer), pollTimer = void 0), source?.close(), source = void 0;
     }, poll = () => {
@@ -11070,20 +11080,20 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
         return;
       }
       source = opened;
-      let received = !1;
-      openTimer = setTimeout(() => {
-        received || fallbackToPolling("silent");
-      }, openTimeoutMs), opened.onmessage = (event) => {
-        received = !0, openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0);
+      let awaitSnapshot = () => {
+        openTimer === void 0 && (openTimer = setTimeout(() => fallbackToPolling("silent"), openTimeoutMs));
+      };
+      awaitSnapshot(), opened.onmessage = (event) => {
+        if (source !== opened) return;
         let next = parseStatus(event.data);
-        next !== void 0 && publish(next);
+        next !== void 0 && (clearTimeout(openTimer), openTimer = void 0, publish(next));
       }, opened.onerror = () => {
-        opened.readyState === 2 && fallbackToPolling("unavailable");
+        source === opened && (opened.readyState === 2 ? fallbackToPolling("unavailable") : awaitSnapshot());
       };
     };
     return {
       getSnapshot: () => status,
-      subscribe: (listener) => (listeners.add(listener), status !== void 0 && listener(status), listeners.size === 1 && openStream(), () => {
+      subscribe: (listener) => (listeners.add(listener), status !== void 0 && notify(listener, status), listeners.size === 1 && openStream(), () => {
         listeners.delete(listener), listeners.size === 0 && teardown();
       }),
       close: () => {

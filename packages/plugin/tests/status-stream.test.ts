@@ -67,6 +67,16 @@ describe('browser status feed', () => {
     )
   }, 10000)
 
+  it('delivers target changes even if an earlier subscriber throws', () => {
+    const { feed, sources } = stubFeed()
+    const seen: FakeStatus[] = []
+    feed.subscribe(() => { throw new Error('subscriber failed') })
+    feed.subscribe(status => seen.push(status))
+    sources.latest.message('{"mode":"remote"}')
+    expect(seen).toEqual([{ mode: 'remote' }])
+    feed.close()
+  })
+
   it('ignores a frame that is not a JSON object', () => {
     const { feed, sources } = stubFeed()
     const seen: FakeStatus[] = []
@@ -131,6 +141,24 @@ describe('browser status feed', () => {
             await vi.advanceTimersByTimeAsync(300)
 
             expect(feed.getSnapshot()).toBeUndefined()
+          },
+        },
+        {
+          name: 'recovers a missed target switch after a stalled reconnect',
+          run: async () => {
+            vi.useFakeTimers()
+            const { feed, sources, readStatus } = stubFeed(async () => ({ mode: 'remote' }), { openTimeoutMs: 50 })
+            feed.subscribe(() => undefined)
+            sources.latest.message('{"mode":"local"}')
+            sources.latest.fail(CONNECTING)
+            await vi.advanceTimersByTimeAsync(30)
+            sources.latest.fail(CONNECTING)
+            sources.latest.message('null')
+            await vi.advanceTimersByTimeAsync(21)
+            expect(readStatus).toHaveBeenCalledTimes(1)
+            sources.latest.message('{"mode":"local"}')
+            expect(feed.getSnapshot()).toEqual({ mode: 'remote' })
+            feed.close()
           },
         },
         {

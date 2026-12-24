@@ -1540,7 +1540,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const remoteActive = status?.mode === 'remote'
     // `wide` is the sidebar being expanded; the row decides whether the seat
     // also carries its label, so the two are kept apart here.
-    const labelled = props.wide && entryForm === 'label'
+    // Never collapse the active Host and exit into an unlabelled shortcut on an expanded sidebar.
+    const labelled = props.wide && (remoteActive || entryForm === 'label')
     // Wide entry: the button stretches full width and carries the update suffix
     // in the host's own update-indicator look. Rail/Compact entries are
     // icon-only, so they get the official 6px brand dot instead.

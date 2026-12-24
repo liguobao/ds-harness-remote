@@ -21,10 +21,8 @@ export function installStyle(clientModuleId: string): () => void {
     'html.dshRemoteTargetActive button[aria-label="添加工作区"],html.dshRemoteTargetActive button[aria-label="Add workspace"]{display:none!important}',
     'html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="指令"],html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="Commands"]{display:none!important}',
     '[data-dsh-remote-hidden-action]{display:none!important}',
-    // The 0.1.6 right sidebar occupies the same shell header area as the
-    // remote status strip. Hide the strip while that sidebar is expanded;
-    // the sidebar itself remains the active context for terminal/files.
-    ':has([data-sidebar-right-open]) .dshRemoteSessionHeader{display:none!important}',
+    // Reserve room beside long session titles for the native overlay exit.
+    'html:has(.dshRemoteSessionHeader:not(.dshRemoteHeaderSeat)) [data-slot="conversation.session.header"] div:has(>[data-slot="conversation.session.header.utilities"]){margin-inline-start:96px}',
     // TerminalRecovery renders a retry action in the conversation header.
     // A failed remote terminal is reported when its tab is opened/closed;
     // keeping this background recovery action out of the top-left header
@@ -47,7 +45,9 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteSidebarEntry:not(.isAccountRow){position:relative;z-index:0}',
     // Share the row with neighbouring actions. In Compact mode the portal
     // wrapper, rather than the entry itself, is the account row's flex item.
-    '.dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow),span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}',
+    '.dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow){min-width:76px;max-width:100%}',
+    'span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:76px;max-width:calc(100% - 104px);flex:0 1 auto}',
+    '.dshRemoteSidebarEntry.isWide.isActive{width:240px;container-type:inline-size}@container(max-width:200px){.dshRemoteModeButton .dshRemoteScopeBadge{display:none}}',
     '.dshRemoteComputerIcon{box-sizing:border-box;width:18px;height:18px;flex:0 0 18px;color:var(--dsw-alias-label-primary)}.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon{width:16px;height:16px;flex-basis:16px}',
     // Stretch the portal and button to the host account row without setting its height.
     'span:has(>.dshRemoteAccountEntry){display:flex;align-self:stretch;flex:none}',
