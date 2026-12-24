@@ -64594,8 +64594,8 @@ function wrapUpgradedTransportFrame(counter2, ciphertext) {
   }
   const out = new Uint8Array(UPGRADE_SEQUENCE_HEADER_BYTES + ciphertext.byteLength);
   out.set(UPGRADE_SEQ_MAGIC, 0);
-  const view = new DataView(out.buffer, out.byteOffset, UPGRADE_SEQUENCE_HEADER_BYTES);
-  view.setBigUint64(4, BigInt(counter2), false);
+  const view2 = new DataView(out.buffer, out.byteOffset, UPGRADE_SEQUENCE_HEADER_BYTES);
+  view2.setBigUint64(4, BigInt(counter2), false);
   out.set(ciphertext, UPGRADE_SEQUENCE_HEADER_BYTES);
   return out;
 }
@@ -64603,8 +64603,8 @@ function unwrapUpgradedTransportFrame(frame) {
   if (frame.byteLength < UPGRADE_SEQUENCE_HEADER_BYTES || frame[0] !== UPGRADE_SEQ_MAGIC[0] || frame[1] !== UPGRADE_SEQ_MAGIC[1] || frame[2] !== UPGRADE_SEQ_MAGIC[2] || frame[3] !== UPGRADE_SEQ_MAGIC[3]) {
     throw new Error("Invalid upgraded transport frame header.");
   }
-  const view = new DataView(frame.buffer, frame.byteOffset, UPGRADE_SEQUENCE_HEADER_BYTES);
-  const rawCounter = view.getBigUint64(4, false);
+  const view2 = new DataView(frame.buffer, frame.byteOffset, UPGRADE_SEQUENCE_HEADER_BYTES);
+  const rawCounter = view2.getBigUint64(4, false);
   if (rawCounter > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new Error("Upgraded transport frame counter overflowed.");
   }
@@ -66166,11 +66166,11 @@ var SecureMessageCodec = class {
       const frame = new Uint8Array(SECURE_FRAGMENT_HEADER_BYTES + chunk.byteLength);
       frame.set(SECURE_FRAGMENT_MAGIC);
       frame[4] = SECURE_FRAGMENT_VERSION;
-      const view = new DataView(frame.buffer);
-      view.setUint32(5, messageId);
-      view.setUint16(9, index);
-      view.setUint16(11, total);
-      view.setUint32(13, message.byteLength);
+      const view2 = new DataView(frame.buffer);
+      view2.setUint32(5, messageId);
+      view2.setUint16(9, index);
+      view2.setUint16(11, total);
+      view2.setUint32(13, message.byteLength);
       frame.set(chunk, SECURE_FRAGMENT_HEADER_BYTES);
       frames.push(frame);
     }
@@ -66185,11 +66185,11 @@ var SecureMessageCodec = class {
     if (frame.byteLength < SECURE_FRAGMENT_HEADER_BYTES || frame[4] !== SECURE_FRAGMENT_VERSION) {
       throw new Error("Secure fragment header is invalid.");
     }
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const messageId = view.getUint32(5);
-    const index = view.getUint16(9);
-    const total = view.getUint16(11);
-    const totalBytes = view.getUint32(13);
+    const view2 = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+    const messageId = view2.getUint32(5);
+    const index = view2.getUint16(9);
+    const total = view2.getUint16(11);
+    const totalBytes = view2.getUint32(13);
     if (messageId === 0 || total < 2 || index >= total || totalBytes <= SECURE_FRAGMENT_CHUNK_BYTES || totalBytes > this.messageLimit || total !== Math.ceil(totalBytes / SECURE_FRAGMENT_CHUNK_BYTES)) {
       throw new Error("Secure fragment metadata is invalid.");
     }
@@ -67419,17 +67419,17 @@ function randomBytes2(bytesLength = 32) {
 }
 
 // node_modules/@noble/hashes/esm/_md.js
-function setBigUint64(view, byteOffset, value, isLE3) {
-  if (typeof view.setBigUint64 === "function")
-    return view.setBigUint64(byteOffset, value, isLE3);
+function setBigUint64(view2, byteOffset, value, isLE3) {
+  if (typeof view2.setBigUint64 === "function")
+    return view2.setBigUint64(byteOffset, value, isLE3);
   const _32n3 = BigInt(32);
   const _u32_max = BigInt(4294967295);
   const wh = Number(value >> _32n3 & _u32_max);
   const wl = Number(value & _u32_max);
   const h = isLE3 ? 4 : 0;
   const l = isLE3 ? 0 : 4;
-  view.setUint32(byteOffset + h, wh, isLE3);
-  view.setUint32(byteOffset + l, wl, isLE3);
+  view2.setUint32(byteOffset + h, wh, isLE3);
+  view2.setUint32(byteOffset + l, wl, isLE3);
 }
 var HashMD = class extends Hash {
   constructor(blockLen, outputLen, padOffset, isLE3) {
@@ -67449,7 +67449,7 @@ var HashMD = class extends Hash {
     aexists(this);
     data2 = toBytes2(data2);
     abytes(data2);
-    const { view, buffer: buffer3, blockLen } = this;
+    const { view: view2, buffer: buffer3, blockLen } = this;
     const len = data2.length;
     for (let pos = 0; pos < len; ) {
       const take = Math.min(blockLen - this.pos, len - pos);
@@ -67463,7 +67463,7 @@ var HashMD = class extends Hash {
       this.pos += take;
       pos += take;
       if (this.pos === blockLen) {
-        this.process(view, 0);
+        this.process(view2, 0);
         this.pos = 0;
       }
     }
@@ -67475,18 +67475,18 @@ var HashMD = class extends Hash {
     aexists(this);
     aoutput(out, this);
     this.finished = true;
-    const { buffer: buffer3, view, blockLen, isLE: isLE3 } = this;
+    const { buffer: buffer3, view: view2, blockLen, isLE: isLE3 } = this;
     let { pos } = this;
     buffer3[pos++] = 128;
     clean(this.buffer.subarray(pos));
     if (this.padOffset > blockLen - pos) {
-      this.process(view, 0);
+      this.process(view2, 0);
       pos = 0;
     }
     for (let i = pos; i < blockLen; i++)
       buffer3[i] = 0;
-    setBigUint64(view, blockLen - 8, BigInt(this.length * 8), isLE3);
-    this.process(view, 0);
+    setBigUint64(view2, blockLen - 8, BigInt(this.length * 8), isLE3);
+    this.process(view2, 0);
     const oview = createView(out);
     const len = this.outputLen;
     if (len % 4)
@@ -67706,10 +67706,10 @@ var SHA512 = class extends HashMD {
     this.Hh = Hh | 0;
     this.Hl = Hl | 0;
   }
-  process(view, offset2) {
+  process(view2, offset2) {
     for (let i = 0; i < 16; i++, offset2 += 4) {
-      SHA512_W_H[i] = view.getUint32(offset2);
-      SHA512_W_L[i] = view.getUint32(offset2 += 4);
+      SHA512_W_H[i] = view2.getUint32(offset2);
+      SHA512_W_L[i] = view2.getUint32(offset2 += 4);
     }
     for (let i = 16; i < 80; i++) {
       const W15h = SHA512_W_H[i - 15] | 0;
@@ -69939,11 +69939,11 @@ function split2(lst, le = false) {
 }
 var fromNumH = (n) => n / 2 ** 32 | 0;
 var fromNumL = (n) => n >>> 0;
-function setU64FromNum(view, byteOffset, n, isLE3) {
+function setU64FromNum(view2, byteOffset, n, isLE3) {
   const h = fromNumH(n);
   const l = fromNumL(n);
-  view.setUint32(byteOffset, isLE3 ? l : h, isLE3);
-  view.setUint32(byteOffset + 4, isLE3 ? h : l, isLE3);
+  view2.setUint32(byteOffset, isLE3 ? l : h, isLE3);
+  view2.setUint32(byteOffset + 4, isLE3 ? h : l, isLE3);
 }
 var shrSH2 = (h, _l, s) => h >>> s;
 var shrSL2 = (h, l, s) => h << 32 - s | l >>> s;
@@ -70170,7 +70170,7 @@ var HashMD2 = class {
   update(data2) {
     aexists2(this);
     abytes2(data2);
-    const { view, buffer: buffer3, blockLen } = this;
+    const { view: view2, buffer: buffer3, blockLen } = this;
     const len = data2.length;
     let processed = false;
     for (let pos = 0; pos < len; ) {
@@ -70186,7 +70186,7 @@ var HashMD2 = class {
       this.pos += take;
       pos += take;
       if (this.pos === blockLen) {
-        this.process(view, 0);
+        this.process(view2, 0);
         this.pos = 0;
         processed = true;
       }
@@ -70200,18 +70200,18 @@ var HashMD2 = class {
     aexists2(this);
     aoutput2(out, this);
     this.finished = true;
-    const { buffer: buffer3, view, blockLen, isLE: isLE3 } = this;
+    const { buffer: buffer3, view: view2, blockLen, isLE: isLE3 } = this;
     let { pos } = this;
     buffer3[pos++] = 128;
     buffer3.fill(0, pos);
     if (this.padOffset > blockLen - pos) {
-      this.process(view, 0);
+      this.process(view2, 0);
       buffer3.fill(0);
     }
-    setU64FromNum(view, blockLen - 8, this.length * 8, isLE3);
-    this.process(view, 0);
+    setU64FromNum(view2, blockLen - 8, this.length * 8, isLE3);
+    this.process(view2, 0);
     this.roundClean();
-    const oview = out === buffer3 ? view : createView2(out);
+    const oview = out === buffer3 ? view2 : createView2(out);
     const len = this.outputLen;
     const outLen = len / 4;
     const state2 = this.get();
@@ -70381,9 +70381,9 @@ var SHA2_32B = class extends HashMD2 {
     (to ||= new this.constructor()).set(...this.get());
     return this._cloneIntoMeta(to);
   }
-  process(view, offset2) {
+  process(view2, offset2) {
     for (let i = 0; i < 16; i++, offset2 += 4)
-      SHA256_W[i] = view.getUint32(offset2, false);
+      SHA256_W[i] = view2.getUint32(offset2, false);
     for (let i = 16; i < 64; i++) {
       const W15 = SHA256_W[i - 15];
       const W2 = SHA256_W[i - 2];
@@ -70585,10 +70585,10 @@ var SHA2_64B = class extends HashMD2 {
     (to ||= new this.constructor()).set(...this.get());
     return this._cloneIntoMeta(to);
   }
-  process(view, offset2) {
+  process(view2, offset2) {
     for (let i = 0; i < 16; i++, offset2 += 4) {
-      SHA512_W_H2[i] = view.getUint32(offset2);
-      SHA512_W_L2[i] = view.getUint32(offset2 += 4);
+      SHA512_W_H2[i] = view2.getUint32(offset2);
+      SHA512_W_L2[i] = view2.getUint32(offset2 += 4);
     }
     for (let i = 16; i < 80; i++) {
       const W15h = SHA512_W_H2[i - 15] | 0;
@@ -73496,9 +73496,9 @@ function u64Lengths(dataLength, aadLength, isLE3) {
   anumber4(aadLength);
   abool2(isLE3);
   const num = new Uint8Array(16);
-  const view = createView3(num);
-  view.setBigUint64(0, BigInt(aadLength), isLE3);
-  view.setBigUint64(8, BigInt(dataLength), isLE3);
+  const view2 = createView3(num);
+  view2.setBigUint64(0, BigInt(aadLength), isLE3);
+  view2.setBigUint64(8, BigInt(dataLength), isLE3);
   return num;
 }
 function isAligned32(bytes) {
@@ -78483,10 +78483,10 @@ var RtcChunkCodec = class {
       const chunk = data2.subarray(start, Math.min(data2.byteLength, start + RTC_CHUNK_PAYLOAD_BYTES));
       const frame = new Uint8Array(RTC_CHUNK_HEADER_BYTES + chunk.byteLength);
       frame.set(RTC_CHUNK_MAGIC);
-      const view = new DataView(frame.buffer);
-      view.setUint32(4, messageId);
-      view.setUint16(8, index);
-      view.setUint16(10, total);
+      const view2 = new DataView(frame.buffer);
+      view2.setUint32(4, messageId);
+      view2.setUint16(8, index);
+      view2.setUint16(10, total);
       frame.set(chunk, RTC_CHUNK_HEADER_BYTES);
       frames.push(frame);
     }
@@ -78501,10 +78501,10 @@ var RtcChunkCodec = class {
     }
     if (frame.byteLength < RTC_CHUNK_HEADER_BYTES)
       throw new Error("WebRTC transport chunk header is invalid.");
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const messageId = view.getUint32(4);
-    const index = view.getUint16(8);
-    const total = view.getUint16(10);
+    const view2 = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+    const messageId = view2.getUint32(4);
+    const index = view2.getUint16(8);
+    const total = view2.getUint16(10);
     if (total === 1 && this.framing === "escaped" && messageId !== 0 && index === 0 && !this.assemblies.has(messageId)) {
       const payload = frame.subarray(RTC_CHUNK_HEADER_BYTES);
       if (payload.byteLength <= RTC_CHUNK_PAYLOAD_BYTES && isChunk(payload))
@@ -84280,9 +84280,9 @@ async function discoverAcpVirtualWorkspaces(client, backend, signal) {
       const items = await client.listWorkspaces(backend, signal);
       if (Array.isArray(items) && items.length > 0) {
         return items.filter((item) => typeof item?.path === "string" && item.path.trim() !== "").map((item) => {
-          const view = createAcpWorkspaceView(item.path, backend, item.title);
-          if (typeof item.sessionCount === "number") view.sessionCount = item.sessionCount;
-          return view;
+          const view2 = createAcpWorkspaceView(item.path, backend, item.title);
+          if (typeof item.sessionCount === "number") view2.sessionCount = item.sessionCount;
+          return view2;
         });
       }
     } catch (error62) {
@@ -84302,14 +84302,14 @@ function recreateWorkspaceFromId(workspaceId, backend) {
   }
   return void 0;
 }
-function nativeWorkspace(view) {
+function nativeWorkspace(view2) {
   return {
-    workspaceId: view.workspaceId,
-    path: view.path,
-    title: view.title,
-    sessionIds: view.sessionIds,
-    createdAt: view.createdAt,
-    updatedAt: view.updatedAt
+    workspaceId: view2.workspaceId,
+    path: view2.path,
+    title: view2.title,
+    sessionIds: view2.sessionIds,
+    createdAt: view2.createdAt,
+    updatedAt: view2.updatedAt
   };
 }
 function modelCatalog(backend = "cursor") {
@@ -91065,8 +91065,8 @@ async function loadModelDirectory(client, signal) {
     models
   };
 }
-function nativeWorkspace2(view) {
-  const { sessionCount: _sessionCount, ...workspace2 } = view;
+function nativeWorkspace2(view2) {
+  const { sessionCount: _sessionCount, ...workspace2 } = view2;
   return workspace2;
 }
 function nativeVisibleWorkspaces(catalog, selectedWorkspaceId) {
@@ -91612,7 +91612,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     model: threadModel.model,
     ...threadModel.reasoningEffort === void 0 ? {} : { reasoningEffort: threadModel.reasoningEffort }
   };
-  const append = (type, data2, time3 = Date.now(), view, sourceEventSeqs) => {
+  const append = (type, data2, time3 = Date.now(), view2, sourceEventSeqs) => {
     const eventSeq = seq++;
     entries.push({
       type: "event",
@@ -91624,7 +91624,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
         ...sourceEventSeqs === void 0 ? {} : { sourceEventSeqs },
         ...isSurfaceEvent2(type) ? { surfaceOp: "append" } : {}
       },
-      ...view === void 0 ? {} : { view }
+      ...view2 === void 0 ? {} : { view: view2 }
     });
     return eventSeq;
   };
@@ -92501,7 +92501,7 @@ var CodexLiveProjection = class {
     follow.liveToolResultSeq.delete(itemId);
     follow.liveToolResultSeq.delete(`${itemId}:call`);
   }
-  pushEvent(follow, type, data2, view, placement) {
+  pushEvent(follow, type, data2, view2, placement) {
     const seq = follow.nextSeq++;
     const event2 = {
       type,
@@ -92521,7 +92521,7 @@ var CodexLiveProjection = class {
     follow.queue.push({
       type: "event",
       event: event2,
-      ...view === void 0 ? {} : { view }
+      ...view2 === void 0 ? {} : { view: view2 }
     });
     return seq;
   }
@@ -101400,10 +101400,10 @@ var PartialArguments = class PartialArguments2 {
   * @returns a sealed view.
   */
   static fromText(text) {
-    const view = new PartialArguments2();
-    view.append(text);
-    view.sealed = true;
-    return view;
+    const view2 = new PartialArguments2();
+    view2.append(text);
+    view2.sealed = true;
+    return view2;
   }
   /**
   * View an already parsed argument payload, such as a PTC dispatch object.
@@ -101411,10 +101411,10 @@ var PartialArguments = class PartialArguments2 {
   * @returns a sealed view; a non-object payload has no fields.
   */
   static fromObject(value) {
-    const view = new PartialArguments2();
-    view.object = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-    view.sealed = true;
-    return view;
+    const view2 = new PartialArguments2();
+    view2.object = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+    view2.sealed = true;
+    return view2;
   }
   /**
   * The source: text so far or a parsed object, plus whether it can still grow.
@@ -107672,17 +107672,17 @@ function createEmptyCache() {
   };
 }
 var BackendProbeCache = class _BackendProbeCache {
-  constructor(filePath, ttlMs = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
+  constructor(filePath, ttlMs2 = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
     this.filePath = filePath;
-    this.ttlMs = ttlMs;
+    this.ttlMs = ttlMs2;
     this.now = now;
   }
   data = createEmptyCache();
   loaded = false;
   loadPromise;
   writeChain = Promise.resolve();
-  static inDirectory(directory, ttlMs = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
-    return typeof directory === "string" && directory.length > 0 ? new _BackendProbeCache(join8(directory, "backend-probe-cache.json"), ttlMs, now) : new _BackendProbeCache(void 0, ttlMs, now);
+  static inDirectory(directory, ttlMs2 = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
+    return typeof directory === "string" && directory.length > 0 ? new _BackendProbeCache(join8(directory, "backend-probe-cache.json"), ttlMs2, now) : new _BackendProbeCache(void 0, ttlMs2, now);
   }
   async load() {
     if (this.loaded) return;
@@ -108939,12 +108939,12 @@ function botQuestionItemId(sessionId, questionId) {
 function botInboxItemId(kind, itemId) {
   return truncateId(`ds-bot:inbox:${kind}:${itemId}`, 256);
 }
-function truncateText(value, maxChars) {
+function truncateText(value, maxChars2) {
   const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length <= maxChars ? normalized : normalized.slice(0, maxChars);
+  return normalized.length <= maxChars2 ? normalized : normalized.slice(0, maxChars2);
 }
-function truncateId(value, maxChars) {
-  return value.length <= maxChars ? value : value.slice(0, maxChars);
+function truncateId(value, maxChars2) {
+  return value.length <= maxChars2 ? value : value.slice(0, maxChars2);
 }
 function itemsEquivalent(left, right) {
   return left.id === right.id && left.backend === right.backend && left.acpAdapter === right.acpAdapter && left.mode === right.mode && left.workspaceId === right.workspaceId && left.workspaceLabel === right.workspaceLabel && left.sessionId === right.sessionId && left.sessionTitle === right.sessionTitle && left.status === right.status && left.summary === right.summary && left.detachedExpiresAt === right.detachedExpiresAt;
@@ -112051,11 +112051,11 @@ var BUFFERABLE_CODEX_METHODS = /* @__PURE__ */ new Set([
   "item/fileChange/patchUpdated"
 ]);
 var CodexFrameBuffer = class {
-  constructor(logger2, maxFrames = MAX_BUFFERED_CODEX_FRAMES, maxThreads = MAX_BUFFERED_CODEX_THREADS, ttlMs = CODEX_FRAME_BUFFER_TTL_MS) {
+  constructor(logger2, maxFrames = MAX_BUFFERED_CODEX_FRAMES, maxThreads2 = MAX_BUFFERED_CODEX_THREADS, ttlMs2 = CODEX_FRAME_BUFFER_TTL_MS) {
     this.logger = logger2;
     this.maxFrames = maxFrames;
-    this.maxThreads = maxThreads;
-    this.ttlMs = ttlMs;
+    this.maxThreads = maxThreads2;
+    this.ttlMs = ttlMs2;
   }
   recentFrames = /* @__PURE__ */ new Map();
   nextBufferSeq = 1;
@@ -112286,35 +112286,105 @@ function isOversizedCodexFrame(frame) {
   return encodeMessage(createEvent("codex.app.frame", { streamId: MAX_STREAM_ID_PROBE, frame })).byteLength > MAX_SECURE_MESSAGE_BYTES;
 }
 
+// packages/plugin/src/codex/desktop-activity.ts
+var freshness = 12e4;
+function ordinaryFinal(item) {
+  return item.type === "agentMessage" && item.phase === "final_answer" && item.delivery == null;
+}
+function desktopCandidate(thread) {
+  if (thread.historyMode !== "paginated" || thread.archived === true || record5(thread.status).type !== "notLoaded") return;
+  const last = record5(array2(thread.turns).at(-1));
+  if (last.status !== "interrupted" || last.completedAt !== null || last.durationMs != null || last.error != null) return;
+  const turnId = string4(last.id);
+  const items = array2(last.items);
+  const itemId = string4(record5(items.at(-1)).id);
+  if (!turnId || !itemId || items.some((raw) => ordinaryFinal(record5(raw)))) return;
+  return { turnId, itemId };
+}
+async function desktopActivity(read, check2, threadId, cursor3, previous) {
+  check2();
+  const result = await read("thread/timeline/list", { threadId, limit: 8 }, 3e3);
+  check2();
+  const page = array2(record5(result).data).map(record5);
+  if (page.some((entry2) => entry2.turnId === cursor3.turnId && entry2.type === "turnCompleted")) return;
+  const overlap = page.findIndex((entry2) => entry2.type === "item" && entry2.turnId === cursor3.turnId && record5(entry2.item).id === cursor3.itemId);
+  if (overlap < 0) return;
+  const tail = page.slice(overlap);
+  for (const [i, entry2] of tail.entries()) {
+    const item = record5(entry2.item);
+    if (entry2.type !== "item" || entry2.turnId !== cursor3.turnId || !string4(item.id) || i > 0 && previous && (item.type === "agentMessage" || item.type === "userMessage")) return;
+  }
+  const newest = record5(tail.at(-1)?.item);
+  if (ordinaryFinal(newest)) return;
+  if (previous && tail.length === 1) return previous.until > Date.now() ? previous : void 0;
+  const recent = await read("thread/items/list", { threadId, limit: 1, sortDirection: "desc" }, 3e3);
+  check2();
+  const event2 = record5(array2(record5(recent).data)[0]);
+  if (event2.turnId !== cursor3.turnId || record5(event2.item).id !== newest.id) return;
+  const at = event2.completedAtMs ?? event2.startedAtMs;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at > Date.now() + 5e3 || at + freshness <= Date.now()) return;
+  return { turnId: cursor3.turnId, itemId: previous ? String(newest.id) : cursor3.itemId, until: at + freshness };
+}
+
 // packages/plugin/src/codex/history-reader.ts
 var CODEX_HISTORY_PAGE_LIMIT = 25;
 var MAX_CODEX_HISTORY_PAGES = 64;
+function nextPage(value, seen) {
+  const cursor3 = historyNextCursor(value);
+  if (cursor3 !== void 0 && seen) {
+    if (seen.has(cursor3)) throw new RpcError("CODEX_INVALID_RESPONSE", "Codex history cursor did not advance.");
+    seen.add(cursor3);
+  }
+  return cursor3;
+}
 var CodexHistoryReader = class {
   constructor(readKnownThread, callUpstream, logger2) {
     this.readKnownThread = readKnownThread;
     this.callUpstream = callUpstream;
     this.logger = logger2;
   }
-  async readThreadForHistory(connectionId, threadId, onAuthorized) {
+  async revision(threadId) {
+    const { thread } = await this.readKnownThread(threadId);
+    return { thread: {
+      id: thread.id,
+      cwd: thread.cwd,
+      updatedAt: thread.updatedAt,
+      archived: thread.archived,
+      ...isRecord16(thread.status) && thread.status.type === "active" ? { status: { type: "active" } } : {}
+    } };
+  }
+  async probeDesktop(threadId, cwd2, cursor3, check2) {
+    const { thread } = await this.readKnownThread(threadId);
+    check2();
+    if (thread.id !== threadId || thread.cwd !== cwd2 || thread.historyMode !== "paginated" || thread.archived === true || !isRecord16(thread.status) || thread.status.type !== "notLoaded") return;
+    return desktopActivity(this.callUpstream, check2, threadId, cursor3, cursor3);
+  }
+  async readThreadForHistory(connectionId, threadId, onAuthorized, projectTextItem) {
     const { thread: metadata } = await this.readKnownThread(threadId);
     onAuthorized?.();
+    const scan = onAuthorized && projectTextItem ? { check: onAuthorized, project: projectTextItem } : void 0;
     try {
-      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, "full") };
+      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, "full", scan) };
     } catch (fullError) {
       if (!isHistoryFormatFallback(fullError)) throw fullError;
       this.logHistoryFallback(connectionId, "turns-full", fullError);
     }
     try {
-      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, "summary") };
+      return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, "summary", scan) };
     } catch (summaryError) {
       if (!isHistoryFormatFallback(summaryError)) throw summaryError;
       this.logHistoryFallback(connectionId, "turns-summary", summaryError);
     }
     try {
+      scan?.check();
       const legacyResult = await this.callUpstream("thread/read", { threadId, includeTurns: true });
+      scan?.check();
       const legacyThread = extractThread(legacyResult);
       if (legacyThread === void 0 || legacyThread.id !== threadId || !Array.isArray(legacyThread.turns)) {
         throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid Thread history.");
+      }
+      if (scan && (metadata.cwd !== legacyThread.cwd || metadata.archived === true !== (legacyThread.archived === true))) {
+        throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "Thread scope changed while reading history.");
       }
       if (legacyThread.turns.some((turn) => !isRecord16(turn) || typeof turn.id !== "string" || !Array.isArray(turn.items) || turn.items.some((item) => !isRecord16(item)))) {
         throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned invalid Thread history content.");
@@ -112330,10 +112400,12 @@ var CodexHistoryReader = class {
       throw legacyError;
     }
   }
-  async readThreadTurns(connectionId, threadId, itemsView) {
+  async readThreadTurns(connectionId, threadId, itemsView, scan) {
     const turns = [];
+    const seen = scan ? /* @__PURE__ */ new Set() : void 0;
     let cursor3;
-    for (let page = 0; page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+    for (let page = 0; scan || page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+      scan?.check();
       let result;
       try {
         result = await this.callUpstream("thread/turns/list", {
@@ -112350,31 +112422,33 @@ var CodexHistoryReader = class {
         }
         throw error62;
       }
+      scan?.check();
       if (!isRecord16(result) || !Array.isArray(result.data)) {
         throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid Turn page.");
       }
-      const pageResult = result;
+      cursor3 = nextPage(result.nextCursor, seen);
       const pageTurns = await Promise.all(result.data.map(async (rawTurn) => {
         if (!isRecord16(rawTurn) || typeof rawTurn.id !== "string" || rawTurn.id.length === 0 || rawTurn.itemsView === "full" && !Array.isArray(rawTurn.items)) {
           throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid history Turn.");
         }
         const inlineFull = rawTurn.itemsView === "full" || rawTurn.itemsView === void 0 && itemsView === "full" && Array.isArray(rawTurn.items);
-        const items = inlineFull ? rawTurn.items : await this.readThreadItems(threadId, rawTurn.id);
+        const items = inlineFull ? rawTurn.items : await this.readThreadItems(threadId, rawTurn.id, scan);
         if (items.some((item) => !isRecord16(item))) {
           throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid history Item.");
         }
-        return { ...rawTurn, items };
+        return { ...rawTurn, items: inlineFull && scan ? items.map((item) => scan.project(item)) : items };
       }));
       turns.push(...pageTurns);
-      cursor3 = historyNextCursor(pageResult.nextCursor);
       if (cursor3 === void 0) return turns;
     }
     throw new RpcError("PAYLOAD_TOO_LARGE", "Codex history exceeds the Turn page limit.");
   }
-  async readThreadItems(threadId, turnId) {
+  async readThreadItems(threadId, turnId, scan) {
     const items = [];
+    const seen = scan ? /* @__PURE__ */ new Set() : void 0;
     let cursor3;
-    for (let page = 0; page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+    for (let page = 0; scan || page < MAX_CODEX_HISTORY_PAGES; page += 1) {
+      scan?.check();
       const result = await this.callUpstream("thread/items/list", {
         threadId,
         turnId,
@@ -112382,6 +112456,7 @@ var CodexHistoryReader = class {
         sortDirection: "asc",
         ...cursor3 === void 0 ? {} : { cursor: cursor3 }
       });
+      scan?.check();
       if (!isRecord16(result) || !Array.isArray(result.data)) {
         throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid Item page.");
       }
@@ -112389,9 +112464,9 @@ var CodexHistoryReader = class {
         if (!isRecord16(entry2) || !isRecord16(entry2.item)) {
           throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid history Item.");
         }
-        items.push(entry2.item);
+        items.push(scan ? scan.project(entry2.item) : entry2.item);
       }
-      cursor3 = historyNextCursor(result.nextCursor);
+      cursor3 = nextPage(result.nextCursor, seen);
       if (cursor3 === void 0) return items;
     }
     throw new RpcError("PAYLOAD_TOO_LARGE", "Codex history exceeds the Item page limit.");
@@ -112434,6 +112509,1029 @@ function findImageBlock(value, attachmentId) {
     if (found !== void 0) return found;
   }
   return void 0;
+}
+
+// packages/plugin/src/codex/visible-drafts.ts
+var maxChars = 128 * 1024;
+var ttlMs = 12e4;
+var maxThreads = 32;
+var silent = "<heartbeat>";
+function visible(item) {
+  const moderation = record5(item.moderation);
+  return moderation.moderated !== true && (moderation.display == null || record5(moderation.display).mode === "show");
+}
+var CodexDrafts = class {
+  latest = /* @__PURE__ */ new Map();
+  listeners = /* @__PURE__ */ new Map();
+  timers = /* @__PURE__ */ new Map();
+  changed(id7) {
+    if (!this.listeners.has(id7) || this.timers.has(id7)) return;
+    const timer2 = setTimeout(() => {
+      this.timers.delete(id7);
+      for (const wake of this.listeners.get(id7) ?? []) wake();
+    }, 40);
+    timer2.unref?.();
+    this.timers.set(id7, timer2);
+  }
+  accept(thread, method, raw) {
+    const params = record5(raw);
+    if (params.threadId !== thread) return;
+    const turnId = string4(params.turnId) ?? string4(record5(params.turn).id);
+    const row = this.latest.get(thread);
+    if (method === "thread/closed" || method === "thread/archived" || method === "turn/completed" && row && row.turnId === turnId || method === "turn/started" && row && row.turnId !== turnId) {
+      this.latest.delete(thread);
+      return;
+    }
+    if (!turnId) return;
+    const item = record5(params.item);
+    if (method === "item/started" && item.type === "agentMessage") {
+      const id7 = string4(item.id);
+      if (row?.turnId === turnId && row.id === id7 && visible(item)) return;
+      this.latest.delete(thread);
+      if (!id7 || !visible(item) || typeof item.text === "string" && item.text.length > maxChars) return;
+      if (this.latest.size >= maxThreads) this.latest.delete(this.latest.keys().next().value);
+      this.latest.set(thread, { turnId, id: id7, text: typeof item.text === "string" ? item.text : "", at: Date.now() });
+      this.changed(thread);
+      return;
+    }
+    if (!row || row.turnId !== turnId) return;
+    if (method === "item/completed" && item.id === row.id) {
+      this.latest.delete(thread);
+      return;
+    }
+    if (method !== "item/agentMessage/delta" || params.itemId !== row.id) return;
+    if (typeof params.delta !== "string" || !visible(params) || row.text.length + params.delta.length > maxChars || Date.now() - row.at > ttlMs) {
+      this.latest.delete(thread);
+      return;
+    }
+    row.text += params.delta;
+    row.at = Date.now();
+    this.changed(thread);
+  }
+  source(thread, turn, check2) {
+    return {
+      read: () => {
+        check2();
+        const row = this.latest.get(thread);
+        if (!row || row.turnId !== turn || Date.now() - row.at > ttlMs) return;
+        const text = row.text.trimStart();
+        if (!text || silent.startsWith(text) || text.startsWith(silent)) return;
+        return { id: row.id, text: row.text };
+      },
+      listen: (wake) => {
+        check2();
+        const set3 = this.listeners.get(thread) ?? /* @__PURE__ */ new Set();
+        set3.add(wake);
+        this.listeners.set(thread, set3);
+        return () => {
+          set3.delete(wake);
+          if (set3.size || this.listeners.get(thread) !== set3) return;
+          this.listeners.delete(thread);
+          clearTimeout(this.timers.get(thread));
+          this.timers.delete(thread);
+        };
+      }
+    };
+  }
+  clear() {
+    this.latest.clear();
+    this.listeners.clear();
+    for (const timer2 of this.timers.values()) clearTimeout(timer2);
+    this.timers.clear();
+  }
+};
+var DraftDelivery = class {
+  sent;
+  lastCanonical;
+  project(events, draft) {
+    const prev = this.sent;
+    let out = events;
+    const sealed = prev && events.some((value) => {
+      const e = record5(value);
+      return e.type === "assistant.message" && e.attemptId === prev?.id && e.turn === prev?.turn;
+    });
+    if (sealed) {
+      this.sent = void 0;
+      this.lastCanonical = prev.id;
+    }
+    if (prev && !sealed) {
+      const end = events.findIndex((value) => {
+        const e = record5(value);
+        return e.type === "turn.end" && e.turn === prev.turn;
+      });
+      if (end !== -1) {
+        out = [...events];
+        out.splice(end, 0, { type: "assistant.attempt.end", attemptId: prev.id, turn: prev.turn, outcome: "cancelled" });
+        this.sent = void 0;
+      }
+    }
+    if (!draft || !draft.text || draft.id === this.lastCanonical || events.some((value) => {
+      const e = record5(value);
+      return e.turn === draft.turn && (e.type === "turn.end" || e.type === "assistant.message" && e.attemptId === draft.id);
+    })) return out;
+    const active2 = this.sent;
+    if (active2 && (active2.id !== draft.id || active2.turn !== draft.turn || !draft.text.startsWith(active2.text))) return out;
+    const text = draft.text.slice(active2?.text.length ?? 0);
+    if (!text) return out;
+    const base = { turn: draft.turn, attemptId: draft.id };
+    this.sent = draft;
+    return [
+      ...out,
+      ...active2 ? [] : [{ type: "assistant.attempt.start", ...base, step: 1 }],
+      { type: "assistant.delta", ...base, index: 0, delta: { kind: "text", text } }
+    ];
+  }
+};
+
+// packages/plugin/src/hive/history.ts
+import { homedir as codexHistoryHome } from "node:os";
+
+// packages/plugin/src/codex/workspace-authority.ts
+import { readdir as readdir4, realpath as realpath3, stat as stat7 } from "node:fs/promises";
+import { homedir as codexHostHome } from "node:os";
+import { basename as basename6, isAbsolute as isAbsolute6, posix as posix4, relative, resolve as resolve5, win32 as win325 } from "node:path";
+
+// packages/plugin/src/workspace-path-guard.ts
+import { realpath as realpath2 } from "node:fs/promises";
+import { homedir as osHomedir } from "node:os";
+import { posix as posix3, win32 as win324 } from "node:path";
+var INVALID_WORKSPACE_PATH_MESSAGE = "Workspace path must be an absolute, non-root directory path.";
+var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, Harness or Remote storage, or a system directory.";
+function toComparisonKey(normalized, targetPlatform) {
+  return targetPlatform === "win32" || targetPlatform === "darwin" ? normalized.toLowerCase() : normalized;
+}
+function normalizeCandidate(raw, targetPlatform) {
+  if (typeof raw !== "string" || raw.trim() === "" || raw.includes("\0")) return void 0;
+  const isWin = targetPlatform === "win32";
+  if (!isWin) {
+    if (!posix3.isAbsolute(raw)) return void 0;
+    let normalized2 = posix3.normalize(raw);
+    if (normalized2.length > 1) {
+      normalized2 = normalized2.replace(/\/+$/u, "") || "/";
+    }
+    const isRoot2 = normalized2 === "/";
+    return {
+      normalized: normalized2,
+      key: toComparisonKey(normalized2, targetPlatform),
+      isRoot: isRoot2
+    };
+  }
+  let cleaned = raw.replace(/\//gu, "\\");
+  if (/^\\\\[?.]\\UNC\\/iu.test(cleaned)) {
+    cleaned = `\\\\${cleaned.slice(8)}`;
+  } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
+    cleaned = cleaned.slice(4);
+  }
+  if (/^\\+$/u.test(cleaned)) {
+    return { normalized: "\\", key: "\\", isRoot: true };
+  }
+  const isDriveQualified = /^[A-Za-z]:\\/u.test(cleaned);
+  const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
+  if (!isDriveQualified && !isUnc) return void 0;
+  let normalized = win324.normalize(cleaned);
+  const parsedRoot = win324.parse(normalized).root;
+  const isRoot = normalized === parsedRoot || parsedRoot.length > 0 && normalized.replace(/\\+$/u, "").toLowerCase() === parsedRoot.replace(/\\+$/u, "").toLowerCase();
+  if (!isRoot) {
+    normalized = normalized.replace(/\\+$/u, "");
+  }
+  return {
+    normalized,
+    key: toComparisonKey(normalized, targetPlatform),
+    isRoot
+  };
+}
+function readEnv(env, name2) {
+  const direct = env[name2];
+  if (typeof direct === "string" && direct.length > 0) return direct;
+  const lower = name2.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower && typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  return void 0;
+}
+function combineHomeDrivePath(env) {
+  const drive = readEnv(env, "HOMEDRIVE")?.trim();
+  const homePath = readEnv(env, "HOMEPATH");
+  if (!drive || !/^[A-Za-z]:$/u.test(drive) || !homePath || homePath.trim() === "") return void 0;
+  return homePath.startsWith("\\") || homePath.startsWith("/") ? `${drive}${homePath}` : `${drive}\\${homePath}`;
+}
+async function resolveNearestRealpath(normalizedPath, targetPlatform, realpathFn) {
+  if (realpathFn === void 0) return void 0;
+  const pathApi = targetPlatform === "win32" ? win324 : posix3;
+  const suffix = [];
+  let current = normalizedPath;
+  while (true) {
+    try {
+      const resolved = await realpathFn(current);
+      const combined = suffix.length === 0 ? resolved : pathApi.join(resolved, ...suffix);
+      return normalizeCandidate(combined, targetPlatform);
+    } catch (error62) {
+      const code = error62?.code;
+      if (code !== void 0 && code !== "ENOENT" && code !== "ENOTDIR") return void 0;
+      const parent = pathApi.dirname(current);
+      if (parent === current) return void 0;
+      suffix.unshift(pathApi.basename(current));
+      current = parent;
+    }
+  }
+}
+function matchesSubtree(candidateKey, rootKey, sep6) {
+  return candidateKey === rootKey || candidateKey.startsWith(`${rootKey}${sep6}`);
+}
+async function addExactNormalized(target3, rawPath, targetPlatform) {
+  const parsed = normalizeCandidate(rawPath, targetPlatform);
+  if (parsed === void 0 || parsed.isRoot) return;
+  target3.add(parsed.key);
+}
+async function addWithOptionalRealpath(target3, rawPath, targetPlatform, realpathFn) {
+  const parsed = normalizeCandidate(rawPath, targetPlatform);
+  if (parsed === void 0 || parsed.isRoot) return;
+  target3.add(parsed.key);
+  const resolvedParsed = await resolveNearestRealpath(parsed.normalized, targetPlatform, realpathFn);
+  if (resolvedParsed !== void 0 && !resolvedParsed.isRoot) {
+    target3.add(resolvedParsed.key);
+  }
+}
+async function inspectWorkspacePath(path, options) {
+  const targetPlatform = options?.platform ?? process.platform;
+  const isWin = targetPlatform === "win32";
+  const pathApi = isWin ? win324 : posix3;
+  const env = options?.env ?? process.env;
+  const readHomedir = options?.homedir ?? osHomedir;
+  const realpathFn = options?.resolveRealpath ?? (isWin === (process.platform === "win32") ? realpath2 : void 0);
+  const lexical = normalizeCandidate(path, targetPlatform);
+  if (lexical === void 0) {
+    return { allowed: false, kind: "invalid", reason: "syntax" };
+  }
+  if (lexical.isRoot) {
+    return { allowed: false, kind: "invalid", reason: "root" };
+  }
+  let osHome;
+  try {
+    osHome = readHomedir();
+  } catch {
+    osHome = void 0;
+  }
+  const rawHomes = [
+    osHome,
+    readEnv(env, "HOME"),
+    ...isWin ? [readEnv(env, "USERPROFILE"), combineHomeDrivePath(env)] : []
+  ].filter((value) => typeof value === "string" && value.trim().length > 0);
+  const homeExact = /* @__PURE__ */ new Set();
+  for (const home of rawHomes) {
+    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
+  }
+  const dshHomeSubtree = /* @__PURE__ */ new Set();
+  for (const key of ["DSH_HOME", "DSH_REMOTE_STORAGE_HOME"]) {
+    const directory = readEnv(env, key);
+    if (directory !== void 0) {
+      await addWithOptionalRealpath(dshHomeSubtree, directory, targetPlatform, realpathFn);
+    }
+  }
+  for (const home of rawHomes) {
+    const parsedHome = normalizeCandidate(home, targetPlatform);
+    if (parsedHome === void 0 || parsedHome.isRoot) continue;
+    await addWithOptionalRealpath(
+      dshHomeSubtree,
+      pathApi.join(parsedHome.normalized, ".dsh"),
+      targetPlatform,
+      realpathFn
+    );
+  }
+  const systemSubtree = /* @__PURE__ */ new Set();
+  const systemExact = /* @__PURE__ */ new Set();
+  if (!isWin) {
+    for (const dir of ["/home", "/Users"]) {
+      await addWithOptionalRealpath(homeExact, dir, targetPlatform, realpathFn);
+    }
+    for (const dir of [
+      "/etc",
+      "/private/etc",
+      "/bin",
+      "/sbin",
+      "/usr",
+      "/lib",
+      "/lib64",
+      "/boot",
+      "/dev",
+      "/proc",
+      "/sys",
+      "/run",
+      "/System",
+      "/Library"
+    ]) {
+      await addExactNormalized(systemSubtree, dir, targetPlatform);
+    }
+    for (const dir of [
+      "/var",
+      "/private",
+      "/private/var",
+      "/opt",
+      "/srv",
+      "/root",
+      "/Volumes",
+      "/mnt",
+      "/media",
+      "/Applications"
+    ]) {
+      await addExactNormalized(systemExact, dir, targetPlatform);
+    }
+  } else {
+    const rawSystemDrive = readEnv(env, "SystemDrive")?.trim();
+    const systemDrive = rawSystemDrive && /^[A-Za-z]:$/u.test(rawSystemDrive) ? rawSystemDrive : "C:";
+    await addWithOptionalRealpath(homeExact, `${systemDrive}\\Users`, targetPlatform, realpathFn);
+    for (const dir of [
+      `${systemDrive}\\Windows`,
+      readEnv(env, "SystemRoot"),
+      readEnv(env, "WINDIR"),
+      `${systemDrive}\\Program Files`,
+      readEnv(env, "ProgramFiles"),
+      readEnv(env, "ProgramW6432"),
+      `${systemDrive}\\Program Files (x86)`,
+      readEnv(env, "ProgramFiles(x86)"),
+      `${systemDrive}\\ProgramData`,
+      readEnv(env, "ProgramData")
+    ]) {
+      await addWithOptionalRealpath(systemSubtree, dir, targetPlatform, realpathFn);
+    }
+    for (const dir of [readEnv(env, "APPDATA"), readEnv(env, "LOCALAPPDATA")]) {
+      await addWithOptionalRealpath(systemExact, dir, targetPlatform, realpathFn);
+    }
+    for (const home of rawHomes) {
+      const parsedHome = normalizeCandidate(home, targetPlatform);
+      if (parsedHome === void 0 || parsedHome.isRoot) continue;
+      await addWithOptionalRealpath(
+        systemExact,
+        win324.join(parsedHome.normalized, "AppData", "Roaming"),
+        targetPlatform,
+        realpathFn
+      );
+      await addWithOptionalRealpath(
+        systemExact,
+        win324.join(parsedHome.normalized, "AppData", "Local"),
+        targetPlatform,
+        realpathFn
+      );
+    }
+  }
+  const resolved = await resolveNearestRealpath(lexical.normalized, targetPlatform, realpathFn);
+  const candidates = resolved !== void 0 && resolved.key !== lexical.key ? [lexical, resolved] : [lexical];
+  const sep6 = pathApi.sep;
+  for (const candidate of candidates) {
+    if (candidate.isRoot) {
+      return { allowed: false, kind: "invalid", reason: "root" };
+    }
+    if (homeExact.has(candidate.key)) {
+      return { allowed: false, kind: "disallowed", reason: "home" };
+    }
+    for (const dshRoot of dshHomeSubtree) {
+      if (matchesSubtree(candidate.key, dshRoot, sep6)) {
+        return { allowed: false, kind: "disallowed", reason: "dsh-home" };
+      }
+    }
+    if (systemExact.has(candidate.key)) {
+      return { allowed: false, kind: "disallowed", reason: "system" };
+    }
+    for (const sysRoot of systemSubtree) {
+      if (matchesSubtree(candidate.key, sysRoot, sep6)) {
+        return { allowed: false, kind: "disallowed", reason: "system" };
+      }
+    }
+  }
+  return { allowed: true };
+}
+async function isDisallowedWorkspacePath(path, options) {
+  return !(await inspectWorkspacePath(path, options)).allowed;
+}
+async function assertAllowedWorkspacePath(path, options) {
+  const result = await inspectWorkspacePath(path, options);
+  if (!result.allowed) {
+    if (result.kind === "invalid") {
+      throw new RpcError(
+        options?.invalidCode ?? "INVALID_MESSAGE",
+        options?.invalidMessage ?? INVALID_WORKSPACE_PATH_MESSAGE
+      );
+    }
+    throw new RpcError(
+      options?.deniedCode ?? "WORKSPACE_PATH_DENIED",
+      options?.deniedMessage ?? DENIED_WORKSPACE_PATH_MESSAGE
+    );
+  }
+  return path;
+}
+
+// packages/plugin/src/codex/workspace-authority.ts
+var CODEX_PAGE_LIMIT2 = 100;
+var MAX_PROJECT_PAGES = 32;
+var CODEX_DIRECTORY_ENTRY_LIMIT = 500;
+var CODEX_PATH_GUARD_OPTIONS = {
+  invalidCode: "CODEX_PATH_NOT_ALLOWED",
+  deniedCode: "CODEX_PATH_NOT_ALLOWED"
+};
+var CodexWorkspaceAuthorityService = class {
+  constructor(callUpstream, includeProjectless = false) {
+    this.callUpstream = callUpstream;
+    this.includeProjectless = includeProjectless;
+  }
+  /**
+   * Workspace authority is intentionally not cached after a request finishes:
+   * project roots can change outside this process and must stay fail-closed.
+   * Concurrent calls during one catalog/history refresh do share this promise,
+   * though, so they do not each page the same project list independently.
+   */
+  workspaceAuthorityPromise;
+  /**
+   * Authorization checks are intentionally not retained after they settle:
+   * workspace roots can change outside this process and every new request must
+   * still revalidate them. Calls that overlap one another may share the same
+   * bounded thread/read, though, which avoids duplicate first-open checks when
+   * a session history and its first prompt arrive together.
+   */
+  knownThreadPromises = /* @__PURE__ */ new Map();
+  reset() {
+    this.workspaceAuthorityPromise = void 0;
+    this.knownThreadPromises.clear();
+  }
+  readWorkspaceAuthority(listedThreads) {
+    const pending = this.workspaceAuthorityPromise;
+    if (pending !== void 0) return pending;
+    const current = this.readWorkspaceAuthorityUncached(listedThreads);
+    this.workspaceAuthorityPromise = current;
+    current.then(
+      () => {
+        if (this.workspaceAuthorityPromise === current) this.workspaceAuthorityPromise = void 0;
+      },
+      () => {
+        if (this.workspaceAuthorityPromise === current) this.workspaceAuthorityPromise = void 0;
+      }
+    );
+    return current;
+  }
+  readKnownThread(threadId) {
+    const pending = this.knownThreadPromises.get(threadId);
+    if (pending !== void 0) return pending;
+    const current = this.readKnownThreadUncached(threadId);
+    this.knownThreadPromises.set(threadId, current);
+    void current.finally(() => {
+      if (this.knownThreadPromises.get(threadId) === current) this.knownThreadPromises.delete(threadId);
+    }).catch(() => void 0);
+    return current;
+  }
+  async assertResultThreadAllowed(result) {
+    const thread = extractThread(result);
+    if (thread === void 0 || typeof thread.id !== "string") {
+      throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread.");
+    }
+    if (!await this.isKnownThreadAllowed(thread, await this.readWorkspaceAuthority())) {
+      throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
+    }
+  }
+  async requireCodexWorkspacePath(path) {
+    await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
+    if (!isAbsolute6(path)) {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+    }
+    let lexicalCandidate;
+    try {
+      lexicalCandidate = resolve5(path);
+    } catch {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+    }
+    await assertAllowedWorkspacePath(lexicalCandidate, CODEX_PATH_GUARD_OPTIONS);
+    let candidate;
+    try {
+      candidate = await realpath3(lexicalCandidate);
+      if (!(await stat7(candidate)).isDirectory()) throw new Error("not a directory");
+    } catch {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+    }
+    await assertAllowedWorkspacePath(candidate, CODEX_PATH_GUARD_OPTIONS);
+    const paths = await this.listCodexWorkspacePaths();
+    for (const root2 of paths.values()) {
+      try {
+        if (!containsCodexPath(resolve5(root2), lexicalCandidate)) continue;
+        const canonicalRoot = await realpath3(root2);
+        if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
+      } catch {
+      }
+    }
+    throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+  }
+  async requireNewCodexProjectPath(path) {
+    if (!isAbsolute6(path)) {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
+    }
+    try {
+      const canonical = await realpath3(resolve5(path));
+      if (!(await stat7(canonical)).isDirectory()) throw new Error("not a directory");
+      await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
+      await assertAllowedWorkspacePath(canonical, CODEX_PATH_GUARD_OPTIONS);
+      return canonical;
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
+    }
+  }
+  async listCodexDirectory(path) {
+    const target3 = await this.resolveCodexDirectory(path);
+    const rows = await readdir4(target3.path, { withFileTypes: true }).catch(() => void 0);
+    if (rows === void 0) {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+    }
+    const entries = [];
+    for (const row of rows) {
+      const child = resolve5(target3.path, row.name);
+      let directory = row.isDirectory();
+      if (!directory && row.isSymbolicLink()) {
+        directory = await stat7(child).then((value) => value.isDirectory()).catch(() => false);
+      }
+      if (!directory) continue;
+      try {
+        const canonicalChild = await realpath3(child);
+        if (!(await stat7(canonicalChild)).isDirectory()) continue;
+        if (!containsCodexPath(target3.canonicalRoot, canonicalChild)) continue;
+        if (await isDisallowedWorkspacePath(child)) continue;
+        if (canonicalChild !== child && await isDisallowedWorkspacePath(canonicalChild)) continue;
+      } catch {
+        continue;
+      }
+      entries.push({
+        name: row.name,
+        path: child,
+        hidden: process.platform !== "win32" && row.name.startsWith(".")
+      });
+    }
+    entries.sort((left, right) => left.name.localeCompare(right.name, void 0, { sensitivity: "base" }));
+    return {
+      path: target3.path,
+      home: target3.root,
+      crumbs: codexDirectoryCrumbs(target3.root, target3.path),
+      entries: entries.slice(0, CODEX_DIRECTORY_ENTRY_LIMIT),
+      truncated: entries.length > CODEX_DIRECTORY_ENTRY_LIMIT
+    };
+  }
+  async readWorkspaceAuthorityUncached(listedThreads) {
+    const pathCheckCache = /* @__PURE__ */ new Map();
+    const projectIds = /* @__PURE__ */ new Set();
+    const roots = [];
+    let cursor3;
+    try {
+      for (let page = 0; page < MAX_PROJECT_PAGES; page += 1) {
+        const result = await filterProjectListByWorkspaceGuard(
+          sanitizeProjectList(await this.callUpstream("project/list", {
+            limit: CODEX_PAGE_LIMIT2,
+            ...cursor3 === void 0 ? {} : { cursor: cursor3 }
+          })),
+          pathCheckCache
+        );
+        for (const project2 of result.data) {
+          projectIds.add(project2.id);
+          roots.push(...project2.roots.map((root2) => root2.path));
+        }
+        cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
+        if (cursor3 === void 0) break;
+      }
+    } catch (error62) {
+      if (!isProjectListFallbackError(error62)) throw error62;
+    }
+    if (roots.length > 0) return { projectIds, roots };
+    const threads = listedThreads ?? [];
+    if (listedThreads === void 0) {
+      for await (const page of this.threadPages()) threads.push(...page);
+    }
+    const derivedPaths = deriveCodexCwdWorkspaces(threads).map((workspace2) => workspace2.path).filter((path) => isAbsolute6(path));
+    const derivedAllowed = await Promise.all(
+      derivedPaths.map((path) => isAllowedCodexWorkspacePath(path, pathCheckCache))
+    );
+    for (let index = 0; index < derivedPaths.length; index += 1) {
+      if (derivedAllowed[index] === true) roots.push(derivedPaths[index]);
+    }
+    return { projectIds, roots };
+  }
+  readHistoryThread(threadId) {
+    return this.includeProjectless ? this.readKnownThreadUncached(threadId, true) : this.readKnownThread(threadId);
+  }
+  async readKnownThreadUncached(threadId, historyOnly = false) {
+    const authority = await this.readWorkspaceAuthority();
+    let result;
+    try {
+      result = await this.callUpstream("thread/read", { threadId, includeTurns: false });
+    } catch (error62) {
+      if (!isHistoryReadRecoverable(error62)) throw error62;
+      const listed = await this.findKnownThreadInList(threadId, authority, historyOnly);
+      if (listed === void 0) {
+        throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
+      }
+      return { thread: listed, ...typeof listed.cwd === "string" && listed.cwd.length > 0 ? { cwd: listed.cwd } : {} };
+    }
+    const thread = extractThread(result);
+    if (thread === void 0 || thread.id !== threadId || !await this.isKnownThreadAllowed(thread, authority, historyOnly)) {
+      throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
+    }
+    return { thread, ...typeof thread.cwd === "string" && thread.cwd.length > 0 ? { cwd: thread.cwd } : {} };
+  }
+  async isKnownThreadAllowed(thread, authority, historyOnly = false) {
+    if (isThreadAllowedByWorkspaceAuthority(thread, authority)) return isAllowedCodexThread(thread, authority);
+    if (!this.includeProjectless || !isProjectlessThread(thread)) return false;
+    const listed = await this.findKnownThreadInList(thread.id, authority, historyOnly);
+    return listed !== void 0 && isProjectlessThread(listed) && listed.cwd === thread.cwd;
+  }
+  threadPages() {
+    return codexThreadPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params)));
+  }
+  async findKnownThreadInList(threadId, authority, historyOnly) {
+    const pages = this.includeProjectless ? codexHistoryPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params))) : this.threadPages();
+    for await (const page of pages) {
+      const thread = page.find((item) => item.id === threadId);
+      if (thread !== void 0) {
+        if (historyOnly && this.includeProjectless && isHomeHistory(thread)) return thread;
+        return await isAllowedCodexThread(thread, authority, void 0, this.includeProjectless) ? thread : void 0;
+      }
+    }
+    return void 0;
+  }
+  async resolveCodexDirectory(path) {
+    await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
+    if (!isAbsolute6(path)) {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+    }
+    let lexicalCandidate;
+    try {
+      lexicalCandidate = resolve5(path);
+    } catch {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+    }
+    await assertAllowedWorkspacePath(lexicalCandidate, CODEX_PATH_GUARD_OPTIONS);
+    let canonicalCandidate;
+    try {
+      canonicalCandidate = await realpath3(lexicalCandidate);
+      if (!(await stat7(canonicalCandidate)).isDirectory()) throw new Error("not a directory");
+    } catch {
+      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+    }
+    await assertAllowedWorkspacePath(canonicalCandidate, CODEX_PATH_GUARD_OPTIONS);
+    const authority = await this.readWorkspaceAuthority();
+    for (const root2 of authority.roots) {
+      try {
+        const lexicalRoot = resolve5(root2);
+        if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
+        const canonicalRoot = await realpath3(root2);
+        if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
+          return { path: lexicalCandidate, root: lexicalRoot, canonicalRoot };
+        }
+      } catch {
+      }
+    }
+    throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
+  }
+  async listCodexWorkspacePaths() {
+    const paths = /* @__PURE__ */ new Map();
+    const authority = await this.readWorkspaceAuthority();
+    for (const root2 of authority.roots) paths.set(normalizeCodexPathForCompare(root2), root2);
+    return paths;
+  }
+};
+function isAllowedCodexWorkspacePath(path, cache) {
+  if (cache !== void 0) {
+    const cached2 = cache.get(path);
+    if (cached2 !== void 0) return cached2;
+  }
+  const pending = isDisallowedWorkspacePath(path).then((disallowed) => !disallowed);
+  cache?.set(path, pending);
+  return pending;
+}
+async function filterProjectListByWorkspaceGuard(result, pathCheckCache) {
+  if (!isRecord16(result) || !Array.isArray(result.data)) {
+    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid project list.");
+  }
+  const cache = pathCheckCache ?? /* @__PURE__ */ new Map();
+  const filtered = await Promise.all(result.data.map(async (item) => {
+    if (!isRecord16(item) || typeof item.id !== "string" || !Array.isArray(item.roots)) {
+      return void 0;
+    }
+    const absoluteRoots = item.roots.flatMap((root2) => {
+      const path = isRecord16(root2) && typeof root2.path === "string" && root2.path.length > 0 ? root2.path : void 0;
+      return path === void 0 || !isAbsolute6(path) ? [] : [{ path }];
+    });
+    if (absoluteRoots.length === 0) return void 0;
+    const allowedFlags = await Promise.all(
+      absoluteRoots.map((root2) => isAllowedCodexWorkspacePath(root2.path, cache))
+    );
+    const allowedRoots = absoluteRoots.filter((_, index) => allowedFlags[index] === true);
+    if (allowedRoots.length === 0) return void 0;
+    return {
+      ...item,
+      id: item.id,
+      roots: allowedRoots
+    };
+  }));
+  return {
+    ...result,
+    data: filtered.filter((project2) => project2 !== void 0)
+  };
+}
+function isProjectlessThread(thread) {
+  return typeof thread.id === "string" && thread.id.length > 0 && thread.projectId == null && thread.archived !== true && typeof thread.cwd === "string" && isAbsolute6(thread.cwd);
+}
+function isHomeHistory(thread) {
+  return isProjectlessThread(thread) && normalizeCodexPathForCompare(thread.cwd) === normalizeCodexPathForCompare(codexHostHome());
+}
+async function isAllowedCodexThread(thread, authority, pathCheckCache, includeProjectless = false) {
+  if (!isThreadAllowedByWorkspaceAuthority(thread, authority) && !(includeProjectless && isProjectlessThread(thread))) return false;
+  const cwd2 = typeof thread.cwd === "string" && thread.cwd.length > 0 ? thread.cwd : void 0;
+  if (cwd2 !== void 0 && !await isAllowedCodexWorkspacePath(cwd2, pathCheckCache)) return false;
+  return true;
+}
+async function filterThreadListByWorkspaceAuthority(result, authority, includeProjectless = false) {
+  if (!isRecord16(result) || !Array.isArray(result.data)) {
+    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread list.");
+  }
+  const records = result.data.filter((record15) => isRecord16(record15));
+  const pathCheckCache = /* @__PURE__ */ new Map();
+  const allowedFlags = await Promise.all(
+    records.map((record15) => isAllowedCodexThread(record15, authority, pathCheckCache, includeProjectless))
+  );
+  return {
+    ...result,
+    data: records.flatMap((thread, index) => {
+      if (allowedFlags[index]) return [thread];
+      if (!includeProjectless || !isHomeHistory(thread)) return [];
+      const { id: id7, name: name2, preview, updatedAt } = thread;
+      return [{ id: id7, name: name2, preview, updatedAt, historyOnly: true }];
+    })
+  };
+}
+function isThreadAllowedByWorkspaceAuthority(thread, authority) {
+  const projectId = typeof thread.projectId === "string" ? thread.projectId : void 0;
+  if (projectId !== void 0 && authority.projectIds.has(projectId)) return true;
+  const cwd2 = typeof thread.cwd === "string" ? thread.cwd : void 0;
+  return cwd2 !== void 0 && authority.roots.some((root2) => containsCodexPath(root2, cwd2));
+}
+function isWindowsAbsolutePath(value) {
+  const cleaned = value.replace(/\//gu, "\\");
+  return /^[A-Za-z]:\\/u.test(cleaned) || /^\\\\[?.]\\/u.test(cleaned) || /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
+}
+function normalizeAbsoluteCodexPath(raw) {
+  if (raw.length === 0 || raw.includes("\0")) return void 0;
+  if (isWindowsAbsolutePath(raw)) {
+    let cleaned = raw.replace(/\//gu, "\\");
+    if (/^\\\\[?.]\\UNC\\/iu.test(cleaned)) {
+      cleaned = `\\\\${cleaned.slice(8)}`;
+    } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
+      cleaned = cleaned.slice(4);
+    }
+    if (!/^[A-Za-z]:\\/u.test(cleaned) && !/^\\\\[^\\]+\\[^\\]+/u.test(cleaned)) {
+      return void 0;
+    }
+    let normalized2 = win325.normalize(cleaned);
+    const parsedRoot = win325.parse(normalized2).root;
+    const isRoot = normalized2.toLowerCase() === parsedRoot.toLowerCase();
+    if (!isRoot) {
+      normalized2 = normalized2.replace(/\\+$/u, "");
+    }
+    return { kind: "win32", normalized: normalized2.toLowerCase() };
+  }
+  if (!posix4.isAbsolute(raw)) return void 0;
+  let normalized = posix4.normalize(raw);
+  if (normalized.length > 1) {
+    normalized = normalized.replace(/\/+$/u, "") || "/";
+  }
+  return { kind: "posix", normalized };
+}
+function containsCodexPath(root2, candidate) {
+  const normalizedRoot = normalizeAbsoluteCodexPath(root2);
+  const normalizedCandidate = normalizeAbsoluteCodexPath(candidate);
+  if (normalizedRoot === void 0 || normalizedCandidate === void 0 || normalizedRoot.kind !== normalizedCandidate.kind) {
+    return false;
+  }
+  if (normalizedRoot.kind === "win32") {
+    const rel2 = win325.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
+    return rel2 === "" || rel2 !== ".." && !rel2.startsWith("..\\") && !win325.isAbsolute(rel2);
+  }
+  const rel = posix4.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
+  return rel === "" || rel !== ".." && !rel.startsWith("../") && !posix4.isAbsolute(rel);
+}
+function normalizeCodexPathForCompare(path) {
+  const normalized = normalizeAbsoluteCodexPath(path);
+  if (normalized !== void 0) return normalized.normalized;
+  return path.replace(/[\\/]+$/u, "") || path;
+}
+function codexDirectoryCrumbs(root2, path) {
+  const crumbs2 = [{ name: basename6(root2) || root2, path: root2, hidden: false }];
+  const remainder = relative(root2, path);
+  if (remainder === "") return crumbs2;
+  let current = root2;
+  for (const segment of remainder.split(/[\\/]+/u).filter(Boolean)) {
+    current = resolve5(current, segment);
+    crumbs2.push({ name: segment, path: current, hidden: false });
+  }
+  return crumbs2;
+}
+
+// packages/plugin/src/hive/history.ts
+function goCodexHistory(page, threadId, cwd2, limit) {
+  if (!isCodexNativeHistoryPage(page, "codex:" + threadId) || cwd2 && cwd2 !== "~" && page.header.cwd !== cwd2) throw new Error("history-mismatch");
+  const history2 = projectText(page.records, page.hasMore, true, limit);
+  return Object.assign(history2, { cwd: page.header.cwd, turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId });
+}
+function withEarlier(history2, earlier, title) {
+  if (title) Object.defineProperty(history2, "title", { value: title, enumerable: false });
+  if (earlier) Object.defineProperty(history2, "earlierEvents", { value: earlier, enumerable: false });
+  return history2;
+}
+function titleLine(value) {
+  if (typeof value !== "string") return;
+  let text = value.slice(0, 8192).trimStart();
+  if (/^#{1,3}\s*(?:Files mentioned by the user|Context from my IDE|My request)\b/i.test(text)) {
+    const marker = /^#{1,3}[ \t]*My request(?: for Codex)?[ \t]*:[ \t]*/im.exec(text);
+    if (!marker) return;
+    text = text.slice(marker.index + marker[0].length).trimStart();
+  }
+  const line = text.split(/[\r\n]/, 1)[0].replace(/\s+/g, " ").trim();
+  if (!line || /^<|^~~~|^[{[]|<\/?[a-z][\w:-]*\b[^>]*>/i.test(line)) return;
+  if (/^(?:#{1,3}\s*)?(?:AGENTS\.md\b|Files mentioned\b|Context from\b|Distinguish instructions\b|Automation(?: ID| memory)?\s*:|(?:system|developer|tool|assistant)\s*:)/i.test(line)) return;
+  return line.slice(0, 256).replace(/[\uD800-\uDBFF]$/, "").trimEnd() || void 0;
+}
+var silentHeartbeat = /^\s*<heartbeat>\s*<automation_id>[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}<\/automation_id>\s*<decision>DONT_NOTIFY<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>\s*$/u;
+function visibleText(item) {
+  if (item.type === "agentMessage") {
+    const moderation = record5(item.moderation);
+    const display = record5(moderation.display);
+    if (moderation.moderated === true || moderation.display != null && display.mode !== "show") return "";
+  }
+  if (typeof item.text === "string") return item.text;
+  const content = item.content ?? item.input;
+  if (typeof content === "string") return content;
+  return array2(content).map((part) => {
+    if (typeof part === "string") return part;
+    const block = record5(part);
+    return block.type === "text" || block.type === "input_text" || block.type === "output_text" ? string4(block.text) ?? "" : "";
+  }).join("");
+}
+function goTextItem(item) {
+  const { type, id: id7, createdAt } = item;
+  if (type !== "agentMessage" && type !== "userMessage") return { id: id7 };
+  const text = visibleText(item);
+  return { type, id: id7, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true };
+}
+function messageParts(text, splitLarge) {
+  if (!splitLarge || text.length < 120 * 1024 || Buffer.byteLength(JSON.stringify(text)) < 767 * 1024) return [text];
+  const parts = [];
+  const budget = 40 * 1024;
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(text.length, start + budget);
+    while (Buffer.byteLength(JSON.stringify(text.slice(start, end))) > budget + 2) end = start + Math.floor((end - start) / 2);
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end--;
+    parts.push(text.slice(start, end));
+    start = end;
+  }
+  return parts;
+}
+function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false) {
+  const path = string4(thread.cwd);
+  if (thread.id !== threadId || !Array.isArray(thread.turns) || cwd2 && cwd2 !== "~" && path !== cwd2) {
+    throw new Error("history-mismatch");
+  }
+  const historyOnly = thread.archived === true || thread.historyOnly === true || !path || normalizeCodexPathForCompare(path) === normalizeCodexPathForCompare(codexHistoryHome());
+  const events = [];
+  let turn = 0;
+  let activeTurnId2;
+  const promptTurns = /* @__PURE__ */ new Map();
+  let title = limit === void 0 ? titleLine(thread.name) ?? titleLine(thread.preview) : void 0;
+  for (const rawTurn of thread.turns) {
+    const current = record5(rawTurn);
+    turn++;
+    const time3 = normalizeTime(current.createdAt) || normalizeTime(current.startedAt) || normalizeTime(thread.createdAt);
+    const running = current.status === "inProgress" || current.status === "running";
+    const turnId = string4(current.id);
+    if (running) activeTurnId2 = turnId;
+    let sawPrompt = false;
+    events.push({ type: "turn.start", seq: events.length + 1, time: time3, turn, origin: "user" });
+    for (const [index, rawItem] of array2(current.items).entries()) {
+      const item = record5(rawItem);
+      const user = item.type === "userMessage";
+      const prompt = user && !sawPrompt;
+      if (user) sawPrompt = true;
+      if (!user && item.type !== "agentMessage") continue;
+      const text = visibleText(item);
+      if (!text || !user && silentHeartbeat.test(text)) continue;
+      if (limit === void 0 && user && !title) title = titleLine(text);
+      const id7 = string4(item.id) || "history-" + (string4(current.id) || turn) + "-" + index;
+      if (prompt && turnId) promptTurns.set(events.length + 1, turnId);
+      const itemTime = normalizeTime(item.createdAt) || time3;
+      for (const [part, body] of messageParts(text, splitLarge).entries()) {
+        const base = { seq: events.length + 1, time: itemTime, turn };
+        events.push(messageEvent(base, user, part ? id7 + "-part-" + part : id7, body));
+      }
+    }
+    if (running) continue;
+    const kind = current.status === "failed" || current.error != null ? "failed" : ["interrupted", "cancelled", "canceled", "aborted"].includes(String(current.status)) ? "cancelled" : "completed";
+    events.push({
+      type: "turn.end",
+      seq: events.length + 1,
+      turn,
+      reason: { kind },
+      time: normalizeTime(current.updatedAt) || normalizeTime(current.completedAt) || time3
+    });
+  }
+  const bounded = boundedText2(events, limit);
+  const floor = events.length - bounded.events.length;
+  if (limit !== void 0 && floor) {
+    for (const seq of promptTurns.keys()) if (seq <= floor) promptTurns.delete(seq);
+  }
+  return withEarlier({
+    ...bounded,
+    promptTurns,
+    cwd: historyOnly ? "~" : path,
+    seq: events.length,
+    turn,
+    activeTurnId: activeTurnId2,
+    ...typeof thread.updatedAt === "number" && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {},
+    ...historyOnly ? { historyOnly: true } : {}
+  }, limit === void 0 ? events.slice(0, floor) : void 0, title);
+}
+function restorePromptIds(history2, ids) {
+  const turns = history2.promptTurns;
+  if (!turns?.size || !ids.size) return history2;
+  let changed = false;
+  const restore = (event2) => {
+    if (event2.type !== "user.message" || typeof event2.seq !== "number") return event2;
+    const turnId = turns.get(event2.seq);
+    const id7 = turnId && ids.get(turnId);
+    if (!id7 || id7 === event2.id && id7 === event2.anchor) return event2;
+    changed = true;
+    return { ...event2, id: id7, anchor: id7 };
+  };
+  const events = history2.events.map(restore);
+  const earlier = history2.earlierEvents?.map(restore);
+  if (!changed) return history2;
+  const bounded = boundedText2(events);
+  if (earlier && bounded.hasEarlier) earlier.push(...events.slice(0, events.length - bounded.events.length));
+  return withEarlier({ ...history2, events: bounded.events, hasEarlier: history2.hasEarlier || bounded.hasEarlier }, earlier, history2.title);
+}
+function goAcpHistory(value, cwd2) {
+  const page = record5(value);
+  if (!Array.isArray(page.events) || typeof page.running !== "boolean" || typeof page.hasMore !== "boolean") {
+    throw new Error("history-unavailable");
+  }
+  const entries = page.events.map((value2) => {
+    const entry2 = normalizeNativeEventEntry(value2);
+    if (!entry2 || !Number.isSafeInteger(entry2.event.seq) || entry2.event.seq < 0) throw new Error("history-invalid");
+    return entry2;
+  });
+  return { ...projectText(entries, page.hasMore), cwd: cwd2, running: page.running, activeTurnId: void 0 };
+}
+function projectText(records, hasMore, codex = false, limit) {
+  const events = [];
+  let seq = 0;
+  let turn = 0;
+  for (const { event: event2 } of records) {
+    seq = Math.max(seq, event2.seq + 1);
+    const data2 = record5(event2.data);
+    if (typeof data2.turn === "number") turn = data2.turn;
+    const base = { seq: event2.seq + 1, time: event2.time, turn };
+    if (event2.type === "turn/start") {
+      events.push({ ...base, type: "turn.start", origin: "user" });
+    } else if (event2.type === "turn/end") {
+      const reason = record5(data2.reason).kind;
+      const kind = reason === "completed" ? "completed" : reason === "interrupted" ? "cancelled" : "failed";
+      events.push({ ...base, type: "turn.end", reason: { kind } });
+    } else if (event2.type === "user/message" || event2.type === "assistant/message") {
+      const user = event2.type === "user/message";
+      const message = user ? data2 : record5(data2.message);
+      const text = array2(message.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
+      if (!text) continue;
+      const id7 = string4(message.id) || "history-" + event2.seq;
+      events.push(messageEvent(base, user, id7, text));
+    }
+  }
+  const bounded = boundedText2(events, limit);
+  return withEarlier(
+    { ...bounded, hasEarlier: hasMore || bounded.hasEarlier, turn, seq },
+    codex && limit === void 0 ? events.slice(0, events.length - bounded.events.length) : void 0
+  );
+}
+function messageEvent(base, user, id7, text) {
+  return user ? { ...base, type: "user.message", id: id7, anchor: id7, source: "user", text, blocks: [] } : { ...base, type: "assistant.message", canonical: true, attemptId: id7, anchor: id7, blocks: [{ type: "text", text }] };
+}
+function boundedText2(events, limit) {
+  let bytes = 2;
+  let start = events.length;
+  let messages = 0;
+  while (start > 0 && events.length - start < 1e3) {
+    const event2 = events[start - 1];
+    const message = event2.type === "assistant.message" || event2.type === "user.message";
+    if (message && limit !== void 0 && messages >= limit) break;
+    bytes += Buffer.byteLength(JSON.stringify(event2)) + (start === events.length ? 0 : 1);
+    if (bytes > 768 * 1024) break;
+    if (message) messages++;
+    start--;
+  }
+  if (start > 0 && !messages && events.length - start < 1e3) throw new Error("history-too-large");
+  return { events: events.slice(start), hasEarlier: start > 0 };
 }
 
 // packages/plugin/src/codex/method-policy.ts
@@ -113037,10 +114135,10 @@ function project(value, budget) {
   if (object3(value.event)) {
     const eventType = String(value.event.type);
     if (TOOL_EVENT_TYPES.has(eventType)) {
-      const { view, ...rest } = value;
+      const { view: view2, ...rest } = value;
       const event2 = toolValue(value.event, budget);
       const data2 = object3(event2.data) ? event2.data : {};
-      const title = object3(view) && object3(view.view) ? view.view.title : void 0;
+      const title = object3(view2) && object3(view2.view) ? view2.view.title : void 0;
       return { ...rest, event: { ...event2, data: { ...data2, ...typeof title === "string" && !data2.name && !data2.toolName ? { toolName: title } : {} } } };
     }
     if (eventType === "request/header") return { ...value, event: requestHeaderEvent(value.event) };
@@ -113388,6 +114486,29 @@ var CodexPeerBridge = class {
   async call(input4) {
     return this.callDomain(input4, true);
   }
+  // Private Host callback, never a field in a client-supplied request.
+  async startHiveTurn(params, onDispatch) {
+    this.requireOpen();
+    return this.domain.call(this.context.connectionId, { method: "turn/start", params }, onDispatch);
+  }
+  async hiveRevision(threadId) {
+    this.requireOpen();
+    const revision = await this.domain.hiveRevision(this.context.connectionId, this, threadId);
+    this.requireOpen();
+    return revision;
+  }
+  async probeHiveDesktop(threadId, cwd2, cursor3) {
+    this.requireOpen();
+    const activity = await this.domain.probeHiveDesktop(this.context.connectionId, this, threadId, cwd2, cursor3);
+    this.requireOpen();
+    return activity;
+  }
+  async readHiveHistory(threadId, cwd2, limit, prepareResume = false) {
+    this.requireOpen();
+    const history2 = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd2, limit, prepareResume);
+    this.requireOpen();
+    return history2;
+  }
   async callDomain(input4, logFailure) {
     this.requireOpen();
     try {
@@ -113677,8 +114798,8 @@ import { open as open5 } from "node:fs/promises";
 // packages/plugin/src/workspace-git.ts
 import { spawn as spawn3 } from "node:child_process";
 import { constants as constants4 } from "node:fs";
-import { access as access3, lstat as lstat5, open as open4, realpath as realpath2, stat as stat7 } from "node:fs/promises";
-import { basename as basename6, dirname as dirname8, isAbsolute as isAbsolute6, join as join11, normalize, parse as parse3, relative, resolve as resolve5, sep as sep2 } from "node:path";
+import { access as access3, lstat as lstat5, open as open4, realpath as realpath4, stat as stat8 } from "node:fs/promises";
+import { basename as basename7, dirname as dirname8, isAbsolute as isAbsolute7, join as join11, normalize, parse as parse3, relative as relative2, resolve as resolve6, sep as sep2 } from "node:path";
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ROOT_CACHE_TTL_MS = 5e3;
 var ROOT_CACHE_MAX_ENTRIES = 64;
@@ -113753,7 +114874,7 @@ async function resolveGitExecutable(options = {}) {
     if (excludedDirs.has(normalizeDirForCompare(dir, platform3))) continue;
     let realDir;
     try {
-      realDir = await realpath2(dir);
+      realDir = await realpath4(dir);
     } catch {
       continue;
     }
@@ -113761,14 +114882,14 @@ async function resolveGitExecutable(options = {}) {
     const candidate = join11(dir, binaryName);
     let info;
     try {
-      info = await stat7(candidate);
+      info = await stat8(candidate);
     } catch {
       continue;
     }
     if (!info.isFile()) continue;
     if (excludedDirs.size > 0) {
       try {
-        const realCandidate = await realpath2(candidate);
+        const realCandidate = await realpath4(candidate);
         if (excludedDirs.has(normalizeDirForCompare(dirname8(realCandidate), platform3))) continue;
       } catch {
         continue;
@@ -114217,7 +115338,7 @@ var WorkspaceGitHost = class {
     if (typeof sourceRoot !== "string" || sourceRoot.length === 0) {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
     }
-    if (!isAbsolute6(sourceRoot)) {
+    if (!isAbsolute7(sourceRoot)) {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
     let canonical;
@@ -114280,7 +115401,7 @@ var WorkspaceGitHost = class {
     }
     let canonicalToplevel;
     try {
-      canonicalToplevel = await realpath2(rawToplevel);
+      canonicalToplevel = await realpath4(rawToplevel);
     } catch {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
@@ -114289,7 +115410,7 @@ var WorkspaceGitHost = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
       }
     }
-    const rel = relative(canonicalToplevel, canonicalRoot);
+    const rel = relative2(canonicalToplevel, canonicalRoot);
     if (isPathOutside(rel)) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
     }
@@ -114343,12 +115464,12 @@ var WorkspaceGitHost = class {
     }
     let canonicalGitDir;
     try {
-      canonicalGitDir = await realpath2(rawGitDir);
+      canonicalGitDir = await realpath4(rawGitDir);
     } catch {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
     const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
-    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
+    if (sameDrive && !isPathOutside(relative2(canonicalToplevel, canonicalGitDir))) {
       return;
     }
     let dotGitInfo;
@@ -114364,12 +115485,12 @@ var WorkspaceGitHost = class {
     if (backlink !== void 0) {
       const trimmed = backlink.trim();
       if (trimmed.length > 0) {
-        const resolvedBacklink = resolve5(canonicalGitDir, trimmed);
-        const expectedName = basename6(resolvedBacklink);
+        const resolvedBacklink = resolve6(canonicalGitDir, trimmed);
+        const expectedName = basename7(resolvedBacklink);
         const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
         if (nameMatches) {
           try {
-            const backlinkParent = await realpath2(dirname8(resolvedBacklink));
+            const backlinkParent = await realpath4(dirname8(resolvedBacklink));
             if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
               return;
             }
@@ -114397,7 +115518,7 @@ var WorkspaceGitHost = class {
         const rawWorktree = wtResult.stdout.toString("utf8").trim();
         if (rawWorktree.length > 0) {
           try {
-            const resolvedWt = await realpath2(resolve5(canonicalGitDir, rawWorktree));
+            const resolvedWt = await realpath4(resolve6(canonicalGitDir, rawWorktree));
             if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
               return;
             }
@@ -114707,7 +115828,7 @@ async function collectExcludedDirs(cwd2, platform3) {
   if (!cwd2) return excluded;
   excluded.add(normalizeDirForCompare(cwd2, platform3));
   try {
-    const canonical = await realpath2(cwd2);
+    const canonical = await realpath4(cwd2);
     excluded.add(normalizeDirForCompare(canonical, platform3));
   } catch {
   }
@@ -114716,7 +115837,7 @@ async function collectExcludedDirs(cwd2, platform3) {
 async function isSameDirectory(left, right, platform3) {
   if (normalizeDirForCompare(left, platform3) === normalizeDirForCompare(right, platform3)) return true;
   try {
-    const [realLeft, realRight] = await Promise.all([realpath2(left), realpath2(right)]);
+    const [realLeft, realRight] = await Promise.all([realpath4(left), realpath4(right)]);
     return normalizeDirForCompare(realLeft, platform3) === normalizeDirForCompare(realRight, platform3);
   } catch {
     return false;
@@ -114735,17 +115856,17 @@ function isNotGitRepoStderr(stderr) {
   return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
 }
 function isPathOutside(rel) {
-  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute6(rel);
+  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute7(rel);
 }
 function isAllowedWorkspaceGitPath(relPath) {
   if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
   return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
 }
 async function validateCanonicalDirectory(sourceRoot) {
-  if (!isAbsolute6(sourceRoot)) {
+  if (!isAbsolute7(sourceRoot)) {
     throw new Error("Workspace root must be absolute.");
   }
-  const canonical = await realpath2(sourceRoot);
+  const canonical = await realpath4(sourceRoot);
   const info = await lstat5(canonical);
   if (info.isSymbolicLink() || !info.isDirectory()) {
     throw new Error("Workspace root must be a directory.");
@@ -114757,7 +115878,7 @@ async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
   let current = canonicalRoot;
   for (const segment of segments) {
     current = join11(current, segment);
-    if (isPathOutside(relative(canonicalRoot, current))) return void 0;
+    if (isPathOutside(relative2(canonicalRoot, current))) return void 0;
     try {
       const info = await lstat5(current);
       if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
@@ -114766,8 +115887,8 @@ async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
     }
   }
   try {
-    const canonical = await realpath2(current);
-    if (isPathOutside(relative(canonicalRoot, canonical))) return void 0;
+    const canonical = await realpath4(current);
+    if (isPathOutside(relative2(canonicalRoot, canonical))) return void 0;
     return canonical;
   } catch {
     return void 0;
@@ -114778,7 +115899,7 @@ async function validateTargetPath(canonicalRoot, relPath) {
   let current = canonicalRoot;
   for (let index = 0; index < segments.length - 1; index += 1) {
     current = join11(current, segments[index]);
-    if (isPathOutside(relative(canonicalRoot, current))) {
+    if (isPathOutside(relative2(canonicalRoot, current))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     let dirInfo;
@@ -114798,7 +115919,7 @@ async function validateTargetPath(canonicalRoot, relPath) {
     }
   }
   const target3 = join11(current, segments[segments.length - 1]);
-  if (isPathOutside(relative(canonicalRoot, target3))) {
+  if (isPathOutside(relative2(canonicalRoot, target3))) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
   let targetInfo;
@@ -114814,13 +115935,13 @@ async function validateTargetPath(canonicalRoot, relPath) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
   }
   try {
-    const canonicalTarget = await realpath2(target3);
+    const canonicalTarget = await realpath4(target3);
     if (process.platform === "win32") {
       if (parse3(canonicalRoot).root.toLowerCase() !== parse3(canonicalTarget).root.toLowerCase()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside(relative(canonicalRoot, canonicalTarget))) {
+    if (isPathOutside(relative2(canonicalRoot, canonicalTarget))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
   } catch (error62) {
@@ -116684,690 +117805,6 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
   };
 }
 
-// packages/plugin/src/codex/workspace-authority.ts
-import { readdir as readdir4, realpath as realpath4, stat as stat8 } from "node:fs/promises";
-import { homedir as codexHostHome } from "node:os";
-import { basename as basename7, isAbsolute as isAbsolute7, posix as posix4, relative as relative2, resolve as resolve6, win32 as win325 } from "node:path";
-
-// packages/plugin/src/workspace-path-guard.ts
-import { realpath as realpath3 } from "node:fs/promises";
-import { homedir as osHomedir } from "node:os";
-import { posix as posix3, win32 as win324 } from "node:path";
-var INVALID_WORKSPACE_PATH_MESSAGE = "Workspace path must be an absolute, non-root directory path.";
-var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, Harness or Remote storage, or a system directory.";
-function toComparisonKey(normalized, targetPlatform) {
-  return targetPlatform === "win32" || targetPlatform === "darwin" ? normalized.toLowerCase() : normalized;
-}
-function normalizeCandidate(raw, targetPlatform) {
-  if (typeof raw !== "string" || raw.trim() === "" || raw.includes("\0")) return void 0;
-  const isWin = targetPlatform === "win32";
-  if (!isWin) {
-    if (!posix3.isAbsolute(raw)) return void 0;
-    let normalized2 = posix3.normalize(raw);
-    if (normalized2.length > 1) {
-      normalized2 = normalized2.replace(/\/+$/u, "") || "/";
-    }
-    const isRoot2 = normalized2 === "/";
-    return {
-      normalized: normalized2,
-      key: toComparisonKey(normalized2, targetPlatform),
-      isRoot: isRoot2
-    };
-  }
-  let cleaned = raw.replace(/\//gu, "\\");
-  if (/^\\\\[?.]\\UNC\\/iu.test(cleaned)) {
-    cleaned = `\\\\${cleaned.slice(8)}`;
-  } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
-    cleaned = cleaned.slice(4);
-  }
-  if (/^\\+$/u.test(cleaned)) {
-    return { normalized: "\\", key: "\\", isRoot: true };
-  }
-  const isDriveQualified = /^[A-Za-z]:\\/u.test(cleaned);
-  const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
-  if (!isDriveQualified && !isUnc) return void 0;
-  let normalized = win324.normalize(cleaned);
-  const parsedRoot = win324.parse(normalized).root;
-  const isRoot = normalized === parsedRoot || parsedRoot.length > 0 && normalized.replace(/\\+$/u, "").toLowerCase() === parsedRoot.replace(/\\+$/u, "").toLowerCase();
-  if (!isRoot) {
-    normalized = normalized.replace(/\\+$/u, "");
-  }
-  return {
-    normalized,
-    key: toComparisonKey(normalized, targetPlatform),
-    isRoot
-  };
-}
-function readEnv(env, name2) {
-  const direct = env[name2];
-  if (typeof direct === "string" && direct.length > 0) return direct;
-  const lower = name2.toLowerCase();
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toLowerCase() === lower && typeof value === "string" && value.length > 0) {
-      return value;
-    }
-  }
-  return void 0;
-}
-function combineHomeDrivePath(env) {
-  const drive = readEnv(env, "HOMEDRIVE")?.trim();
-  const homePath = readEnv(env, "HOMEPATH");
-  if (!drive || !/^[A-Za-z]:$/u.test(drive) || !homePath || homePath.trim() === "") return void 0;
-  return homePath.startsWith("\\") || homePath.startsWith("/") ? `${drive}${homePath}` : `${drive}\\${homePath}`;
-}
-async function resolveNearestRealpath(normalizedPath, targetPlatform, realpathFn) {
-  if (realpathFn === void 0) return void 0;
-  const pathApi = targetPlatform === "win32" ? win324 : posix3;
-  const suffix = [];
-  let current = normalizedPath;
-  while (true) {
-    try {
-      const resolved = await realpathFn(current);
-      const combined = suffix.length === 0 ? resolved : pathApi.join(resolved, ...suffix);
-      return normalizeCandidate(combined, targetPlatform);
-    } catch (error62) {
-      const code = error62?.code;
-      if (code !== void 0 && code !== "ENOENT" && code !== "ENOTDIR") return void 0;
-      const parent = pathApi.dirname(current);
-      if (parent === current) return void 0;
-      suffix.unshift(pathApi.basename(current));
-      current = parent;
-    }
-  }
-}
-function matchesSubtree(candidateKey, rootKey, sep6) {
-  return candidateKey === rootKey || candidateKey.startsWith(`${rootKey}${sep6}`);
-}
-async function addExactNormalized(target3, rawPath, targetPlatform) {
-  const parsed = normalizeCandidate(rawPath, targetPlatform);
-  if (parsed === void 0 || parsed.isRoot) return;
-  target3.add(parsed.key);
-}
-async function addWithOptionalRealpath(target3, rawPath, targetPlatform, realpathFn) {
-  const parsed = normalizeCandidate(rawPath, targetPlatform);
-  if (parsed === void 0 || parsed.isRoot) return;
-  target3.add(parsed.key);
-  const resolvedParsed = await resolveNearestRealpath(parsed.normalized, targetPlatform, realpathFn);
-  if (resolvedParsed !== void 0 && !resolvedParsed.isRoot) {
-    target3.add(resolvedParsed.key);
-  }
-}
-async function inspectWorkspacePath(path, options) {
-  const targetPlatform = options?.platform ?? process.platform;
-  const isWin = targetPlatform === "win32";
-  const pathApi = isWin ? win324 : posix3;
-  const env = options?.env ?? process.env;
-  const readHomedir = options?.homedir ?? osHomedir;
-  const realpathFn = options?.resolveRealpath ?? (isWin === (process.platform === "win32") ? realpath3 : void 0);
-  const lexical = normalizeCandidate(path, targetPlatform);
-  if (lexical === void 0) {
-    return { allowed: false, kind: "invalid", reason: "syntax" };
-  }
-  if (lexical.isRoot) {
-    return { allowed: false, kind: "invalid", reason: "root" };
-  }
-  let osHome;
-  try {
-    osHome = readHomedir();
-  } catch {
-    osHome = void 0;
-  }
-  const rawHomes = [
-    osHome,
-    readEnv(env, "HOME"),
-    ...isWin ? [readEnv(env, "USERPROFILE"), combineHomeDrivePath(env)] : []
-  ].filter((value) => typeof value === "string" && value.trim().length > 0);
-  const homeExact = /* @__PURE__ */ new Set();
-  for (const home of rawHomes) {
-    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
-  }
-  const dshHomeSubtree = /* @__PURE__ */ new Set();
-  for (const key of ["DSH_HOME", "DSH_REMOTE_STORAGE_HOME"]) {
-    const directory = readEnv(env, key);
-    if (directory !== void 0) {
-      await addWithOptionalRealpath(dshHomeSubtree, directory, targetPlatform, realpathFn);
-    }
-  }
-  for (const home of rawHomes) {
-    const parsedHome = normalizeCandidate(home, targetPlatform);
-    if (parsedHome === void 0 || parsedHome.isRoot) continue;
-    await addWithOptionalRealpath(
-      dshHomeSubtree,
-      pathApi.join(parsedHome.normalized, ".dsh"),
-      targetPlatform,
-      realpathFn
-    );
-  }
-  const systemSubtree = /* @__PURE__ */ new Set();
-  const systemExact = /* @__PURE__ */ new Set();
-  if (!isWin) {
-    for (const dir of ["/home", "/Users"]) {
-      await addWithOptionalRealpath(homeExact, dir, targetPlatform, realpathFn);
-    }
-    for (const dir of [
-      "/etc",
-      "/private/etc",
-      "/bin",
-      "/sbin",
-      "/usr",
-      "/lib",
-      "/lib64",
-      "/boot",
-      "/dev",
-      "/proc",
-      "/sys",
-      "/run",
-      "/System",
-      "/Library"
-    ]) {
-      await addExactNormalized(systemSubtree, dir, targetPlatform);
-    }
-    for (const dir of [
-      "/var",
-      "/private",
-      "/private/var",
-      "/opt",
-      "/srv",
-      "/root",
-      "/Volumes",
-      "/mnt",
-      "/media",
-      "/Applications"
-    ]) {
-      await addExactNormalized(systemExact, dir, targetPlatform);
-    }
-  } else {
-    const rawSystemDrive = readEnv(env, "SystemDrive")?.trim();
-    const systemDrive = rawSystemDrive && /^[A-Za-z]:$/u.test(rawSystemDrive) ? rawSystemDrive : "C:";
-    await addWithOptionalRealpath(homeExact, `${systemDrive}\\Users`, targetPlatform, realpathFn);
-    for (const dir of [
-      `${systemDrive}\\Windows`,
-      readEnv(env, "SystemRoot"),
-      readEnv(env, "WINDIR"),
-      `${systemDrive}\\Program Files`,
-      readEnv(env, "ProgramFiles"),
-      readEnv(env, "ProgramW6432"),
-      `${systemDrive}\\Program Files (x86)`,
-      readEnv(env, "ProgramFiles(x86)"),
-      `${systemDrive}\\ProgramData`,
-      readEnv(env, "ProgramData")
-    ]) {
-      await addWithOptionalRealpath(systemSubtree, dir, targetPlatform, realpathFn);
-    }
-    for (const dir of [readEnv(env, "APPDATA"), readEnv(env, "LOCALAPPDATA")]) {
-      await addWithOptionalRealpath(systemExact, dir, targetPlatform, realpathFn);
-    }
-    for (const home of rawHomes) {
-      const parsedHome = normalizeCandidate(home, targetPlatform);
-      if (parsedHome === void 0 || parsedHome.isRoot) continue;
-      await addWithOptionalRealpath(
-        systemExact,
-        win324.join(parsedHome.normalized, "AppData", "Roaming"),
-        targetPlatform,
-        realpathFn
-      );
-      await addWithOptionalRealpath(
-        systemExact,
-        win324.join(parsedHome.normalized, "AppData", "Local"),
-        targetPlatform,
-        realpathFn
-      );
-    }
-  }
-  const resolved = await resolveNearestRealpath(lexical.normalized, targetPlatform, realpathFn);
-  const candidates = resolved !== void 0 && resolved.key !== lexical.key ? [lexical, resolved] : [lexical];
-  const sep6 = pathApi.sep;
-  for (const candidate of candidates) {
-    if (candidate.isRoot) {
-      return { allowed: false, kind: "invalid", reason: "root" };
-    }
-    if (homeExact.has(candidate.key)) {
-      return { allowed: false, kind: "disallowed", reason: "home" };
-    }
-    for (const dshRoot of dshHomeSubtree) {
-      if (matchesSubtree(candidate.key, dshRoot, sep6)) {
-        return { allowed: false, kind: "disallowed", reason: "dsh-home" };
-      }
-    }
-    if (systemExact.has(candidate.key)) {
-      return { allowed: false, kind: "disallowed", reason: "system" };
-    }
-    for (const sysRoot of systemSubtree) {
-      if (matchesSubtree(candidate.key, sysRoot, sep6)) {
-        return { allowed: false, kind: "disallowed", reason: "system" };
-      }
-    }
-  }
-  return { allowed: true };
-}
-async function isDisallowedWorkspacePath(path, options) {
-  return !(await inspectWorkspacePath(path, options)).allowed;
-}
-async function assertAllowedWorkspacePath(path, options) {
-  const result = await inspectWorkspacePath(path, options);
-  if (!result.allowed) {
-    if (result.kind === "invalid") {
-      throw new RpcError(
-        options?.invalidCode ?? "INVALID_MESSAGE",
-        options?.invalidMessage ?? INVALID_WORKSPACE_PATH_MESSAGE
-      );
-    }
-    throw new RpcError(
-      options?.deniedCode ?? "WORKSPACE_PATH_DENIED",
-      options?.deniedMessage ?? DENIED_WORKSPACE_PATH_MESSAGE
-    );
-  }
-  return path;
-}
-
-// packages/plugin/src/codex/workspace-authority.ts
-var CODEX_PAGE_LIMIT2 = 100;
-var MAX_PROJECT_PAGES = 32;
-var CODEX_DIRECTORY_ENTRY_LIMIT = 500;
-var CODEX_PATH_GUARD_OPTIONS = {
-  invalidCode: "CODEX_PATH_NOT_ALLOWED",
-  deniedCode: "CODEX_PATH_NOT_ALLOWED"
-};
-var CodexWorkspaceAuthorityService = class {
-  constructor(callUpstream, includeProjectless = false) {
-    this.callUpstream = callUpstream;
-    this.includeProjectless = includeProjectless;
-  }
-  /**
-   * Workspace authority is intentionally not cached after a request finishes:
-   * project roots can change outside this process and must stay fail-closed.
-   * Concurrent calls during one catalog/history refresh do share this promise,
-   * though, so they do not each page the same project list independently.
-   */
-  workspaceAuthorityPromise;
-  /**
-   * Authorization checks are intentionally not retained after they settle:
-   * workspace roots can change outside this process and every new request must
-   * still revalidate them. Calls that overlap one another may share the same
-   * bounded thread/read, though, which avoids duplicate first-open checks when
-   * a session history and its first prompt arrive together.
-   */
-  knownThreadPromises = /* @__PURE__ */ new Map();
-  reset() {
-    this.workspaceAuthorityPromise = void 0;
-    this.knownThreadPromises.clear();
-  }
-  readWorkspaceAuthority(listedThreads) {
-    const pending = this.workspaceAuthorityPromise;
-    if (pending !== void 0) return pending;
-    const current = this.readWorkspaceAuthorityUncached(listedThreads);
-    this.workspaceAuthorityPromise = current;
-    current.then(
-      () => {
-        if (this.workspaceAuthorityPromise === current) this.workspaceAuthorityPromise = void 0;
-      },
-      () => {
-        if (this.workspaceAuthorityPromise === current) this.workspaceAuthorityPromise = void 0;
-      }
-    );
-    return current;
-  }
-  readKnownThread(threadId) {
-    const pending = this.knownThreadPromises.get(threadId);
-    if (pending !== void 0) return pending;
-    const current = this.readKnownThreadUncached(threadId);
-    this.knownThreadPromises.set(threadId, current);
-    void current.finally(() => {
-      if (this.knownThreadPromises.get(threadId) === current) this.knownThreadPromises.delete(threadId);
-    }).catch(() => void 0);
-    return current;
-  }
-  async assertResultThreadAllowed(result) {
-    const thread = extractThread(result);
-    if (thread === void 0 || typeof thread.id !== "string") {
-      throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread.");
-    }
-    if (!await this.isKnownThreadAllowed(thread, await this.readWorkspaceAuthority())) {
-      throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
-    }
-  }
-  async requireCodexWorkspacePath(path) {
-    await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
-    if (!isAbsolute7(path)) {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-    }
-    let lexicalCandidate;
-    try {
-      lexicalCandidate = resolve6(path);
-    } catch {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-    }
-    await assertAllowedWorkspacePath(lexicalCandidate, CODEX_PATH_GUARD_OPTIONS);
-    let candidate;
-    try {
-      candidate = await realpath4(lexicalCandidate);
-      if (!(await stat8(candidate)).isDirectory()) throw new Error("not a directory");
-    } catch {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-    }
-    await assertAllowedWorkspacePath(candidate, CODEX_PATH_GUARD_OPTIONS);
-    const paths = await this.listCodexWorkspacePaths();
-    for (const root2 of paths.values()) {
-      try {
-        if (!containsCodexPath(resolve6(root2), lexicalCandidate)) continue;
-        const canonicalRoot = await realpath4(root2);
-        if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
-      } catch {
-      }
-    }
-    throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-  }
-  async requireNewCodexProjectPath(path) {
-    if (!isAbsolute7(path)) {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
-    }
-    try {
-      const canonical = await realpath4(resolve6(path));
-      if (!(await stat8(canonical)).isDirectory()) throw new Error("not a directory");
-      await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
-      await assertAllowedWorkspacePath(canonical, CODEX_PATH_GUARD_OPTIONS);
-      return canonical;
-    } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
-    }
-  }
-  async listCodexDirectory(path) {
-    const target3 = await this.resolveCodexDirectory(path);
-    const rows = await readdir4(target3.path, { withFileTypes: true }).catch(() => void 0);
-    if (rows === void 0) {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-    }
-    const entries = [];
-    for (const row of rows) {
-      const child = resolve6(target3.path, row.name);
-      let directory = row.isDirectory();
-      if (!directory && row.isSymbolicLink()) {
-        directory = await stat8(child).then((value) => value.isDirectory()).catch(() => false);
-      }
-      if (!directory) continue;
-      try {
-        const canonicalChild = await realpath4(child);
-        if (!(await stat8(canonicalChild)).isDirectory()) continue;
-        if (!containsCodexPath(target3.canonicalRoot, canonicalChild)) continue;
-        if (await isDisallowedWorkspacePath(child)) continue;
-        if (canonicalChild !== child && await isDisallowedWorkspacePath(canonicalChild)) continue;
-      } catch {
-        continue;
-      }
-      entries.push({
-        name: row.name,
-        path: child,
-        hidden: process.platform !== "win32" && row.name.startsWith(".")
-      });
-    }
-    entries.sort((left, right) => left.name.localeCompare(right.name, void 0, { sensitivity: "base" }));
-    return {
-      path: target3.path,
-      home: target3.root,
-      crumbs: codexDirectoryCrumbs(target3.root, target3.path),
-      entries: entries.slice(0, CODEX_DIRECTORY_ENTRY_LIMIT),
-      truncated: entries.length > CODEX_DIRECTORY_ENTRY_LIMIT
-    };
-  }
-  async readWorkspaceAuthorityUncached(listedThreads) {
-    const pathCheckCache = /* @__PURE__ */ new Map();
-    const projectIds = /* @__PURE__ */ new Set();
-    const roots = [];
-    let cursor3;
-    try {
-      for (let page = 0; page < MAX_PROJECT_PAGES; page += 1) {
-        const result = await filterProjectListByWorkspaceGuard(
-          sanitizeProjectList(await this.callUpstream("project/list", {
-            limit: CODEX_PAGE_LIMIT2,
-            ...cursor3 === void 0 ? {} : { cursor: cursor3 }
-          })),
-          pathCheckCache
-        );
-        for (const project2 of result.data) {
-          projectIds.add(project2.id);
-          roots.push(...project2.roots.map((root2) => root2.path));
-        }
-        cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
-        if (cursor3 === void 0) break;
-      }
-    } catch (error62) {
-      if (!isProjectListFallbackError(error62)) throw error62;
-    }
-    if (roots.length > 0) return { projectIds, roots };
-    const threads = listedThreads ?? [];
-    if (listedThreads === void 0) {
-      for await (const page of this.threadPages()) threads.push(...page);
-    }
-    const derivedPaths = deriveCodexCwdWorkspaces(threads).map((workspace2) => workspace2.path).filter((path) => isAbsolute7(path));
-    const derivedAllowed = await Promise.all(
-      derivedPaths.map((path) => isAllowedCodexWorkspacePath(path, pathCheckCache))
-    );
-    for (let index = 0; index < derivedPaths.length; index += 1) {
-      if (derivedAllowed[index] === true) roots.push(derivedPaths[index]);
-    }
-    return { projectIds, roots };
-  }
-  readHistoryThread(threadId) {
-    return this.includeProjectless ? this.readKnownThreadUncached(threadId, true) : this.readKnownThread(threadId);
-  }
-  async readKnownThreadUncached(threadId, historyOnly = false) {
-    const authority = await this.readWorkspaceAuthority();
-    let result;
-    try {
-      result = await this.callUpstream("thread/read", { threadId, includeTurns: false });
-    } catch (error62) {
-      if (!isHistoryReadRecoverable(error62)) throw error62;
-      const listed = await this.findKnownThreadInList(threadId, authority, historyOnly);
-      if (listed === void 0) {
-        throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
-      }
-      return { thread: listed, ...typeof listed.cwd === "string" && listed.cwd.length > 0 ? { cwd: listed.cwd } : {} };
-    }
-    const thread = extractThread(result);
-    if (thread === void 0 || thread.id !== threadId || !await this.isKnownThreadAllowed(thread, authority, historyOnly)) {
-      throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
-    }
-    return { thread, ...typeof thread.cwd === "string" && thread.cwd.length > 0 ? { cwd: thread.cwd } : {} };
-  }
-  async isKnownThreadAllowed(thread, authority, historyOnly = false) {
-    if (isThreadAllowedByWorkspaceAuthority(thread, authority)) return isAllowedCodexThread(thread, authority);
-    if (!this.includeProjectless || !isProjectlessThread(thread)) return false;
-    const listed = await this.findKnownThreadInList(thread.id, authority, historyOnly);
-    return listed !== void 0 && isProjectlessThread(listed) && listed.cwd === thread.cwd;
-  }
-  threadPages() {
-    return codexThreadPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params)));
-  }
-  async findKnownThreadInList(threadId, authority, historyOnly) {
-    const pages = this.includeProjectless ? codexHistoryPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params))) : this.threadPages();
-    for await (const page of pages) {
-      const thread = page.find((item) => item.id === threadId);
-      if (thread !== void 0) {
-        if (historyOnly && this.includeProjectless && isHomeHistory(thread)) return thread;
-        return await isAllowedCodexThread(thread, authority, void 0, this.includeProjectless) ? thread : void 0;
-      }
-    }
-    return void 0;
-  }
-  async resolveCodexDirectory(path) {
-    await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
-    if (!isAbsolute7(path)) {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-    }
-    let lexicalCandidate;
-    try {
-      lexicalCandidate = resolve6(path);
-    } catch {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-    }
-    await assertAllowedWorkspacePath(lexicalCandidate, CODEX_PATH_GUARD_OPTIONS);
-    let canonicalCandidate;
-    try {
-      canonicalCandidate = await realpath4(lexicalCandidate);
-      if (!(await stat8(canonicalCandidate)).isDirectory()) throw new Error("not a directory");
-    } catch {
-      throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-    }
-    await assertAllowedWorkspacePath(canonicalCandidate, CODEX_PATH_GUARD_OPTIONS);
-    const authority = await this.readWorkspaceAuthority();
-    for (const root2 of authority.roots) {
-      try {
-        const lexicalRoot = resolve6(root2);
-        if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
-        const canonicalRoot = await realpath4(root2);
-        if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
-          return { path: lexicalCandidate, root: lexicalRoot, canonicalRoot };
-        }
-      } catch {
-      }
-    }
-    throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-  }
-  async listCodexWorkspacePaths() {
-    const paths = /* @__PURE__ */ new Map();
-    const authority = await this.readWorkspaceAuthority();
-    for (const root2 of authority.roots) paths.set(normalizeCodexPathForCompare(root2), root2);
-    return paths;
-  }
-};
-function isAllowedCodexWorkspacePath(path, cache) {
-  if (cache !== void 0) {
-    const cached2 = cache.get(path);
-    if (cached2 !== void 0) return cached2;
-  }
-  const pending = isDisallowedWorkspacePath(path).then((disallowed) => !disallowed);
-  cache?.set(path, pending);
-  return pending;
-}
-async function filterProjectListByWorkspaceGuard(result, pathCheckCache) {
-  if (!isRecord16(result) || !Array.isArray(result.data)) {
-    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid project list.");
-  }
-  const cache = pathCheckCache ?? /* @__PURE__ */ new Map();
-  const filtered = await Promise.all(result.data.map(async (item) => {
-    if (!isRecord16(item) || typeof item.id !== "string" || !Array.isArray(item.roots)) {
-      return void 0;
-    }
-    const absoluteRoots = item.roots.flatMap((root2) => {
-      const path = isRecord16(root2) && typeof root2.path === "string" && root2.path.length > 0 ? root2.path : void 0;
-      return path === void 0 || !isAbsolute7(path) ? [] : [{ path }];
-    });
-    if (absoluteRoots.length === 0) return void 0;
-    const allowedFlags = await Promise.all(
-      absoluteRoots.map((root2) => isAllowedCodexWorkspacePath(root2.path, cache))
-    );
-    const allowedRoots = absoluteRoots.filter((_, index) => allowedFlags[index] === true);
-    if (allowedRoots.length === 0) return void 0;
-    return {
-      ...item,
-      id: item.id,
-      roots: allowedRoots
-    };
-  }));
-  return {
-    ...result,
-    data: filtered.filter((project2) => project2 !== void 0)
-  };
-}
-function isProjectlessThread(thread) {
-  return typeof thread.id === "string" && thread.id.length > 0 && thread.projectId == null && thread.archived !== true && typeof thread.cwd === "string" && isAbsolute7(thread.cwd);
-}
-function isHomeHistory(thread) {
-  return isProjectlessThread(thread) && normalizeCodexPathForCompare(thread.cwd) === normalizeCodexPathForCompare(codexHostHome());
-}
-async function isAllowedCodexThread(thread, authority, pathCheckCache, includeProjectless = false) {
-  if (!isThreadAllowedByWorkspaceAuthority(thread, authority) && !(includeProjectless && isProjectlessThread(thread))) return false;
-  const cwd2 = typeof thread.cwd === "string" && thread.cwd.length > 0 ? thread.cwd : void 0;
-  if (cwd2 !== void 0 && !await isAllowedCodexWorkspacePath(cwd2, pathCheckCache)) return false;
-  return true;
-}
-async function filterThreadListByWorkspaceAuthority(result, authority, includeProjectless = false) {
-  if (!isRecord16(result) || !Array.isArray(result.data)) {
-    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread list.");
-  }
-  const records = result.data.filter((record15) => isRecord16(record15));
-  const pathCheckCache = /* @__PURE__ */ new Map();
-  const allowedFlags = await Promise.all(
-    records.map((record15) => isAllowedCodexThread(record15, authority, pathCheckCache, includeProjectless))
-  );
-  return {
-    ...result,
-    data: records.flatMap((thread, index) => {
-      if (allowedFlags[index]) return [thread];
-      if (!includeProjectless || !isHomeHistory(thread)) return [];
-      const { id: id7, name: name2, preview, updatedAt } = thread;
-      return [{ id: id7, name: name2, preview, updatedAt, historyOnly: true }];
-    })
-  };
-}
-function isThreadAllowedByWorkspaceAuthority(thread, authority) {
-  const projectId = typeof thread.projectId === "string" ? thread.projectId : void 0;
-  if (projectId !== void 0 && authority.projectIds.has(projectId)) return true;
-  const cwd2 = typeof thread.cwd === "string" ? thread.cwd : void 0;
-  return cwd2 !== void 0 && authority.roots.some((root2) => containsCodexPath(root2, cwd2));
-}
-function isWindowsAbsolutePath(value) {
-  const cleaned = value.replace(/\//gu, "\\");
-  return /^[A-Za-z]:\\/u.test(cleaned) || /^\\\\[?.]\\/u.test(cleaned) || /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
-}
-function normalizeAbsoluteCodexPath(raw) {
-  if (raw.length === 0 || raw.includes("\0")) return void 0;
-  if (isWindowsAbsolutePath(raw)) {
-    let cleaned = raw.replace(/\//gu, "\\");
-    if (/^\\\\[?.]\\UNC\\/iu.test(cleaned)) {
-      cleaned = `\\\\${cleaned.slice(8)}`;
-    } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
-      cleaned = cleaned.slice(4);
-    }
-    if (!/^[A-Za-z]:\\/u.test(cleaned) && !/^\\\\[^\\]+\\[^\\]+/u.test(cleaned)) {
-      return void 0;
-    }
-    let normalized2 = win325.normalize(cleaned);
-    const parsedRoot = win325.parse(normalized2).root;
-    const isRoot = normalized2.toLowerCase() === parsedRoot.toLowerCase();
-    if (!isRoot) {
-      normalized2 = normalized2.replace(/\\+$/u, "");
-    }
-    return { kind: "win32", normalized: normalized2.toLowerCase() };
-  }
-  if (!posix4.isAbsolute(raw)) return void 0;
-  let normalized = posix4.normalize(raw);
-  if (normalized.length > 1) {
-    normalized = normalized.replace(/\/+$/u, "") || "/";
-  }
-  return { kind: "posix", normalized };
-}
-function containsCodexPath(root2, candidate) {
-  const normalizedRoot = normalizeAbsoluteCodexPath(root2);
-  const normalizedCandidate = normalizeAbsoluteCodexPath(candidate);
-  if (normalizedRoot === void 0 || normalizedCandidate === void 0 || normalizedRoot.kind !== normalizedCandidate.kind) {
-    return false;
-  }
-  if (normalizedRoot.kind === "win32") {
-    const rel2 = win325.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
-    return rel2 === "" || rel2 !== ".." && !rel2.startsWith("..\\") && !win325.isAbsolute(rel2);
-  }
-  const rel = posix4.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
-  return rel === "" || rel !== ".." && !rel.startsWith("../") && !posix4.isAbsolute(rel);
-}
-function normalizeCodexPathForCompare(path) {
-  const normalized = normalizeAbsoluteCodexPath(path);
-  if (normalized !== void 0) return normalized.normalized;
-  return path.replace(/[\\/]+$/u, "") || path;
-}
-function codexDirectoryCrumbs(root2, path) {
-  const crumbs2 = [{ name: basename7(root2) || root2, path: root2, hidden: false }];
-  const remainder = relative2(root2, path);
-  if (remainder === "") return crumbs2;
-  let current = root2;
-  for (const segment of remainder.split(/[\\/]+/u).filter(Boolean)) {
-    current = resolve6(current, segment);
-    crumbs2.push({ name: segment, path: current, hidden: false });
-  }
-  return crumbs2;
-}
-
 // packages/plugin/src/codex/rpc-handlers.ts
 async function authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope) {
   const allowedThread = await ctx.workspaceAuthority.readKnownThread(threadId);
@@ -117709,11 +118146,13 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
     assertCurrent();
     let result;
     try {
-      result = await ctx.callUpstream("turn/start", {
+      const request2 = {
         ...permission.params,
         ...allowedThread.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
         ...codexTurnPermissionParams(permission, allowedThread.cwd)
-      });
+      };
+      diagnosticScope.onTurnDispatch?.();
+      result = await ctx.callUpstream("turn/start", request2);
     } catch (error62) {
       assertCurrent();
       throw error62;
@@ -118040,6 +118479,7 @@ var CodexRemoteDomain = class {
   inboundChains = /* @__PURE__ */ new Map();
   pendingRequestThreads = /* @__PURE__ */ new Map();
   workspaceAuthority;
+  drafts = new CodexDrafts();
   historyReader;
   frameBuffer;
   approvalsAndTurns;
@@ -118131,11 +118571,11 @@ var CodexRemoteDomain = class {
     this.peerDeviceIds.set(context.connectionId, context.peerDeviceId);
     return bridge;
   }
-  async call(connectionId, input4) {
+  async call(connectionId, input4, onTurnDispatch) {
     const envelope = parseCallEnvelope(input4);
     const call2 = parseCodexCall(envelope.method, envelope.params);
     const assertCurrent = this.captureCallScope(connectionId);
-    const diagnosticScope = { authorized: false };
+    const diagnosticScope = { authorized: false, onTurnDispatch };
     const threadId = threadIdFromParams(call2.params);
     const action = async () => {
       try {
@@ -118158,6 +118598,67 @@ var CodexRemoteDomain = class {
       }
     };
     return threadId === void 0 ? action() : this.threadLifecycle.use(threadId, action);
+  }
+  async hiveRevision(connectionId, peer, threadId) {
+    if (this.peers.get(connectionId) !== peer) throw new RpcError("CODEX_CONNECTION_CLOSED", "The Codex connection is closed.");
+    parseCodexCall("dsh/sessionHistory", { threadId });
+    const check2 = this.captureCallScope(connectionId);
+    const revision = await this.historyReader.revision(threadId);
+    check2();
+    return revision;
+  }
+  // Private to the authenticated Go reader. This is not a client RPC.
+  async probeHiveDesktop(connectionId, peer, threadId, cwd2, cursor3) {
+    if (process.env.DSH_GO_OWNER_WATCH !== "1" || this.peers.get(connectionId) !== peer) return;
+    parseCodexCall("dsh/sessionHistory", { threadId });
+    const check2 = this.captureCallScope(connectionId);
+    const result = await this.historyReader.probeDesktop(threadId, cwd2, cursor3, check2);
+    check2();
+    return result;
+  }
+  /** Internal Go reader. Do not apply native tool/image pagination to a text-only feed. */
+  async readHiveHistory(connectionId, peer, threadId, cwd2, limit, prepareResume = false) {
+    if (this.peers.get(connectionId) !== peer) {
+      throw new RpcError("CODEX_CONNECTION_CLOSED", "The Codex connection is closed.");
+    }
+    parseCodexCall("dsh/sessionHistory", { threadId });
+    const assertCurrent = this.captureCallScope(connectionId);
+    const history2 = await this.useThread(threadId, async () => {
+      assertCurrent();
+      const watermark = prepareResume ? this.frameBuffer.currentSeq() : void 0;
+      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem);
+      assertCurrent();
+      if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== "1")) {
+        throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "Archived threads are available for preview only.");
+      }
+      const candidate = process.env.DSH_GO_OWNER_WATCH === "1" && limit === void 0 && (!cwd2 || thread.cwd === cwd2) ? desktopCandidate(thread) : void 0;
+      const activity = candidate ? await desktopActivity(
+        (method, params, timeout) => this.callUpstream(method, params, timeout),
+        assertCurrent,
+        threadId,
+        candidate
+      ).catch(() => void 0) : void 0;
+      assertCurrent();
+      const turns = thread.turns;
+      const projected = activity && Array.isArray(turns) ? { ...thread, turns: [...turns.slice(0, -1), { ...turns.at(-1), status: "inProgress" }] } : thread;
+      const result = goCodexThreadHistory(projected, threadId, cwd2, limit, true);
+      if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd2, limit, true);
+      if (activity) result.desktopActivity = activity;
+      if (process.env.DSH_GO_OWNER_WATCH === "1" && !prepareResume && limit === void 0 && !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true && isRecord16(thread.status) && thread.status.type === "active") {
+        result.draft = this.drafts.source(threadId, result.activeTurnId, assertCurrent);
+      }
+      if (watermark !== void 0 && !result.historyOnly) {
+        const status2 = isRecord16(thread.status) ? thread.status.type : void 0;
+        if (status2 === "notLoaded") this.rememberPermission(threadId, void 0);
+        const owner = this.approvalsAndTurns.getTurnOwner(threadId);
+        const unpersisted = (status2 === "active" || owner) && !result.activeTurnId;
+        if (!unpersisted) this.frameBuffer.pruneAgainstHistory(threadId, thread, watermark);
+      }
+      return result;
+    });
+    assertCurrent();
+    history2.activeTurnId ??= this.approvalsAndTurns.getTurnOwner(threadId)?.turnId;
+    return history2;
   }
   useThread(threadId, action) {
     return this.threadLifecycle.use(threadId, action);
@@ -118382,6 +118883,7 @@ var CodexRemoteDomain = class {
     this.permissionPresets.clear();
     this.lastConfirmedPresets.clear();
     this.frameBuffer.clear();
+    this.drafts.clear();
     this.workspaceAuthority.reset();
     if (this.rpcContext.workspaceAuthority !== this.workspaceAuthority) this.rpcContext.workspaceAuthority.reset();
     return this.approvalsAndTurns.resetAndCollectPending();
@@ -118632,6 +119134,7 @@ var CodexRemoteDomain = class {
       method: rawFrame.method,
       params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params)
     };
+    if (process.env.DSH_GO_OWNER_WATCH === "1") this.drafts.accept(threadId, frame.method, frame.params);
     const subscribers = [...this.peers.values()].filter((peer) => peer.hasThreadSubscription(threadId));
     if (subscribers.length === 0) {
       this.frameBuffer.bufferFrame(threadId, frame, receivedAt);
@@ -129468,13 +129971,13 @@ var PluginControlRuntime = class {
         const input4 = record12(payload);
         if (Object.keys(input4).some((key) => key !== "sessionId" && key !== "verificationCode") || input4.sessionId !== void 0 && typeof input4.sessionId !== "string" || input4.verificationCode !== void 0 && typeof input4.verificationCode !== "string") throw new ClientModeError("INVALID_MESSAGE", "Invalid pairing request.");
         if (action === "start") await this.client?.handleControl("mode.set", { mode: "local" }, signal);
-        const view = await this.host.pairingControl(action, input4);
-        if (view?.localSaved) {
+        const view2 = await this.host.pairingControl(action, input4);
+        if (view2?.localSaved) {
           await this.persistHostControlEnabled(true, { onlyIfChanged: true });
           if (this.host.hostStatus().pairingHostOnly) await this.client?.handleControl("mode.set", { mode: "local" }, signal);
         }
-        if (action !== "status" || view?.localSaved) this.invalidateSettingsView();
-        return ok3(view);
+        if (action !== "status" || view2?.localSaved) this.invalidateSettingsView();
+        return ok3(view2);
       }
       if (endpoint === "settings.hive.list" || endpoint === "settings.hive.remove" || endpoint === "settings.hive.mode") {
         const host = this.host;
@@ -130064,9 +130567,9 @@ var PluginControlRuntime = class {
     }
     const outcome = await installOrConfigureBackend(backend);
     if (outcome.action === "download_required") {
-      const view2 = await this.settingsView();
+      const view3 = await this.settingsView();
       return {
-        ...view2,
+        ...view3,
         acpInstallResult: {
           backend,
           action: "download_required",
@@ -130104,9 +130607,9 @@ var PluginControlRuntime = class {
       this.invalidateSettingsView();
       await this.host?.setAgentBackends?.(resolveConfig(settings.get()));
     });
-    const view = await this.refreshSettingsView();
+    const view2 = await this.refreshSettingsView();
     return {
-      ...view,
+      ...view2,
       applies: "live",
       acpInstallResult: {
         backend,
@@ -132022,16 +132525,16 @@ var openParams = scope2.extend({ name: external_exports.string().min(1), totalBy
 var chunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.string().min(1).max(Math.ceil(WORKSPACE_UPLOAD_CHUNK / 3) * 4) }).strict();
 var binaryChunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.instanceof(Uint8Array).refine((data2) => data2.byteLength > 0 && data2.byteLength <= BINARY_UPLOAD_CHUNK_BYTES) }).strict();
 var WorkspaceUploadHost = class {
-  constructor(resolveRoot, ttlMs = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false) {
+  constructor(resolveRoot, ttlMs2 = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false) {
     this.resolveRoot = resolveRoot;
-    this.ttlMs = ttlMs;
+    this.ttlMs = ttlMs2;
     this.transportMode = transportMode;
     this.now = now;
     this.budget = budget;
     this.memberRelayUpload = memberRelayUpload;
     this.timer = setInterval(() => {
       void this.serialize(() => this.expire()).catch(() => void 0);
-    }, Math.min(ttlMs, 3e4));
+    }, Math.min(ttlMs2, 3e4));
     this.timer.unref();
   }
   uploads = /* @__PURE__ */ new Map();
@@ -135413,6 +135916,10 @@ function closeCode(code) {
   return "CONNECTION_FAILED";
 }
 
+// packages/plugin/src/hive/not-live.ts
+var NotLive = class extends Error {
+};
+
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID25 } from "node:crypto";
 import { homedir as homedir11 } from "node:os";
@@ -136946,7 +137453,7 @@ var HarnessRemoteBridge = class {
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
       }
-      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
+      const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
       if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.resolveWorkspaceRoot !== void 0) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal);
       }
@@ -136954,8 +137461,15 @@ var HarnessRemoteBridge = class {
       source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal) : this.gateway.open(params.endpoint, payload, signal));
       signal.throwIfAborted();
     } catch (error62) {
+      const cancelled = signal.aborted;
       this.streams.delete(params.streamId);
       controller.abort();
+      if (!cancelled && params.endpoint === "sessionAutoResume/watch") {
+        const failure4 = this.gateway.failure(error62);
+        if (failure4.code === "gateway/invocation-unavailable" && failure4.details.endpoint === params.endpoint) {
+          throw new RpcError(failure4.code, "Session recovery watch is not available on this Host.", { endpoint: params.endpoint });
+        }
+      }
       throw error62;
     }
     if (params.endpoint === "dsBot/feed" && this.botAllowed) source = this.authorizedBotFeed(source);
@@ -137041,11 +137555,11 @@ var HarnessRemoteBridge = class {
     const snapshot2 = await this.gateway.dispatch("session/projections", {
       args: { request: { sessionId: agentId2 } }
     }, AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(6e4)]));
-    const view = snapshot2.ok && isRecord32(snapshot2.value) ? snapshot2.value : void 0;
-    const cards = isRecord32(view?.values) ? view.values.actionCards : void 0;
+    const view2 = snapshot2.ok && isRecord32(snapshot2.value) ? snapshot2.value : void 0;
+    const cards = isRecord32(view2?.values) ? view2.values.actionCards : void 0;
     const proposals = isRecord32(cards) ? cards.proposals : void 0;
     const card = isRecord32(proposals) && Object.hasOwn(proposals, cardId) ? proposals[cardId] : void 0;
-    if (view?.kind !== void 0 && view.kind !== "sequenced" || !Number.isSafeInteger(view?.asOfSeq) || !isRecord32(card) || card.cardId !== cardId || card.action !== "enable_official_plugin" || !isRecord32(card.details) || typeof card.details.name !== "string") {
+    if (view2?.kind !== void 0 && view2.kind !== "sequenced" || !Number.isSafeInteger(view2?.asOfSeq) || !isRecord32(card) || card.cardId !== cardId || card.action !== "enable_official_plugin" || !isRecord32(card.details) || typeof card.details.name !== "string") {
       throw new RpcError("PERMISSION_DENIED", "Cannot verify this official recommendation on the Host.");
     }
     if (verb === "enable") await this.checkBundleTarget("name", card.details.name, true);
@@ -137204,7 +137718,9 @@ var HarnessRemoteBridge = class {
       if (signal.aborted) reason = "cancelled";
     } catch (error62) {
       reason = signal.aborted ? "cancelled" : "failed";
-      if (!signal.aborted) failure4 = this.gateway.failure(error62);
+      if (!signal.aborted) {
+        failure4 = this.streams.get(streamId)?.hive && error62 instanceof NotLive ? { code: "agent-backends/not-live", message: "This session is not running on the Host.", details: {} } : this.gateway.failure(error62);
+      }
     } finally {
       if (forwardedEvents) {
         signal.removeEventListener("abort", notifyClosed);
@@ -138397,66 +138913,6 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/hive/host.ts
 import { randomUUID as randomUUID28 } from "node:crypto";
 
-// packages/plugin/src/hive/history.ts
-function goCodexHistory(page, threadId, cwd2) {
-  if (!isCodexNativeHistoryPage(page, "codex:" + threadId) || cwd2 && cwd2 !== "~" && page.header.cwd !== cwd2) throw new Error("history-mismatch");
-  return {
-    ...projectText(page.records, page.hasMore),
-    cwd: page.header.cwd,
-    turn: page.nextTurn,
-    seq: page.cursor + 1,
-    activeTurnId: page.activeTurnId
-  };
-}
-function goAcpHistory(value, cwd2) {
-  const page = record5(value);
-  if (!Array.isArray(page.events) || typeof page.running !== "boolean" || typeof page.hasMore !== "boolean") {
-    throw new Error("history-unavailable");
-  }
-  const entries = page.events.map((value2) => {
-    const entry2 = normalizeNativeEventEntry(value2);
-    if (!entry2 || !Number.isSafeInteger(entry2.event.seq) || entry2.event.seq < 0) throw new Error("history-invalid");
-    return entry2;
-  });
-  return { ...projectText(entries, page.hasMore), cwd: cwd2, running: page.running, activeTurnId: void 0 };
-}
-function projectText(records, hasMore) {
-  const events = [];
-  let seq = 0;
-  let turn = 0;
-  for (const { event: event2 } of records) {
-    seq = Math.max(seq, event2.seq + 1);
-    const data2 = record5(event2.data);
-    if (typeof data2.turn === "number") turn = data2.turn;
-    const base = { seq: event2.seq + 1, time: event2.time, turn };
-    if (event2.type === "turn/start") {
-      events.push({ ...base, type: "turn.start", origin: "user" });
-    } else if (event2.type === "turn/end") {
-      const reason = record5(data2.reason).kind;
-      const kind = reason === "completed" ? "completed" : reason === "interrupted" ? "cancelled" : "failed";
-      events.push({ ...base, type: "turn.end", reason: { kind } });
-    } else if (event2.type === "user/message" || event2.type === "assistant/message") {
-      const user = event2.type === "user/message";
-      const message = user ? data2 : record5(data2.message);
-      const text = array2(message.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
-      if (!text) continue;
-      const id7 = string4(message.id) || "history-" + event2.seq;
-      events.push(user ? { ...base, type: "user.message", id: id7, anchor: id7, source: "user", text, blocks: [] } : { ...base, type: "assistant.message", canonical: true, attemptId: id7, anchor: id7, blocks: [{ type: "text", text }] });
-    }
-  }
-  let bytes = 0;
-  let start = events.length;
-  while (start > 0 && events.length - start < 1e3) {
-    bytes += Buffer.byteLength(JSON.stringify(events[start - 1]));
-    if (bytes > 768 * 1024) break;
-    start--;
-  }
-  if (start > 0 && !events.slice(start).some((event2) => event2.type === "assistant.message" || event2.type === "user.message")) {
-    throw new Error("history-too-large");
-  }
-  return { events: events.slice(start), hasEarlier: hasMore || start > 0, turn, seq };
-}
-
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes18 } from "node:crypto";
 
@@ -138627,6 +139083,7 @@ var HiveFeeds = class {
   boot = hiveId();
   feeds = /* @__PURE__ */ new Map();
   links = /* @__PURE__ */ new Map();
+  owners = /* @__PURE__ */ new Set();
   // A connection has one direct subscriber. Forwarded node names are not
   // identities, and cannot promote themselves by omitting the restriction.
   directNode;
@@ -138651,9 +139108,12 @@ var HiveFeeds = class {
     feed.bytes += size2;
     feed.entries.push({ entry: entry2, size: size2, publicEntry: publicBody === void 0 ? void 0 : [entry2[0], publicBody, entry2[2]] });
     while (feed.entries.length > 1 && (feed.entries.length > 1024 || feed.bytes > 1024 * 1024)) {
-      feed.bytes -= feed.entries.shift().size;
+      const removed = feed.entries.shift();
+      feed.bytes -= removed.size;
+      feed.trimmedThrough = removed.entry[0];
     }
     this.feeds.set(name2, feed);
+    for (const owner of this.owners) if (owner.name === name2) owner.wake?.();
     for (const link3 of this.links.values()) link3.wake?.();
   }
   compactDeletedRoom(id7) {
@@ -138668,8 +139128,134 @@ var HiveFeeds = class {
       link3.wake?.();
     }
   }
+  // Only ownerEvents can register a private reader. A linked Hive node
+  // opening a feed with the same name does not opt it into faster polling.
+  ownerWatched(name2) {
+    for (const owner of this.owners) if (owner.name === name2) return true;
+    return false;
+  }
+  watched(name2) {
+    if (this.ownerWatched(name2)) return true;
+    for (const link3 of this.links.values()) {
+      if (link3.hiveOnly || link3.signal.aborted) continue;
+      for (const reader of link3.readers.values()) if (reader.name === name2) return true;
+    }
+    return false;
+  }
+  // An ephemeral text update wakes only private readers. No draft bytes,
+  // cursor or even activity ticks enter the regular Hive replay buffer.
+  wakeOwner(name2) {
+    for (const reader of this.owners) {
+      if (reader.name !== name2) continue;
+      reader.dirty = true;
+      reader.wake?.();
+    }
+  }
+  // Only the authenticated private watch may supply the resolved session feed.
+  // No node, public route, or frames request can register an owner reader.
+  async *ownerEvents(name2, signal) {
+    if (signal.aborted) return;
+    if (!name2.startsWith(this.id + "/s/")) throw new Error("invalid-owner-feed");
+    if (this.owners.size >= 8) throw new Error("owner-limit");
+    const reader = { name: name2, first: true };
+    this.owners.add(reader);
+    const close = () => {
+      this.owners.delete(reader);
+      signal.removeEventListener("abort", close);
+      reader.wake?.();
+    };
+    signal.addEventListener("abort", close, { once: true });
+    let epoch;
+    let sent = 0;
+    let state2;
+    try {
+      while (!signal.aborted) {
+        const feed = this.feeds.get(name2);
+        const first2 = epoch === void 0;
+        if (!feed || !first2 && (feed.epoch !== epoch || sent < (feed.trimmedThrough ?? 0))) {
+          close();
+          yield { events: [], reset: !!feed, closed: !feed };
+          return;
+        }
+        if (!first2 && sent === feed.head && !reader.dirty) {
+          await new Promise((resolve13) => {
+            reader.wake = () => {
+              reader.wake = void 0;
+              resolve13();
+            };
+          });
+          continue;
+        }
+        reader.dirty = false;
+        epoch = feed.epoch;
+        const events = [];
+        let bytes = 0;
+        let closed = false;
+        for (const { entry: [pos, body], size: size2 } of feed.entries) {
+          if (pos <= sent) continue;
+          if (!first2 && bytes && bytes + size2 > 48 * 1024) break;
+          sent = pos;
+          bytes += size2;
+          const type = body && typeof body === "object" && "type" in body ? body.type : void 0;
+          if (type === "host.state") state2 = body;
+          else if (type === "host.closed") {
+            closed = true;
+            break;
+          } else if (typeof type !== "string" || !type.startsWith("host.")) events.push(body);
+        }
+        if (closed) close();
+        yield { events, state: state2, reset: false, closed };
+        reader.first = false;
+        if (closed) return;
+      }
+    } finally {
+      close();
+    }
+  }
+  // Go waits for the head announced on the first page, even across epoch
+  // resets. Never supersede a partial replay. On explicit reattach the ordered
+  // stream may still have a final ACK in flight, or no first page sent yet.
+  drained(name2, options = {}) {
+    if (!options.reattach) {
+      for (const owner of this.owners) if (owner.name === name2 && owner.first) return false;
+    }
+    const head = this.feeds.get(name2)?.head;
+    for (const link3 of this.links.values()) {
+      if (link3.hiveOnly || link3.signal.aborted) continue;
+      for (const reader of link3.readers.values()) {
+        if (reader.name !== name2) continue;
+        if (options.reattach && reader.first) continue;
+        if (reader.first || reader.sent !== head || reader.waiting && !options.reattach) return false;
+      }
+    }
+    return true;
+  }
+  // A second desktop process can report more replies in the same closed
+  // turn. Keep one closing boundary per turn for late joiners and older Go
+  // clients, whose transport cursor is independent of the transcript seq.
+  appendObserverEvent(name2, event2) {
+    const key = event2 && typeof event2 === "object" && "type" in event2 && event2.type === "turn.end" && "turn" in event2 && typeof event2.turn === "number" ? "end/" + event2.turn : void 0;
+    this.append(name2, event2, key);
+  }
+  // Replace one snapshot atomically. An old ACK must not unblock the new epoch.
+  // Reset even if the replacement has exactly the same number of entries.
+  replace(name2, events, state2) {
+    this.feeds.delete(name2);
+    for (const event2 of events) this.appendObserverEvent(name2, event2);
+    this.append(name2, state2, "state");
+    for (const link3 of this.links.values()) {
+      for (const reader of link3.readers.values()) {
+        if (reader.name !== name2) continue;
+        reader.first = true;
+        reader.waiting = false;
+        reader.sent = -1;
+      }
+      link3.wake?.();
+    }
+  }
   remove(name2) {
     this.feeds.delete(name2);
+    for (const owner of this.owners) if (owner.name === name2) owner.wake?.();
     for (const link3 of this.links.values()) link3.wake?.();
   }
   receive(node2, raw) {
@@ -138698,10 +139284,18 @@ var HiveFeeds = class {
       } else if (frame[0] === "close") link3.readers.delete(ch);
       else {
         const reader = link3.readers.get(ch);
-        if (reader && frame[2] === this.feeds.get(reader.name)?.epoch && frame[3] === reader.sent) reader.waiting = false;
+        if (reader && frame[2] === this.feeds.get(reader.name)?.epoch && frame[3] === reader.sent) {
+          reader.waiting = false;
+          reader.deadline = void 0;
+        }
       }
     }
     link3.wake?.();
+  }
+  directRole(node2) {
+    if (this.directNode === void 0) return "first";
+    if (this.directNode === null) return "restricted";
+    return node2 === this.directNode ? "direct" : "other";
   }
   watch(node2, signal, options = {}) {
     if (this.links.has(node2) || this.links.size >= 8 || node2 === this.id) throw new Error("already-linked");
@@ -138731,6 +139325,10 @@ var HiveFeeds = class {
       yield { v: 1, node: this.id };
       yield { frames: [["node", this.id, ++this.sequence, [link3.node], this.boot]] };
       while (!link3.signal.aborted) {
+        const now = Date.now();
+        let deadline = Infinity;
+        for (const reader of link3.readers.values()) deadline = Math.min(deadline, reader.deadline ?? Infinity);
+        if (deadline <= now) return;
         const frames = [...link3.denied.splice(0), ...link3.peers.drain()];
         for (const [ch, reader] of link3.readers) {
           const feed = this.feeds.get(reader.name);
@@ -138753,12 +139351,21 @@ var HiveFeeds = class {
           frames.push(["data", ch, entries, { head: feed.head, ...reset ? { epoch: feed.epoch, floor } : {} }]);
           reader.first = false;
           reader.waiting = entries.length > 0;
+          if (process.env.DSH_GO_OWNER_WATCH === "1" && reader.waiting && !link3.hiveOnly && reader.name.startsWith(this.id + "/s/codex/")) {
+            reader.deadline ??= now + 45e3;
+          }
           reader.sent = entries.at(-1)?.[0] ?? feed.head;
           break;
         }
         if (frames.length) yield { frames };
         else await new Promise((resolve13) => {
-          link3.wake = resolve13;
+          const timer2 = Number.isFinite(deadline) ? setTimeout(() => link3.wake?.(), deadline - now) : void 0;
+          timer2?.unref?.();
+          link3.wake = () => {
+            clearTimeout(timer2);
+            link3.wake = void 0;
+            resolve13();
+          };
         });
       }
     } finally {
@@ -139536,9 +140143,378 @@ var GuestRooms = class {
   }
 };
 
+// packages/plugin/src/hive/codex-observers.ts
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+var archivedCodexPrefix = "archived:";
+var maxObservers = 8;
+var lingerMs = 45e3;
+var safetyReadMs = 3e4;
+function ownerReadDelay(row, writing, newRevision = false) {
+  const cost = Math.min(12e3, 3 * row.readMs);
+  if (newRevision) return cost;
+  const size2 = row.earlier.length + row.signature.length;
+  const floor = size2 >= 5e3 ? writing ? 3e3 : 1e4 : size2 >= 1e3 || row.earlier.length ? writing ? 1800 : 5e3 : 0;
+  const cadence = writing || row.quietReads < 3 ? 900 : row.quietReads < 6 ? 1800 : 4e3;
+  return Math.max(cost, floor, cadence);
+}
+function previousTail(row, history2) {
+  if (!row.lastRead) return;
+  const earlier = history2.earlierEvents ?? [];
+  if (earlier.length < row.earlier.length || !row.earlier.every((event2, i) => isDeepStrictEqual2(event2, earlier[i]))) return;
+  if (earlier.length === row.earlier.length) return row.signature;
+  const moved = earlier.length - row.earlier.length;
+  const overlap = row.signature.length - moved;
+  const first2 = history2.events[0]?.seq;
+  if (overlap < 0 || row.lastSeq === void 0 || typeof first2 !== "number") return;
+  if (overlap ? history2.events[overlap - 1]?.seq !== row.lastSeq : first2 <= row.lastSeq) return;
+  for (let i = 0; i < moved; i++) {
+    if (JSON.stringify(earlier[row.earlier.length + i]) !== row.signature[i]) return;
+  }
+  return row.signature.slice(moved);
+}
+function lateDesktopReplies(row, history2, signature, previous) {
+  const offset2 = previous.length - 1;
+  const end = history2.events.at(-1);
+  const kind = record5(end?.reason).kind;
+  if (offset2 < 0 || row.signature.length < 2 || signature.length <= previous.length || row.active || history2.activeTurnId || end?.type !== "turn.end" || kind !== "completed" && kind !== "cancelled" || typeof end.seq !== "number" || typeof end.turn !== "number") return;
+  const inserted = history2.events.slice(offset2, -1);
+  const oldSeq = end.seq - inserted.length;
+  if (JSON.stringify({ ...end, seq: oldSeq }) !== previous[offset2] || !inserted.every((event2, i) => event2.type === "assistant.message" && event2.canonical === true && event2.turn === end.turn && event2.seq === oldSeq + i) || !previous.every((value, i) => i === offset2 || value === signature[i])) return;
+  return [...inserted, end];
+}
+function view(row) {
+  return {
+    key: row.key,
+    backendId: "codex",
+    sessionId: row.id,
+    cwd: row.cwd,
+    ...row.title ? { title: row.title } : {},
+    instanceId: row.instanceId,
+    feed: row.feed,
+    status: row.active ? "running" : "idle",
+    capabilities: {},
+    activeTurn: null
+  };
+}
+var CodexObservers = class {
+  constructor(feeds, read, revision, probe) {
+    this.feeds = feeds;
+    this.read = read;
+    this.revision = revision;
+    this.probe = probe;
+  }
+  rows = /* @__PURE__ */ new Map();
+  attaching = /* @__PURE__ */ new Map();
+  closed = false;
+  has(key) {
+    return this.rows.has(key);
+  }
+  draft(key) {
+    const row = this.rows.get(key);
+    if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return;
+    const prefix = row.draft.read();
+    if (prefix) return { ...prefix, turn: row.turn };
+  }
+  earlier(key) {
+    return this.rows.get(key)?.earlier ?? [];
+  }
+  attach(key) {
+    const pending = this.attaching.get(key);
+    if (pending) return pending;
+    const work = this.open(key).finally(() => this.attaching.delete(key));
+    this.attaching.set(key, work);
+    return work;
+  }
+  async open(key) {
+    const id7 = key.slice("codex/".length);
+    if (this.closed || !key.startsWith("codex/") || !id7 || id7.includes("/")) throw new Error("invalid-thread");
+    let row = this.rows.get(key);
+    if (row?.promoting) throw new Error("busy");
+    if (!row && this.rows.size + this.attaching.size >= maxObservers) {
+      const unused = [...this.rows.values()].filter((item) => !item.promoting && !this.attaching.has(item.key) && !this.feeds.watched(item.feed)).sort((a, b) => a.lastReader - b.lastReader)[0];
+      if (!unused) throw new Error("observer-limit");
+      this.drop(unused.key);
+    }
+    if (row) {
+      clearTimeout(row.timer);
+      await row.pending;
+      if (this.rows.get(key) !== row) throw new Error("stale-observer");
+    }
+    try {
+      const started = Date.now();
+      const history2 = await this.read(id7, row?.cwd);
+      if (this.closed || row && this.rows.get(key) !== row) throw new Error("closed");
+      const cwd2 = history2.cwd || "~";
+      const archived = id7.startsWith(archivedCodexPrefix);
+      if (!row) {
+        const instanceId = "codex/" + hiveId();
+        row = {
+          id: id7,
+          key,
+          cwd: cwd2,
+          archived,
+          readOnly: archived || !!history2.historyOnly || cwd2 === "~",
+          feed: this.feeds.id + "/s/" + instanceId,
+          instanceId,
+          earlier: [],
+          signature: [],
+          lastState: 0,
+          lastRead: 0,
+          lastReader: Date.now(),
+          quiet: 0,
+          quietReads: 0,
+          readMs: 0,
+          errors: 0,
+          promoting: false
+        };
+        this.rows.set(key, row);
+      }
+      row.lastReader = Date.now();
+      this.apply(row, history2, "attach");
+      row.readMs = Math.max(0, Date.now() - started);
+      row.errors = row.quiet = row.quietReads = 0;
+      this.schedule(row, row.desktopActivity ? 400 : 1500);
+      return view(row);
+    } catch (error62) {
+      if (row) this.drop(row.key);
+      throw error62;
+    }
+  }
+  apply(row, history2, source) {
+    if ((history2.cwd || "~") !== row.cwd || history2.historyOnly && !row.readOnly) throw new Error("scope-changed");
+    if (source !== "commit" && !this.feeds.drained(row.feed, { reattach: source === "attach" })) {
+      row.refreshPending = true;
+      return false;
+    }
+    row.refreshPending = false;
+    const events = history2.events;
+    const signature = events.map((event2) => JSON.stringify(event2));
+    const previous = previousTail(row, history2);
+    const appended = previous && previous.every((value, i) => value === signature[i]) ? events.slice(previous.length) : previous && source === "poll" ? lateDesktopReplies(row, history2, signature, previous) : void 0;
+    const changed = !appended || appended.length > 0 || history2.activeTurnId !== row.active || history2.title !== row.title;
+    row.active = history2.activeTurnId;
+    row.desktopActivity = history2.desktopActivity;
+    row.unlisten?.();
+    row.turn = history2.turn;
+    row.draft = !row.readOnly && source !== "commit" && row.active ? history2.draft : void 0;
+    row.unlisten = row.draft?.listen(() => this.feeds.wakeOwner(row.feed));
+    if (row.draft) this.feeds.wakeOwner(row.feed);
+    row.title = history2.title;
+    if (changed) {
+      row.lastState = Date.now();
+      const state2 = { type: "host.state", ...view(row) };
+      if (appended) {
+        for (const event2 of appended) this.feeds.appendObserverEvent(row.feed, event2);
+        this.feeds.append(row.feed, state2, "state");
+      } else this.feeds.replace(row.feed, events, state2);
+      row.quiet = 0;
+    }
+    row.revision = history2.revision ?? row.revision;
+    row.earlier = history2.earlierEvents ?? [];
+    const lastSeq = events.at(-1)?.seq;
+    row.lastSeq = typeof lastSeq === "number" ? lastSeq : void 0;
+    row.signature = signature;
+    row.lastRead = Date.now();
+    return changed;
+  }
+  schedule(row, ms) {
+    clearTimeout(row.timer);
+    if (this.closed || this.rows.get(row.key) !== row || row.promoting) return;
+    row.timer = setTimeout(() => {
+      if (this.attaching.has(row.key)) return;
+      row.pending = this.poll(row).finally(() => {
+        row.pending = void 0;
+      });
+    }, ms);
+    row.timer.unref?.();
+  }
+  async poll(row) {
+    const current = () => !this.closed && this.rows.get(row.key) === row && !row.promoting;
+    if (!current()) return;
+    if (!this.feeds.watched(row.feed)) {
+      if (Date.now() - row.lastReader >= lingerMs) this.drop(row.key);
+      else this.schedule(row, 4e3);
+      return;
+    }
+    const owner = this.feeds.ownerWatched(row.feed);
+    row.lastReader = Date.now();
+    if (!this.feeds.drained(row.feed)) {
+      this.schedule(row, 1e3);
+      return;
+    }
+    if (!row.refreshPending && row.lastReader - row.lastState >= 2e4) {
+      this.feeds.append(row.feed, { type: "host.state", ...view(row) }, "state");
+      row.lastState = row.lastReader;
+      if (!owner) {
+        this.schedule(row, 1e3);
+        return;
+      }
+    }
+    if (row.readOnly && !row.refreshPending) {
+      this.schedule(row, 5e3);
+      return;
+    }
+    const canPublish = () => {
+      if (!current()) return false;
+      if (!owner || this.feeds.ownerWatched(row.feed)) return true;
+      this.schedule(row, 1500);
+      return false;
+    };
+    try {
+      if (owner && row.desktopActivity && this.probe && !row.refreshPending) {
+        const started = Date.now();
+        const activity = Date.now() - row.lastRead < safetyReadMs ? await this.probe(row.id, row.cwd, row.desktopActivity) : void 0;
+        if (!canPublish()) return;
+        if (activity) {
+          row.desktopActivity = activity;
+          row.errors = 0;
+          this.schedule(row, Math.min(2500, Math.max(400, (Date.now() - started) * 4)));
+          return;
+        }
+        row.refreshPending = true;
+      }
+      if (row.refreshPending) {
+        const started = Date.now();
+        const history2 = await this.read(row.id, row.cwd);
+        if (!canPublish()) return;
+        this.apply(row, history2, "poll");
+        row.readMs = Math.max(0, Date.now() - started);
+        row.errors = row.quietReads = 0;
+        this.schedule(row, row.desktopActivity ? 400 : 1500);
+        return;
+      }
+      const info = record5(record5(await this.revision(row.id)).thread);
+      if (!canPublish()) return;
+      if (info.id !== row.id || info.cwd !== row.cwd || info.archived === true) {
+        this.drop(row.key);
+        return;
+      }
+      const stamp = typeof info.updatedAt === "number" ? info.updatedAt : void 0;
+      const writing = record5(info.status).type === "active" || !!row.active;
+      const age = Date.now() - row.lastRead;
+      const full = owner ? age >= ownerReadDelay(row, writing, stamp !== void 0 && stamp !== row.revision) : writing || stamp === void 0 || stamp !== row.revision || age >= safetyReadMs;
+      let changed = false;
+      if (full) {
+        const started = Date.now();
+        const history2 = await this.read(row.id, row.cwd);
+        if (!canPublish()) return;
+        changed = this.apply(row, history2, "poll");
+        row.readMs = Math.max(0, Date.now() - started);
+        row.quietReads = changed ? 0 : row.quietReads + 1;
+        if (row.refreshPending) {
+          this.schedule(row, 1e3);
+          return;
+        }
+        row.revision = history2.revision ?? stamp;
+      }
+      row.errors = 0;
+      if (!changed) row.quiet++;
+      if (owner) {
+        if (row.desktopActivity) {
+          this.schedule(row, 400);
+          return;
+        }
+        const due = ownerReadDelay(row, writing) - (Date.now() - row.lastRead);
+        this.schedule(row, Math.max(750, Math.min(row.quietReads < 3 ? 1500 : 2500, due)));
+      } else this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6e3);
+    } catch (error62) {
+      if (!current()) return;
+      const code = string4(record5(error62).code);
+      if (code === "CODEX_THREAD_NOT_ALLOWED" || code === "CODEX_PATH_NOT_ALLOWED" || code === "CODEX_AUTH_REQUIRED" || code === "CODEX_CONNECTION_CLOSED" || code === "CODEX_CLOSED" || ++row.errors >= 4) {
+        this.drop(row.key);
+      } else this.schedule(row, 1e3 * 2 ** row.errors);
+    }
+  }
+  // Only called as a result of an explicit user submit. Pause polling until the
+  // normal writer has revalidated the thread and its working directory.
+  claim(key) {
+    const row = this.rows.get(key);
+    if (!row || row.promoting || row.readOnly || row.active || this.attaching.has(key)) return;
+    row.promoting = true;
+    clearTimeout(row.timer);
+    return {
+      sessionId: row.id,
+      cwd: row.cwd,
+      feed: row.feed,
+      current: () => !this.closed && this.rows.get(key) === row && row.promoting,
+      commit: (history2) => {
+        if (this.closed || this.rows.get(key) !== row || !row.promoting) throw new Error("stale-observer");
+        this.apply(row, history2, "commit");
+        this.rows.delete(key);
+      },
+      release: () => {
+        row.promoting = false;
+        this.schedule(row, 1500);
+      }
+    };
+  }
+  drop(key) {
+    const row = this.rows.get(key);
+    if (row) {
+      this.rows.delete(key);
+      row.unlisten?.();
+      clearTimeout(row.timer);
+      this.feeds.remove(row.feed);
+    }
+  }
+  close() {
+    this.closed = true;
+    for (const key of this.rows.keys()) this.drop(key);
+  }
+};
+
+// packages/plugin/src/hive/codex-submissions.ts
+var SubmissionUnknown = class extends Error {
+};
+var CodexSubmissions = class {
+  entries = /* @__PURE__ */ new Map();
+  // Only the turn/start reply ties an initiating phone message to a native
+  // turn. A desktop notification, matching text or a timeout is insufficient.
+  confirm(peer, key, message, turnId) {
+    const receipt = this.entries.get(JSON.stringify([peer, key, message]));
+    if (receipt && !receipt.prompt) receipt.prompt = { peer, key, turnId, message };
+  }
+  promptIds(peer, key) {
+    const ids = /* @__PURE__ */ new Map();
+    const now = Date.now();
+    for (const [id7, receipt] of this.entries) {
+      if (receipt.expires <= now) {
+        this.entries.delete(id7);
+        continue;
+      }
+      const prompt = receipt.prompt;
+      if (receipt.accepted && prompt?.peer === peer && prompt.key === key) ids.set(prompt.turnId, prompt.message);
+    }
+    return ids;
+  }
+  once(peer, key, message, start) {
+    const id7 = JSON.stringify([peer, key, message]);
+    const now = Date.now();
+    for (const [k, receipt2] of this.entries) if (receipt2.expires <= now) this.entries.delete(k);
+    const existing = this.entries.get(id7);
+    if (existing) return existing.accepted ? Promise.resolve({ accepted: false, reason: "busy" }) : existing.pending;
+    if (this.entries.size >= 4096) return Promise.resolve({ accepted: false, reason: "busy" });
+    const receipt = {
+      expires: Infinity,
+      pending: Promise.resolve().then(start).then((result) => {
+        if (result && typeof result === "object" && "accepted" in result && result.accepted === true) {
+          receipt.accepted = true;
+          receipt.expires = Date.now() + 30 * 6e4;
+        } else this.entries.delete(id7);
+        return result;
+      }, (error62) => {
+        if (error62 instanceof SubmissionUnknown) receipt.expires = Date.now() + 30 * 6e4;
+        else this.entries.delete(id7);
+        throw error62;
+      })
+    };
+    this.entries.set(id7, receipt);
+    return receipt.pending;
+  }
+};
+
 // packages/plugin/src/hive/host.ts
 var maxDirectSessions = 8;
-var archivedCodexPrefix = "archived:";
 var hiveKey = external_exports.string().min(1).max(256);
 var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
 var hiveFolder = external_exports.string().min(1).max(4096);
@@ -139591,6 +140567,31 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
+var ownerSubscription = external_exports.object({
+  args: external_exports.object({ request: external_exports.object({ key: hiveSessionKey }).strict() }).strict()
+}).strict();
+function* ownerPages(prefix, tail, pageBytes) {
+  const first2 = record5(tail[0]).seq;
+  let page = [];
+  let bytes = 0;
+  for (const events of [prefix, tail]) {
+    for (const event2 of events) {
+      if (events === prefix && typeof first2 === "number") {
+        const seq = record5(event2).seq;
+        if (typeof seq !== "number" || seq >= first2) continue;
+      }
+      const size2 = Buffer.byteLength(JSON.stringify(event2)) + 1;
+      if (page.length && bytes + size2 > pageBytes) {
+        yield page;
+        bytes = 0;
+        page = [];
+      }
+      page.push(event2);
+      bytes += size2;
+    }
+  }
+  yield page;
+}
 var hiveSubscription = external_exports.object({
   args: external_exports.object({
     request: external_exports.object({
@@ -139635,8 +140636,6 @@ var ModeUnavailable = class extends Error {
 };
 var RoomLimit = class extends Error {
 };
-var NotLive = class extends Error {
-};
 var Session2 = class {
   constructor(feeds, sessionId, cwd2, agent) {
     this.feeds = feeds;
@@ -139649,6 +140648,10 @@ var Session2 = class {
   }
   key;
   instanceId;
+  // A live writer can outgrow the transport ring. Keep the original sequence
+  // for reattachment until the session closes, never in its public view.
+  replay;
+  title;
   answer = "";
   streamId = randomUUID28();
   approvals = /* @__PURE__ */ new Map();
@@ -139672,6 +140675,9 @@ var Session2 = class {
   seat;
   turn = 0;
   seq = 0;
+  // While Codex checks a submit, reserve the writer without publishing a
+  // running turn or swallowing a native turn/started from another client.
+  pendingSubmit = false;
   busy = false;
   turnId;
   attempt;
@@ -139686,7 +140692,7 @@ var Session2 = class {
     return this.modeOptions.filter(({ id: id7 }) => {
       if (id7 === bypass) return this.modeChange === "idle";
       if (this.syntheticBypass && id7 === (this.nativeMode ?? "default")) return true;
-      return !this.busy && !this.approvals.size;
+      return !this.busy && !this.pendingSubmit && !this.approvals.size;
     });
   }
   view() {
@@ -139697,6 +140703,7 @@ var Session2 = class {
       backendId: this.agent.id,
       cwd: this.cwd,
       feed: this.feed,
+      ...this.title ? { title: this.title } : {},
       instanceId: this.instanceId,
       status: this.busy ? "running" : "idle",
       activeTurn: this.busy ? { turnToken: this.turn } : null,
@@ -139704,7 +140711,9 @@ var Session2 = class {
     };
   }
   emit(type, body = {}) {
-    this.feeds.append(this.feed, { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body });
+    const event2 = { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body };
+    this.replay?.push(event2);
+    this.feeds.append(this.feed, event2);
   }
   state() {
     this.feeds.append(this.feed, { type: "host.state", ...this.view() }, "state");
@@ -139817,13 +140826,15 @@ var Session2 = class {
   }
 };
 var HiveHost = class {
-  constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => []) {
+  constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => [], submissions = new CodexSubmissions(), peerDeviceId = "local") {
     this.peer = peer;
     this.available = available;
     this.acp = acp;
     this.backends = backends;
     this.dsh = dsh;
     this.codexRoots = codexRoots;
+    this.submissions = submissions;
+    this.peerDeviceId = peerDeviceId;
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
       (room, host, body) => {
@@ -139837,9 +140848,16 @@ var HiveHost = class {
       (host) => this.guests.disconnected(host)
     );
     this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text));
+    this.observers = new CodexObservers(
+      this.feeds,
+      (id7, cwd2) => this.codexHistory(id7, cwd2),
+      (threadId) => this.peer.hiveRevision?.(threadId) ?? this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } }),
+      this.peer.probeHiveDesktop?.bind(this.peer)
+    );
   }
   feeds;
   guests;
+  observers;
   deletedRooms = /* @__PURE__ */ new Set();
   changingRooms = /* @__PURE__ */ new Set();
   rooms = /* @__PURE__ */ new Map();
@@ -139970,9 +140988,108 @@ var HiveHost = class {
     const here = { id: this.feeds.id, name: "Remote", agents: this.agents() };
     this.feeds.append(this.feeds.id + "/hive", { here: { ...here, sessions } }, "here", { here: { ...here, sessions: [] } });
   }
+  ownerLifetime = new AbortController();
+  get directGo() {
+    return process.env.DSH_GO_OWNER_WATCH === "1" && !!this.peerDeviceId && this.peerDeviceId !== "local" && !this.ownerLifetime.signal.aborted && this.feeds.directRole() !== "restricted";
+  }
+  // Only the opt-in compatibility mode negotiates Go's native per-session protocol, on
+  // the authenticated owner RPC. Guest frames cannot create this iterator.
+  pairedWatch(payload, signal, logger2, mode2, transferFrames = false) {
+    if (!this.directGo) {
+      return this.watch(payload, signal);
+    }
+    const owner = ownerSubscription.safeParse(payload);
+    if (owner.success) {
+      const key = owner.data.args.request.key;
+      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal, this.ownerLifetime.signal]), logger2, mode2, transferFrames);
+    }
+    const { hiveOnly } = hiveSubscription.parse(payload).args.request;
+    if (hiveOnly) return this.watch(payload, signal);
+    logger2?.info("Go chat channel negotiated");
+    return (async function* () {
+      await new Promise((resolve13) => setImmediate(resolve13));
+      if (!signal.aborted) yield { v: 0 };
+    })();
+  }
+  async *ownerWatch(key, signal, logger2, mode2, transferFrames = false) {
+    const started = Date.now();
+    await new Promise((resolve13) => setImmediate(resolve13));
+    if (signal.aborted || !this.directGo) return;
+    const view2 = record5(await this.dispatch({ op: "attach", key, feed: true }));
+    const initial = this.sessions.get(key);
+    if (signal.aborted || !this.directGo) return;
+    if (view2.key !== key || typeof view2.feed !== "string" || initial?.visitor || initial?.room || !initial && !this.observers.has(key)) throw new NotLive();
+    const readMs = Date.now() - started;
+    logger2?.info("Go chat snapshot ready", { readMs, relay: mode2?.() === "Relay" });
+    let first2 = true;
+    let title = string4(view2.title);
+    let turnState;
+    let modeState;
+    let drafts = !initial && key.startsWith("codex/") ? new DraftDelivery() : void 0;
+    for await (const change of this.feeds.ownerEvents(view2.feed, signal)) {
+      if (signal.aborted || change.reset) return;
+      if (change.closed) {
+        if (!first2) yield { op: "closed", reason: "ended" };
+        return;
+      }
+      const session2 = this.sessions.get(key);
+      if (session2 && (session2.feed !== view2.feed || session2.visitor || session2.room)) return;
+      if (session2) drafts = void 0;
+      const status2 = record5(change.state);
+      const current = { ...view2, ...status2 };
+      const prefix = first2 ? session2?.replay ?? this.observers.earlier(key) : [];
+      const snapshot2 = first2;
+      const nextTitle = string4(current.title);
+      const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status]);
+      let delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events;
+      const capabilities = record5(current.capabilities);
+      const modeId = string4(record5(capabilities.modes).current);
+      const synthetic = capabilities.syntheticBypass === true;
+      const nextMode = JSON.stringify([modeId, synthetic]);
+      if (!snapshot2 && modeId && modeState !== nextMode && !delivered.some((event2) => {
+        const row = record5(event2);
+        return row.type === "mode.changed" && row.modeId === modeId && row.synthetic === synthetic;
+      })) delivered = [...delivered, { type: "mode.changed", modeId, synthetic }];
+      modeState = nextMode;
+      if (!snapshot2 && !delivered.length && title === nextTitle && nextState === turnState) continue;
+      const stateChanged = nextState !== turnState;
+      turnState = nextState;
+      if (!first2 && nextTitle && nextTitle !== title) {
+        yield {
+          op: "events",
+          activeTurn: current.activeTurn,
+          instanceId: current.instanceId,
+          events: [{ type: "session.title", title: nextTitle }]
+        };
+      }
+      title = nextTitle;
+      let count = 0;
+      let pages = 0;
+      const relay = mode2?.() === "Relay";
+      const budget = snapshot2 ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024 : (relay ? 12 : 48) * 1024;
+      const tail = !session2 && stateChanged && current.status === "running" ? [...delivered, { type: "session.status", status: "running" }] : delivered;
+      for (const events of ownerPages(prefix, tail, budget)) {
+        pages++;
+        if (signal.aborted || !this.directGo) return;
+        count += events.length;
+        if (first2) {
+          first2 = false;
+          yield { ...current, events };
+          logger2?.info("Go chat first page sent", { readMs, elapsedMs: Date.now() - started, count });
+        } else {
+          yield { op: "events", events, activeTurn: current.activeTurn, instanceId: current.instanceId };
+        }
+      }
+      if (snapshot2 && !signal.aborted) logger2?.info("Go chat snapshot sent", { count, pages, readMs, elapsedMs: Date.now() - started });
+    }
+  }
   watch(payload, signal) {
     const { node: node2, hiveOnly } = hiveSubscription.parse(payload).args.request;
     const stream = this.feeds.watch(node2, signal, { hiveOnly: hiveOnly === true });
+    if (this.feeds.directRole(node2) === "restricted") {
+      this.ownerLifetime.abort();
+      this.observers.close();
+    }
     this.publish();
     return stream;
   }
@@ -140080,7 +141197,7 @@ var HiveHost = class {
       session2.room?.recordMode(session2);
     }
     if (!session2.options.some((option) => option.id === mode2)) throw new ModeUnavailable();
-    if (session2.busy || session2.modeChange === "pending" || session2.approvals.size || this.closed) throw new Error("busy");
+    if (session2.busy || session2.pendingSubmit || session2.modeChange === "pending" || session2.approvals.size || this.closed) throw new Error("busy");
     session2.modeChange = "pending";
     try {
       const sessionId = session2.sessionId;
@@ -140139,16 +141256,22 @@ var HiveHost = class {
     if (this.closed) throw new Error("closed");
     return goAcpHistory(page, workspacePath);
   }
-  async codexHistory(threadId, cwd2, limit = 100) {
+  async codexHistory(threadId, cwd2, limit, prepareResume = false, room = false) {
+    const key = "codex/" + threadId;
     if (threadId.startsWith(archivedCodexPrefix)) {
       if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== "1") throw new Error("unavailable");
       threadId = threadId.slice(archivedCodexPrefix.length);
     }
-    const page = await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } });
+    if (this.directGo && !room && this.peer.readHiveHistory) {
+      const history2 = await this.peer.readHiveHistory(threadId, cwd2, limit, prepareResume);
+      if (this.closed || !this.directGo) throw new Error("closed");
+      return restorePromptIds(history2, this.submissions.promptIds(this.peerDeviceId, key));
+    }
+    const page = await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: Math.min(limit ?? 100, CODEX_HISTORY_PAGE_MAX_MESSAGES) } });
     if (this.closed) throw new Error("closed");
     return goCodexHistory(page, threadId, cwd2);
   }
-  async open(agent, target3, mode2, forRoom = false) {
+  async open(agent, target3, mode2, forRoom = false, claim2) {
     if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
     if (agent.id === "codex" && target3.kind === "resume" && target3.sessionId.startsWith(archivedCodexPrefix)) {
       throw new Error("history-only");
@@ -140178,8 +141301,9 @@ var HiveHost = class {
           const loaded = record5(await this.acp.call({ method: "session/load", params: { backend: agent.acp, sessionId } }));
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history2.cwd } };
         } else {
-          history2 = await this.codexHistory(sessionId, target3.cwd);
-          if (forRoom && history2.activeTurnId) throw new Error("busy");
+          history2 = await this.codexHistory(sessionId, target3.cwd, void 0, true, forRoom);
+          if (history2.historyOnly || (forRoom || this.directGo || claim2) && history2.activeTurnId) throw new Error("busy");
+          if (claim2 && (!this.directGo || !claim2.current() || history2.cwd !== claim2.cwd)) throw new Error("scope-changed");
           result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
         }
       } else if (agent.id === "dsh") {
@@ -140229,12 +141353,17 @@ var HiveHost = class {
         session2.options = catalog.options;
         session2.nativeMode = catalog.current;
       }
+      if (claim2 && (!this.directGo || !claim2.current() || !history2 || history2.activeTurnId || session2.cwd !== claim2.cwd || record5(thread.status).type === "active")) throw new Error("busy");
       if (history2) {
         session2.turn = history2.turn;
         session2.seq = history2.seq;
         session2.turnId = history2.activeTurnId;
         session2.busy = !!session2.turnId;
         for (const event2 of history2.events) this.feeds.append(session2.feed, event2);
+      }
+      if (!forRoom && this.directGo && agent.id === "codex") {
+        session2.title = history2 && "title" in history2 ? string4(history2.title) : void 0;
+        session2.replay = history2 ? [..."earlierEvents" in history2 ? array2(history2.earlierEvents) : [], ...history2.events] : [];
       }
       this.streams.set(session2.streamId, session2);
       session2.state();
@@ -140258,6 +141387,13 @@ var HiveHost = class {
         if (mode2 && session2.mode !== mode2 && !backendDefault) {
           await this.setMode(session2, mode2);
         }
+        if (claim2 && history2) {
+          if (!this.directGo || !claim2.current() || session2.busy) throw new Error("busy");
+          claim2.commit(history2);
+          this.feeds.remove(session2.feed);
+          session2.feed = claim2.feed;
+          session2.state();
+        } else if (agent.id === "codex") this.observers.drop(session2.key);
       } catch (error62) {
         this.forget(session2);
         await this.closeStream(session2).catch(() => {
@@ -140274,11 +141410,27 @@ var HiveHost = class {
     }
   }
   async call(payload, logger2) {
+    if (this.directGo) {
+      const envelope = record5(payload);
+      const args = record5(envelope.args);
+      const request2 = record5(args.request);
+      if (request2.op === "open" && !("feed" in request2)) {
+        payload = { ...envelope, args: { ...args, request: { ...request2, feed: true } } };
+      }
+    }
     const parsed = hiveEnvelope.safeParse(payload);
     if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0], logger2);
     try {
-      return { ok: true, result: await this.dispatch(parsed.data.args.request) };
+      const req = parsed.data.args.request;
+      if (this.directGo && req.op === "submit" && req.key.startsWith("codex/")) {
+        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.dispatch(req, void 0, true));
+        return { ok: true, result };
+      }
+      return { ok: true, result: await this.dispatch(req) };
     } catch (error62) {
+      if (error62 instanceof SubmissionUnknown) {
+        return { ok: false, error: { code: "submission-unknown", message: "Delivery is unconfirmed. Check the conversation before sending again." } };
+      }
       if (error62 instanceof NotLive) {
         return { ok: false, error: { code: "not-live", message: "This session is not running on the Host." } };
       }
@@ -140293,7 +141445,7 @@ var HiveHost = class {
       return { ok: false, error: { code: "failed", message: "Agent operation could not be confirmed." } };
     }
   }
-  async dispatch(req, visitor) {
+  async dispatch(req, visitor, trackedSubmit = false) {
     if (this.closed) throw new Error("closed");
     if (req.op === "list") return {
       // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
@@ -140313,7 +141465,7 @@ var HiveHost = class {
     if (req.op === "preview") {
       const agent = this.agent(req.backend);
       if (!agent.acp && agent.id !== "codex") throw new Error("unsupported");
-      const { events, hasEarlier } = agent.acp ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit) : await this.codexHistory(req.sessionId, req.cwd, req.limit);
+      const { events, hasEarlier } = agent.acp ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit) : await this.codexHistory(req.sessionId, req.cwd, req.limit ?? 100);
       return { events, hasEarlier };
     }
     if (req.op === "sessions") {
@@ -140442,7 +141594,36 @@ var HiveHost = class {
       if (req.op === "room-say") await room.say(req.text, req.to);
       return {};
     }
-    const session2 = this.sessions.get(req.key);
+    let session2 = this.sessions.get(req.key);
+    if (!session2 && this.directGo && req.key.startsWith("codex/") && this.peer.readHiveHistory && !visitor) {
+      if (req.op === "attach") {
+        this.agent("codex");
+        return this.observers.attach(req.key);
+      }
+      if (this.observers.has(req.key)) {
+        if (req.op === "close") {
+          this.observers.drop(req.key);
+          return {};
+        }
+        if (req.op === "cancel") return { outcome: "unknown" };
+        if (req.op === "mode") throw new ModeUnavailable();
+        if (req.op === "submit") {
+          const claim2 = this.observers.claim(req.key);
+          if (!claim2) return { accepted: false, reason: "busy" };
+          try {
+            session2 = await this.open(
+              this.agent("codex"),
+              { kind: "resume", sessionId: claim2.sessionId, cwd: claim2.cwd },
+              void 0,
+              false,
+              claim2
+            );
+          } finally {
+            claim2.release();
+          }
+        }
+      }
+    }
     if (!session2 && req.op === "attach") throw new NotLive();
     if (!session2) throw new Error("not-live");
     if (session2.visitor && (req.op === "mode" || req.op === "close" || req.op === "submit" && visitor !== session2.visitor)) throw new Error("seat-unavailable");
@@ -140458,17 +141639,26 @@ var HiveHost = class {
     if (req.op === "attach") return session2.view();
     if (req.op === "submit") {
       const { clientMessageId, text } = req.input;
-      if (session2.busy || session2.submitted.has(clientMessageId) || session2.submitted.size >= 2048) {
+      if (session2.busy || session2.pendingSubmit || session2.submitted.has(clientMessageId) || session2.submitted.size >= 2048) {
         return { accepted: false, reason: "busy" };
       }
       session2.submitted.add(clientMessageId);
-      session2.busy = true;
-      const turn = ++session2.turn;
-      session2.emit("user.message", { id: clientMessageId, anchor: clientMessageId, text, source: "user", blocks: [] });
-      session2.emit("turn.start", { origin: "user" });
-      session2.state();
-      this.publish();
+      session2.pendingSubmit = true;
+      let dispatched = false;
+      let turn = session2.turn;
+      const announce = () => {
+        dispatched = true;
+        session2.pendingSubmit = false;
+        session2.busy = true;
+        turn = ++session2.turn;
+        session2.emit("user.message", { id: clientMessageId, anchor: clientMessageId, text, source: "user", blocks: [] });
+        session2.emit("turn.start", { origin: "user" });
+        session2.state();
+        this.publish();
+      };
+      const guarded = trackedSubmit && session2.agent.id === "codex" && this.peer.startHiveTurn;
       try {
+        if (!guarded) announce();
         if (session2.native) {
           await session2.native.submit(text);
           return { accepted: true };
@@ -140479,14 +141669,28 @@ var HiveHost = class {
           if (session2.busy && session2.turn === turn) session2.turnId = string4(reply.turnId) ?? String(turn);
           return { accepted: true };
         }
-        const result = record5(await this.peer.call({ method: "turn/start", params: { threadId, input: [{ type: "text", text }] } }));
-        if (session2.busy && session2.turn === turn) session2.turnId ??= string4(record5(result.turn).id);
+        const params = { threadId, input: [{ type: "text", text }] };
+        const result = record5(guarded ? await guarded.call(this.peer, params, () => {
+          if (!this.directGo || this.sessions.get(req.key) !== session2 || !session2.pendingSubmit || session2.turnId || session2.busy || session2.turn !== turn) {
+            throw new Error("scope-changed");
+          }
+          announce();
+        }) : await this.peer.call({ method: "turn/start", params }));
+        const turnId = string4(record5(result.turn).id);
+        if (turnId && trackedSubmit) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId);
+        if (session2.busy && session2.turn === turn) session2.turnId ??= turnId;
         return { accepted: true };
       } catch (error62) {
+        if (!dispatched) {
+          session2.submitted.delete(clientMessageId);
+          session2.pendingSubmit = false;
+          throw error62;
+        }
         if (session2.busy && session2.turn === turn && !session2.turnId) {
           session2.finish("failed");
           this.publish();
         }
+        if (trackedSubmit) throw new SubmissionUnknown();
         throw error62;
       }
     }
@@ -140511,7 +141715,7 @@ var HiveHost = class {
       await this.answer(session2, requestHandle, chosen === "allow-once");
       return {};
     }
-    if (session2.room || session2.busy || session2.approvals.size) throw new Error("busy");
+    if (session2.room || session2.busy || session2.pendingSubmit || session2.approvals.size) throw new Error("busy");
     this.forget(session2);
     await this.closeStream(session2);
     return {};
@@ -140539,7 +141743,7 @@ var HiveHost = class {
     const local = bound === old ? bound : void 0;
     let next;
     if (req.op === "room-seat-rebind") {
-      if (local && (local.busy || local.approvals.size || local.modeChange === "pending")) throw new Error("busy");
+      if (local && (local.busy || local.pendingSubmit || local.approvals.size || local.modeChange === "pending")) throw new Error("busy");
       const address2 = req.agent ?? ("host" in old ? old.agent.id + "@" + old.host : old.agent.id);
       const [id7, host] = address2.split("@");
       const cwd2 = req.cwd ?? old.cwd;
@@ -140587,6 +141791,7 @@ var HiveHost = class {
   close() {
     this.closed = true;
     this.guests.close();
+    this.observers.close();
     this.lifetime.abort();
     for (const session2 of this.sessions.values()) session2.syntheticBypass = false;
     this.deletedRooms.clear();
@@ -140769,7 +141974,9 @@ var HostPluginRuntime = class {
             cursor3,
             () => this.acp.availableBackends(),
             dsh,
-            () => this.codex.hiveWorkspaceRoots(context.connectionId)
+            () => this.codex.hiveWorkspaceRoots(context.connectionId),
+            this.codexSubmissions,
+            context.peerDeviceId
           ) : void 0;
           harnessRemote.setHive(hive);
         };
@@ -140862,6 +142069,7 @@ var HostPluginRuntime = class {
   terminalOwners = /* @__PURE__ */ new Map();
   uploadBudget = new WorkspaceUploadBudget();
   loopbackHosts = /* @__PURE__ */ new Set();
+  codexSubmissions = new CodexSubmissions();
   hivePeers = /* @__PURE__ */ new Map();
   terminalEnabled;
   loopbackPorts;
@@ -141693,11 +142901,11 @@ function installRemoteDiscoveryTools(ctx, resolve13) {
     const remaining = [...catalog, ...remoteSessionTools(resolve13)];
     toolContext.effect(() => tools.register(discovery));
     if (typeof tools.include === "function") {
-      const visible = (scope3) => scope3 === void 0 || active2.has(scope3);
+      const visible2 = (scope3) => scope3 === void 0 || active2.has(scope3);
       const byName = new Map(remaining.map((tool) => [tool.name, tool]));
       toolContext.effect(() => tools.include({
-        get: (name2, scope3) => visible(scope3) ? byName.get(name2) : void 0,
-        getAll: (scope3) => visible(scope3) ? remaining : []
+        get: (name2, scope3) => visible2(scope3) ? byName.get(name2) : void 0,
+        getAll: (scope3) => visible2(scope3) ? remaining : []
       }));
     } else if (typeof tools.resolve === "function") {
       const when = ({ agent }) => active2.has(agent);
