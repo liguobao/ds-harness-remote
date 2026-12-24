@@ -239,13 +239,55 @@ describe('stock Go conversation follow', () => {
       return { turn: { id: 'turn' } }
     })
     Object.assign(mock, { startHiveTurn })
-    startHiveTurn.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'CODEX_THREAD_BUSY' }))
+    let concurrent: unknown
+    startHiveTurn.mockImplementationOnce(async () => {
+      const { streamId } = mock.openStream.mock.calls[0]![0]
+      host.consume({ streamId, frame: { method: 'thread/settings/updated',
+        params: { approvalPolicy: 'on-request', sandbox: 'workspace-write' } } })
+      concurrent = await send({ ...submit, input: { ...submit.input, clientMessageId: 'other' } })
+      throw Object.assign(new Error('refused'), { code: 'CODEX_THREAD_BUSY' })
+    })
     expect(await send(submit)).toMatchObject({ ok: false, error: { code: 'failed' } })
+    expect(concurrent).toMatchObject({ result: { accepted: false, reason: 'busy' } })
+    const idle = host.pairedWatch(wrap({ key: submit.key }), new AbortController().signal)[Symbol.asyncIterator]()
+    expect((await idle.next()).value).toMatchObject({ status: 'idle', activeTurn: null, capabilities: { modes: { current: 'auto' } } })
+    await idle.return?.()
     expect(await send(submit)).toMatchObject({ ok: true, result: { accepted: true } })
     const reader = host.pairedWatch(wrap({ key: submit.key }), new AbortController().signal)[Symbol.asyncIterator]()
     const page = (await reader.next()).value as { events: { type: string; id?: string }[] }
     expect(page.events.filter(e => e.type === 'user.message' && e.id === 'once')).toHaveLength(1)
     expect(startHiveTurn).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a desktop turn that starts during Go authorization and refuses the competing prompt', async () => {
+    const { send, mock, host } = fixture()
+    await send(attach)
+    const sent = vi.fn()
+    const begin = vi.fn(async (_params: unknown, dispatch: () => void) => {
+      dispatch()
+      sent()
+      return { turn: { id: 'phone' } }
+    })
+    Object.assign(mock, { startHiveTurn: begin })
+    begin.mockImplementationOnce(async (_params, dispatch) => {
+      const { streamId } = mock.openStream.mock.calls[0]![0]
+      host.consume({ streamId, frame: { method: 'turn/started', params: { turn: { id: 'desktop' } } } })
+      dispatch()
+      sent()
+      return { turn: { id: 'phone' } }
+    })
+    expect(await send(submit)).toMatchObject({ ok: false, error: { code: 'failed' } })
+    expect(sent).not.toHaveBeenCalled()
+    const reader = host.pairedWatch(wrap({ key: submit.key }), new AbortController().signal)[Symbol.asyncIterator]()
+    const page = (await reader.next()).value as { events: { type: string; id?: string }[] }
+    expect(page).toMatchObject({ status: 'running' })
+    expect(page.events.filter(e => e.type === 'turn.start')).toHaveLength(1)
+    expect(page.events.some(e => e.id === 'once')).toBe(false)
+    expect(await send(submit)).toMatchObject({ result: { accepted: false, reason: 'busy' } })
+    const { streamId } = mock.openStream.mock.calls[0]![0]
+    host.consume({ streamId, frame: { method: 'turn/completed', params: { turn: { id: 'desktop', status: 'completed' } } } })
+    expect(await send(submit)).toMatchObject({ result: { accepted: true } })
+    expect(sent).toHaveBeenCalledOnce()
   })
 
   it('keeps an in-flight receipt unknown after the connection becomes Hive-only', async () => {
