@@ -76271,10 +76271,14 @@ function isAdditionalRemoteRpcEndpointAllowed(endpoint, allowlist) {
 
 // packages/plugin/src/plugin-http-policy.ts
 var BOT_ENDPOINT = "fetch POST /api/bot";
+var TIMELINE_EDIT_ENDPOINT = "web POST /timeline/edit";
+var TIMELINE_RPC_CHANNEL = "/timeline";
+var TIMELINE_PACKAGE = "@deepseek-ai/dsh-timeline";
+var TIMELINE_OWNER = "dsh-timeline";
 var marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]);
 var forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
 function validHttpEndpoint(key) {
-  if (key === BOT_ENDPOINT) return true;
+  if (key === BOT_ENDPOINT || key === TIMELINE_EDIT_ENDPOINT) return true;
   if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return false;
   const [kind, method, path] = key.split(" ");
   if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return false;
@@ -76403,7 +76407,7 @@ function observeWebRoutes(ctx) {
   ctx.effect(() => {
     function register2(route) {
       const dispose = previous.call(this, route);
-      if (route.kind === "exact" && this.ctx?.fiber) {
+      if ((route.kind === "exact" || route.kind === "prefix") && this.ctx?.fiber) {
         webOwners.set(route, { fiber: this.ctx.fiber, handler: route.handler ?? route.resource });
       }
       return dispose;
@@ -76457,14 +76461,22 @@ function httpOwners(ctx, only) {
     }
   }
   const server = ctx.get("webServer", false);
-  if (server?.exact instanceof Map) for (const [path, route] of server.exact) {
-    if (pathFilter && pathFilter !== path) continue;
+  const addRoute = (path, route) => {
     const owner = webOwners.get(route);
-    if (!owner || typeof owner.handler !== "function" || route.kind !== "exact" || path !== route.path || owner.handler !== (route.handler ?? route.resource) || route.auth !== void 0 && route.auth !== "required") continue;
+    if (!owner || typeof owner.handler !== "function" || path !== route.path || owner.handler !== (route.handler ?? route.resource) || route.auth !== void 0 && route.auth !== "required") return;
     const name2 = loaderName(ctx, owner.fiber);
-    if (!name2) continue;
+    if (!name2) return;
+    if (route.kind === "prefix") {
+      if (path === TIMELINE_RPC_CHANNEL && name2 === TIMELINE_PACKAGE && (!pathFilter || pathFilter === TIMELINE_EDIT_ENDPOINT.split(" ")[2])) {
+        add3(TIMELINE_EDIT_ENDPOINT, TIMELINE_OWNER);
+      }
+      return;
+    }
+    if (route.kind !== "exact" || pathFilter && pathFilter !== path) return;
     for (const method of route.resource ? ["GET"] : route.methods ?? ["GET"]) add3(`web ${method} ${path}`, name2);
-  }
+  };
+  if (server?.exact instanceof Map) for (const [path, route] of server.exact) addRoute(path, route);
+  if (server?.prefixes instanceof Map) for (const [path, route] of server.prefixes) addRoute(path, route);
   return owners;
 }
 function refused() {
@@ -76492,7 +76504,8 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
     ), signal);
   } else {
     const server = ctx.get("webServer", false);
-    const route = server?.exact.get(path);
+    const timelineChannel = body.endpoint === TIMELINE_EDIT_ENDPOINT ? server?.prefixes?.get(TIMELINE_RPC_CHANNEL) ?? server?.exact.get(TIMELINE_RPC_CHANNEL) : void 0;
+    const route = server?.exact.get(path) ?? timelineChannel;
     if (!route) refused();
     if (route.resource && server?.readResource && method === "GET") {
       response = await withSignal(server.readResource(new Request("http://127.0.0.1" + path, { ...init, headers }), peer), signal);
@@ -76500,7 +76513,8 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
       const runtime = resolvePluginWebRuntime(ctx);
       if (!runtime || !["127.0.0.1", "[::1]"].includes(runtime.origin.hostname)) refused();
       headers.set("cookie", await browserCookie(runtime, signal));
-      if (!allowed() || server?.exact.get(path) !== route) refused();
+      const current = route.kind === "prefix" ? server?.prefixes?.get(route.path) ?? server?.exact.get(route.path) : server?.exact.get(route.path) ?? server?.prefixes?.get(route.path);
+      if (!allowed() || current !== route) refused();
       response = await fetch(new URL(path, runtime.origin), { ...init, headers });
     }
   }
@@ -76598,7 +76612,7 @@ var RemoteRpcCatalog = class {
       endpoints.push(endpoint);
       groups.set(name2, endpoints);
     };
-    for (const [endpoint, name2] of this.http()) add3(endpoint, name2);
+    for (const [endpoint, name2] of this.http()) if (endpoint !== TIMELINE_EDIT_ENDPOINT) add3(endpoint, name2);
     try {
       const registry2 = this.gatewayContext().get("typert");
       for (const d of registry2.local.list()) {
@@ -76624,7 +76638,7 @@ var RemoteRpcPolicy = class {
     return this.owners.size;
   }
   allowsHttp(name2, endpoint) {
-    const allowed = endpoint === BOT_ENDPOINT ? this.dsBotEnabled && name2 === "ds-bot" : this.owners.get(endpoint) === name2;
+    const allowed = endpoint === BOT_ENDPOINT ? this.dsBotEnabled && name2 === "ds-bot" : endpoint === TIMELINE_EDIT_ENDPOINT ? name2 === TIMELINE_OWNER : this.owners.get(endpoint) === name2;
     return allowed && this.catalog?.http(endpoint).get(endpoint) === name2;
   }
   has(endpoint) {
