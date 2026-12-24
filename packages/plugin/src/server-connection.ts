@@ -1892,6 +1892,7 @@ const LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   get memberRelayUpload(): boolean { return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now() }
   private readonly sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes)
+  private readonly directoryLifetime = new AbortController()
   readonly security
   readonly peerDeviceId: string
   readonly peerIdentityKey: string
@@ -2056,14 +2057,18 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     await this.sendEncoded(message, encodeMessage(message))
   }
 
-  async sendEncoded(message: RemoteMessage, encoded: Uint8Array): Promise<void> {
+  async sendDirectory(message: RemoteMessage, encoded: Uint8Array): Promise<void> {
+    return this.sendEncoded(message, encoded, this.directoryLifetime.signal)
+  }
+
+  async sendEncoded(message: RemoteMessage, encoded: Uint8Array, directory?: AbortSignal): Promise<void> {
     if (this.closed) throw new Error('secure channel is closed')
     // Schedule only whole messages before encryption. Never interleave Noise fragments.
     const prioritizeInteractive = this.mode === 'Relay' || this.mode === 'P2P'
     const priority = prioritizeInteractive && (message.type !== 'rpc.response' || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES)
       ? 'high'
       : 'normal'
-    await this.sends.run(encoded.byteLength, async () => {
+    const transmit = async () => {
       try {
         if (this.closed) throw new Error('secure channel is closed')
         if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error('Control lease expired')
@@ -2081,7 +2086,9 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
         await this.close().catch(() => undefined)
         throw error
       }
-    }, priority)
+    }
+    if (directory) await this.sends.runWhenAvailable(encoded.byteLength, transmit, directory)
+    else await this.sends.run(encoded.byteLength, transmit, priority)
   }
 
   onMessage(handler: (message: RemoteMessage) => void): () => void {
@@ -2134,6 +2141,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   async close(_code?: string): Promise<void> {
     if (this.closed) return
     this.closed = true
+    this.directoryLifetime.abort(new Error('secure channel is closed'))
     this.reorderBuffer.clear()
     for (const [, leg] of this.drainingLegs) {
       clearTimeout(leg.timer)

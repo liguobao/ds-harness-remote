@@ -7,6 +7,7 @@ import {
 } from '@ds-harness-remote/protocol'
 import type { IdentityStore } from './identity-store.js'
 import type { SafeLogger } from './logging.js'
+import { RelaySessionQueue } from './relay-session-queue.js'
 import type { RpcRouter } from './rpc-router.js'
 import type { AuthenticatedPeerChannel } from './types.js'
 
@@ -14,6 +15,7 @@ interface ActiveConnection {
   channel: AuthenticatedPeerChannel
   router: RpcRouter
   unsubscribe: () => void
+  relay?: RelaySessionQueue
 }
 
 export interface PeerConnectionContext {
@@ -109,6 +111,7 @@ export class ConnectionController {
     const connection: ActiveConnection = {
       channel,
       router,
+      relay: channel.mode === 'Relay' ? new RelaySessionQueue(channel) : undefined,
       unsubscribe: () => undefined,
     }
     this.active.set(connectionId, connection)
@@ -191,13 +194,32 @@ export class ConnectionController {
 
   private async handle(connection: ActiveConnection, message: RemoteMessage): Promise<void> {
     if (!this.isActive(connection)) return
+    const receivedAt = performance.now()
+    const finishRead = connection.relay?.beginRequest(message)
+    let delivered: RemoteMessage | undefined
     try {
       const response = await connection.router.handle(message)
       if (!this.isActive(connection)) return
+      connection.relay?.transportChanged()
       const encodedResponse = encodeMessage(response)
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES
       if (encodedResponse.byteLength <= limit) {
-        await this.deliverToChannel(connection.channel, response, encodedResponse)
+        const wait = response.type === 'rpc.response'
+          ? connection.relay?.waitForList(message, encodedResponse.byteLength, receivedAt) : undefined
+        if (wait === 'full') {
+          await connection.channel.send(createRpcError(
+            message.id, 'RATE_LIMITED', 'Too many pending directory responses.', undefined, true,
+          ))
+          return
+        }
+        if (wait) {
+          await wait
+          if (!this.isActive(connection)) return
+        }
+        if (wait && connection.channel.sendDirectory) await connection.channel.sendDirectory(response, encodedResponse)
+        else await this.deliverToChannel(connection.channel, response, encodedResponse)
+        delivered = response
+        if (wait) connection.relay?.sent()
       } else {
         const endpoint = extractEndpoint(message)
         this.logger?.warn('host response exceeds secure channel', {
@@ -213,6 +235,7 @@ export class ConnectionController {
           true,
         )
         await connection.channel.send(outbound)
+        delivered = outbound
       }
     } catch (error) {
       this.logger?.warn('peer message handling failed; disconnecting', {
@@ -220,6 +243,8 @@ export class ConnectionController {
         reason: diagnosticReason(error),
       })
       await this.disconnect(connection)
+    } finally {
+      finishRead?.(delivered)
     }
   }
 
@@ -248,8 +273,10 @@ export class ConnectionController {
     if (!this.isActive(connection)) {
       throw new Error('peer channel is not active')
     }
+    const finishFrame = connection.relay?.beginFrame(message)
     try {
       await this.deliverToChannel(connection.channel, message, encoded)
+      finishFrame?.()
     } catch (error) {
       this.logger?.warn('peer send failed; disconnecting', {
         peerDeviceId: shortId(connection.channel.peerDeviceId),
@@ -268,6 +295,7 @@ export class ConnectionController {
   ): Promise<void> {
     if (!this.isActive(connection)) return
     this.active.delete(connection.channel.security.connectionId)
+    connection.relay?.close()
     connection.unsubscribe()
     try {
       await connection.router.closePeerStreams()

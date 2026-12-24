@@ -22,6 +22,8 @@ export interface AuthenticatedPeerChannel {
   enableLargeSecureMessages?(): void
   send(message: RemoteMessage): Promise<void>
   sendEncoded?(message: RemoteMessage, encoded: Uint8Array): Promise<void>
+  /** Only for the single head of the controller's bounded directory queue. */
+  sendDirectory?(message: RemoteMessage, encoded: Uint8Array): Promise<void>
   onMessage(handler: (message: RemoteMessage) => void): () => void
   close(code?: string): Promise<void>
 }
