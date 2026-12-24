@@ -66,7 +66,7 @@ export class CodexRemoteDomain {
   private readonly threadGoals = new Map<string, { active: boolean; goalActive?: boolean }>()
   private readonly peerDeviceIds = new Map<string, string>()
   private readonly permissionPresets = new Map<string, CodexPermissionPreset>()
-  // A released thread has no live policy. Keep a bounded display hint only.
+  // A released thread has no live policy. Only the Host may restore its bounded record.
   private readonly lastConfirmedPresets = new Map<string, CodexPermissionPreset>()
   private readonly threadMeta = new Map<string, CodexThreadMeta>()
   private readonly pendingTaskNames = new Map<string, symbol>()
@@ -864,8 +864,11 @@ export class CodexRemoteDomain {
 
   private rememberPermission(threadId: string, value: unknown): void {
     const preset = codexPermissionPresetFromResponse(value)
-    if (preset === undefined) this.permissionPresets.delete(threadId)
-    else {
+    if (preset === undefined) {
+      this.permissionPresets.delete(threadId)
+      // An unrepresentable policy supersedes any previously confirmed grant.
+      if (value !== undefined) this.lastConfirmedPresets.delete(threadId)
+    } else {
       this.permissionPresets.set(threadId, preset)
       setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES)
     }

@@ -132,7 +132,7 @@ export async function readCodexHistoryPage(
   beforeSeq?: number,
   maxMessages = CODEX_HISTORY_PAGE_SIZE,
   signal?: AbortSignal,
-): Promise<SessionHistoryPage & { permissionPreset?: CodexPermissionPreset; goalActive?: boolean }> {
+): Promise<SessionHistoryPage & { permissionPreset?: CodexPermissionPreset; lastConfirmedPermissionPreset?: CodexPermissionPreset; goalActive?: boolean }> {
   const params = {
     threadId,
     ...(beforeSeq === undefined ? {} : { beforeSeq }),
@@ -163,6 +163,7 @@ export async function readCodexHistoryPage(
   const boundary = compactPageBoundary(page.compactOldestSeq, beforeSeq, events)
   if (page.hasMore && events.length === 0 && boundary.compactOldestSeq === undefined) throw new Error(strings.runtime.codexInvalidResponse)
   const activeTurnId = string(page.activeTurnId)
+  const hint = page.permissionPreset === null ? string(page.lastConfirmedPermissionPreset) : undefined
   const preset = string(page.permissionPreset)
   const permissionPreset = preset !== undefined && isCodexPermissionPreset(preset) ? preset : undefined
   return {
@@ -171,6 +172,7 @@ export async function readCodexHistoryPage(
     hasMore: page.hasMore,
     ...(typeof page.goalActive === 'boolean' ? { goalActive: page.goalActive } : {}),
     ...(permissionPreset === undefined ? {} : { permissionPreset }),
+    ...(hint && isCodexPermissionPreset(hint) ? { lastConfirmedPermissionPreset: hint } : {}),
     ...(activeTurnId === undefined ? {} : { activeTurnId }),
   }
 }

@@ -102,11 +102,14 @@ const schemas = {
     personality: z.string().min(1).max(64).optional(),
     permissionPreset: permissionPreset.optional(),
   }).strict(),
-  'thread/resume': z.object({
-    threadId: id,
-    model: z.string().min(1).max(128).optional(),
-    permissionPreset: permissionPreset.optional(),
-  }).strict(),
+  'thread/resume': z.union([
+    z.object({
+      threadId: id,
+      model: z.string().min(1).max(128).optional(),
+      permissionPreset: permissionPreset.optional(),
+    }).strict(),
+    z.object({ threadId: id, restoreLastConfirmed: z.literal(true) }).strict(),
+  ]),
   'thread/fork': z.object({
     threadId: id,
     lastTurnId: id.optional(),

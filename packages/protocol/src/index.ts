@@ -1075,7 +1075,7 @@ export type CodexPermissionPreset = 'workspace-write' | 'danger-full-access'
 /** Optional dsh/sessionHistory metadata; null means the Host has no confirmed preset. */
 export interface CodexPermissionSnapshot {
   permissionPreset?: CodexPermissionPreset | null
-  /** Display only when permissionPreset is null. Never send as an execution policy. */
+  /** Only when permissionPreset is null. A client can request Host-side restoration without sending the value. */
   lastConfirmedPermissionPreset?: CodexPermissionPreset
 }
 

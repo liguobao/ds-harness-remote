@@ -5148,8 +5148,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createModelSharingSection(React, portal) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [borrowingOpen, setBorrowingOpen] = React.useState(!1), [detailHostId, setDetailHostId] = React.useState(void 0), [connections, setConnections] = React.useState({}), detailPanel = React.useRef(null), detailTrigger = React.useRef(null), [networkError, setNetworkError] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
-        viewRef.current = next, setView(next), next.peers.length === 0 && setBorrowingOpen(!1), setConcurrencyDraft(void 0), setNameDrafts({});
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [sharingOpen, setSharingOpen] = React.useState(!1), [detailHostId, setDetailHostId] = React.useState(void 0), [connections, setConnections] = React.useState({}), detailPanel = React.useRef(null), detailTrigger = React.useRef(null), [networkError, setNetworkError] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
+        viewRef.current = next, setView(next), setConcurrencyDraft(void 0), setNameDrafts({});
       }, load = React.useCallback(async () => {
         setError(void 0);
         try {
@@ -5171,7 +5171,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           pageDocument.removeEventListener("keydown", onKey), trigger?.focus();
         };
       }, [detailHostId]), React.useEffect(() => {
-        if (!borrowingOpen || !available) return;
+        if (!sharingOpen || !available || !view?.peers.length) return;
         let stopped = !1, timer, poll = async () => {
           if (!pageDocument.hidden)
             try {
@@ -5187,7 +5187,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return poll(), () => {
           stopped = !0, clearTimeout(timer);
         };
-      }, [available, borrowingOpen, control, detailHostId, t, view?.store]);
+      }, [available, sharingOpen, control, detailHostId, t, view?.store, view?.peers.length]);
       let enqueue = React.useCallback((mutate, onSaved) => {
         let current = viewRef.current;
         if (current === void 0 || !current.writable || !available) return;
@@ -5407,7 +5407,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         control("modelshare.resync").then((next) => applyView(next)).catch((reason) => setError(messageOf(reason, t)));
       }, borrowingHeading = React.createElement(
         "div",
-        { className: "dshRemoteAcpSummaryText" },
+        { className: "dshRemoteAcpSummaryText dshRemoteBorrowHeading" },
         React.createElement("strong", null, t("modelShareBorrowing")),
         React.createElement("p", null, t("modelShareBorrowingHint"))
       ), borrowingRows = view.peers.length === 0 ? null : React.createElement(
@@ -5514,7 +5514,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         connectionDialog,
         React.createElement(
           "details",
-          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting" },
+          {
+            className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting",
+            onToggle: (event) => setSharingOpen(event.currentTarget.open)
+          },
           React.createElement(
             "summary",
             { className: "dshRemoteModelShareHeading" },
@@ -5531,20 +5534,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               Chevron(React)
             )
           ),
-          lendingRows
-        ),
-        borrowingRows === null ? React.createElement("div", { className: "dshRemoteAuthorizationSetting" }, borrowingHeading) : React.createElement(
-          "details",
-          {
-            className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting",
-            onToggle: (event) => setBorrowingOpen(event.currentTarget.open)
-          },
-          React.createElement(
-            "summary",
-            null,
-            borrowingHeading,
-            React.createElement("span", { className: "dshRemoteAcpSummaryMeta" }, Chevron(React))
-          ),
+          lendingRows,
+          borrowingHeading,
           borrowingRows
         ),
         error !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, error) : null
@@ -6281,7 +6272,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           rpcPluginRows.length > 0 ? React.createElement("div", { className: "dshRemoteAgentList" }, rpcPluginRows) : React.createElement("p", null, t("remoteRpcEmpty")),
           rpcError ? React.createElement("div", { role: "alert", className: "dshRemoteError" }, rpcError) : null,
           remoteRpcAllowlistDirty ? React.createElement("span", { className: "dshRemoteNotice", role: "status" }, t("remoteRpcAllowlistUnsaved")) : null,
-          remoteRpcAllowlist.length || remoteRpcAllowlistDirty ? manualRpcSetting : null
+          manualRpcSetting
         )
       ), taskNotificationSetting = React.createElement(
         "div",
@@ -7540,6 +7531,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       --model-share-border: 1px;
       --model-share-action: 32px;
     }
+    .dshRemoteModelShareSetting .dshRemoteBorrowHeading { margin-top: 16px; }
     .dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
       width: 100%;

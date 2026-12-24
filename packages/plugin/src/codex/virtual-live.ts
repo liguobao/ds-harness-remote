@@ -18,6 +18,7 @@ import {
   CODEX_IMAGE_ATTACHMENT_PREFIX,
   codexImageLimitsProjection,
   codexPermissionsProjection,
+  isCodexPermissionPreset,
   sessionIdFromAddress,
 } from './virtual-contract.js'
 import type { CodexNativeHistoryPage, NativeEvent, ProjectedNativeEvent, ToolEventView } from './virtual-history.js'
@@ -104,6 +105,19 @@ export class CodexLiveProjection {
     const directoryPromise = this.context.models(signal).catch(() => undefined)
     const [page, directory] = await Promise.all([historyPromise, directoryPromise])
     signal.throwIfAborted()
+    const hint = page.lastConfirmedPermissionPreset
+    if (page.permissionPreset === null && typeof hint === 'string' && isCodexPermissionPreset(hint)
+      && !page.activeTurnId && !page.goalActive && this.context.permissionSelection(sessionId) === undefined) {
+      // Only opening a conversation can restore a released thread. Plain history stays read-only.
+      const result = await this.context.client.request('thread/resume', { threadId, restoreLastConfirmed: true }, signal)
+        .catch(() => undefined)
+      signal.throwIfAborted()
+      const confirmed = codexPermissionPresetFromResponse(result)
+      if (confirmed && !this.context.closed) {
+        this.context.invalidateThreadHistory?.(threadId)
+        this.context.setPermissionSelection(sessionId, confirmed)
+      }
+    }
     const history = shiftHistoryPage(page, this.context.openJournal(threadId, page.cursor))
     const queue = new AsyncValueQueue(signal)
     const follow: FollowState = {
@@ -185,7 +199,10 @@ export class CodexLiveProjection {
         signal.throwIfAborted()
         throw new Error(streamClosedBeforeReady ? 'The CodeX remote stream closed before ready.' : 'The CodeX virtual Harness is closed.')
       }
-      follow.close = () => stream.close()
+      follow.close = () => {
+        this.invalidateReleasedPermission(follow)
+        return stream.close()
+      }
       if (follow.goalActive) this.context.emitRemoteEvent('api-session/status', [sessionId, true])
       void this.context.refreshAndPublishWorkspaces().catch(() => undefined)
     } catch (error) {
@@ -212,6 +229,7 @@ export class CodexLiveProjection {
       return
     }
     if (frame.method === 'thread/settings/updated') {
+      this.context.invalidateThreadHistory?.(follow.threadId)
       const preset = codexPermissionPresetFromResponse(params)
       this.context.setPermissionSelection(follow.sessionId, preset)
       return
@@ -732,7 +750,15 @@ export class CodexLiveProjection {
     follow.pendingToolImages = []
   }
 
+  private invalidateReleasedPermission(follow: FollowState): void {
+    // Unsubscribing can unload the Thread without changing its catalog timestamp.
+    if (this.context.permissionSelection(follow.sessionId) !== undefined) {
+      this.context.invalidateThreadHistory?.(follow.threadId)
+    }
+  }
+
   closeFollowAfterRemoteStreamClosed(follow: FollowState): void {
+    this.invalidateReleasedPermission(follow)
     this.context.follows.delete(follow)
     follow.queue.close()
     this.context.emitRemoteEvent('api-session/status', [follow.sessionId, false])

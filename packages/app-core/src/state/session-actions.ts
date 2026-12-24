@@ -950,7 +950,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }).catch(() => undefined)
             void runtime.refreshCodexModels(session.sessionId)
           }
-          const loadAndApplyCodexSnapshot = async (activeCheck: () => boolean) => {
+          const loadAndApplyCodexSnapshot = async (activeCheck: () => boolean, restorePermission = false) => {
             if (!activeCheck()) return false
             const titleAtRead = get().sessions.find(item => item.sessionId === session.sessionId)?.title
             const [read, history] = await Promise.all([
@@ -958,6 +958,14 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               readCodexHistoryPage(client, threadId, undefined, CODEX_INITIAL_HISTORY_SIZE, readAbort.signal),
             ])
             if (!activeCheck()) return false
+            if (restorePermission && history.lastConfirmedPermissionPreset && !history.activeTurnId && !history.goalActive) {
+              // The Host checks its own live state. Never supply a cached preset as an override.
+              const result = await client.request('thread/resume', { threadId, restoreLastConfirmed: true }, readAbort.signal)
+                .catch(() => undefined)
+              if (!activeCheck()) return false
+              const confirmed = codexPermissionPresetFromResponse(result)
+              if (confirmed) history.permissionPreset = confirmed
+            }
             applyCodexSnapshot(titleAtRead, read, history)
             return true
           }
@@ -984,7 +992,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               })()
             })
           }
-          if (!await loadAndApplyCodexSnapshot(current)) return
+          if (!await loadAndApplyCodexSnapshot(current, true)) return
           await openCodexSubscription(false)
           return
         }

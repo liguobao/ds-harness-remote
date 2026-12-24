@@ -328,6 +328,25 @@ describe('Android CodeX Remote projection', () => {
     await expect(loadCodexCatalog(client)).rejects.toThrow()
   })
 
+  it('accepts restoration hints only for explicitly unknown Codex permissions', async () => {
+    const base = { header: { id: 'codex:thread' }, records: [], hasMore: false }
+    const hint = 'danger-full-access'
+    const request = vi.fn().mockResolvedValueOnce({ ...base, permissionPreset: null, lastConfirmedPermissionPreset: hint })
+      .mockResolvedValueOnce({ ...base, permissionPreset: 'workspace-write', lastConfirmedPermissionPreset: hint })
+      .mockResolvedValueOnce({ ...base, lastConfirmedPermissionPreset: hint })
+      .mockResolvedValueOnce({ ...base, permissionPreset: null, lastConfirmedPermissionPreset: 'unknown' })
+    const read = () => readCodexHistoryPage({ request } as unknown as CodexRemoteClient, 'thread')
+    const page = await read()
+    expect(page.permissionPreset).toBeUndefined()
+    expect(page.lastConfirmedPermissionPreset).toBe(hint)
+    const confirmed = await read()
+    expect(confirmed.permissionPreset).toBe('workspace-write')
+    expect(confirmed.lastConfirmedPermissionPreset).toBeUndefined()
+    expect((await read()).lastConfirmedPermissionPreset).toBeUndefined()
+    expect((await read()).lastConfirmedPermissionPreset).toBeUndefined()
+    expect(request.mock.calls.every(([method]) => method === 'dsh/sessionHistory')).toBe(true)
+  })
+
   it('allows an empty filtered Codex page only with an advancing boundary', async () => {
     const result = { header: { id: 'codex:thread' }, records: [], hasMore: true }
     const request = vi.fn().mockResolvedValueOnce({ ...result, compactOldestSeq: 0 })

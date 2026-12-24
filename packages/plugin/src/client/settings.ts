@@ -985,7 +985,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         remoteRpcAllowlistDirty
           ? React.createElement('span', { className: 'dshRemoteNotice', role: 'status' }, t('remoteRpcAllowlistUnsaved'))
           : null,
-        remoteRpcAllowlist.length || remoteRpcAllowlistDirty ? manualRpcSetting : null))
+        manualRpcSetting))
 
     const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,

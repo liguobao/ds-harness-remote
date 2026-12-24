@@ -525,6 +525,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     const result = await this.client.request('thread/resume', { threadId, permissionPreset: requested }, signal)
     const effective = codexPermissionPresetFromResponse(result)
+    this.historyCache.invalidateThread(threadId)
     this.setPermissionSelection(sessionId, effective)
     if (effective === undefined) throw new Error('The Host did not confirm the CodeX permission preset.')
     if (effective !== requested) throw new Error('The Host did not apply the requested CodeX permission preset.')

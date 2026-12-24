@@ -645,6 +645,47 @@ describe('CodexRemoteDomain', () => {
     })), cleanupScenario1)
   })
 
+  it('restores only the Host-confirmed policy of a released thread and strips restore flags upstream', async () => {
+    const { restore } = JSON.parse(await readFile(new URL(
+      '../../protocol/fixtures/protocol/v1/codex/permission-snapshots.json', import.meta.url,
+    ), 'utf8'))
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const threadId = 'allowed-thread'
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const peer = domain.createPeer({ connectionId: 'desktop', peerDeviceId: 'device' }, async () => {})!
+    const upstream = app.call.bind(app)
+    let loaded = false
+    const resume = vi.fn(async (params: unknown) => ({
+      thread: { id: threadId, cwd: root }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' },
+    }))
+    vi.spyOn(app, 'call').mockImplementation(async (method, params) => {
+      if (method === 'thread/read') return { thread: { id: threadId, cwd: root, status: { type: loaded ? 'idle' : 'notLoaded' } } }
+      if (method === 'thread/resume') return resume(params)
+      return upstream(method, params)
+    })
+    try {
+      await peer.call(restore)
+      expect(resume).not.toHaveBeenCalled()
+      await expect(peer.call({ ...restore, params: { ...restore.params, permissionPreset: 'danger-full-access' } }))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await peer.call({ method: 'thread/resume', params: { threadId, permissionPreset: 'danger-full-access' } })
+      const history = { method: 'dsh/sessionHistory', params: { threadId } }
+      await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' })
+      loaded = true
+      await peer.call(restore)
+      expect(resume).not.toHaveBeenCalled()
+      loaded = false
+      await peer.call(restore)
+      expect(resume).toHaveBeenCalledWith({ threadId, cwd: root, approvalPolicy: 'never', sandbox: 'danger-full-access', excludeTurns: true })
+      loaded = true
+      await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: 'danger-full-access' })
+      await peer.call(restore)
+      expect(resume).toHaveBeenCalledTimes(1)
+    } finally { await domain.close() }
+  })
+
   it('confirms permission changes and fails closed on rejected updates', async () => {
     await runScenarios(
       [
