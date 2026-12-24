@@ -4,7 +4,7 @@ import { checkedX25519, nativeX25519 } from '../src/services/native-x25519'
 
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }))
 
-describe('optional Android X25519 provider', () => {
+describe('optional mobile X25519 provider', () => {
   it('keeps the standard provider when absent, unavailable or incompatible', () => {
     expect(nativeX25519()).toBeUndefined()
     expect(checkedX25519({ derive: () => { throw new Error('unsupported') } })).toBeUndefined()
