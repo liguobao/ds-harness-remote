@@ -83961,6 +83961,22 @@ var RemoteSessionHistoryCache = class {
   }
 };
 var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
+  // A live tool can emit many replacements that collapse into one history
+  // record. Preserve the published tail across carrier changes on this Host.
+  journals = /* @__PURE__ */ new Map();
+  openJournal(threadId, nativeCursor) {
+    const cursor3 = Math.max(nativeCursor, this.journals.get(threadId)?.cursor ?? -1);
+    const offset2 = nativeCursor < 0 ? 0 : cursor3 - nativeCursor;
+    touchLru(this.journals, threadId, { cursor: cursor3, offset: offset2 }, MAX_INVALIDATION_KEYS);
+    return offset2;
+  }
+  advanceJournal(threadId, seq) {
+    const journal = this.journals.get(threadId);
+    if (journal !== void 0) journal.cursor = Math.max(journal.cursor, seq);
+  }
+  journalOffset(threadId) {
+    return this.journals.get(threadId)?.offset ?? 0;
+  }
   threads = /* @__PURE__ */ new Map();
   pendingPages = /* @__PURE__ */ new Map();
   invalidatedAt = /* @__PURE__ */ new Map();
@@ -84083,11 +84099,13 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   }
   removeThread(threadId) {
     this.invalidateThread(threadId);
+    this.journals.delete(threadId);
     this.threads.delete(threadId);
   }
   clear() {
     this.minValidEpoch = ++this.epoch;
     this.invalidatedAt.clear();
+    this.journals.clear();
     this.threads.clear();
     for (const pending of this.pendingPages.values()) {
       pending.settled = true;
@@ -91660,6 +91678,22 @@ function projectTurnError(error62) {
 // packages/plugin/src/codex/virtual-history.ts
 var MAX_LIVE_TOOL_OUTPUT = 128 * 1024;
 var CODEX_PAGE_ENVELOPE_HEADROOM_BYTES = 2048;
+function shiftHistoryPage(page, offset2) {
+  if (offset2 === 0) return page;
+  return {
+    ...page,
+    cursor: page.cursor + offset2,
+    records: page.records.map((entry2) => {
+      const event2 = { ...entry2.event, seq: entry2.event.seq + offset2 };
+      if (event2.sourceEventSeqs) event2.sourceEventSeqs = event2.sourceEventSeqs.map((seq) => seq + offset2);
+      const op = event2.surfaceOp;
+      if (op && op !== "append") {
+        event2.surfaceOp = "startSeq" in op ? { op: "replace", startSeq: op.startSeq + offset2, endSeq: op.endSeq + offset2 } : { op: "replace", start: op.start + offset2, end: op.end + offset2 };
+      }
+      return { ...entry2, event: event2 };
+    })
+  };
+}
 function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legacy", cacheToolImages) {
   const entries = [];
   let seq = 0;
@@ -92237,7 +92271,9 @@ var CodexLiveProjection = class {
       throw error62;
     });
     const directoryPromise = this.context.models(signal).catch(() => void 0);
-    const [history2, directory] = await Promise.all([historyPromise, directoryPromise]);
+    const [page, directory] = await Promise.all([historyPromise, directoryPromise]);
+    signal.throwIfAborted();
+    const history2 = shiftHistoryPage(page, this.context.openJournal(threadId, page.cursor));
     const queue = new AsyncValueQueue(signal);
     const follow = {
       sessionId,
@@ -92603,6 +92639,7 @@ var CodexLiveProjection = class {
   }
   pushEvent(follow, type, data2, view, placement) {
     const seq = follow.nextSeq++;
+    this.context.advanceJournal(follow.threadId, seq);
     const event2 = {
       type,
       seq,
@@ -92858,6 +92895,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       get imageAttachments() {
         return owner.imageAttachments;
       },
+      openJournal: (threadId, cursor3) => owner.historyCache.openJournal(threadId, cursor3),
+      advanceJournal: (threadId, seq) => owner.historyCache.advanceJournal(threadId, seq),
       invalidateThreadHistory: (threadId) => owner.historyCache.invalidateThread(threadId)
     });
     this.events = new CodexEventCarrier({
@@ -93540,8 +93579,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async cancel(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const threadId = nativeThreadId(sessionId);
-    const turnId = this.activeTurnId(threadId);
-    if (turnId !== void 0) await this.client.request("turn/interrupt", { threadId, turnId }, signal);
+    let turnId = this.activeTurnId(threadId);
+    if (!turnId) {
+      this.historyCache.invalidateThread(threadId);
+      turnId = (await this.readHistoryPage(threadId, { maxMessages: 1 }, signal, false)).activeTurnId;
+      if (!turnId) return failure2("bad-request", "No active CodeX turn was found. Reopen the session to refresh its status.");
+    }
+    signal.throwIfAborted();
+    await this.client.request("turn/interrupt", { threadId, turnId }, signal);
     this.historyCache.invalidateThread(threadId);
     return success2({ accepted: true });
   }
@@ -93568,13 +93613,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       blank: cursor3 < 0,
       modelSelection: this.modelSelection(sessionId, directory),
       lastPromptAt: session2.updatedAt || null,
-      asOfSeq: cursor3
+      asOfSeq: cursor3 + this.historyCache.journalOffset(threadId)
     })).projections);
   }
   async sessionPage(request2, signal) {
     const sessionId = sessionIdFromAddress2(record5(request2.address));
     try {
-      const page = await this.readHistoryPage(nativeThreadId(sessionId), {
+      const page = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq: optionalNonNegativeInteger(request2.beforeSeq),
         throughSeq: optionalInteger2(request2.throughSeq),
         maxMessages: optionalPositiveInteger2(request2.limit) ?? optionalPositiveInteger2(request2.maxMessages),
@@ -93592,7 +93637,16 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     for (const follow of this.follows) if (follow.threadId === threadId && follow.stepOpen) return follow.activeTurnId;
     return void 0;
   }
-  async readHistoryPage(threadId, page, signal) {
+  async readJournalPage(threadId, page, signal) {
+    const offset2 = this.historyCache.journalOffset(threadId);
+    const result = await this.readHistoryPage(threadId, {
+      ...page,
+      beforeSeq: page.beforeSeq === void 0 ? void 0 : Math.max(0, page.beforeSeq - offset2),
+      throughSeq: page.throughSeq === void 0 ? void 0 : Math.max(-1, page.throughSeq - offset2)
+    }, signal);
+    return shiftHistoryPage(result, offset2);
+  }
+  async readHistoryPage(threadId, page, signal, allowStale = true) {
     const turnWindow2 = normalizeVirtualHistoryTurnWindow(page.turnWindow);
     const boundedPage = {
       beforeSeq: page.beforeSeq,
@@ -93640,7 +93694,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           }
         } catch (error62) {
           if (!isLegacySessionHistoryUnsupported(error62)) {
-            if (!sharedSignal.aborted && !(error62 instanceof Error && errorCode(error62) === "RESPONSE_TOO_LARGE")) {
+            if (allowStale && !sharedSignal.aborted && !(error62 instanceof Error && errorCode(error62) === "RESPONSE_TOO_LARGE")) {
               const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage);
               if (stale !== void 0) return stale;
             }
@@ -93653,7 +93707,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           } catch (historyError) {
             const code = historyError instanceof Error ? errorCode(historyError) : void 0;
             if (!this.blankThreads.has(threadId) || code !== "CODEX_UPSTREAM_ERROR") {
-              if (!sharedSignal.aborted) {
+              if (allowStale && !sharedSignal.aborted) {
                 const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage);
                 if (stale !== void 0) return stale;
               }
@@ -93714,7 +93768,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const beforeSeq = optionalNonNegativeInteger(request2.beforeSeq);
     let history2;
     try {
-      history2 = await this.readHistoryPage(nativeThreadId(sessionId), {
+      history2 = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq,
         throughSeq: optionalInteger2(request2.throughSeq),
         maxMessages: optionalPositiveInteger2(request2.maxMessages) ?? optionalPositiveInteger2(request2.limit),

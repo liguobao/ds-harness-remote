@@ -32,6 +32,7 @@ import {
   itemEvents,
   itemText,
   sanitizedFileChanges,
+  shiftHistoryPage,
   toolResultContentReplacement,
   toolResultEvent,
 } from './virtual-history.js'
@@ -64,6 +65,8 @@ export interface CodexLiveProjectionContext {
   readonly pendingApprovals: Map<string, PendingApproval>
   readonly emitApproval: (input: { eventId: string; agentId: string; request: JsonRecord; }) => void
   readonly imageAttachments: Map<string, CodexImageAttachmentEntry>
+  readonly openJournal: (threadId: string, cursor: number) => number
+  readonly advanceJournal: (threadId: string, seq: number) => void
   readonly invalidateThreadHistory?: (threadId: string) => void
 }
 
@@ -99,7 +102,9 @@ export class CodexLiveProjection {
       throw error
     })
     const directoryPromise = this.context.models(signal).catch(() => undefined)
-    const [history, directory] = await Promise.all([historyPromise, directoryPromise])
+    const [page, directory] = await Promise.all([historyPromise, directoryPromise])
+    signal.throwIfAborted()
+    const history = shiftHistoryPage(page, this.context.openJournal(threadId, page.cursor))
     const queue = new AsyncValueQueue(signal)
     const follow: FollowState = {
       sessionId,
@@ -500,6 +505,7 @@ export class CodexLiveProjection {
     placement?: { replaceSeq: number },
   ): number {
     const seq = follow.nextSeq++
+    this.context.advanceJournal(follow.threadId, seq)
     const event: NativeEvent = {
       type,
       seq,

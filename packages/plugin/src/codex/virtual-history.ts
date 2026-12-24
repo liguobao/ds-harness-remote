@@ -58,6 +58,27 @@ export interface CodexNativeHistoryPage extends CodexPermissionSnapshot {
   activeTurnId?: string
 }
 
+// Keep cached Host pages in their original coordinates. The desktop journal
+// checks both the snapshot tail and adjacency across older page boundaries.
+export function shiftHistoryPage(page: CodexNativeHistoryPage, offset: number): CodexNativeHistoryPage {
+  if (offset === 0) return page
+  return {
+    ...page,
+    cursor: page.cursor + offset,
+    records: page.records.map(entry => {
+      const event = { ...entry.event, seq: entry.event.seq + offset }
+      if (event.sourceEventSeqs) event.sourceEventSeqs = event.sourceEventSeqs.map(seq => seq + offset)
+      const op = event.surfaceOp
+      if (op && op !== 'append') {
+        event.surfaceOp = 'startSeq' in op
+          ? { op: 'replace', startSeq: op.startSeq + offset, endSeq: op.endSeq + offset }
+          : { op: 'replace', start: op.start + offset, end: op.end + offset }
+      }
+      return { ...entry, event }
+    }),
+  }
+}
+
 export interface ToolEventView {
   for: 'call' | 'result'
   view: JsonRecord

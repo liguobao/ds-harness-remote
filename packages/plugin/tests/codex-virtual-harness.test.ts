@@ -324,6 +324,67 @@ describe('CodexVirtualHarness', () => {
     } })))
   })
 
+  it('keeps a contiguous desktop journal when a replacement connection reads fewer records than live events', async () => {
+    const cache = new CodexSessionHistoryCache()
+    const client = fakeCodex()
+    const host = { deviceId: 'host-1', name: 'Host' }
+    const controller = new AbortController()
+    const address = { kind: 'session', sessionId: 'codex:thr_1' }
+    const payload = { args: { request: { address } } }
+    const first = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    const second = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    try {
+      const stream = (await first.open('session/follow', payload, controller.signal))[Symbol.asyncIterator]()
+      const original = (await stream.next()).value
+      client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'turn_live', items: [] } } })
+      await stream.next()
+      const last = (await stream.next()).value.event.seq
+      expect(last).toBe(original.cursor + 2)
+      await first.close()
+      const resumed = (await second.open('session/follow', payload, controller.signal))[Symbol.asyncIterator]()
+      const snapshot = (await resumed.next()).value
+      expect(snapshot.cursor).toBe(last)
+      expect(snapshot.projections.asOfSeq).toBe(last)
+      expect(snapshot.records.at(-1).event.seq).toBe(last)
+      const page = await second.dispatch('session/page', {
+        args: { request: { address, beforeSeq: last, throughSeq: last } },
+      }, controller.signal)
+      expect(page).toMatchObject({ ok: true, value: { cursor: last, records: snapshot.records.slice(0, -1) } })
+      client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'turn_next', items: [] } } })
+      expect((await resumed.next()).value.event.seq).toBe(last + 1)
+    } finally {
+      controller.abort()
+      await first.close()
+      await second.close()
+    }
+  })
+
+  it('resolves Stop from fresh Host history after follow loss and never acknowledges a missing turn', async () => {
+    const turns = [{ id: 'old', status: 'inProgress', items: [] }]
+    const client = fakeCodex([{ id: 'thr_stop', cwd: '/workspace/repo', turns }])
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const sessionId = 'codex:thr_stop'
+    const cancel = () => target.dispatch('session/cancel', { args: { request: { sessionId } } }, signal)
+    try {
+      await target.open('session/follow', {
+        args: { request: { address: { kind: 'session', sessionId }, maxMessages: 1 } },
+      }, signal)
+      client.closeStream('thr_stop', 'failed')
+      client.request.mockRejectedValueOnce(new Error('Host unavailable'))
+      await expect(cancel()).resolves.toMatchObject({ ok: false })
+      expect(client.request.mock.calls.some(([method]) => method === 'turn/interrupt')).toBe(false)
+      turns[0]!.id = 'current'
+      await expect(cancel()).resolves.toMatchObject({ ok: true, value: { accepted: true } })
+      expect(client.request).toHaveBeenCalledWith('turn/interrupt', { threadId: 'thr_stop', turnId: 'current' }, signal)
+      turns[0]!.status = 'completed'
+      await expect(cancel()).resolves.toMatchObject({ ok: false })
+      expect(client.request.mock.calls.filter(([method]) => method === 'turn/interrupt')).toHaveLength(1)
+    } finally {
+      await target.close()
+    }
+  })
+
   it('projects persisted CodeX history and live frames into native session events', async () => {
     const client = fakeCodex()
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
