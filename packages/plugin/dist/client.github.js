@@ -7337,9 +7337,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteSidebarEntry:not(.isAccountRow){position:relative;z-index:0}",
       // Share the row with neighbouring actions. In Compact mode the portal
       // wrapper, rather than the entry itself, is the account row's flex item.
-      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow){min-width:76px;max-width:100%}",
-      "span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:76px;max-width:calc(100% - 104px);flex:0 1 auto}",
-      ".dshRemoteSidebarEntry.isWide.isActive{width:240px}",
+      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow){min-width:76px;flex:1 1 0}",
+      "span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:76px;flex:1 1 100%}",
+      // Reserve account controls only when the portal shares the row.
+      "span:not(:only-child):has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){max-width:calc(100% - 104px)}",
+      ".dshRemoteSidebarEntry.isWide.isActive.isAccountRow{width:100%}",
       ".dshRemoteComputerIcon{box-sizing:border-box;width:18px;height:18px;flex:0 0 18px;color:var(--dsw-alias-label-primary)}.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon{width:16px;height:16px;flex-basis:16px}",
       // Stretch the portal and button to the host account row without setting its height.
       "span:has(>.dshRemoteAccountEntry){display:flex;align-self:stretch;flex:none}",
