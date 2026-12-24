@@ -1,7 +1,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { MAX_SECURE_MESSAGE_BYTES, type PluginHttpCall } from '@ds-harness-remote/protocol'
 import { browserCookie, resolvePluginWebRuntime } from './dsh-web-upstream.js'
-import { BOT_ENDPOINT, validHttpEndpoint } from './plugin-http-policy.js'
+import {
+  BOT_ENDPOINT,
+  TIMELINE_EDIT_ENDPOINT,
+  TIMELINE_OWNER,
+  TIMELINE_PACKAGE,
+  TIMELINE_RPC_CHANNEL,
+  validHttpEndpoint,
+} from './plugin-http-policy.js'
 import { withSignal } from './plugin-route-dispatcher.js'
 import { RpcError } from './safe-error.js'
 
@@ -22,6 +29,7 @@ interface WebRoute {
 interface WebServer {
   ctx: Context
   exact: Map<string, WebRoute>
+  prefixes?: Map<string, WebRoute>
   register(route: WebRoute): () => void
   readResource?(req: Request, peer: unknown): Promise<Response>
 }
@@ -38,7 +46,7 @@ export function observeWebRoutes(ctx: Context): void {
   ctx.effect(() => {
     function register(this: WebServer, route: WebRoute) {
       const dispose = previous.call(this, route)
-      if (route.kind === 'exact' && this.ctx?.fiber) {
+      if ((route.kind === 'exact' || route.kind === 'prefix') && this.ctx?.fiber) {
         webOwners.set(route, { fiber: this.ctx.fiber, handler: route.handler ?? route.resource })
       }
       return dispose
@@ -99,16 +107,24 @@ export function httpOwners(ctx: Context, only?: string): Map<string, string> {
     }
   }
   const server = ctx.get('webServer', false) as WebServer | undefined
-  if (server?.exact instanceof Map) for (const [path, route] of server.exact) {
-    if (pathFilter && pathFilter !== path) continue
+  const addRoute = (path: string, route: WebRoute) => {
     const owner = webOwners.get(route)
-    if (!owner || typeof owner.handler !== 'function' || route.kind !== 'exact' || path !== route.path || owner.handler !== (route.handler ?? route.resource)
-      || (route.auth !== undefined && route.auth !== 'required')) continue
+    if (!owner || typeof owner.handler !== 'function' || path !== route.path || owner.handler !== (route.handler ?? route.resource)
+      || (route.auth !== undefined && route.auth !== 'required')) return
     const name = loaderName(ctx, owner.fiber)
-    if (!name) continue
+    if (!name) return
+    if (route.kind === 'prefix') {
+      if (path === TIMELINE_RPC_CHANNEL && name === TIMELINE_PACKAGE && (!pathFilter || pathFilter === TIMELINE_EDIT_ENDPOINT.split(' ')[2])) {
+        add(TIMELINE_EDIT_ENDPOINT, TIMELINE_OWNER)
+      }
+      return
+    }
+    if (route.kind !== 'exact' || (pathFilter && pathFilter !== path)) return
     // A bare WebServer handler has no method metadata. Never infer POST.
     for (const method of route.resource ? ['GET'] : route.methods ?? ['GET']) add(`web ${method} ${path}`, name)
   }
+  if (server?.exact instanceof Map) for (const [path, route] of server.exact) addRoute(path, route)
+  if (server?.prefixes instanceof Map) for (const [path, route] of server.prefixes) addRoute(path, route)
   return owners
 }
 
@@ -137,7 +153,10 @@ export async function dispatchHttp(ctx: Context, body: PluginHttpCall['body'], p
       new Request('http://127.0.0.1' + path, { ...init, headers }), peer), signal)
   } else {
     const server = ctx.get('webServer', false) as WebServer | undefined
-    const route = server?.exact.get(path)
+    const timelineChannel = body.endpoint === TIMELINE_EDIT_ENDPOINT
+      ? server?.prefixes?.get(TIMELINE_RPC_CHANNEL) ?? server?.exact.get(TIMELINE_RPC_CHANNEL)
+      : undefined
+    const route = server?.exact.get(path) ?? timelineChannel
     if (!route) refused()
     if (route.resource && server?.readResource && method === 'GET') {
       response = await withSignal(server.readResource(new Request('http://127.0.0.1' + path, { ...init, headers }), peer), signal)
@@ -145,7 +164,10 @@ export async function dispatchHttp(ctx: Context, body: PluginHttpCall['body'], p
       const runtime = resolvePluginWebRuntime(ctx)
       if (!runtime || !['127.0.0.1', '[::1]'].includes(runtime.origin.hostname)) refused()
       headers.set('cookie', await browserCookie(runtime, signal))
-      if (!allowed() || server?.exact.get(path) !== route) refused()
+      const current = route.kind === 'prefix'
+        ? server?.prefixes?.get(route.path) ?? server?.exact.get(route.path)
+        : server?.exact.get(route.path) ?? server?.prefixes?.get(route.path)
+      if (!allowed() || current !== route) refused()
       response = await fetch(new URL(path, runtime.origin), { ...init, headers })
     }
   }

@@ -625,6 +625,48 @@ describe('browser plugin route failure classification', () => {
       },
     ])
   })
+
+  it('forwards the fixed Timeline edit request to the connected Host and never writes to the local Host on refusal', async () => {
+    const forwarded: unknown[] = []
+    const local = vi.fn(async () => new Response('{}'))
+    let hostCode: string | undefined
+    const original = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'https://client.test/')
+      if (!url.pathname.includes('/ds-harness-remote/')) return local()
+      const { rpcId, method } = JSON.parse(String(init?.body)) as { rpcId: string; method: string }
+      const value = method === 'plugin.route.resolve' ? 'dsh-timeline'
+        : method === 'status'
+          ? { mode: 'remote', connected: true, connectedTargetDeviceId: 'target', remoteFeatures: { pluginRoute: true } }
+          : hostCode === undefined
+            ? (forwarded.push((JSON.parse(String(init?.body)) as { payload: unknown }).payload), {
+              status: 200,
+              json: { type: 'server-response', rpcId: 'rpc-1', result: { ok: true, value: { saved: true } } },
+            })
+            : { ok: false, error: { code: 'request-failed', message: 'rejected', details: { remoteCode: hostCode } } }
+      const result = method === 'plugin.route' && hostCode !== undefined
+        ? { ok: false, error: (value as { error: unknown }).error }
+        : { ok: true, value }
+      return Response.json({ type: 'server-response', rpcId, result })
+    })
+    const wrapped = createPluginRouteFetch(original, 'https://client.test/')
+    const envelope = { type: 'client-request', rpcId: 'rpc-1', method: 'edit', payload: { action: 'send' } }
+    const send = () => wrapped('timeline/edit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(envelope),
+    })
+    const response = await send()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ type: 'server-response', rpcId: 'rpc-1', result: { ok: true, value: { saved: true } } })
+    expect(forwarded).toEqual([{
+      route: 'plugin.http',
+      targetDeviceId: 'target',
+      body: { packageName: 'dsh-timeline', endpoint: 'web POST /timeline/edit', payload: envelope },
+    }])
+    hostCode = 'METHOD_NOT_ALLOWED'
+    expect((await send()).status).toBe(403)
+    expect(local).not.toHaveBeenCalled()
+  })
 })
 
 function remoteStatus(): Record<string, unknown> {

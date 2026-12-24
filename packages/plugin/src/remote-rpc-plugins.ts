@@ -1,6 +1,6 @@
 import type { PluginHttpCall } from '@ds-harness-remote/protocol'
 import { dispatchHttp, httpOwners } from './plugin-http.js'
-import { BOT_ENDPOINT, validHttpEndpoint } from './plugin-http-policy.js'
+import { BOT_ENDPOINT, TIMELINE_EDIT_ENDPOINT, TIMELINE_OWNER, validHttpEndpoint } from './plugin-http-policy.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { isValidAdditionalRemoteRpcEndpoint, MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, RESERVED_REMOTE_RPC_NAMESPACES } from './remote-rpc-allowlist.js'
@@ -123,7 +123,7 @@ export class RemoteRpcCatalog {
       endpoints.push(endpoint)
       groups.set(name, endpoints)
     }
-    for (const [endpoint, name] of this.http()) add(endpoint, name)
+    for (const [endpoint, name] of this.http()) if (endpoint !== TIMELINE_EDIT_ENDPOINT) add(endpoint, name)
     try {
       const registry = this.gatewayContext().get('typert') as Registry
       for (const d of registry.local.list()) {
@@ -159,7 +159,9 @@ export class RemoteRpcPolicy {
   allowsHttp(name: string, endpoint: string): boolean {
     const allowed = endpoint === BOT_ENDPOINT
       ? this.dsBotEnabled && name === 'ds-bot'
-      : this.owners.get(endpoint) === name
+      : endpoint === TIMELINE_EDIT_ENDPOINT
+        ? name === TIMELINE_OWNER
+        : this.owners.get(endpoint) === name
     return allowed && this.catalog?.http(endpoint).get(endpoint) === name
   }
 

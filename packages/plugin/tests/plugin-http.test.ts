@@ -4,6 +4,7 @@ import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/ds
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { observeWebRoutes } from '../src/plugin-http.js'
+import { TIMELINE_EDIT_ENDPOINT, TIMELINE_OWNER, TIMELINE_PACKAGE } from '../src/plugin-http-policy.js'
 import { PluginRouteBridge } from '../src/plugin-route-bridge.js'
 import { createPluginRouteFetch } from '../src/plugin-route-client.js'
 import { RemoteRpcCatalog, RemoteRpcPolicy, storedRemoteRpcPlugins } from '../src/remote-rpc-plugins.js'
@@ -12,15 +13,26 @@ const packageName = 'sample-notes'
 const endpoint = 'fetch POST /api/notes/list'
 const web = 'web GET /notes/summary'
 
+interface TestRoute {
+  path: string
+  kind: string
+  resource?: () => Promise<Response>
+  auth?: unknown
+  handler?: unknown
+  methods?: string[]
+}
+
 class TestWebServer extends Service {
-  readonly exact = new Map<string, { path: string; kind: string; resource: () => Promise<Response> }>()
+  readonly exact = new Map<string, TestRoute>()
+  readonly prefixes = new Map<string, TestRoute>()
   constructor(ctx: Context) { super(ctx, 'webServer') }
-  register(route: { path: string; kind: string; resource: () => Promise<Response> }) {
-    this.exact.set(route.path, route)
-    return () => { this.exact.delete(route.path) }
+  register(route: TestRoute) {
+    const table = route.kind === 'prefix' ? this.prefixes : this.exact
+    table.set(route.path, route)
+    return () => { table.delete(route.path) }
   }
   readResource(req: Request) {
-    return this.exact.get(new URL(req.url).pathname)!.resource()
+    return this.exact.get(new URL(req.url).pathname)!.resource!()
   }
 }
 
@@ -123,6 +135,86 @@ describe('package-scoped plugin HTTP', () => {
     } finally {
       await ctx.fiber.dispose()
       expect(server.register).toBe(register)
+    }
+  })
+
+  it('forwards only the fixed official Timeline edit channel to authenticated loopback', async () => {
+    const ctx = new Context()
+    const requests: Array<{ path: string; cookie?: string; body: unknown }> = []
+    const listener = createServer((request, response) => {
+      let raw = ''
+      request.on('data', chunk => { raw += chunk })
+      request.on('end', () => {
+        const body: unknown = JSON.parse(raw)
+        requests.push({ path: request.url!, cookie: request.headers.cookie, body })
+        if (request.headers.cookie !== 'session=fixture') return response.writeHead(401).end()
+        const envelope = body as { rpcId?: string; method?: string; payload?: unknown }
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          type: 'server-response',
+          rpcId: envelope.rpcId,
+          result: { ok: true, value: { method: envelope.method, payload: envelope.payload } },
+        }))
+      })
+    })
+    await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = listener.address()
+      if (!address || typeof address === 'string') throw new Error('missing loopback port')
+      const origin = 'http://127.0.0.1:' + address.port
+      const server = new TestWebServer(ctx)
+      Object.assign(server, { getOrigin: () => origin })
+      const options = { name: TIMELINE_PACKAGE, disabled: false }
+      ctx.provide('loader', { locate: () => 'timeline', resolve: () => ({ options }) })
+      ctx.provide('connection', {
+        authenticatedUrl: () => origin,
+        authorizeIndex: (_: unknown, response: { writeHead(status: number, headers: object): void }) => {
+          response.writeHead(303, { 'set-cookie': 'session=fixture' })
+        },
+        requestRejection: () => undefined,
+      })
+      observeWebRoutes(ctx)
+      const handler = vi.fn()
+      const fiber = ctx.plugin((c: Context) => {
+        c.effect(() => (c.get('webServer') as unknown as TestWebServer).register({
+          path: '/timeline', kind: 'prefix', auth: 'required', handler,
+        }), 'timeline')
+      })
+      await fiber.await()
+      const catalog = new RemoteRpcCatalog(ctx)
+      const policy = new RemoteRpcPolicy([], [], catalog)
+      const signal = new AbortController().signal
+      const owner = { principal: { kind: 'owner' }, signal }
+      const envelope = { type: 'client-request', rpcId: 'rpc-1', method: 'edit', payload: { action: 'send' } }
+      const dispatch = (name = TIMELINE_OWNER, peer = owner) => catalog.dispatch(
+        { packageName: name, endpoint: TIMELINE_EDIT_ENDPOINT, payload: envelope },
+        peer,
+        () => policy.allowsHttp(name, TIMELINE_EDIT_ENDPOINT),
+        signal,
+      )
+      expect(catalog.list()).toEqual([])
+      expect(catalog.http(TIMELINE_EDIT_ENDPOINT).get(TIMELINE_EDIT_ENDPOINT)).toBe(TIMELINE_OWNER)
+      expect(catalog.http('web POST /timeline/other').size).toBe(0)
+      expect(policy.allowsHttp(TIMELINE_OWNER, TIMELINE_EDIT_ENDPOINT)).toBe(true)
+      expect(policy.allowsHttp(packageName, TIMELINE_EDIT_ENDPOINT)).toBe(false)
+      expect(await dispatch()).toEqual({
+        status: 200,
+        json: { type: 'server-response', rpcId: 'rpc-1', result: { ok: true, value: { method: 'edit', payload: { action: 'send' } } } },
+      })
+      expect(requests).toEqual([{ path: '/timeline/edit', cookie: 'session=fixture', body: envelope }])
+      await expect(dispatch(TIMELINE_OWNER, { principal: { kind: 'guest' }, signal }))
+        .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      options.name = 'replacement'
+      expect(policy.allowsHttp(TIMELINE_OWNER, TIMELINE_EDIT_ENDPOINT)).toBe(false)
+      await expect(dispatch()).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      options.name = TIMELINE_PACKAGE
+      expect(policy.allowsHttp(TIMELINE_OWNER, TIMELINE_EDIT_ENDPOINT)).toBe(true)
+      await fiber.dispose()
+      expect(policy.allowsHttp(TIMELINE_OWNER, TIMELINE_EDIT_ENDPOINT)).toBe(false)
+      expect(handler).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+      listener.closeAllConnections()
+      await new Promise<void>(resolve => listener.close(() => resolve()))
     }
   })
 

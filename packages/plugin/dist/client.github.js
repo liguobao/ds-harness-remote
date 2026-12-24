@@ -5664,9 +5664,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   ]);
 
   // packages/plugin/src/plugin-http-policy.ts
-  var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
+  var BOT_ENDPOINT = "fetch POST /api/bot", TIMELINE_EDIT_ENDPOINT = "web POST /timeline/edit";
+  var marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
   function validHttpEndpoint(key) {
-    if (key === BOT_ENDPOINT) return !0;
+    if (key === BOT_ENDPOINT || key === TIMELINE_EDIT_ENDPOINT) return !0;
     if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return !1;
     let [kind, method, path] = key.split(" ");
     if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return !1;
