@@ -155,12 +155,12 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       emitApproval: input => owner.events.emitApproval(input),
       modelSelection: sessionId => owner.promptCommands.modelSelection(sessionId),
       permissionsProjection: sessionId => owner.promptCommands.permissionsProjection(sessionId),
-      permissionSelection: sessionId => owner.promptCommands.permissionSelection(sessionId),
       rememberOpenedSession: sessionId => owner.workspaceSessions.rememberOpenedSession(sessionId),
       syncSessionCache: (session, appendedEvent) => owner.history.syncSessionCache(session, appendedEvent),
     })
 
     this.promptCommands = new AcpPromptCommands({
+      isClosed: () => owner.closed,
       client: this.client,
       backend: this.backend,
       sessions: this.sessions,
@@ -229,10 +229,6 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
 
   selectWorkspace(workspaceId: string): Promise<AcpVirtualWorkspaceView> {
     return this.workspaceSessions.selectWorkspace(workspaceId)
-  }
-
-  selectVerifiedSession(workspaceId: string, sessionId: string): AcpVirtualWorkspaceView {
-    return this.workspaceSessions.selectVerifiedSession(workspaceId, sessionId)
   }
 
   selectOrCreateWorkspace(path: string, title?: string): Promise<AcpVirtualWorkspaceView> {

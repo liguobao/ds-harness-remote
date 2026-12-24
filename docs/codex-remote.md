@@ -65,6 +65,19 @@ Remote 仅给自身 App Server 设置零空闲卸载延迟，不改变桌面端�
 可见 Workspace 优先来自 Codex App Server 的 `project/list`。当该接口不可用或没有可用根目录时，
 Host 可以使用 `thread/list` 已返回的绝对 `cwd` 精确生成只读后备 Workspace。
 
+默认只显示授权工作区内的会话。在 Host 进程启动前设置环境变量
+`DSH_REMOTE_CODEX_INCLUDE_PROJECTLESS=1`，可让已授权的远程设备查看和续聊本机
+Codex 交互会话目录中未归档的非项目对话。仅在愿意与已配对设备共享这些对话时启用。
+每次打开时重新核对会话 ID 和工作目录，保留受保护路径检查。该选项不会将会话目录
+注册为项目，也不为文件浏览、终端或新建会话添加工作区。工作目录恰好为用户主目录的
+旧对话仅支持预览，不允许续聊。取消变量并重启 Host 即恢复默认。
+
+Go 默认不列出归档会话。可在 Host 设置 `DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS=1`，将授权工作区内
+的归档对话以只读条目合并到历史列表。归档条目有独立的预览标识，不能用它续聊或取消归档。
+
+Go 在线历史列表会遍历分页并按最后活跃时间倒序排列。优先使用 Codex App Server
+的状态数据库列表，旧版服务拒绝首个请求时回退到普通列表。移动端离线缓存仍由客户端管理。
+
 新增 Workspace 通过固定白名单中的 `project/create` 写入 Codex 项目目录。Host 只接受单个现存绝对
 目录，并在调用 App Server 前执行 `realpath` 和目录类型校验；成功后 Client 重新读取 `project/list`，
 不会把项目写入 DSH Workspace 存储。后备 Workspace 不支持此创建流程。

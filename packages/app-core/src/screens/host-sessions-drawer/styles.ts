@@ -22,6 +22,10 @@ export const createStyles = (colors: ThemeColors) =>
     overlayCapped: { backgroundColor: colors.modalBackdrop },
     drawer: { flex: 1, width: '100%', maxWidth: '100%', backgroundColor: colors.background, overflow: 'hidden' },
     overlayDrawerShell: { flex: 1, width: '100%', maxWidth: '100%', backgroundColor: colors.background },
+    drawerEdgeBorder: {
+      borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+    },
     drawerCapped: {
       borderTopRightRadius: radius.xl,
       borderBottomRightRadius: radius.xl,

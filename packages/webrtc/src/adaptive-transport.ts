@@ -55,6 +55,8 @@ export interface AdaptiveTransportOptions {
   failOnWebRtcFallback?: boolean
   onParallelConnections?: () => void
   onConnectAccepted?: (info: { parallelConnections: boolean; turnAvailable: boolean }) => void
+  /** Report only a selected Relay path, never a spare assignment or its attach ticket. */
+  onRelayPath?: (phase: 'starting' | 'ready', relay: NonNullable<AdaptiveConnectionDetails['relay']>) => void
   onWebRtcStarted?: (timeoutMs: number) => void
   forceRelay?: boolean
   /** Select Relay for initial setup only on routes that do not request LAN; LAN always negotiates WebRTC first. */
@@ -248,19 +250,28 @@ export class AdaptiveTransport extends BaseTransport {
     return this.parallelConnectionsSupported
   }
 
+  private relayPath(phase: 'starting' | 'ready'): AdaptiveConnectionDetails['relay'] {
+    if (this.selected !== 'relay') return
+    const assignment = this.relayAssignment
+    if (assignment?.relayEndpoint === undefined) {
+      return this.socket?.readyState === WebSocket.OPEN ? { path: 'control' } : undefined
+    }
+    if (phase === 'ready' && (!this.dataReady || this.dataSocket?.readyState !== WebSocket.OPEN)) return
+    // React Native's URL.host does not support WebSocket URLs.
+    const host = assignment.relayEndpoint.match(/^wss?:\/\/(?:[^/?#]*@)?([^@/?#]+)/i)?.[1]
+    return { path: 'node', host, id: assignment.relayNodeId }
+  }
+
+  private reportRelayPath(phase: 'starting' | 'ready'): void {
+    if (!this.options.onRelayPath) return
+    const relay = this.relayPath(phase)
+    if (!relay) return
+    try { this.options.onRelayPath(phase, relay) } catch { /* Diagnostics cannot interrupt transport selection. */ }
+  }
+
   async connectionDetails(): Promise<AdaptiveConnectionDetails> {
     const remainingMs = this.lease?.remainingMs()
-    const assignment = this.relayAssignment
-    let relay: AdaptiveConnectionDetails['relay']
-    if (this.selected === 'relay') {
-      if (assignment?.relayEndpoint === undefined) {
-        if (this.socket?.readyState === WebSocket.OPEN) relay = { path: 'control' }
-      } else if (this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN) {
-        // React Native's URL.host does not support WebSocket URLs.
-        const host = assignment.relayEndpoint.match(/^wss?:\/\/(?:[^/?#]*@)?([^@/?#]+)/i)?.[1]
-        relay = { path: 'node', host, id: assignment.relayNodeId }
-      }
-    }
+    const relay = this.relayPath('ready')
     return {
       ...(this.connectionId === undefined ? {} : { connectionId: this.connectionId }),
       ...(this.connectedAt === undefined ? {} : { connectedAt: this.connectedAt }),
@@ -509,6 +520,7 @@ export class AdaptiveTransport extends BaseTransport {
     }
     this.selected = selected
     if (selected === 'relay' && this.relayAssignment !== undefined) {
+      this.reportRelayPath('starting')
       await this.openDataSocket(this.relayAssignment)
     }
     const turnNode = selected === 'turn' ? this.rtc?.selectedRelayUrl() : undefined
@@ -519,6 +531,7 @@ export class AdaptiveTransport extends BaseTransport {
       ...(turnNode === undefined ? {} : { turnNode }),
     } satisfies TransportSelectedPayload)
     this.finishConnection()
+    if (selected === 'relay') this.reportRelayPath('ready')
   }
 
   private negotiatedTransports(): Array<'lan' | 'p2p' | 'turn' | 'relay'> {

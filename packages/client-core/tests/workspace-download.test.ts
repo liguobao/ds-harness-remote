@@ -57,6 +57,32 @@ describe('workspace download client', () => {
     expect(overLimit.write).not.toHaveBeenCalled()
   })
 
+  it('rechecks the Server-provided relay limit after switching from P2P to Relay', async () => {
+    const limit = 100 * mib
+    const totalBytes = limit + 1
+    let mode = 'P2P'
+    const rpc = vi.fn(async (method: string) => {
+      if (method === 'workspace.download.open') return { transferId, totalBytes }
+      if (method === 'workspace.download.close') return {}
+      mode = 'Relay'
+      return {
+        kind: 'workspace.binary.chunk',
+        transferId,
+        index: 0,
+        data: new Uint8Array(HARNESS_API_TRANSFER_CHUNK_BYTES),
+      }
+    })
+    const downloads = new WorkspaceDownloads({ rpc, getStats: () => ({ mode }) } as unknown as RemoteClientCore, [
+      WORKSPACE_DOWNLOAD_CAPABILITY,
+      'workspace.upload.relay.max.104857600.v1',
+    ])
+    const write = vi.fn()
+    await expect(downloads.stream({ ...request }, write)).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+    expect(write).not.toHaveBeenCalled()
+    expect(rpc.mock.calls.filter(([method]) => method === 'workspace.download.open')).toHaveLength(1)
+    expect(rpc.mock.calls.at(-1)?.[0]).toBe('workspace.download.close')
+  })
+
   it('checks negotiated sizes, path changes, aborts and malformed chunks before passing bytes to the sink', async () => {
     await runScenarios([
       { name: 'direct above 100 MiB', mode: 'LAN', totalBytes: 101 * mib, error: 'RPC_ABORTED', writes: 1 },

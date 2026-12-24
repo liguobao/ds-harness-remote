@@ -789,17 +789,24 @@ export class AcpRemoteGateway {
       const requestedBackend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
       const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend)
       assertCurrent()
+      // Keep activity local to the Host. Older clients consume the same rows.
+      const activity = new Map<string, number>()
+      const byActivity = (a: { path: string }, b: { path: string }) =>
+        (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0)
       const merged = new Map<string, { path: string; title: string; sessionCount?: number }>()
       for (const item of persisted) {
         const canonical = await this.requireExistingDirectory(item.path).catch(() => undefined)
         assertCurrent()
         if (!canonical || deletedPaths.has(canonical)) continue
+        activity.set(canonical, Date.parse(item.updatedAt) || 0)
         merged.set(canonical, { path: canonical, title: item.title ?? (basename(canonical) || 'workspace') })
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend)
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue
+          const updatedAt = Date.parse(item.updatedAt ?? '') || 0
+          if (updatedAt > (activity.get(item.cwd) ?? 0)) activity.set(item.cwd, updatedAt)
           if (!merged.has(item.cwd)) {
             merged.set(item.cwd, { path: item.cwd, title: basename(item.cwd) || 'workspace' })
           }
@@ -814,7 +821,7 @@ export class AcpRemoteGateway {
           }
           return [...defaultCandidates].map(path => ({ path, title: basename(path) || 'workspace' }))
         }
-        return [...merged.values()]
+        return [...merged.values()].sort(byActivity)
       }
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
@@ -845,6 +852,8 @@ export class AcpRemoteGateway {
           try {
             const sessions = await discoverAntigravitySessions(entry.path, 100)
             sessionCount = sessions.length
+            const latest = sessions[0]?.updatedAt
+            if (latest !== undefined && latest > (activity.get(entry.path) ?? 0)) activity.set(entry.path, latest)
           } catch {
             // ignore
           }
@@ -855,7 +864,7 @@ export class AcpRemoteGateway {
           ...(sessionCount > 0 ? { sessionCount } : {}),
         }
       }))
-      return results
+      return results.sort(byActivity)
     }
 
     if (call.method === 'dsh/sessionList') {
@@ -1310,6 +1319,8 @@ export class AcpRemoteGateway {
         throw new RpcError('INVALID_MESSAGE', 'Unknown permission preset.')
       }
       const backend = typeof call.params.backend === 'string' ? call.params.backend : this.sessionBackends.get(sessionId!)
+      const boundBackend = this.sessionBackends.get(sessionId!)
+      if (boundBackend !== undefined && boundBackend !== backend) throw new RpcError('INVALID_MESSAGE', 'The ACP session backend does not match.')
       const client = backend === undefined ? undefined : this.backendInstances.get(backend)?.client
       if (backend !== undefined && client?.isSessionLoaded?.(sessionId!) === false) {
         const cwd = await this.catalogSessionCwd(backend, sessionId!)
@@ -1317,21 +1328,22 @@ export class AcpRemoteGateway {
         await client.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
         assertCurrent()
       }
-      this.sessionPermissions.set(sessionId!, preset)
-      await this.workspaceStore.setSessionPermission(sessionId!, preset)
-      assertCurrent()
-      if (backend) {
-        const token = client?.sessionLoadToken?.(sessionId!)
-        if (token) this.appliedPermissionPresets.delete(token)
-        try {
-          await this.syncPermissionModeIfCompatible(backend, sessionId!, preset)
-          assertCurrent()
-          if (token) this.appliedPermissionPresets.set(token, preset)
-        } catch (error) {
-          if (client?.sessionLoadToken) throw error
-        } finally {
-          this.invalidateSessionHistory(sessionId!)
-        }
+      // Revoke automatic decisions immediately. Never grant them before
+      // a compatible native mode switch has succeeded.
+      if (preset === 'workspace-write') this.sessionPermissions.set(sessionId!, preset)
+      const token = client?.sessionLoadToken?.(sessionId!)
+      if (token) this.appliedPermissionPresets.delete(token)
+      try {
+        if (preset === 'workspace-write') await this.workspaceStore.setSessionPermission(sessionId!, preset)
+        assertCurrent()
+        if (backend) await this.syncPermissionModeIfCompatible(backend, sessionId!, preset)
+        assertCurrent()
+        if (preset === 'danger-full-access') await this.workspaceStore.setSessionPermission(sessionId!, preset)
+        assertCurrent()
+        this.sessionPermissions.set(sessionId!, preset)
+        if (token) this.appliedPermissionPresets.set(token, preset)
+      } finally {
+        this.invalidateSessionHistory(sessionId!)
       }
       return { preset }
     }
@@ -2994,7 +3006,10 @@ export class AcpRemoteGateway {
       ? ['auto', 'bypassPermissions', 'yolo', 'full-auto', 'accept-edits', 'acceptEdits'].find(id => ids.includes(id))
       : ids.find(id => id === 'default')
     if (target && target !== current) {
-      await client.call('session/set_mode', { sessionId, modeId: target })
+      const result = await client.call('session/set_mode', { sessionId, modeId: target })
+      if (isRecord(result) && typeof result.currentModeId === 'string' && result.currentModeId !== target) {
+        throw new RpcError('CURSOR_UPSTREAM_ERROR', 'The ACP backend did not apply the requested mode.')
+      }
     }
   }
 

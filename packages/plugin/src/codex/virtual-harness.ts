@@ -39,6 +39,7 @@ import {
   CODEX_DEFAULT_PERMISSION,
   CODEX_IMAGE_ATTACHMENT_PREFIX,
   codexImageLimitsProjection,
+  codexPermissionCatalog,
   codexPermissionsProjection,
   codexPromptInput,
   fail,
@@ -64,6 +65,7 @@ import {
   isCodexNativeHistoryPage,
   paginateCodexNativeHistory,
   projectCodexNativeHistory,
+  shiftHistoryPage,
 } from './virtual-history.js'
 import { CodexLiveProjection } from './virtual-live.js'
 import type { CodexUsageState } from './virtual-usage.js'
@@ -155,6 +157,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       get pendingApprovals() { return owner.pendingApprovals },
       emitApproval: (...args) => owner.events.emitApproval(...args),
       get imageAttachments() { return owner.imageAttachments },
+      openJournal: (threadId, cursor) => owner.historyCache.openJournal(threadId, cursor),
+      advanceJournal: (threadId, seq) => owner.historyCache.advanceJournal(threadId, seq),
       invalidateThreadHistory: threadId => owner.historyCache.invalidateThread(threadId),
     })
     this.events = new CodexEventCarrier({
@@ -329,6 +333,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'directoryPicker/list': return business(await this.listDirectory(requestArg(args), signal))
         case 'skills/list': return business(success({ items: [] }))
         case 'job/kill': return this.hostCarrier === undefined ? business(success({ outcome: 'already-finished' })) : await this.hostCarrier.dispatch(endpoint, payload, signal)
+        case 'permissionPresets/catalog': return ok(codexPermissionCatalog())
         case 'commands/list': return ok(this.commandList(args))
         case 'commands/execute': return ok(await this.executeCommand(args, signal))
         default: return this.hostCarrier === undefined
@@ -483,12 +488,13 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(args.agentId, 'agentId')
     const threadId = nativeThreadId(sessionId)
     const line = requiredString(args.line, 'command line').trim()
-    if (!Array.isArray(args.images)) throw new Error('The CodeX command image list is required.')
+    const lists = [args.attachments, args.images].filter(value => value !== undefined)
+    if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error('The CodeX command attachment list is required.')
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
     if (match === null) return undefined
 
     const commandId = `codex-permission:${++this.commandSeq}`
-    if (args.images.length > 0) return {
+    if (lists.some(list => list.length > 0)) return {
       commandId,
       result: { kind: 'error', text: 'CodeX Remote permission commands do not accept attachments.' },
     }
@@ -506,8 +512,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     const result = await this.client.request('thread/resume', { threadId, permissionPreset: requested }, signal)
     const effective = codexPermissionPresetFromResponse(result)
-    if (effective === undefined) throw new Error('The Host did not confirm the CodeX permission preset.')
     this.setPermissionSelection(sessionId, effective)
+    if (effective === undefined) throw new Error('The Host did not confirm the CodeX permission preset.')
     if (effective !== requested) throw new Error('The Host did not apply the requested CodeX permission preset.')
     return { commandId, result: { kind: 'success', text: `preset ${effective}` } }
   }
@@ -721,14 +727,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       model: selection.model,
       permissionPreset: requestedPreset,
     }, signal))
-    const permissionPreset = codexPermissionPresetFromResponse(result) ?? requestedPreset
+    const permissionPreset = codexPermissionPresetFromResponse(result)
     const thread = { ...record(result.thread), cwd, turns: array(record(result.thread).turns) }
     const projected = projectCodexThread(thread)
     if (projected === undefined) return failure('internal', 'CodeX returned an invalid Thread.')
     this.pendingThreads.set(projected.nativeId, thread)
     this.blankThreads.add(projected.nativeId)
     this.selectedModels.set(projected.id, selection)
-    this.selectedPermissions.set(projected.id, permissionPreset)
+    if (permissionPreset !== undefined) this.selectedPermissions.set(projected.id, permissionPreset)
     // A new Thread is not materialized in the upstream index until its first
     // user message. Do not make the create response wait for a full
     // project/thread rescan that cannot observe the new Thread yet. The
@@ -791,17 +797,17 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         }
       })()
     const selection = knownSelection ?? this.modelSelection(sessionId, await this.models(signal))
-    let selectedPermission = this.permissionSelection(sessionId)
     const isFreshBlankThread = this.blankThreads.has(threadId) || this.pendingThreads.has(threadId)
     if (!isFreshBlankThread) {
       const resumeResult = await this.client.request('thread/resume', {
         threadId,
         model: selection.model,
       }, signal)
-      const serverPreset = codexPermissionPresetFromResponse(resumeResult)
-      if (selectedPermission === undefined && serverPreset !== undefined) {
-        selectedPermission = serverPreset
-        this.setPermissionSelection(sessionId, serverPreset)
+      // An already-loaded thread can return only its metadata. A reported
+      // policy supersedes the display cache, even when it has no matching preset.
+      const settings = record(resumeResult)
+      if (['approvalPolicy', 'sandbox', 'sandboxPolicy', 'threadSettings'].some(key => Object.hasOwn(settings, key))) {
+        this.setPermissionSelection(sessionId, codexPermissionPresetFromResponse(settings))
       }
     }
     this.pendingRequestIds.set(sessionId, string(request.requestId) ?? '')
@@ -820,7 +826,6 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         threadId,
         input,
         ...codexModelParams(selection),
-        ...(selectedPermission === undefined ? {} : { permissionPreset: selectedPermission }),
       }, signal)
     }
     this.blankThreads.delete(threadId)
@@ -861,8 +866,16 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private async cancel(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const threadId = nativeThreadId(sessionId)
-    const turnId = this.activeTurnId(threadId)
-    if (turnId !== undefined) await this.client.request('turn/interrupt', { threadId, turnId }, signal)
+    let turnId = this.activeTurnId(threadId)
+    if (!turnId) {
+      // A failed follow can be gone by the time the user presses Stop.
+      // Never use stale display history to target an interrupt.
+      this.historyCache.invalidateThread(threadId)
+      turnId = (await this.readHistoryPage(threadId, { maxMessages: 1 }, signal, false)).activeTurnId
+      if (!turnId) return failure('bad-request', 'No active CodeX turn was found. Reopen the session to refresh its status.')
+    }
+    signal.throwIfAborted()
+    await this.client.request('turn/interrupt', { threadId, turnId }, signal)
     this.historyCache.invalidateThread(threadId)
     return success({ accepted: true })
   }
@@ -891,14 +904,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       blank: cursor < 0,
       modelSelection: this.modelSelection(sessionId, directory),
       lastPromptAt: session.updatedAt || null,
-      asOfSeq: cursor,
+      asOfSeq: cursor + this.historyCache.journalOffset(threadId),
     })).projections)
   }
 
   private async sessionPage(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = sessionIdFromAddress(record(request.address))
     try {
-      const page = await this.readHistoryPage(nativeThreadId(sessionId), {
+      const page = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq: optionalNonNegativeInteger(request.beforeSeq),
         throughSeq: optionalInteger(request.throughSeq),
         maxMessages: optionalPositiveInteger(request.limit) ?? optionalPositiveInteger(request.maxMessages),
@@ -918,10 +931,25 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return undefined
   }
 
+  private async readJournalPage(
+    threadId: string,
+    page: { beforeSeq?: number; throughSeq?: number; maxMessages?: number; turnWindow?: VirtualHistoryTurnWindow },
+    signal?: AbortSignal,
+  ): Promise<CodexNativeHistoryPage> {
+    const offset = this.historyCache.journalOffset(threadId)
+    const result = await this.readHistoryPage(threadId, {
+      ...page,
+      beforeSeq: page.beforeSeq === undefined ? undefined : Math.max(0, page.beforeSeq - offset),
+      throughSeq: page.throughSeq === undefined ? undefined : Math.max(-1, page.throughSeq - offset),
+    }, signal)
+    return shiftHistoryPage(result, offset)
+  }
+
   private async readHistoryPage(
     threadId: string,
     page: { beforeSeq?: number; throughSeq?: number; maxMessages?: number; turnWindow?: VirtualHistoryTurnWindow },
     signal?: AbortSignal,
+    allowStale = true,
   ): Promise<CodexNativeHistoryPage> {
     const turnWindow = normalizeVirtualHistoryTurnWindow(page.turnWindow)
     const boundedPage = {
@@ -974,7 +1002,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
           }
         } catch (error) {
           if (!isLegacySessionHistoryUnsupported(error)) {
-            if (!sharedSignal.aborted && !(error instanceof Error && errorCode(error) === 'RESPONSE_TOO_LARGE')) {
+            if (allowStale && !sharedSignal.aborted && !(error instanceof Error && errorCode(error) === 'RESPONSE_TOO_LARGE')) {
               const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage)
               if (stale !== undefined) return stale
             }
@@ -991,7 +1019,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
             // or disconnect) may be projected as its empty baseline.
             const code = historyError instanceof Error ? errorCode(historyError) : undefined
             if (!this.blankThreads.has(threadId) || code !== 'CODEX_UPSTREAM_ERROR') {
-              if (!sharedSignal.aborted) {
+              if (allowStale && !sharedSignal.aborted) {
                 const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage)
                 if (stale !== undefined) return stale
               }
@@ -1055,7 +1083,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const beforeSeq = optionalNonNegativeInteger(request.beforeSeq)
     let history: CodexNativeHistoryPage
     try {
-      history = await this.readHistoryPage(nativeThreadId(sessionId), {
+      history = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq,
         throughSeq: optionalInteger(request.throughSeq),
         maxMessages: optionalPositiveInteger(request.maxMessages) ?? optionalPositiveInteger(request.limit),

@@ -22,6 +22,21 @@ it('preserves native ACP thoughts as reasoning before the answer', () => {
   }) }))
 })
 
+it('keeps distinct ACP message IDs in separate steps and merges a final snapshot with its chunks', () => {
+  const events = acpHistoryEvents([
+    update('s', { sessionUpdate: 'agent_message_chunk', messageId: 'a', text: 'one' }),
+    update('s', { sessionUpdate: 'agent_message', messageId: 'a', text: 'one more' }),
+    update('s', { sessionUpdate: 'agent_message', messageId: 'b', text: 'one more' }),
+    update('s', { sessionUpdate: 'tool_call', toolCallId: 'tool', status: 'completed' }),
+    update('s', { sessionUpdate: 'agent_message_chunk', messageId: 'c', text: 'done' }),
+  ], 's', 'claude') as Array<{ event: { type: string; data: unknown } }>
+  expect(events.filter(row => row.event.type === 'assistant/message').map(row => row.event.data)).toMatchObject([
+    { step: 1, acpMessageId: 'a', message: { content: [{ text: 'one more' }] } },
+    { step: 2, acpMessageId: 'b', message: { content: [{ text: 'one more' }] } },
+    { step: 3, acpMessageId: 'c', message: { content: [{ text: 'done' }] } },
+  ])
+})
+
 function calls(events: unknown[]): Array<Record<string, unknown>> {
   return (events as Array<{ event: { type: string; data: Record<string, unknown> } }>)
     .filter(row => row.event.type === 'tool/call')

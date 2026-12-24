@@ -696,6 +696,12 @@ describe('ClientModeRuntime Host account control', () => {
               remoteGateway: true,
               maxUploadBytes: 100 * 1024 * 1024,
             })
+            client.rpc.mockResolvedValueOnce({
+              capabilities: ['transport.relay', 'harness.remote.v1', 'harness.remote.transfer.v1'],
+            })
+            const legacyHost = await probeRemoteHostFeatures(client as never, '0.4.19')
+            expect(legacyHost.remoteGateway).toBe(true)
+            expect(legacyHost).not.toHaveProperty('maxUploadBytes')
           },
         },
       ],
@@ -927,6 +933,7 @@ describe('ClientModeRuntime Host account control', () => {
           await runtime.start()
           connect('host-1')
           const workspaces = await runtime.listCodexWorkspaces('host-1')
+          expect(workspaces.map(row => row.path)).toEqual(['/srv/other', '/srv/repo'])
           const repo = workspaces.find(workspace => workspace.path === '/srv/repo')!
           await runtime.openCodexWorkspace('host-1', repo.workspaceId)
           const history = await state.codexVirtual.dispatch('session/history', { args: { request: { sessionId: 'codex:older' as never } } }, new AbortController().signal)
@@ -1287,6 +1294,12 @@ describe('ClientModeRuntime Host account control', () => {
         if (request.endpoint === 'directoryPicker/list') {
           return { ok: true, value: { path: '/srv', home: '/home/remote', crumbs: [], entries: [], truncated: false } }
         }
+        if (request.endpoint === 'session/list') {
+          return { ok: true, value: { items: [
+            { sessionId: 'active', updatedAt: Date.parse('2026-12-03T00:00:00Z') },
+            { sessionId: 'old', updatedAt: Date.parse('2026-12-01T00:00:00Z') },
+          ] } }
+        }
         if (request.endpoint === 'workspace/create') {
           return {
             ok: true,
@@ -1307,7 +1320,10 @@ describe('ClientModeRuntime Host account control', () => {
               hasValue: true,
               value: {
                 type: 'baseline',
-                value: { items: [{ workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project' }] },
+                value: { items: [
+                  { workspaceId: 'other', path: '/srv/other', title: 'other', updatedAt: '2026-12-02T00:00:00Z' },
+                  { workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project', sessionIds: ['active', 'old'] },
+                ] },
               },
             },
           })
@@ -1336,6 +1352,7 @@ describe('ClientModeRuntime Host account control', () => {
     await expect(runtime.listRemoteDirectory('host-device-1', '/srv')).resolves.toMatchObject({ path: '/srv' })
     await expect(runtime.listRemoteWorkspaces('host-device-1')).resolves.toEqual([
       { workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project' },
+      { workspaceId: 'other', path: '/srv/other', title: 'other' },
     ])
     await expect(runtime.openRemoteWorkspace('host-device-1', '/srv/project')).resolves.toMatchObject({
       mode: 'remote',

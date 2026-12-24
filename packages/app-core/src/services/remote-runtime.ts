@@ -1,8 +1,12 @@
-import type { UpgradeRoute } from './relay-upgrade'
 import { AndroidRemoteConnection } from './connection'
 import type { AndroidConnectionOptions, MuxFrameHandler } from './connection'
 import type { DeviceIdentity, RemoteDevice } from '../types'
 import { foregroundService } from './foreground-service'
+
+// App sessions select a transport only when dialing. Keep the lower-level
+// live upgrade API out of foreground, handoff and reconnect actions.
+type MobileConnectionOptions = Omit<AndroidConnectionOptions,
+  'liveTransportUpgrade' | 'canUpgrade' | 'deferredUpgrade' | 'onTransportUpgraded'>
 
 /** Owns the authenticated carrier independently from React screens. */
 export class AndroidRemoteRuntime {
@@ -28,7 +32,7 @@ export class AndroidRemoteRuntime {
     host: RemoteDevice,
     accessToken: string,
     onFrame: MuxFrameHandler,
-    options: AndroidConnectionOptions = {},
+    options: MobileConnectionOptions = {},
   ): Promise<void> {
     const generation = ++this.generation
     this.connected = false
@@ -37,6 +41,8 @@ export class AndroidRemoteRuntime {
       if (generation !== this.generation) throw new Error('The connection attempt was superseded.')
       await this.client.connect(baseUrl, identity, host, accessToken, onFrame, {
         ...options,
+        liveTransportUpgrade: false,
+        deferredUpgrade: undefined,
         onClose: closeOptions => {
           if (generation !== this.generation) return
           this.recovering = closeOptions?.retryable !== false && (this.connected || this.recovering)
@@ -117,7 +123,6 @@ export class AndroidRemoteRuntime {
   requireAcpBackend(backend: string) { return this.client.requireAcpBackend(backend) }
   getStats() { return this.client.getStats() }
   getNetworkDetails() { return this.client.getNetworkDetails() }
-  promoteTransport(options?: UpgradeRoute) { return this.client.promoteTransport?.(options) ?? Promise.resolve(false) }
   checkHealth(timeoutMs?: number, options?: { confirm?: boolean; fresh?: boolean }) { return this.client.checkHealth(timeoutMs, options) }
 
   async close(options: { preserveRecovery?: boolean } = {}): Promise<void> {

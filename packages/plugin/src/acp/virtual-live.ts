@@ -11,13 +11,12 @@ import {
   VirtualHistoryResponseTooLargeError,
   type VirtualHistoryTurnWindow,
 } from '../virtual-history-pagination.js'
-import { commandTitleArguments } from './history-events.js'
+import { commandTitleArguments, sanitizeAcpMessageId } from './history-events.js'
 import { piToolResult } from './pi-tool-result.js'
 import type { AcpCatalogBackend, AcpModelSelection } from './virtual-catalog.js'
 import { acpBackendLabel } from './virtual-catalog.js'
 import type {
   AcpClientLike,
-  AcpPermissionPreset,
   AcpSessionState,
   AcpTodoItem,
   FollowState,
@@ -68,7 +67,6 @@ export interface AcpLiveProjectionContext {
   readonly emitApproval: (input: { eventId: string; agentId: string; request: JsonRecord; }) => void
   readonly modelSelection: (sessionId: string) => AcpModelSelection
   readonly permissionsProjection: (sessionId: string) => unknown
-  readonly permissionSelection: (sessionId: string) => AcpPermissionPreset | undefined
   readonly rememberOpenedSession?: (sessionId: string) => void
   readonly syncSessionCache?: (session: AcpSessionState, appendedEvent?: { type: 'event'; event: NativeEvent }) => void
 }
@@ -89,13 +87,30 @@ export class AcpLiveProjection {
     hasConsumer: boolean,
     stepOpen: boolean,
   ): FollowState {
+    const turn = Math.max(0, ...session.events.map(({ event }) => {
+      const data = record(event.data)
+      return typeof data.turn === 'number' ? data.turn : 0
+    }))
+    let step = 1
+    let advanceStep = false
+    if (stepOpen) {
+      for (const { event } of session.events) {
+        const data = record(event.data)
+        if (data.turn !== turn) continue
+        if (typeof data.step === 'number') step = data.step
+        if (event.type === 'step/start') advanceStep = false
+        if (event.type === 'assistant/message' || event.type === 'tool/call' || event.type === 'tool/result') advanceStep = true
+      }
+    }
     return {
       sessionId: session.sessionId,
       acpSessionId: session.acpSessionId,
       queue,
       hasConsumer,
       nextSeq: session.events.length === 0 ? 0 : Math.max(...session.events.map(entry => entry.event.seq)) + 1,
-      turn: Math.max(0, ...session.events.map(entry => (isRecord(entry.event.data) && typeof entry.event.data.turn === 'number' ? entry.event.data.turn : 0))),
+      turn,
+      step,
+      advanceStep,
       stepOpen,
       streamActive: false,
       assistantStreamRevision: 0,
@@ -112,7 +127,7 @@ export class AcpLiveProjection {
     history: ReturnType<AcpLiveProjectionContext['historyPage']>,
     follow: FollowState,
   ) {
-    const step = this.context.backend === 'pi' ? follow.piStep ?? 1 : 1
+    const step = follow.step
     const assistantStream = follow.assistantAttempt === undefined
       ? { revision: follow.assistantStreamRevision }
       : {
@@ -168,7 +183,7 @@ export class AcpLiveProjection {
     await this.context.hydrateSession(session)
     this.context.rememberOpenedSession?.(sessionId)
     const existing = this.findFollow(sessionId)
-    const step = this.context.backend === 'pi' ? existing?.piStep ?? 1 : 1
+    const step = existing?.step ?? 1
     const existingAssistantStream = existing?.assistantAttempt === undefined
       ? undefined
       : {
@@ -377,6 +392,12 @@ export class AcpLiveProjection {
     if (kind === 'agent_message_chunk' || kind === 'agent_message') {
       const text = extractText(update)
       if (text === undefined || text.length === 0) return
+      this.prepareMessage(follow, update)
+      if (kind === 'agent_message' && follow.accumulatedText && text.startsWith(follow.accumulatedText)) {
+        const suffix = text.slice(follow.accumulatedText.length)
+        if (suffix) this.appendAssistantDelta(follow, suffix)
+        return
+      }
       this.appendAssistantDelta(follow, text)
       return
     }
@@ -407,11 +428,11 @@ export class AcpLiveProjection {
         // at execution start. Do not freeze a partial/empty call in the transcript.
         if (!terminal && status !== 'in_progress') return
         if (!follow.activeToolCalls.has(callId)) {
-          this.ensurePiStep(follow, false)
-          this.finishPiAssistant(follow)
-          follow.piAfterTools = true
+          this.ensureStep(follow, false)
+          this.finishAssistant(follow)
+          follow.advanceStep = true
           this.pushEvent(follow, 'tool/call', {
-            turn: follow.turn, step: follow.piStep ?? 1, callId, toolCallId: callId, name: call.name, toolName: call.name,
+            turn: follow.turn, step: follow.step, callId, toolCallId: callId, name: call.name, toolName: call.name,
             arguments: toolCallArguments(call, update),
             status: terminal ? status === 'failed' ? 'failed' : 'finished' : 'running',
           })
@@ -425,7 +446,7 @@ export class AcpLiveProjection {
           }]
             : output.content
           this.pushEvent(follow, 'tool/result', {
-            turn: follow.turn, step: follow.piStep ?? 1, message: {
+            turn: follow.turn, step: follow.step, message: {
               id: `${callId}:result`, role: 'user', content: [{
                 type: 'tool-result', toolCallId: callId,
                 content, ...(output.isError ? { isError: true } : {})
@@ -460,15 +481,12 @@ export class AcpLiveProjection {
           if (session !== undefined) session.updatedAt = Date.now()
           return
         }
-        if (!follow.stepOpen) {
-          follow.turn += 1
-          follow.stepOpen = true
-          this.pushEvent(follow, 'turn/start', { turn: follow.turn })
-          this.pushEvent(follow, 'step/start', { turn: follow.turn, step: 1 })
-        }
+        this.ensureStep(follow, false)
+        this.finishAssistant(follow)
+        follow.advanceStep = true
         this.pushEvent(follow, 'tool/call', {
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
           callId,
           name: call.name,
           arguments: toolCallArguments(call, update),
@@ -500,7 +518,7 @@ export class AcpLiveProjection {
                 : []
         this.pushEvent(follow, 'tool/result', {
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
           message: {
             id: `${callId}:result`,
             role: 'user',
@@ -523,6 +541,7 @@ export class AcpLiveProjection {
     if (kind === 'agent_thought_chunk' || kind === 'agent_thought') {
       const text = extractText(update)
       if (text === undefined || text.length === 0) return
+      this.prepareMessage(follow, update)
       this.appendReasoningDelta(follow, text)
       return
     }
@@ -550,11 +569,8 @@ export class AcpLiveProjection {
   acceptApproval(follow: FollowState, params: JsonRecord, method: string): void {
     const requestHandle = string(params.requestHandle)
     if (requestHandle === undefined) return
-    const currentPermission = this.context.permissionSelection(follow.sessionId)
-    if (currentPermission === 'danger-full-access' && method === 'session/request_permission') {
-      void this.context.client.respond(requestHandle, 'allow-once').catch(() => undefined)
-      return
-    }
+    // Only the Host can auto-approve. A forwarded request needs a real
+    // decision even if a prior snapshot showed full access.
     this.context.pendingApprovals.set(requestHandle, { requestHandle, sessionId: follow.sessionId })
     const toolName = method === 'cursor/create_plan'
       ? (string(params.name) ?? 'plan')
@@ -591,7 +607,7 @@ export class AcpLiveProjection {
     let attempt = follow.assistantAttempt
     if (attempt === undefined) {
       attempt = {
-        attemptId: this.context.backend === 'pi' ? `pi-attempt:${follow.sessionId}:${follow.turn}:${follow.piStep ?? 1}:${follow.nextSeq}`
+        attemptId: this.context.backend === 'pi' ? `pi-attempt:${follow.sessionId}:${follow.turn}:${follow.step}:${follow.nextSeq}`
           : `cursor-attempt:${follow.turn}:${follow.nextSeq}`,
         startedAfterSeq: follow.nextSeq - 1,
         nextIndex: 0,
@@ -607,7 +623,7 @@ export class AcpLiveProjection {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: this.context.backend === 'pi' ? follow.piStep ?? 1 : 1,
+          step: follow.step,
         },
       })
     }
@@ -652,13 +668,7 @@ export class AcpLiveProjection {
   }
 
   appendAssistantDelta(follow: FollowState, delta: string): void {
-    if (this.context.backend === 'pi') this.ensurePiStep(follow, true)
-    if (!follow.stepOpen) {
-      follow.turn += 1
-      follow.stepOpen = true
-      this.pushEvent(follow, 'turn/start', { turn: follow.turn })
-      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: 1 })
-    }
+    this.ensureStep(follow, true)
     if (follow.blockIndex === undefined) {
       follow.blockIndex = (follow.reasoningBlockIndex ?? -1) + 1
       follow.streamActive = true
@@ -669,17 +679,8 @@ export class AcpLiveProjection {
   }
 
   appendReasoningDelta(follow: FollowState, delta: string): void {
-    if (this.context.backend === 'pi') {
-      this.ensurePiStep(follow, true)
-      follow.piReasoning = (follow.piReasoning ?? '') + delta
-    }
+    this.ensureStep(follow, true)
     follow.accumulatedReasoning = (follow.accumulatedReasoning ?? '') + delta
-    if (!follow.stepOpen) {
-      follow.turn += 1
-      follow.stepOpen = true
-      this.pushEvent(follow, 'turn/start', { turn: follow.turn })
-      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: 1 })
-    }
     if (follow.reasoningBlockIndex === undefined) {
       follow.reasoningBlockIndex = (follow.blockIndex ?? -1) + 1
       follow.streamActive = true
@@ -688,20 +689,30 @@ export class AcpLiveProjection {
     this.pushAssistantChunk(follow, { type: 'reasoning-delta', index: follow.reasoningBlockIndex, text: delta })
   }
 
-  /** Pi model steps settle before tools; a tool round does not end the turn. */
-  ensurePiStep(follow: FollowState, advanceAfterTools: boolean): void {
+  private prepareMessage(follow: FollowState, update: JsonRecord): void {
+    const id = sanitizeAcpMessageId(update.messageId)
+    if (id === undefined) return
+    if (follow.messageId !== undefined && id !== follow.messageId && follow.streamActive) {
+      this.finishAssistant(follow)
+      follow.advanceStep = true
+    }
+    follow.messageId = id
+  }
+
+  /** Parallel tools share the previous step until the next model output. */
+  private ensureStep(follow: FollowState, modelOutput: boolean): void {
     if (!follow.stepOpen) {
       follow.turn++
-      follow.piStep = 1
+      follow.step = 1
       follow.stepOpen = true
       this.pushEvent(follow, 'turn/start', { turn: follow.turn })
       this.pushEvent(follow, 'step/start', { turn: follow.turn, step: 1 })
-    } else if (advanceAfterTools && follow.piAfterTools) {
-      this.pushEvent(follow, 'step/end', { turn: follow.turn, step: follow.piStep ?? 1 })
-      follow.piStep = (follow.piStep ?? 1) + 1
-      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: follow.piStep })
+    } else if (modelOutput && follow.advanceStep) {
+      this.pushEvent(follow, 'step/end', { turn: follow.turn, step: follow.step })
+      follow.step += 1
+      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: follow.step })
     }
-    if (advanceAfterTools) follow.piAfterTools = false
+    if (modelOutput) follow.advanceStep = false
   }
 
   private finishReason(outcome: PiTurnOutcome): JsonRecord {
@@ -715,15 +726,15 @@ export class AcpLiveProjection {
     return { kind: outcome.kind === 'max-tokens' ? 'max-tokens' : 'stop' }
   }
 
-  finishPiAssistant(
+  finishAssistant(
     follow: FollowState,
     outcome: PiTurnOutcome = { kind: 'completed' },
     usage?: AcpMessageUsage,
   ): void {
     if (!follow.streamActive) return
     const isPi = this.context.backend === 'pi'
-    const step = isPi ? follow.piStep ?? 1 : 1
-    const reasoningText = follow.accumulatedReasoning ?? follow.piReasoning ?? ''
+    const step = follow.step
+    const reasoningText = follow.accumulatedReasoning ?? ''
     const blocks = [
       { index: follow.reasoningBlockIndex, type: 'reasoning', text: reasoningText },
       { index: follow.blockIndex, type: 'text', text: follow.accumulatedText },
@@ -737,8 +748,9 @@ export class AcpLiveProjection {
     const seq = this.pushEvent(follow, 'assistant/message', {
       turn: follow.turn,
       step,
+      ...(follow.messageId === undefined ? {} : { acpMessageId: follow.messageId }),
       message: {
-        id: isPi ? `${follow.sessionId}:${follow.turn}:${step}` : `${follow.sessionId}:${follow.turn}`,
+        id: isPi || step > 1 ? `${follow.sessionId}:${follow.turn}:${step}` : `${follow.sessionId}:${follow.turn}`,
         role: 'assistant',
         content: blocks.map(({ type, text }) => ({ type, text })),
         source: { kind: 'model', provider: selection.provider, model: selection.model },
@@ -753,7 +765,7 @@ export class AcpLiveProjection {
     follow.reasoningBlockIndex = undefined
     follow.accumulatedText = ''
     follow.accumulatedReasoning = ''
-    follow.piReasoning = ''
+    follow.messageId = undefined
   }
 
   closeFollowAfterRemoteStreamClosed(
@@ -765,9 +777,8 @@ export class AcpLiveProjection {
     if (follow.closed) return
     const session = this.context.sessions.get(follow.sessionId)
     if (session !== undefined) session.running = false
-    const isPi = this.context.backend === 'pi'
-    const step = isPi ? follow.piStep ?? 1 : 1
-    this.finishPiAssistant(follow, outcome, usage)
+    const step = follow.step
+    this.finishAssistant(follow, outcome, usage)
     if (follow.stepOpen) {
       this.pushEvent(follow, 'step/end', { turn: follow.turn, step })
       this.pushEvent(follow, 'turn/end', {
@@ -777,10 +788,8 @@ export class AcpLiveProjection {
       })
     }
     follow.stepOpen = false
-    if (isPi) {
-      follow.piStep = 1
-      follow.piAfterTools = false
-    }
+    follow.step = 1
+    follow.advanceStep = false
     follow.piToolOutputs.clear()
     follow.piToolCalls.clear()
     follow.activeToolCalls.clear()

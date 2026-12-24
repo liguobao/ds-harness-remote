@@ -45,6 +45,7 @@ export interface PromptSessionSnapshot {
 interface FollowSnapshot { turn: number | undefined; stepOpen: boolean | undefined; nextSeq: number | undefined }
 
 export interface AcpPromptCommandsContext {
+  readonly isClosed: () => boolean
   readonly client: AcpClientLike
   readonly backend: AcpCatalogBackend
   readonly sessions: Map<string, AcpSessionState>
@@ -120,6 +121,7 @@ function mergeAvailableCommands(base: AcpAvailableCommand[], remote: AcpAvailabl
 
 export class AcpPromptCommands {
   private commandSeq = 0
+  private readonly permissionChanges = new Set<string>()
 
   constructor(private readonly ctx: AcpPromptCommandsContext) {}
 
@@ -287,7 +289,29 @@ export class AcpPromptCommands {
     return acpPermissionsProjection(this.permissionSelection(sessionId))
   }
 
-  setPermissionSelection(sessionId: string, preset: AcpPermissionPreset | undefined): void {
+  async setPermissionSelection(sessionId: string, preset: AcpPermissionPreset, signal?: AbortSignal): Promise<void> {
+    const resolved = this.ctx.resolveSessionId(sessionId)
+    const session = this.ctx.sessions.get(resolved)
+    if (this.ctx.isClosed() || !session || !this.ctx.client.selectPermission) throw new Error('ACP permission selection is unavailable.')
+    if (this.permissionChanges.has(resolved)) throw new Error('An ACP permission change is already pending.')
+    this.permissionChanges.add(resolved)
+    try {
+      const result = await this.ctx.client.selectPermission(nativeAcpId(resolved, this.ctx.backend), this.ctx.backend, preset, signal)
+      signal?.throwIfAborted()
+      if (this.ctx.isClosed() || this.ctx.sessions.get(resolved) !== session) throw new Error('The ACP session changed.')
+      const effective = record(result).preset
+      if (typeof effective !== 'string' || !isAcpPermissionPreset(effective)) throw new Error('The Host did not confirm the ACP permission preset.')
+      this.publishPermission(sessionId, effective)
+    } catch (error) {
+      if (!this.ctx.isClosed() && this.ctx.sessions.get(resolved) === session && this.permissionSelection(sessionId) !== undefined) this.publishPermission(sessionId, undefined)
+      throw error
+    } finally {
+      this.permissionChanges.delete(resolved)
+    }
+    if (this.permissionSelection(sessionId) !== preset) throw new Error('The Host did not apply the requested ACP permission preset.')
+  }
+
+  private publishPermission(sessionId: string, preset: AcpPermissionPreset | undefined): void {
     const resolved = this.ctx.resolveSessionId(sessionId)
     if (preset === undefined) {
       this.ctx.selectedPermissions.delete(resolved)
@@ -301,17 +325,14 @@ export class AcpPromptCommands {
     if (resolved !== sessionId) this.ctx.events.publishProjection(sessionId, 'permissions', this.permissionsProjection(resolved), seq)
     const session = this.ctx.sessions.get(resolved)
     if (session !== undefined) this.ctx.syncSessionCache(session)
-    if (this.ctx.client.selectPermission) {
-      void this.ctx.client.selectPermission(nativeAcpId(resolved, this.ctx.backend), this.ctx.backend, preset ?? 'workspace-write').catch(() => undefined)
-    }
   }
 
   async commandList(args: JsonRecord): Promise<AcpAvailableCommand[]> {
-    const rawId = extractSessionId(args)
+    const rawId = string(args.agentId) ?? extractSessionId(args)
     const sessionId = rawId ? this.ctx.resolveSessionId(rawId) : undefined
     const session = sessionId ? this.ctx.sessions.get(sessionId) : undefined
     const base: AcpAvailableCommand[] = [{
-      name: 'permission', description: `Switch the ${this.ctx.backendLabel()} Remote sandbox mode and approval policy`, input: { hint: '<preset>' },
+      name: 'permission', description: `Switch the ${this.ctx.backendLabel()} Remote tool approval policy`, input: { hint: '<preset>' },
     }]
     const remote = await this.loadRemoteCommands(sessionId, session)
     return mergeAvailableCommands(base, remote, this.ctx.backendLabel(), this.ctx.client.sessionCommands !== undefined)
@@ -332,7 +353,12 @@ export class AcpPromptCommands {
     const session = this.ctx.sessions.get(sessionId)
     const line = requiredString(args.line, 'command line').trim()
     const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
-    if (permissionMatch !== null) return this.executePermissionCommand(sessionId, permissionMatch[1] ?? '')
+    if (permissionMatch !== null) {
+      if ([args.attachments, args.images].some(list => list !== undefined && (!Array.isArray(list) || list.length > 0))) {
+        throw new Error('ACP permission commands do not accept attachments.')
+      }
+      return this.executePermissionCommand(sessionId, permissionMatch[1] ?? '', signal)
+    }
 
     const slashMatch = /^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/u.exec(line)
     if (slashMatch === null || session === undefined) return undefined
@@ -344,7 +370,7 @@ export class AcpPromptCommands {
     return { commandId, result: { kind: 'success', text: `Ran ${line}` } }
   }
 
-  private executePermissionCommand(sessionId: string, rawArg: string): unknown {
+  private async executePermissionCommand(sessionId: string, rawArg: string, signal?: AbortSignal): Promise<unknown> {
     const commandId = `acp-permission:${++this.commandSeq}`
     const requested = rawArg.trim()
     if (requested === '') {
@@ -353,7 +379,7 @@ export class AcpPromptCommands {
     if (!isAcpPermissionPreset(requested)) {
       return { commandId, result: { kind: 'error', text: `unknown preset "${requested}" (available: workspace-write, danger-full-access)` } }
     }
-    this.setPermissionSelection(sessionId, requested)
+    await this.setPermissionSelection(sessionId, requested, signal)
     return { commandId, result: { kind: 'success', text: `preset ${requested}` } }
   }
 

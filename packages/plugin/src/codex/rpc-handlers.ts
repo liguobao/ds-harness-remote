@@ -254,6 +254,7 @@ async function handleThreadList(
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && params.sourceKinds === undefined,
   )
 }
 
