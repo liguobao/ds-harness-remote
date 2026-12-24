@@ -99,6 +99,7 @@ export class ClientConnection {
         stopProgressTimer = this.beginAttemptProgress(progressRunId, 'direct')
       }
     }, progressRunId >= 0 ? progressRunId : undefined)
+    const dialStarted = performance.now()
     const identity = this.context.requireIdentity()
     let client: RemoteClientCore | undefined
     let closed = false
@@ -207,6 +208,7 @@ export class ClientConnection {
       currentActiveTransports = ['lan']
       stopProgressTimer = progressRunId < 0 ? () => undefined : this.beginAttemptProgress(progressRunId, 'direct')
       let transport: AdaptiveTransport
+      let totalMs: number
       try {
         signal?.throwIfAborted()
         if (this.context.config.forceRelay || rtcFactory === undefined) {
@@ -220,6 +222,7 @@ export class ClientConnection {
         closeError = undefined
         client.onClose(error => { closed = true; closeError = error })
         await client.connect()
+        totalMs = Math.round(performance.now() - dialStarted)
         signal?.throwIfAborted()
       } finally {
         probing = false
@@ -236,6 +239,7 @@ export class ClientConnection {
       )
       const connectionDetails = await connectedTransport.connectionDetails().catch(() => undefined)
       this.context.logger.info('remote Harness transport ready', {
+        ...connectionDetails?.timings, totalMs,
         targetDeviceId: shortId(target.deviceId),
         transport: connectedClient.getStats().mode,
         ...(connectionDetails === undefined ? {} : {

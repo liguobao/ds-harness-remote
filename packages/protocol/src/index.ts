@@ -75,6 +75,7 @@ import { WORKSPACE_GIT_METHODS } from './workspace-git.js'
 import { MODEL_SHARE_METHODS } from './model-share.js'
 import { z } from 'zod'
 
+export const ICE_PREFETCH_CAPABILITY = 'transport.ice.prefetch.v1'
 export const WEBRTC_RESUME_CAPABILITY = 'transport.webrtc.resume.v1'
 export const RELAY_RESUME_CAPABILITY = 'transport.relay.resume.v1'
 export const WEBRTC_LEASE_MS = 300_000
@@ -636,6 +637,7 @@ export const transportCapabilities = [
 /** Known control-channel capabilities negotiated in ``hello`` / ``hello.ack``. */
 export const controlCapabilities = [
   ...transportCapabilities,
+  ICE_PREFETCH_CAPABILITY,
   WEBRTC_RESUME_CAPABILITY,
   RELAY_RESUME_CAPABILITY,
   ATTENTION_SIGNAL_CAPABILITY,

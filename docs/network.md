@@ -170,6 +170,12 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 这套自动降级主要覆盖**连接建立阶段**。已建立连接在 Wi-Fi/移动网络切换、休眠唤醒或 DataChannel 关闭后的无缝迁移仍在完善；当前安全行为是关闭受影响的 Remote connection，再新建 transport 与 Noise channel，而不是在结果未知时把同一个 mutation 静默重发到另一条路径。
 
+### Host 并行获取 ICE 配置
+
+Host 与网关协商 `transport.ice.prefetch.v1` 后，Host 在发送 `connect.accepted` 后立即为当前 WebRTC 连接请求 ICE 配置，与 Client 的请求并行。收到 Offer 时复用这一请求。仅当预取返回 `404 CONNECTION_NOT_FOUND`，且 Offer 已到达同一条仍在协商的连接时，重新按原流程读取一次。旧网关继续在 Offer 到达后获取配置。仅 Relay 的连接不预取。关闭或改走 Relay 时取消未完成的请求。
+
+Client 诊断中的 `controlReadyMs`、`acceptedMs`、`rtcReadyMs` 分别记录从当前控制连接开始到 hello.ack、connect.accepted 和 DataChannel 就绪的累计毫秒数。`clientIceMs` 和 Host 侧的 `hostIceMs` 是各自获取配置的耗时，可能重叠。`noiseReadyMs` 从发送第一步握手计至校验完成。`totalMs` 从客户端开始拨号计至安全通道就绪，包含拨号准备和选路。未执行的阶段省略。
+
 ### Node WebRTC 运行时回退
 
 默认配置下，Host 在独立 Node 子进程中运行原生 WebRTC。子进程异常崩溃后，当前连接失败，同一插件实例的后续连接使用 werift，包括已缓存的连接工厂。正常关闭不会触发切换。若仅原生 DataChannel 发送抛错，Host 关闭受影响的连接，不重发数据，也不禁用原生后端。

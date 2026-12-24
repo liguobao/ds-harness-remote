@@ -477,6 +477,11 @@ Server 不能返回 Client 未宣告的 capability。Client 后续只能使用�
 `webrtcEnabled` 是可选实现扩展。值为 `false` 时，Client 只能使用 Relay。
 字段缺失时，Client 可以协商 WebRTC。Client 仍必须遵守 `hello.ack.capabilities`。
 
+支持 WebRTC 的 Host 可在 `hello` 中声明 `transport.ice.prefetch.v1`。只有当 ICE 配置与请求先后无关时，网关才可在 `hello.ack` 中选中它。
+动态 TURN 节点按连接的 Client 网络和现有连接授权等级选择，凭据仍由各设备分别鉴权获取。
+Host 完成身份校验并发送 `connect.accepted` 后可按 `connectionId` 预取 ICE。未协商时仍等待 Offer。
+此能力不改变信令格式、Offer 次数、选路或 Noise 顺序。
+
 `webrtcFallbackTimeoutMs` 是可选实现扩展。它必须是正安全整数。
 字段缺失时，Client 使用本地超时。字段存在时，Client 使用 Server 与本地值中的较大值。
 Host 的 WebRTC responder 同样取 Server 与本地等待时间中的较大值，避免在 Client 仍在协商时提前结束。

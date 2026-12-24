@@ -4,6 +4,7 @@ import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 const entries: string[] = []
 const limit = 500
 const allowed = new Set(['delayMs', 'timeoutMs', 'preferLan', 'attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
+  'controlReadyMs', 'acceptedMs', 'clientIceMs', 'rtcReadyMs', 'noiseReadyMs', 'totalMs',
   'stageMs', 'lateMs', 'background', 'available', 'retryable', 'code', 'stream', 'generation', 'routeChanged', 'gatewayCached',
   'connectionState', 'iceConnectionState', 'localCandidates', 'remoteCandidates', 'localScope', 'remoteScope', 'rttMs',
   'protocol', 'localCandidateType', 'remoteCandidateType', 'status', 'durationMs', 'method', 'request', 'stage', 'errorName', 'lane',

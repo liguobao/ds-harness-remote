@@ -724,6 +724,16 @@ describe('account and device authorization', () => {
   })
 })
 describe('control authorization and encrypted relay', () => {
+  it('negotiates ICE prefetch only for an opting-in WebRTC Host', async () => {
+    const capability = 'transport.ice.prefetch.v1'
+    const capabilities = [...fullCapabilities, capability]
+    const host = await socket(await device('host'), { capabilities })
+    const client = await socket(await device(), { capabilities })
+    const legacy = await socket(await device('host'))
+    const relay = await socket(await device('host'), { capabilities: ['transport.relay', capability] })
+    expect((await host.next('hello.ack')).capabilities).toContain(capability)
+    for (const other of [client, legacy, relay]) expect((await other.next('hello.ack')).capabilities).not.toContain(capability)
+  })
   it('closes an established connection on restart without a spurious connection failure', async () => {
     const ctx = await connection()
     await handshake(ctx)

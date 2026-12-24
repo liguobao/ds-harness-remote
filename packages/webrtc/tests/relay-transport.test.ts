@@ -799,15 +799,25 @@ describe('AdaptiveTransport capability negotiation', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-09-29T01:00:00.000Z'))
     vi.stubGlobal('WebSocket', FakeWebSocket)
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100)
     const transport = createAdaptiveTransport()
     const connecting = transport.connect()
     const socket = FakeWebSocket.latest!
     socket.open()
+    clock.mockReturnValue(104)
     socket.receive(helloAck({ capabilities: ['transport.relay'] }))
     await Promise.resolve()
+    clock.mockReturnValue(109)
     socket.receive(createControlFrame('connect.accepted', { connectionId: 'connection-1' }))
     await connecting
 
+    await transport.sendHandshake(1, new Uint8Array([1]))
+    clock.mockReturnValue(122)
+    transport.markSecureReady()
+    expect((await transport.connectionDetails()).timings).toEqual({
+      controlReadyMs: 4, acceptedMs: 9, noiseReadyMs: 13,
+    })
+    clock.mockRestore()
     vi.setSystemTime(new Date('2026-09-29T01:00:05.000Z'))
     socket.receive(createControlFrame('ping', { nonce: 'heartbeat-1' }))
 

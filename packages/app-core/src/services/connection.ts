@@ -338,10 +338,12 @@ export class AndroidRemoteConnection {
       // second relay-only connection doubled every fallback into two full
       // handshakes and added 10s+ to mobile connections.
       const core = await connectCore()
+      const totalMs = Date.now() - startedAt
       advance('path')
       const initialDetails = typeof this.transport?.connectionDetails === 'function'
         ? await this.transport.connectionDetails().catch(() => undefined)
         : undefined
+      connectionLog('handshake', { ...dial, ...initialDetails?.timings, totalMs })
       this.pushWakeSupported = Array.isArray(initialDetails?.negotiatedCapabilities)
         && initialDetails.negotiatedCapabilities.includes(PUSH_WAKE_CAPABILITY)
       advance('capabilities')

@@ -87,6 +87,14 @@ export interface AdaptiveDisconnectDiagnostic {
 }
 
 export interface AdaptiveConnectionDetails {
+  /** Milestones since socket creation, except ICE fetch and Noise which are phase durations. */
+  timings?: {
+    controlReadyMs?: number
+    acceptedMs?: number
+    clientIceMs?: number
+    rtcReadyMs?: number
+    noiseReadyMs?: number
+  }
   connectionId?: string
   connectedAt?: number
   heartbeatIntervalMs?: number
@@ -152,6 +160,9 @@ export class AdaptiveTransport extends BaseTransport {
   private recoveryOpeningTimer?: ReturnType<typeof setTimeout>
   private recoveryAttempt = 0
   private controlReady = false
+  private dialStarted = 0
+  private noiseStarted?: number
+  private timings: NonNullable<AdaptiveConnectionDetails['timings']> = {}
   private parallelConnectionsSupported?: boolean
 
   constructor(
@@ -166,6 +177,9 @@ export class AdaptiveTransport extends BaseTransport {
     throwIfAborted(this.options.signal)
     const lifetime = new AbortController()
     this.lifetime = lifetime
+    this.dialStarted = performance.now()
+    this.timings = {}
+    this.noiseStarted = undefined
     this.webrtcEnabled = true
     this.serverNegotiateTimeoutMs = undefined
     this.dataMode = 'relay'
@@ -274,6 +288,7 @@ export class AdaptiveTransport extends BaseTransport {
     const relay = this.relayPath('ready')
     return {
       ...(this.connectionId === undefined ? {} : { connectionId: this.connectionId }),
+      timings: { ...this.timings },
       ...(this.connectedAt === undefined ? {} : { connectedAt: this.connectedAt }),
       ...(this.heartbeatIntervalMs === undefined ? {} : { heartbeatIntervalMs: this.heartbeatIntervalMs }),
       ...(this.lastControlReceivedAt === undefined ? {} : { lastControlReceivedAt: this.lastControlReceivedAt }),
@@ -295,6 +310,7 @@ export class AdaptiveTransport extends BaseTransport {
     if (this.socket?.readyState !== WebSocket.OPEN || this.connectionId === undefined) {
       throw new Error('adaptive transport has not been authorized')
     }
+    if (step === 1) this.noiseStarted = performance.now()
     this.sendControl('secure.handshake', {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
@@ -365,6 +381,7 @@ export class AdaptiveTransport extends BaseTransport {
           this.lease.tick(true)
           return
         }
+        this.timings.controlReadyMs = Math.round(performance.now() - this.dialStarted)
         this.sendControl('connect.request', {
           hostDeviceId: this.options.targetDeviceId,
           preferredTransports,
@@ -377,6 +394,7 @@ export class AdaptiveTransport extends BaseTransport {
         if (typeof payload.connectionId !== 'string' || payload.connectionId.length === 0) {
           throw new Error('connect.accepted did not include a connectionId')
         }
+        this.timings.acceptedMs = Math.round(performance.now() - this.dialStarted)
         this.connectionId = payload.connectionId
         if (this.options.useServerNegotiateTimeout && typeof payload.webrtcFallbackTimeoutMs === 'number') {
           this.serverNegotiateTimeoutMs = payload.webrtcFallbackTimeoutMs
@@ -553,6 +571,7 @@ export class AdaptiveTransport extends BaseTransport {
     if (factory === undefined) {
       throw new RtcConnectError('RTC_UNAVAILABLE', 'No RTC backend is available in this environment.')
     }
+    const iceStarted = performance.now()
     let iceServers: RtcIceServer[] = []
     try {
       iceServers = await this.fetchIceServers(connectionId, signal)
@@ -561,6 +580,7 @@ export class AdaptiveTransport extends BaseTransport {
       iceServers = []
     }
     throwIfAborted(signal)
+    this.timings.clientIceMs = Math.round(performance.now() - iceStarted)
     const negotiatedMs = this.options.useServerNegotiateTimeout
       ? Math.min(2_147_483_647, this.serverNegotiateTimeoutMs ?? this.options.negotiateTimeoutMs ?? 8_000)
       : negotiateTimeout(this.serverNegotiateTimeoutMs, this.options.negotiateTimeoutMs)
@@ -609,6 +629,7 @@ export class AdaptiveTransport extends BaseTransport {
     })
     try {
       await rtc.connect(signal)
+      if (!signal.aborted) this.timings.rtcReadyMs = Math.round(performance.now() - this.dialStarted)
     } catch (error) {
       throwIfAborted(signal)
       this.lastRtcDiagnostics = rtc.diagnostics()
@@ -623,6 +644,10 @@ export class AdaptiveTransport extends BaseTransport {
   }
 
   markSecureReady(): void {
+    if (this.noiseStarted !== undefined) {
+      this.timings.noiseReadyMs = Math.round(performance.now() - this.noiseStarted)
+      this.noiseStarted = undefined
+    }
     const ticket = this.dataMode === 'webrtc' ? this.recoveryTicket : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN ? this.relayRecoveryTicket : undefined
     if (!ticket || !this.connectionId || this.lease) return
     this.lease = new ControlLease(this.connectionId, ticket, payload => {

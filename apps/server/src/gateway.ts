@@ -4,6 +4,7 @@ import type { P2pSignaling } from './p2p.js'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   ATTENTION_SIGNAL_CAPABILITY,
+  ICE_PREFETCH_CAPABILITY,
   createControlFrame,
   decodeControlFrame,
   hostAttentionSignalPayloadSchema,
@@ -604,6 +605,10 @@ export class Gateway {
           })
           const webrtcEnabled = peer.capabilities.some(capability =>
             capability === 'transport.lan' || capability === 'transport.p2p' || capability === 'transport.turn')
+          // Static ICE configuration is independent of which device asks first.
+          if (peer.role === 'host' && webrtcEnabled && p.capabilities.includes(ICE_PREFETCH_CAPABILITY)) {
+            peer.capabilities.push(ICE_PREFETCH_CAPABILITY)
+          }
           const webrtcFallbackTimeoutMs = this.webrtcFallbackTimeoutMs
             ?? (webrtcEnabled && !this.turnEnabled ? DIRECT_ONLY_WEBRTC_FALLBACK_TIMEOUT_MS : WEBRTC_FALLBACK_TIMEOUT_MS)
           this.send(peer, createControlFrame('hello.ack', {
