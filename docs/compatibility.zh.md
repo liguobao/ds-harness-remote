@@ -8,7 +8,7 @@
 | Harness 开发基线 | 0.4.0-alpha.1，Node.js `^24.22.3 || >=26.13.1` |
 | Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时及 0.3.0-rc.4、0.4.0-alpha.1 的 npm Gateway 契约 |
 | 旧 Harness | 保留 0.2.2 RC、0.2.1-rc.5、0.2.0-rc.2 / rc.1 的官方 Typert / Session V3 路径 |
-| peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3、0.3.0-alpha.1 起的 0.3.0 预发布版、0.4.0-alpha.1 起的 0.4.0 预发布版及 0.3.0 起的正式版（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
+| peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3、0.3.0-alpha.1 起的 0.3.0 预发布版、0.4.0-alpha.1 起的 0.4.0 预发布版、0.4.1 至 0.4.9 的预发布版及 0.3.0 起的正式版（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
 | TUI | 同版本独立 `ds-harness-remote-tui` 组合包复用 DSH 安装中的官方 Host API；已验证 dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 的 Android 核心 Relay 链路 |
 | DS-Bot | 固定路由对齐 0.4.6（含 <0.4.6 旧版兼容端点）；0.4.5+ 主机的后台任务端点返回 `bot/unsupported`；覆盖命名接口不代表所有接口均完成手机端到端验证 |
 
