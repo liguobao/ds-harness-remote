@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { SerialSend } from '../src/serial-send.js'
 import { paceRelayFragments, RelaySendPacer, waitForRelayCapacity } from '../src/websocket-backpressure.js'
 
@@ -31,6 +32,40 @@ describe('Relay backpressure and ordered encrypted sending', () => {
     release()
     await Promise.all([active, history, head, ping])
     expect(order).toEqual(['active', 'ping', 'history', 'list'])
+  })
+
+  it('leaves two control slots and 8 KiB when a directory joins a busy sender without raising its limits', async () => {
+    const kib = 1024
+    await runScenarios([
+      { name: 'byte bound', maxBytes: 64 * kib, maxCount: 8 },
+      { name: 'count bound', maxBytes: 128 * kib, maxCount: 4 },
+    ].map(({ name, maxBytes, maxCount }) => ({ name, run: async () => {
+      const queue = new SerialSend({ maxBytes, maxCount })
+      const order: string[] = []
+      let start!: () => void
+      let finish!: () => void
+      const firstGate = new Promise<void>(resolve => { start = resolve })
+      const secondGate = new Promise<void>(resolve => { finish = resolve })
+      const first = queue.run(8 * kib, async () => { await firstGate })
+      await Promise.resolve()
+      const active = queue.run(24 * kib, async () => { await secondGate })
+      const head = queue.runWhenAvailable(32 * kib, async () => { order.push('list') }, new AbortController().signal)
+      const controls = () => Promise.all([
+        queue.run(kib, async () => { order.push('heartbeat') }, 'high'),
+        queue.run(7 * kib, async () => { order.push('rate-limited') }, 'high'),
+      ])
+      // The directory fits the raw limit but admitting it now would crowd out controls.
+      const before = controls()
+      start()
+      await Promise.all([first, before])
+      // The 24 KiB send is active, and the 32 KiB head has just been admitted.
+      const after = controls()
+      const excess = queue.run(1, async () => {}, 'high')
+      finish()
+      await expect(excess).rejects.toThrow(/limit/)
+      await Promise.all([active, head, after])
+      expect(order).toEqual(['heartbeat', 'rate-limited', 'heartbeat', 'rate-limited', 'list'])
+    } })))
   })
 
   it('cancels a deferred head on close and releases a count reservation after a rejected send', async () => {
