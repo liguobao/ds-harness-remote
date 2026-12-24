@@ -790,6 +790,12 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `permissions.respond`、`connection.ping` 与 `sync.from` 已退出 Plugin 协议，Host 必须返回
 `METHOD_NOT_FOUND`。Android 旧原型不是兼容目标。
 
+Relay 连接上，Host 可以短暂延后尚未提交发送的大型会话和插件目录响应，让首帧和历史读取先行。
+每次延后从 Host 收到请求起最多计 8 秒，计入扫描和编码耗时。另以 20 秒为估算预算，
+按队列字节数和 256 KiB/s 的假定速率为传输预留时间，并预留 850 毫秒往返时间。
+这只限制主动等待，无法抢占已开始发送的消息，也不保证端到端 RPC 时限。
+分块读取按连接、传输域和传输编号分别跟踪。调度不重放业务请求。
+
 Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-go-蜂巢实验性) 时，已有的
 `harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和
 `agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。

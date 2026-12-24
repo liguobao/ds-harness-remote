@@ -194,16 +194,18 @@ export class ConnectionController {
 
   private async handle(connection: ActiveConnection, message: RemoteMessage): Promise<void> {
     if (!this.isActive(connection)) return
+    const receivedAt = performance.now()
     const finishRead = connection.relay?.beginRequest(message)
-    let replied = false
+    let delivered: RemoteMessage | undefined
     try {
       const response = await connection.router.handle(message)
       if (!this.isActive(connection)) return
+      connection.relay?.transportChanged()
       const encodedResponse = encodeMessage(response)
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES
       if (encodedResponse.byteLength <= limit) {
         const wait = response.type === 'rpc.response'
-          ? connection.relay?.waitForList(message, encodedResponse.byteLength) : undefined
+          ? connection.relay?.waitForList(message, encodedResponse.byteLength, receivedAt) : undefined
         if (wait === 'full') {
           await connection.channel.send(createRpcError(
             message.id, 'RATE_LIMITED', 'Too many pending directory responses.', undefined, true,
@@ -214,8 +216,9 @@ export class ConnectionController {
           await wait
           if (!this.isActive(connection)) return
         }
-        await this.deliverToChannel(connection.channel, response, encodedResponse)
-        replied = response.type === 'rpc.response'
+        if (wait && connection.channel.sendDirectory) await connection.channel.sendDirectory(response, encodedResponse)
+        else await this.deliverToChannel(connection.channel, response, encodedResponse)
+        delivered = response
         if (wait) connection.relay?.sent()
       } else {
         const endpoint = extractEndpoint(message)
@@ -232,6 +235,7 @@ export class ConnectionController {
           true,
         )
         await connection.channel.send(outbound)
+        delivered = outbound
       }
     } catch (error) {
       this.logger?.warn('peer message handling failed; disconnecting', {
@@ -240,7 +244,7 @@ export class ConnectionController {
       })
       await this.disconnect(connection)
     } finally {
-      finishRead?.(replied)
+      finishRead?.(delivered)
     }
   }
 

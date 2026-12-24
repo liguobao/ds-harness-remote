@@ -7,10 +7,11 @@ import type { RpcRouter } from '../src/rpc-router.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 
 const list = (id: string, endpoint = 'session/list') => createRpcRequest('harness.remote.call', { endpoint }, id)
+const transferId = '1f016828-ef88-4b42-a8b9-288ab4bd7b48'
 const transfer = (totalChunks: number, streamId = 'dsh') => createEvent('harness.remote.frame', {
-  streamId, hasValue: true, transfer: { kind: 'chunked', transferId: 'snapshot', totalChunks, totalBytes: totalChunks * 512 * 1024 },
+  streamId, hasValue: true, transfer: { kind: 'chunked', transferId, totalChunks, totalBytes: totalChunks * 512 * 1024 },
 })
-const read = (index: number) => createRpcRequest('harness.remote.transfer.read', { transferId: 'snapshot', index }, 'chunk-' + index)
+const read = (index: number) => createRpcRequest('harness.remote.transfer.read', { transferId, index }, 'chunk-' + index)
 const follow = (streamId = 'dsh') => createRpcRequest('harness.remote.stream.open', {
   endpoint: 'session/follow', streamId, payload: { args: { request: { address: { sessionId: 's' } } } },
 }, 'open-' + streamId)
@@ -37,6 +38,9 @@ function fixture(custom?: (message: RemoteMessage) => Promise<RemoteMessage> | u
         handle: async (message: RemoteMessage) => {
           const reply = custom?.(message)
           if (reply) return reply
+          if (message.id === 'attach') {
+            return createRpcResponse(message.id, { ok: true, value: { ok: true, result: { feed: 'host/s/codex/session' } } })
+          }
           const size = message.id.startsWith('huge') ? 3 * 1024 * 1024
             : message.id === 'tiny' ? 1 : 160 * 1024
           return createRpcResponse(message.id, { ok: true, value: { items: [{ sessionId: message.id, title: 'x'.repeat(size) }] } })
@@ -97,41 +101,49 @@ it('prioritizes the follow snapshot and a pending scrollback read ahead of the e
   expect(phone.order()).toEqual(['open-dsh', 'dsh', 'older', 'huge-bundles', 'plugins', 'a', 'b', 'c', 'd'])
 })
 
-it('protects an agent watch handshake and its first history without accepting rejected streams', async () => {
-  await runScenarios(['node', 'key', 'denied'].map(name => ({
-    name, run: async () => {
-      const phone = await fixture(message => name === 'denied' && message.id === 'watch'
-        ? Promise.resolve(createRpcError(message.id, 'INVALID_MESSAGE', 'invalid')) : undefined).connect()
-      phone.push(watch(name === 'node' ? { node: 'phone' } : { key: 'codex/s' }))
-      phone.push(list('bundles', 'pluginManager/listBundles'))
-      await vi.advanceTimersByTimeAsync(500)
-      if (name === 'denied') {
-        expect(phone.sent[0]).toMatchObject({ type: 'rpc.error' })
-        expect(phone.order()).toEqual(['watch', 'bundles'])
-        return
-      }
-      expect(phone.order()).toEqual(['watch'])
-      const value = name === 'node' ? { v: 1, node: 'host' } : { key: 'codex/s', events: [] }
-      await phone.publish(createEvent('harness.remote.frame', { streamId: 'agent', hasValue: true, value }))
-      if (name === 'node') {
-        await vi.advanceTimersByTimeAsync(600)
-        expect(phone.order()).toEqual(['watch', 'agent'])
-        phone.push(agent('attach'))
-        await vi.advanceTimersByTimeAsync(900)
-      }
-      expect(phone.order().at(-1)).toBe('bundles')
-      expect(vi.getTimerCount()).toBe(0)
-    },
-  })))
+it('hands off the Hive node to an attached feed and waits for its first matching data channel', async () => {
+  const phone = await fixture().connect()
+  phone.push(watch({ node: 'phone' }))
+  phone.push(list('bundles', 'pluginManager/listBundles'))
+  await vi.advanceTimersByTimeAsync(500)
+  expect(phone.order()).toEqual(['watch'])
+  const frame = (value: unknown) => phone.publish(createEvent('harness.remote.frame', {
+    streamId: 'agent', hasValue: true, value,
+  }))
+  await frame({ v: 1, node: 'host' })
+  await frame({ frames: [['node', 'host', 1, ['phone'], 'boot']] })
+  await vi.advanceTimersByTimeAsync(600)
+  expect(phone.order()).toEqual(['watch', 'agent', 'agent'])
+  phone.push(agent('attach'))
+  await vi.advanceTimersByTimeAsync(550)
+  expect(phone.order().at(-1)).toBe('attach')
+  phone.push(createRpcRequest('harness.remote.call', {
+    endpoint: 'agentBackends/call',
+    payload: { args: { request: { op: 'frames', node: 'phone', frames: [['open', 4, 'host/s/codex/session', {}]] } } },
+  }, 'frames'))
+  await vi.advanceTimersByTimeAsync(500)
+  await frame({ frames: [['data', 3, [], { head: 0 }]] })
+  expect(phone.order()).not.toContain('bundles')
+  await frame({ frames: [['data', 4, [], { head: 0 }]] })
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order().at(-1)).toBe('bundles')
+  expect(vi.getTimerCount()).toBe(0)
 })
 
-it('retains one bounded handoff across discovery close only after delivering the node', async () => {
-  await runScenarios(['key', 'idle', 'cancelled'].map(name => ({
+it('keeps discovery handoff across a rejected key request, and never reserves it on its own', async () => {
+  await runScenarios(['invalid', 'idle', 'cancelled', 'no-node'].map(name => ({
     name, run: async () => {
-      const phone = await fixture().connect()
-      phone.push(watch({ node: 'phone' }))
+      const phone = await fixture(message => message.id === 'invalid'
+        ? Promise.resolve(createRpcError(message.id, 'INVALID_MESSAGE', 'unknown field')) : undefined).connect()
+      const invalid = { ...watch({ key: 'codex/s' }), id: 'invalid' }
       phone.push(list('plugins', 'pluginManager/listPlugins'))
+      if (name !== 'no-node') phone.push(watch({ node: 'phone' }))
+      else phone.push(invalid)
       await vi.advanceTimersByTimeAsync(100)
+      if (name === 'no-node') {
+        expect(phone.order()).toEqual(['invalid', 'plugins'])
+        return
+      }
       if (name !== 'cancelled') {
         await phone.publish(createEvent('harness.remote.frame', {
           streamId: 'agent', hasValue: true, value: { v: 1, node: 'host' },
@@ -140,22 +152,25 @@ it('retains one bounded handoff across discovery close only after delivering the
       phone.push(createRpcRequest('harness.remote.stream.close', { streamId: 'agent' }, 'close'))
       await vi.advanceTimersByTimeAsync(1)
       await phone.publish(createEvent('harness.remote.stream.closed', { streamId: 'agent', reason: 'cancelled' }))
-      await vi.advanceTimersByTimeAsync(599)
+      if (name === 'invalid') phone.push(invalid)
+      await vi.advanceTimersByTimeAsync(848)
       expect(phone.order().includes('plugins')).toBe(name === 'cancelled')
-      if (name === 'key') {
-        phone.push(watch({ key: 'codex/s' }))
-        await vi.advanceTimersByTimeAsync(500)
-        expect(phone.order()).not.toContain('plugins')
-        await phone.publish(createEvent('harness.remote.frame', {
-          streamId: 'agent', hasValue: true, value: { key: 'codex/s', events: [] },
-        }))
-        await vi.advanceTimersByTimeAsync(1)
-      } else if (name === 'idle') {
-        await vi.advanceTimersByTimeAsync(249)
-        expect(phone.order()).not.toContain('plugins')
-        await vi.advanceTimersByTimeAsync(1)
-      }
+      await vi.advanceTimersByTimeAsync(1)
       expect(phone.order().filter(id => id === 'plugins')).toHaveLength(1)
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  })))
+})
+
+it('does not extend handoff on a rejected Hive attach inside a successful RPC', async () => {
+  await runScenarios([{ ok: false }, { ok: true, value: { ok: false, error: { code: 'not-live' } } }].map((result, i) => ({
+    name: 'layer-' + i, run: async () => {
+      const phone = await fixture(message => message.id === 'attach'
+        ? Promise.resolve(createRpcResponse(message.id, result)) : undefined).connect()
+      phone.push(agent('attach'))
+      phone.push(list('plugins'))
+      await vi.advanceTimersByTimeAsync(35)
+      expect(phone.order()).toEqual(['attach', 'plugins'])
       expect(vi.getTimerCount()).toBe(0)
     },
   })))
@@ -252,7 +267,7 @@ it('releases DSH reservations on refusal, cancellation, stream termination and m
       if (name === 'transfer-error' || name === 'abandoned' || name === 'transfer-close') {
         await phone.publish(transfer(10, 'dsh'))
         if (name === 'transfer-error') phone.push(read(0))
-        else if (name === 'transfer-close') phone.push(createRpcRequest('harness.remote.transfer.close', { transferId: 'snapshot' }, 'close'))
+        else if (name === 'transfer-close') phone.push(createRpcRequest('harness.remote.transfer.close', { transferId }, 'close'))
         else await vi.advanceTimersByTimeAsync(900)
       }
       await vi.advanceTimersByTimeAsync(100)
@@ -358,5 +373,131 @@ it('does not hold small replies, unrelated calls or direct connections, and drai
   relay.push(list('upgraded'))
   await vi.advanceTimersByTimeAsync(1)
   expect(relay.order().slice(-3)).toEqual(['open-dsh', 'queued', 'upgraded'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('reserves transfer commits through inline delivery or the last chunk in each RPC domain', async () => {
+  const domains = ['harness.remote', 'agent.acp', 'codex.app'] as const
+  await runScenarios(domains.flatMap(domain => ['inline', 'chunked', 'close'].map(kind => ({
+    name: domain + '-' + kind, run: async () => {
+      let release!: () => void
+      const phone = await fixture(message => message.id === 'commit'
+        ? new Promise(resolve => { release = () => resolve(createRpcResponse('commit', kind === 'inline'
+          ? { kind: 'inline', response: {} }
+          : { kind: 'chunked', transferId, totalChunks: 2, totalBytes: 1024 * 1024 })) }) : undefined).connect()
+      const send = (op: 'commit' | 'read' | 'close', index?: number) => phone.push(createRpcRequest(`${domain}.transfer.${op}`,
+        index === undefined ? { transferId } : { transferId, index }, op))
+      phone.push(list('catalogue'))
+      send('commit')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(phone.order()).toEqual([])
+      release()
+      await vi.advanceTimersByTimeAsync(100)
+      if (kind !== 'inline') {
+        phone.push(createRpcRequest(domain === 'codex.app' ? 'agent.acp.transfer.close' : 'codex.app.transfer.close',
+          { transferId }, 'foreign-close'))
+        await vi.advanceTimersByTimeAsync(600)
+        expect(phone.order()).toEqual(['commit', 'foreign-close'])
+        send('read', 0)
+        await vi.advanceTimersByTimeAsync(700)
+        expect(phone.order().at(-1)).toBe('read')
+        if (kind === 'close') send('close')
+        else send('read', 1)
+        await vi.advanceTimersByTimeAsync(1)
+      }
+      expect(phone.order().at(-1)).toBe('catalogue')
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  }))))
+})
+
+it('retains an oversized page handoff for transfer fallback but never issues a replay', async () => {
+  const phone = await fixture(message => message.id === 'page'
+    ? Promise.resolve(createRpcError(message.id, 'RESPONSE_TOO_LARGE', 'use transfer'))
+    : undefined).connect()
+  phone.push(list('catalogue'))
+  phone.push(list('page', 'session/page'))
+  await vi.advanceTimersByTimeAsync(849)
+  expect(phone.order()).toEqual(['page'])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order()).toEqual(['page', 'catalogue'])
+})
+
+it('leaves a live transfer untouched on malformed reads and closes', async () => {
+  const phone = await fixture(message => message.id === 'invalid'
+    ? Promise.resolve(createRpcError(message.id, 'INVALID_MESSAGE', 'schema')) : undefined).connect()
+  phone.push(follow())
+  phone.push(list('catalogue'))
+  await vi.advanceTimersByTimeAsync(100)
+  await phone.publish(transfer(2))
+  for (const args of [{ index: -1 }, { index: 0.1 }, { index: '0' }, { index: 0, extra: 1 }, { index: 2 }]) {
+    phone.push(createRpcRequest('harness.remote.transfer.read', { transferId, ...args }, 'invalid'))
+  }
+  phone.push(createRpcRequest('harness.remote.transfer.close', { transferId, extra: true }, 'invalid'))
+  await vi.advanceTimersByTimeAsync(600)
+  expect(phone.order()).not.toContain('catalogue')
+  phone.push(read(0))
+  await vi.advanceTimersByTimeAsync(600)
+  expect(phone.order()).not.toContain('catalogue')
+  phone.push(read(1))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order().slice(-2)).toEqual(['chunk-1', 'catalogue'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('isolates a reused stream id while the old close is still being delivered', async () => {
+  const phone = await fixture().connect()
+  phone.push(follow())
+  phone.push(list('catalogue'))
+  await vi.advanceTimersByTimeAsync(100)
+  let finish!: () => void
+  phone.transport.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+  const closing = phone.publish(createEvent('harness.remote.stream.closed', { streamId: 'dsh', reason: 'completed' }))
+  phone.push(follow())
+  await vi.advanceTimersByTimeAsync(1)
+  await phone.publish(transfer(1))
+  finish()
+  await closing
+  await vi.advanceTimersByTimeAsync(650)
+  expect(phone.order()).not.toContain('catalogue')
+  phone.push(read(0))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order().slice(-2)).toEqual(['chunk-0', 'catalogue'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('charges scanning time against directory deferral and uses shared admission only for queued replies', async () => {
+  let release!: () => void
+  const phone = await fixture(message => message.id === 'slow'
+    ? new Promise(resolve => { release = () => resolve(createRpcResponse('slow', { data: 'x'.repeat(1024 * 1024) })) })
+    : undefined).connect()
+  const sendDirectory = vi.fn((message: RemoteMessage, encoded: Uint8Array) => phone.transport(message, encoded))
+  Object.assign(phone.channel, { sendDirectory })
+  phone.push(list('slow'))
+  await vi.advanceTimersByTimeAsync(9_000)
+  phone.push(follow())
+  await vi.advanceTimersByTimeAsync(1)
+  release()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order()).toEqual(['open-dsh', 'slow'])
+  expect(sendDirectory).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('drains the backlog when upgrade completes with no further inbound RPCs', async () => {
+  let upgrade!: () => void
+  const phone = await fixture(message => {
+    if (message.id !== 'drain') return
+    upgrade()
+    return Promise.resolve(createRpcResponse('drain', {}))
+  }).connect()
+  upgrade = () => { phone.channel.mode = 'P2P' }
+  phone.push(follow())
+  phone.push(list('catalogue'))
+  await vi.advanceTimersByTimeAsync(250)
+  expect(phone.order()).toEqual(['open-dsh'])
+  phone.push(createRpcRequest('remote.transport.upgrade.drain', {}, 'drain'))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order().sort()).toEqual(['catalogue', 'drain', 'open-dsh'])
   expect(vi.getTimerCount()).toBe(0)
 })
