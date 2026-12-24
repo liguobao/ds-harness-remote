@@ -230,6 +230,41 @@ describe('HostServerConnection', () => {
     }
   })
 
+  it('holds a large directory response outside the full shared sender and admits it once', async () => {
+    // A 320 KiB shared budget, with both active and queued history charged.
+    const limit = vi.spyOn(SecureMessageCodec.prototype, 'maxMessageBytes', 'get').mockReturnValue(160 * 1024)
+    const received: string[] = []
+    const incoming = new SecureMessageCodec()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const closed = vi.fn(async () => {})
+    const channel = new ServerNoiseChannel({
+      connectionId: 'catalogue', membershipId: 'membership',
+      peer: { deviceId: 'client', publicKey: 'key' },
+      noise: { encrypt: (bytes: Uint8Array) => bytes, sendingCounter: () => 1n, destroy: vi.fn() },
+    } as never, async frame => {
+      await gate
+      const message = incoming.decode(frame)
+      if (message) received.push((decodeMessage(message).payload as { requestId: string }).requestId)
+    }, closed, 'Relay')
+    try {
+      const history = channel.send(createRpcResponse('history', { text: 'h'.repeat(145 * 1024) }))
+      await Promise.resolve()
+      const page = channel.send(createRpcResponse('page', { text: 'p'.repeat(85 * 1024) }))
+      const list = createRpcResponse('list', { text: 'l'.repeat(150 * 1024) })
+      const directory = channel.sendDirectory(list, encodeMessage(list))
+      const probe = channel.send(createRpcResponse('probe', { ok: true }))
+      release()
+      await Promise.all([history, page, directory, probe])
+      expect(received).toEqual(['history', 'probe', 'page', 'list'])
+      expect(closed).not.toHaveBeenCalled()
+    } finally {
+      release()
+      limit.mockRestore()
+      await channel.close()
+    }
+  })
+
   it('respects bounded Server RTC fallback hints and filters invalid or extreme values', async () => {
     for (const invalid of [undefined, null, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, 3000.5, '3000']) {
       expect(resolveWebRtcNegotiateTimeoutMs(invalid)).toBe(12_000)

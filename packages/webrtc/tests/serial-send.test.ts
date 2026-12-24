@@ -14,6 +14,47 @@ describe('Relay backpressure and ordered encrypted sending', () => {
     release(); await Promise.all([first, second]); expect(seen).toEqual([1, 2, 3])
   })
 
+  it('admits a single upstream head only after the shared byte budget has drained', async () => {
+    const queue = new SerialSend({ maxBytes: 8_000 })
+    const signal = new AbortController().signal
+    const order: string[] = []
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const active = queue.run(3_000, async () => { order.push('active'); await gate })
+    await Promise.resolve()
+    const history = queue.run(2_500, async () => { order.push('history') })
+    const head = queue.runWhenAvailable(3_500, async () => { order.push('list') }, signal)
+    await expect(queue.runWhenAvailable(10, async () => {}, signal)).rejects.toThrow(/limit/)
+    await expect(queue.run(3_500, async () => {})).rejects.toThrow(/limit/)
+    const ping = queue.run(64, async () => { order.push('ping') }, 'high')
+    expect(order).toEqual(['active'])
+    release()
+    await Promise.all([active, history, head, ping])
+    expect(order).toEqual(['active', 'ping', 'history', 'list'])
+  })
+
+  it('cancels a deferred head on close and releases a count reservation after a rejected send', async () => {
+    const queue = new SerialSend({ maxBytes: 100, maxCount: 1 })
+    const controller = new AbortController()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const active = queue.run(1, async () => { await gate; throw new Error('failed') })
+    const cancelled = vi.fn(async () => {})
+    const waiting = queue.runWhenAvailable(1, cancelled, controller.signal)
+    controller.abort(new Error('closed'))
+    await expect(waiting).rejects.toThrow('closed')
+    const next = vi.fn(async () => {})
+    const retry = queue.runWhenAvailable(100, next, new AbortController().signal)
+    release()
+    await expect(active).rejects.toThrow('failed')
+    await retry
+    expect(cancelled).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledOnce()
+    await expect(queue.runWhenAvailable(101, next, new AbortController().signal)).rejects.toThrow(/limit/)
+    await expect(queue.runWhenAvailable(100, next, controller.signal)).rejects.toThrow('closed')
+    expect(next).toHaveBeenCalledOnce()
+  })
+
   it('paces large Relay fragments without delaying a direct leg', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'performance'] })
     try {

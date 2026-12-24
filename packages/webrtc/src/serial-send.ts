@@ -29,6 +29,7 @@ export class SerialSend {
   private active = false
   private drainScheduled = false
   private consecutiveHigh = 0
+  private wakeHead?: () => void
 
   constructor(config: SerialSendOptions | (() => number) = {}) {
     const options = typeof config === 'function' ? {} : config
@@ -37,9 +38,37 @@ export class SerialSend {
     this.maxConsecutiveHigh = options.maxConsecutiveHigh ?? DEFAULT_MAX_CONSECUTIVE_HIGH
   }
 
+  private fits(bytes: number): boolean {
+    return this.bytes + bytes <= this.maxBytes() && this.count < this.maxCount
+  }
+
+  // One upstream FIFO may keep its head in its own bounded budget while this
+  // queue drains. Check and admit in one turn, before a competing sender can
+  // take the newly released space. Never retry the send callback itself.
+  async runWhenAvailable(bytes: number, send: () => Promise<void>, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    if (this.wakeHead || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > this.maxBytes() || this.maxCount < 1) {
+      throw new Error('Encrypted send queue exceeds its limit')
+    }
+    if (this.fits(bytes)) return this.run(bytes, send)
+    return new Promise<void>((resolve, reject) => {
+      const cancel = () => {
+        this.wakeHead = undefined
+        reject(signal.reason)
+      }
+      this.wakeHead = () => {
+        if (!this.fits(bytes)) return
+        this.wakeHead = undefined
+        signal.removeEventListener('abort', cancel)
+        resolve(this.run(bytes, send))
+      }
+      signal.addEventListener('abort', cancel, { once: true })
+    })
+  }
+
   async run(bytes: number, send: () => Promise<void>, priority: SerialSendPriority = 'normal'): Promise<void> {
     const safeBytes = Math.max(0, bytes)
-    if (this.bytes + safeBytes > this.maxBytes() || this.count >= this.maxCount) {
+    if (!this.fits(safeBytes)) {
       throw new Error('Encrypted send queue exceeds its limit')
     }
     this.bytes += safeBytes
@@ -91,13 +120,13 @@ export class SerialSend {
         if (item === undefined) break
         try {
           await item.send()
-          this.bytes -= item.bytes
-          this.count -= 1
           item.resolve()
         } catch (error) {
+          item.reject(error)
+        } finally {
           this.bytes -= item.bytes
           this.count -= 1
-          item.reject(error)
+          this.wakeHead?.()
         }
       }
     } finally {
