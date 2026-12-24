@@ -244,7 +244,15 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private readonly desktopFileReceipts = new Map<string, { sessionId: string; part: JsonRecord }>()
 
   async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<void> {
-    const workspace = this.selectedWorkspace(await this.currentCatalog(signal))
+    let catalog = await this.currentCatalog(signal)
+    // session/create returns before the background catalog includes the new Thread.
+    if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some(item => item.id === sessionId)) {
+      catalog = this.catalogPromise ? await awaitWithAbort(this.catalogPromise, signal) : await this.refreshCatalog(signal, true)
+    }
+    // Native sidebar navigation can change the open Session without replacing this carrier.
+    const workspace = sessionId === this.lastOpenedSessionId
+      ? catalog.workspaces.find(item => item.sessionIds.includes(sessionId))
+      : this.selectedWorkspace(catalog)
     if (!workspace?.sessionIds.includes(sessionId)) throw new Error('The selected CodeX session is no longer in this workspace.')
   }
 
@@ -488,7 +496,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(args.agentId, 'agentId')
     const threadId = nativeThreadId(sessionId)
     const line = requiredString(args.line, 'command line').trim()
-    const lists = [args.attachments, args.images].filter(value => value !== undefined)
+    const lists = [args.submittedAttachments, args.attachments, args.images].filter(value => value !== undefined)
     if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error('The CodeX command attachment list is required.')
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
     if (match === null) return undefined

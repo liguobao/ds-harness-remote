@@ -83,6 +83,7 @@ export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: 
 type RemoteHarnessClient = HarnessAlphaClient
 
 export interface AndroidConnectionOptions {
+  fastLan?: boolean
   /** Process-local counter only, unrelated to device or connection IDs. */
   generation?: number
   onFollowInterrupted?: (matches: (sessionId: string) => boolean) => void
@@ -197,6 +198,7 @@ export class AndroidRemoteConnection {
     const createTransport = () => new AdaptiveTransport(websocketUrl(baseUrl), {
       role: 'client',
       rtcFactory: nativeRtcFactory(),
+      fastLan: options.fastLan,
       deviceId: identity.deviceId,
       accessToken,
       refreshAccessToken: options.refreshAccessToken,
@@ -339,10 +341,12 @@ export class AndroidRemoteConnection {
       // second relay-only connection doubled every fallback into two full
       // handshakes and added 10s+ to mobile connections.
       const core = await connectCore()
+      const totalMs = Date.now() - startedAt
       advance('path')
       const initialDetails = typeof this.transport?.connectionDetails === 'function'
         ? await this.transport.connectionDetails().catch(() => undefined)
         : undefined
+      connectionLog('handshake', { ...dial, ...initialDetails?.timings, totalMs, fastLan: initialDetails?.fastLan })
       this.pushWakeSupported = Array.isArray(initialDetails?.negotiatedCapabilities)
         && initialDetails.negotiatedCapabilities.includes(PUSH_WAKE_CAPABILITY)
       advance('capabilities')

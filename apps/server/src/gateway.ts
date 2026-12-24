@@ -4,6 +4,8 @@ import type { P2pSignaling } from './p2p.js'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   ATTENTION_SIGNAL_CAPABILITY,
+  ICE_PREFETCH_CAPABILITY,
+  FAST_LAN_CAPABILITY,
   createControlFrame,
   decodeControlFrame,
   hostAttentionSignalPayloadSchema,
@@ -48,7 +50,7 @@ export interface GatewayOptions extends GatewayTimingOptions {
 type ConnectionState = 'awaiting_hello' | 'authenticated' | 'closing' | 'closed'
 
 type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; modern: boolean; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
-type Link = { id: string; host: string; client: string; hostPeer: Peer; clientPeer: Peer; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
+type Link = { fastLan: boolean; id: string; host: string; client: string; hostPeer: Peer; clientPeer: Peer; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
 type DroppedLink = { host: string; client: string; expiresAt: number; droppedFrames: number }
 type HostAttentionState = { digest?: AttentionDigest; lastRevision: number; tokens: number; lastRefillAt: number }
 
@@ -608,6 +610,13 @@ export class Gateway {
           })
           const webrtcEnabled = peer.capabilities.some(capability =>
             capability === 'transport.lan' || capability === 'transport.p2p' || capability === 'transport.turn')
+          // Static ICE configuration is independent of which device asks first.
+          if (peer.role === 'host' && webrtcEnabled && p.capabilities.includes(ICE_PREFETCH_CAPABILITY)) {
+            peer.capabilities.push(ICE_PREFETCH_CAPABILITY)
+          }
+          if (peer.capabilities.includes('transport.lan') && p.capabilities.includes(FAST_LAN_CAPABILITY)) {
+            peer.capabilities.push(FAST_LAN_CAPABILITY)
+          }
           const webrtcFallbackTimeoutMs = this.webrtcFallbackTimeoutMs
             ?? (webrtcEnabled && !this.turnEnabled ? DIRECT_ONLY_WEBRTC_FALLBACK_TIMEOUT_MS : WEBRTC_FALLBACK_TIMEOUT_MS)
           this.send(peer, createControlFrame('hello.ack', {
@@ -734,6 +743,8 @@ export class Gateway {
         }
       }
       const link: Link = {
+        fastLan: preferredTransports.includes('lan') && peer.capabilities.includes(FAST_LAN_CAPABILITY)
+          && host.capabilities.includes(FAST_LAN_CAPABILITY),
         id: randomUUID(),
         host: host.id,
         client: peer.id,
@@ -753,6 +764,7 @@ export class Gateway {
         authorization: 'account',
         preferredTransports: link.preferredTransports,
         ...(this.maxUploadBytes === undefined ? {} : { maxUploadBytes: this.maxUploadBytes }),
+        ...(link.fastLan && { fastLan: true }),
       }))
       return
     }
@@ -769,15 +781,17 @@ export class Gateway {
     if (!this.isPeerActive(other)) throw new ApiError('CONNECTION_FAILED')
     if (frame.type === 'connect.accepted' || frame.type === 'connect.rejected') {
       if (peer !== link.hostPeer || link.stage !== 'pending') throw new ApiError('INVALID_MESSAGE')
+      // Only the gateway can select the probe for this pair.
+      if ('fastLan' in p) throw new ApiError('INVALID_MESSAGE')
       if (frame.type === 'connect.rejected') {
         this.links.delete(link.id)
         this.recordDroppedLink(link)
         this.send(other, frame)
       } else {
         link.stage = 'accepted'
-        this.send(other, peer.modern
-          ? createControlFrame('connect.accepted', { ...(frame.payload as Record<string, unknown>), parallelConnections: true })
-          : frame)
+        this.send(other, createControlFrame('connect.accepted', {
+          ...p, ...(peer.modern && { parallelConnections: true }), ...(link.fastLan && { fastLan: true }),
+        }))
       }
       return
     }

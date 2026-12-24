@@ -4,11 +4,12 @@ import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 const entries: string[] = []
 const limit = 500
 const allowed = new Set(['delayMs', 'timeoutMs', 'preferLan', 'attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
+  'fastLan', 'controlReadyMs', 'acceptedMs', 'clientIceMs', 'rtcReadyMs', 'noiseReadyMs', 'totalMs',
   'stageMs', 'lateMs', 'background', 'available', 'retryable', 'code', 'stream', 'generation', 'routeChanged', 'gatewayCached',
   'connectionState', 'iceConnectionState', 'localCandidates', 'remoteCandidates', 'localScope', 'remoteScope', 'rttMs',
   'protocol', 'localCandidateType', 'remoteCandidateType', 'status', 'durationMs', 'method', 'request', 'stage', 'errorName', 'lane',
   'listed', 'resolved', 'unpinned', 'keyMismatch', 'lookupFailed', 'missingTrusted', 'from', 'to', 'outcome', 'relaySentBytes', 'relayReceivedBytes'])
-const safeWords = new Set(['local', 'remote', 'route-change', 'network-restored', 'foreground', 'periodic',
+const safeWords = new Set(['hit', 'miss', 'local', 'remote', 'route-change', 'network-restored', 'foreground', 'periodic',
   'cleanup', 'control', 'negotiation', 'path', 'capabilities', 'subscriptions', 'busy', 'events', 'follow',
   'scheduled', 'exhausted', 'delayed', 'background', 'preference', 'recovery', 'transport', 'loading', 'authenticating',
   'private', 'public', 'loopback', 'link-local', 'cgnat', 'reserved', 'start', 'stop',

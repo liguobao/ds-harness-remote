@@ -2,7 +2,7 @@ import { connectPreferredTransport } from './preferred-connection.js'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 import { RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { RtcIceServer, RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
-import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES } from '@ds-harness-remote/webrtc'
+import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES, recentLanSuccess } from '@ds-harness-remote/webrtc'
 import { probeRemoteHostFeatures } from './client-capabilities.js'
 import type {
   ConnectedRemote,
@@ -56,6 +56,8 @@ export interface ClientConnectionContext {
 }
 
 export class ClientConnection {
+  private readonly recentLan = new Map<string, number>()
+
   constructor(private readonly context: ClientConnectionContext) {}
 
   async connect(targetDeviceId: string, signal?: AbortSignal, options: { background?: boolean } = {}): Promise<ConnectedRemote> {
@@ -99,6 +101,7 @@ export class ClientConnection {
         stopProgressTimer = this.beginAttemptProgress(progressRunId, 'direct')
       }
     }, progressRunId >= 0 ? progressRunId : undefined)
+    const dialStarted = performance.now()
     const identity = this.context.requireIdentity()
     let client: RemoteClientCore | undefined
     let closed = false
@@ -139,6 +142,11 @@ export class ClientConnection {
       }
       const forgetRoute = () => this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl)
       invalidateGateway = forgetRoute
+      const lanScope = JSON.stringify([this.context.server.baseUrl, identity.deviceId, identity.publicKey,
+        target.deviceId, target.publicKey, target.membershipId])
+      const fastLan = recentLanSuccess(this.recentLan.get(lanScope) ?? 0)
+      // Consume the hint once. Only a successful authenticated LAN path renews it.
+      this.recentLan.delete(lanScope)
       const createTransport = (attempt: TransportAttempt, hooks: Partial<AdaptiveTransportOptions> = {}): AdaptiveTransport => new AdaptiveTransport(
         websocketUrl(gatewayBaseUrl),
         {
@@ -149,6 +157,7 @@ export class ClientConnection {
           refreshAccessToken: async () => (await this.context.server.authenticate(identity)).accessToken,
           targetDeviceId,
           forceRelay: this.context.config.forceRelay || attempt === 'relay',
+          fastLan: attempt === 'direct' && fastLan,
           preferredTransports: preferredTransportsForAttempt(attempt),
           ...(rtcFactory === undefined || attempt === 'relay' ? {} : { rtcFactory }),
           fetchIceServers: async connectionId => {
@@ -207,6 +216,7 @@ export class ClientConnection {
       currentActiveTransports = ['lan']
       stopProgressTimer = progressRunId < 0 ? () => undefined : this.beginAttemptProgress(progressRunId, 'direct')
       let transport: AdaptiveTransport
+      let totalMs: number
       try {
         signal?.throwIfAborted()
         if (this.context.config.forceRelay || rtcFactory === undefined) {
@@ -220,6 +230,7 @@ export class ClientConnection {
         closeError = undefined
         client.onClose(error => { closed = true; closeError = error })
         await client.connect()
+        totalMs = Math.round(performance.now() - dialStarted)
         signal?.throwIfAborted()
       } finally {
         probing = false
@@ -235,7 +246,13 @@ export class ClientConnection {
         connectedPreference === undefined ? undefined : [connectedPreference],
       )
       const connectionDetails = await connectedTransport.connectionDetails().catch(() => undefined)
+      if (connectedClient.getStats().mode === 'LAN' && connectionDetails?.fastLan !== 'miss') {
+        if (this.recentLan.size >= 64) this.recentLan.delete(this.recentLan.keys().next().value!)
+        this.recentLan.set(lanScope, Date.now())
+      }
       this.context.logger.info('remote Harness transport ready', {
+        fastLan: connectionDetails?.fastLan,
+        ...connectionDetails?.timings, totalMs,
         targetDeviceId: shortId(target.deviceId),
         transport: connectedClient.getStats().mode,
         ...(connectionDetails === undefined ? {} : {

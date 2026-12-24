@@ -1,6 +1,6 @@
 {
   "name": "ds-harness-remote",
-  "version": "0.6.12",
+  "version": "0.6.13",
   "description": "P2P-based, end-to-end encrypted remote access to DeepSeek Harness, CodeX, Claude Code, Pi, and other workspaces from web and mobile clients.",
   "keywords": [
     "deepseek",
@@ -85,6 +85,7 @@
       "source-map-js@1": "^1.2.2"
     },
     "patchedDependencies": {
+      "@lukeburns/clatterjs@1.0.0": "patches/clatterjs@1.0.0.patch",
       "react-native@0.86.2": "patches/react-native@0.86.2.patch",
       "react-native-webview@13.16.1": "patches/react-native-webview@13.16.1.patch",
       "react-native-safe-area-context@5.7.0": "patches/react-native-safe-area-context@5.7.0.patch",

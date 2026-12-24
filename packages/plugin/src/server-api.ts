@@ -779,9 +779,9 @@ export class HostServerApi {
     return this.store.forgetGateway()
   }
 
-  async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl): Promise<RtcIceServer[]> {
+  async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl, signal?: AbortSignal): Promise<RtcIceServer[]> {
     const result = await this.request<{ iceServers?: unknown }>(
-      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`, { redirect: 'error' }, gatewayBaseUrl,
+      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`, { redirect: 'error', signal }, gatewayBaseUrl,
     )
     if (!Array.isArray(result.iceServers)) return []
     return result.iceServers.map(parseIceServer)

@@ -65468,6 +65468,9 @@ function parseGatewayRoute(server, value) {
     return void 0;
   return { lane, origin: apiBaseUrl };
 }
+var FAST_LAN_CAPABILITY = "transport.lan.fast.v1";
+var FAST_LAN_TIMEOUT_MS = 800;
+var ICE_PREFETCH_CAPABILITY = "transport.ice.prefetch.v1";
 var WEBRTC_RESUME_CAPABILITY = "transport.webrtc.resume.v1";
 var RELAY_RESUME_CAPABILITY = "transport.relay.resume.v1";
 var WEBRTC_LEASE_MS = 3e5;
@@ -65698,6 +65701,8 @@ var transportCapabilities = [
 ];
 var controlCapabilities = [
   ...transportCapabilities,
+  FAST_LAN_CAPABILITY,
+  ICE_PREFETCH_CAPABILITY,
   WEBRTC_RESUME_CAPABILITY,
   RELAY_RESUME_CAPABILITY,
   ATTENTION_SIGNAL_CAPABILITY,
@@ -65973,6 +65978,7 @@ var connectRequestPayloadSchema = external_exports.object({
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum))
 });
 var connectIncomingPayloadSchema = external_exports.object({
+  fastLan: external_exports.literal(true).optional(),
   memberUploadExpiresAt: external_exports.number().int().positive().optional(),
   maxUploadBytes: external_exports.number().int().positive().max(MAX_WORKSPACE_UPLOAD_BYTES).optional(),
   relayRecoveryTicket: external_exports.string().min(1).max(4096).optional(),
@@ -65988,6 +65994,7 @@ var connectIncomingPayloadSchema = external_exports.object({
   relayEpoch: external_exports.number().int().nonnegative().optional()
 });
 var connectAcceptedPayloadSchema = external_exports.object({
+  fastLan: external_exports.literal(true).optional(),
   webrtcFallbackTimeoutMs: external_exports.number().int().positive().max(2147483647).optional(),
   parallelConnections: external_exports.boolean().optional(),
   relayRecoveryTicket: external_exports.string().min(1).max(4096).optional(),
@@ -72419,6 +72426,7 @@ var NqHandshake = class {
     return p;
   }
   mapDh(t) {
+    const dh = this.config.dh ?? x25519Dh;
     const needS = (kp) => {
       if (!kp) {
         throw new HandshakeError("MissingMaterial");
@@ -72434,21 +72442,21 @@ var NqHandshake = class {
     let ss;
     try {
       if (t === 2) {
-        ss = x25519Dh(needS(this.e).secretKey, needB(this.re));
+        ss = dh(needS(this.e).secretKey, needB(this.re));
       } else if (t === 3) {
         if (this.isInitiator()) {
-          ss = x25519Dh(needS(this.e).secretKey, needB(this.rs));
+          ss = dh(needS(this.e).secretKey, needB(this.rs));
         } else {
-          ss = x25519Dh(needS(this.s).secretKey, needB(this.re));
+          ss = dh(needS(this.s).secretKey, needB(this.re));
         }
       } else if (t === 4) {
         if (this.isInitiator()) {
-          ss = x25519Dh(needS(this.s).secretKey, needB(this.re));
+          ss = dh(needS(this.s).secretKey, needB(this.re));
         } else {
-          ss = x25519Dh(needS(this.e).secretKey, needB(this.rs));
+          ss = dh(needS(this.e).secretKey, needB(this.rs));
         }
       } else if (t === 5) {
-        ss = x25519Dh(needS(this.s).secretKey, needB(this.rs));
+        ss = dh(needS(this.s).secretKey, needB(this.rs));
       } else {
         throw new Error("mapDh");
       }
@@ -74441,6 +74449,16 @@ var NoiseIkSession = class {
     const initiator = options.role === "initiator";
     const encryptChaChaPoly = options.encryptChaChaPoly ?? defaultNodeChaChaEncryptor();
     const decryptChaChaPoly = options.decryptChaChaPoly ?? defaultNodeChaChaDecryptor();
+    const rng = options.random ?? randomBytes;
+    const provider = options.x25519;
+    const dh = provider && ((secret, peer) => {
+      const result = provider(secret, peer);
+      if (!(result instanceof Uint8Array) || result.byteLength !== 32 || constantTimeEqual(result, new Uint8Array(32))) {
+        throw new NoiseSessionError("INVALID_DH_OUTPUT", "Invalid X25519 output.");
+      }
+      return result;
+    });
+    const ephemeral = dh ? rng(32) : void 0;
     this.handshake = new NqHandshake(noiseIk(), {
       prologue: Uint8Array.from(options.prologue),
       initiator,
@@ -74475,7 +74493,11 @@ var NoiseIkSession = class {
         } : {}
       } : chachaPoly,
       hash: sha256H,
-      rng: options.random ?? randomBytes
+      rng,
+      ...dh && ephemeral ? {
+        dh,
+        e: { secretKey: ephemeral, publicKey: dh(ephemeral, Uint8Array.of(9, ...new Uint8Array(31))) }
+      } : {}
     });
     if (this.handshake.getName() !== NOISE_IK_PROTOCOL) {
       throw new NoiseSessionError("NOISE_SUITE_MISMATCH", "The Noise provider selected an unexpected cipher suite.");
@@ -76947,7 +76969,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12";
+var PLUGIN_VERSION = "0.6.13";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -77533,10 +77555,10 @@ var HostServerApi = class {
     this.bypassHostGatewayCache = true;
     return this.store.forgetGateway();
   }
-  async turnCredentials(connectionId, gatewayBaseUrl = this.baseUrl) {
+  async turnCredentials(connectionId, gatewayBaseUrl = this.baseUrl, signal) {
     const result = await this.request(
       `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`,
-      { redirect: "error" },
+      { redirect: "error", signal },
       gatewayBaseUrl
     );
     if (!Array.isArray(result.iceServers)) return [];
@@ -79909,6 +79931,9 @@ var ControlLease = class {
 };
 
 // packages/webrtc/dist/adaptive-transport.js
+function recentLanSuccess(savedAt, now = Date.now()) {
+  return savedAt > 0 && now >= savedAt && now - savedAt < 30 * 6e4;
+}
 var DEFAULT_ADAPTIVE_CAPABILITIES = [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", "harness.api.v1"];
 var DEFAULT_PREFERRED_TRANSPORTS = ["lan", "p2p", "turn", "relay"];
 var AdaptiveTransport = class extends BaseTransport {
@@ -79950,6 +79975,12 @@ var AdaptiveTransport = class extends BaseTransport {
   recoveryOpeningTimer;
   recoveryAttempt = 0;
   controlReady = false;
+  offered = [];
+  fastLan = false;
+  probeResult;
+  dialStarted = 0;
+  noiseStarted;
+  timings = {};
   parallelConnectionsSupported;
   constructor(url2, options) {
     super();
@@ -79959,9 +79990,22 @@ var AdaptiveTransport = class extends BaseTransport {
   async connect() {
     if (this.socket !== void 0 || this.connectedAt !== void 0)
       return;
+    this.probeResult = void 0;
+    return this.dial(this.options.fastLan === true);
+  }
+  async dial(probe) {
     throwIfAborted(this.options.signal);
+    this.fastLan = false;
+    const base = this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES;
+    this.offered = base.filter((c) => c !== FAST_LAN_CAPABILITY);
+    if (probe && !this.options.forceRelay && base.includes("transport.lan") && (this.options.preferredTransports ?? DEFAULT_PREFERRED_TRANSPORTS).includes("lan") && (this.options.rtcFactory || typeof RTCPeerConnection !== "undefined")) {
+      this.offered = [...this.offered, FAST_LAN_CAPABILITY];
+    }
     const lifetime2 = new AbortController();
     this.lifetime = lifetime2;
+    this.dialStarted = performance.now();
+    this.timings = {};
+    this.noiseStarted = void 0;
     this.webrtcEnabled = true;
     this.serverNegotiateTimeoutMs = void 0;
     this.dataMode = "relay";
@@ -79993,7 +80037,7 @@ var AdaptiveTransport = class extends BaseTransport {
           deviceId: this.options.deviceId,
           accessToken: this.options.accessToken,
           protocols: [PROTOCOL_VERSION],
-          capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES
+          capabilities: this.offered
         });
       };
       socket.onerror = () => {
@@ -80078,6 +80122,8 @@ var AdaptiveTransport = class extends BaseTransport {
     const relay = this.relayPath("ready");
     return {
       ...this.connectionId === void 0 ? {} : { connectionId: this.connectionId },
+      ...this.probeResult && { fastLan: this.probeResult },
+      timings: { ...this.timings },
       ...this.connectedAt === void 0 ? {} : { connectedAt: this.connectedAt },
       ...this.heartbeatIntervalMs === void 0 ? {} : { heartbeatIntervalMs: this.heartbeatIntervalMs },
       ...this.lastControlReceivedAt === void 0 ? {} : { lastControlReceivedAt: this.lastControlReceivedAt },
@@ -80096,6 +80142,8 @@ var AdaptiveTransport = class extends BaseTransport {
     if (this.socket?.readyState !== WebSocket.OPEN || this.connectionId === void 0) {
       throw new Error("adaptive transport has not been authorized");
     }
+    if (step === 1)
+      this.noiseStarted = performance.now();
     this.sendControl("secure.handshake", {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
@@ -80140,8 +80188,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (payload.protocol !== PROTOCOL_VERSION)
           throw new Error("Server selected an unsupported protocol version");
         this.heartbeatIntervalMs = payload.heartbeatIntervalMs;
-        const offered = this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES;
-        this.negotiatedCapabilities = acceptNegotiatedCapabilities(offered, payload.capabilities);
+        this.negotiatedCapabilities = acceptNegotiatedCapabilities(this.offered, payload.capabilities);
         this.controlFrameLimits = {
           maxControlFrameBytes: payload.maxControlFrameBytes,
           maxRelayFrameBytes: payload.maxRelayFrameBytes
@@ -80163,6 +80210,7 @@ var AdaptiveTransport = class extends BaseTransport {
           this.lease.tick(true);
           return;
         }
+        this.timings.controlReadyMs = Math.round(performance.now() - this.dialStarted);
         this.sendControl("connect.request", {
           hostDeviceId: this.options.targetDeviceId,
           preferredTransports
@@ -80176,16 +80224,22 @@ var AdaptiveTransport = class extends BaseTransport {
         if (typeof payload.connectionId !== "string" || payload.connectionId.length === 0) {
           throw new Error("connect.accepted did not include a connectionId");
         }
+        this.timings.acceptedMs = Math.round(performance.now() - this.dialStarted);
         this.connectionId = payload.connectionId;
         if (this.options.useServerNegotiateTimeout && typeof payload.webrtcFallbackTimeoutMs === "number") {
           this.serverNegotiateTimeoutMs = payload.webrtcFallbackTimeoutMs;
+        }
+        if (payload.fastLan) {
+          if (!this.webrtcEnabled || !this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY) || !this.negotiatedTransports().includes("lan"))
+            throw new Error("Unnegotiated fast LAN probe");
+          this.fastLan = true;
         }
         this.parallelConnectionsSupported = payload.parallelConnections === true;
         this.options.onConnectAccepted?.({
           parallelConnections: this.parallelConnectionsSupported,
           turnAvailable: this.webrtcEnabled && this.negotiatedCapabilities.includes("transport.turn")
         });
-        if (this.parallelConnectionsSupported)
+        if (!this.fastLan && this.parallelConnectionsSupported)
           this.options.onParallelConnections?.();
         if (this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY))
           this.recoveryTicket = payload.recoveryTicket;
@@ -80285,6 +80339,11 @@ var AdaptiveTransport = class extends BaseTransport {
       try {
         const rtcSelected = (await this.tryWebRtc(signal)).transport;
         throwIfAborted(signal);
+        if (this.fastLan) {
+          if (rtcSelected !== "lan")
+            throw new Error("Fast probe did not select LAN");
+          this.probeResult = "hit";
+        }
         const wireSelected = rtcSelected === "lan" && !preferred.includes("lan") && preferred.includes("p2p") ? "p2p" : rtcSelected;
         if (!preferred.includes(wireSelected)) {
           await this.rtc?.close();
@@ -80302,6 +80361,15 @@ var AdaptiveTransport = class extends BaseTransport {
         }
       } catch (error62) {
         throwIfAborted(signal);
+        if (this.fastLan) {
+          const resolve13 = this.readyResolve;
+          const reject = this.readyReject;
+          this.readyReject = void 0;
+          this.probeResult = "miss";
+          this.failConnection(new Error("LAN probe missed"), void 0, true);
+          void this.dial(false).then(resolve13, reject);
+          return;
+        }
         const reason = error62 instanceof Error ? error62 : new Error("WebRTC negotiation failed.");
         try {
           this.options.onWebRtcFallback?.(reason, this.lastRtcDiagnostics);
@@ -80358,15 +80426,19 @@ var AdaptiveTransport = class extends BaseTransport {
       throw new RtcConnectError("RTC_UNAVAILABLE", "No RTC backend is available in this environment.");
     }
     let iceServers = [];
-    try {
-      iceServers = await this.fetchIceServers(connectionId, signal);
-    } catch {
-      iceServers = [];
+    if (!this.fastLan) {
+      const iceStarted = performance.now();
+      try {
+        iceServers = await this.fetchIceServers(connectionId, signal);
+      } catch {
+      }
+      throwIfAborted(signal);
+      this.timings.clientIceMs = Math.round(performance.now() - iceStarted);
     }
-    throwIfAborted(signal);
     const negotiatedMs = this.options.useServerNegotiateTimeout ? Math.min(2147483647, this.serverNegotiateTimeoutMs ?? this.options.negotiateTimeoutMs ?? 8e3) : negotiateTimeout(this.serverNegotiateTimeoutMs, this.options.negotiateTimeoutMs);
-    const effectiveNegotiateTimeoutMs = iceServers.length === 0 ? Math.min(negotiatedMs ?? DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS, DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS) : negotiatedMs;
-    this.options.onWebRtcStarted?.(effectiveNegotiateTimeoutMs ?? 8e3);
+    const effectiveNegotiateTimeoutMs = this.fastLan ? Math.min(negotiatedMs ?? FAST_LAN_TIMEOUT_MS, FAST_LAN_TIMEOUT_MS) : iceServers.length === 0 ? Math.min(negotiatedMs ?? DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS, DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS) : negotiatedMs;
+    if (!this.fastLan)
+      this.options.onWebRtcStarted?.(effectiveNegotiateTimeoutMs ?? 8e3);
     const rtc = new DshRtcDataChannelTransport({
       role: "initiator",
       factory,
@@ -80374,10 +80446,15 @@ var AdaptiveTransport = class extends BaseTransport {
       // A TURN-only attempt must constrain ICE itself. Otherwise a faster
       // direct pair wins, then gets rejected as an unnegotiated transport.
       iceTransportPolicy: this.negotiatedTransports().includes("turn") && !this.negotiatedTransports().some((transport) => transport === "lan" || transport === "p2p") ? "relay" : "all",
-      onSignal: (signal2) => this.sendRtcSignal(signal2),
+      onSignal: (frame) => {
+        if (!signal.aborted)
+          this.sendRtcSignal(frame);
+      },
       negotiateTimeoutMs: effectiveNegotiateTimeoutMs,
       label: `client->${this.options.targetDeviceId}`,
       onDiagnostic: (event2) => {
+        if (signal.aborted)
+          return;
         this.lastRtcDiagnostics = event2.diagnostics;
         try {
           this.options.onWebRtcDiagnostic?.(event2);
@@ -80387,6 +80464,8 @@ var AdaptiveTransport = class extends BaseTransport {
     });
     this.rtc = rtc;
     rtc.onMessage((data2) => {
+      if (signal.aborted || this.rtc !== rtc)
+        return;
       if (this.lease && !this.lease.valid())
         return;
       this.bytesReceived += data2.byteLength;
@@ -80405,6 +80484,8 @@ var AdaptiveTransport = class extends BaseTransport {
     });
     try {
       await rtc.connect(signal);
+      if (!signal.aborted)
+        this.timings.rtcReadyMs = Math.round(performance.now() - this.dialStarted);
     } catch (error62) {
       throwIfAborted(signal);
       this.lastRtcDiagnostics = rtc.diagnostics();
@@ -80419,6 +80500,10 @@ var AdaptiveTransport = class extends BaseTransport {
     return { transport: rtc.selectedTransport() ?? "p2p", relayUrl: rtc.selectedRelayUrl() };
   }
   markSecureReady() {
+    if (this.noiseStarted !== void 0) {
+      this.timings.noiseReadyMs = Math.round(performance.now() - this.noiseStarted);
+      this.noiseStarted = void 0;
+    }
     const ticket = this.dataMode === "webrtc" ? this.recoveryTicket : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN ? this.relayRecoveryTicket : void 0;
     if (!ticket || !this.connectionId || this.lease)
       return;
@@ -80508,7 +80593,7 @@ var AdaptiveTransport = class extends BaseTransport {
           deviceId: this.options.deviceId,
           accessToken: token,
           protocols: [PROTOCOL_VERSION],
-          capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES
+          capabilities: this.offered
         });
       };
       socket.onmessage = (event2) => {
@@ -80750,7 +80835,7 @@ var AdaptiveTransport = class extends BaseTransport {
     this.readyResolve = void 0;
     this.readyReject = void 0;
   }
-  failConnection(error62, diagnostic) {
+  failConnection(error62, diagnostic, redialing = false) {
     if (this.lease && this.connectionId && this.socket?.readyState === WebSocket.OPEN) {
       try {
         this.sendControl("connection.lease.close", { connectionId: this.connectionId });
@@ -80801,7 +80886,7 @@ var AdaptiveTransport = class extends BaseTransport {
       } catch {
       }
     }
-    if (socket !== void 0 || established)
+    if (!redialing && (socket !== void 0 || established))
       this.emitClose(error62);
   }
   clearHandshake() {
@@ -87573,7 +87658,7 @@ var AcpPromptCommands = class {
     const line = requiredString(args.line, "command line").trim();
     const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (permissionMatch !== null) {
-      if ([args.attachments, args.images].some((list2) => list2 !== void 0 && (!Array.isArray(list2) || list2.length > 0))) {
+      if ([args.submittedAttachments, args.attachments, args.images].some((list2) => list2 !== void 0 && (!Array.isArray(list2) || list2.length > 0))) {
         throw new Error("ACP permission commands do not accept attachments.");
       }
       return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "", signal);
@@ -89038,6 +89123,7 @@ var ClientConnection = class {
   constructor(context) {
     this.context = context;
   }
+  recentLan = /* @__PURE__ */ new Map();
   async connect(targetDeviceId, signal, options = {}) {
     signal?.throwIfAborted();
     let progressRunId = options.background ? -1 : this.context.connectionProgressRun + 1;
@@ -89076,6 +89162,7 @@ var ClientConnection = class {
         stopProgressTimer = this.beginAttemptProgress(progressRunId, "direct");
       }
     }, progressRunId >= 0 ? progressRunId : void 0);
+    const dialStarted = performance.now();
     const identity3 = this.context.requireIdentity();
     let client;
     let closed = false;
@@ -89114,6 +89201,16 @@ var ClientConnection = class {
       }
       const forgetRoute = () => this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl);
       invalidateGateway = forgetRoute;
+      const lanScope = JSON.stringify([
+        this.context.server.baseUrl,
+        identity3.deviceId,
+        identity3.publicKey,
+        target3.deviceId,
+        target3.publicKey,
+        target3.membershipId
+      ]);
+      const fastLan = recentLanSuccess(this.recentLan.get(lanScope) ?? 0);
+      this.recentLan.delete(lanScope);
       const createTransport = (attempt, hooks = {}) => new AdaptiveTransport(
         websocketUrl(gatewayBaseUrl),
         {
@@ -89124,6 +89221,7 @@ var ClientConnection = class {
           refreshAccessToken: async () => (await this.context.server.authenticate(identity3)).accessToken,
           targetDeviceId,
           forceRelay: this.context.config.forceRelay || attempt === "relay",
+          fastLan: attempt === "direct" && fastLan,
           preferredTransports: preferredTransportsForAttempt(attempt),
           ...rtcFactory === void 0 || attempt === "relay" ? {} : { rtcFactory },
           fetchIceServers: async (connectionId) => {
@@ -89176,6 +89274,7 @@ var ClientConnection = class {
       currentActiveTransports = ["lan"];
       stopProgressTimer = progressRunId < 0 ? () => void 0 : this.beginAttemptProgress(progressRunId, "direct");
       let transport;
+      let totalMs;
       try {
         signal?.throwIfAborted();
         if (this.context.config.forceRelay || rtcFactory === void 0) {
@@ -89192,6 +89291,7 @@ var ClientConnection = class {
           closeError = error62;
         });
         await client.connect();
+        totalMs = Math.round(performance.now() - dialStarted);
         signal?.throwIfAborted();
       } finally {
         probing = false;
@@ -89207,7 +89307,14 @@ var ClientConnection = class {
         connectedPreference === void 0 ? void 0 : [connectedPreference]
       );
       const connectionDetails = await connectedTransport.connectionDetails().catch(() => void 0);
+      if (connectedClient.getStats().mode === "LAN" && connectionDetails?.fastLan !== "miss") {
+        if (this.recentLan.size >= 64) this.recentLan.delete(this.recentLan.keys().next().value);
+        this.recentLan.set(lanScope, Date.now());
+      }
       this.context.logger.info("remote Harness transport ready", {
+        fastLan: connectionDetails?.fastLan,
+        ...connectionDetails?.timings,
+        totalMs,
         targetDeviceId: shortId(target3.deviceId),
         transport: connectedClient.getStats().mode,
         ...connectionDetails === void 0 ? {} : {
@@ -91393,7 +91500,7 @@ function imageContentBlock(block, attachmentSeed, index) {
   if (!isImageContent2(block)) return void 0;
   const image = parseImageBlock(block);
   if (image === void 0) return void 0;
-  const dimensions2 = imageDimensions2(image.mediaType, image.data);
+  const dimensions2 = codexImageDimensions(image.mediaType, image.data) ?? { width: 1, height: 1 };
   const name2 = string5(block.name);
   const attachment = {
     attachmentId: `${CODEX_IMAGE_ATTACHMENT_PREFIX}${hashString2(`${attachmentSeed}:${index}`)}:${index}`,
@@ -91452,10 +91559,9 @@ function base64ByteLength(value) {
   const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
   return Math.max(1, Math.floor(value.length * 3 / 4) - padding);
 }
-function imageDimensions2(mediaType, data2) {
+function codexImageDimensions(mediaType, data2) {
   const bytes = base64PrefixBytes2(data2, 256 * 1024);
-  const parsed = mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions2(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
-  return parsed ?? { width: 1, height: 1 };
+  return mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions2(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
 }
 function pngDimensions(bytes) {
   if (bytes.length < 24 || bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71 || bytes[4] !== 13 || bytes[5] !== 10 || bytes[6] !== 26 || bytes[7] !== 10) return void 0;
@@ -93091,7 +93197,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   desktopFileReceipts = /* @__PURE__ */ new Map();
   async assertDesktopUploadSession(sessionId, signal) {
-    const workspace2 = this.selectedWorkspace(await this.currentCatalog(signal));
+    let catalog = await this.currentCatalog(signal);
+    if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some((item) => item.id === sessionId)) {
+      catalog = this.catalogPromise ? await awaitWithAbort(this.catalogPromise, signal) : await this.refreshCatalog(signal, true);
+    }
+    const workspace2 = sessionId === this.lastOpenedSessionId ? catalog.workspaces.find((item) => item.sessionIds.includes(sessionId)) : this.selectedWorkspace(catalog);
     if (!workspace2?.sessionIds.includes(sessionId)) throw new Error("The selected CodeX session is no longer in this workspace.");
   }
   registerDesktopUpload(sessionId, receiptId, part) {
@@ -93340,7 +93450,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(args.agentId, "agentId");
     const threadId = nativeThreadId(sessionId);
     const line = requiredString2(args.line, "command line").trim();
-    const lists = [args.attachments, args.images].filter((value) => value !== void 0);
+    const lists = [args.submittedAttachments, args.attachments, args.images].filter((value) => value !== void 0);
     if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error("The CodeX command attachment list is required.");
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (match === null) return void 0;
@@ -106776,8 +106886,13 @@ var ClientModeRuntime = class {
         if (typeof mediaType !== "string" || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType) || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
           throw new ClientModeError("INVALID_MESSAGE", "The CodeX image is unsupported or exceeds the image limit.");
         }
+        const dimensions2 = codexImageDimensions(mediaType, data2);
+        if (!dimensions2) throw new ClientModeError("INVALID_MESSAGE", "The CodeX image dimensions are invalid.");
         virtual.registerDesktopUpload(session2.sessionId, receiptId, { type: "image", mediaType, data: data2 });
-        return { status: 200, json: { ok: true, value: { receiptId, file: { attachmentId: receiptId, name: name2, bytes: bytes.length } } } };
+        return { status: 200, json: { ok: true, value: {
+          receiptId,
+          image: { attachmentId: receiptId, name: name2, mediaType, bytes: bytes.length, ...dimensions2 }
+        } } };
       }
       const uploaded = await uploadRemoteBuffer(remote.client, session2.sessionId, name2, bytes, signal, assertCurrent, remote.features);
       assertCurrent();
@@ -133831,7 +133946,7 @@ var HostServerConnection = class {
     const credentials = await this.api.authenticate(this.identity);
     this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) };
     if (this.stopped) return;
-    const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
+    const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
     let socket;
     try {
@@ -134288,6 +134403,10 @@ var HostServerConnection = class {
   }
   async handleConnectIncoming(payload) {
     const sourceSocket = this.socket;
+    if (payload.fastLan && (!this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY) || !this.negotiatedCapabilities.includes("transport.lan") || !payload.preferredTransports.includes("lan") || this.config.forceRelay)) {
+      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+      return;
+    }
     let descriptor2;
     try {
       descriptor2 = await this.api.deviceFor(payload.clientDeviceId);
@@ -134335,6 +134454,7 @@ var HostServerConnection = class {
     });
     if (this.socket !== sourceSocket) return;
     const previous = this.tunnels.get(payload.connectionId);
+    previous?.iceRequest?.controller.abort();
     previous?.noise.destroy();
     const noise = new NoiseIkSession({
       role: "responder",
@@ -134352,12 +134472,30 @@ var HostServerConnection = class {
       membershipId: descriptor2.membershipId,
       peer,
       preferredTransports: payload.preferredTransports,
+      fastLan: payload.fastLan,
       noise,
       transport: "negotiating",
       ...typeof payload.relayEndpoint === "string" && typeof payload.relayTicket === "string" ? { relayAssignment: payload } : {}
     };
     this.tunnels.set(payload.connectionId, tunnel);
     this.sendControl("connect.accepted", { connectionId: payload.connectionId });
+    if (!tunnel.fastLan && !this.config.forceRelay && this.rtcFactoryProvider && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY) && tunnel.preferredTransports.some((t) => t !== "relay" && this.negotiatedCapabilities.includes(`transport.${t}`))) {
+      void this.startIceRequest(tunnel, true);
+    }
+  }
+  startIceRequest(tunnel, prefetch) {
+    const controller = new AbortController();
+    const started = performance.now();
+    const result = this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl, controller.signal).then((servers) => ({ servers }), (error62) => ({ error: error62 }));
+    void result.then((outcome) => {
+      if (!controller.signal.aborted) this.logger.info("host ICE configuration", {
+        hostIceMs: Math.round(performance.now() - started),
+        prefetch,
+        success: "servers" in outcome
+      });
+    });
+    tunnel.iceRequest = { controller, result };
+    return result;
   }
   async handleHandshake(payload) {
     const tunnel = this.tunnels.get(payload.connectionId);
@@ -134387,7 +134525,11 @@ var HostServerConnection = class {
     const reply = tunnel.noise.writeHandshake();
     if (!tunnel.noise.complete) throw new ControlConnectionError("SECURE_CHANNEL_FAILED", "Noise IK handshake did not complete.");
     const viaWebRtc = tunnel.rtc !== void 0 && (tunnel.transport === "lan" || tunnel.transport === "p2p" || tunnel.transport === "turn");
-    if (!viaWebRtc && tunnel.transport === "negotiating") tunnel.transport = "relay";
+    if (!viaWebRtc && tunnel.transport === "negotiating") {
+      tunnel.iceRequest?.controller.abort();
+      tunnel.iceRequest = void 0;
+      tunnel.transport = "relay";
+    }
     const mode2 = viaWebRtc ? tunnel.transportMode ?? (tunnel.transport === "turn" ? "TURN" : tunnel.transport === "lan" ? "LAN" : "P2P") : "Relay";
     const transmit = viaWebRtc ? (ciphertext) => tunnel.rtc.send(ciphertext) : (ciphertext) => this.sendRelay(tunnel, ciphertext);
     const channel = new ServerNoiseChannel(tunnel, transmit, async () => {
@@ -134571,7 +134713,7 @@ var HostServerConnection = class {
       this.logger.warn("stale webrtc offer ignored", { connectionId: shortId3(payload.connectionId) });
       return;
     }
-    if (tunnel.channel !== void 0 || tunnel.rtc !== void 0) {
+    if (tunnel.channel !== void 0 || tunnel.rtc !== void 0 || tunnel.rtcOfferCount !== void 0 || tunnel.transport !== "negotiating") {
       this.logger.warn("duplicate webrtc offer ignored", { connectionId: shortId3(tunnel.connectionId) });
       return;
     }
@@ -134584,25 +134726,39 @@ var HostServerConnection = class {
       this.rtcFactory = await this.rtcFactoryProvider().catch(() => void 0);
     }
     if (this.rtcFactory === void 0) {
+      tunnel.iceRequest?.controller.abort();
+      tunnel.iceRequest = void 0;
       this.logger.warn("webrtc offer ignored: no RTC backend available", { connectionId: shortId3(tunnel.connectionId) });
       return;
     }
     let iceServers = [];
     let iceFetchFailed = false;
-    try {
-      iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl);
-    } catch (error62) {
-      iceFetchFailed = true;
-      this.logger.warn("TURN credentials unavailable; trying direct candidates", {
-        connectionId: shortId3(tunnel.connectionId),
-        code: errorCode4(error62)
-      });
+    if (!tunnel.fastLan) {
+      try {
+        if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.transport !== "negotiating") return;
+        const prefetched = tunnel.iceRequest;
+        let result = await (prefetched?.result ?? this.startIceRequest(tunnel, false));
+        if (prefetched && !prefetched.controller.signal.aborted && "error" in result && result.error instanceof ServerApiError && result.error.status === 404 && result.error.code === "CONNECTION_NOT_FOUND" && this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.transport === "negotiating") {
+          result = await this.startIceRequest(tunnel, false);
+        }
+        if ("error" in result) throw result.error;
+        iceServers = result.servers;
+      } catch (error62) {
+        if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.transport !== "negotiating") return;
+        iceFetchFailed = true;
+        this.logger.warn("TURN credentials unavailable; trying direct candidates", {
+          connectionId: shortId3(tunnel.connectionId),
+          code: errorCode4(error62)
+        });
+      } finally {
+        tunnel.iceRequest = void 0;
+      }
     }
     if (this.stopped || this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== void 0 || tunnel.channel !== void 0 || tunnel.transport !== "negotiating") return;
     const fetchedIceServerCount = iceServers.length;
     const fetchedHasStun = hasStunIceServer(iceServers);
     if (!tunnel.preferredTransports.includes("turn")) iceServers = stunOnlyIceServers(iceServers);
-    warnIfNoStunIceServer(this.logger, iceServers, {
+    if (!tunnel.fastLan) warnIfNoStunIceServer(this.logger, iceServers, {
       connectionId: shortId3(tunnel.connectionId),
       reason: iceFetchFailed ? "fetch-failed" : fetchedIceServerCount > 0 && !fetchedHasStun ? "no-stun" : void 0
     });
@@ -134688,6 +134844,8 @@ var HostServerConnection = class {
           ...webrtcSummaryLogFields(rtc === void 0 ? void 0 : rtcDiagnostics(rtc))
         });
       }
+      tunnel.iceRequest?.controller.abort();
+      tunnel.iceRequest = void 0;
       tunnel.rtc = void 0;
       tunnel.transport = "relay";
       tunnel.transportMode = void 0;
@@ -135047,6 +135205,7 @@ var HostServerConnection = class {
     const tunnels = [...this.tunnels.values()];
     this.tunnels.clear();
     await Promise.all(tunnels.map(async (tunnel) => {
+      tunnel.iceRequest?.controller.abort();
       tunnel.lease?.stop();
       tunnel.abortDataSocketOpen?.();
       tunnel.relayPacer?.close();
@@ -135065,6 +135224,7 @@ var HostServerConnection = class {
     if (tunnel === void 0) return;
     this.notifyTunnelClosed(tunnel);
     this.tunnels.delete(connectionId);
+    tunnel.iceRequest?.controller.abort();
     tunnel.lease?.stop();
     tunnel.abortDataSocketOpen?.();
     tunnel.relayPacer?.close();

@@ -477,6 +477,19 @@ Server 不能返回 Client 未宣告的 capability。Client 后续只能使用�
 `webrtcEnabled` 是可选实现扩展。值为 `false` 时，Client 只能使用 Relay。
 字段缺失时，Client 可以协商 WebRTC。Client 仍必须遵守 `hello.ack.capabilities`。
 
+支持 LAN 快连的 Host 和本次希望探测的 Client 可在 `hello` 中声明 `transport.lan.fast.v1`。
+网关仅在启用 WebRTC、双方均已协商该能力及 `transport.lan`、本次偏好包含 `lan` 时，才可为同一连接在发给 Host 的 `connect.incoming` 和发给 Client 的 `connect.accepted` 中同时添加 `fastLan: true`。
+Host 回复的 `connect.accepted` 不得自行指定该字段。缺省走普通协商。无法确认两端能力的跨网关连接也走普通协商。
+
+选中快连后，双方使用空 ICE 服务器列表，跳过下述预取。Client 给这次 WebRTC 探测最多 800 ms，仅接受 LAN。
+探测未命中且尚未选路时，Client 关闭本次连接，使用新控制连接和新 `connectionId` 恢复一次普通协商，不再声明快连能力。
+每条连接仍只允许一次 Offer。取消、控制面失败和身份验证失败不触发此回退。业务仍须等待 Noise IK 完成。
+
+支持 WebRTC 的 Host 可在 `hello` 中声明 `transport.ice.prefetch.v1`。只有当 ICE 配置与请求先后无关时，网关才可在 `hello.ack` 中选中它。
+动态 TURN 节点按连接的 Client 网络和现有连接授权等级选择，凭据仍由各设备分别鉴权获取。
+Host 完成身份校验并发送 `connect.accepted` 后可按 `connectionId` 预取 ICE。未协商时仍等待 Offer。
+此能力不改变信令格式、Offer 次数、选路或 Noise 顺序。
+
 `webrtcFallbackTimeoutMs` 是可选实现扩展。它必须是正安全整数。
 字段缺失时，Client 使用本地超时。字段存在时，Client 使用 Server 与本地值中的较大值。
 Host 的 WebRTC responder 同样取 Server 与本地等待时间中的较大值，避免在 Client 仍在协商时提前结束。

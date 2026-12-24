@@ -95,14 +95,23 @@ describe('CodexVirtualHarness', () => {
       namespace: 'commands', method: 'execute',
       args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', images: [], attachments: [{}] },
     })).resolves.toMatchObject({ result: { kind: 'error' } })
+    await expect(target.invoke({
+      namespace: 'commands', method: 'execute',
+      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', submittedAttachments: [{ type: 'file', receiptId: 'file' }] },
+    })).resolves.toMatchObject({ result: { kind: 'error' } })
     expect(client.request).not.toHaveBeenCalled()
     await expect(target.invoke({ namespace: 'commands', method: 'list', args: { agentId: 'codex:thr_1' } }))
       .resolves.toEqual([expect.objectContaining({ name: 'permission' })])
-    await expect(target.invoke({
-      namespace: 'commands',
-      method: 'execute',
-      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', attachments: [] },
-    })).resolves.toMatchObject({ result: { kind: 'success' } })
+    await runScenarios(['submittedAttachments', 'attachments', 'images'].map(field => ({
+      name: field,
+      run: async () => {
+        await expect(target.invoke({
+          namespace: 'commands',
+          method: 'execute',
+          args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', [field]: [] },
+        })).resolves.toMatchObject({ result: { kind: 'success' } })
+      },
+    })))
     const projectionFrame = await iterator.next()
     expect(projectionFrame).toMatchObject({ value: {
       type: 'projection',
@@ -1308,6 +1317,7 @@ describe('CodexVirtualHarness', () => {
       await target.selectWorkspace(workspaceId)
       await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
       const sessionId = 'codex:new_1'
+      await expect(target.assertDesktopUploadSession(sessionId, signal)).resolves.toBeUndefined()
       await vi.waitFor(async () => {
         expect(await target.dispatch('session/list', { args: {} }, signal))
           .toMatchObject({ value: { items: [{ sessionId }] } })

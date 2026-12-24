@@ -354,7 +354,7 @@ export class AcpPromptCommands {
     const line = requiredString(args.line, 'command line').trim()
     const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
     if (permissionMatch !== null) {
-      if ([args.attachments, args.images].some(list => list !== undefined && (!Array.isArray(list) || list.length > 0))) {
+      if ([args.submittedAttachments, args.attachments, args.images].some(list => list !== undefined && (!Array.isArray(list) || list.length > 0))) {
         throw new Error('ACP permission commands do not accept attachments.')
       }
       return this.executePermissionCommand(sessionId, permissionMatch[1] ?? '', signal)

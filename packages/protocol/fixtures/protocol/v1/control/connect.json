@@ -2,6 +2,37 @@
   "name": "control-connect",
   "cases": [
     {
+      "name": "accept-fast-lan-incoming",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "fast-incoming", "type": "connect.incoming", "timestamp": 1786000000000,
+        "payload": {
+          "connectionId": "c1", "clientDeviceId": "client",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "authorization": "account", "preferredTransports": ["lan", "p2p", "relay"], "fastLan": true
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "accept-fast-lan-selection",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "fast-accepted", "type": "connect.accepted", "timestamp": 1786000000000,
+        "payload": { "connectionId": "c1", "fastLan": true }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "reject-invalid-fast-lan-selection",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "bad-fast-accepted", "type": "connect.accepted", "timestamp": 1786000000000,
+        "payload": { "connectionId": "c1", "fastLan": "true" }
+      },
+      "expect": { "accepted": false }
+    },
+    {
       "name": "accept-connect-request",
       "operation": "parseControlFrame",
       "input": {
