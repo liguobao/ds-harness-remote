@@ -91345,7 +91345,7 @@ function imageContentBlock(block, attachmentSeed, index) {
   if (!isImageContent2(block)) return void 0;
   const image = parseImageBlock(block);
   if (image === void 0) return void 0;
-  const dimensions2 = imageDimensions2(image.mediaType, image.data);
+  const dimensions2 = codexImageDimensions(image.mediaType, image.data) ?? { width: 1, height: 1 };
   const name2 = string5(block.name);
   const attachment = {
     attachmentId: `${CODEX_IMAGE_ATTACHMENT_PREFIX}${hashString2(`${attachmentSeed}:${index}`)}:${index}`,
@@ -91404,10 +91404,9 @@ function base64ByteLength(value) {
   const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
   return Math.max(1, Math.floor(value.length * 3 / 4) - padding);
 }
-function imageDimensions2(mediaType, data2) {
+function codexImageDimensions(mediaType, data2) {
   const bytes = base64PrefixBytes2(data2, 256 * 1024);
-  const parsed = mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions2(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
-  return parsed ?? { width: 1, height: 1 };
+  return mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions2(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
 }
 function pngDimensions(bytes) {
   if (bytes.length < 24 || bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71 || bytes[4] !== 13 || bytes[5] !== 10 || bytes[6] !== 26 || bytes[7] !== 10) return void 0;
@@ -93043,7 +93042,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   desktopFileReceipts = /* @__PURE__ */ new Map();
   async assertDesktopUploadSession(sessionId, signal) {
-    const workspace2 = this.selectedWorkspace(await this.currentCatalog(signal));
+    let catalog = await this.currentCatalog(signal);
+    if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some((item) => item.id === sessionId)) {
+      catalog = this.catalogPromise ? await awaitWithAbort(this.catalogPromise, signal) : await this.refreshCatalog(signal, true);
+    }
+    const workspace2 = sessionId === this.lastOpenedSessionId ? catalog.workspaces.find((item) => item.sessionIds.includes(sessionId)) : this.selectedWorkspace(catalog);
     if (!workspace2?.sessionIds.includes(sessionId)) throw new Error("The selected CodeX session is no longer in this workspace.");
   }
   registerDesktopUpload(sessionId, receiptId, part) {
@@ -106728,8 +106731,13 @@ var ClientModeRuntime = class {
         if (typeof mediaType !== "string" || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType) || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
           throw new ClientModeError("INVALID_MESSAGE", "The CodeX image is unsupported or exceeds the image limit.");
         }
+        const dimensions2 = codexImageDimensions(mediaType, data2);
+        if (!dimensions2) throw new ClientModeError("INVALID_MESSAGE", "The CodeX image dimensions are invalid.");
         virtual.registerDesktopUpload(session2.sessionId, receiptId, { type: "image", mediaType, data: data2 });
-        return { status: 200, json: { ok: true, value: { receiptId, file: { attachmentId: receiptId, name: name2, bytes: bytes.length } } } };
+        return { status: 200, json: { ok: true, value: {
+          receiptId,
+          image: { attachmentId: receiptId, name: name2, mediaType, bytes: bytes.length, ...dimensions2 }
+        } } };
       }
       const uploaded = await uploadRemoteBuffer(remote.client, session2.sessionId, name2, bytes, signal, assertCurrent, remote.features);
       assertCurrent();

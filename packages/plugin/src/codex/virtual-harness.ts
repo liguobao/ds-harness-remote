@@ -244,7 +244,15 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private readonly desktopFileReceipts = new Map<string, { sessionId: string; part: JsonRecord }>()
 
   async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<void> {
-    const workspace = this.selectedWorkspace(await this.currentCatalog(signal))
+    let catalog = await this.currentCatalog(signal)
+    // session/create returns before the background catalog includes the new Thread.
+    if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some(item => item.id === sessionId)) {
+      catalog = this.catalogPromise ? await awaitWithAbort(this.catalogPromise, signal) : await this.refreshCatalog(signal, true)
+    }
+    // Native sidebar navigation can change the open Session without replacing this carrier.
+    const workspace = sessionId === this.lastOpenedSessionId
+      ? catalog.workspaces.find(item => item.sessionIds.includes(sessionId))
+      : this.selectedWorkspace(catalog)
     if (!workspace?.sessionIds.includes(sessionId)) throw new Error('The selected CodeX session is no longer in this workspace.')
   }
 

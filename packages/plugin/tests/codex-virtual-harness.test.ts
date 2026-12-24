@@ -1317,6 +1317,7 @@ describe('CodexVirtualHarness', () => {
       await target.selectWorkspace(workspaceId)
       await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
       const sessionId = 'codex:new_1'
+      await expect(target.assertDesktopUploadSession(sessionId, signal)).resolves.toBeUndefined()
       await vi.waitFor(async () => {
         expect(await target.dispatch('session/list', { args: {} }, signal))
           .toMatchObject({ value: { items: [{ sessionId }] } })
