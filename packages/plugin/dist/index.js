@@ -120706,7 +120706,8 @@ var IsolatedAcpClient = class {
 
 // packages/plugin/src/workspace-file-policy.ts
 import { homedir as homedir5 } from "node:os";
-import { isAbsolute as isAbsolute8, parse as parsePath, relative as relative3, sep as pathSeparator } from "node:path";
+import { isAbsolute as isAbsolute8, parse as parsePath, posix as posix5, relative as relative3, sep as pathSeparator, win32 as win326 } from "node:path";
+var WSL_UNC_ROOT = /^\\\\(wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/iu;
 function ordinaryUserFile(path) {
   const parts = path.split(pathSeparator);
   if (parts.some((part) => part.startsWith(".") || /^(?:Library|AppData|Keychains)$/iu.test(part))) return false;
@@ -120724,6 +120725,20 @@ function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   if (process.platform !== "win32" && !outside("/mnt/data")) return "/mnt/data";
   const home = homedir5();
   if (isAbsolute8(home) && home !== parsePath(home).root) return home;
+}
+function wslWorkspacePathAlias(path, workspaceRoot) {
+  if (!/^\/(?!\/)/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path) || path.split("/").includes("..")) return void 0;
+  let root2 = win326.normalize(workspaceRoot);
+  if (root2.startsWith("\\\\?\\UNC\\")) root2 = `\\\\${root2.slice(8)}`;
+  const match = WSL_UNC_ROOT.exec(root2);
+  if (match === null) return void 0;
+  const rest = (match[3] ?? "").replace(/\\+$/u, "");
+  const linuxRoot = rest === "" ? "/" : `/${rest.replace(/\\/gu, "/")}`;
+  const normalized = posix5.normalize(path);
+  if (linuxRoot !== "/" && normalized !== linuxRoot && !normalized.startsWith(`${linuxRoot}/`)) return void 0;
+  const rel = linuxRoot === "/" ? normalized : normalized.slice(linuxRoot.length);
+  const prefix = `\\\\${match[1]}\\${match[2]}${rest === "" ? "" : `\\${rest}`}`;
+  return `${prefix}${rel.replace(/\//gu, "\\")}`;
 }
 
 // packages/plugin/src/tmp-file-root.ts
@@ -137602,6 +137617,9 @@ var HarnessRemoteBridge = class {
    * unchanged: the canonical target must stay inside the canonical root.
    */
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2, completeByteRead, external) {
+    if (process.platform === "win32") {
+      path = wslWorkspacePathAlias(path, root2) ?? wslWorkspacePathAlias(path, cwd2) ?? path;
+    }
     const supplied = isAbsolute16(path) ? resolve12(path) : resolve12(root2, path);
     const cwdRelative = relative8(resolve12(cwd2), supplied);
     const candidate = isAbsolute16(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
