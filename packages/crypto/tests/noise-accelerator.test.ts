@@ -1,13 +1,38 @@
 import { describe, expect, it, vi } from 'vitest'
-import { chachaPoly } from '@lukeburns/clatterjs'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { chachaPoly, x25519Dh } from '@lukeburns/clatterjs'
 import { NoiseIkSession, generateKeyPair, type NoiseIkSessionOptions } from '../src/index.js'
-function sessions(options: Pick<NoiseIkSessionOptions, 'encryptChaChaPoly' | 'decryptChaChaPoly'>) {
+function sessions(options: Pick<NoiseIkSessionOptions, 'encryptChaChaPoly' | 'decryptChaChaPoly' | 'x25519'>) {
   const host = generateKeyPair(), client = generateKeyPair(), prologue = new Uint8Array([1, 2, 3])
   const source = new NoiseIkSession({ role: 'initiator', localPrivateKey: client.privateKey, localPublicKey: client.publicKey, remotePublicKey: host.publicKey, prologue, ...options })
   const target = new NoiseIkSession({ role: 'responder', localPrivateKey: host.privateKey, localPublicKey: host.publicKey, remotePublicKey: client.publicKey, prologue })
   target.readHandshake(source.writeHandshake()); source.readHandshake(target.writeHandshake())
   return { source, target }
 }
+describe('optional Noise X25519 acceleration', () => {
+  it('uses the selected implementation for all five initiator operations with an unchanged responder', () => {
+    const derive = vi.fn(x25519Dh)
+    const { source, target } = sessions({ x25519: derive })
+    expect(derive).toHaveBeenCalledTimes(5)
+    const payload = Uint8Array.of(1, 2, 3)
+    expect(target.decrypt(source.encrypt(payload))).toEqual(payload)
+    expect(source.decrypt(target.encrypt(payload))).toEqual(payload)
+    source.destroy()
+    target.destroy()
+  })
+
+  it('fails closed when the provider fails during a handshake', async () => {
+    await runScenarios(['zero', 'short', 'exception'].map(name => ({ name, run: () => {
+      const derive = vi.fn(x25519Dh).mockImplementationOnce(x25519Dh).mockImplementationOnce(() => {
+        if (name === 'exception') throw new Error('unavailable')
+        return new Uint8Array(name === 'short' ? 31 : 32)
+      })
+      expect(() => sessions({ x25519: derive })).toThrow()
+      expect(derive).toHaveBeenCalledTimes(2)
+    } })))
+  })
+})
+
 describe('optional Noise ChaChaPoly acceleration', () => {
   it('interoperates with an unchanged peer while Noise retains nonce ownership', () => {
     const acceleratedEncrypt = vi.fn((key, nonce, ad, plaintext) => {

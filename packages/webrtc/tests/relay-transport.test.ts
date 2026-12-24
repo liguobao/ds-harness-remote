@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createControlFrame } from '@ds-harness-remote/protocol'
 import {
   AdaptiveTransport,
+  recentLanSuccess,
   RelayTransport,
   RtcDataChannelTransport,
   RtcChunkCodec,
@@ -335,6 +336,64 @@ describe('AdaptiveTransport capability negotiation', () => {
     } finally {
       await transport.close()
     }
+  })
+
+  it('expires LAN hints and rejects clock rollback', () => {
+    expect(recentLanSuccess(0, 1)).toBe(false)
+    expect(recentLanSuccess(100, 99)).toBe(false)
+    expect(recentLanSuccess(100, 100)).toBe(true)
+    expect(recentLanSuccess(100, 100 + 30 * 60_000)).toBe(false)
+  })
+
+  it('limits fast LAN to one pre-handshake probe and respects terminal closes', async () => {
+    await runScenarios(['timeout', 'cancel', 'replaced'].map(name => ({ name, run: async () => {
+      vi.useFakeTimers()
+      vi.stubGlobal('WebSocket', FakeWebSocket)
+      const rtc = stalledRtc()
+      const fetchIceServers = vi.fn(async () => [])
+      const closed = vi.fn()
+      const parallel = vi.fn()
+      const transport = createAdaptiveTransport({ fastLan: true, rtcFactory: rtc.factory, fetchIceServers, onParallelConnections: parallel })
+      transport.onClose(closed)
+      const result = transport.connect().catch(error => error)
+      try {
+        const first = FakeWebSocket.latest!
+        first.open()
+        const capabilities = ['transport.lan', 'transport.relay']
+        const fast = 'transport.lan.fast.v1'
+        expect(lastSentPayload(first, 'hello').capabilities).toContain(fast)
+        first.receive(helloAck({ capabilities: [...capabilities, fast] }))
+        first.receive(createControlFrame('connect.accepted', { connectionId: 'probe', fastLan: true, parallelConnections: true }))
+        await vi.advanceTimersByTimeAsync(799)
+        expect(lastSentPayload(first, 'signal.offer').connectionId).toBe('probe')
+        expect(fetchIceServers).not.toHaveBeenCalled()
+        expect(parallel).not.toHaveBeenCalled()
+        expect(FakeWebSocket.latest).toBe(first)
+        if (name === 'cancel') await transport.close()
+        if (name === 'replaced') first.onclose?.({ code: 4003, reason: 'CONNECTION_REPLACED' })
+        await vi.advanceTimersByTimeAsync(1)
+        if (name === 'timeout') {
+          const second = FakeWebSocket.latest!
+          expect(second).not.toBe(first)
+          expect(closed).not.toHaveBeenCalled()
+          second.open()
+          expect(lastSentPayload(second, 'hello').capabilities).not.toContain(fast)
+          first.onclose?.({ code: 4003, reason: 'CONNECTION_REPLACED' })
+          second.receive(helloAck({ capabilities }))
+          second.receive(createControlFrame('connect.accepted', { connectionId: 'normal', parallelConnections: true }))
+          await vi.advanceTimersByTimeAsync(0)
+          expect(fetchIceServers).toHaveBeenCalledOnce()
+          expect(parallel).toHaveBeenCalledOnce()
+          expect(lastSentPayload(second, 'signal.offer').connectionId).toBe('normal')
+          await transport.close()
+        } else expect(FakeWebSocket.latest).toBe(first)
+        expect(await result).toBeInstanceOf(Error)
+        expect(closed).toHaveBeenCalledOnce()
+      } finally {
+        await transport.close()
+        vi.useRealTimers()
+      }
+    } })))
   })
 
   it('closes an established WebRTC data channel when the Control socket closes', async () => {

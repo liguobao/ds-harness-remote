@@ -9,9 +9,10 @@ import { checkCarrierHealth } from '../services/connection-recovery'
 import { connectionFailure, connectionLog } from '../services/connection-log'
 import { serverSession } from '../services/server-session'
 import { sessionFileStatCache } from '../services/file-stat-cache'
+import { recentLanSuccess } from '@ds-harness-remote/webrtc'
 import { isGatewayOrigin } from '@ds-harness-remote/protocol'
 import { gatewayLane } from '../lib/server-url'
-import { loadHostGateway, saveHostGateway, saveLastConnectedDeviceId } from '../services/storage'
+import { loadHostGateway, readLanSuccess, saveLanSuccess, saveHostGateway, saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
 import { reconcileAcpStream } from './acp-reconcile'
 import { reconcileActiveCodexSession } from './codex-reconcile'
@@ -122,8 +123,17 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         // Only the current recovery attempt may bypass automatic selection.
         const quickRelay = preference === 'auto' && options.forceRelay === true
         const forceRelay = preference === 'relay' || quickRelay
+        let localNetwork = false
         const preferredTransports: readonly PreferredTransport[] = forceRelay ? ['relay']
-          : preference === 'turn' ? ['turn', 'relay'] : await resolveAutomaticPreferredTransports()
+          : preference === 'turn' ? ['turn', 'relay'] : await resolveAutomaticPreferredTransports(() => { localNetwork = true })
+        const lanScope = JSON.stringify([routeKey, identity.publicKey, device.identityKey, device.membershipId])
+        let fastLan = false
+        if (localNetwork) {
+          try {
+            fastLan = recentLanSuccess(await readLanSuccess(lanScope))
+            if (fastLan) await saveLanSuccess(lanScope, false)
+          } catch { fastLan = false }
+        }
         if (generation !== runtime.connectionGeneration) return false
         connectionLog('route', {
           generation, lane: gatewayLane(config.baseUrl, gateway), gatewayCached, forceRelay,
@@ -152,6 +162,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               if (generation !== runtime.connectionGeneration) return []
               return session.api.turnCredentials(connectionId, gateway)
             },
+            fastLan,
             preferredTransports: [...preferredTransports],
             forceRelay,
             onFollowInterrupted: matches => {
@@ -274,6 +285,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           advertisedSupported: runtime.connection.hasAttentionInbox?.() === true,
           client: runtime.connection.getAttentionClient?.(),
         })
+        try {
+          await saveLanSuccess(lanScope, localNetwork && connectedStats.mode === 'LAN' && connectionNetworkDetails?.fastLan !== 'miss')
+        } catch { /* Optional hint only. */ }
+        if (generation !== runtime.connectionGeneration) return false
         // A storage failure must not retire an authenticated, usable carrier.
         try { await saveLastConnectedDeviceId(device.deviceId) } catch { /* best-effort preference */ }
         if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') return false

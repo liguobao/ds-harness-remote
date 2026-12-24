@@ -75,6 +75,8 @@ import { WORKSPACE_GIT_METHODS } from './workspace-git.js'
 import { MODEL_SHARE_METHODS } from './model-share.js'
 import { z } from 'zod'
 
+export const FAST_LAN_CAPABILITY = 'transport.lan.fast.v1'
+export const FAST_LAN_TIMEOUT_MS = 800
 export const ICE_PREFETCH_CAPABILITY = 'transport.ice.prefetch.v1'
 export const WEBRTC_RESUME_CAPABILITY = 'transport.webrtc.resume.v1'
 export const RELAY_RESUME_CAPABILITY = 'transport.relay.resume.v1'
@@ -532,6 +534,7 @@ export interface ConnectRequestPayload {
 }
 
 export interface ConnectIncomingPayload {
+  fastLan?: true
   memberUploadExpiresAt?: number
   relayRecoveryTicket?: string
   recoveryTicket?: string
@@ -548,6 +551,7 @@ export interface ConnectIncomingPayload {
 }
 
 export interface ConnectAcceptedPayload {
+  fastLan?: true
   webrtcFallbackTimeoutMs?: number
   parallelConnections?: boolean
   relayRecoveryTicket?: string
@@ -637,6 +641,7 @@ export const transportCapabilities = [
 /** Known control-channel capabilities negotiated in ``hello`` / ``hello.ack``. */
 export const controlCapabilities = [
   ...transportCapabilities,
+  FAST_LAN_CAPABILITY,
   ICE_PREFETCH_CAPABILITY,
   WEBRTC_RESUME_CAPABILITY,
   RELAY_RESUME_CAPABILITY,
@@ -1437,6 +1442,7 @@ export const connectRequestPayloadSchema = z.object({
 })
 
 export const connectIncomingPayloadSchema = z.object({
+  fastLan: z.literal(true).optional(),
   memberUploadExpiresAt: z.number().int().positive().optional(),
   relayRecoveryTicket: z.string().min(1).max(4096).optional(),
   recoveryTicket: z.string().min(1).max(4096).optional(),
@@ -1454,6 +1460,7 @@ export const connectIncomingPayloadSchema = z.object({
 })
 
 export const connectAcceptedPayloadSchema = z.object({
+  fastLan: z.literal(true).optional(),
   webrtcFallbackTimeoutMs: z.number().int().positive().max(2_147_483_647).optional(),
   parallelConnections: z.boolean().optional(),
   relayRecoveryTicket: z.string().min(1).max(4096).optional(),
