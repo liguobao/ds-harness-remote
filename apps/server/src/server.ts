@@ -405,7 +405,7 @@ export function createRemoteServer(config: Config) {
       sessions.delete(hash(token(req))); res.setHeader('Set-Cookie', cookie('', 0)); json(res, 200, { status: 'ok' }); return
     }
     if (method === 'GET' && path === '/api/v1/account/devices') {
-      accountAuth(req); json(res, 200, { items: store.listForAccount(store.account).map(d => descriptor(d)), serverUrl: url.origin, transport: 'webrtc' }); return
+      accountAuth(req); json(res, 200, { items: store.listForAccount(store.account).map(d => descriptor(d)), serverUrl: url.origin, transport: gateway.webrtcEnabled ? 'webrtc' : 'relay' }); return
     }
     const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && accountDeviceMatch) {

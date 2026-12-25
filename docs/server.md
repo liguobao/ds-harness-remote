@@ -14,7 +14,7 @@
 | Web | 登录和设备状态页 | Remote Web 会话 UI 与 Admin |
 | 可选配对/Relay 恢复 | 不声明未实现能力 | 按 capability 协商，不能由版本号推断 |
 
-最小 Server 的安装、环境变量、API 和 Docker 说明见 [README](../apps/server/README.zh.md)。未配置 STUN/TURN 时保持 Relay-only；它不是完整站点的替代实现。
+最小 Server 的安装、环境变量、API 和 Docker 说明见 [README](../apps/server/README.zh.md)。未配置 STUN/TURN 时局域网仍可能通过 host candidate 直连，强制纯 Relay 需设置 `DSH_SERVER_WEBRTC_ENABLED=0`；它不是完整站点的替代实现。
 
 ## 职责
 

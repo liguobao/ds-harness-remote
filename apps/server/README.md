@@ -153,7 +153,7 @@ The Server coordinates the same four paths as the hosted Server: `LAN -> P2P -> 
 - It forwards WebRTC `signal.offer` / `signal.answer` / `signal.ice` between the two devices of an authorized connection, and forwards the initiator's `transport.selected` (including the legacy `lan -> p2p` downgrade for older Hosts).
 - It issues short-lived STUN/TURN servers through `GET /api/v1/turn/credentials` only to the two devices of an establishing connection. TURN credentials use the coturn REST API: `username=<expiryUnixSeconds>:<deviceId>`, `credential=base64(HMAC-SHA1(secret, username))`.
 - It never sees or decrypts session traffic: WebRTC carries Noise ciphertext directly, TURN only forwards WebRTC packets, and Relay forwards ciphertext over WebSocket.
-- Clients fall back to encrypted Relay when WebRTC is unavailable. Empty STUN and TURN lists still allow direct LAN connections through host candidates. Set `DSH_SERVER_WEBRTC_ENABLED=0` to require Relay on `/ws/v1/connect`.
+- Clients fall back to encrypted Relay when WebRTC is unavailable. Empty STUN and TURN lists still allow direct LAN connections through host candidates. Set `DSH_SERVER_WEBRTC_ENABLED=0` to require Relay on `/ws/v1/connect`. Blocking in-band WebRTC upgrades (`remote.transport.upgrade.v1`) as well requires an updated Host plugin, because the Server blind-forwards Noise ciphertext.
 
 Deploy coturn separately with `use-auth-secret` and `static-auth-secret` matching `DSH_SERVER_TURN_SECRET`, open the TURN ports (normally 3478/UDP and TCP plus a relay port range), and point the STUN/TURN URLs at addresses reachable from the Host and Client. The HTTPS reverse proxy is only needed for the control WebSocket and REST API; WebRTC and TURN traffic do not pass through it.
 

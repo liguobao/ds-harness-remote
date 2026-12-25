@@ -1198,6 +1198,7 @@ describe('webrtc signaling and TURN credentials', () => {
     await app.close()
     await start(password, [], {
       webrtcEnabled: false,
+      p2p: { enabled: true, history: { async record() {}, async close() {} } },
       ice: {
         stunUrls: ['stun:stun.example.test:3478'],
         turnUrls: ['turn:turn.example.test:3478'],
@@ -1206,6 +1207,15 @@ describe('webrtc signaling and TURN credentials', () => {
       },
     })
     accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.transport).toBe('relay')
+    const p2pWs = new WebSocket(`${base.replace('http', 'ws')}/ws/v1/p2p`, { origin: 'http://localhost:8080' })
+    sockets.push(p2pWs)
+    await once(p2pWs, 'open')
+    const p2pReply = once(p2pWs, 'message')
+    p2pWs.send(JSON.stringify({ type: 'join', roomId: Buffer.alloc(32, 7).toString('base64url') }))
+    expect(JSON.parse((await p2pReply)[0].toString())).toEqual({ type: 'waiting' })
+    p2pWs.close()
+
     const h = await device('host')
     const c = await device()
     const host = await socket(h, { capabilities: [...fullCapabilities, 'attention.signal.v1', 'transport.lan.fast.v1', 'transport.ice.prefetch.v1'] })
@@ -1219,6 +1229,7 @@ describe('webrtc signaling and TURN credentials', () => {
     host.send('connect.accepted', { connectionId: incoming.connectionId })
     const accepted = await client.next('connect.accepted')
     expect((await request(`/turn/credentials?connection_id=${incoming.connectionId}`, 'GET', undefined, c.accessToken)).status).toBe(404)
+    expect((await request(`/turn/credentials?connection_id=${incoming.connectionId}`, 'GET', undefined, h.accessToken)).status).toBe(404)
 
     client.send('signal.offer', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, sdp: 'v=0 offer' })
     client.send('signal.ice', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, candidate: candidate(0) })
@@ -1226,6 +1237,8 @@ describe('webrtc signaling and TURN credentials', () => {
     expect(host.messages.filter(message => message.type.startsWith('signal.') || message.type === 'transport.selected')).toHaveLength(0)
     client.send('ping', { nonce: 'relay-only' })
     expect(await client.next('pong')).toEqual({ nonce: 'relay-only' })
+    client.send('transport.selected', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, transport: 'relay' })
+    expect(await host.next('transport.selected')).toMatchObject({ connectionId: incoming.connectionId, transport: 'relay' })
     await handshake({ h, c, host, client, connectionId: incoming.connectionId, incoming, accepted })
     client.send('relay', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, counter: 0, ciphertext: 'AQIDBA' })
     expect(await host.next('relay')).toMatchObject({ connectionId: incoming.connectionId })

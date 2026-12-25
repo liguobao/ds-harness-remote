@@ -2738,6 +2738,159 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
   }
 })
 
+it('gates in-band transport upgrade on negotiated server and tunnel WebRTC capabilities', async () => {
+  const rtcFactory: RtcPeerConnectionFactory = {
+    create() {
+      throw new Error('RTC factory should not be called during handshake gating test')
+    },
+  }
+  const cases = [
+    {
+      name: 'relay-only server capabilities block upgrade and skip RTC warmup',
+      capabilities: ['transport.relay'],
+      webrtcEnabled: false,
+      preferredTransports: ['relay'] as ('lan' | 'p2p' | 'turn' | 'relay')[],
+      expectUpgrade: false,
+      expectWarmup: false,
+    },
+    {
+      name: 'hello.ack webrtcEnabled=false blocks upgrade and skips RTC warmup',
+      capabilities: ['transport.lan', 'transport.p2p', 'transport.relay'],
+      webrtcEnabled: false,
+      preferredTransports: ['lan', 'p2p', 'relay'] as ('lan' | 'p2p' | 'turn' | 'relay')[],
+      expectUpgrade: false,
+      expectWarmup: false,
+    },
+    {
+      name: 'relay-only tunnel on WebRTC server blocks upgrade',
+      capabilities: ['transport.lan', 'transport.p2p', 'transport.relay'],
+      webrtcEnabled: true,
+      preferredTransports: ['relay'] as ('lan' | 'p2p' | 'turn' | 'relay')[],
+      expectUpgrade: false,
+      expectWarmup: true,
+    },
+    {
+      name: 'WebRTC-negotiated tunnel falling back to Relay preserves in-band upgrade',
+      capabilities: ['transport.lan', 'transport.p2p', 'transport.relay'],
+      webrtcEnabled: true,
+      preferredTransports: ['lan', 'p2p', 'relay'] as ('lan' | 'p2p' | 'turn' | 'relay')[],
+      expectUpgrade: true,
+      expectWarmup: true,
+    },
+  ]
+  await runScenarios(cases.map((entry, index) => ({
+    name: entry.name,
+    run: async () => {
+      const hostKeys = generateKeyPair(new Uint8Array(32).fill(90 + index * 2))
+      const clientKeys = generateKeyPair(new Uint8Array(32).fill(91 + index * 2))
+      const identity: HostIdentity = {
+        schemaVersion: 1,
+        deviceId: `host-upgrade-gate-${index}`,
+        name: 'Host',
+        fingerprint: 'HOST',
+        ...hostKeys,
+      }
+      const peer: TrustedPeer = {
+        deviceId: `client-upgrade-gate-${index}`,
+        name: 'Phone',
+        platform: 'android',
+        publicKey: clientKeys.publicKey,
+        fingerprint: 'CLIENT',
+        trustedAt: 1,
+        membershipId: `membership-upgrade-gate-${index}`,
+      }
+      const control = new FakeWebSocket()
+      let accepted: AuthenticatedPeerChannel | undefined
+      const connections = {
+        accept: vi.fn(async (channel: AuthenticatedPeerChannel) => { accepted = channel }),
+        close: vi.fn(async () => undefined),
+        closeConnection: vi.fn(async () => true),
+      } as unknown as ConnectionController
+      const api = {
+        baseUrl: 'https://dsh.r2049.cn',
+        forgetHostGateway: async () => {},
+        discoverHostGateway: async () => undefined,
+        authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
+        deviceFor: vi.fn(async () => ({
+          deviceId: peer.deviceId,
+          name: peer.name,
+          role: 'client' as const,
+          platform: peer.platform,
+          clientVersion: '1.0.0',
+          identityKey: peer.publicKey,
+          online: true,
+          membershipId: peer.membershipId!,
+        })),
+        turnCredentials: vi.fn(async () => []),
+      } as unknown as HostServerApi
+      const loadRtcFactory = vi.fn(async () => rtcFactory)
+      const server = new HostServerConnection(
+        { ...config(), forceRelay: false },
+        identity,
+        { trustedPeer: () => peer } as unknown as IdentityStore,
+        api,
+        connections,
+        logger(),
+        () => control,
+        loadRtcFactory,
+      )
+      const connectionId = `conn-upgrade-gate-${index}`
+      const clientNoise = new NoiseIkSession({
+        role: 'initiator',
+        localPrivateKey: clientKeys.privateKey,
+        localPublicKey: clientKeys.publicKey,
+        remotePublicKey: hostKeys.publicKey,
+        prologue: createNoisePrologue(connectionId, identity.deviceId, peer.deviceId),
+      })
+      try {
+        server.start()
+        await flush()
+        control.open()
+        control.receive(createControlFrame('hello.ack', {
+          ...helloAck(`control-upgrade-gate-${index}`),
+          capabilities: entry.capabilities,
+          webrtcEnabled: entry.webrtcEnabled,
+        }))
+        await flush()
+        expect(loadRtcFactory).toHaveBeenCalledTimes(entry.expectWarmup ? 1 : 0)
+        control.receive(createControlFrame('connect.incoming', {
+          connectionId,
+          clientDeviceId: peer.deviceId,
+          clientIdentityKey: peer.publicKey,
+          authorization: 'account',
+          preferredTransports: entry.preferredTransports,
+        }))
+        await flush()
+        control.receive(createControlFrame('transport.selected', {
+          connectionId,
+          targetDeviceId: identity.deviceId,
+          transport: 'relay',
+        }))
+        await flush()
+        control.receive(createControlFrame('secure.handshake', {
+          connectionId,
+          targetDeviceId: identity.deviceId,
+          step: 1,
+          data: toBase64Url(clientNoise.writeHandshake()),
+        }))
+        await flush()
+        expect(accepted?.mode).toBe('Relay')
+        if (entry.expectUpgrade) {
+          expect(accepted?.createTransportUpgradeHost).toBeTypeOf('function')
+          const upgrader = accepted!.createTransportUpgradeHost!(async () => undefined)
+          expect(upgrader).toBeDefined()
+          await upgrader?.closeAll()
+        } else {
+          expect(accepted?.createTransportUpgradeHost).toBeUndefined()
+        }
+      } finally {
+        clientNoise.destroy()
+        await server.stop()
+      }
+    },
+  })))
+})
+
 it('closes the draining WebRTC PeerConnection when the remote peer closes the drained old RTC data channel', async () => {
   const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
   const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))
