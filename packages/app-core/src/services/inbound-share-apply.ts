@@ -169,7 +169,7 @@ async function stageFile(
   if (realSize > maxUploadBytes) {
     Alert.alert(
       strings.chat.shareFailedTitle,
-      strings.chat.fileTooLargeForTransport(rawName, formatUploadLimit(maxUploadBytes), direct),
+      strings.chat.fileTooLargeForTransport(rawName, formatUploadLimit(maxUploadBytes), direct, serverMaxUploadBytes === undefined),
     )
     return { nextTextBytes: stagedTextBytes, skippedWithAlert: true }
   }

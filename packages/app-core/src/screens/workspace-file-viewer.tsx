@@ -798,6 +798,7 @@ export function WorkspaceFileViewer({
                 {selectingText ? (
                   <TextInput
                     selectionColor={colors.selectionBg}
+                    cursorColor={colors.focusRing ?? colors.primary}
                     key={`${sessionId}:${file}:${revision}`}
                     accessibilityLabel={filename}
                     value={text}

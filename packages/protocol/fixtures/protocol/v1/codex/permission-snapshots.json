@@ -1,4 +1,5 @@
 {
+  "restore": { "method": "thread/resume", "params": { "threadId": "allowed-thread", "restoreLastConfirmed": true } },
   "unknown": { "permissionPreset": null },
   "releasedFullAccess": { "permissionPreset": null, "lastConfirmedPermissionPreset": "danger-full-access" },
   "releasedWorkspaceWrite": { "permissionPreset": null, "lastConfirmedPermissionPreset": "workspace-write" }

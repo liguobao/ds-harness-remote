@@ -27,6 +27,8 @@ CodeX 和全部 ACP 后端默认关闭。Host 必须明确开启所需后端。�
 图片规格对 AGY、Hermes 与 Kimi 相同：每张最多 8 MiB、每条消息最多 4 张（合计不超过 32 MiB），支持 PNG / JPEG / WebP / GIF，单边不超过 8192 像素且不超过 4000 万像素。AGY 将图片写入 Host 专用私有 tmp 缓存，保留 24 小时，系统提前清理 tmp 后图片可能不可用；Hermes 与 Kimi 以 base64 内联透传，不写 tmp 缓存。
 工具可用性以 Host capability 和会话 scope 为准。最新工具、AGY 加密跨设备链路、Windows、APK/真机与长期稳定性仍有待验证项，见 [TODO](TODO.md)。
 
+Desktop 选择、拖拽或通过 `@绝对路径` 引用本机普通文件时，Remote 通过独立的 `workspace.upload.v1` 上传到 Host 验证的会话根目录。ACP 收到文件的相对路径文本。Host 不支持上传或上传失败时，不发送该消息。图片仍遵循各后端已有的图片能力限制。
+
 ## 后端说明
 
 ### Cursor

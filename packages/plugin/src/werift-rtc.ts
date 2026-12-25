@@ -9,7 +9,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
-import { isIPv6 } from 'node:net'
+import { isIPv4, isIPv6 } from 'node:net'
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os'
 import type {
   RtcCandidateSummary,
@@ -53,6 +53,7 @@ interface WeriftCandidatePair {
 }
 
 interface WeriftPeerConnection {
+  setConfiguration(config: WeriftConfig): void
   connectionState: string
   iceConnectionState: string
   iceGatheringState: string
@@ -426,7 +427,7 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
   private readonly channels: Array<{ label: string; options?: RtcDataChannelInit; wrapper: DeferredFallbackDataChannel }> = []
   private readonly ready: Promise<RtcPeerConnection>
 
-  constructor(realPromise: Promise<RtcPeerConnection | undefined>, private readonly onClose?: () => void) {
+  constructor(realPromise: Promise<RtcPeerConnection | undefined>) {
     this.ready = realPromise.then(real => {
       if (real === undefined) {
         if (!this.closed) this.markFailed()
@@ -511,7 +512,6 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
   close(): void {
     if (this.closed) return
     this.closed = true
-    this.onClose?.()
     for (const entry of this.channels) entry.wrapper.close()
     this.real?.close()
   }
@@ -539,7 +539,7 @@ export interface WeriftFactoryOptions {
 
 type WeriftPeerConfiguration = Parameters<RtcPeerConnectionFactory['create']>[0]
 
-const DEFAULT_STUN_PROBE_TIMEOUT_MS = 1_500
+const DEFAULT_STUN_PROBE_TIMEOUT_MS = 500
 const STUN_BINDING_REQUEST = 0x0001
 const STUN_BINDING_SUCCESS_RESPONSE = 0x0101
 const STUN_MAGIC_COOKIE = 0x2112_a442
@@ -547,26 +547,14 @@ const STUN_MAGIC_COOKIE = 0x2112_a442
 interface ParsedStunServer {
   host: string
   port: number
-  ipv6: boolean
 }
 
 /** Synchronous factory for tests and callers that already resolved werift. */
 export function buildWeriftFactory(werift: WeriftModule, options: WeriftFactoryOptions = {}): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      const orderedIceServers = stripIpv6StunUrls(orderIceServersForWerift(configuration.iceServers ?? []))
-      if (configuration.iceTransportPolicy === 'relay' || collectProbeableStunUrls(orderedIceServers).length <= 1) {
-        return buildWeriftPeerConnection(werift, orderedIceServers, configuration, options)
-      }
-      const controller = new AbortController()
-      const resolved = resolveWeriftStunIceServers(orderedIceServers, {
-        timeoutMs: options.stunProbeTimeoutMs,
-        logger: options.logger,
-        signal: controller.signal,
-      }).then(iceServers => controller.signal.aborted
-        ? undefined
-        : buildWeriftPeerConnection(werift, iceServers, configuration, options))
-      return new DeferredFallbackPeerConnection(resolved, () => controller.abort())
+      const servers = weriftIceServers(orderIceServersForWerift(configuration.iceServers ?? []))
+      return buildWeriftPeerConnection(werift, servers, configuration, options)
     },
   }
 }
@@ -606,6 +594,18 @@ function buildWeriftPeerConnection(
   })
 
   const stunUrlCount = collectProbeableStunUrls(orderedIceServers).length
+  // werift accepts ICE server changes up to the first local description.
+  // Overlap the probe with SDP creation and remote description processing.
+  const probe = configuration.iceTransportPolicy !== 'relay' && stunUrlCount > 1 ? new AbortController() : undefined
+  const selection = probe && resolveWeriftStunIceServers(orderedIceServers, {
+    timeoutMs: options.stunProbeTimeoutMs,
+    logger: options.logger,
+    signal: probe.signal,
+  }).then(iceServers => {
+    if (!probe.signal.aborted) raw.setConfiguration({ iceServers })
+  }).catch(() => {
+    if (!probe.signal.aborted) options.logger?.warn('STUN selection failed; keeping configured order', { stunUrlCount })
+  })
   let sawReflexiveCandidate = false
   let warnedNoReflexiveCandidate = false
   let onIceCandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
@@ -663,40 +663,30 @@ function buildWeriftPeerConnection(
     },
     createOffer() { return raw.createOffer() },
     createAnswer() { return raw.createAnswer() },
-    setLocalDescription(description) { return raw.setLocalDescription(description).then(() => undefined) },
+    async setLocalDescription(description) {
+      if (selection) await selection
+      if (probe?.signal.aborted) throw new Error('Peer connection closed')
+      await raw.setLocalDescription(description)
+    },
     setRemoteDescription(description) { return raw.setRemoteDescription(description) },
     addIceCandidate(candidate) { return raw.addIceCandidate(candidate) },
     getStats() { return raw.getStats() },
-    close() { void raw.close().catch(() => undefined) },
+    close() {
+      probe?.abort()
+      void raw.close().catch(() => undefined)
+    },
   }
 }
 
-export function parseStunServerUrl(url: string): ParsedStunServer | undefined {
-  const matched = /^(stuns?):(.+)$/i.exec(url.trim())
+function parseStunServerUrl(url: string): ParsedStunServer | undefined {
+  const matched = /^stun:(?:\/\/)?([^\s:/?#\[\]]+)(?::(\d+))?(?:\?(.*))?$/i.exec(url.trim())
   if (!matched) return undefined
-  const scheme = matched[1]!.toLowerCase()
-  const [authority] = matched[2]!.split('?', 1)
-  if (authority === undefined || authority.length === 0) return undefined
-  const value = authority.startsWith('//') ? authority.slice(2) : authority
-  if (value.length === 0) return undefined
-  const defaultPort = scheme === 'stuns' ? 5349 : 3478
-  if (value.startsWith('[')) {
-    const end = value.indexOf(']')
-    if (end <= 1) return undefined
-    const host = value.slice(1, end)
-    const rest = value.slice(end + 1)
-    if (rest.length === 0) return { host, port: defaultPort, ipv6: true }
-    if (!rest.startsWith(':')) return undefined
-    const port = Number(rest.slice(1))
-    return isValidPort(port) ? { host, port, ipv6: true } : undefined
+  const [, host, rawPort, query] = matched
+  for (const [key, value] of new URLSearchParams(query)) {
+    if (key.toLowerCase() === 'transport' && value.toLowerCase() !== 'udp') return undefined
   }
-  const colon = value.indexOf(':')
-  if (colon === -1) return { host: value, port: defaultPort, ipv6: isIPv6(value) }
-  if (value.indexOf(':', colon + 1) !== -1) return { host: value, port: defaultPort, ipv6: true }
-  const host = value.slice(0, colon)
-  const port = Number(value.slice(colon + 1))
-  if (host.length === 0 || !isValidPort(port)) return undefined
-  return { host, port, ipv6: isIPv6(host) }
+  const port = rawPort === undefined ? 3478 : Number(rawPort)
+  return isValidPort(port) ? { host: host!, port } : undefined
 }
 
 function isValidPort(port: number): boolean {
@@ -711,7 +701,7 @@ export function collectProbeableStunUrls(iceServers: readonly RtcIceServer[]): s
     for (const url of list) {
       const trimmed = url.trim()
       const parsed = parseStunServerUrl(trimmed)
-      if (seen.has(trimmed) || parsed === undefined || parsed.ipv6) continue
+      if (seen.has(trimmed) || parsed === undefined) continue
       seen.add(trimmed)
       urls.push(trimmed)
     }
@@ -719,13 +709,15 @@ export function collectProbeableStunUrls(iceServers: readonly RtcIceServer[]): s
   return urls
 }
 
-export function stripIpv6StunUrls(iceServers: readonly RtcIceServer[]): RtcIceServer[] {
+// werift gathers srflx only on IPv4 sockets and treats stuns: as plain UDP.
+// Do not downgrade secure endpoints or change TURN or IPv6 host candidates.
+function weriftIceServers(iceServers: readonly RtcIceServer[]): RtcIceServer[] {
   const result: RtcIceServer[] = []
   for (const server of iceServers) {
     const source = Array.isArray(server.urls) ? server.urls : [server.urls]
     const urls = source.filter(url => {
-      const parsed = parseStunServerUrl(url.trim())
-      return parsed === undefined || !parsed.ipv6
+      if (!/^stuns?:/i.test(url.trim())) return true
+      return parseStunServerUrl(url) !== undefined
     })
     if (urls.length === 0) continue
     result.push({ ...server, urls: Array.isArray(server.urls) ? urls : urls[0]! })
@@ -737,10 +729,11 @@ export async function resolveWeriftStunIceServers(
   iceServers: readonly RtcIceServer[],
   options: { timeoutMs?: number; logger?: SafeLogger; signal?: AbortSignal } = {},
 ): Promise<RtcIceServer[]> {
-  const usableIceServers = stripIpv6StunUrls(iceServers)
+  const usableIceServers = weriftIceServers(iceServers)
   const stunUrls = collectProbeableStunUrls(usableIceServers)
   if (stunUrls.length <= 1) return usableIceServers
-  const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal)
+  const { parseMessage } = await import('werift')
+  const reachable = await firstReachableStunUrl(parseMessage, stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal)
   if (options.signal?.aborted) return usableIceServers
   if (reachable === undefined) {
     options.logger?.warn('no configured STUN server responded; keeping configured order', { stunUrlCount: stunUrls.length })
@@ -768,7 +761,10 @@ function prioritizeStunUrl(iceServers: readonly RtcIceServer[], targetUrl: strin
   return result
 }
 
+type ParseStunMessage = typeof import('werift').parseMessage
+
 function firstReachableStunUrl(
+  parseMessage: ParseStunMessage,
   urls: readonly string[],
   timeoutMs: number,
   signal?: AbortSignal,
@@ -776,7 +772,7 @@ function firstReachableStunUrl(
   if (signal?.aborted) return Promise.resolve(undefined)
   const candidates = urls
     .map(url => ({ url, address: parseStunServerUrl(url) }))
-    .filter((entry): entry is { url: string; address: ParsedStunServer } => entry.address !== undefined && !entry.address.ipv6)
+    .filter((entry): entry is { url: string; address: ParsedStunServer } => entry.address !== undefined)
   if (candidates.length === 0) return Promise.resolve(undefined)
   return new Promise(resolve => {
     let pending = candidates.length
@@ -793,7 +789,7 @@ function firstReachableStunUrl(
     onAbort = () => settle(undefined)
     signal?.addEventListener('abort', onAbort, { once: true })
     for (const { url, address } of candidates) {
-      cancels.push(startStunProbe(address, timeoutMs, reachable => {
+      cancels.push(startStunProbe(parseMessage, address, timeoutMs, reachable => {
         if (settled) return
         if (reachable) settle(url)
         else if (--pending === 0) settle(undefined)
@@ -803,6 +799,7 @@ function firstReachableStunUrl(
 }
 
 function startStunProbe(
+  parseMessage: ParseStunMessage,
   address: ParsedStunServer,
   timeoutMs: number,
   onResult: (reachable: boolean) => void,
@@ -833,11 +830,12 @@ function startStunProbe(
   socket.on('message', message => {
     if (message.length < 20 || message.readUInt16BE(0) !== STUN_BINDING_SUCCESS_RESPONSE) return
     if (message.readUInt32BE(4) !== STUN_MAGIC_COOKIE || !message.subarray(8, 20).equals(transactionId)) return
-    finish(true)
+    const mapped: unknown = parseMessage(message)?.getAttributeValue('XOR-MAPPED-ADDRESS')
+    if (Array.isArray(mapped) && isIPv4(mapped[0]) && mapped[0] !== '0.0.0.0' && isValidPort(mapped[1])) finish(true)
   })
   try {
-    socket.send(request, address.port, address.host, error => {
-      if (error) finish(false)
+    socket.connect(address.port, address.host, () => {
+      if (!settled) socket.send(request, error => { if (error) finish(false) })
     })
   } catch {
     finish(false)

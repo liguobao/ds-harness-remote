@@ -115,7 +115,7 @@ export function WorkspaceFilesPanel({
           continue
         }
         if (size > maxUploadBytes) {
-          Alert.alert(t.tools.upload, t.chat.fileTooLargeForTransport(name, formatUploadLimit(maxUploadBytes), direct))
+          Alert.alert(t.tools.upload, t.chat.fileTooLargeForTransport(name, formatUploadLimit(maxUploadBytes), direct, serverMaxUploadBytes === undefined))
           continue
         }
         files.push({

@@ -1,12 +1,6 @@
 import { createHiveRoomList } from './hive-settings.js'
 import { useAccountVerification } from './account-verification.js'
 import { ControlRouteUnavailableError, isNonRetryableControlError } from './control-result.js'
-import {
-  DEFAULT_COMPOSER_KEY_MODE,
-  parseComposerKeyMode,
-  type ComposerKeyMode,
-  type ComposerKeyPreference,
-} from './composer-keys.js'
 import { createHostPairingPanel } from './pairing.js'
 import { handleLoginTabKeyDown, loginLoading, loginQr } from './login.js'
 import { createServerNotice } from './server-notice.js'
@@ -64,15 +58,6 @@ const sidebarEntryChoices: ReadonlyArray<{ value: SidebarEntryStyle; label: 'sid
   { value: 'compact', label: 'sidebarEntryCompact' },
 ]
 
-const composerKeyChoices: ReadonlyArray<{
-  value: ComposerKeyMode
-  label: 'composerKeysEnterSend' | 'composerKeysEnterNewline' | 'composerKeysCtrlEnterNewline'
-}> = [
-  { value: 'enter-send', label: 'composerKeysEnterSend' },
-  { value: 'enter-newline', label: 'composerKeysEnterNewline' },
-  { value: 'ctrl-enter-newline', label: 'composerKeysCtrlEnterNewline' },
-]
-
 const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: string }> = {
   codex: { name: 'CodeX', implementation: 'Codex CLI (codex app-server)' },
   cursor: { name: 'Cursor', implementation: 'Cursor CLI (agent acp)' },
@@ -102,7 +87,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     sidebarEntry?: SidebarEntryPreference
     remoteTools?: RemoteToolsPreference
     taskNotifications?: TaskNotificationsPreference
-    composerKeys?: ComposerKeyPreference
     t: Translate
     view?: 'summary' | 'page'
   }): unknown {
@@ -151,14 +135,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [hiveOpen, setHiveOpen] = React.useState(false)
     const [hiveBusy, setHiveBusy] = React.useState(false)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
-    const [composerKeyMode, setComposerKeyMode] = React.useState<ComposerKeyMode>(
-      () => parseComposerKeyMode(props.composerKeys?.read?.() ?? DEFAULT_COMPOSER_KEY_MODE),
-    )
-    React.useEffect(() => {
-      const preference = props.composerKeys
-      if (preference === undefined) return
-      return preference.subscribe(() => setComposerKeyMode(parseComposerKeyMode(preference.read())))
-    }, [props.composerKeys])
     const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
     const [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(false)
     const [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(false)
@@ -616,15 +592,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       }
     }
 
-    const setComposerKey = (value: string): void => {
-      const next = parseComposerKeyMode(value)
-      if (next === composerKeyMode) return
-      setComposerKeyMode(next)
-      props.composerKeys?.publish(next)
-      setError(current => current instanceof ControlRouteUnavailableError ? current : undefined)
-      setNotice({ key: 'composerKeysSaved' })
-    }
-
     const setTaskNotificationAlerts = async (enabled: boolean): Promise<void> => {
       const previous = taskNotifications
       setTaskNotifications(enabled)
@@ -1018,7 +985,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         remoteRpcAllowlistDirty
           ? React.createElement('span', { className: 'dshRemoteNotice', role: 'status' }, t('remoteRpcAllowlistUnsaved'))
           : null,
-        remoteRpcAllowlist.length || remoteRpcAllowlistDirty ? manualRpcSetting : null))
+        manualRpcSetting))
 
     const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
@@ -1300,20 +1267,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         className: sidebarEntry === choice.value ? 'isSelected' : undefined,
         disabled: sidebarEntryBusy || !writable,
         onClick: () => void setSidebarEntryStyle(choice.value),
-      }, t(choice.label)))))
-
-    const composerKeySetting = props.composerKeys === undefined ? null : React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-      React.createElement('div', null,
-        React.createElement('strong', null, t('composerKeys')),
-        React.createElement('p', null, t('composerKeysHint'))),
-      React.createElement('select', {
-        className: 'dshRemoteComposerKeySelect',
-        value: composerKeyMode,
-        'aria-label': t('composerKeys'),
-        onChange: (event: Event) => setComposerKey((event.target as HTMLSelectElement).value),
-      }, composerKeyChoices.map(choice => React.createElement('option', {
-        key: choice.value,
-        value: choice.value,
       }, t(choice.label)))))
 
     const saveHive = async (enabled: boolean): Promise<void> => {
@@ -1671,12 +1624,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           React.createElement('span', { className: 'dshRemotePluginCardChevron', 'aria-hidden': true }, '⌄'))),
       !open ? null : React.createElement('div', { className: 'dshRemotePluginCardBody' },
         !loaded
-          ? React.createElement('div', { className: 'dshRemoteSettings' },
-            React.createElement('p', { className: 'dshRemoteSettingsState' }, error ?? t('loadingSettings')),
-            composerKeySetting,
-            notice !== undefined
-              ? React.createElement('p', { className: 'dshRemoteNotice', role: 'status' }, t(notice.key, notice.params))
-              : null)
+          ? React.createElement('p', { className: 'dshRemoteSettingsState' }, error ?? t('loadingSettings'))
           : association !== undefined
             ? React.createElement('div', { className: 'dshRemoteSettings' },
               React.createElement('div', { className: 'dshRemoteSettingsTop' },
@@ -1696,7 +1644,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               startupErrorBanner,
               developmentSetting,
               sidebarEntrySetting,
-              composerKeySetting,
               hiveSetting,
               acpSetting,
               remoteRpcAllowlistSetting,
@@ -1760,7 +1707,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('code', null, hostDeviceId || '—'))),
               developmentSetting,
               sidebarEntrySetting,
-              composerKeySetting,
               hiveSetting,
               acpSetting,
               remoteRpcAllowlistSetting,

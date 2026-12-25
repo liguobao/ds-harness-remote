@@ -1,3 +1,4 @@
+import { DesktopUploadReceipts } from '../desktop-upload-receipts.js'
 import type { DisplaySession } from '@ds-harness-remote/client-core'
 import { CodexRemoteClient, projectCodexThread } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
@@ -107,6 +108,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private readonly pendingRequestIds = new Map<string, string>()
   private readonly pendingApprovals = new Map<string, PendingApproval>()
   private readonly pendingThreads = new Map<string, JsonRecord>()
+  private readonly firstPreviews = new Map<string, string>()
   private readonly blankThreads = new Set<string>()
   private readonly selectedModels = new Map<string, CodexModelSelection>()
   private readonly selectedPermissions = new Map<string, CodexPermissionPreset>()
@@ -241,9 +243,9 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       undefined)?.id
   }
 
-  private readonly desktopFileReceipts = new Map<string, { sessionId: string; part: JsonRecord }>()
+  private readonly desktopFileReceipts = new DesktopUploadReceipts()
 
-  async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<void> {
+  async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<string> {
     let catalog = await this.currentCatalog(signal)
     // session/create returns before the background catalog includes the new Thread.
     if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some(item => item.id === sessionId)) {
@@ -254,18 +256,11 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       ? catalog.workspaces.find(item => item.sessionIds.includes(sessionId))
       : this.selectedWorkspace(catalog)
     if (!workspace?.sessionIds.includes(sessionId)) throw new Error('The selected CodeX session is no longer in this workspace.')
+    return catalog.sessions.find(item => item.id === sessionId)?.cwd ?? workspace.path
   }
 
   registerDesktopUpload(sessionId: string, receiptId: string, part: JsonRecord): void {
-    if (part.type === 'image' && typeof part.data === 'string') {
-      let pending = part.data.length
-      for (const receipt of this.desktopFileReceipts.values()) {
-        if (typeof receipt.part.data === 'string') pending += receipt.part.data.length
-      }
-      if (pending > Math.ceil(100 * 1024 * 1024 / 3) * 4) throw new Error('Too many pending CodeX images.')
-    }
-    this.desktopFileReceipts.set(receiptId, { sessionId, part })
-    if (this.desktopFileReceipts.size > 64) this.desktopFileReceipts.delete(this.desktopFileReceipts.keys().next().value!)
+    this.desktopFileReceipts.register(sessionId, receiptId, part)
   }
 
   async invoke(request: TypertGatewayRequest): Promise<unknown> {
@@ -400,6 +395,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     await Promise.allSettled([...this.blankThreads].map(threadId =>
       this.client.request('thread/unsubscribe', { threadId })))
     this.pendingThreads.clear()
+    this.firstPreviews.clear()
     this.blankThreads.clear()
     this.selectedModels.clear()
     this.selectedPermissions.clear()
@@ -432,6 +428,9 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       if (this.selectedWorkspaceId !== undefined
         && !catalog.workspaces.some(workspace => workspace.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = undefined
+      }
+      for (const session of catalog.sessions) {
+        if (displayTitle(session) !== null) this.firstPreviews.delete(session.id)
       }
       this.catalog = catalog
       this.catalogLoadedAt = Date.now()
@@ -520,6 +519,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     const result = await this.client.request('thread/resume', { threadId, permissionPreset: requested }, signal)
     const effective = codexPermissionPresetFromResponse(result)
+    this.historyCache.invalidateThread(threadId)
     this.setPermissionSelection(sessionId, effective)
     if (effective === undefined) throw new Error('The Host did not confirm the CodeX permission preset.')
     if (effective !== requested) throw new Error('The Host did not apply the requested CodeX permission preset.')
@@ -528,7 +528,9 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private sessionTitle(sessionId: string): string | null {
     const session = this.catalog?.sessions.find(item => item.id === sessionId)
-    return session === undefined ? null : displayTitle(session)
+    const pending = this.pendingThreads.get(nativeThreadId(sessionId))
+    const projected = session ?? projectCodexThread(pending)
+    return (projected && displayTitle(projected)) ?? this.firstPreviews.get(sessionId) ?? null
   }
 
   private async selectModel(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
@@ -582,7 +584,6 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const directory = await this.models(signal).catch(() => undefined)
     return catalog.sessions.map(session => {
       const blank = this.blankThreads.has(session.nativeId)
-        || this.pendingThreads.has(session.nativeId)
       return this.sessionSummary(session, {
         blank,
         modelSelection: this.modelSelection(session.id, directory),
@@ -605,7 +606,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         kind: 'sequenced',
         asOfSeq: options.asOfSeq ?? 0,
         values: {
-          title: displayTitle(session),
+          title: displayTitle(session) ?? this.firstPreviews.get(session.id) ?? null,
           sessionListMetadata: { blank: options.blank, lastPromptAt: options.lastPromptAt },
           modelSelection: modelSelectionProjection(options.modelSelection),
           permissions: codexPermissionsProjection(this.permissionSelection(session.id)),
@@ -709,6 +710,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const threadId = nativeThreadId(sessionId)
     await this.client.request('thread/archive', { threadId }, signal)
+    this.firstPreviews.delete(sessionId)
     this.pendingThreads.delete(threadId)
     this.blankThreads.delete(threadId)
     this.historyCache.removeThread(threadId)
@@ -778,17 +780,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private async prompt(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
-    const receipts = new Set<string>()
-    const content = array(request.content).map(part => {
-      const block = record(part)
-      const receiptId = block.type === 'file' ? string(block.receiptId) : undefined
-      if (receiptId === undefined) return part
-      const receipt = this.desktopFileReceipts.get(receiptId)
-      if (receipt?.sessionId !== sessionId || receipts.has(receiptId)) return part
-      receipts.add(receiptId)
-      return receipt.part
-    })
-    const input = codexPromptInput(content)
+    const receipts = this.desktopFileReceipts.resolve(sessionId, request.content)
+    const input = codexPromptInput(receipts.content)
     if (input === undefined) return failure('attachment-error', 'CodeX requires supported images or a current upload receipt from this session.')
     const threadId = nativeThreadId(sessionId)
     // Session follow/history normally hydrates this selection before the
@@ -820,23 +813,30 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     this.pendingRequestIds.set(sessionId, string(request.requestId) ?? '')
     const mode = request.mode === 'steer' ? 'turn/steer' : 'turn/start'
-    if ([...receipts].some(id => !this.desktopFileReceipts.has(id))) {
+    const active = mode === 'turn/steer' ? this.activeTurnId(threadId) : undefined
+    if (mode === 'turn/steer' && active === undefined) return failure('steer-unavailable', 'The CodeX Thread has no active turn to steer.')
+    if (!receipts.consume()) {
       return failure('attachment-error', 'A CodeX upload was already submitted. Select the attachment again.')
     }
     if (mode === 'turn/steer') {
-      const active = this.activeTurnId(threadId)
-      if (active === undefined) return failure('steer-unavailable', 'The CodeX Thread has no active turn to steer.')
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
       await this.client.request(mode, { threadId, expectedTurnId: active, input }, signal)
     } else {
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
       await this.client.request(mode, {
         threadId,
         input,
         ...codexModelParams(selection),
       }, signal)
     }
-    this.blankThreads.delete(threadId)
+    // The App Server may index the first preview later without a rename event.
+    const firstTurn = this.blankThreads.delete(threadId)
+    if (firstTurn && mode === 'turn/start' && this.sessionTitle(sessionId) === null) {
+      const preview = input.filter(part => part.type === 'text').map(part => part.text)
+        .join(' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+      if (preview) {
+        this.firstPreviews.set(sessionId, preview)
+        this.events.publishProjection(sessionId, 'title', preview, this.nextProjectionSeq())
+      }
+    }
     this.historyCache.invalidateThread(threadId)
     return success({ accepted: true })
   }
@@ -901,7 +901,10 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private async sessionProjections(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
-    const catalog = await this.currentCatalog(signal)
+    let catalog = await this.currentCatalog(signal)
+    if (!catalog.sessions.some(item => item.id === sessionId) && this.catalogPromise) {
+      catalog = await awaitWithAbort(this.catalogPromise, signal)
+    }
     const session = catalog.sessions.find(item => item.id === sessionId)
     if (session === undefined) return success(null)
     const threadId = nativeThreadId(sessionId)

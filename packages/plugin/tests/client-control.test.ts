@@ -18,6 +18,7 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
   }
 
   const context: ClientControlContext = {
+    activeBackend: () => 'harness',
     detailedStatus: vi.fn(async () => ({ mode: 'local' })),
     devices: vi.fn(async () => []),
     server: {
@@ -303,6 +304,10 @@ describe('ClientControl', () => {
           })
           const control = new ClientControl(context)
           const body = { endpoint: 'file', payload: { sessionId: 's1' } }
+          await expect(control.handleControl('plugin.route', {
+            route: 'api/session/uploadFileBinary', targetDeviceId: 'host-a', backend: 'cursor', body,
+          }, signal)).resolves.toMatchObject({ ok: false, error: { details: { remoteCode: 'REMOTE_NOT_CONNECTED' } } })
+          expect(context.pluginRoute).not.toHaveBeenCalled()
           const res = await control.handleControl('plugin.route', {
             route: 'api/session/uploadFileBinary',
             targetDeviceId: 'host-a',

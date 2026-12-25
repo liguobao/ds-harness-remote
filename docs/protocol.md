@@ -1326,6 +1326,8 @@ Open Params：`{ "streamId", "endpoint", "payload" }`；Close Params：`{ "strea
 `session/control`）或 `$events`。每个 authenticated connection 最多 64 条 Harness Remote stream；
 stream id、取消和断开清理均按 `connectionId` 隔离。
 
+DSH 0.4 移除了 `session/page`。桌面端远程分页沿用 `session/page`，0.4 Host 将同一请求交给 `session/events`，保留地址、分页边界与返回游标。仅当旧分页接口返回 `gateway/invocation-unavailable` 时才尝试别名。恢复待处理队列的 `session/resumeQueue` 仅允许单次调用，禁止重放。
+
 `session/follow` 与 `session/page` 复用官方 `SessionAddress`：仅 catalog 明确标记
 `origin: 'subagent'` 的会话使用 `{ kind: 'subagent', parentSessionId, childSessionId, mode }`；
 普通会话和 fork 会话使用 `{ kind: 'session', sessionId }`。`parentSessionId` 也表示 fork
@@ -1488,7 +1490,7 @@ Host 在每次文件读取和原文件下载分块时重新校验会话、工作
 `outside-root`、`symlink`、`not-regular-file`、`not-found`、`too-large`、`io`），不得包含路径、文件名、
 文件正文或原始文件系统错误。
 桌面端点击已提交用户消息中的上传附件时，侧栏以会话 ID、附件摘要 ID 和文件名定位原件。
-Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/page` 交付给该会话的结构化附件引用，
+Host 仅接受同一加密连接上通过官方 `session/follow`、`session/page` 或 `session/events` 交付给该会话的结构化附件引用，
 再通过 Host 附件服务定位原件并复用只读文件预览。浏览器提交的本机路径和消息正文中的路径均不能授予附件访问权限。
 附件引用索引随连接回收。该预览沿用现有 Typert 请求与文件大小限制。
 
@@ -1497,8 +1499,10 @@ Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/pa
 ACP 和 Codex 通过当前连接及会话归属校验后，适用上述只读规则。预览无需恢复线程或切换执行预设。
 
 Codex `dsh/sessionHistory` 的 `permissionPreset` 为当前已确认的权限，未知时为 `null`。
-此时可附带只用于展示的 `lastConfirmedPermissionPreset`（`workspace-write` 或 `danger-full-access`）。
-客户端不得将提示视为当前权限、用于授权或作为下一轮的参数。旧 Host 可省略这些字段。
+此时可附带 `lastConfirmedPermissionPreset`（`workspace-write` 或 `danger-full-access`）。打开对话时客户端可请求
+`thread/resume {threadId, restoreLastConfirmed: true}`，不能同时传 model 或 permissionPreset。
+Host 仅在已卸载且无活动任务、写入者或待审批时使用自身保存的记录恢复，以 App Server 回执为准。
+历史值不得作为当前权限或下一轮参数。旧 Host 可省略这些字段或拒绝恢复请求，客户端仍可浏览历史。
 
 `terminal.enabled` 默认 true。Host 本地开关切换即保存并更新拦截，在后续加密 capability 探测中宣告 `harness.terminal.v1`。
 只允许 unary `terminal/environment|shells|list|create|write|resize|rename|close` 与 stream
@@ -2549,6 +2553,17 @@ or oversized client-local files fail the prompt. Paths absent on the client rema
 text mentions for remote Host resolution.
 At most four files and 192 MiB total are accepted per prompt. Non-absolute and non-native `@` references keep their existing behavior. The remote Host's
 attachment service still controls file acceptance and storage.
+
+Desktop can also convert files selected with **+**, dropped or pasted into absolute
+mentions. In CodeX and ACP sessions, the Client checks references inside the
+session root using `workspaceFiles/stat`. Existing remote references stay text.
+For local regular files the Client uses the negotiated `workspace.upload.v1`
+channel, then substitutes the committed relative path (including any collision
+suffix). Repeated paths in one prompt reuse the same commit. The same four-file
+and 192 MiB aggregate limits apply, subject to the per-transport limit. A failed
+or uncertain upload stops the prompt without automatic retry. Browser file
+uploads use session-bound, one-use receipts on the Client. No local path is
+accepted as an argument to a Host upload RPC.
 
 ### Optional independent connection racing
 

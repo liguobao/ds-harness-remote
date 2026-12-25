@@ -2123,6 +2123,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             oversizedFile.name,
             formatUploadLimit(maxBytesAtStart),
             isDirectTransportMode(transportModeAtStart),
+            serverMaxUploadBytes === undefined,
           ),
         )
         return
@@ -2182,6 +2183,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             activeName,
             formatUploadLimit(maxTransportBytes),
             isDirectTransportMode(transportMode),
+            serverMaxUploadBytes === undefined,
           )
         } else {
           errorMsg = strings.chat.uploadFileFailed(activeName, (uploadError as Error).message)

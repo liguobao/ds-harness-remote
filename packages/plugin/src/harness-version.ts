@@ -81,6 +81,12 @@ export function isLiveSessionEventsHarnessVersion(version: string | undefined): 
   return parsed.major > 0 || (parsed.major === 0 && parsed.minor >= 2)
 }
 
+/** DSH 0.4 removed the deprecated session/page alias. */
+export function sessionPageEndpoint(version: string | undefined): 'session/page' | 'session/events' {
+  const parsed = parseHarnessVersion(version)
+  return parsed && (parsed.major > 0 || parsed.minor >= 4) ? 'session/events' : 'session/page'
+}
+
 /** DSH moved the default-model mutation out of Session in 0.2.3-alpha.4. */
 export function hasModelsNamespace(version: string | undefined): boolean {
   if (version === undefined) return false

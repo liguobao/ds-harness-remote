@@ -67,6 +67,7 @@ class CapturingWeriftPeerConnection {
     CapturingWeriftPeerConnection.instances.push(this)
   }
 
+  setConfiguration(config: unknown): void { CapturingWeriftPeerConnection.configs.push(config) }
   createDataChannel(): never { throw new Error('not used') }
   async createOffer(): Promise<{ type: 'offer'; sdp: string }> { return { type: 'offer', sdp: 'v=0' } }
   async createAnswer(): Promise<{ type: 'answer'; sdp: string }> { return { type: 'answer', sdp: 'v=0' } }
@@ -1229,7 +1230,7 @@ function ipv6(address: string): NetworkInterfaceInfo {
   }
 }
 
-async function startUdpStunTestServer(respond: boolean): Promise<{ url: string; close: () => void }> {
+async function startUdpStunTestServer(respond: boolean | 'empty'): Promise<{ url: string; close: () => void }> {
   const socket = createSocket('udp4')
   await new Promise<void>((resolve, reject) => {
     socket.once('error', reject)
@@ -1239,9 +1240,17 @@ async function startUdpStunTestServer(respond: boolean): Promise<{ url: string; 
   if (respond) {
     socket.on('message', (message, remote) => {
       if (message.length < 20 || message.readUInt16BE(0) !== 0x0001) return
-      const response = Buffer.from(message.subarray(0, 20))
+      const response = Buffer.alloc(respond === 'empty' ? 20 : 32)
+      message.copy(response, 0, 0, 20)
       response.writeUInt16BE(0x0101, 0)
-      response.writeUInt16BE(0, 2)
+      response.writeUInt16BE(response.length - 20, 2)
+      if (respond !== 'empty') {
+        response.writeUInt16BE(0x0020, 20) // XOR-MAPPED-ADDRESS
+        response.writeUInt16BE(8, 22)
+        response[25] = 1
+        response.writeUInt16BE(remote.port ^ 0x2112, 26)
+        response.writeUInt32BE(0x7f000001 ^ 0x2112a442, 28)
+      }
       socket.send(response, remote.port, remote.address)
     })
   }
@@ -1297,7 +1306,52 @@ describe('werift STUN reachability fallback (#1116)', () => {
     }
   })
 
-  it('creates a werift peer after selecting a reachable STUN url', async () => {
+  it('gathers a real werift srflx candidate when only the second local STUN server responds', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const responder = await startUdpStunTestServer(true)
+    const factory = await loadWeriftFactory()
+    const pc = factory!.create({ iceServers: [{ urls: [silent.url, responder.url] }] })
+    let mapped = false
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate?.candidate?.includes(' typ srflx ')) mapped = true
+    }
+    try {
+      pc.createDataChannel('test')
+      await pc.setLocalDescription(await pc.createOffer())
+      expect(mapped).toBe(true)
+    } finally {
+      pc.close()
+      silent.close()
+      responder.close()
+    }
+  }, 10000)
+
+  it('ignores a Binding success without a mapped address', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const empty = await startUdpStunTestServer('empty')
+    try {
+      const servers = [{ urls: [silent.url, empty.url] }]
+      expect(await resolveWeriftStunIceServers(servers, { timeoutMs: 100 })).toEqual(servers)
+    } finally {
+      silent.close()
+      empty.close()
+    }
+  })
+
+  it('never hands secure or TCP STUN to the UDP-only backend and preserves TURN credentials', () => {
+    CapturingWeriftPeerConnection.configs = []
+    const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection })
+    const turn = { urls: 'turns:turn.example.test:5349', username: 'user', credential: 'test' }
+    const pc = factory.create({ iceServers: [
+      { urls: ['STUNS:secure.example.test', 'stun:tcp.example.test?transport=tcp', 'stun:plain.example.test'] }, turn,
+    ] })
+    expect(CapturingWeriftPeerConnection.configs.at(-1)).toMatchObject({
+      iceServers: [{ urls: ['stun:plain.example.test'] }, turn],
+    })
+    pc.close()
+  })
+
+  it('creates the peer immediately and selects a reachable STUN server before gathering', async () => {
     const silent = await startUdpStunTestServer(false)
     const responder = await startUdpStunTestServer(true)
     CapturingWeriftPeerConnection.configs = []
@@ -1307,7 +1361,9 @@ describe('werift STUN reachability fallback (#1116)', () => {
         stunProbeTimeoutMs: 200,
       })
       const pc = factory.create({ iceServers: [{ urls: [silent.url, responder.url] }] })
-      await pc.createOffer()
+      expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
+      await pc.setLocalDescription(await pc.createOffer())
+      pc.close()
       const config = CapturingWeriftPeerConnection.configs.at(-1) as {
         iceServers?: Array<{ urls: string | string[] }>
       }
@@ -1417,7 +1473,7 @@ describe('werift STUN reachability fallback (#1116)', () => {
     }
   })
 
-  it('cancels pending STUN probes and skips peer creation when closed early', async () => {
+  it('cancels pending STUN probes and prevents gathering after close', async () => {
     const first = await startUdpStunTestServer(false)
     const second = await startUdpStunTestServer(false)
     CapturingWeriftPeerConnection.configs = []
@@ -1428,9 +1484,10 @@ describe('werift STUN reachability fallback (#1116)', () => {
         stunProbeTimeoutMs: 200,
       })
       const pc = factory.create({ iceServers: [{ urls: [first.url, second.url] }] })
+      const gathering = pc.setLocalDescription(await pc.createOffer())
       pc.close()
-      await sleep(350)
-      expect(CapturingWeriftPeerConnection.instances).toHaveLength(0)
+      await expect(gathering).rejects.toThrow('Peer connection closed')
+      expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
     } finally {
       first.close()
       second.close()

@@ -65,11 +65,14 @@ export function createRemoteUploadFetch(original: Fetch, baseUrl: string, t?: Tr
     const signal = AbortSignal.any([init?.signal ?? source?.signal ?? new AbortController().signal, AbortSignal.timeout(60_000)])
     const status = await control('status', {}, signal) as { mode?: string; connected?: boolean; backend?: string; target?: { deviceId: string } }
     if (status.mode !== 'remote' || !status.connected) throw new Error('Remote Host is disconnected. Reconnect before uploading a file.')
-    if (status.backend !== undefined && status.backend !== 'harness' && status.backend !== 'codex') throw new Error('Remote attachment receipts require a Harness or CodeX session.')
     const sessionId = url.searchParams.get('sessionId')
     const mediaType = url.searchParams.get('mediaType')
     if (!sessionId || (mediaType !== null && !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mediaType))) {
       throw new Error('A Session and a supported image media type, when provided, are required.')
+    }
+    if (status.backend && status.backend !== 'harness') {
+      const prefix = status.backend === 'antigravity' ? 'acp' : status.backend
+      if (!sessionId.startsWith(prefix + ':')) throw new Error('The selected upload backend changed.')
     }
     // Read incrementally so even an unbounded stream cannot exhaust the client.
     const request = source ? new Request(source, init) : new Request(url, init)
@@ -95,7 +98,7 @@ export function createRemoteUploadFetch(original: Fetch, baseUrl: string, t?: Tr
     signal.throwIfAborted()
     let binary = ''
     for (const chunk of chunks) for (let i = 0; i < chunk.length; i += 0x8000) binary += String.fromCharCode(...chunk.subarray(i, i + 0x8000))
-    const result = await control('plugin.route', { route: 'api/session/uploadFileBinary', targetDeviceId: status.target?.deviceId, body: {
+    const result = await control('plugin.route', { route: 'api/session/uploadFileBinary', targetDeviceId: status.target?.deviceId, backend: status.backend, body: {
       endpoint: mediaType === null ? 'file' : 'image', payload: { sessionId, ...(mediaType === null ? {} : { mediaType }), data: btoa(binary),
         ...(url.searchParams.has('name') ? { name: url.searchParams.get('name') } : {}) },
     } }, signal) as { status: number; json: unknown }

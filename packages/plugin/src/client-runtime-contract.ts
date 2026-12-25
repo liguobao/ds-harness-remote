@@ -25,6 +25,7 @@ export interface RemoteHostFeatures {
   dshWebService?: boolean
   memberRelayUpload?: boolean
   maxUploadBytes?: number
+  workspaceUpload?: boolean
   binaryUpload?: boolean
   binaryWorkspaceDownload?: boolean
   largeWorkspaceDownloadChunks?: boolean

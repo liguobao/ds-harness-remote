@@ -888,7 +888,7 @@ describe('ClientModeRuntime Host account control', () => {
             transfers.delete((params as { transferId: string }).transferId)
             return { closed: true }
           }
-          if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1',
+          if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1', 'workspace.upload.v1',
             ...(scenario.successor === undefined ? [] : [`agent.acp.${scenario.successor}.v1`]),
           ] }
           if (method === 'codex.app.call') {

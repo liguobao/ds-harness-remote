@@ -42,7 +42,7 @@ import * as browseMemoryModule from '../services/browse-memory'
 import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, saveSessionMessagesSnapshot, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import type { AgentBackend, ChatItem, RemoteSession, SessionHistoryPage, WorkspaceView } from '../types'
 import { mergeCodexHistory, syncActiveCodexTurn } from './codex-reconcile'
-import { withCodexPermissionState } from './codex-session-state'
+import { mergeCodexTitle, withCodexPermissionState } from './codex-session-state'
 import { foldHistory, hasVisibleMessageText, settleTurnItems } from './event-reducer'
 import { inboxRpcIds, isPendingInteraction, isSettledEphemeralInteraction, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
@@ -761,6 +761,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const mergeSnapshot = (items: ChatItem[], existing: ChatItem[]) =>
             mergeHistoryAndLive(items, browseLive(items, existing))
           const applyCodexSnapshot = (
+            titleAtRead: string | undefined,
             read: Awaited<ReturnType<typeof readCodexSession>>,
             history: Awaited<ReturnType<typeof readCodexHistoryPage>>,
           ) => {
@@ -778,11 +779,13 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             noteFilteredPage(history.compactOldestSeq, items)
             set(state => {
               const latestSession = state.sessions.find(item => item.sessionId === session.sessionId) ?? session
-              const snapshot = {
+              const first = history.hasMore ? undefined : items.find(item => item.kind === 'message' && item.role === 'user')
+              const snapshot = mergeCodexTitle({
                 ...latestSession,
                 ...read.session,
+                ...(latestSession.title && latestSession.title !== titleAtRead ? { title: latestSession.title } : {}),
                 running: activeTurnId !== undefined || history.goalActive === true,
-              }
+              }, latestSession, first?.kind === 'message' ? first.text : undefined)
               const nextSession = history.permissionPreset === undefined
                 ? snapshot
                 : withCodexPermission(snapshot, history.permissionPreset)
@@ -947,14 +950,23 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }).catch(() => undefined)
             void runtime.refreshCodexModels(session.sessionId)
           }
-          const loadAndApplyCodexSnapshot = async (activeCheck: () => boolean) => {
+          const loadAndApplyCodexSnapshot = async (activeCheck: () => boolean, restorePermission = false) => {
             if (!activeCheck()) return false
+            const titleAtRead = get().sessions.find(item => item.sessionId === session.sessionId)?.title
             const [read, history] = await Promise.all([
               readCodexSession(client, threadId, readAbort.signal),
               readCodexHistoryPage(client, threadId, undefined, CODEX_INITIAL_HISTORY_SIZE, readAbort.signal),
             ])
             if (!activeCheck()) return false
-            applyCodexSnapshot(read, history)
+            if (restorePermission && history.lastConfirmedPermissionPreset && !history.activeTurnId && !history.goalActive) {
+              // The Host checks its own live state. Never supply a cached preset as an override.
+              const result = await client.request('thread/resume', { threadId, restoreLastConfirmed: true }, readAbort.signal)
+                .catch(() => undefined)
+              if (!activeCheck()) return false
+              const confirmed = codexPermissionPresetFromResponse(result)
+              if (confirmed) history.permissionPreset = confirmed
+            }
+            applyCodexSnapshot(titleAtRead, read, history)
             return true
           }
           const scheduleCodexRecovery = (attempt: number) => {
@@ -980,7 +992,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               })()
             })
           }
-          if (!await loadAndApplyCodexSnapshot(current)) return
+          if (!await loadAndApplyCodexSnapshot(current, true)) return
           await openCodexSubscription(false)
           return
         }

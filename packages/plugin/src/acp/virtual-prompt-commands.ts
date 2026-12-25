@@ -1,3 +1,4 @@
+import { DesktopUploadReceipts } from '../desktop-upload-receipts.js'
 import type { AcpAvailableCommand, AcpSessionModels, AcpSessionModes } from '@ds-harness-remote/protocol'
 import { acpImageContent, parseAcpImage, type AcpImage } from './image-content.js'
 import { modelCatalog, type AcpCatalogBackend, type AcpModelSelection } from './virtual-catalog.js'
@@ -125,17 +126,32 @@ export class AcpPromptCommands {
 
   constructor(private readonly ctx: AcpPromptCommandsContext) {}
 
+  readonly uploads = new DesktopUploadReceipts()
+
+  registerDesktopUpload(sessionId: string, receiptId: string, part: JsonRecord): void {
+    if (part.type === 'image') {
+      if (!IMAGE_PROMPT_BACKENDS.has(this.ctx.backend)) throw new Error('This ACP backend does not support images.')
+      parseAcpImage(part)
+    }
+    this.uploads.register(sessionId, receiptId, part)
+  }
+
   async prompt(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const session = this.ctx.lookupSession(extractSessionId(request))
     if (session === undefined) return failure('session-not-found', 'The Session was not found.')
     await this.ctx.hydrateSession(session)
-    const parsed = parsePromptContent(request.content, this.ctx.backend)
+    const receipts = this.uploads.resolve(session.sessionId, request.content)
+    const parsed = parsePromptContent(receipts.content, this.ctx.backend)
     if (!parsed.ok) return parsed.error
     const { text, images, imageBlocks } = parsed.value
     const snapshot = this.snapshotPromptState(session)
     this.ctx.cacheImageAttachments(session.sessionId, imageBlocks)
     try { await this.ctx.live.ensureFollow(session) }
     catch (error) { rollbackNewAttachments(this.ctx.imageAttachments, snapshot.prevAttachmentIds); throw error }
+    if (!receipts.consume()) {
+      rollbackNewAttachments(this.ctx.imageAttachments, snapshot.prevAttachmentIds)
+      return failure('attachment-error', 'An ACP upload was already submitted. Select the attachment again.')
+    }
     const follow = [...this.ctx.follows].find(f => f.sessionId === session.sessionId)
     const followSnapshot: FollowSnapshot = { turn: follow?.turn, stepOpen: follow?.stepOpen, nextSeq: follow?.nextSeq }
     const requestId = typeof request.requestId === 'string' && request.requestId.length > 0 ? request.requestId : undefined

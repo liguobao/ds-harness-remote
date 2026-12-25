@@ -3,7 +3,7 @@ import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
 import { parseCodexSessionId } from './codex/session-id.js'
 import { uploadRemoteBuffer } from './remote-file-upload.js'
 import { formatWorkspaceUploadBytes, workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
-import { uploadLocalMentions } from './local-mention-upload.js'
+import { withLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
 import { AgentAcpClient, CodexRemoteClient } from '@ds-harness-remote/client-core'
 import { attentionAckUnreadRequestSchema } from '@ds-harness-remote/protocol'
@@ -501,6 +501,7 @@ export class ClientModeRuntime {
     })
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
+      activeBackend: () => owner.status().backend,
       devices: (...args) => owner.devices(...args),
       get server() { return owner.server },
       authorizeClientWithAccount: (...args) => owner.authorizeClientWithAccount(...args),
@@ -1087,7 +1088,7 @@ export class ClientModeRuntime {
       assertCurrent()
       this.codexVirtual = virtual
       this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId }
-      this.selectCodexTarget(virtual, remote)
+      this.selectVirtualTarget(virtual, remote)
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId,
@@ -1187,7 +1188,7 @@ export class ClientModeRuntime {
       this.cursorVirtual = virtual
       this.cursorVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId: workspace.workspaceId, backend }
       this.acpVirtualBackend = backend
-      this.selectCursorTarget(virtual, remote)
+      this.selectVirtualTarget(virtual, remote)
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace.workspaceId,
@@ -1237,7 +1238,7 @@ export class ClientModeRuntime {
       this.cursorVirtual = virtual
       this.cursorVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId: workspace.workspaceId, backend }
       this.acpVirtualBackend = backend
-      this.selectCursorTarget(virtual, remote)
+      this.selectVirtualTarget(virtual, remote)
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace.workspaceId,
@@ -1316,38 +1317,39 @@ export class ClientModeRuntime {
     if (route === 'plugin.http' && this.status().backend !== 'harness') {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Plugin HTTP requires a Harness workspace.')
     }
-    if (route === 'api/session/uploadFileBinary' && this.codexVirtual !== undefined) {
-      const virtual = this.codexVirtual
+    const virtual = this.codexVirtual ?? this.cursorVirtual
+    if (route === 'api/session/uploadFileBinary' && virtual !== undefined) {
       const request = record(body)
       const payload = record(request.payload)
-      const session = parseCodexSessionId(payload.sessionId)
+      const sessionId = payload.sessionId
       const data = typeof payload.data === 'string' ? payload.data : undefined
       const mode = remote.client.getStats().mode
       const limit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload, remote.features.maxUploadBytes)
-      if (session === undefined || data === undefined
+      if (typeof sessionId !== 'string' || (virtual === this.codexVirtual && !parseCodexSessionId(sessionId)) || data === undefined
         || (request.endpoint !== 'file' && request.endpoint !== 'image')) {
-        throw new ClientModeError('INVALID_MESSAGE', 'The CodeX upload is invalid.')
+        throw new ClientModeError('INVALID_MESSAGE', 'The remote upload is invalid.')
       }
       const checkSize = (oversized: boolean) => {
         if (!oversized) return
         const size = formatWorkspaceUploadBytes(limit)
-        const tiers = (mode === 'Relay' || mode === 'TURN') && remote.features.maxUploadBytes === undefined
+        const relay = (mode === 'Relay' || mode === 'TURN') && remote.features.maxUploadBytes === undefined
+        const tiers = relay
           ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.'
           : ''
-        throw new UploadSizeError(limit, mode === 'Relay' || mode === 'TURN', `The file exceeds the current upload limit of ${size}.${tiers}`)
+        throw new UploadSizeError(limit, relay, `The file exceeds the current upload limit of ${size}.${tiers}`)
       }
       checkSize(data.length > Math.ceil(limit / 3) * 4)
       const assertCurrent = () => {
         this.assertRemoteCurrent(remote, signal)
-        if (this.codexVirtual !== virtual) throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected CodeX workspace changed.')
+        if ((this.codexVirtual ?? this.cursorVirtual) !== virtual) throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected remote workspace changed.')
       }
       assertCurrent()
-      await virtual.assertDesktopUploadSession(session.sessionId, signal)
+      await virtual.assertDesktopUploadSession(sessionId, signal)
       assertCurrent()
       const bytes = Buffer.from(data, 'base64')
       checkSize(bytes.length > limit)
       if (bytes.toString('base64') !== data) {
-        throw new ClientModeError('INVALID_MESSAGE', 'The CodeX upload is invalid.')
+        throw new ClientModeError('INVALID_MESSAGE', 'The remote upload is invalid.')
       }
       const name = typeof payload.name === 'string' && payload.name.length > 0 ? payload.name : 'attachment'
       const receiptId = uuidV7()
@@ -1355,18 +1357,19 @@ export class ClientModeRuntime {
         const mediaType = payload.mediaType
         if (typeof mediaType !== 'string' || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mediaType)
           || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
-          throw new ClientModeError('INVALID_MESSAGE', 'The CodeX image is unsupported or exceeds the image limit.')
+          throw new ClientModeError('INVALID_MESSAGE', 'The remote image is unsupported or exceeds the image limit.')
         }
         const dimensions = codexImageDimensions(mediaType, data)
-        if (!dimensions) throw new ClientModeError('INVALID_MESSAGE', 'The CodeX image dimensions are invalid.')
-        virtual.registerDesktopUpload(session.sessionId, receiptId, { type: 'image', mediaType, data })
+        if (!dimensions) throw new ClientModeError('INVALID_MESSAGE', 'The remote image dimensions are invalid.')
+        virtual.registerDesktopUpload(sessionId, receiptId, { type: 'image', mediaType, data })
         return { status: 200, json: { ok: true, value: {
           receiptId, image: { attachmentId: receiptId, name, mediaType, bytes: bytes.length, ...dimensions },
         } } }
       }
-      const uploaded = await uploadRemoteBuffer(remote.client, session.sessionId, name, bytes, signal, assertCurrent, remote.features)
+      if (!remote.features.workspaceUpload) throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The Host does not support workspace uploads.')
+      const uploaded = await uploadRemoteBuffer(remote.client, sessionId, name, bytes, signal, assertCurrent, remote.features)
       assertCurrent()
-      virtual.registerDesktopUpload(session.sessionId, receiptId, {
+      virtual.registerDesktopUpload(sessionId, receiptId, {
         type: 'text', text: `\nAttached workspace file: ${JSON.stringify(uploaded.path)}\n`,
       })
       return { status: 200, json: { ok: true, value: {
@@ -1393,17 +1396,7 @@ export class ClientModeRuntime {
     this.clientAuthRequired = false
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
     const gateway = this.remoteTypertGateway(remote)
-    const selected = {
-      invoke: async (request: Parameters<typeof gateway.invoke>[0]) => {
-        if (`${request.namespace}/${request.method}` !== 'session/prompt') return gateway.invoke(request)
-        const payload = await uploadLocalMentions({ args: request.args }, gateway, request.signal ?? new AbortController().signal)
-        return gateway.invoke({ ...request, args: (payload as { args: typeof request.args }).args })
-      },
-      dispatch: async (endpoint: string, payload: unknown, signal: AbortSignal) => gateway.dispatch(endpoint,
-        endpoint === 'session/prompt' ? await uploadLocalMentions(payload, gateway, signal) : payload, signal),
-      open: (endpoint: string, payload: unknown, signal: AbortSignal) => gateway.open(endpoint, payload, signal),
-    }
-    this.gatewaySwitch.selectRemote(selected, undefined, target)
+    this.gatewaySwitch.selectRemote(withLocalMentions(gateway), undefined, target)
     this.recoverable = remote
   }
 
@@ -1479,10 +1472,20 @@ export class ClientModeRuntime {
     this.acpHistoryCaches.clear()
   }
 
-  private selectCodexTarget(virtual: CodexVirtualHarness, remote: ConnectedRemote): void {
+  private selectVirtualTarget(virtual: CodexVirtualHarness | AcpVirtualHarness, remote: ConnectedRemote): void {
     this.recoverable = undefined
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    this.gatewaySwitch.selectRemote(virtual, undefined, target)
+    const selected = withLocalMentions(virtual, {
+      remote,
+      resolveRoot: (sessionId, signal) => virtual.assertDesktopUploadSession(sessionId, signal),
+      assertCurrent: () => {
+        this.assertRemoteCurrent(remote)
+        if ((this.codexVirtual ?? this.cursorVirtual) !== virtual) {
+          throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected remote workspace changed.')
+        }
+      },
+    })
+    this.gatewaySwitch.selectRemote(selected, undefined, target)
   }
 
   private async closeCodexVirtual(invalidatePending = true): Promise<void> {
@@ -1522,12 +1525,6 @@ export class ClientModeRuntime {
       }
     }
     await virtual?.close()
-  }
-
-  private selectCursorTarget(virtual: AcpVirtualHarness, remote: ConnectedRemote): void {
-    this.recoverable = undefined
-    const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    this.gatewaySwitch.selectRemote(virtual, undefined, target)
   }
 
   private assertRemoteCompatible(remote: ConnectedRemote): void {
