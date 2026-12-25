@@ -1,3 +1,4 @@
+import { Context } from '@deepseek-ai/cordis'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -2223,3 +2224,33 @@ function gatewayWithCarrier() {
     },
   }
 }
+
+it('pins plugin streams to a background lease and never sends to an old or mismatched Host', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-stream-'))
+  directories.push(directory)
+  const ctx = new Context()
+  const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
+  await runtime.start()
+  const rpc = vi.fn(async (_method: string, params: { id: string }) => ({ id: params.id }))
+  const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
+    .mockImplementation(async id => ({
+      target: { deviceId: id === 'wrong' ? 'other' : id },
+      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
+      features: { ...remoteHostFeatures(), pluginStream: id !== 'old' },
+    }))
+  try {
+    const open = (id: string) => runtime.openPluginStream(ctx, id, 'notes', 'notes/sync')
+    await expect(open('')).rejects.toThrow()
+    await expect(open('old')).rejects.toThrow()
+    await expect(open('wrong')).rejects.toThrow()
+    expect(rpc).not.toHaveBeenCalled()
+    const before = runtime.status().mode
+    const channels = await Promise.all([open('host'), open('host')])
+    expect(connect.mock.calls.filter(([id]) => id === 'host')).toHaveLength(1)
+    expect(runtime.status().mode).toBe(before)
+    await ctx.fiber.dispose()
+    expect(channels.every(channel => channel.signal.aborted)).toBe(true)
+  } finally {
+    await runtime.close()
+  }
+})

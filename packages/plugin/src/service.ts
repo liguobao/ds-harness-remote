@@ -1,3 +1,4 @@
+import { PluginStreamPeer } from './plugin-stream.js'
 import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY } from '@ds-harness-remote/protocol'
 import { DshWebLanPeer } from './dsh-web-lan.js'
 import { DshWebPeer, type DshWebRuntime } from './dsh-web-host.js'
@@ -92,6 +93,11 @@ export interface HostRemoteStatus {
 const CODEX_STARTUP_GRACE_MS = 1_500
 
 export class HostPluginRuntime {
+  registerPluginStream(ctx: import('@deepseek-ai/cordis').Context, endpoint: string, handler: import('../public.js').PluginStreamHandler) {
+    if (!this.rpcCatalog) throw new Error('Plugin streams unavailable')
+    return this.rpcCatalog.register(ctx, endpoint, handler)
+  }
+
   readonly connections: ConnectionController
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
@@ -402,6 +408,9 @@ export class HostPluginRuntime {
         ),
         context.enableLargeSecureMessages,
         this.modelShareFactory?.(context.peerDeviceId, this.identity?.deviceId),
+        catalog && this.identity ? new PluginStreamPeer(catalog, () => this.remoteRpcAllowlist,
+          this.identity.deviceId, context.peerDeviceId, frame => send(createEvent('plugin.stream.frame', frame)),
+          () => !!context.peerIdentityKey && this.identities.isTrusted(context.peerDeviceId, context.peerIdentityKey)) : undefined,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
@@ -446,6 +455,7 @@ export class HostPluginRuntime {
     this.config.remoteRpcPluginGrants = grants
     this.config.dsBotEnabled = dsBotEnabled
     this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog, dsBotEnabled)
+    this.rpcCatalog?.revalidateStreams()
   }
 
   setLoopbackPorts(ports: readonly number[]): void {

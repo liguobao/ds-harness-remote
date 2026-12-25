@@ -346,6 +346,7 @@ export const rpcMethods = [
   'acp.session.cancel',
   'acp.session.set_mode',
   'plugin.route.call',
+  'plugin.stream',
 ] as const
 
 export const remoteEvents = [
@@ -363,6 +364,7 @@ export const remoteEvents = [
   'acp.session.closed',
   'remote.transport.upgrade.ice',
   'attention.follow.event',
+  'plugin.stream.frame',
 ] as const
 
 export const errorCodes = [
@@ -729,6 +731,7 @@ export const harnessCapabilityValues = [
   'codex.appserver.transfer.v1',
   'codex.project.manage.v1',
   'plugin.route.v1',
+  'plugin.stream.v1',
   AGENT_BACKENDS_CAPABILITY,
   DSH_GO_AGENTS_CAPABILITY,
   DSH_GO_AGENTS_ONLY_CAPABILITY,
@@ -1561,10 +1564,28 @@ const controlFramePayloadSchemas: Record<ControlFrameType, z.ZodType> = {
   'error': controlErrorPayloadSchema,
 }
 
+const streamId = z.string().uuid()
+const streamSequence = z.number().int().nonnegative().safe()
+const streamData = z.object({
+  op: z.literal('data'), id: streamId, seq: streamSequence,
+  bytes: z.string().min(4).max(32768).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+}).strict()
+const streamClose = z.object({ op: z.literal('close'), id: streamId }).strict()
+export const pluginStreamFrameSchema = z.discriminatedUnion('op', [streamData, streamClose])
+export const pluginStreamRequestSchema = z.discriminatedUnion('op', [
+  streamData, streamClose,
+  z.object({ op: z.literal('ack'), id: streamId, seq: streamSequence }).strict(),
+  z.object({
+    op: z.literal('open'), id: streamId, deviceId: z.string().min(1).max(256),
+    packageName: z.string().min(1).max(214), endpoint: z.string().max(129).regex(/^[\w.-]+\/[\w.-]+$/),
+  }).strict(),
+])
+export type PluginStreamFrame = z.infer<typeof pluginStreamFrameSchema>
+
 export const rpcRequestPayloadSchema = z.object({
   method: rpcMethodSchema,
   params: z.unknown(),
-}) as unknown as z.ZodType<RpcRequestPayload>
+}).refine(value => value.method !== 'plugin.stream' || pluginStreamRequestSchema.safeParse(value.params).success) as unknown as z.ZodType<RpcRequestPayload>
 
 export const rpcResponsePayloadSchema = z.object({
   requestId: z.string().min(1),

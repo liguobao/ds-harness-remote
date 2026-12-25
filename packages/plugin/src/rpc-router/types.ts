@@ -59,6 +59,7 @@ export interface RpcRouterOptions {
   workspaceGit?: WorkspaceGitHost
   attention?: AttentionPeerRoute
   enableLargeSecureMessages?: () => void
+  pluginStream?: import('../plugin-stream.js').PluginStreamPeer
   modelShare?: ModelShareHost
 }
 

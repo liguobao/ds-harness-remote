@@ -49,6 +49,7 @@ Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，
 
 - Unary、respond、stream open/close 进入对应固定 allowlist；问答限 `userQuestions/answer|attachWait|watchTimeout|holdTimeout`（断线释放 claim 和倒计时订阅），Computer Use 限会话应用、图标及预览和动画能力查询；`session/list` 超 2,048 行时 Host 只留最新根会话并提升 `projections.values.title`，Client 先过滤再截断。
 - 除 DS Bot 的固定接口外，第三方插件默认不授权。Host 本机的「第三方插件授权」按包合并可核实的 Typert 直接一元方法、Connection Fetch 与 WebServer 精确路由。Typert 生成的端点 ID、Host 包的方法声明和 Gateway 实际服务提供者的 Loader 包名必须一致。开关保存包名和当时列出的精确端点（`remoteRpcPluginGrants`），每次调用前复核归属。新增方法需再次授权，归属失效时暂停调用，已卸载插件仍可撤销授权。
+- 专用插件流通过活动 Fiber 和 Loader 核实注册包名，在同一授权快照中保存独立的 `stream namespace/method`。每个流单列开关，包级 RPC/HTTP 开关与手动白名单均不授予流权限。官方 Gateway 具备 uplink、取消和窗口，但现有 Remote Typert carrier 没有第三方双向二进制消费确认，故使用 [专用流协议](../../protocol.md) 并保持通用流禁令。
 - 「第三方插件授权」始终显示默认折叠的「高级设置」，即使白名单为空也可手动填写 `remoteRpcAllowlist`。手动条目只匹配端点名。操作插件开关时一并接管或撤销匹配的手动条目。两种授权合计最多 64 个接口。手动条目只允许精确 `<namespace>/<method>`，仅适用于 unary `call`。内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝。远程客户端不能修改授权。本机保存成功后对现有连接立即生效，非法修改被拒绝。读取非法存量配置时停用对应列表，保留其他设置供本机修正。
 - 图片 Prompt 和大 History / attachment 走已协商的有界 transfer，保持原生业务 envelope。
 - 官方命令仅使用 Host 注册的目录与 handler；不允许反射任意 service。
