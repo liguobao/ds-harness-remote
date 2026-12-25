@@ -245,6 +245,9 @@ describe('AdaptiveTransport capability negotiation', () => {
     expect(JSON.parse(data.sent[0]!)).toMatchObject({ type: 'relay.attach', payload: { connectionId: 'connection-1' } })
     data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-1', epoch: 4 } })
     await connecting
+    expect((await transport.connectionDetails()).timings).toMatchObject({
+      relaySocketOpenMs: expect.any(Number), relayAttachMs: expect.any(Number),
+    })
     expect((await transport.connectionDetails()).relay).toEqual(node)
     expect(onRelayPath.mock.calls).toEqual([['starting', node], ['ready', node]])
     await transport.sendHandshake(1, new Uint8Array([7]))

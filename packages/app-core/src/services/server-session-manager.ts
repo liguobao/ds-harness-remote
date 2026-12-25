@@ -1,3 +1,4 @@
+import { connectionLog } from './connection-log'
 import type { DeviceCredentials, DeviceIdentity } from '../types'
 import { AccountRequiredError, RemoteApiError } from '../lib/errors'
 import type { RemoteServerApi } from './api'
@@ -153,10 +154,12 @@ export class ServerSessionManager {
   }
 
   private async authenticateOnce(baseUrl: string, identity: DeviceIdentity): Promise<AuthenticatedServer> {
+    const startedAt = Date.now()
     const { credentials: loaded, epochBeforeRefresh } = await this.withPersistenceLock(async () => ({
       credentials: await this.persistence.load(baseUrl, identity.deviceId),
       epochBeforeRefresh: this.credentialEpoch,
     }))
+    connectionLog('devices', { credentialLoadMs: Date.now() - startedAt })
     let credentials = loaded
     const now = Date.now()
     if (credentials === undefined || credentials.accessTokenExpiresAt <= now + 30_000) {

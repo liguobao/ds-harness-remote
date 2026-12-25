@@ -80681,6 +80681,8 @@ var AdaptiveTransport = class extends BaseTransport {
   async openDataSocket(assignment) {
     if (this.connectionId === void 0 || this.dataSocket !== void 0)
       return;
+    const socketStarted = performance.now();
+    let attachStarted = socketStarted;
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
@@ -80701,6 +80703,8 @@ var AdaptiveTransport = class extends BaseTransport {
       socket.onopen = () => {
         if (this.dataSocket !== socket)
           return;
+        attachStarted = performance.now();
+        this.timings.relaySocketOpenMs = Math.round(attachStarted - socketStarted);
         socket.send(encodeRelayDataFrame(createRelayDataFrame("relay.attach", {
           connectionId: this.connectionId,
           deviceId: this.options.deviceId,
@@ -80720,6 +80724,7 @@ var AdaptiveTransport = class extends BaseTransport {
               throw new Error("Relay data attach assignment mismatch");
             }
             clearTimer();
+            this.timings.relayAttachMs = Math.round(performance.now() - attachStarted);
             this.dataReady = true;
             resolve13();
             return;
@@ -137630,7 +137635,7 @@ var HarnessRemoteBridge = class {
         this.compactHistoryEnabled && ["session/page", "session/events", "session/history", "subagent/history"].includes(params.endpoint) ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== "session/events") : filteredResult,
         binaryWorkspaceRead
       );
-      this.completeWorkspaceResponseGuard(params, wireResult)?.();
+      this.completeWorkspaceResponseGuard({ ...params, payload: nativePayload }, wireResult)?.();
       return reservation === void 0 ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation);
     } catch (error62) {
       if (promptSessionId !== void 0) {
@@ -137767,7 +137772,9 @@ var HarnessRemoteBridge = class {
   }
   completeWorkspaceResponseGuard(request2, response) {
     const office = OFFICE_RENDER_ENDPOINTS.has(request2.endpoint);
-    if (!office && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(typertArgsEnvelope(record14(request2.payload))))) return;
+    const args = typertArgsEnvelope(record14(request2.payload));
+    if (!office && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(args))) return;
+    if (request2.endpoint === "workspaceFiles/readBytes" && !isDshV022OrNewer(this.harnessVersion) && this.resolveWorkspaceRoot !== void 0 && !this.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return;
     if (!response.ok || !isJsonRecord(response.value)) return;
     const { data: data2 } = response.value;
     if (typeof data2 !== "string" && !isBinary(data2)) return;
@@ -138433,7 +138440,7 @@ function isPathOutside3(rel) {
 }
 function isCompleteWorkspaceRead2(args) {
   const options = isRecord32(args.options) ? args.options : void 0;
-  return !("range" in args || "offset" in args || "length" in args || options !== void 0 && "range" in options);
+  return !("range" in args || "offset" in args || "length" in args || "limit" in args || options !== void 0 && "range" in options);
 }
 function byteOrLineRange2(args) {
   const options = isRecord32(args.options) ? args.options : void 0;

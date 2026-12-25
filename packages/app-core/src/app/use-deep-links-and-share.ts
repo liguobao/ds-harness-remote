@@ -29,6 +29,7 @@ export interface UseDeepLinksAndShareParams {
   routeName: AppRoute['name']
   routeRef: RefObject<AppRoute>
   devices: RemoteDevice[]
+  startupPins?: RemoteDevice[]
   push: (next: AppRoute) => void
   reset: (next: AppRoute) => void
   openKnownSession: (id: string, mode?: AttentionMode) => Promise<void>
@@ -47,6 +48,7 @@ export function useDeepLinksAndShare({
   routeName,
   routeRef,
   devices,
+  startupPins,
   push,
   reset,
   openKnownSession,
@@ -137,7 +139,8 @@ export function useDeepLinksAndShare({
   }, [])
 
   useEffect(() => {
-    if (bootPhase !== 'ready' || !bootstrapComplete || !browseReady || !linksReady || !didChooseInitialRoute.current || reauthRequired) return
+    if (bootPhase !== 'ready' || !browseReady || !linksReady || !didChooseInitialRoute.current || reauthRequired) return
+    if (!bootstrapComplete && (!startupPins?.length || pendingDeepLink !== undefined)) return
     if (pendingDeepLink !== undefined) {
       autoRestored.current = true
       const target = deepLinkBufferRef.current.take() ?? pendingDeepLink
@@ -165,12 +168,12 @@ export function useDeepLinksAndShare({
       return
     }
     if (autoRestored.current || !didChooseInitialRoute.current || routeName !== 'chat') return
-    autoRestored.current = true
     const memory = useBrowseMemory.getState()
     if (routeRef.current.name !== 'chat') return
     const appState = useAppStore.getState()
     const target = resolveStartupAutoConnect({
-      devices,
+      devices: !bootstrapComplete && startupPins ? startupPins : devices,
+      pendingDirectory: !bootstrapComplete,
       autoConnectHost: memory.autoConnectHost,
       resumeConversation: memory.resume,
       lastBrowse: memory.last,
@@ -178,6 +181,8 @@ export function useDeepLinksAndShare({
       hostModes: memory.hostModes,
       scopeForDevice: candidate => browseScope({ config: appState.config, selectedDevice: candidate }),
     })
+    if (!bootstrapComplete && (target.kind === 'none' || appState.selectedDevice || getInboundSharePickState().phase !== 'idle')) return
+    autoRestored.current = true
     if (target.kind === 'connect') {
       push({
         name: 'connecting',
@@ -200,6 +205,7 @@ export function useDeepLinksAndShare({
   }, [
     bootPhase,
     bootstrapComplete,
+    startupPins,
     browseReady,
     linksReady,
     devices,

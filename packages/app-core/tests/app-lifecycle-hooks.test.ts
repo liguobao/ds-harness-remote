@@ -633,6 +633,32 @@ describe('useDeepLinksAndShare', () => {
   beforeEach(resetMocks)
   afterEach(() => hookHarness.reset())
 
+  it('dials a pinned Host before the directory completes and never repeats the dial', async () => {
+    const push = vi.fn()
+    const host = makeDevice({ deviceId: 'last', online: false })
+    const other = makeDevice({ deviceId: 'other' })
+    const render = () => useDeepLinksAndShare({
+      bootPhase: 'ready', bootstrapComplete: complete, browseReady: true, didChooseInitialRoute: { current: true },
+      reauthRequired: false, routeName: 'chat', routeRef: { current: { name: 'chat' } },
+      devices: complete ? [{ ...host, online: true }] : [], startupPins: pins, push, reset: vi.fn(),
+      openKnownSession: vi.fn(), openAttentionTarget: vi.fn(), selectOfflineTrustedDevice: vi.fn(),
+      setHostSwitcherOpen: vi.fn(), setHomeMenuOpen: vi.fn(),
+    })
+    let complete = false
+    let pins = [host, other]
+    hookHarness.flush(render)
+    await flushMicrotasks()
+    hookHarness.flush(render)
+    expect(push).not.toHaveBeenCalled()
+    mocks.appState.lastConnectedDeviceId = 'last'
+    pins = [...pins]
+    hookHarness.flush(render)
+    expect(push).toHaveBeenCalledWith({ name: 'connecting', deviceId: 'last', sheet: true })
+    complete = true
+    hookHarness.flush(render)
+    expect(push).toHaveBeenCalledOnce()
+  })
+
   it('prioritizes startup deep links over auto-connect and handles unknown host errors', async () => {
     const push = vi.fn()
     const reset = vi.fn()

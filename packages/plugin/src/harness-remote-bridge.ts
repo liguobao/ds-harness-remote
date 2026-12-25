@@ -743,7 +743,7 @@ export class HarnessRemoteBridge {
       const wireResult = normalizeWorkspaceBinaryResult(params.endpoint,
         this.compactHistoryEnabled && ['session/page', 'session/events', 'session/history', 'subagent/history'].includes(params.endpoint)
           ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== 'session/events') : filteredResult, binaryWorkspaceRead)
-      this.completeWorkspaceResponseGuard(params, wireResult)?.()
+      this.completeWorkspaceResponseGuard({ ...params, payload: nativePayload }, wireResult)?.()
       return reservation === undefined ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation)
     } catch (error) {
       if (promptSessionId !== undefined) {
@@ -898,7 +898,13 @@ export class HarnessRemoteBridge {
 
   private completeWorkspaceResponseGuard(request: HarnessRemoteCallParams, response: TypertRpcResult): (() => void) | undefined {
     const office = OFFICE_RENDER_ENDPOINTS.has(request.endpoint)
-    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(typertArgsEnvelope(record(request.payload))))) return
+    const args = typertArgsEnvelope(record(request.payload))
+    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(args))) return
+    // Before Harness 0.2.2, a path-based readBytes call without an explicit
+    // range is rewritten into a bounded 4 MiB window, so its total file size
+    // must not be treated as a complete-read quota check.
+    if (request.endpoint === 'workspaceFiles/readBytes' && !isDshV022OrNewer(this.harnessVersion)
+      && this.resolveWorkspaceRoot !== undefined && !this.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return
     if (!response.ok || !isJsonRecord(response.value)) return
     const { data } = response.value
     if (typeof data !== 'string' && !isBinary(data)) return
@@ -1680,7 +1686,8 @@ function isPathOutside(rel: string): boolean {
 
 function isCompleteWorkspaceRead(args: Record<string, unknown>): boolean {
   const options = isRecord(args.options) ? args.options : undefined
-  return !('range' in args || 'offset' in args || 'length' in args || (options !== undefined && 'range' in options))
+  return !('range' in args || 'offset' in args || 'length' in args || 'limit' in args
+    || (options !== undefined && 'range' in options))
 }
 
 function byteOrLineRange(args: Record<string, unknown>): Record<string, unknown> {

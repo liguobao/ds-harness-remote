@@ -191,6 +191,30 @@ const cleanupScenario2 = async () => {
 afterEach(cleanupScenario2)
 
 describe('account and device authorization', () => {
+  it('returns complete authorized Host descriptors only to device clients and keeps the legacy list keyless', async () => {
+    const client = await device()
+    const directory = (token?: string) => request('/device-directory', 'GET', undefined, token)
+    expect((await directory()).status).toBe(401)
+    expect((await directory(client.accessToken)).data).toEqual({ items: [], unavailableDeviceIds: [] })
+    const hosts = [await device('host'), await device('host')]
+    const details = []
+    for (const host of hosts) {
+      expect((await directory(host.accessToken)).status).toBe(403)
+      const detail = await request(`/devices/${host.deviceId}`, 'GET', undefined, client.accessToken)
+      expect(detail.data).toMatchObject({ identityKey: host.identityKey, online: false, membershipId: expect.any(String) })
+      details.push(detail.data)
+    }
+    const result = await directory(client.accessToken)
+    expect(result.status).toBe(200)
+    expect(result.data.items).toHaveLength(hosts.length)
+    expect(result.data).toEqual({ items: expect.arrayContaining(details), unavailableDeviceIds: [] })
+    const mobile = await new RemoteServerApi(base, client.accessToken).deviceDirectory()
+    expect(mobile.items.map(item => item.identityKey).sort()).toEqual(hosts.map(host => host.identityKey).sort())
+    expect(mobile.items.every(item => !item.trusted && !item.online)).toBe(true)
+    const legacy = await request('/devices', 'GET', undefined, client.accessToken)
+    for (const item of legacy.data.items) expect(item).not.toHaveProperty('identityKey')
+  })
+
   it('authorizes mobile and account Host renames and rejects other device roles', async () => {
     const host = await device('host')
     const client = await device('client')

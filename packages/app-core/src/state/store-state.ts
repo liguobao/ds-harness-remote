@@ -156,6 +156,8 @@ export interface AppState {
   scheduleError?: string
   authPhase: AuthPhase
   refreshing: boolean
+  startupHostName?: string
+  startupPins?: RemoteDevice[]
   busyAction?: string
   error?: string
   pendingHarnessCommand?: {
@@ -197,7 +199,7 @@ export interface AppState {
   startQrLogin(input: string, providerId: string): Promise<QrLoginStart | undefined>
   pollQrLogin(baseUrl: string, qrId: string): Promise<OAuthQrPollResult | undefined>
   completeQrLogin(baseUrl: string, token: string, method: RedirectLoginMethod): Promise<boolean>
-  refreshDevices(): Promise<void>
+  refreshDevices(mode?: 'auto' | 'force' | 'startup'): Promise<void>
   refreshWorkspaces(backend?: AgentBackend): Promise<void>
   refreshSessionStatus(): Promise<void>
   syncHarnessCatalog(): Promise<void>

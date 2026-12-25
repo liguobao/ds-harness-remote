@@ -1,6 +1,6 @@
 import { browseScope, useBrowseMemory } from '../services/browse-memory'
 import { friendlyError, isSessionAuthError } from '../lib/errors'
-import { initialProbeTransports, type PreferredTransport } from '../lib/network-route'
+import { initialProbeTransports } from '../lib/network-route'
 import { invalidateCatalogMetadata, registerAcpBackendId } from '../lib/session-backend'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
@@ -111,21 +111,30 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       try {
         await runtime.connection.prepareConnection(recovering)
         if (generation !== runtime.connectionGeneration) return false
-        await runtime.closeActiveCodexStream(false)
-        await runtime.closeActiveCursorStream(false)
-        const { api, credentials } = await serverSession.authenticate(config.baseUrl, identity)
-        await gatewayWrite
-        const stored = failedGatewayDeletes.has(routeKey) ? null : await loadHostGateway(routeKey).catch(() => null)
-        if (generation !== runtime.connectionGeneration) return false
-        const gatewayCached = isGatewayOrigin(config.baseUrl, stored)
-        const gateway = gatewayCached ? stored : await api.discoverHostGateway(device.deviceId)
         const preference = get().transportPreference
-        // Only the current recovery attempt may bypass automatic selection.
         const quickRelay = preference === 'auto' && options.forceRelay === true
         const forceRelay = preference === 'relay' || quickRelay
         let localNetwork = false
-        const preferredTransports: readonly PreferredTransport[] = forceRelay ? ['relay']
-          : preference === 'turn' ? ['turn', 'relay'] : await resolveAutomaticPreferredTransports(() => { localNetwork = true })
+        const resolveRoute = async () => {
+          const routeStarted = Date.now()
+          const [session, stored] = await Promise.all([
+            serverSession.authenticate(config.baseUrl, identity),
+            gatewayWrite.then(() => failedGatewayDeletes.has(routeKey) ? null : loadHostGateway(routeKey).catch(() => null)),
+          ])
+          if (generation !== runtime.connectionGeneration) return
+          const gatewayCached = isGatewayOrigin(config.baseUrl, stored)
+          const gateway = gatewayCached ? stored : await session.api.discoverHostGateway(device.deviceId)
+          return { stored, gatewayCached, gateway, credentials: session.credentials, gatewayResolveMs: Date.now() - routeStarted }
+        }
+        const [route, preferredTransports] = await Promise.all([
+          resolveRoute(),
+          forceRelay ? ['relay'] as const : preference === 'turn' ? ['turn', 'relay'] as const
+            : resolveAutomaticPreferredTransports(() => { localNetwork = true }),
+          runtime.closeActiveCodexStream(false),
+          runtime.closeActiveCursorStream(false),
+        ])
+        if (!route || generation !== runtime.connectionGeneration) return false
+        const { stored, gatewayCached, gateway, credentials, gatewayResolveMs } = route
         const lanScope = JSON.stringify([routeKey, identity.publicKey, device.identityKey, device.membershipId])
         let fastLan = false
         if (localNetwork) {
@@ -136,7 +145,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         }
         if (generation !== runtime.connectionGeneration) return false
         connectionLog('route', {
-          generation, lane: gatewayLane(config.baseUrl, gateway), gatewayCached, forceRelay,
+          generation, lane: gatewayLane(config.baseUrl, gateway), gatewayCached, gatewayResolveMs, forceRelay,
           reason: preference === 'relay' ? 'preference' : quickRelay ? 'recovery' : preference,
           durationMs: Date.now() - startedAt,
         }, { gateway })
@@ -244,17 +253,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           },
         )
         if (generation !== runtime.connectionGeneration) return false
-        if (stored !== gateway) await persistGateway(routeKey, gateway)
-        if (generation !== runtime.connectionGeneration) return false
-        set({ connectionStage: 'loading' })
-        // An agents-only connection has no Harness descriptor or session mux.
+        if (stored !== gateway) void persistGateway(routeKey, gateway)
         const agentsOnly = runtime.connection.agentsOnly === true
-        const hostDescriptor = agentsOnly ? undefined : await runtime.connection.requireProxy().hostDescribe()
-        const connectionNetworkDetails = await runtime.connection.getNetworkDetails().catch(() => undefined)
+        const connectionNetworkDetails = runtime.connection.getInitialNetworkDetails?.()
         if (generation !== runtime.connectionGeneration) return false
         const connectedStats = runtime.connection.getStats() ?? { mode: 'Relay', connected: true }
         set({
-          hostDescriptor,
           agentsOnly,
           hostSessionEvents: runtime.connection.hasSessionEvents(),
           hostWorkspaceGit: runtime.connection.hasWorkspaceGit?.() ?? false,
@@ -279,6 +283,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         runtime.connectionStartedAt = Date.now()
         connectionLog('route', { generation, phase: 'ready', transport: connectedStats.mode, durationMs: Date.now() - startedAt },
           { gateway, relay: connectedStats.mode === 'Relay' ? connectionNetworkDetails?.relay : undefined })
+        // IPv6 pair verification can take a separate RPC. Only enrich after publishing readiness.
+        if (!connectionNetworkDetails || connectedStats.mode === 'P2P') void get().refreshConnectionNetworkDetails()
         void useAttentionStore.getState().attachConnection({
           hostId: device.deviceId,
           generation,
@@ -286,7 +292,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           client: runtime.connection.getAttentionClient?.(),
         })
         try {
-          await saveLanSuccess(lanScope, localNetwork && connectedStats.mode === 'LAN' && connectionNetworkDetails?.fastLan !== 'miss')
+          // Never renew a consumed hint without a confirmed fast-LAN hit.
+          const confirmed = !fastLan || connectionNetworkDetails?.fastLan === 'hit'
+          await saveLanSuccess(lanScope, localNetwork && connectedStats.mode === 'LAN' && confirmed)
         } catch { /* Optional hint only. */ }
         if (generation !== runtime.connectionGeneration) return false
         // A storage failure must not retire an authenticated, usable carrier.

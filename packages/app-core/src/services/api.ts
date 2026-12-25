@@ -308,11 +308,67 @@ export class RemoteServerApi {
     return parseTokenPair(body)
   }
 
+  async deviceDirectory(signal?: AbortSignal): Promise<{ items: RemoteDevice[]; unavailableDeviceIds: string[] }> {
+    let body: unknown
+    try {
+      body = await this.request<unknown>('/api/v1/device-directory', { signal })
+    } catch (error) {
+      if (signal?.aborted || !(error instanceof RemoteApiError) || error.status !== 404
+        || !['METHOD_NOT_FOUND', 'NOT_FOUND'].includes(error.code)) throw error
+      return this.legacyDeviceDirectory(signal)
+    }
+    // Never reconcile a partial snapshot: omissions remove local trust records.
+    if (!isRecord(body) || !Array.isArray(body.items) || !Array.isArray(body.unavailableDeviceIds)
+      || body.nextCursor != null) invalidResponse('device directory')
+    const ids = new Set<string>()
+    const unavailableDeviceIds = body.unavailableDeviceIds.map((id: unknown) => {
+      if (typeof id !== 'string' || !id || ids.has(id)) invalidResponse('unavailable host')
+      ids.add(id)
+      return id
+    })
+    const items = body.items.map((value: unknown) => {
+      const peer = parseAuthorizedPeer(value)
+      if (peer.role !== 'host' || typeof peer.online !== 'boolean' || ids.has(peer.deviceId)) invalidResponse('directory host')
+      ids.add(peer.deviceId)
+      return { ...peer, online: peer.online, trusted: false }
+    })
+    return { items, unavailableDeviceIds }
+  }
+
+  private async legacyDeviceDirectory(signal?: AbortSignal) {
+    const hosts = await this.listDevices(signal)
+    const items: RemoteDevice[] = []
+    // Bound fan-out on old servers. Publish only after every membership is verified.
+    for (let start = 0; start < hosts.length; start += 4) {
+      const batch = await Promise.all(hosts.slice(start, start + 4).map(async host => {
+        if (signal?.aborted) throw new Error('Directory refresh was superseded.')
+        const peer = await this.deviceFor(host.deviceId, signal)
+        if (peer.role !== 'host' || peer.deviceId !== host.deviceId || peer.membershipId !== host.membershipId) {
+          invalidResponse('directory membership')
+        }
+        let presence: DevicePresence | undefined
+        if (peer.online === undefined) {
+          if (signal?.aborted) throw new Error('Directory refresh was superseded.')
+          presence = await this.getPresence(host.deviceId, signal)
+          if (presence.deviceId !== host.deviceId) invalidResponse('directory presence')
+        }
+        const online = presence?.online ?? peer.online ?? false
+        return { ...host, ...peer, ...presence, online, trusted: false,
+          attentionDigest: online ? presence?.attentionDigest ?? peer.attentionDigest ?? host.attentionDigest : undefined }
+      }))
+      items.push(...batch)
+    }
+    return { items, unavailableDeviceIds: [] }
+  }
+
   /** Hosts visible through same-account membership. */
   async listDevices(signal?: AbortSignal): Promise<RemoteDevice[]> {
     const body = await this.request<unknown>('/api/v1/devices', { signal })
-    if (!isRecord(body) || !Array.isArray(body.items)) invalidResponse('device list')
-    return body.items.flatMap(parseHostDevice)
+    if (!isRecord(body) || !Array.isArray(body.items) || body.nextCursor != null) invalidResponse('device list')
+    const hosts = body.items.flatMap(parseHostDevice)
+    if (hosts.length !== body.items.length || hosts.some(host => !host.deviceId)
+      || new Set(hosts.map(host => host.deviceId)).size !== hosts.length) invalidResponse('device list')
+    return hosts
   }
 
   /** Authorized peer descriptor including the identity key used for Noise pinning. */
@@ -377,7 +433,7 @@ export class RemoteServerApi {
     else init.signal?.addEventListener('abort', abort, { once: true })
     const timer = setTimeout(abort, this.timeoutMs)
     const requestGroup = path.split('/')[3]
-    const request = ['auth', 'devices', 'account', 'turn', 'routing'].includes(requestGroup ?? '') ? requestGroup : 'other'
+    const request = ['auth', 'devices', 'device-directory', 'account', 'turn', 'routing'].includes(requestGroup ?? '') ? requestGroup : 'other'
     const startedAt = Date.now()
     let response: Response
     try {

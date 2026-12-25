@@ -137,6 +137,8 @@ export class AndroidRemoteConnection {
   private unsubscribeArchived?: () => void
   private onOpencodeArchived?: (sessionId: string) => void
   private muxHandler?: MuxFrameHandler
+  private initialNetworkDetails?: ConnectionNetworkDetails
+  getInitialNetworkDetails() { return this.initialNetworkDetails }
   private transport?: AdaptiveTransport
   private secureChannel?: SecureTransport
   private relayUpgrade?: RelayUpgrade
@@ -346,6 +348,8 @@ export class AndroidRemoteConnection {
       const initialDetails = typeof this.transport?.connectionDetails === 'function'
         ? await this.transport.connectionDetails().catch(() => undefined)
         : undefined
+      if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')
+      this.initialNetworkDetails = initialDetails
       connectionLog('handshake', { ...dial, ...initialDetails?.timings, totalMs, fastLan: initialDetails?.fastLan })
       this.pushWakeSupported = Array.isArray(initialDetails?.negotiatedCapabilities)
         && initialDetails.negotiatedCapabilities.includes(PUSH_WAKE_CAPABILITY)
@@ -954,6 +958,7 @@ export class AndroidRemoteConnection {
   }
 
   private async clearConnection(): Promise<void> {
+    this.initialNetworkDetails = undefined
     this.clearHealthTimer()
     this.muxHandler = undefined
     const mux = this.closeMux
