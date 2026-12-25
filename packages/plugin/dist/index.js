@@ -134751,7 +134751,7 @@ var HostServerConnection = class {
       return;
     }
     if (frame.type === "signal.offer") {
-      if (!this.canUseWebRtc()) {
+      if (!this.hasNegotiatedWebRtcCapability()) {
         throw new ControlConnectionError("INVALID_MESSAGE", "Server forwarded WebRTC signaling without negotiating it.");
       }
       void this.handleSignalOffer(requireSignal(frame.payload)).catch((error62) => {
@@ -135125,8 +135125,11 @@ var HostServerConnection = class {
       this.logger.warn("duplicate webrtc offer ignored", { connectionId: shortId3(tunnel.connectionId) });
       return;
     }
-    if (this.config.forceRelay) {
-      this.logger.warn("webrtc offer ignored: forceRelay is enabled", { connectionId: shortId3(tunnel.connectionId) });
+    if (this.config.forceRelay || !this.serverWebRtcEnabled) {
+      this.logger.warn(
+        this.config.forceRelay ? "webrtc offer ignored: forceRelay is enabled" : "webrtc offer ignored: server disabled WebRTC",
+        { connectionId: shortId3(tunnel.connectionId) }
+      );
       return;
     }
     tunnel.rtcOfferCount = (tunnel.rtcOfferCount ?? 0) + 1;
@@ -135209,11 +135212,12 @@ var HostServerConnection = class {
     }
   }
   handleSignalIce(payload) {
-    if (!this.canUseWebRtc()) {
+    if (!this.hasNegotiatedWebRtcCapability()) {
       throw new ControlConnectionError("INVALID_MESSAGE", "Server forwarded WebRTC signaling without negotiating it.");
     }
     const tunnel = this.tunnels.get(payload.connectionId);
     if (tunnel === void 0 || payload.targetDeviceId !== this.identity.deviceId) return;
+    if (this.config.forceRelay || !this.serverWebRtcEnabled) return;
     const rtc = tunnel.rtc;
     if (rtc !== void 0) {
       rtc.handleSignal({ type: "ice", candidate: payload.candidate });
@@ -135237,11 +135241,31 @@ var HostServerConnection = class {
       return;
     }
     const requiredCapability = `transport.${payload.transport}`;
-    if (!this.negotiatedCapabilities.includes(requiredCapability) || payload.transport !== "relay" && !this.canUseWebRtc()) {
+    if (!this.negotiatedCapabilities.includes(requiredCapability)) {
       throw new ControlConnectionError(
         "INVALID_MESSAGE",
         `Client selected unnegotiated transport: ${payload.transport}`
       );
+    }
+    if (payload.transport !== "relay" && !this.serverWebRtcEnabled) {
+      this.logger.warn("client selected WebRTC while server disabled WebRTC", {
+        connectionId: shortId3(tunnel.connectionId),
+        peerDeviceId: shortId3(tunnel.peer.deviceId),
+        transport: payload.transport
+      });
+      await this.dropTunnel(tunnel.connectionId, "CAPABILITY_NOT_SUPPORTED");
+      if (this.socket?.readyState === 1) {
+        try {
+          this.sendControl("error", {
+            code: "CAPABILITY_NOT_SUPPORTED",
+            message: "WebRTC is disabled by the server.",
+            retryable: false,
+            connectionId: tunnel.connectionId
+          });
+        } catch {
+        }
+      }
+      return;
     }
     if (payload.transport === "relay") {
       const rtc = tunnel.rtc;
@@ -135292,8 +135316,11 @@ var HostServerConnection = class {
     }
     await this.resumePendingHandshake(tunnel);
   }
+  hasNegotiatedWebRtcCapability() {
+    return this.negotiatedCapabilities.includes("transport.lan") || this.negotiatedCapabilities.includes("transport.p2p") || this.negotiatedCapabilities.includes("transport.turn");
+  }
   canUseWebRtc() {
-    return this.serverWebRtcEnabled && (this.negotiatedCapabilities.includes("transport.lan") || this.negotiatedCapabilities.includes("transport.p2p") || this.negotiatedCapabilities.includes("transport.turn"));
+    return this.serverWebRtcEnabled && this.hasNegotiatedWebRtcCapability();
   }
   tunnelAllowsWebRtc(tunnel) {
     return this.canUseWebRtc() && Array.isArray(tunnel.preferredTransports) && tunnel.preferredTransports.some(

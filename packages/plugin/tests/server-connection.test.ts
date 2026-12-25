@@ -2891,6 +2891,166 @@ it('gates in-band transport upgrade on negotiated server and tunnel WebRTC capab
   })))
 })
 
+it('isolates WebRTC signaling and selection on a single tunnel when hello.ack disables WebRTC', async () => {
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(98))
+  const activeKeys = generateKeyPair(new Uint8Array(32).fill(99))
+  const rogueKeys = generateKeyPair(new Uint8Array(32).fill(100))
+  const identity: HostIdentity = {
+    schemaVersion: 1,
+    deviceId: 'host-webrtc-disabled-isolation',
+    name: 'Host',
+    fingerprint: 'HOST',
+    ...hostKeys,
+  }
+  const activePeer: TrustedPeer = {
+    deviceId: 'client-active',
+    name: 'Active Phone',
+    platform: 'android',
+    publicKey: activeKeys.publicKey,
+    fingerprint: 'ACTIVE',
+    trustedAt: 1,
+    membershipId: 'membership-active',
+  }
+  const roguePeer: TrustedPeer = {
+    deviceId: 'client-rogue',
+    name: 'Rogue Phone',
+    platform: 'harmony',
+    publicKey: rogueKeys.publicKey,
+    fingerprint: 'ROGUE',
+    trustedAt: 1,
+    membershipId: 'membership-rogue',
+  }
+  const control = new FakeWebSocket()
+  const accepted: AuthenticatedPeerChannel[] = []
+  const connections = {
+    accept: vi.fn(async (channel: AuthenticatedPeerChannel) => { accepted.push(channel) }),
+    close: vi.fn(async () => undefined),
+    closeConnection: vi.fn(async () => true),
+  } as unknown as ConnectionController
+  const peers = new Map([[activePeer.deviceId, activePeer], [roguePeer.deviceId, roguePeer]])
+  const api = {
+    baseUrl: 'https://dsh.r2049.cn',
+    forgetHostGateway: async () => {},
+    discoverHostGateway: async () => undefined,
+    authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
+    deviceFor: vi.fn(async (deviceId: string) => {
+      const target = peers.get(deviceId)!
+      return {
+        deviceId: target.deviceId,
+        name: target.name,
+        role: 'client' as const,
+        platform: target.platform,
+        clientVersion: '1.0.0',
+        identityKey: target.publicKey,
+        online: true,
+        membershipId: target.membershipId!,
+      }
+    }),
+    turnCredentials: vi.fn(async () => []),
+  } as unknown as HostServerApi
+  const server = new HostServerConnection(
+    { ...config(), forceRelay: false },
+    identity,
+    { trustedPeer: (deviceId: string) => peers.get(deviceId) } as unknown as IdentityStore,
+    api,
+    connections,
+    logger(),
+    () => control,
+    async () => ({ create() { throw new Error('RTC factory must not be used when server disables WebRTC') } }),
+  )
+  const activeNoise = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: activeKeys.privateKey,
+    localPublicKey: activeKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-active', identity.deviceId, activePeer.deviceId),
+  })
+  try {
+    server.start()
+    await flush()
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-webrtc-disabled-isolation'),
+      capabilities: ['transport.lan', 'transport.p2p', 'transport.relay'],
+      webrtcEnabled: false,
+    }))
+    await flush()
+
+    // Establish an active Relay tunnel for Client A.
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-active',
+      clientDeviceId: activePeer.deviceId,
+      clientIdentityKey: activePeer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['lan', 'p2p', 'relay'],
+    }))
+    await flush()
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-active',
+      targetDeviceId: identity.deviceId,
+      transport: 'relay',
+    }))
+    await flush()
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-active',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(activeNoise.writeHandshake()),
+    }))
+    await flush()
+    expect(accepted).toHaveLength(1)
+    expect(accepted[0]?.mode).toBe('Relay')
+
+    // Client B sends signaling and non-relay selection while webrtcEnabled=false.
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-rogue',
+      clientDeviceId: roguePeer.deviceId,
+      clientIdentityKey: roguePeer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['lan', 'p2p', 'relay'],
+    }))
+    await flush()
+    control.receive(createControlFrame('signal.offer', {
+      connectionId: 'conn-rogue',
+      targetDeviceId: identity.deviceId,
+      sdp: 'v=0 offer',
+    }))
+    control.receive(createControlFrame('signal.ice', {
+      connectionId: 'conn-rogue',
+      targetDeviceId: identity.deviceId,
+      candidate: { candidate: 'candidate:0 1 udp 2122260223 192.168.1.5 5000 typ host' },
+    }))
+    control.receive(createControlFrame('signal.ice', {
+      connectionId: 'conn-unknown',
+      targetDeviceId: identity.deviceId,
+      candidate: { candidate: 'candidate:0 1 udp 2122260223 192.168.1.6 5001 typ host' },
+    }))
+    await flush()
+    expect(control.readyState).toBe(1)
+    expect(control.sent.map(frame => JSON.parse(frame).type)).not.toContain('signal.answer')
+
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-rogue',
+      targetDeviceId: identity.deviceId,
+      transport: 'lan',
+    }))
+    await flush()
+
+    expect(control.readyState).toBe(1)
+    expect(connections.close).not.toHaveBeenCalled()
+    const sentErrors = control.sent.map(frame => JSON.parse(frame)).filter(frame => frame.type === 'error')
+    expect(sentErrors.map(frame => frame.payload)).toContainEqual(expect.objectContaining({
+      code: 'CAPABILITY_NOT_SUPPORTED',
+      connectionId: 'conn-rogue',
+      retryable: false,
+    }))
+    expect(connections.closeConnection).not.toHaveBeenCalledWith('conn-active', expect.anything(), expect.anything())
+  } finally {
+    activeNoise.destroy()
+    await server.stop()
+  }
+})
+
 it('closes the draining WebRTC PeerConnection when the remote peer closes the drained old RTC data channel', async () => {
   const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
   const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))

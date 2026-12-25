@@ -56,6 +56,7 @@ const testState = vi.hoisted(() => ({
   connectGate: undefined as undefined | (() => Promise<void>),
   transportOptions: [] as AdaptiveTransportOptions[],
   transportMode: 'Relay' as 'LAN' | 'P2P' | 'TURN' | 'Relay',
+  connectionDetails: undefined as undefined | { webRtcEnabled: boolean; negotiatedCapabilities: string[] },
   upgrades: 0,
   received: 0n,
   promote: vi.fn(async (_options: unknown) => false),
@@ -85,6 +86,7 @@ vi.mock('@ds-harness-remote/webrtc', () => ({ AdaptiveTransport: class {
   constructor(_url: string, options: AdaptiveTransportOptions) { testState.transportOptions.push(options) }
   getStats() { return { mode: testState.transportMode, connected: true } }
   connectionInfo() { return { connectionId: 'conn-1' } }
+  async connectionDetails() { return testState.connectionDetails }
 } }))
 vi.mock('../src/services/native-rtc-binary', () => ({ nativeRtcFactory: () => ({ create() {} }) }))
 vi.mock('../src/services/secure-transport', () => ({ SecureTransport: class {
@@ -124,6 +126,7 @@ describe('AndroidRemoteConnection Harness transport selection', () => {
     testState.connectGate = undefined
     testState.transportOptions.length = 0
     testState.transportMode = 'Relay'
+    testState.connectionDetails = undefined
     testState.upgrades = 0
     testState.received = 0n
     testState.promote.mockReset().mockResolvedValue(false)
@@ -1049,5 +1052,31 @@ afterEach(async () => {
     expect(archivedIds).toEqual(['ses_archived_1'])
 
     await connection.close()
+  })
+
+  it('blocks in-band upgrade when the Server disables WebRTC or negotiates Relay only', async () => {
+    await runScenarios([
+      { name: 'webrtcEnabled=false with WebRTC capabilities', webRtcEnabled: false, negotiatedCapabilities: ['transport.lan', 'transport.p2p', 'transport.relay'], upgrades: 0 },
+      { name: 'relay-only negotiated capabilities', webRtcEnabled: true, negotiatedCapabilities: ['transport.relay'], upgrades: 0 },
+      { name: 'relay-only capabilities and webrtcEnabled=false', webRtcEnabled: false, negotiatedCapabilities: ['transport.relay'], upgrades: 0 },
+      { name: 'server allows WebRTC', webRtcEnabled: true, negotiatedCapabilities: ['transport.lan', 'transport.relay'], upgrades: 1 },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        prepareScenario1()
+        testState.transportMode = 'Relay'
+        testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+        testState.connectionDetails = {
+          webRtcEnabled: row.webRtcEnabled,
+          negotiatedCapabilities: row.negotiatedCapabilities,
+        }
+        const connection = new AndroidRemoteConnection()
+        await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+          liveTransportUpgrade: true,
+        })
+        expect(testState.upgrades).toBe(row.upgrades)
+        await connection.close()
+      },
+    })), prepareScenario1)
   })
 })
