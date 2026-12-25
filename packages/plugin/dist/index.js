@@ -6406,7 +6406,7 @@ __export(lib_exports, {
   wrapRtx: () => wrapRtx,
   writeH265PayloadHeader: () => writeH265PayloadHeader
 });
-import { randomUUID as randomUUID6 } from "crypto";
+import { randomUUID as randomUUID7 } from "crypto";
 import { EventEmitter } from "node:events";
 import { randomBytes as randomBytes8 } from "crypto";
 import { createSocket } from "dgram";
@@ -6474,7 +6474,7 @@ import { createSocket as createSocket3 } from "dgram";
 import { performance as performance2 } from "perf_hooks";
 import { randomUUID as randomUUID42 } from "crypto";
 import { randomUUID as randomUUID52 } from "crypto";
-import { randomBytes as randomBytes9, randomUUID as randomUUID7 } from "crypto";
+import { randomBytes as randomBytes9, randomUUID as randomUUID72 } from "crypto";
 import { isIPv4 as isIPv45, isIPv6 as isIPv62 } from "net";
 import { randomUUID as randomUUID8 } from "crypto";
 import { randomUUID as randomUUID9 } from "crypto";
@@ -11265,7 +11265,7 @@ var init_lib = __esm({
       sctp;
       parameters;
       sendOpen;
-      statsId = randomUUID6().toString();
+      statsId = randomUUID7().toString();
       stateChange = new Event2();
       stateChanged = new Event2();
       onMessage = new Event2();
@@ -13320,11 +13320,11 @@ var init_lib = __esm({
         if (data2.length === 0) {
           return [];
         }
-        const chunkSize = Math.min(this.maxPayloadSize, this.frameBytes);
+        const chunkSize2 = Math.min(this.maxPayloadSize, this.frameBytes);
         const packets = [];
         let ts = rtpTimestamp >>> 0;
-        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize) {
-          const end = Math.min(data2.length, offset2 + chunkSize);
+        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize2) {
+          const end = Math.min(data2.length, offset2 + chunkSize2);
           const chunk = data2.subarray(offset2, end);
           packets.push(this.buildPacket(chunk, ts, this.takeTalkspurtMarker()));
           ts = ts + chunk.length >>> 0;
@@ -13384,11 +13384,11 @@ var init_lib = __esm({
         if (data2.length === 0) {
           return [];
         }
-        const chunkSize = Math.min(this.maxPayloadSize, this.frameBytes);
+        const chunkSize2 = Math.min(this.maxPayloadSize, this.frameBytes);
         const packets = [];
         let ts = rtpTimestamp >>> 0;
-        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize) {
-          const end = Math.min(data2.length, offset2 + chunkSize);
+        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize2) {
+          const end = Math.min(data2.length, offset2 + chunkSize2);
           const chunk = data2.subarray(offset2, end);
           packets.push(this.buildPacket(chunk, ts, this.takeTalkspurtMarker()));
           ts = ts + chunk.length >>> 0;
@@ -14299,8 +14299,8 @@ var init_lib = __esm({
         if (data2.length === 0) {
           return [];
         }
-        const chunkSize = this.maxPayloadSize - VP8_PAYLOAD_DESCRIPTOR_LENGTH;
-        if (chunkSize <= 0) {
+        const chunkSize2 = this.maxPayloadSize - VP8_PAYLOAD_DESCRIPTOR_LENGTH;
+        if (chunkSize2 <= 0) {
           throw new Error(
             `Vp8Packetizer: maxPayloadSize ${this.maxPayloadSize} too small for VP8 descriptor`
           );
@@ -14308,10 +14308,10 @@ var init_lib = __esm({
         const pictureId = this.pictureId;
         this.pictureId = this.pictureId + 1 & VP8_PICTURE_ID_MASK;
         const packets = [];
-        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize) {
+        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize2) {
           const chunk = data2.subarray(
             offset2,
-            Math.min(data2.length, offset2 + chunkSize)
+            Math.min(data2.length, offset2 + chunkSize2)
           );
           const descriptor2 = createVp8PayloadDescriptor({
             start: offset2 === 0,
@@ -14467,8 +14467,8 @@ var init_lib = __esm({
         if (data2.length === 0) {
           return [];
         }
-        const chunkSize = this.maxPayloadSize - 1;
-        if (chunkSize <= 0) {
+        const chunkSize2 = this.maxPayloadSize - 1;
+        if (chunkSize2 <= 0) {
           throw new Error(
             `Vp9Packetizer: maxPayloadSize ${this.maxPayloadSize} too small for VP9 descriptor`
           );
@@ -14479,10 +14479,10 @@ var init_lib = __esm({
         else if (options.isKeyframe !== void 0) isKeyframe = options.isKeyframe;
         const pBit = isKeyframe ? 0 : 1;
         const packets = [];
-        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize) {
+        for (let offset2 = 0; offset2 < data2.length; offset2 += chunkSize2) {
           const chunk = data2.subarray(
             offset2,
-            Math.min(data2.length, offset2 + chunkSize)
+            Math.min(data2.length, offset2 + chunkSize2)
           );
           const isStart = offset2 === 0;
           const isEnd = offset2 + chunk.length >= data2.length;
@@ -23085,11 +23085,11 @@ var init_lib = __esm({
               this.reconfigResponseSeq = p.requestSequence;
               await this.sendReconfigParam(response);
               await Promise.all(
-                p.streams.map(async (streamId) => {
-                  delete this.inboundStreams[streamId];
-                  if (this.outboundStreamSeq[streamId]) {
-                    if (!this.reconfigQueue.includes(streamId)) {
-                      this.reconfigQueue.push(streamId);
+                p.streams.map(async (streamId2) => {
+                  delete this.inboundStreams[streamId2];
+                  if (this.outboundStreamSeq[streamId2]) {
+                    if (!this.reconfigQueue.includes(streamId2)) {
+                      this.reconfigQueue.push(streamId2);
                     }
                   }
                 })
@@ -23109,9 +23109,9 @@ var init_lib = __esm({
                   )
                 );
               } else if (reset.responseSequence === this.reconfigRequest?.requestSequence) {
-                const streamIds = this.reconfigRequest.streams.map((streamId) => {
-                  delete this.outboundStreamSeq[streamId];
-                  return streamId;
+                const streamIds = this.reconfigRequest.streams.map((streamId2) => {
+                  delete this.outboundStreamSeq[streamId2];
+                  return streamId2;
                 });
                 this.onReconfigStreams.execute(streamIds);
                 this.reconfigRequest = void 0;
@@ -23267,8 +23267,8 @@ var init_lib = __esm({
         }
         this.sackDuplicates = this.sackDuplicates.filter(isObsolete);
         this.sackMisOrdered = new Set([...this.sackMisOrdered].filter(isObsolete));
-        for (const [streamId, streamSeqNum] of chunk.streams) {
-          const inboundStream = this.getInboundStream(streamId);
+        for (const [streamId2, streamSeqNum] of chunk.streams) {
+          const inboundStream = this.getInboundStream(streamId2);
           inboundStream.streamSequenceNumber = uint16Add(streamSeqNum, 1);
           for (const message of inboundStream.popMessages()) {
             this.advertisedRwnd += message[2].length;
@@ -23292,14 +23292,14 @@ var init_lib = __esm({
           Math.min(this.srtt + 4 * this.rttvar, SCTP_RTO_MAX)
         );
       }
-      receive(streamId, ppId, data2) {
-        this.onReceive.execute(streamId, ppId, data2);
+      receive(streamId2, ppId, data2) {
+        this.onReceive.execute(streamId2, ppId, data2);
       }
-      getInboundStream(streamId) {
-        if (!this.inboundStreams[streamId]) {
-          this.inboundStreams[streamId] = new InboundStream();
+      getInboundStream(streamId2) {
+        if (!this.inboundStreams[streamId2]) {
+          this.inboundStreams[streamId2] = new InboundStream();
         }
-        return this.inboundStreams[streamId];
+        return this.inboundStreams[streamId2];
       }
       markReceived(tsn) {
         if (uint32Gte(this.lastReceivedTsn, tsn) || this.sackMisOrdered.has(tsn)) {
@@ -23319,12 +23319,12 @@ var init_lib = __esm({
         this.sackMisOrdered = new Set([...this.sackMisOrdered].filter(isObsolete));
         return false;
       }
-      send = async (streamId, ppId, userData, {
+      send = async (streamId2, ppId, userData, {
         expiry,
         maxRetransmits,
         ordered
       } = { expiry: void 0, maxRetransmits: void 0, ordered: true }) => {
-        const streamSeqNum = ordered ? this.outboundStreamSeq[streamId] || 0 : 0;
+        const streamSeqNum = ordered ? this.outboundStreamSeq[streamId2] || 0 : 0;
         const fragments = Math.ceil(userData.length / this.maxPayloadSize);
         let pos = 0;
         const chunks = [];
@@ -23341,7 +23341,7 @@ var init_lib = __esm({
             chunk.flags |= SCTP_DATA_LAST_FRAG;
           }
           chunk.tsn = this.localTsn;
-          chunk.streamId = streamId;
+          chunk.streamId = streamId2;
           chunk.streamSeqNum = streamSeqNum;
           chunk.protocol = ppId;
           chunk.userData = userData.slice(pos, pos + this.maxPayloadSize);
@@ -23356,7 +23356,7 @@ var init_lib = __esm({
           this.outboundQueue.push(chunk);
         }
         if (ordered) {
-          this.outboundStreamSeq[streamId] = uint16Add(streamSeqNum, 1);
+          this.outboundStreamSeq[streamId2] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
         const sent = lastChunk && !this.isStopped ? new Promise((resolve13) => {
@@ -23474,10 +23474,10 @@ var init_lib = __esm({
         });
       }
       // https://github.com/pion/sctp/pull/44/files
-      async sendResetRequest(streamId) {
-        log25("sendResetRequest", streamId);
+      async sendResetRequest(streamId2) {
+        log25("sendResetRequest", streamId2);
         const chunk = new DataChunk(0, void 0);
-        chunk.streamId = streamId;
+        chunk.streamId = streamId2;
         this.outboundQueue.push(chunk);
         if (!this.timer3Handle) {
           await this.transmit();
@@ -24337,7 +24337,7 @@ var init_lib = __esm({
       }
       get msids() {
         return this.sender.streamIds.map(
-          (streamId) => `${streamId} ${this.sender.trackId}`
+          (streamId2) => `${streamId2} ${this.sender.trackId}`
         );
       }
       addTrack(track) {
@@ -25280,7 +25280,7 @@ var init_lib = __esm({
         });
       }
       iceGather;
-      id = randomUUID7().toString();
+      id = randomUUID72().toString();
       connection;
       state = "new";
       component = "rtp";
@@ -26148,10 +26148,10 @@ var init_lib = __esm({
       channelByLabel(label) {
         return Object.values(this.dataChannels).find((d) => d.label === label);
       }
-      datachannelReceive = async (streamId, ppId, data2) => {
+      datachannelReceive = async (streamId2, ppId, data2) => {
         if (this.stopped) return;
         if (ppId === WEBRTC_DCEP && data2.length > 0) {
-          log29("DCEP", streamId, ppId, data2);
+          log29("DCEP", streamId2, ppId, data2);
           switch (data2[0]) {
             case DATA_CHANNEL_OPEN:
               {
@@ -26159,7 +26159,7 @@ var init_lib = __esm({
                   log29("DATA_CHANNEL_OPEN data.length not enough");
                   return;
                 }
-                if (!Object.keys(this.dataChannels).includes(streamId.toString())) {
+                if (!Object.keys(this.dataChannels).includes(streamId2.toString())) {
                   const channelType = data2.readUInt8(1);
                   const reliability = data2.readUInt32BE(4);
                   const labelLength = data2.readUInt16BE(8);
@@ -26171,7 +26171,7 @@ var init_lib = __esm({
                   log29("DATA_CHANNEL_OPEN", {
                     channelType,
                     reliability,
-                    streamId,
+                    streamId: streamId2,
                     label,
                     protocol
                   });
@@ -26183,17 +26183,17 @@ var init_lib = __esm({
                     maxPacketLifeTime,
                     maxRetransmits,
                     protocol,
-                    id: streamId
+                    id: streamId2
                   });
                   const channel2 = new RTCDataChannel(this, parameters, false);
                   channel2.isCreatedByRemote = true;
-                  this.dataChannels[streamId] = channel2;
+                  this.dataChannels[streamId2] = channel2;
                   this.onDataChannel.execute(channel2);
                   channel2.setReadyState("open");
                 } else {
                   log29("datachannel already opened", "retransmit ack");
                 }
-                const channel = this.dataChannels[streamId];
+                const channel = this.dataChannels[streamId2];
                 const ack = Buffer.allocUnsafe(1);
                 ack.writeUInt8(DATA_CHANNEL_ACK, 0);
                 this.dataChannelQueue.push([channel, WEBRTC_DCEP, ack]);
@@ -26202,8 +26202,8 @@ var init_lib = __esm({
               break;
             case DATA_CHANNEL_ACK:
               {
-                log29("DATA_CHANNEL_ACK", streamId, ppId);
-                const channel = this.dataChannels[streamId];
+                log29("DATA_CHANNEL_ACK", streamId2, ppId);
+                const channel = this.dataChannels[streamId2];
                 if (!channel) {
                   throw new Error("channel not found");
                 }
@@ -26212,7 +26212,7 @@ var init_lib = __esm({
               break;
           }
         } else {
-          const channel = this.dataChannels[streamId];
+          const channel = this.dataChannels[streamId2];
           if (channel) {
             const msg = (() => {
               switch (ppId) {
@@ -26295,24 +26295,24 @@ var init_lib = __esm({
               channel.addBufferedAmount(-userData.length);
             continue;
           }
-          let streamId = channel.id;
-          if (streamId === void 0) {
-            streamId = this.dataChannelId;
-            while (Object.keys(this.dataChannels).includes(streamId.toString())) {
-              streamId += 2;
+          let streamId2 = channel.id;
+          if (streamId2 === void 0) {
+            streamId2 = this.dataChannelId;
+            while (Object.keys(this.dataChannels).includes(streamId2.toString())) {
+              streamId2 += 2;
             }
-            this.dataChannels[streamId] = channel;
-            channel.setId(streamId);
+            this.dataChannels[streamId2] = channel;
+            channel.setId(streamId2);
           }
           if (protocol === WEBRTC_DCEP) {
-            this.sctp.send(streamId, protocol, userData, {
+            this.sctp.send(streamId2, protocol, userData, {
               ordered: true
             }).catch((err5) => {
               log29("send DCEP failed", err5.message);
             });
           } else {
             const expiry = channel.maxPacketLifeTime !== null ? Date.now() + channel.maxPacketLifeTime / 1e3 : void 0;
-            this.sctp.send(streamId, protocol, userData, {
+            this.sctp.send(streamId2, protocol, userData, {
               expiry,
               maxRetransmits: channel.maxRetransmits ?? void 0,
               ordered: channel.ordered
@@ -26405,7 +26405,7 @@ var init_lib = __esm({
               (queueItem) => queueItem[0].id !== channel.id
             );
             this.sctp.reconfigQueue = this.sctp.reconfigQueue.filter(
-              (streamId) => streamId !== channel.id
+              (streamId2) => streamId2 !== channel.id
             );
             if (channel.id !== void 0) {
               delete this.dataChannels[channel.id];
@@ -43069,8 +43069,8 @@ var require_parser_async = __commonJS({
         } else {
           let rowSize = (this._bitmapInfo.width * this._bitmapInfo.bpp * this._bitmapInfo.depth + 7 >> 3) + 1;
           let imageSize = rowSize * this._bitmapInfo.height;
-          let chunkSize = Math.max(imageSize, zlib.Z_MIN_CHUNK);
-          this._inflate = zlib.createInflate({ chunkSize });
+          let chunkSize2 = Math.max(imageSize, zlib.Z_MIN_CHUNK);
+          this._inflate = zlib.createInflate({ chunkSize: chunkSize2 });
           let leftToInflate = imageSize;
           let emitError = this.emit.bind(this, "error");
           this._inflate.on("error", function(err5) {
@@ -65265,25 +65265,6 @@ function classifyControlClose(code, reason) {
   };
 }
 
-// packages/protocol/dist/format.js
-function formatWorkspaceUploadBytes(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0)
-    return "0 B";
-  if (bytes >= 1024 ** 3) {
-    const gib = bytes / 1024 ** 3;
-    return `${gib.toFixed(2).replace(/\.?0+$/, "")} GiB`;
-  }
-  if (bytes >= 1024 ** 2) {
-    const mib = bytes / 1024 ** 2;
-    return `${mib.toFixed(2).replace(/\.?0+$/, "")} MiB`;
-  }
-  if (bytes >= 1024) {
-    const kib = bytes / 1024;
-    return `${kib.toFixed(1).replace(/\.?0+$/, "")} KiB`;
-  }
-  return `${Math.floor(bytes)} B`;
-}
-
 // packages/protocol/dist/dsh-web.js
 var DSH_WEB_CAPABILITY = "dsh.web.v1";
 var DSH_WEB_SERVICE_CAPABILITY = "dsh.web.service.v1";
@@ -65635,7 +65616,8 @@ var rpcMethods = [
   "acp.session.respond_permission",
   "acp.session.cancel",
   "acp.session.set_mode",
-  "plugin.route.call"
+  "plugin.route.call",
+  "plugin.stream"
 ];
 var errorCodes = [
   // Protocol / Version
@@ -65757,33 +65739,9 @@ function acceptNegotiatedCapabilities(offered, negotiated) {
   return [...accepted];
 }
 var MEMBER_RELAY_UPLOAD_CAPABILITY = "workspace.upload.relay.100m.v1";
-var MAX_WORKSPACE_UPLOAD_BYTES = 1024 ** 3;
-var WORKSPACE_UPLOAD_RELAY_MAX_CAPABILITY_PREFIX = "workspace.upload.relay.max.";
-function workspaceUploadRelayMaxCapability(bytes) {
-  if (!Number.isSafeInteger(bytes) || bytes <= 0)
-    return void 0;
-  return `${WORKSPACE_UPLOAD_RELAY_MAX_CAPABILITY_PREFIX}${Math.min(bytes, MAX_WORKSPACE_UPLOAD_BYTES)}.v1`;
-}
-function parseWorkspaceUploadRelayMaxBytes(capabilities) {
-  let limit;
-  for (const capability of capabilities) {
-    const match = /^workspace\.upload\.relay\.max\.(\d+)\.v1$/u.exec(capability);
-    if (!match)
-      continue;
-    const bytes = Number(match[1]);
-    if (!Number.isSafeInteger(bytes) || bytes <= 0)
-      continue;
-    const clamped = Math.min(bytes, MAX_WORKSPACE_UPLOAD_BYTES);
-    limit = limit === void 0 ? clamped : Math.min(limit, clamped);
-  }
-  return limit;
-}
-function workspaceUploadMaxBytes(mode2, member = false, maxUploadBytes) {
+function workspaceUploadMaxBytes(mode2, member = false) {
   if (mode2 === "LAN" || mode2 === "P2P")
-    return MAX_WORKSPACE_UPLOAD_BYTES;
-  if (maxUploadBytes !== void 0 && Number.isSafeInteger(maxUploadBytes) && maxUploadBytes > 0) {
-    return Math.min(maxUploadBytes, MAX_WORKSPACE_UPLOAD_BYTES);
-  }
+    return 1024 ** 3;
   return (member && (mode2 === "TURN" || mode2 === "Relay") ? 100 : 20) * 1024 ** 2;
 }
 var pluginHttpCallSchema = external_exports.object({
@@ -65980,7 +65938,6 @@ var connectRequestPayloadSchema = external_exports.object({
 var connectIncomingPayloadSchema = external_exports.object({
   fastLan: external_exports.literal(true).optional(),
   memberUploadExpiresAt: external_exports.number().int().positive().optional(),
-  maxUploadBytes: external_exports.number().int().positive().max(MAX_WORKSPACE_UPLOAD_BYTES).optional(),
   relayRecoveryTicket: external_exports.string().min(1).max(4096).optional(),
   recoveryTicket: external_exports.string().min(1).max(4096).optional(),
   connectionId: external_exports.string().min(1),
@@ -66083,10 +66040,32 @@ var controlFramePayloadSchemas = {
   "pong": pingPongPayloadSchema,
   "error": controlErrorPayloadSchema
 };
+var streamId = external_exports.string().uuid();
+var streamSequence = external_exports.number().int().nonnegative().safe();
+var streamData = external_exports.object({
+  op: external_exports.literal("data"),
+  id: streamId,
+  seq: streamSequence,
+  bytes: external_exports.string().min(4).max(32768).regex(/^[A-Za-z0-9+/]+={0,2}$/)
+}).strict();
+var streamClose = external_exports.object({ op: external_exports.literal("close"), id: streamId }).strict();
+var pluginStreamFrameSchema = external_exports.discriminatedUnion("op", [streamData, streamClose]);
+var pluginStreamRequestSchema = external_exports.discriminatedUnion("op", [
+  streamData,
+  streamClose,
+  external_exports.object({ op: external_exports.literal("ack"), id: streamId, seq: streamSequence }).strict(),
+  external_exports.object({
+    op: external_exports.literal("open"),
+    id: streamId,
+    deviceId: external_exports.string().min(1).max(256),
+    packageName: external_exports.string().min(1).max(214),
+    endpoint: external_exports.string().max(129).regex(/^[\w.-]+\/[\w.-]+$/)
+  }).strict()
+]);
 var rpcRequestPayloadSchema = external_exports.object({
   method: rpcMethodSchema,
   params: external_exports.unknown()
-});
+}).refine((value) => value.method !== "plugin.stream" || pluginStreamRequestSchema.safeParse(value.params).success);
 var rpcResponsePayloadSchema = external_exports.object({
   requestId: external_exports.string().min(1),
   result: external_exports.unknown()
@@ -74952,9 +74931,9 @@ async function publishExclusive(path, record15) {
             try {
               await reservation.close();
               await rename(temporary, path);
-            } catch (failure4) {
+            } catch (failure5) {
               await rm(path, { force: true });
-              throw failure4;
+              throw failure5;
             }
             return;
           }
@@ -76575,9 +76554,12 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
 
 // packages/plugin/src/remote-rpc-plugins.ts
 var packageName = external_exports.string().max(214).regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).refine((name2) => !name2.startsWith("@deepseek-ai/") && name2 !== "ds-harness-remote" && name2 !== "@dsh-remote/plugin");
+function streamKey(key) {
+  return key.startsWith("stream ") && isValidAdditionalRemoteRpcEndpoint(key.slice(7));
+}
 var pluginGrants = external_exports.array(external_exports.object({
   packageName,
-  endpoints: external_exports.array(external_exports.string().refine((key) => isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key))).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS)
+  endpoints: external_exports.array(external_exports.string().refine((key) => isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key) || streamKey(key))).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS)
 }).strict()).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine((grants) => {
   const endpoints = grants.flatMap((grant) => grant.endpoints);
   return endpoints.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS && new Set(endpoints).size === endpoints.length && new Set(grants.map((grant) => grant.packageName)).size === grants.length;
@@ -76594,6 +76576,44 @@ function additionalPluginGrants(plugin) {
 var RemoteRpcCatalog = class {
   constructor(ctx) {
     this.ctx = ctx;
+  }
+  streams = /* @__PURE__ */ new Map();
+  streamChecks = /* @__PURE__ */ new Set();
+  register(ctx, endpoint, handler) {
+    const fiber = ctx.fiber;
+    if (![...this.ctx.registry.values()].some((runtime) => [...runtime.fibers].includes(fiber))) {
+      throw new Error("Unknown plugin stream provider");
+    }
+    const name2 = this.resolveStreamOwner(fiber);
+    if (!name2 || !isValidAdditionalRemoteRpcEndpoint(endpoint) || typeof handler !== "function" || this.streams.has(endpoint)) {
+      throw new Error("Invalid plugin stream registration");
+    }
+    return fiber.effect(() => {
+      this.streams.set(endpoint, { fiber, name: name2, handler });
+      return () => {
+        this.streams.delete(endpoint);
+        this.revalidateStreams();
+      };
+    });
+  }
+  resolveStreamOwner(fiber) {
+    try {
+      if (fiber.uid === null || fiber.state !== 1 && fiber.state !== 2) return;
+      const loader = this.ctx.get("loader");
+      const id7 = loader.locate(fiber);
+      if (!id7) return;
+      const { options } = loader.resolve(id7);
+      if (!options.disabled && packageName.safeParse(options.name).success) return options.name;
+    } catch {
+      return;
+    }
+  }
+  streamOwner(endpoint) {
+    const entry2 = this.streams.get(endpoint);
+    if (entry2 && entry2.fiber.state === 2 && this.resolveStreamOwner(entry2.fiber) === entry2.name) return entry2.name;
+  }
+  revalidateStreams() {
+    for (const check2 of this.streamChecks) check2();
   }
   gatewayContext() {
     const gateway = this.ctx.reflect._getImpl("typertGateway");
@@ -76642,6 +76662,7 @@ var RemoteRpcCatalog = class {
       endpoints.push(endpoint);
       groups.set(name2, endpoints);
     };
+    for (const endpoint of this.streams.keys()) add3("stream " + endpoint, this.streamOwner(endpoint));
     for (const [endpoint, name2] of this.http()) add3(endpoint, name2);
     try {
       const registry2 = this.gatewayContext().get("typert");
@@ -76658,7 +76679,7 @@ var RemoteRpcPolicy = class {
   constructor(manual, grants = [], catalog, dsBotEnabled = true) {
     this.catalog = catalog;
     this.dsBotEnabled = dsBotEnabled;
-    for (const endpoint of manual) this.owners.set(endpoint, null);
+    for (const endpoint of manual) if (!streamKey(endpoint)) this.owners.set(endpoint, null);
     for (const grant of grants) {
       for (const endpoint of grant.endpoints) this.owners.set(endpoint, grant.packageName);
     }
@@ -76671,7 +76692,11 @@ var RemoteRpcPolicy = class {
     const allowed = endpoint === BOT_ENDPOINT ? this.dsBotEnabled && name2 === "ds-bot" : this.owners.get(endpoint) === name2;
     return allowed && this.catalog?.http(endpoint).get(endpoint) === name2;
   }
+  allowsStream(name2, endpoint) {
+    return this.owners.get("stream " + endpoint) === name2 && this.catalog?.streamOwner(endpoint) === name2;
+  }
   has(endpoint) {
+    if (streamKey(endpoint)) return false;
     const owner = this.owners.get(endpoint);
     return owner === null || owner !== void 0 && this.catalog?.ownerOf(endpoint) === owner;
   }
@@ -78123,8 +78148,210 @@ async function waitForCheck(connector, signal) {
   }
 }
 
+// packages/plugin/src/plugin-stream.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+var failure2 = () => new Error("Plugin stream unavailable");
+var chunkSize = 24 * 1024;
+var Channel = class {
+  constructor(id7, send, cleanup, authorized = () => true) {
+    this.id = id7;
+    this.send = send;
+    this.cleanup = cleanup;
+    this.authorized = authorized;
+  }
+  controller = new AbortController();
+  signal = this.controller.signal;
+  incoming = 0;
+  outgoing = 0;
+  writing = false;
+  reader;
+  pending;
+  close = () => {
+    if (this.signal.aborted) return;
+    this.controller.abort();
+    this.reader?.(null);
+    this.pending?.reject();
+    this.reader = this.pending = void 0;
+    this.cleanup();
+  };
+  read() {
+    if (!this.authorized()) this.close();
+    if (this.signal.aborted) return Promise.resolve(null);
+    if (this.reader) return Promise.reject(failure2());
+    if (this.pending) {
+      const frame = this.pending;
+      this.pending = void 0;
+      frame.accept();
+      return Promise.resolve(frame.bytes);
+    }
+    return new Promise((resolve13) => {
+      this.reader = resolve13;
+    });
+  }
+  async receive(frame) {
+    const bytes = Buffer.from(frame.bytes, "base64");
+    if (this.signal.aborted || this.pending || frame.seq !== this.incoming++ || bytes.toString("base64") !== frame.bytes) {
+      this.close();
+      throw failure2();
+    }
+    if (this.reader) {
+      this.reader(bytes);
+      this.reader = void 0;
+      return;
+    }
+    const timeout = setTimeout(this.close, 3e4);
+    try {
+      await new Promise((accept, reject) => {
+        this.pending = { bytes, accept, reject: () => reject(failure2()) };
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  async write(bytes) {
+    if (this.writing || this.signal.aborted || !(bytes instanceof Uint8Array)) throw failure2();
+    this.writing = true;
+    try {
+      for (let offset2 = 0; offset2 < bytes.length; offset2 += chunkSize) {
+        if (this.signal.aborted) throw failure2();
+        await this.send({
+          id: this.id,
+          op: "data",
+          seq: this.outgoing++,
+          bytes: Buffer.from(bytes.subarray(offset2, offset2 + chunkSize)).toString("base64")
+        });
+      }
+    } catch {
+      this.close();
+      throw failure2();
+    } finally {
+      this.writing = false;
+    }
+  }
+};
+var PluginStreamPeer = class {
+  constructor(catalog, policy, deviceId, peerId, publish, trusted) {
+    this.catalog = catalog;
+    this.policy = policy;
+    this.deviceId = deviceId;
+    this.peerId = peerId;
+    this.publish = publish;
+    this.trusted = trusted;
+  }
+  channels = /* @__PURE__ */ new Map();
+  // A closed id cannot be opened again on this authenticated connection.
+  opened = /* @__PURE__ */ new Set();
+  closed = false;
+  closeAll() {
+    this.closed = true;
+    for (const { channel } of this.channels.values()) channel.close();
+  }
+  async call(input4) {
+    const frame = pluginStreamRequestSchema.parse(input4);
+    const { id: id7 } = frame;
+    const active2 = this.channels.get(id7);
+    if (this.closed) throw failure2();
+    if (frame.op === "open") {
+      const { packageName: packageName2, endpoint, deviceId } = frame;
+      if (this.opened.has(id7) || this.opened.size >= 65536 || this.channels.size >= 16 || deviceId !== this.deviceId) throw failure2();
+      const provider = this.catalog.streams.get(endpoint);
+      const check2 = () => this.trusted() && this.catalog.streams.get(endpoint) === provider && this.policy().allowsStream(packageName2, endpoint);
+      if (!provider || !check2()) throw failure2();
+      this.opened.add(id7);
+      this.start(id7, provider.handler, check2);
+    } else if (frame.op === "close") {
+      active2?.channel.close();
+    } else {
+      if (!active2 || !active2.check()) {
+        active2?.channel.close();
+        throw failure2();
+      }
+      if (frame.op === "data") await active2.channel.receive(frame);
+      else active2.ack(frame.seq);
+    }
+    return { id: id7 };
+  }
+  start(id7, handler, check2) {
+    let pending;
+    const revalidate = () => {
+      if (!check2()) channel.close();
+    };
+    const channel = new Channel(id7, (frame) => new Promise((resolve13, reject) => {
+      if (!check2()) return reject(failure2());
+      const timer2 = setTimeout(() => channel.close(), 3e4);
+      pending = {
+        seq: frame.seq,
+        resolve: () => {
+          clearTimeout(timer2);
+          resolve13();
+        },
+        reject: () => {
+          clearTimeout(timer2);
+          reject(failure2());
+        }
+      };
+      void this.publish(frame).catch(channel.close);
+    }), () => {
+      pending?.reject();
+      this.channels.delete(id7);
+      this.catalog.streamChecks.delete(revalidate);
+      if (!this.closed) void this.publish({ id: id7, op: "close" }).catch(() => {
+      });
+    }, check2);
+    this.channels.set(id7, { channel, check: check2, ack: (seq) => {
+      if (!pending || seq !== pending.seq) {
+        channel.close();
+        throw failure2();
+      }
+      pending.resolve();
+      pending = void 0;
+    } });
+    this.catalog.streamChecks.add(revalidate);
+    void Promise.resolve().then(() => {
+      if (!channel.signal.aborted && check2()) return handler(channel, this.peerId);
+    }).then(channel.close, channel.close);
+  }
+};
+async function connectPluginStream(client, deviceId, packageName2, endpoint, signal, release) {
+  const id7 = randomUUID2();
+  let notify = true;
+  const channel = new Channel(id7, async (frame) => {
+    const result = await client.rpc("plugin.stream", frame, channel.signal);
+    if (result.id !== id7) throw failure2();
+  }, () => {
+    signal.removeEventListener("abort", channel.close);
+    offEvent();
+    offClose();
+    if (notify) void client.rpc("plugin.stream", { op: "close", id: id7 }).catch(() => {
+    });
+    release();
+  });
+  const offEvent = client.onEvent(({ event: event2, data: data2 }) => {
+    if (event2 !== "plugin.stream.frame" || data2?.id !== id7) return;
+    const result = pluginStreamFrameSchema.safeParse(data2);
+    if (!result.success) return channel.close();
+    const frame = result.data;
+    if (frame.op === "close") {
+      notify = false;
+      return channel.close();
+    }
+    void channel.receive(frame).then(() => client.rpc("plugin.stream", { op: "ack", id: id7, seq: frame.seq }, channel.signal)).catch(channel.close);
+  });
+  const offClose = client.onClose(channel.close);
+  signal.addEventListener("abort", channel.close, { once: true });
+  try {
+    signal.throwIfAborted();
+    const opened = await client.rpc("plugin.stream", { op: "open", id: id7, deviceId, packageName: packageName2, endpoint }, channel.signal);
+    if (opened.id !== id7 || channel.signal.aborted) throw failure2();
+    return channel;
+  } catch {
+    channel.close();
+    throw failure2();
+  }
+}
+
 // packages/plugin/src/desktop-workspace-download.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
@@ -80267,9 +80494,9 @@ var AdaptiveTransport = class extends BaseTransport {
       if (frame.type === "connect.rejected" || frame.type === "error") {
         const payload = frame.payload;
         const message = typeof payload.message === "string" ? payload.message : "Server rejected the connection";
-        const failure4 = Object.assign(new Error(message), { code: payload.code, retryable: payload.retryable });
+        const failure5 = Object.assign(new Error(message), { code: payload.code, retryable: payload.retryable });
         const code = errorCodeSchema.safeParse(payload.code);
-        this.failConnection(failure4, {
+        this.failConnection(failure5, {
           reason: payload.retryable === true ? "control-error" : "invalid-control-frame",
           ...code.success ? { errorCode: code.data } : {}
         });
@@ -80312,11 +80539,11 @@ var AdaptiveTransport = class extends BaseTransport {
       if (frame.type === "ping")
         this.sendControl("pong", frame.payload);
     } catch (error62) {
-      const failure4 = error62 instanceof Error ? error62 : new Error("Invalid adaptive control frame");
-      if (!("code" in failure4))
-        Object.assign(failure4, { code: "INVALID_MESSAGE" });
-      const code = errorCodeSchema.safeParse(failure4.code);
-      this.failConnection(failure4, { reason: "invalid-control-frame", ...code.success ? { errorCode: code.data } : {} });
+      const failure5 = error62 instanceof Error ? error62 : new Error("Invalid adaptive control frame");
+      if (!("code" in failure5))
+        Object.assign(failure5, { code: "INVALID_MESSAGE" });
+      const code = errorCodeSchema.safeParse(failure5.code);
+      this.failConnection(failure5, { reason: "invalid-control-frame", ...code.success ? { errorCode: code.data } : {} });
     }
   }
   handleRelay(payload) {
@@ -81230,7 +81457,7 @@ function iceServersForAttempt(attempt, iceServers) {
 }
 
 // packages/plugin/src/workspace-download-peer.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 var officeResult = workspaceOfficeMetadataSchema.extend({
   offset: external_exports.literal(0),
   eof: external_exports.literal(true),
@@ -81287,7 +81514,7 @@ var WorkspaceDownloadPeer = class {
       const totalBytes = pdf?.byteLength ?? file2.bytes;
       this.checkSize(totalBytes);
       if (this.closed) throw new RpcError("TRANSPORT_CLOSED", "The download connection is closed.");
-      const transferId2 = randomUUID2();
+      const transferId2 = randomUUID3();
       if (totalBytes > 0) {
         const download = {
           args,
@@ -81412,7 +81639,7 @@ var DesktopWorkspaceDownload = class {
       if (ticket2.expires <= now || ticket2.remote !== remote) this.tickets.delete(id7);
     }
     if (this.tickets.size >= MAX_TICKETS) throw new ClientModeError("RATE_LIMITED", "Too many pending downloads.");
-    const ticket = randomUUID3();
+    const ticket = randomUUID4();
     this.tickets.set(ticket, { remote, file: file2, expires: now + TICKET_TTL_MS });
     return { ticket };
   }
@@ -81494,7 +81721,7 @@ function parseCodexSessionId(value) {
 // packages/plugin/src/remote-file-upload.ts
 import { constants } from "node:fs";
 import { open as open2 } from "node:fs/promises";
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 var CHUNK = 64 * 1024;
 async function uploadRemoteFile(client, sessionId, localPath, name2, signal, assertCurrent, features = {}, expected) {
   let file2;
@@ -81534,7 +81761,7 @@ async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, asser
   throw new Error(result.status === "unknown" ? "The upload result is uncertain. Check the remote workspace before retrying." : "The file could not be uploaded to the selected remote workspace.");
 }
 async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signal, assertCurrent, features, read, beforeCommit) {
-  const uploadId = randomUUID4();
+  const uploadId = randomUUID5();
   const scope3 = { sessionId, uploadId };
   let remoteOpened = false;
   const pending = [];
@@ -81543,7 +81770,7 @@ async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signa
   const check2 = () => {
     signal.throwIfAborted();
     assertCurrent();
-    if (totalBytes > workspaceUploadMaxBytes(client.getStats?.().mode, features.memberRelayUpload, features.maxUploadBytes)) throw new Error("UPLOAD_TRANSPORT_LIMIT");
+    if (totalBytes > workspaceUploadMaxBytes(client.getStats?.().mode, features.memberRelayUpload)) throw new Error("UPLOAD_TRANSPORT_LIMIT");
   };
   const call2 = async (method, params) => {
     check2();
@@ -82017,7 +82244,7 @@ var CodexRemoteClient = class {
     await this.core.rpc("codex.app.respond", { requestHandle, decision }, signal);
   }
   async subscribe(threadId, onFrame, signal, onClose) {
-    const streamId = createRemoteId();
+    const streamId2 = createRemoteId();
     let closed = false;
     let opened = false;
     let coreClosed = false;
@@ -82026,7 +82253,7 @@ var CodexRemoteClient = class {
     const onAbort = () => {
       if (!markClosed())
         return;
-      void this.core.rpc("codex.app.stream.close", { streamId }).catch(() => void 0);
+      void this.core.rpc("codex.app.stream.close", { streamId: streamId2 }).catch(() => void 0);
     };
     const markClosed = () => {
       if (closed)
@@ -82039,7 +82266,7 @@ var CodexRemoteClient = class {
     };
     const receive = imageFrameReceiver("codex");
     unsubscribe = this.core.onEvent((event2) => {
-      if (!isRecord2(event2.data) || event2.data.streamId !== streamId)
+      if (!isRecord2(event2.data) || event2.data.streamId !== streamId2)
         return;
       if (event2.event === "codex.app.stream.closed") {
         if (!markClosed())
@@ -82065,10 +82292,10 @@ var CodexRemoteClient = class {
     }) : () => void 0;
     let openResult;
     try {
-      openResult = await this.core.rpc("codex.app.stream.open", { streamId, threadId }, signal);
+      openResult = await this.core.rpc("codex.app.stream.open", { streamId: streamId2, threadId }, signal);
       if (signal?.aborted) {
         markClosed();
-        await this.core.rpc("codex.app.stream.close", { streamId }).catch(() => void 0);
+        await this.core.rpc("codex.app.stream.close", { streamId: streamId2 }).catch(() => void 0);
         throw signal.reason ?? new Error("Aborted");
       }
       if (coreClosed) {
@@ -82085,12 +82312,12 @@ var CodexRemoteClient = class {
     }
     const replayTruncated = isRecord2(openResult) && openResult.replayTruncated === true;
     return {
-      streamId,
+      streamId: streamId2,
       ...replayTruncated ? { replayTruncated: true } : {},
       close: async () => {
         if (!markClosed())
           return;
-        await this.core.rpc("codex.app.stream.close", { streamId }).catch(() => void 0);
+        await this.core.rpc("codex.app.stream.close", { streamId: streamId2 }).catch(() => void 0);
       }
     };
   }
@@ -82884,7 +83111,7 @@ var AgentAcpClient = class {
     return this.call("dsh/directoryList", { path }, signal);
   }
   async openStream(sessionId, onFrame, onClosed, signal, tool) {
-    const streamId = createRemoteId();
+    const streamId2 = createRemoteId();
     let closed = false;
     let opened = false;
     let coreClosed = false;
@@ -82896,7 +83123,7 @@ var AgentAcpClient = class {
       callerClosed = true;
       if (!markClosed())
         return;
-      void this.core.rpc("agent.acp.stream.close", { streamId }).catch(() => void 0);
+      void this.core.rpc("agent.acp.stream.close", { streamId: streamId2 }).catch(() => void 0);
     };
     const markClosed = () => {
       if (closed)
@@ -82911,13 +83138,13 @@ var AgentAcpClient = class {
     unsubscribe = this.core.onEvent((event2) => {
       if (event2.event === "agent.acp.frame" && isRecord4(event2.data)) {
         const data2 = event2.data;
-        if (!isRecord4(data2.frame) || (tool ? data2.streamId !== streamId : !frameMatchesSubscription(data2, streamId, sessionId)))
+        if (!isRecord4(data2.frame) || (tool ? data2.streamId !== streamId2 : !frameMatchesSubscription(data2, streamId2, sessionId)))
           return;
         const complete = receive(data2);
         if (complete)
           onFrame(complete);
       }
-      if (event2.event === "agent.acp.stream.closed" && isRecord4(event2.data) && event2.data.streamId === streamId) {
+      if (event2.event === "agent.acp.stream.closed" && isRecord4(event2.data) && event2.data.streamId === streamId2) {
         if (!markClosed())
           return;
         const closedData = event2.data;
@@ -82936,16 +83163,16 @@ var AgentAcpClient = class {
       }
       if (!markClosed())
         return;
-      onClosed?.({ streamId, reason: "peer-disconnected" });
+      onClosed?.({ streamId: streamId2, reason: "peer-disconnected" });
     });
     try {
-      await this.core.rpc("agent.acp.stream.open", { streamId, sessionId, ...tool ? { tool } : {} }, signal);
+      await this.core.rpc("agent.acp.stream.open", { streamId: streamId2, sessionId, ...tool ? { tool } : {} }, signal);
       if (signal?.aborted) {
         callerClosed = true;
         const shouldCloseRemote = !closed;
         markClosed();
         if (shouldCloseRemote) {
-          await this.core.rpc("agent.acp.stream.close", { streamId }).catch(() => void 0);
+          await this.core.rpc("agent.acp.stream.close", { streamId: streamId2 }).catch(() => void 0);
         }
         throw signal.reason;
       }
@@ -82961,7 +83188,7 @@ var AgentAcpClient = class {
       const shouldCloseRemote = !closed && !coreClosed;
       markClosed();
       if (shouldCloseRemote) {
-        void this.core.rpc("agent.acp.stream.close", { streamId }).catch(() => void 0);
+        void this.core.rpc("agent.acp.stream.close", { streamId: streamId2 }).catch(() => void 0);
       }
       throw error62;
     }
@@ -82981,12 +83208,12 @@ var AgentAcpClient = class {
       });
     }
     return {
-      streamId,
+      streamId: streamId2,
       close: async () => {
         callerClosed = true;
         if (!markClosed())
           return;
-        await this.core.rpc("agent.acp.stream.close", { streamId }).catch(() => void 0);
+        await this.core.rpc("agent.acp.stream.close", { streamId: streamId2 }).catch(() => void 0);
       }
     };
   }
@@ -83051,8 +83278,8 @@ function readString(value, key) {
 function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function frameMatchesSubscription(data2, streamId, sessionId) {
-  if (data2.streamId === streamId)
+function frameMatchesSubscription(data2, streamId2, sessionId) {
+  if (data2.streamId === streamId2)
     return true;
   if (data2.streamId === sessionScopedStreamId(sessionId))
     return true;
@@ -83282,19 +83509,17 @@ var WorkspaceDownloads = class {
   binary;
   office;
   member;
-  maxUploadBytes;
   chunkBytes;
   constructor(client, capabilities) {
     this.client = client;
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY);
-    this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities);
     this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY);
     this.office = this.binary && capabilities.includes(WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
     if (capabilities.includes(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY))
       this.chunkBytes = WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES;
   }
   maxBytes() {
-    return workspaceUploadMaxBytes(this.client.getStats().mode, this.member, this.maxUploadBytes);
+    return workspaceUploadMaxBytes(this.client.getStats().mode, this.member);
   }
   async render(request2, office, timeoutMs) {
     let pdf;
@@ -85035,7 +85260,7 @@ function requestArg(args) {
 function success2(value) {
   return { ok: true, value };
 }
-function failure2(code, message, details2 = {}) {
+function failure3(code, message, details2 = {}) {
   return { ok: false, error: { code, message, details: details2 } };
 }
 function business(value, defaultErrorMessage = "The virtual Harness request failed.") {
@@ -87106,7 +87331,7 @@ function wrapHistoryPage(run2) {
     return run2();
   } catch (error62) {
     if (error62 instanceof VirtualHistoryResponseTooLargeError) {
-      return failure2("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
+      return failure3("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
     }
     throw error62;
   }
@@ -87137,7 +87362,7 @@ var AcpVirtualHistory = class {
     const attachmentId = string4(request2.attachmentId) ?? string4(record5(request2.attachment).attachmentId);
     const session2 = this.ctx.lookupSession(extractSessionId(request2));
     if (!IMAGE_ATTACHMENT_BACKENDS.has(this.ctx.backend) || session2 === void 0 || !attachmentId?.startsWith("agy-image:")) {
-      return failure2("attachment-error", "The image is not referenced by this Session.");
+      return failure3("attachment-error", "The image is not referenced by this Session.");
     }
     await this.hydrateSession(session2);
     let cached2 = this.ctx.imageAttachments.get(attachmentId);
@@ -87145,7 +87370,7 @@ var AcpVirtualHistory = class {
       if (!await this.loadOlderHostPage(session2)) break;
       cached2 = this.ctx.imageAttachments.get(attachmentId);
     }
-    return cached2?.sessionId === session2.sessionId ? success2({ attachment: cached2.attachment, data: cached2.data }) : failure2("attachment-error", "The image attachment is unavailable or expired.");
+    return cached2?.sessionId === session2.sessionId ? success2({ attachment: cached2.attachment, data: cached2.data }) : failure3("attachment-error", "The image attachment is unavailable or expired.");
   }
   supportsHostPagination() {
     return this.ctx.client.loadSessionDetails !== void 0 && this.ctx.client.supportsHistoryPagination?.() === true;
@@ -87360,7 +87585,7 @@ var AcpVirtualHistory = class {
   }
   async sessionHistory(request2) {
     const prepared = await this.prepareHistoryRequest(request2, true);
-    if (prepared === void 0) return failure2("session-not-found", "The Session was not found.");
+    if (prepared === void 0) return failure3("session-not-found", "The Session was not found.");
     const { session: session2, beforeSeq, limit, throughSeq, turnWindow: turnWindow2 } = prepared;
     if (beforeSeq === void 0) this.ctx.rememberOpenedSession(session2.sessionId);
     const projections = {
@@ -87390,7 +87615,7 @@ var AcpVirtualHistory = class {
   }
   async sessionPage(request2) {
     const prepared = await this.prepareHistoryRequest(request2, false);
-    if (prepared === void 0) return failure2("session-not-found", "The Session was not found.");
+    if (prepared === void 0) return failure3("session-not-found", "The Session was not found.");
     const { session: session2, beforeSeq, limit, throughSeq, turnWindow: turnWindow2 } = prepared;
     return wrapHistoryPage(() => {
       const page = this.historyPage(session2, { beforeSeq, throughSeq, limit, turnWindow: turnWindow2 });
@@ -87486,9 +87711,9 @@ function parsePromptContent(rawContent, backend) {
       throw new Error("Unsupported ACP content.");
     }
   } catch {
-    return { ok: false, error: failure2("attachment-error", "Invalid or unsupported image attachment.") };
+    return { ok: false, error: failure3("attachment-error", "Invalid or unsupported image attachment.") };
   }
-  if (text === void 0 && images.length === 0) return { ok: false, error: failure2("attachment-error", "A prompt or image is required.") };
+  if (text === void 0 && images.length === 0) return { ok: false, error: failure3("attachment-error", "A prompt or image is required.") };
   const imageBlocks = images.map((image) => acpImageContent(image, `agy-image:${crypto.randomUUID()}.${image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.slice(6)}`));
   return { ok: true, value: { text, images, imageBlocks } };
 }
@@ -87534,7 +87759,7 @@ var AcpPromptCommands = class {
   }
   async prompt(request2, signal) {
     const session2 = this.ctx.lookupSession(extractSessionId(request2));
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
+    if (session2 === void 0) return failure3("session-not-found", "The Session was not found.");
     await this.ctx.hydrateSession(session2);
     const receipts = this.uploads.resolve(session2.sessionId, request2.content);
     const parsed = parsePromptContent(receipts.content, this.ctx.backend);
@@ -87550,7 +87775,7 @@ var AcpPromptCommands = class {
     }
     if (!receipts.consume()) {
       rollbackNewAttachments(this.ctx.imageAttachments, snapshot2.prevAttachmentIds);
-      return failure2("attachment-error", "An ACP upload was already submitted. Select the attachment again.");
+      return failure3("attachment-error", "An ACP upload was already submitted. Select the attachment again.");
     }
     const follow = [...this.ctx.follows].find((f) => f.sessionId === session2.sessionId);
     const followSnapshot = { turn: follow?.turn, stepOpen: follow?.stepOpen, nextSeq: follow?.nextSeq };
@@ -87641,7 +87866,7 @@ var AcpPromptCommands = class {
   }
   async cancel(request2, signal) {
     const session2 = this.ctx.lookupSession(extractSessionId(request2));
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
+    if (session2 === void 0) return failure3("session-not-found", "The Session was not found.");
     await this.ctx.client.cancel(session2.acpSessionId, signal);
     session2.running = false;
     for (const follow of this.ctx.follows) {
@@ -87675,7 +87900,7 @@ var AcpPromptCommands = class {
     const sessionId = this.ctx.resolveSessionId(string4(args.agentId) ?? extractSessionId(req));
     const session2 = this.ctx.sessions.get(sessionId);
     const agentPreset = requiredString(args.agentPreset ?? req.agentPreset ?? req.modeId, "agentPreset");
-    if (this.ctx.client.setMode === void 0) return failure2("mode-unavailable", `${this.ctx.backendLabel()} Remote does not support mode switching.`);
+    if (this.ctx.client.setMode === void 0) return failure3("mode-unavailable", `${this.ctx.backendLabel()} Remote does not support mode switching.`);
     const result = await this.ctx.client.setMode(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend, agentPreset, signal);
     const committed = result.currentModeId ?? agentPreset;
     if (session2 !== void 0) {
@@ -87809,12 +88034,12 @@ var AcpPromptCommands = class {
     const reasoningEffort = string4(request2.reasoningEffort);
     const catalog = await this.hostSessionModels(sessionId);
     const { group, targetModel } = findCatalogModel(catalog, provider, model);
-    if (group === void 0 || targetModel === void 0) return failure2("model-unavailable", `The selected ${this.ctx.backend} model is unavailable on this Host.`);
+    if (group === void 0 || targetModel === void 0) return failure3("model-unavailable", `The selected ${this.ctx.backend} model is unavailable on this Host.`);
     const supportedEfforts = targetModel.reasoning?.efforts.map((effort) => effort.id) ?? [];
     if (reasoningEffort !== void 0 && !supportedEfforts.includes(reasoningEffort)) {
-      return failure2("model-unavailable", `The selected reasoning effort is unavailable for this ${this.ctx.backend} model.`);
+      return failure3("model-unavailable", `The selected reasoning effort is unavailable for this ${this.ctx.backend} model.`);
     }
-    if (!this.ctx.client.selectModel) return failure2("model-unavailable", "The Host does not support ACP model selection.");
+    if (!this.ctx.client.selectModel) return failure3("model-unavailable", "The Host does not support ACP model selection.");
     const selected = { provider: group.id, model: targetModel.id, ...reasoningEffort === void 0 ? {} : { reasoningEffort } };
     const confirmed = await this.ctx.client.selectModel(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend, selected);
     this.ctx.selectedModels.set(sessionId, confirmed);
@@ -87870,7 +88095,7 @@ function describeHost(ctx) {
 async function listDirectory(ctx, request2, signal) {
   const selectedId = ctx.workspaceSessions.selectedWorkspaceId;
   const workspace2 = selectedId === void 0 ? void 0 : ctx.workspaceById.get(selectedId);
-  if (workspace2 === void 0) return failure2("workspace-not-found", `The ${ctx.backendLabel()} virtual Workspace was not found.`);
+  if (workspace2 === void 0) return failure3("workspace-not-found", `The ${ctx.backendLabel()} virtual Workspace was not found.`);
   const path = string4(request2.path) ?? workspace2.path;
   return success2(await ctx.client.listDirectory(path, signal));
 }
@@ -87891,14 +88116,14 @@ async function handleSessionModels(ctx, args) {
   try {
     return success2(await ctx.promptCommands.hostSessionModels(sessionId));
   } catch {
-    return failure2("model-unavailable", "The Host model catalog is unavailable.");
+    return failure3("model-unavailable", "The Host model catalog is unavailable.");
   }
 }
 async function handleSelectPermission(ctx, args, signal) {
   const req = requestArg(args);
   const sessionId = ctx.workspaceSessions.resolveSessionId(extractSessionId(req));
   const preset = requiredString(req.preset, "preset");
-  if (!isAcpPermissionPreset(preset)) return failure2("invalid-preset", `unknown preset "${preset}"`);
+  if (!isAcpPermissionPreset(preset)) return failure3("invalid-preset", `unknown preset "${preset}"`);
   await ctx.promptCommands.setPermissionSelection(sessionId, preset, signal);
   return success2({ preset });
 }
@@ -87931,7 +88156,7 @@ var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
   "session/prompt": (ctx, args, signal) => ctx.promptCommands.prompt(requestArg(args), signal),
   "session/cancel": (ctx, args, signal) => ctx.promptCommands.cancel(requestArg(args), signal),
   "session/rename": (ctx, args) => ctx.workspaceSessions.renameSession(requestArg(args)),
-  "session/updateQueue": (ctx) => failure2("queue-item-not-found", `${ctx.backendLabel()} does not expose a DSH inbox queue.`),
+  "session/updateQueue": (ctx) => failure3("queue-item-not-found", `${ctx.backendLabel()} does not expose a DSH inbox queue.`),
   "session/attachment": (ctx, args) => ctx.history.attachment(requestArg(args)),
   // Presets, models & permissions
   "agentPresets/list": (ctx) => ctx.promptCommands.agentPresetsList(),
@@ -87946,7 +88171,7 @@ var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
   "models/initializeDefaultModel": () => success2(void 0),
   // Workspace paths, host metadata, skills, jobs & commands
   "session/canOpenWorkspacePath": (ctx) => ctx.workspaceSessions.selectedWorkspaceId !== void 0,
-  "session/openWorkspacePath": (ctx) => failure2("bad-request", `Opening Host paths is unavailable in ${ctx.backendLabel()} mode.`),
+  "session/openWorkspacePath": (ctx) => failure3("bad-request", `Opening Host paths is unavailable in ${ctx.backendLabel()} mode.`),
   "host/describe": (ctx) => success2(describeHost(ctx)),
   "host/listDirectory": (ctx, args, signal) => listDirectory(ctx, requestArg(args), signal),
   "directoryPicker/list": (ctx, args, signal) => listDirectory(ctx, requestArg(args), signal),
@@ -87959,7 +88184,7 @@ async function dispatchAcpVirtualRpc(ctx, endpoint, payload, signal) {
   try {
     const args = carrierArgs(payload);
     if (ACP_TOOL_CALL_ENDPOINTS.some((item) => item === endpoint)) {
-      if (!ctx.client.workspaceToolCall) return business(failure2("method-not-found", "The Host does not support ACP workspace tools."));
+      if (!ctx.client.workspaceToolCall) return business(failure3("method-not-found", "The Host does not support ACP workspace tools."));
       const sessionId = requiredString(args.workspaceFileScopeId ?? args.agentId ?? args.sessionId, "sessionId");
       return business(await ctx.client.workspaceToolCall(nativeAcpId(sessionId, ctx.backend), ctx.backend, endpoint, args, signal));
     }
@@ -88082,7 +88307,7 @@ var AcpWorkspaceSessions = class {
     return new Map(this.openedWorkspaceSessions);
   }
   workspaceNotFound() {
-    return failure2("workspace-not-found", `The ${this.ctx.backendLabel()} virtual Workspace was not found.`);
+    return failure3("workspace-not-found", `The ${this.ctx.backendLabel()} virtual Workspace was not found.`);
   }
   rememberOpenedSession(sessionId) {
     if (this.ctx.isClosed()) return;
@@ -88153,7 +88378,7 @@ var AcpWorkspaceSessions = class {
   async createWorkspace(request2) {
     const path = string4(request2.path)?.trim();
     const title = string4(request2.title)?.trim();
-    if (!path) return failure2("bad-request", `A ${this.ctx.backendLabel()} working directory is required.`);
+    if (!path) return failure3("bad-request", `A ${this.ctx.backendLabel()} working directory is required.`);
     const workspace2 = await this.selectOrCreateWorkspace(path, title);
     this.ctx.publishWorkspaceBaseline();
     return success2({ workspace: nativeWorkspace(workspace2), created: true });
@@ -88163,7 +88388,7 @@ var AcpWorkspaceSessions = class {
     const title = string4(request2.title)?.trim();
     const workspace2 = this.ctx.workspaceById.get(workspaceId);
     if (workspace2 === void 0) return this.workspaceNotFound();
-    if (!title) return failure2("bad-request", "A Workspace name is required.");
+    if (!title) return failure3("bad-request", "A Workspace name is required.");
     if (this.ctx.client.renameWorkspace !== void 0) await this.ctx.client.renameWorkspace(workspace2.path, this.ctx.backend, title);
     const next = { ...workspace2, title, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
     this.ctx.workspaceById.set(workspaceId, next);
@@ -88261,8 +88486,8 @@ var AcpWorkspaceSessions = class {
   }
   async forkSession(request2, signal) {
     const source = this.lookupSession(extractSessionId(request2));
-    if (source === void 0) return failure2("session-not-found", "The Session was not found.");
-    if (this.ctx.client.forkSession === void 0) return failure2("fork-unavailable", `${this.ctx.backendLabel()} Remote does not support session fork yet.`);
+    if (source === void 0) return failure3("session-not-found", "The Session was not found.");
+    if (this.ctx.client.forkSession === void 0) return failure3("fork-unavailable", `${this.ctx.backendLabel()} Remote does not support session fork yet.`);
     const forked = await this.ctx.client.forkSession(source.acpSessionId, this.ctx.backend, signal);
     const session2 = this.registerSession(forked.sessionId, source.cwd, source.title ? `${source.title} (fork)` : void 0, Date.now(), Date.now(), source.blank);
     if (source.modes !== void 0) session2.modes = { ...source.modes };
@@ -88272,9 +88497,9 @@ var AcpWorkspaceSessions = class {
   }
   async archiveSession(request2) {
     const sessionId = extractSessionId(request2);
-    if (this.ctx.backend !== "opencode") return failure2("archive-unavailable", `Native session archiving is unavailable for ${this.ctx.backendLabel()}.`);
+    if (this.ctx.backend !== "opencode") return failure3("archive-unavailable", `Native session archiving is unavailable for ${this.ctx.backendLabel()}.`);
     if (!this.ctx.client.supportsArchive?.(this.ctx.backend) || !this.ctx.client.archiveSession) {
-      return failure2("archive-unavailable", "Update the Host plugin to archive OpenCode conversations.");
+      return failure3("archive-unavailable", "Update the Host plugin to archive OpenCode conversations.");
     }
     await this.ctx.client.archiveSession(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend);
     this.applyArchived(sessionId);
@@ -88301,7 +88526,7 @@ var AcpWorkspaceSessions = class {
     if (reusable !== void 0 && reusable.cwd === cwd2 && reusable.blank && !reusable.running) return success2({ sessionId: reusable.sessionId });
     const created = await this.ctx.client.createSession(cwd2, "agent", this.ctx.backend, signal);
     if (this.ctx.backend !== "cursor" && this.ctx.sessions.has(`${sessionPrefix(this.ctx.backend)}${created.sessionId}`)) {
-      return failure2("session-already-exists", "The backend returned an existing conversation for a new Session.");
+      return failure3("session-already-exists", "The backend returned an existing conversation for a new Session.");
     }
     const session2 = this.registerSession(created.sessionId, cwd2, workspace2?.title);
     this.announceNewSession(session2, cwd2);
@@ -88421,8 +88646,8 @@ var AcpWorkspaceSessions = class {
   async renameSession(request2) {
     const title = string4(request2.title)?.trim();
     const session2 = this.lookupSession(extractSessionId(request2));
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
-    if (!title) return failure2("bad-request", "A Session title is required.");
+    if (session2 === void 0) return failure3("session-not-found", "The Session was not found.");
+    if (!title) return failure3("bad-request", "A Session title is required.");
     session2.title = title;
     session2.titleOverridden = true;
     session2.updatedAt = Date.now();
@@ -88745,7 +88970,6 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     throw new ClientModeError("INVALID_MESSAGE", "The remote Host returned invalid transport capabilities.");
   }
   const capabilities = new Set(value.capabilities);
-  const maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(value.capabilities);
   if (capabilities.has(LARGE_SECURE_MESSAGES_CAPABILITY)) await client.negotiateSecureMessageLimit();
   const remoteV1 = capabilities.has("harness.remote.v1");
   const remoteV3 = capabilities.has("harness.remote.v3");
@@ -88767,13 +88991,12 @@ async function probeRemoteHostFeatures(client, clientVersion) {
   const sessionFormat = remoteV3 ? 3 : void 0;
   const remoteGateway = remoteV3 || remoteV1;
   const anyCustomAcp = workspaceTypes?.some((type) => type.available && type.id !== "codex" && type.id !== "harness") || value.capabilities.some((cap) => cap.startsWith("agent.acp.") && cap.endsWith(".v1") && cap !== "agent.acp.v1" && cap !== "agent.acp.transfer.v1" && cap !== "agent.acp.workspace-files.v1" && cap !== "agent.acp.terminal.v1" && cap !== "agent.acp.history.page.v1" && cap !== ACP_FORK_MESSAGE_CAPABILITY && cap !== ACP_SESSION_TOOLS_CAPABILITY);
-  if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !copilot && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY)) {
+  if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !copilot && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY) && !capabilities.has("plugin.stream.v1")) {
     throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The remote Host exposes no supported Harness transport.");
   }
   return {
     ...capabilities.has(DSH_WEB_SERVICE_CAPABILITY) ? { dshWebService: true } : {},
     ...capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {},
-    ...maxUploadBytes === void 0 ? {} : { maxUploadBytes },
     ...capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {},
     ...capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {},
     ...capabilities.has(ATTENTION_INBOX_CAPABILITY) ? { attentionInbox: true } : {},
@@ -88797,6 +89020,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {},
     ...capabilities.has("agent.acp.history.page.v1") ? { acpHistoryPage: true } : {},
     ...workspaceTypes === void 0 ? {} : { workspaceTypes: workspaceTypes.map((item) => item.available && !capabilities.has(item.capability) ? { ...item, available: false } : item) },
+    ...capabilities.has("plugin.stream.v1") ? { pluginStream: true } : {},
     pluginRoute: capabilities.has("plugin.route.v1")
   };
 }
@@ -88885,8 +89109,8 @@ var ClientCodexStreams = class {
     };
   }
   publishLocalCodexFrame = async (event2, data2) => {
-    const streamId = data2.streamId;
-    const stream = this.context.codexStreams.get(streamId);
+    const streamId2 = data2.streamId;
+    const stream = this.context.codexStreams.get(streamId2);
     if (stream === void 0 || stream.target.kind !== "local") return;
     if (event2 === "codex.app.frame") {
       this.appendCodexFrame(stream, data2);
@@ -88953,8 +89177,8 @@ var ClientCodexStreams = class {
   }
   async closeCodexStreams(client) {
     const targets = [...this.context.codexStreams.entries()].filter(([, stream]) => client === void 0 || stream.target.kind === "remote" && stream.target.client === client);
-    await Promise.all(targets.map(async ([streamId, stream]) => {
-      this.context.codexStreams.delete(streamId);
+    await Promise.all(targets.map(async ([streamId2, stream]) => {
+      this.context.codexStreams.delete(streamId2);
       stream.unsubscribe();
       stream.closed = "peer-disconnected";
       stream.wake();
@@ -89469,9 +89693,9 @@ var ClientConnection = class {
     } catch (error62) {
       if (!signal?.aborted) invalidateGateway?.();
       this.clearConnectionProgress(progressRunId);
-      const failure4 = closed && closeError !== void 0 ? closeError : error62;
+      const failure5 = closed && closeError !== void 0 ? closeError : error62;
       await client?.close().catch(() => void 0);
-      throw failure4;
+      throw failure5;
     } finally {
       unbindProgress?.();
       releaseGatewayGate?.(connectSucceeded);
@@ -89567,8 +89791,8 @@ var ClientReconnect = class {
 };
 function canReconnect(error62) {
   if (typeof error62 !== "object" || error62 === null) return true;
-  const failure4 = error62;
-  if (failure4.code !== void 0 && ![
+  const failure5 = error62;
+  if (failure5.code !== void 0 && ![
     "HOST_OFFLINE",
     "CONNECTION_FAILED",
     "CONNECTION_NOT_FOUND",
@@ -89582,8 +89806,8 @@ function canReconnect(error62) {
     "RATE_LIMITED",
     "SLOW_CONSUMER",
     "INTERNAL_ERROR"
-  ].includes(String(failure4.code))) return false;
-  return failure4.retryable !== false;
+  ].includes(String(failure5.code))) return false;
+  return failure5.retryable !== false;
 }
 
 // packages/plugin/src/acp/method-policy.ts
@@ -89767,7 +89991,7 @@ function isSessionMutation(method) {
 }
 
 // packages/plugin/src/loopback-preview.ts
-import { randomBytes as randomBytes7, randomUUID as randomUUID5 } from "node:crypto";
+import { randomBytes as randomBytes7, randomUUID as randomUUID6 } from "node:crypto";
 import { createServer } from "node:http";
 
 // packages/plugin/src/loopback-host.ts
@@ -90124,7 +90348,7 @@ var LoopbackPreview = class {
         socket.destroy();
         return;
       }
-      const id7 = randomUUID5();
+      const id7 = randomUUID6();
       let attached = false;
       let released = false;
       const releaseIfUnattached = () => {
@@ -90180,7 +90404,7 @@ var LoopbackPreview = class {
     return cleanHeaders(headerPairs(req.headers)).filter(([name2]) => !["origin", "referer"].includes(name2.toLowerCase())).concat(req.headers.origin === void 0 ? [] : [["origin", `http://127.0.0.1:${port}`]]);
   }
   async http(port, authority, req, res) {
-    const id7 = randomUUID5();
+    const id7 = randomUUID6();
     const controller = new AbortController();
     const abort = () => {
       controller.abort();
@@ -93387,7 +93611,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         case "workspace/rename":
           return business2(await this.renameWorkspace(requestArg(args)));
         case "workspace/delete":
-          return business2(failure2("workspace-read-only", "CodeX virtual Workspaces cannot be deleted."));
+          return business2(failure3("workspace-read-only", "CodeX virtual Workspaces cannot be deleted."));
         case "workspace/insertBefore":
           return business2({
             workspaceIds: nativeVisibleWorkspaces(await this.currentCatalog(signal), this.selectedWorkspaceId).map((item) => item.workspaceId)
@@ -93418,7 +93642,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         case "session/rename":
           return business2(await this.renameSession(requestArg(args), signal));
         case "session/updateQueue":
-          return business2(failure2("queue-item-not-found", "CodeX does not expose a DSH inbox queue."));
+          return business2(failure3("queue-item-not-found", "CodeX does not expose a DSH inbox queue."));
         case "session/attachment":
           return business2(await this.attachment(requestArg(args), signal));
         case "session/modelCatalog":
@@ -93440,7 +93664,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         case "session/canOpenWorkspacePath":
           return business2(this.selectedWorkspaceId !== void 0);
         case "session/openWorkspacePath":
-          return business2(failure2("bad-request", "Opening Host paths is unavailable in CodeX mode."));
+          return business2(failure3("bad-request", "Opening Host paths is unavailable in CodeX mode."));
         case "host/describe":
           return business2(success2(await this.describeHost(signal)));
         case "host/listDirectory":
@@ -93634,11 +93858,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const directory = await this.models(signal);
     const available = directory.models.get(model);
     if (provider !== CODEX_PROVIDER || available === void 0) {
-      return failure2("model-unavailable", "The selected CodeX model is unavailable on this Host.");
+      return failure3("model-unavailable", "The selected CodeX model is unavailable on this Host.");
     }
     const supportedEfforts = available.reasoning?.efforts.map((effort) => effort.id) ?? [];
     if (reasoningEffort !== void 0 && !supportedEfforts.includes(reasoningEffort)) {
-      return failure2("model-unavailable", "The selected reasoning effort is unavailable for this CodeX model.");
+      return failure3("model-unavailable", "The selected reasoning effort is unavailable for this CodeX model.");
     }
     const selected = {
       provider,
@@ -93703,7 +93927,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async searchSessions(request2, signal) {
     const query = requiredString2(request2.query, "query").trim();
     if (query.length === 0 || query.length > 500 || query.includes("\0")) {
-      return failure2("bad-request", "The CodeX Session search query is invalid.");
+      return failure3("bad-request", "The CodeX Session search query is invalid.");
     }
     const catalog = await this.currentCatalog(signal);
     const needle = query.toLocaleLowerCase();
@@ -93722,20 +93946,20 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async createWorkspace(request2, signal) {
     const path = string4(request2.path);
-    if (path === void 0 || path.trim() === "") return failure2("bad-request", "A CodeX working directory is required.");
+    if (path === void 0 || path.trim() === "") return failure3("bad-request", "A CodeX working directory is required.");
     const catalog = await this.currentCatalog(signal);
     const existing = catalog.workspaces.find((item) => item.path === path);
     if (existing !== void 0) return success2({ workspace: nativeWorkspace2(existing), created: false });
-    return failure2("workspace-not-found", "The selected directory is not visible to CodeX Remote.");
+    return failure3("workspace-not-found", "The selected directory is not visible to CodeX Remote.");
   }
   async renameWorkspace(request2) {
-    return failure2("workspace-read-only", `CodeX virtual Workspace ${string4(request2.workspaceId) ?? ""} cannot be renamed.`);
+    return failure3("workspace-read-only", `CodeX virtual Workspace ${string4(request2.workspaceId) ?? ""} cannot be renamed.`);
   }
   async workspaceForSession(request2, signal) {
     const sessionId = string4(request2.sessionId);
     const catalog = await this.currentCatalog(signal);
     const workspace2 = catalog.workspaces.find((item) => sessionId !== void 0 && item.sessionIds.includes(sessionId));
-    return workspace2 === void 0 ? failure2("workspace-not-found", "The CodeX virtual Workspace was not found.") : success2({ workspace: nativeWorkspace2(workspace2) });
+    return workspace2 === void 0 ? failure3("workspace-not-found", "The CodeX virtual Workspace was not found.") : success2({ workspace: nativeWorkspace2(workspace2) });
   }
   selectedWorkspace(catalog) {
     return this.selectedWorkspaceId === void 0 ? void 0 : catalog.workspaces.find((item) => item.workspaceId === this.selectedWorkspaceId);
@@ -93757,14 +93981,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async listDirectory(request2, signal) {
     const catalog = await this.currentCatalog(signal);
     const workspace2 = this.selectedWorkspace(catalog);
-    if (workspace2 === void 0) return failure2("workspace-not-found", "The CodeX virtual Workspace was not found.");
+    if (workspace2 === void 0) return failure3("workspace-not-found", "The CodeX virtual Workspace was not found.");
     const path = string4(request2.path) ?? workspace2.path;
     if (!containsPath(workspace2.path, path)) {
-      return failure2("workspace-not-found", "The selected directory is outside the current CodeX virtual Workspace.");
+      return failure3("workspace-not-found", "The selected directory is outside the current CodeX virtual Workspace.");
     }
     const listing = record5(await this.client.request("dsh/directoryList", { path }, signal));
     if (!isCodexDirectoryListing(listing)) {
-      return failure2("internal", "CodeX Remote returned an invalid directory listing.");
+      return failure3("internal", "CodeX Remote returned an invalid directory listing.");
     }
     const listedPaths = [
       listing.path,
@@ -93773,7 +93997,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       ...listing.entries.map((item) => item.path)
     ];
     if (listedPaths.some((path2) => !containsPath(workspace2.path, path2))) {
-      return failure2("internal", "CodeX Remote returned a directory outside the current Workspace.");
+      return failure3("internal", "CodeX Remote returned a directory outside the current Workspace.");
     }
     return success2(listing);
   }
@@ -93794,9 +94018,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const workspaceId = string4(request2.workspaceId) ?? this.selectedWorkspaceId;
     const workspace2 = workspaceId === void 0 ? void 0 : catalog.workspaces.find((item) => item.workspaceId === workspaceId);
     const cwd2 = string4(request2.cwd) ?? workspace2?.path;
-    if (cwd2 === void 0) return failure2("workspace-not-found", "The CodeX virtual Workspace was not found.");
+    if (cwd2 === void 0) return failure3("workspace-not-found", "The CodeX virtual Workspace was not found.");
     if (workspace2 !== void 0 && !containsPath(workspace2.path, cwd2)) {
-      return failure2("workspace-not-found", "The selected directory is outside the current CodeX virtual Workspace.");
+      return failure3("workspace-not-found", "The selected directory is outside the current CodeX virtual Workspace.");
     }
     const directory = await this.models(signal);
     const selection = directory.default;
@@ -93809,7 +94033,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const permissionPreset2 = codexPermissionPresetFromResponse(result);
     const thread = { ...record5(result.thread), cwd: cwd2, turns: array2(record5(result.thread).turns) };
     const projected = projectCodexThread(thread);
-    if (projected === void 0) return failure2("internal", "CodeX returned an invalid Thread.");
+    if (projected === void 0) return failure3("internal", "CodeX returned an invalid Thread.");
     this.pendingThreads.set(projected.nativeId, thread);
     this.blankThreads.add(projected.nativeId);
     this.selectedModels.set(projected.id, selection);
@@ -93832,7 +94056,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     }, signal));
     const permissionPreset2 = codexPermissionPresetFromResponse(result);
     const projected = projectCodexThread(record5(result.thread));
-    if (projected === void 0) return failure2("internal", "CodeX returned an invalid forked Thread.");
+    if (projected === void 0) return failure3("internal", "CodeX returned an invalid forked Thread.");
     this.selectedModels.set(projected.id, this.modelSelection(sessionId, await this.models(signal)));
     this.setPermissionSelection(projected.id, permissionPreset2);
     await this.refreshAndPublishWorkspaces(true);
@@ -93844,7 +94068,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const receipts = this.desktopFileReceipts.resolve(sessionId, request2.content);
     const input4 = codexPromptInput(receipts.content);
-    if (input4 === void 0) return failure2("attachment-error", "CodeX requires supported images or a current upload receipt from this session.");
+    if (input4 === void 0) return failure3("attachment-error", "CodeX requires supported images or a current upload receipt from this session.");
     const threadId = nativeThreadId(sessionId);
     const knownSelection = this.selectedModels.get(sessionId) ?? (() => {
       const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
@@ -93869,9 +94093,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     this.pendingRequestIds.set(sessionId, string4(request2.requestId) ?? "");
     const mode2 = request2.mode === "steer" ? "turn/steer" : "turn/start";
     const active2 = mode2 === "turn/steer" ? this.activeTurnId(threadId) : void 0;
-    if (mode2 === "turn/steer" && active2 === void 0) return failure2("steer-unavailable", "The CodeX Thread has no active turn to steer.");
+    if (mode2 === "turn/steer" && active2 === void 0) return failure3("steer-unavailable", "The CodeX Thread has no active turn to steer.");
     if (!receipts.consume()) {
-      return failure2("attachment-error", "A CodeX upload was already submitted. Select the attachment again.");
+      return failure3("attachment-error", "A CodeX upload was already submitted. Select the attachment again.");
     }
     if (mode2 === "turn/steer") {
       await this.client.request(mode2, { threadId, expectedTurnId: active2, input: input4 }, signal);
@@ -93897,17 +94121,17 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const attachmentId = string4(request2.attachmentId) ?? string4(record5(request2.attachment).attachmentId);
     if (attachmentId === void 0) {
-      return failure2("attachment-error", "The CodeX image is not available in this virtual Session.", { reason: "invalid" });
+      return failure3("attachment-error", "The CodeX image is not available in this virtual Session.", { reason: "invalid" });
     }
     if (!attachmentId.startsWith(CODEX_IMAGE_ATTACHMENT_PREFIX2)) {
-      return failure2("attachment-error", "The CodeX image is not available in this virtual Session.", { reason: "not-referenced" });
+      return failure3("attachment-error", "The CodeX image is not available in this virtual Session.", { reason: "not-referenced" });
     }
     nativeThreadId(sessionId);
     const cached2 = this.imageAttachments.get(attachmentId);
     if (cached2?.sessionId === sessionId) return success2({ attachment: cached2.attachment, data: cached2.data });
     await this.hydrateImageAttachments(sessionId, signal);
     const hydrated = this.imageAttachments.get(attachmentId);
-    return hydrated?.sessionId === sessionId ? success2({ attachment: hydrated.attachment, data: hydrated.data }) : failure2("attachment-error", "The CodeX image is not available in this virtual Session.", { reason: "not-referenced" });
+    return hydrated?.sessionId === sessionId ? success2({ attachment: hydrated.attachment, data: hydrated.data }) : failure3("attachment-error", "The CodeX image is not available in this virtual Session.", { reason: "not-referenced" });
   }
   async hydrateImageAttachments(sessionId, signal) {
     const threadId = nativeThreadId(sessionId);
@@ -93928,7 +94152,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     if (!turnId) {
       this.historyCache.invalidateThread(threadId);
       turnId = (await this.readHistoryPage(threadId, { maxMessages: 1 }, signal, false)).activeTurnId;
-      if (!turnId) return failure2("bad-request", "No active CodeX turn was found. Reopen the session to refresh its status.");
+      if (!turnId) return failure3("bad-request", "No active CodeX turn was found. Reopen the session to refresh its status.");
     }
     signal.throwIfAborted();
     await this.client.request("turn/interrupt", { threadId, turnId }, signal);
@@ -93976,7 +94200,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       return success2({ records: page.records, hasMore: page.hasMore, cursor: page.cursor });
     } catch (error62) {
       if (error62 instanceof VirtualHistoryResponseTooLargeError) {
-        return failure2("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
+        return failure3("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
       }
       throw error62;
     }
@@ -94124,7 +94348,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       }, signal);
     } catch (error62) {
       if (error62 instanceof VirtualHistoryResponseTooLargeError) {
-        return failure2("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
+        return failure3("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
       }
       throw error62;
     }
@@ -94867,12 +95091,12 @@ var RemoteTypertGateway2 = class {
   }
   async openRaw(endpoint, payload, signal, sessionId, fallbackSnapshot) {
     signal.throwIfAborted();
-    const streamId = uuidV7();
+    const streamId2 = uuidV7();
     const queue = new AsyncValueQueue3();
     const lifetime2 = new AbortController();
     const transferSignal = AbortSignal.any([signal, lifetime2.signal]);
     let disconnected = false;
-    const unsubscribe = this.client.onEvent((event2) => routeStreamEvent(event2, streamId, queue));
+    const unsubscribe = this.client.onEvent((event2) => routeStreamEvent(event2, streamId2, queue));
     const unsubscribeClose = this.client.onClose(() => {
       disconnected = true;
       lifetime2.abort();
@@ -94883,7 +95107,7 @@ var RemoteTypertGateway2 = class {
       queue.close();
       unsubscribe();
       unsubscribeClose();
-      void this.client.rpc("harness.remote.stream.close", { streamId }, void 0, { timeoutMs: 5e3 }).catch(() => void 0);
+      void this.client.rpc("harness.remote.stream.close", { streamId: streamId2 }, void 0, { timeoutMs: 5e3 }).catch(() => void 0);
     };
     signal.addEventListener("abort", onAbort, { once: true });
     try {
@@ -94893,7 +95117,7 @@ var RemoteTypertGateway2 = class {
       }
       signal.throwIfAborted();
       await this.client.rpc("harness.remote.stream.open", {
-        streamId,
+        streamId: streamId2,
         endpoint,
         payload,
         ...this.frameTransfers ? { transferFrames: true } : {}
@@ -94903,12 +95127,12 @@ var RemoteTypertGateway2 = class {
       unsubscribe();
       unsubscribeClose();
       lifetime2.abort();
-      void this.client.rpc("harness.remote.stream.close", { streamId }).catch(() => void 0);
+      void this.client.rpc("harness.remote.stream.close", { streamId: streamId2 }).catch(() => void 0);
       await this.deferDisconnect(error62, disconnected, signal);
       throw error62;
     }
     return this.iterate(
-      streamId,
+      streamId2,
       endpoint,
       queue,
       unsubscribe,
@@ -95090,7 +95314,7 @@ var RemoteTypertGateway2 = class {
       await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
     }
   }
-  async *iterate(streamId, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
+  async *iterate(streamId2, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
     let resolvedSessionId = sessionId ?? "";
     try {
       for await (const item of queue) {
@@ -95100,7 +95324,7 @@ var RemoteTypertGateway2 = class {
           const descriptor2 = frame.transfer;
           try {
             const decoded = await this.readTransferred(descriptor2, transferSignal);
-            if (!isRecord10(decoded) || decoded.streamId !== streamId || decoded.hasValue !== true || Object.hasOwn(decoded, "transfer")) {
+            if (!isRecord10(decoded) || decoded.streamId !== streamId2 || decoded.hasValue !== true || Object.hasOwn(decoded, "transfer")) {
               throw new Error("Invalid Harness Remote transferred stream frame");
             }
             frame = decoded;
@@ -95135,7 +95359,7 @@ var RemoteTypertGateway2 = class {
       unsubscribe();
       unsubscribeClose();
       queue.close();
-      await this.client.rpc("harness.remote.stream.close", { streamId }).catch(() => void 0);
+      await this.client.rpc("harness.remote.stream.close", { streamId: streamId2 }).catch(() => void 0);
     }
   }
   async deferDisconnect(error62, disconnected, signal) {
@@ -95303,21 +95527,21 @@ var AsyncValueQueue3 = class {
     }
   }
 };
-function routeStreamEvent(event2, streamId, queue) {
+function routeStreamEvent(event2, streamId2, queue) {
   if (event2.event === "harness.remote.frame") {
     const data3 = event2.data;
-    if (data3.streamId === streamId && data3.hasValue === true) queue.push(data3);
+    if (data3.streamId === streamId2 && data3.hasValue === true) queue.push(data3);
     return;
   }
   if (event2.event !== "harness.remote.stream.closed") return;
   const data2 = event2.data;
-  if (data2.streamId !== streamId) return;
+  if (data2.streamId !== streamId2) return;
   if (data2.reason === "failed") {
-    const failure4 = data2.failure;
+    const failure5 = data2.failure;
     queue.fail(remoteFailure({
-      code: typeof failure4?.code === "string" ? failure4.code : "internal",
-      message: typeof failure4?.message === "string" ? failure4.message : "The remote Harness stream failed.",
-      details: isRecord10(failure4?.details) ? failure4.details : {}
+      code: typeof failure5?.code === "string" ? failure5.code : "internal",
+      message: typeof failure5?.message === "string" ? failure5.message : "The remote Harness stream failed.",
+      details: isRecord10(failure5?.details) ? failure5.details : {}
     }));
   } else {
     queue.close();
@@ -95334,11 +95558,11 @@ function parseRpcResult(value) {
     error: { code: value.error.code, message: value.error.message, details: value.error.details }
   };
 }
-function remoteFailure(failure4) {
-  return Object.assign(new Error(failure4.message), {
+function remoteFailure(failure5) {
+  return Object.assign(new Error(failure5.message), {
     isDSHRemoteError: true,
-    code: failure4.code,
-    details: failure4.details
+    code: failure5.code,
+    details: failure5.details
   });
 }
 function base64ToBytes3(value) {
@@ -95364,7 +95588,7 @@ function foregroundOfficeRequest(endpoint, payload) {
 function isCompleteWorkspaceRead(payload) {
   if (!isRecord10(payload) || !isRecord10(payload.args)) return false;
   const { args } = payload;
-  return !("range" in args || "offset" in args || "length" in args || "limit" in args || isRecord10(args.options) && "range" in args.options);
+  return !("range" in args || "offset" in args || "length" in args || isRecord10(args.options) && "range" in args.options);
 }
 function isRecord10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -103466,9 +103690,9 @@ var LlmError = class LlmError2 extends HarnessError {
   * @param options - optional cause.
   * @returns an error carrying the failure's message, code, and provider facts.
   */
-  static fromFailure(failure4, options) {
-    return new LlmError2(failure4.message, failure4.code, {
-      ...failure4,
+  static fromFailure(failure5, options) {
+    return new LlmError2(failure5.message, failure5.code, {
+      ...failure5,
       ...options
     });
   }
@@ -104231,15 +104455,15 @@ var LlmRuntime = (() => {
   };
 })();
 function adapterFailureChunk(error62, signal) {
-  const failure4 = normalizeLlmFailure(error62);
+  const failure5 = normalizeLlmFailure(error62);
   return {
     type: "finish",
-    reason: signal?.aborted || failure4.code === "ABORTED" ? {
+    reason: signal?.aborted || failure5.code === "ABORTED" ? {
       kind: "aborted",
-      failure: failure4
+      failure: failure5
     } : {
       kind: "error",
-      failure: failure4
+      failure: failure5
     }
   };
 }
@@ -104443,8 +104667,8 @@ function providerFailure(value) {
 }
 function thrownProviderFailure(error62) {
   const record15 = error62 !== null && typeof error62 === "object" ? error62 : {};
-  const failure4 = record15.failure !== null && typeof record15.failure === "object" ? record15.failure : void 0;
-  const merged = failure4 === void 0 ? error62 : { ...record15, ...failure4, message: error62 instanceof Error ? error62.message : record15.message };
+  const failure5 = record15.failure !== null && typeof record15.failure === "object" ? record15.failure : void 0;
+  const merged = failure5 === void 0 ? error62 : { ...record15, ...failure5, message: error62 instanceof Error ? error62.message : record15.message };
   return providerFailure(merged);
 }
 function grantAllows(policy, provider, model) {
@@ -104854,11 +105078,11 @@ var ModelShareHost = class {
         } : chunk;
         const bytes = Buffer.byteLength(JSON.stringify(forwarded), "utf8");
         if (active2.chunks.length >= MAX_BUFFERED_CHUNKS || active2.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
-          const failure4 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
+          const failure5 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
           active2.abort.abort();
-          active2.chunks.push({ type: "finish", reason: { kind: "error", failure: failure4 } });
+          active2.chunks.push({ type: "finish", reason: { kind: "error", failure: failure5 } });
           active2.chunkBytes.push(0);
-          active2.finished = { reason: "error", failure: failure4 };
+          active2.finished = { reason: "error", failure: failure5 };
           this.wake(active2);
           break;
         }
@@ -104873,9 +105097,9 @@ var ModelShareHost = class {
       }
       if (active2.finished === void 0) active2.finished = { reason: "stop" };
     } catch (error62) {
-      const failure4 = thrownProviderFailure(error62);
-      active2.finished = { reason: "error", failure: failure4 };
-      this.logger?.warn("model-share: stream failed", { streamId: active2.streamId, reason: failure4.code });
+      const failure5 = thrownProviderFailure(error62);
+      active2.finished = { reason: "error", failure: failure5 };
+      this.logger?.warn("model-share: stream failed", { streamId: active2.streamId, reason: failure5.code });
     } finally {
       this.releaseStreamImages(active2);
       this.concurrency.active = Math.max(0, this.concurrency.active - 1);
@@ -104958,10 +105182,10 @@ var ModelShareHost = class {
     }
     return { closed: true };
   }
-  releaseStaged(streamId) {
-    const staged = this.staged.get(streamId);
+  releaseStaged(streamId2) {
+    const staged = this.staged.get(streamId2);
     if (staged === void 0) return;
-    this.staged.delete(streamId);
+    this.staged.delete(streamId2);
     if (staged.lease !== void 0) clearTimeout(staged.lease);
     const count = staged.images.size;
     const bytes = staged.bytes;
@@ -104971,20 +105195,20 @@ var ModelShareHost = class {
     }
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
     if (count > 0 || bytes > 0) {
-      this.logger?.info("model-share: released staged images", { streamId, count, bytes });
+      this.logger?.info("model-share: released staged images", { streamId: streamId2, count, bytes });
     }
   }
-  release(streamId, reason = "cancelled") {
-    const active2 = this.streams.get(streamId);
+  release(streamId2, reason = "cancelled") {
+    const active2 = this.streams.get(streamId2);
     if (active2 === void 0) return;
-    this.streams.delete(streamId);
+    this.streams.delete(streamId2);
     if (active2.lease !== void 0) clearTimeout(active2.lease);
     active2.finished ??= { reason };
     this.releaseStreamImages(active2);
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
     this.wake(active2);
     this.logger?.info("model-share: stream released", {
-      streamId,
+      streamId: streamId2,
       durationMs: Date.now() - active2.startedAt
     });
   }
@@ -104992,11 +105216,11 @@ var ModelShareHost = class {
     this.revocationEpoch += 1;
     for (const intent of this.attachIntents.values()) intent.abort.abort();
     const streamIds = [...this.streams.keys()];
-    for (const streamId of streamIds) {
-      const active2 = this.streams.get(streamId);
+    for (const streamId2 of streamIds) {
+      const active2 = this.streams.get(streamId2);
       if (active2 === void 0) continue;
       active2.abort.abort();
-      this.release(streamId, "cancelled");
+      this.release(streamId2, "cancelled");
     }
     for (const stagedId of [...this.staged.keys()]) this.releaseStaged(stagedId);
     for (const pending of this.pending.values()) pending.abort.abort();
@@ -105008,10 +105232,10 @@ var ModelShareHost = class {
   applyPolicy(policy) {
     if (!policy.enabled || policy.models.length === 0) return this.revokeAll();
     let revoked = 0;
-    for (const [streamId, active2] of [...this.streams]) {
+    for (const [streamId2, active2] of [...this.streams]) {
       if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
       active2.abort.abort();
-      this.release(streamId, "cancelled");
+      this.release(streamId2, "cancelled");
       revoked += 1;
     }
     for (const pending of this.pending.values()) {
@@ -105041,9 +105265,9 @@ var ModelShareHost = class {
     for (const intent of this.attachIntents.values()) intent.abort.abort();
     for (const pending of this.pending.values()) pending.abort.abort();
     for (const stagedId of [...this.staged.keys()]) this.releaseStaged(stagedId);
-    for (const streamId of [...this.streams.keys()]) {
-      this.streams.get(streamId)?.abort.abort();
-      this.release(streamId, "cancelled");
+    for (const streamId2 of [...this.streams.keys()]) {
+      this.streams.get(streamId2)?.abort.abort();
+      this.release(streamId2, "cancelled");
     }
     try {
       this.onClosed?.();
@@ -105184,8 +105408,8 @@ function nextStreamId() {
 function failureChunk(code, message) {
   return { type: "finish", reason: { kind: "error", failure: { code, message } } };
 }
-function forwardedFailureChunk(failure4) {
-  const code = failure4?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED;
+function forwardedFailureChunk(failure5) {
+  const code = failure5?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED;
   if (code === MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT) {
     return failureChunk(
       MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT,
@@ -105198,14 +105422,14 @@ function forwardedFailureChunk(failure4) {
       kind: "error",
       failure: {
         code,
-        message: failure4?.message ?? code,
+        message: failure5?.message ?? code,
         // Copy the structured fields through untouched.
-        ...failure4?.status === void 0 ? {} : { status: failure4.status },
-        ...failure4?.providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs: failure4.providerRetryAfterMs },
+        ...failure5?.status === void 0 ? {} : { status: failure5.status },
+        ...failure5?.providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs: failure5.providerRetryAfterMs },
         // `requestId` crosses the wire as a plain string; DSH types it as a
         // branded value, so the boundary cast is the only place it is restored.
-        ...failure4?.requestId === void 0 ? {} : { requestId: failure4.requestId },
-        ...failure4?.offloadImages === void 0 ? {} : { offloadImages: failure4.offloadImages }
+        ...failure5?.requestId === void 0 ? {} : { requestId: failure5.requestId },
+        ...failure5?.offloadImages === void 0 ? {} : { offloadImages: failure5.offloadImages }
       }
     }
   };
@@ -105348,7 +105572,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
    * is the direct consequence of a request-scoped store, and it is why this map
    * lives on this method's stack rather than on the adapter.
    */
-  async remapImageAttachments(messages, streamId, transport, signal) {
+  async remapImageAttachments(messages, streamId2, transport, signal) {
     const copy = transport.copyImage?.bind(transport);
     if (copy === void 0) return messages;
     if (!messages.some(hasRetainedImage)) return messages;
@@ -105370,7 +105594,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
         let hosted = sent.get(ref.attachmentId);
         if (hosted === void 0) {
           signal?.throwIfAborted();
-          hosted = await copy(ref, streamId, signal);
+          hosted = await copy(ref, streamId2, signal);
           sent.set(ref.attachmentId, hosted);
           transferredBytes += hosted.bytes ?? 0;
           if (transferredBytes > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
@@ -105420,13 +105644,13 @@ var RemoteModelAdapter = class extends LlmAdapter {
       return;
     }
     const { route, transport } = resolved;
-    const streamId = nextStreamId();
+    const streamId2 = nextStreamId();
     const signal = options.signal;
     let aborted2 = signal?.aborted === true;
     let opened = false;
     let closePromise;
     const requestClose = () => {
-      closePromise ??= transport.close(streamId).catch(() => void 0);
+      closePromise ??= transport.close(streamId2).catch(() => void 0);
       return closePromise;
     };
     const onAbort = () => {
@@ -105444,18 +105668,18 @@ var RemoteModelAdapter = class extends LlmAdapter {
       if (code === "INVALID_MESSAGE" || code === "UNSUPPORTED_CONTENT") {
         return failureChunk(code, message);
       }
-      const failure4 = explainHostRejection(error62, transport.hostName, transport.hostId, route);
-      if (failure4.code === "BORROW_NOT_CONNECTED") {
+      const failure5 = explainHostRejection(error62, transport.hostName, transport.hostId, route);
+      if (failure5.code === "BORROW_NOT_CONNECTED") {
         transport.onStale?.("connection-failed");
-      } else if (duringOpen && (failure4.code === "BORROW_NOT_LENT" || failure4.code === "BORROW_MODEL_GONE")) {
+      } else if (duringOpen && (failure5.code === "BORROW_NOT_LENT" || failure5.code === "BORROW_MODEL_GONE")) {
         transport.onStale?.("model-missing");
       }
-      return failureChunk(failure4.code, failure4.message);
+      return failureChunk(failure5.code, failure5.message);
     };
     const hadRetainedImages = options.messages.some(hasRetainedImage);
     let messages;
     try {
-      messages = hadRetainedImages ? await this.remapImageAttachments(options.messages, streamId, transport, signal) : options.messages;
+      messages = hadRetainedImages ? await this.remapImageAttachments(options.messages, streamId2, transport, signal) : options.messages;
     } catch (error62) {
       signal?.removeEventListener("abort", onAbort);
       if (hadRetainedImages) void requestClose();
@@ -105475,7 +105699,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
       const projectedMessages = projectBorrowerMessagesForHost(messages, transport.hostId);
       await transport.open({
         modelId: route,
-        streamId,
+        streamId: streamId2,
         messages: projectedMessages,
         ...options.system === void 0 ? {} : { system: options.system },
         ...options.tools === void 0 ? {} : { tools: options.tools },
@@ -105510,12 +105734,12 @@ var RemoteModelAdapter = class extends LlmAdapter {
         }
         let batch;
         try {
-          batch = await transport.drain(streamId, 2e4);
+          batch = await transport.drain(streamId2, 2e4);
         } catch (error62) {
           if (aborted2) continue;
           transport.onStale?.("connection-failed");
-          const failure4 = explainTransportFailure(error62, transport.hostName, transport.hostId);
-          yield failureChunk(failure4.code, failure4.message);
+          const failure5 = explainTransportFailure(error62, transport.hostName, transport.hostId);
+          yield failureChunk(failure5.code, failure5.message);
           return;
         }
         if (aborted2) continue;
@@ -105537,8 +105761,8 @@ var RemoteModelAdapter = class extends LlmAdapter {
         }
         if (batch.finished !== void 0) {
           if (batch.finished.reason === "cancelled" && !terminalSeen && !aborted2) {
-            const failure4 = explainStreamGone(transport.hostName, transport.hostId);
-            yield failureChunk(failure4.code, failure4.message);
+            const failure5 = explainStreamGone(transport.hostName, transport.hostId);
+            yield failureChunk(failure5.code, failure5.message);
           }
           if (batch.finished.reason === "error") {
             this.logger?.warn("model-share: borrower stream failed on the Host", {
@@ -105655,10 +105879,10 @@ var BorrowerRuntime = class {
       hostName,
       ...transport.onStale === void 0 ? {} : { onStale: transport.onStale },
       list: () => transport.list(),
-      ...transport.copyImage === void 0 ? {} : { copyImage: (ref, streamId, signal) => transport.copyImage(ref, streamId, signal) },
+      ...transport.copyImage === void 0 ? {} : { copyImage: (ref, streamId2, signal) => transport.copyImage(ref, streamId2, signal) },
       open: (request2, signal) => transport.open(request2, signal),
-      drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
-      close: (streamId) => transport.close(streamId),
+      drain: (streamId2, waitMs) => transport.drain(streamId2, waitMs),
+      close: (streamId2) => transport.close(streamId2),
       ...transport.release === void 0 ? {} : { release: transport.release }
     };
     await this.reconcileWithEpoch(hostId, hostName, bound, lent, incomplete, epoch);
@@ -105795,11 +106019,11 @@ var BorrowerRuntime = class {
       // the adapter is what notices a missing model or a dropped connection.
       onStale: (reason) => holder.current.onStale?.(reason),
       list: () => holder.current.list(),
-      copyImage: async (ref, streamId, signal) => {
+      copyImage: async (ref, streamId2, signal) => {
         const link3 = holder.current;
         if (link3.copyImage === void 0) throw new Error("This Host transport cannot copy images.");
-        if (!holder.streams.has(streamId)) holder.streams.set(streamId, link3);
-        return link3.copyImage(ref, streamId, signal);
+        if (!holder.streams.has(streamId2)) holder.streams.set(streamId2, link3);
+        return link3.copyImage(ref, streamId2, signal);
       },
       open: async (request2, signal) => {
         const link3 = holder.streams.get(request2.streamId) ?? holder.current;
@@ -105812,13 +106036,13 @@ var BorrowerRuntime = class {
           throw error62;
         }
       },
-      drain: (streamId, waitMs) => (holder.streams.get(streamId) ?? holder.current).drain(streamId, waitMs),
-      close: async (streamId) => {
-        const link3 = holder.streams.get(streamId);
-        holder.streams.delete(streamId);
+      drain: (streamId2, waitMs) => (holder.streams.get(streamId2) ?? holder.current).drain(streamId2, waitMs),
+      close: async (streamId2) => {
+        const link3 = holder.streams.get(streamId2);
+        holder.streams.delete(streamId2);
         if (link3 !== void 0) {
           try {
-            await link3.close(streamId);
+            await link3.close(streamId2);
           } finally {
             releaseRetired(link3);
           }
@@ -105873,8 +106097,8 @@ var BorrowerRuntime = class {
     const existing = this.registered.get(hostId);
     if (existing === void 0) return;
     this.aggregate?.removeSource(hostId);
-    for (const [streamId, link3] of existing.holder.streams) {
-      void link3.close(streamId).catch(() => void 0);
+    for (const [streamId2, link3] of existing.holder.streams) {
+      void link3.close(streamId2).catch(() => void 0);
     }
     existing.holder.streams.clear();
     if (existing.transport?.release !== keepConnection?.release) {
@@ -106291,6 +106515,31 @@ var ClientModeRuntime = class {
     this.gatewaySwitch = new TypertGatewaySwitch(typertGateway);
     this.attentionFollow = new ClientAttentionFollow(logger2);
   }
+  async openPluginStream(ctx, deviceId, packageName2, endpoint, signal) {
+    if (!deviceId || deviceId.trim() !== deviceId || this.closed || this.host?.hostStatus().pairingHostOnly) {
+      throw new Error("Invalid plugin stream target");
+    }
+    const lifetime2 = new AbortController();
+    const dispose = ctx.effect(() => () => lifetime2.abort());
+    const combined = AbortSignal.any([lifetime2.signal, this.sessionLifetime.signal, ...signal ? [signal] : []]);
+    let remote;
+    const release = () => {
+      if (remote) this.releaseBorrowRemote(remote);
+      remote = void 0;
+      void dispose();
+    };
+    try {
+      combined.throwIfAborted();
+      remote = await this.acquireBorrowRemote(deviceId, combined);
+      if (remote.target.deviceId !== deviceId || !remote.features.pluginStream || this.peerSlots.get(deviceId)?.remote !== remote) {
+        throw new Error("Plugin stream unavailable");
+      }
+      return await connectPluginStream(remote.client, deviceId, packageName2, endpoint, combined, release);
+    } catch (error62) {
+      release();
+      throw error62;
+    }
+  }
   async connect(targetDeviceId, signal) {
     const lifetime2 = this.remoteLifetime.signal;
     const connectionSignal = signal === void 0 ? lifetime2 : AbortSignal.any([lifetime2, signal]);
@@ -106393,10 +106642,10 @@ var ClientModeRuntime = class {
     let acquiring;
     let generation = 0;
     const streams = /* @__PURE__ */ new Map();
-    const closeStream = async (streamId, entry2, signal = entry2.connection.signal) => {
+    const closeStream = async (streamId2, entry2, signal = entry2.connection.signal) => {
       if (entry2.closeSent) return;
       entry2.closeSent = true;
-      await entry2.connection.remote.client.rpc("model.share.close", { streamId }, signal).catch(() => void 0);
+      await entry2.connection.remote.client.rpc("model.share.close", { streamId: streamId2 }, signal).catch(() => void 0);
     };
     const releaseHeld = (remote, releaseSlot = true) => {
       const target3 = remote ?? held?.remote;
@@ -106484,7 +106733,7 @@ var ClientModeRuntime = class {
         );
         return response;
       },
-      copyImage: async (ref, streamId, signal) => {
+      copyImage: async (ref, streamId2, signal) => {
         const callGeneration = generation;
         const read = this.modelShareImageReader;
         if (read === void 0) {
@@ -106505,22 +106754,22 @@ var ClientModeRuntime = class {
         if (generation !== callGeneration) {
           throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
         }
-        let entry2 = streams.get(streamId);
+        let entry2 = streams.get(streamId2);
         if (entry2 === void 0) {
           entry2 = { connection, closeSent: false };
-          streams.set(streamId, entry2);
+          streams.set(streamId2, entry2);
         }
         const attachSignal = signal === void 0 ? entry2.connection.signal : AbortSignal.any([signal, entry2.connection.signal]);
         signal?.throwIfAborted();
         const result = await entry2.connection.remote.client.rpc("model.share.attach", {
-          streamId,
-          attachmentId: `${streamId}:${String(ref.attachmentId)}`,
+          streamId: streamId2,
+          attachmentId: `${streamId2}:${String(ref.attachmentId)}`,
           mediaType: stored.ref.mediaType,
           data: Buffer.from(stored.data).toString("base64")
         }, attachSignal);
         if (generation !== callGeneration) {
-          streams.delete(streamId);
-          void closeStream(streamId, entry2, this.sessionLifetime.signal);
+          streams.delete(streamId2);
+          void closeStream(streamId2, entry2, this.sessionLifetime.signal);
           throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
         }
         if (typeof result?.attachmentId !== "string") {
@@ -106565,23 +106814,23 @@ var ClientModeRuntime = class {
         }
         return parsed.data;
       },
-      drain: async (streamId, waitMs) => {
-        const entry2 = streams.get(streamId);
+      drain: async (streamId2, waitMs) => {
+        const entry2 = streams.get(streamId2);
         if (entry2 === void 0) throw new ClientModeError("TRANSPORT_CLOSED", "The borrowed-stream connection is unavailable.", true);
-        const response = modelShareChunkResponseSchema.parse(await entry2.connection.remote.client.rpc("model.share.chunk", { streamId, waitMs }, entry2.connection.signal));
-        if (response.streamId !== streamId) throw new ClientModeError("INVALID_MESSAGE", "The lending Host returned an unexpected stream id.");
+        const response = modelShareChunkResponseSchema.parse(await entry2.connection.remote.client.rpc("model.share.chunk", { streamId: streamId2, waitMs }, entry2.connection.signal));
+        if (response.streamId !== streamId2) throw new ClientModeError("INVALID_MESSAGE", "The lending Host returned an unexpected stream id.");
         return response;
       },
-      close: async (streamId) => {
-        const entry2 = streams.get(streamId);
-        streams.delete(streamId);
-        if (entry2 !== void 0) await closeStream(streamId, entry2);
+      close: async (streamId2) => {
+        const entry2 = streams.get(streamId2);
+        streams.delete(streamId2);
+        if (entry2 !== void 0) await closeStream(streamId2, entry2);
       },
       release: () => {
         generation += 1;
         acquiring?.controller.abort(new ClientModeError("CANCELLED", "The borrowed-stream connection was released."));
-        for (const [streamId, entry2] of streams) {
-          void closeStream(streamId, entry2, this.sessionLifetime.signal);
+        for (const [streamId2, entry2] of streams) {
+          void closeStream(streamId2, entry2, this.sessionLifetime.signal);
         }
         streams.clear();
         releaseHeld();
@@ -106764,8 +107013,8 @@ var ClientModeRuntime = class {
       }));
       signal.throwIfAborted();
       this.assertHostAuthorizationForDeviceDiscovery();
-      const failure4 = workers.find((result) => result.status === "rejected");
-      if (failure4?.status === "rejected") throw failure4.reason;
+      const failure5 = workers.find((result) => result.status === "rejected");
+      if (failure5?.status === "rejected") throw failure5.reason;
       devices.push(...resolved);
     }
     signal.throwIfAborted();
@@ -107275,8 +107524,8 @@ var ClientModeRuntime = class {
       this.codexStreamBridge.closeCodexStreams(previous?.client),
       previous === void 0 ? void 0 : this.unpinUiRemote(previous, true)
     ]);
-    const failure4 = results.find((result) => result.status === "rejected");
-    if (failure4?.status === "rejected") throw failure4.reason;
+    const failure5 = results.find((result) => result.status === "rejected");
+    if (failure5?.status === "rejected") throw failure5.reason;
   }
   async pluginRoute(route, body, signal) {
     const remote = this.connected;
@@ -107293,16 +107542,15 @@ var ClientModeRuntime = class {
       const sessionId = payload.sessionId;
       const data2 = typeof payload.data === "string" ? payload.data : void 0;
       const mode2 = remote.client.getStats().mode;
-      const limit = workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload, remote.features.maxUploadBytes);
+      const limit = workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload);
       if (typeof sessionId !== "string" || virtual === this.codexVirtual && !parseCodexSessionId(sessionId) || data2 === void 0 || request2.endpoint !== "file" && request2.endpoint !== "image") {
         throw new ClientModeError("INVALID_MESSAGE", "The remote upload is invalid.");
       }
       const checkSize = (oversized) => {
         if (!oversized) return;
-        const size2 = formatWorkspaceUploadBytes(limit);
-        const relay = (mode2 === "Relay" || mode2 === "TURN") && remote.features.maxUploadBytes === void 0;
-        const tiers = relay ? " Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support." : "";
-        throw new UploadSizeError(limit, relay, `The file exceeds the current upload limit of ${size2}.${tiers}`);
+        const size2 = limit === 1024 ** 3 ? "1 GiB" : `${limit / 1024 ** 2} MiB`;
+        const tiers = mode2 === "Relay" || mode2 === "TURN" ? " Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support." : "";
+        throw new UploadSizeError(limit, mode2 === "Relay" || mode2 === "TURN", `The file exceeds the current upload limit of ${size2}.${tiers}`);
       };
       checkSize(data2.length > Math.ceil(limit / 3) * 4);
       const assertCurrent = () => {
@@ -108102,8 +108350,8 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.peerSlots.clear();
     this.remoteLeases.clear();
     const results = await Promise.allSettled([...remotes].map((remote) => remote.client.close()));
-    const failure4 = results.find((result) => result.status === "rejected");
-    if (failure4?.status === "rejected") throw failure4.reason;
+    const failure5 = results.find((result) => result.status === "rejected");
+    if (failure5?.status === "rejected") throw failure5.reason;
   }
   onGatewayParallelConnections(gatewayBaseUrl, supported) {
     const gw = this.getOrCreateGatewayState(gatewayBaseUrl);
@@ -109906,12 +110154,12 @@ var DsBotFeedObserver = class {
       attempt = await this.consumeDsBotFeedStream(gateway, controller, iterator, attempt);
     } catch (error62) {
       if (!this.host.isClosed() && !controller.signal.aborted) {
-        const failure4 = gateway.failure(error62);
+        const failure5 = gateway.failure(error62);
         this.host.logger?.debug("ds-bot attention feed observer degraded", {
-          code: failure4.code,
+          code: failure5.code,
           attempt
         });
-        terminal = this.isTerminalDsBotError(failure4.code, attempt);
+        terminal = this.isTerminalDsBotError(failure5.code, attempt);
       }
     } finally {
       if (this.iterator === iterator) this.iterator = void 0;
@@ -110638,12 +110886,12 @@ var HarnessObserver = class {
       attempt = await this.consumeHarnessControlStream(controller, iterator, attempt);
     } catch (error62) {
       if (!this.host.isClosed() && !controller.signal.aborted) {
-        const failure4 = gateway.failure(error62);
+        const failure5 = gateway.failure(error62);
         this.host.logger?.debug("harness attention observer degraded", {
-          code: failure4.code,
+          code: failure5.code,
           attempt
         });
-        terminal = this.isTerminalHarnessError(failure4.code, attempt);
+        terminal = this.isTerminalHarnessError(failure5.code, attempt);
       }
     } finally {
       if (this.iterator === iterator) this.iterator = void 0;
@@ -112428,7 +112676,7 @@ var CodexApprovalTurnCoordinator = class {
     }
   }
   /** Synthesize live pending approvals for a newly attached stream without polluting `recentFrames`. */
-  async deliverPendingApprovals(connectionId, streamId, threadId) {
+  async deliverPendingApprovals(connectionId, streamId2, threadId) {
     const peer = this.deps.getPeer(connectionId);
     if (peer === void 0) return;
     const expired = this.expireApprovalsSync();
@@ -112443,7 +112691,7 @@ var CodexApprovalTurnCoordinator = class {
     const ownedByOtherLivePeer = turnOwner !== void 0 && turnOwner.connectionId !== connectionId && this.deps.hasPeer(turnOwner.connectionId);
     const liveApprovals = [...this.approvals.values()].filter((approval) => approval.threadId === threadId && (approval.ownerConnectionId === connectionId || approval.ownerConnectionId === null && !ownedByOtherLivePeer));
     for (const approval of liveApprovals) {
-      await peer.publishReplayFrame(streamId, {
+      await peer.publishReplayFrame(streamId2, {
         method: approval.method,
         params: approval.params
       });
@@ -114051,7 +114299,6 @@ var PeerTransferStore = class {
   encodeResponse(transferId2, response, validate2) {
     const responseBytes = new TextEncoder().encode(JSON.stringify(response));
     if (responseBytes.byteLength <= INLINE_TRANSFER_RESPONSE_BYTES) {
-      validate2?.();
       return { kind: "inline", response };
     }
     return this.storeResponse(transferId2, responseBytes, false, validate2);
@@ -114369,22 +114616,22 @@ var CodexPeerBridge = class {
     return false;
   }
   removeThreadSubscriptions(threadId) {
-    for (const [streamId, targetThreadId] of this.streams) {
-      if (targetThreadId === threadId) this.streams.delete(streamId);
+    for (const [streamId2, targetThreadId] of this.streams) {
+      if (targetThreadId === threadId) this.streams.delete(streamId2);
     }
-    for (const [streamId, opening] of this.openingStreams) {
-      if (opening.threadId === threadId) this.openingStreams.delete(streamId);
+    for (const [streamId2, opening] of this.openingStreams) {
+      if (opening.threadId === threadId) this.openingStreams.delete(streamId2);
     }
-    for (const [streamId, pending] of this.pendingOpens) {
+    for (const [streamId2, pending] of this.pendingOpens) {
       if (pending.threadId !== threadId) continue;
       pending.cancelled = true;
-      this.pendingOpens.delete(streamId);
+      this.pendingOpens.delete(streamId2);
     }
   }
-  async publishReplayFrame(streamId, frame) {
+  async publishReplayFrame(streamId2, frame) {
     this.requireOpen();
-    if (!await this.publishFrame({ streamId, frame })) {
-      this.logger?.warn("Skipped oversized buffered Codex frame during replay", { streamId, method: frame.method });
+    if (!await this.publishFrame({ streamId: streamId2, frame })) {
+      this.logger?.warn("Skipped oversized buffered Codex frame during replay", { streamId: streamId2, method: frame.method });
     }
   }
   async publishFrame(data2) {
@@ -114406,14 +114653,14 @@ var CodexPeerBridge = class {
   }
   async publishInbound(threadId, frame) {
     if (this.closed) return;
-    for (const [streamId, opening] of this.openingStreams) {
+    for (const [streamId2, opening] of this.openingStreams) {
       if (opening.threadId !== threadId) continue;
       const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
-      const bytes = encodeMessage(createEvent("codex.app.frame", { streamId, frame })).byteLength;
+      const bytes = encodeMessage(createEvent("codex.app.frame", { streamId: streamId2, frame })).byteLength;
       if (bytes > limit) {
-        if (opening.stagedImageBytes + bytes > MAX_IMAGE_FRAME_LENGTH || !imageFrameParts("codex.app.frame", { streamId, frame }, limit)) {
+        if (opening.stagedImageBytes + bytes > MAX_IMAGE_FRAME_LENGTH || !imageFrameParts("codex.app.frame", { streamId: streamId2, frame }, limit)) {
           opening.truncated = true;
-          this.logger?.warn("Skipped oversized live Codex frame while stream is opening", { streamId, method: frame.method });
+          this.logger?.warn("Skipped oversized live Codex frame while stream is opening", { streamId: streamId2, method: frame.method });
           continue;
         }
         opening.stagedImageBytes += bytes;
@@ -114424,14 +114671,14 @@ var CodexPeerBridge = class {
         opening.truncated = true;
       }
     }
-    const streamIds = [...this.streams.entries()].filter(([, targetThreadId]) => targetThreadId === threadId).map(([streamId]) => streamId);
-    for (const streamId of streamIds) {
-      const data2 = { streamId, frame };
+    const streamIds = [...this.streams.entries()].filter(([, targetThreadId]) => targetThreadId === threadId).map(([streamId2]) => streamId2);
+    for (const streamId2 of streamIds) {
+      const data2 = { streamId: streamId2, frame };
       if (!await this.publishFrame(data2)) {
-        this.streams.delete(streamId);
+        this.streams.delete(streamId2);
         void this.domain.releaseThread(threadId).catch(() => void 0);
-        await this.publish("codex.app.stream.closed", { streamId, reason: "failed" }).catch(() => void 0);
-        this.logger?.warn("Codex stream closed after oversized frame", { streamId });
+        await this.publish("codex.app.stream.closed", { streamId: streamId2, reason: "failed" }).catch(() => void 0);
+        this.logger?.warn("Codex stream closed after oversized frame", { streamId: streamId2 });
       }
     }
   }
@@ -114447,8 +114694,8 @@ var CodexPeerBridge = class {
   async failStreams(reason = "failed") {
     if (this.closed) return;
     const streamIds = this.clearStreamState();
-    await Promise.all(streamIds.map((streamId) => this.publish("codex.app.stream.closed", {
-      streamId,
+    await Promise.all(streamIds.map((streamId2) => this.publish("codex.app.stream.closed", {
+      streamId: streamId2,
       reason
     }).catch(() => void 0)));
   }
@@ -114457,8 +114704,8 @@ var CodexPeerBridge = class {
     this.closed = true;
     const streamIds = this.clearStreamState();
     const detach = this.domain.detachPeer(this.context.connectionId);
-    await Promise.all([detach, ...streamIds.map((streamId) => this.publish("codex.app.stream.closed", {
-      streamId,
+    await Promise.all([detach, ...streamIds.map((streamId2) => this.publish("codex.app.stream.closed", {
+      streamId: streamId2,
       reason: "peer-disconnected"
     }).catch(() => void 0))]);
   }
@@ -115956,10 +116203,10 @@ new file mode 100644
 async function readHandleBounded(handle, maxBytes2) {
   const chunks = [];
   let total = 0;
-  const chunkSize = 32 * 1024;
+  const chunkSize2 = 32 * 1024;
   while (total <= maxBytes2) {
     const remaining = maxBytes2 + 1 - total;
-    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
+    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize2, remaining));
     const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
     if (bytesRead === 0) break;
     chunks.push(buffer3.subarray(0, bytesRead));
@@ -117134,8 +117381,8 @@ var WorkspaceTurnDiffStore = class {
         return cached2;
       }
       const hash3 = createHash7("sha256");
-      const chunkSize = 32 * 1024;
-      const buf = Buffer.allocUnsafe(chunkSize);
+      const chunkSize2 = 32 * 1024;
+      const buf = Buffer.allocUnsafe(chunkSize2);
       const retainedChunks = [];
       let retainedBytes = 0;
       let totalBytes = 0;
@@ -117145,7 +117392,7 @@ var WorkspaceTurnDiffStore = class {
       while (true) {
         signal?.throwIfAborted();
         this.lifetime.signal.throwIfAborted();
-        const { bytesRead } = await handle.read(buf, 0, chunkSize, totalBytes);
+        const { bytesRead } = await handle.read(buf, 0, chunkSize2, totalBytes);
         if (bytesRead === 0) break;
         const slice = buf.subarray(0, bytesRead);
         hash3.update(slice);
@@ -119005,22 +119252,22 @@ var CodexRemoteDomain = class {
     return this.approvalsAndTurns.respond(connectionId, input4);
   }
   /** Synthesize live pending approvals for a newly attached stream without polluting `recentFrames`. */
-  deliverPendingApprovals(connectionId, streamId, threadId) {
-    return this.approvalsAndTurns.deliverPendingApprovals(connectionId, streamId, threadId);
+  deliverPendingApprovals(connectionId, streamId2, threadId) {
+    return this.approvalsAndTurns.deliverPendingApprovals(connectionId, streamId2, threadId);
   }
   /** Replay buffered real-time frames missed while no stream was subscribed. */
-  async replayBufferedFrames(connectionId, streamId, threadId) {
+  async replayBufferedFrames(connectionId, streamId2, threadId) {
     const peer = this.peers.get(connectionId);
     if (peer === void 0) return { count: 0, truncated: false };
     const permission = this.permissionPresets.get(threadId);
     if (permission) {
       const threadSettings = permission === "danger-full-access" ? { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } } : { approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } };
-      await peer.publishReplayFrame(streamId, {
+      await peer.publishReplayFrame(streamId2, {
         method: "thread/settings/updated",
         params: { threadId, threadSettings }
       });
     }
-    return this.frameBuffer.replayBufferedFrames(threadId, (frame) => peer.publishReplayFrame(streamId, frame));
+    return this.frameBuffer.replayBufferedFrames(threadId, (frame) => peer.publishReplayFrame(streamId2, frame));
   }
   rebufferOpeningFrames(threadId, frames, truncated) {
     if (frames.length === 0 || this.hasSubscriber(threadId)) return;
@@ -126705,12 +126952,12 @@ var AcpPeerBridge = class {
     }
     return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
   }
-  async followTool(streamId, sessionId, token, source, controller) {
+  async followTool(streamId2, sessionId, token, source, controller) {
     let reason = "completed";
     try {
       for await (const value of source) {
-        if (controller.signal.aborted || this.closed || this.streams.get(streamId)?.token !== token) break;
-        const data2 = { streamId, frame: { method: "dsh/workspaceTool", params: { value } } };
+        if (controller.signal.aborted || this.closed || this.streams.get(streamId2)?.token !== token) break;
+        const data2 = { streamId: streamId2, frame: { method: "dsh/workspaceTool", params: { value } } };
         const eventMessage = createEvent("agent.acp.frame", data2);
         const encodedEvent = encodeMessage(eventMessage);
         if (encodedEvent.byteLength > this.maxSecureMessageBytes()) throw new Error("Oversized workspace tool frame");
@@ -126720,11 +126967,11 @@ var AcpPeerBridge = class {
       reason = "failed";
     } finally {
       controller.abort();
-      if (this.streams.get(streamId)?.token === token) {
-        this.streams.delete(streamId);
-        this.toolControllers.delete(streamId);
+      if (this.streams.get(streamId2)?.token === token) {
+        this.streams.delete(streamId2);
+        this.toolControllers.delete(streamId2);
         this.maybeReleaseSession(sessionId);
-        if (!this.closed) await this.publish("agent.acp.stream.closed", { streamId, reason }).catch(() => void 0);
+        if (!this.closed) await this.publish("agent.acp.stream.closed", { streamId: streamId2, reason }).catch(() => void 0);
       }
     }
   }
@@ -126821,7 +127068,7 @@ var AcpPeerBridge = class {
   }
   async publishInbound(sessionId, frame, replayed = false, prepared) {
     if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
-    const streamIds = [...this.streams.entries()].filter(([id7, entry2]) => !this.toolControllers.has(id7) && entry2.sessionId === sessionId).map(([streamId]) => streamId);
+    const streamIds = [...this.streams.entries()].filter(([id7, entry2]) => !this.toolControllers.has(id7) && entry2.sessionId === sessionId).map(([streamId2]) => streamId2);
     if (streamIds.length === 0) {
       this.logger?.warn("Publishing ACP frame without an open stream; using session-scoped delivery", {
         method: frame.method
@@ -126831,9 +127078,9 @@ var AcpPeerBridge = class {
     const limit = this.maxSecureMessageBytes();
     const parts = inbound.encoded.bytes.byteLength <= limit ? [inbound] : encodeImageFrameParts("agent.acp.frame", inbound.data, limit);
     if (!parts) {
-      for (const streamId of streamIds) {
-        this.streams.delete(streamId);
-        await this.publish("agent.acp.stream.closed", { streamId, reason: "failed" }).catch(() => void 0);
+      for (const streamId2 of streamIds) {
+        this.streams.delete(streamId2);
+        await this.publish("agent.acp.stream.closed", { streamId: streamId2, reason: "failed" }).catch(() => void 0);
       }
       this.logger?.warn("ACP stream closed after oversized frame", { method: frame.method });
       throw new RpcError("RESPONSE_TOO_LARGE", "The ACP frame exceeds the secure channel limit.");
@@ -126865,8 +127112,8 @@ var AcpPeerBridge = class {
     } else {
       for (const sessionId of sessions) this.pendingReleaseSessions.delete(sessionId);
     }
-    await Promise.all(streamIds.map((streamId) => this.publish("agent.acp.stream.closed", {
-      streamId,
+    await Promise.all(streamIds.map((streamId2) => this.publish("agent.acp.stream.closed", {
+      streamId: streamId2,
       reason
     }).catch(() => void 0)));
   }
@@ -126883,8 +127130,8 @@ var AcpPeerBridge = class {
     }
     this.transfers.clear();
     this.domain.dropPeer(this.context.connectionId);
-    await Promise.all(streamIds.map((streamId) => this.publish("agent.acp.stream.closed", {
-      streamId,
+    await Promise.all(streamIds.map((streamId2) => this.publish("agent.acp.stream.closed", {
+      streamId: streamId2,
       reason: "peer-disconnected"
     }).catch(() => void 0)));
   }
@@ -130783,13 +131030,21 @@ var PluginControlRuntime = class {
     if (toggle) {
       const { packageName: packageName2, enabled, endpoints } = value;
       const live = this.host?.remoteRpcPlugins?.().find((item) => item.packageName === packageName2);
-      const listed = live?.endpoints ?? [];
-      if (typeof enabled !== "boolean" || !Array.isArray(endpoints) || (enabled ? !live : !live && !grants.some((item) => item.packageName === packageName2)) || listed.length !== endpoints.length || listed.some((endpoint, i) => endpoint !== endpoints[i])) {
+      const previous = grants.find((item) => item.packageName === packageName2)?.endpoints ?? [];
+      const stream = value.stream;
+      if (stream !== void 0 && (typeof stream !== "string" || !stream.startsWith("stream "))) {
+        throw new ClientModeError("INVALID_MESSAGE", "Invalid stream endpoint.");
+      }
+      const selected = (key) => stream === void 0 ? !key.startsWith("stream ") : key === stream;
+      const listed = live?.endpoints.filter(selected) ?? [];
+      if (typeof enabled !== "boolean" || !Array.isArray(endpoints) || (enabled ? !listed.length : !listed.length && !previous.some(selected)) || listed.length !== endpoints.length || listed.some((endpoint, i) => endpoint !== endpoints[i])) {
         throw new ClientModeError("RPC_PLUGIN_CHANGED", "Plugin methods changed. Refresh the settings before granting access.");
       }
       grants = grants.filter((grant) => grant.packageName !== packageName2);
-      if (packageName2 === "ds-bot") dsBotEnabled = enabled;
-      if (enabled && live) grants.push(...additionalPluginGrants(live));
+      if (stream === void 0 && packageName2 === "ds-bot") dsBotEnabled = enabled;
+      const retained = previous.filter((key) => !selected(key));
+      if (live && enabled) retained.push(...listed);
+      if (typeof packageName2 === "string") grants.push(...additionalPluginGrants({ packageName: packageName2, endpoints: retained }));
       allowlist = effective.remoteRpcAllowlist.filter((endpoint) => !listed.includes(endpoint));
     } else {
       if (!Array.isArray(value.remoteRpcAllowlist)) {
@@ -131025,8 +131280,8 @@ var PluginControlRuntime = class {
       await store.clear();
       if (role2 === "host" && this.host === void 0) await store.clearPairingArtifacts();
     }));
-    const failure4 = [...runtimes, ...stores].find((result) => result.status === "rejected");
-    if (failure4?.status === "rejected") throw failure4.reason;
+    const failure5 = [...runtimes, ...stores].find((result) => result.status === "rejected");
+    if (failure5?.status === "rejected") throw failure5.reason;
     if (this.client !== void 0 && !this.host?.hostStatus?.()?.pairingHostOnly) {
       await this.client.syncIdentityIfStarted?.();
     }
@@ -132877,14 +133132,13 @@ var openParams = scope2.extend({ name: external_exports.string().min(1), totalBy
 var chunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.string().min(1).max(Math.ceil(WORKSPACE_UPLOAD_CHUNK / 3) * 4) }).strict();
 var binaryChunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.instanceof(Uint8Array).refine((data2) => data2.byteLength > 0 && data2.byteLength <= BINARY_UPLOAD_CHUNK_BYTES) }).strict();
 var WorkspaceUploadHost = class {
-  constructor(resolveRoot, ttlMs = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false, maxUploadBytes = () => void 0) {
+  constructor(resolveRoot, ttlMs = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false) {
     this.resolveRoot = resolveRoot;
     this.ttlMs = ttlMs;
     this.transportMode = transportMode;
     this.now = now;
     this.budget = budget;
     this.memberRelayUpload = memberRelayUpload;
-    this.maxUploadBytes = maxUploadBytes;
     this.timer = setInterval(() => {
       void this.serialize(() => this.expire()).catch(() => void 0);
     }, Math.min(ttlMs, 3e4));
@@ -132898,7 +133152,7 @@ var WorkspaceUploadHost = class {
   closed = false;
   call(method, input4) {
     return this.serialize(async () => {
-      if (this.closed) throw failure3("UPLOAD_CLOSED");
+      if (this.closed) throw failure4("UPLOAD_CLOSED");
       await this.expire();
       try {
         switch (method) {
@@ -132913,19 +133167,19 @@ var WorkspaceUploadHost = class {
           case "workspace.upload.abort": {
             const p = scope2.parse(input4);
             const upload = this.uploads.get(p.uploadId);
-            if (upload && upload.sessionId !== p.sessionId) throw failure3("UPLOAD_NOT_FOUND");
+            if (upload && upload.sessionId !== p.sessionId) throw failure4("UPLOAD_NOT_FOUND");
             if (upload) await this.discard(p.uploadId, upload);
             return { aborted: true };
           }
           default:
-            throw failure3("METHOD_NOT_FOUND");
+            throw failure4("METHOD_NOT_FOUND");
         }
       } catch (error62) {
         const p = scope2.safeParse(input4 && typeof input4 === "object" ? { sessionId: input4.sessionId, uploadId: input4.uploadId } : input4);
         const upload = p.success ? this.uploads.get(p.data.uploadId) : void 0;
         if (p.success && upload?.sessionId === p.data.sessionId) await this.discard(p.data.uploadId, upload);
         if (error62 instanceof external_exports.ZodError || error62 instanceof RpcError) throw error62;
-        throw failure3("UPLOAD_FAILED");
+        throw failure4("UPLOAD_FAILED");
       }
     });
   }
@@ -132945,16 +133199,16 @@ var WorkspaceUploadHost = class {
   }
   async begin(input4) {
     const p = openParams.parse(input4);
-    if (p.totalBytes > workspaceUploadMaxBytes(this.transportMode(), this.memberRelayUpload(), this.maxUploadBytes())) throw failure3("UPLOAD_LIMIT");
-    if (!validName(p.name)) throw failure3("UPLOAD_INVALID_NAME");
-    if (this.uploads.has(p.uploadId) || this.completed.has(p.uploadId)) throw failure3("UPLOAD_ID_IN_USE");
-    if (this.uploads.size >= 2) throw failure3("UPLOAD_LIMIT");
+    if (p.totalBytes > workspaceUploadMaxBytes(this.transportMode(), this.memberRelayUpload())) throw failure4("UPLOAD_LIMIT");
+    if (!validName(p.name)) throw failure4("UPLOAD_INVALID_NAME");
+    if (this.uploads.has(p.uploadId) || this.completed.has(p.uploadId)) throw failure4("UPLOAD_ID_IN_USE");
+    if (this.uploads.size >= 2) throw failure4("UPLOAD_LIMIT");
     const sourceRoot = await this.sessionRoot(p.sessionId);
     this.assertLive();
-    if (!sourceRoot || !isAbsolute14(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (!sourceRoot || !isAbsolute14(sourceRoot)) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
     const root2 = await realpath10(sourceRoot);
     const directory = await stat13(root2);
-    if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (!directory.isDirectory()) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
     const temp = join21(root2, `.dsh-upload-${randomUUID24()}.part`);
     let handle;
@@ -132988,16 +133242,16 @@ var WorkspaceUploadHost = class {
   async append(input4, binary = false) {
     const p = binary ? binaryChunkParams.parse(input4) : chunkParams.parse(input4);
     const upload = this.requireUpload(p);
-    if (binary !== (upload.encoding === "binary-v1")) throw failure3("UPLOAD_INVALID_CHUNK");
+    if (binary !== (upload.encoding === "binary-v1")) throw failure4("UPLOAD_INVALID_CHUNK");
     const data2 = decodeChunk(p.data);
-    if (p.offset !== upload.received) throw failure3("UPLOAD_INVALID_CHUNK");
-    if (data2.length > upload.totalBytes - upload.received) throw failure3("UPLOAD_INVALID_CHUNK");
+    if (p.offset !== upload.received) throw failure4("UPLOAD_INVALID_CHUNK");
+    if (data2.length > upload.totalBytes - upload.received) throw failure4("UPLOAD_INVALID_CHUNK");
     await this.validateRoot(upload, this.authorityExpired(upload));
     await upload.reservation.checkDisk();
     let written = 0;
     while (written < data2.length) {
       const result = await upload.handle.write(data2, written, data2.length - written, upload.received + written);
-      if (!result.bytesWritten) throw failure3("UPLOAD_FAILED");
+      if (!result.bytesWritten) throw failure4("UPLOAD_FAILED");
       written += result.bytesWritten;
     }
     this.assertLive();
@@ -133010,16 +133264,16 @@ var WorkspaceUploadHost = class {
     const p = scope2.parse(input4);
     const prior = this.completed.get(p.uploadId);
     if (prior) {
-      if (prior.sessionId !== p.sessionId) throw failure3("UPLOAD_NOT_FOUND");
+      if (prior.sessionId !== p.sessionId) throw failure4("UPLOAD_NOT_FOUND");
       return prior.result;
     }
     const upload = this.requireUpload(p);
-    if (upload.received !== upload.totalBytes) throw failure3("UPLOAD_INCOMPLETE");
+    if (upload.received !== upload.totalBytes) throw failure4("UPLOAD_INCOMPLETE");
     await this.validateRoot(upload);
     await upload.handle.sync();
     const original = await upload.handle.stat();
     const temp = await lstat7(upload.temp);
-    if (!temp.isFile() || temp.dev !== original.dev || temp.ino !== original.ino || temp.size !== upload.totalBytes) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+    if (!temp.isFile() || temp.dev !== original.dev || temp.ino !== original.ino || temp.size !== upload.totalBytes) throw failure4("UPLOAD_WORKSPACE_CHANGED");
     const extension3 = extname(upload.name);
     const stem = upload.name.slice(0, upload.name.length - extension3.length);
     for (let suffix = 0; suffix < 1e4; suffix++) {
@@ -133038,15 +133292,15 @@ var WorkspaceUploadHost = class {
       await this.discard(p.uploadId, upload);
       return result;
     }
-    throw failure3("UPLOAD_NAME_CONFLICT");
+    throw failure4("UPLOAD_NAME_CONFLICT");
   }
   requireUpload(p) {
     const upload = this.uploads.get(p.uploadId);
-    if (!upload || upload.sessionId !== p.sessionId) throw failure3("UPLOAD_NOT_FOUND");
+    if (!upload || upload.sessionId !== p.sessionId) throw failure4("UPLOAD_NOT_FOUND");
     return upload;
   }
   assertLive() {
-    if (this.closed) throw failure3("UPLOAD_CLOSED");
+    if (this.closed) throw failure4("UPLOAD_CLOSED");
   }
   async sessionRoot(sessionId) {
     const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15e3)]);
@@ -133056,7 +133310,7 @@ var WorkspaceUploadHost = class {
       return await Promise.race([
         this.resolveRoot(sessionId, signal),
         new Promise((_, reject) => {
-          onAbort = () => reject(failure3(this.closed ? "UPLOAD_CLOSED" : "UPLOAD_TIMEOUT"));
+          onAbort = () => reject(failure4(this.closed ? "UPLOAD_CLOSED" : "UPLOAD_TIMEOUT"));
           signal.addEventListener("abort", onAbort, { once: true });
           if (signal.aborted) onAbort();
         })
@@ -133074,17 +133328,17 @@ var WorkspaceUploadHost = class {
     return this.now() - upload.authorityCheckedAt >= WORKSPACE_UPLOAD_AUTHORITY_TTL_MS || upload.received - upload.authorityBytes >= WORKSPACE_UPLOAD_AUTHORITY_BYTES;
   }
   async validateRoot(upload, recheckAuthority = true) {
-    if (upload.totalBytes > workspaceUploadMaxBytes(this.transportMode(), this.memberRelayUpload(), this.maxUploadBytes())) throw failure3("UPLOAD_LIMIT");
+    if (upload.totalBytes > workspaceUploadMaxBytes(this.transportMode(), this.memberRelayUpload())) throw failure4("UPLOAD_LIMIT");
     if (recheckAuthority) {
       const current = await this.sessionRoot(upload.sessionId);
       this.assertLive();
-      if (current !== upload.sourceRoot || await realpath10(current) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+      if (current !== upload.sourceRoot || await realpath10(current) !== upload.root) throw failure4("UPLOAD_WORKSPACE_CHANGED");
       upload.authorityCheckedAt = this.now();
       upload.authorityBytes = upload.received;
     }
-    if (await realpath10(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+    if (await realpath10(upload.root) !== upload.root) throw failure4("UPLOAD_WORKSPACE_CHANGED");
     const directory = await stat13(upload.root);
-    if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+    if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure4("UPLOAD_WORKSPACE_CHANGED");
   }
   async discard(id7, upload) {
     this.uploads.delete(id7);
@@ -133104,14 +133358,14 @@ var WorkspaceUploadHost = class {
     for (const [id7, entry2] of this.completed) if (entry2.touched <= cutoff) this.completed.delete(id7);
   }
 };
-function failure3(code) {
+function failure4(code) {
   return new RpcError(code, "The workspace upload could not be completed.");
 }
 function decodeChunk(value) {
   const data2 = typeof value === "string" ? Buffer.from(value, "base64") : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
   const limit = typeof value === "string" ? WORKSPACE_UPLOAD_CHUNK : BINARY_UPLOAD_CHUNK_BYTES;
-  if (data2.length === 0 || data2.length > limit) throw failure3("UPLOAD_INVALID_CHUNK");
-  if (typeof value === "string" && data2.toString("base64") !== value) throw failure3("UPLOAD_INVALID_CHUNK");
+  if (data2.length === 0 || data2.length > limit) throw failure4("UPLOAD_INVALID_CHUNK");
+  if (typeof value === "string" && data2.toString("base64") !== value) throw failure4("UPLOAD_INVALID_CHUNK");
   return data2;
 }
 function validName(name2) {
@@ -133200,7 +133454,7 @@ var ConnectionController = class {
       throw new ConnectionRejectedError("PEER_IDENTITY_MISMATCH", "The peer identity does not match local trust.");
     }
     const router = this.createRouter(
-      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, maxUploadBytes: () => channel.maxUploadBytes, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
+      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       (message, encoded) => this.sendTo(connectionId, channel, message, encoded)
     );
     const connection = {
@@ -133466,7 +133720,8 @@ function normalizeRpcRouterOptions(first2, ...rest) {
     workspaceGit,
     attention,
     enableLargeSecureMessages,
-    modelShare
+    modelShare,
+    pluginStream
   ] = [first2, ...rest];
   return finalizeOptions({
     maxPending,
@@ -133489,7 +133744,8 @@ function normalizeRpcRouterOptions(first2, ...rest) {
     workspaceGit,
     attention,
     enableLargeSecureMessages,
-    modelShare
+    modelShare,
+    pluginStream
   });
 }
 
@@ -133955,6 +134211,7 @@ function collectPeerFeatureCapabilities(deps) {
   if (deps.dshWeb?.supportsServices()) extras.push(DSH_WEB_SERVICE_CAPABILITY);
   if (deps.transportUpgrade !== void 0) extras.push(TRANSPORT_UPGRADE_CAPABILITY);
   if (deps.attention !== void 0) extras.push(ATTENTION_INBOX_CAPABILITY);
+  if (deps.pluginStream) extras.push("plugin.stream.v1");
   if (deps.modelShare !== void 0) extras.push(MODEL_SHARE_CAPABILITY);
   return extras;
 }
@@ -134035,6 +134292,7 @@ function buildTransportRoutes(deps) {
     ["dsh.web.lan.direct.open", (params) => requireFeature(deps.lanWeb, "LAN Web is unavailable.").open(params)],
     ["dsh.web.lan.direct.close", (params) => requireFeature(deps.lanWeb, "LAN Web is unavailable.").close(params)],
     ["loopback.call", (params) => requireFeature(deps.loopback, "Loopback preview is unavailable on this Host.").call(params)],
+    ["plugin.stream", (params) => requireFeature(deps.pluginStream, "Plugin streams unavailable.").call(params)],
     ["plugin.route.call", (params) => requireFeature(deps.pluginRoute, "This Host cannot forward local plugin routes.").call(params)],
     ["remote.transport.upgrade.offer", (params) => requireTransportUpgrade(deps).offer(params)],
     ["remote.transport.upgrade.ice", (params) => requireTransportUpgrade(deps).addIce(params)],
@@ -134080,6 +134338,7 @@ var RpcRouter = class {
     this.deps.loopback?.closeAll();
     this.deps.sessionTransfer?.close();
     this.deps.modelShare?.closeAll();
+    this.deps.pluginStream?.closeAll();
     await Promise.all([
       this.deps.harnessRemote?.closeAll(),
       this.deps.codex?.closeAll(),
@@ -134922,7 +135181,6 @@ var HostServerConnection = class {
     });
     const tunnel = {
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
-      maxUploadBytes: payload.maxUploadBytes,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : void 0,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
       connectionId: payload.connectionId,
@@ -135851,9 +136109,6 @@ var ServerNoiseChannel = class {
   get memberRelayUpload() {
     return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now();
   }
-  get maxUploadBytes() {
-    return this.tunnel.maxUploadBytes;
-  }
   sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes);
   security;
   peerDeviceId;
@@ -136157,7 +136412,7 @@ function requireHelloAck(value) {
 }
 function requireConnectIncoming(value) {
   const payload = requireObject(value);
-  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" || !Array.isArray(payload.preferredTransports) || payload.maxUploadBytes !== void 0 && (typeof payload.maxUploadBytes !== "number" || !Number.isSafeInteger(payload.maxUploadBytes) || payload.maxUploadBytes <= 0 || payload.maxUploadBytes > MAX_WORKSPACE_UPLOAD_BYTES)) {
+  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" || !Array.isArray(payload.preferredTransports)) {
     throw new ControlConnectionError("INVALID_MESSAGE", "connect.incoming payload is invalid.");
   }
   return payload;
@@ -137388,7 +137643,7 @@ var HarnessRemoteBridge = class {
   lifetime = new AbortController();
   workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true, { additional: false }),
-    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.(), this.workspaceReadTransport?.maxUploadBytes?.()),
+    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
     (office, args) => this.call({ endpoint: office + "/render", payload: { args: { ...args, priority: "foreground" } } }, true, { additional: false })
   );
   streams = /* @__PURE__ */ new Map();
@@ -137484,7 +137739,6 @@ var HarnessRemoteBridge = class {
     if (this.codexWorkspace !== void 0) {
       try {
         codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(6e4));
-        if (codexResult !== void 0) this.completeWorkspaceResponseGuard(params, codexResult)?.();
       } catch (error62) {
         if (reservation !== void 0) {
           this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: error62 instanceof RpcError ? error62.code : "FAILED", message: "", details: {} } }, reservation);
@@ -137635,7 +137889,7 @@ var HarnessRemoteBridge = class {
         this.compactHistoryEnabled && ["session/page", "session/events", "session/history", "subagent/history"].includes(params.endpoint) ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== "session/events") : filteredResult,
         binaryWorkspaceRead
       );
-      this.completeWorkspaceResponseGuard({ ...params, payload: nativePayload }, wireResult)?.();
+      this.completeWorkspaceResponseGuard(params, wireResult)?.();
       return reservation === void 0 ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation);
     } catch (error62) {
       if (promptSessionId !== void 0) {
@@ -137772,21 +138026,17 @@ var HarnessRemoteBridge = class {
   }
   completeWorkspaceResponseGuard(request2, response) {
     const office = OFFICE_RENDER_ENDPOINTS.has(request2.endpoint);
-    const args = typertArgsEnvelope(record14(request2.payload));
-    if (!office && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(args))) return;
-    if (request2.endpoint === "workspaceFiles/readBytes" && !isDshV022OrNewer(this.harnessVersion) && this.resolveWorkspaceRoot !== void 0 && !this.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return;
+    if (!office && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(typertArgsEnvelope(record14(request2.payload))))) return;
     if (!response.ok || !isJsonRecord(response.value)) return;
     const { data: data2 } = response.value;
     if (typeof data2 !== "string" && !isBinary(data2)) return;
-    const dataBytes = typeof data2 === "string" ? Buffer.byteLength(data2, "base64") : data2.byteLength;
-    const reportedBytes = typeof response.value.bytes === "number" && Number.isSafeInteger(response.value.bytes) && response.value.bytes >= 0 ? response.value.bytes : 0;
-    const bytes = Math.max(dataBytes, reportedBytes);
+    const bytes = typeof data2 === "string" ? Buffer.byteLength(data2, "base64") : data2.byteLength;
     return () => this.assertCompleteWorkspaceReadSize(bytes, office);
   }
   assertCompleteWorkspaceReadSize(bytes, office = false) {
     const mode2 = this.workspaceReadTransport?.mode?.();
     const member = this.workspaceReadTransport?.member?.();
-    const networkLimit = workspaceUploadMaxBytes(mode2, member, this.workspaceReadTransport?.maxUploadBytes?.());
+    const networkLimit = workspaceUploadMaxBytes(mode2, member);
     const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit);
     if (bytes > limit) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
@@ -138038,9 +138288,9 @@ var HarnessRemoteBridge = class {
       yield frame;
     }
   }
-  async pump(streamId, source, signal, historyFollow = false, transferFrames = false, forwardedEvents = false, sessionId) {
+  async pump(streamId2, source, signal, historyFollow = false, transferFrames = false, forwardedEvents = false, sessionId) {
     let reason = "completed";
-    let failure4;
+    let failure5;
     let closedNotified = false;
     const notifyClosed = () => {
       if (!forwardedEvents || closedNotified) return;
@@ -138104,7 +138354,7 @@ var HarnessRemoteBridge = class {
           }
         }
         const frame = {
-          streamId,
+          streamId: streamId2,
           hasValue: true,
           ...value === void 0 ? {} : { value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value, this.filterHistoryTools) : value }
         };
@@ -138120,17 +138370,17 @@ var HarnessRemoteBridge = class {
       if (signal.aborted) reason = "cancelled";
     } catch (error62) {
       reason = signal.aborted ? "cancelled" : "failed";
-      if (!signal.aborted) failure4 = this.gateway.failure(error62);
+      if (!signal.aborted) failure5 = this.gateway.failure(error62);
     } finally {
       if (forwardedEvents) {
         signal.removeEventListener("abort", notifyClosed);
         notifyClosed();
       }
-      this.streams.delete(streamId);
+      this.streams.delete(streamId2);
       await this.publish("harness.remote.stream.closed", {
-        streamId,
+        streamId: streamId2,
         reason,
-        ...failure4 === void 0 ? {} : { failure: failure4 }
+        ...failure5 === void 0 ? {} : { failure: failure5 }
       }).catch(() => void 0);
     }
   }
@@ -138440,7 +138690,7 @@ function isPathOutside3(rel) {
 }
 function isCompleteWorkspaceRead2(args) {
   const options = isRecord32(args.options) ? args.options : void 0;
-  return !("range" in args || "offset" in args || "length" in args || "limit" in args || options !== void 0 && "range" in options);
+  return !("range" in args || "offset" in args || "length" in args || options !== void 0 && "range" in options);
 }
 function byteOrLineRange2(args) {
   const options = isRecord32(args.options) ? args.options : void 0;
@@ -141673,7 +141923,7 @@ var HostPluginRuntime = class {
         this.attention.createHarnessBridgeObserver(),
         this.sessionListCache,
         this.turnDiff,
-        { mode: context.transportMode, member: context.memberRelayUpload, maxUploadBytes: context.maxUploadBytes },
+        { mode: context.transportMode, member: context.memberRelayUpload },
         this.readArchivedSessionIds,
         void 0,
         () => this.remoteRpcAllowlist,
@@ -141725,7 +141975,7 @@ var HostPluginRuntime = class {
         (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
         (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
         lookupHarnessSessionRoot
-      ), void 0, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload, context.maxUploadBytes);
+      ), void 0, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload);
       const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
         peerGateway,
         () => harnessSessionGeneration(this.harnessVersion) === "v3",
@@ -141745,7 +141995,7 @@ var HostPluginRuntime = class {
         this.logger,
         void 0,
         harnessRemote,
-        () => this.transportCapabilities(peerGateway, context.memberRelayUpload?.(), context.maxUploadBytes?.()),
+        () => this.transportCapabilities(peerGateway, context.memberRelayUpload?.()),
         codex,
         cursor3,
         // Handles and their lifetime belong to this connection; only policy is shared.
@@ -141772,12 +142022,24 @@ var HostPluginRuntime = class {
           (event2) => send(createEvent("attention.follow.event", event2))
         ),
         context.enableLargeSecureMessages,
-        this.modelShareFactory?.(context.peerDeviceId, this.identity?.deviceId)
+        this.modelShareFactory?.(context.peerDeviceId, this.identity?.deviceId),
+        catalog && this.identity ? new PluginStreamPeer(
+          catalog,
+          () => this.remoteRpcAllowlist,
+          this.identity.deviceId,
+          context.peerDeviceId,
+          (frame) => send(createEvent("plugin.stream.frame", frame)),
+          () => !!context.peerIdentityKey && this.identities.isTrusted(context.peerDeviceId, context.peerIdentityKey)
+        ) : void 0
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
       this.serverApi = new HostServerApi(config2.serverUrl, new ServerCredentialStore(identities.directory), fetch, "host", config2.httpServerAllowlist);
     }
+  }
+  registerPluginStream(ctx, endpoint, handler) {
+    if (!this.rpcCatalog) throw new Error("Plugin streams unavailable");
+    return this.rpcCatalog.register(ctx, endpoint, handler);
   }
   connections;
   terminalOwners = /* @__PURE__ */ new Map();
@@ -141846,6 +142108,7 @@ var HostPluginRuntime = class {
     this.config.remoteRpcPluginGrants = grants;
     this.config.dsBotEnabled = dsBotEnabled;
     this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog, dsBotEnabled);
+    this.rpcCatalog?.revalidateStreams();
   }
   setLoopbackPorts(ports) {
     this.loopbackPorts = [...ports];
@@ -142145,9 +142408,9 @@ var HostPluginRuntime = class {
   async codexCloseStream(input4) {
     const peer = this.localCodexPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
-    if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Codex stream is required.");
-    return { closed: false, streamId };
+    const streamId2 = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    if (streamId2 === void 0) throw new RpcError("INVALID_MESSAGE", "A Codex stream is required.");
+    return { closed: false, streamId: streamId2 };
   }
   acpStatus() {
     return this.acp.status();
@@ -142168,9 +142431,9 @@ var HostPluginRuntime = class {
   async acpCloseStream(input4) {
     const peer = this.localAcpPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
-    if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Cursor stream is required.");
-    return { closed: false, streamId };
+    const streamId2 = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    if (streamId2 === void 0) throw new RpcError("INVALID_MESSAGE", "A Cursor stream is required.");
+    return { closed: false, streamId: streamId2 };
   }
   async close() {
     if (this.closed) return;
@@ -142267,11 +142530,9 @@ var HostPluginRuntime = class {
     }
     return capabilities;
   }
-  async transportCapabilities(gateway, memberRelayUpload = false, maxUploadBytes) {
+  async transportCapabilities(gateway, memberRelayUpload = false) {
     const capabilities = this.hostCapabilities();
     if (memberRelayUpload) capabilities.push(MEMBER_RELAY_UPLOAD_CAPABILITY);
-    const relayMax = maxUploadBytes === void 0 ? void 0 : workspaceUploadRelayMaxCapability(maxUploadBytes);
-    if (relayMax !== void 0) capabilities.push(relayMax);
     if (gateway?.supportsCarrier !== true) return capabilities;
     let result;
     try {
@@ -143744,10 +144005,10 @@ function apply(ctx, entry2 = void 0) {
           true,
           pendingLogStore
         );
-        const failure4 = storageError ?? configError;
-        if (failure4 !== void 0) {
-          pendingLogger.error("Remote plugin startup failed", safeStartupError(failure4));
-          control.setStartupFailure(failure4, { storageAvailable: storageError === void 0 });
+        const failure5 = storageError ?? configError;
+        if (failure5 !== void 0) {
+          pendingLogger.error("Remote plugin startup failed", safeStartupError(failure5));
+          control.setStartupFailure(failure5, { storageAvailable: storageError === void 0 });
         }
         const dispose = mountControlRoute(runtimeContext, control, connection, (error62) => {
           pendingLogger.error("Remote control route registration failed", safeStartupError(error62));
@@ -143793,11 +144054,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
   ));
   let defaultIdentityDirectory = new IdentityStore().directory;
   let storageAvailable = false;
-  const handleEarlyFailure = async (failure4) => {
-    logger2.error("Remote plugin startup failed", safeStartupError(failure4));
+  const handleEarlyFailure = async (failure5) => {
+    logger2.error("Remote plugin startup failed", safeStartupError(failure5));
     if (connection === void 0) {
       await logStore.flush();
-      throw failure4;
+      throw failure5;
     }
     if (!isFiberActive(ctx)) {
       await logStore.flush();
@@ -143814,7 +144075,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       storageAvailable,
       logStore
     );
-    control.setStartupFailure(failure4, { storageAvailable });
+    control.setStartupFailure(failure5, { storageAvailable });
     mountControlEffect(ctx, control, connection, logStore, logger2, "ds-harness-remote startup failure control");
   };
   let config2;
@@ -144112,8 +144373,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         }
         teardownModelShareCoordinators();
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()]);
-        const failure4 = shutdown.find((result) => result.status === "rejected");
-        if (failure4?.status === "rejected") throw failure4.reason;
+        const failure5 = shutdown.find((result) => result.status === "rejected");
+        if (failure5?.status === "rejected") throw failure5.reason;
         if (closed) throw new Error("Remote plugin is closed");
         defaultIdentityDirectory = await prepareDefaultIdentityDirectory();
         controlRuntime?.setIdentityDirectory(defaultIdentityDirectory);

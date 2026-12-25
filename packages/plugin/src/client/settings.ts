@@ -844,7 +844,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const draftEndpoints = remoteRpcAllowlistDraft.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
     const remoteRpcAllowlistDirty = draftEndpoints.join('\n') !== remoteRpcAllowlist.join('\n')
     const rpcDisabled = busy || remoteRpcAllowlistBusy || !writable
-    const updateRemoteRpc = async (action: 'save' | 'refresh' | { plugin: RemoteRpcPlugin; enabled: boolean }): Promise<void> => {
+    const updateRemoteRpc = async (action: 'save' | 'refresh' | { plugin: RemoteRpcPlugin; enabled: boolean; stream?: string }): Promise<void> => {
       if (busy || remoteRpcAllowlistBusy || (action !== 'refresh' && !writable)) return
       setRemoteRpcAllowlistBusy(true)
       setRpcError(undefined)
@@ -852,7 +852,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       try {
         const view = action === 'refresh' ? await props.control<PluginSettingsView>('settings.get')
           : action === 'save' ? await props.control<PluginSettingsView>('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: draftEndpoints })
-          : await props.control<PluginSettingsView>('settings.remoteRpcPlugin.set', { ...action.plugin, enabled: action.enabled })
+          : await props.control<PluginSettingsView>('settings.remoteRpcPlugin.set', { ...action.plugin, enabled: action.enabled, stream: action.stream })
         if (action !== 'refresh' || !remoteRpcAllowlistDirty) remoteRpcAllowlistDraftEdited.current = false
         applyView(view)
         if (action === 'save') setNotice({ key: 'remoteRpcAllowlistSaved' })
@@ -891,9 +891,20 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     }
     const rpcCount = remoteRpcAllowlist.length + grants.reduce((count, grant) => count + grant.endpoints.length, 0)
     let enabledPlugins = 0
-    const rpcPluginRows = plugins.map(plugin => {
+    const rpcPluginRows = plugins.flatMap(item => {
+      const saved = grants.find(grant => grant.packageName === item.packageName)?.endpoints ?? []
+      const streams = [...new Set([...item.endpoints, ...saved].filter(key => key.startsWith('stream ')))]
+      const ordinary = (key: string) => !key.startsWith('stream ')
+      const scopes: (string | undefined)[] = streams
+      if (item.endpoints.some(ordinary) || saved.some(ordinary)) scopes.unshift(undefined)
+      return scopes.map(stream => ({ item, stream }))
+    }).map(({ item, stream }) => {
+      const selected = (key: string) => stream === undefined ? !key.startsWith('stream ') : key === stream
+      const plugin = { packageName: item.packageName, endpoints: item.endpoints.filter(selected) }
       const { packageName, endpoints } = plugin
-      const grant = grants.find(item => item.packageName === packageName)
+      const saved = grants.find(item => item.packageName === packageName)?.endpoints.filter(selected)
+      const grant = saved?.length ? { endpoints: saved } : undefined
+      const label = stream ? packageName + ' · ' + stream : packageName
       const allowed = endpoints.filter(endpoint =>
         (endpoint === BOT_ENDPOINT && packageName === 'ds-bot' && settingsView?.config.dsBotEnabled === true)
         || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint))
@@ -903,14 +914,14 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       const visible = enabled ? allowed : endpoints
       const counts = new Map<string, number>()
       for (const key of visible) {
-        const kind = key.startsWith('fetch ') ? 'Fetch' : key.startsWith('web ') ? 'WebServer' : 'RPC'
+        const kind = stream ? 'Stream' : key.startsWith('fetch ') ? 'Fetch' : key.startsWith('web ') ? 'WebServer' : 'RPC'
         counts.set(kind, (counts.get(kind) ?? 0) + 1)
       }
       if (enabled) enabledPlugins++
       const disabled = rpcDisabled || remoteRpcAllowlistDirty
-      return React.createElement('div', { className: 'dshRemoteRpcRow', key: packageName },
+      return React.createElement('div', { className: 'dshRemoteRpcRow', key: label },
         React.createElement('div', { className: 'dshRemoteRpcMethods' },
-          React.createElement('strong', null, packageName),
+          React.createElement('strong', null, label),
           visible.length > 0
             ? React.createElement('details', { className: 'dshRemoteRpcAdvanced' },
               React.createElement('summary', null, settingsChevron,
@@ -924,12 +935,12 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
             React.createElement('code', null, pending.join(' · ')),
             React.createElement('button', {
               type: 'button', className: 'dshRemoteAcpActionBtn isConfigure', disabled,
-              onClick: () => void updateRemoteRpc({ plugin, enabled: true }),
+              onClick: () => void updateRemoteRpc({ plugin, stream, enabled: true }),
             }, t('remoteRpcGrantAll'))) : null),
         React.createElement('input', {
           type: 'checkbox', role: 'switch', className: 'dshRemoteSwitch',
-          'aria-label': packageName, checked: enabled, disabled,
-          onChange: (event: Event) => void updateRemoteRpc({ plugin, enabled: (event.target as HTMLInputElement).checked }),
+          'aria-label': label, checked: enabled, disabled,
+          onChange: (event: Event) => void updateRemoteRpc({ plugin, stream, enabled: (event.target as HTMLInputElement).checked }),
         }))
     })
 
@@ -970,7 +981,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
 
     const remoteRpcAllowlistSetting = React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
       settingsSummary(t('remoteRpcPlugins'), t('remoteRpcPluginHint'),
-        plugins.length ? `${enabledPlugins}/${plugins.length}` : undefined),
+        rpcPluginRows.length ? `${enabledPlugins}/${rpcPluginRows.length}` : undefined),
       React.createElement('div', { className: 'dshRemoteRpcAccess' },
         React.createElement('div', { className: 'dshRemoteRpcFooter' },
           React.createElement('p', { role: 'note' }, t('remoteRpcAllowlistRisk')),

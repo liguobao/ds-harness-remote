@@ -1,3 +1,4 @@
+import { connectPluginStream } from './plugin-stream.js'
 import type { ServerResponse } from 'node:http'
 import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
 import { parseCodexSessionId } from './codex/session-id.js'
@@ -141,6 +142,32 @@ function isRemoteAlive(remote: ConnectedRemote): boolean {
 }
 
 export class ClientModeRuntime {
+  async openPluginStream(ctx: import('@deepseek-ai/cordis').Context, deviceId: string, packageName: string, endpoint: string, signal?: AbortSignal) {
+    if (!deviceId || deviceId.trim() !== deviceId || this.closed || this.host?.hostStatus().pairingHostOnly) {
+      throw new Error('Invalid plugin stream target')
+    }
+    const lifetime = new AbortController()
+    const dispose = ctx.effect(() => () => lifetime.abort())
+    const combined = AbortSignal.any([lifetime.signal, this.sessionLifetime.signal, ...(signal ? [signal] : [])])
+    let remote: ConnectedRemote | undefined
+    const release = () => {
+      if (remote) this.releaseBorrowRemote(remote)
+      remote = undefined
+      void dispose()
+    }
+    try {
+      combined.throwIfAborted()
+      remote = await this.acquireBorrowRemote(deviceId, combined)
+      if (remote.target.deviceId !== deviceId || !remote.features.pluginStream || this.peerSlots.get(deviceId)?.remote !== remote) {
+        throw new Error('Plugin stream unavailable')
+      }
+      return await connectPluginStream(remote.client, deviceId, packageName, endpoint, combined, release)
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
+
   private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
     const lifetime = this.remoteLifetime.signal
     const connectionSignal = signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])

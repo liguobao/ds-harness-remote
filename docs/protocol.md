@@ -923,6 +923,19 @@ Host `HostAttentionTracker`，保持多端收件箱与盲信号一致。
 原生关联语义；alpha 保持官方 Gateway 的 `{ ok, value|error }` envelope；外层 request id
 只关联隧道 response/error。
 
+### 第三方插件流（plugin.stream.v1）
+
+Host 通过 `harness.transport.describe` 声明可选能力 `plugin.stream.v1`。没有该能力时 Client 禁止尝试打开。使用现有认证 Noise 连接和独立的 `plugin.stream` RPC，响应为 `{ id }`。所有请求严格校验字段，id 为每条连接内一次性 UUID。
+
+| 方向 | 操作 | 语义 |
+| --- | --- | --- |
+| Client → Host | `{op:"open", id, deviceId, packageName, endpoint}` | deviceId 必须等于本机 Host，包名及精确端点须匹配活动注册和本机授权 |
+| Client → Host | `{op:"data", id, seq, bytes}` | Host 插件读取后才返回 RPC 成功 |
+| Host → Client | `plugin.stream.frame` 事件携带 `{op:"data", id, seq, bytes}` | Client 读取后发送 `{op:"ack", id, seq}` RPC |
+| 双向 | `{op:"close", id}` | Client 走 RPC，Host 走同名帧事件，关闭幂等 |
+
+两个方向独立从 seq 0 连续递增，每方向窗口一帧，bytes 为 1–24576 字节的规范 Base64。单帧等待消费最多 30 秒。每条连接最多 16 条活动流，累计最多打开 65536 个不同 ID。重复、乱序或超时终止对应传输，不续传、不重放。权限仅绑定已认证连接上的授权设备和插件处理函数，绝不解析为地址、端口、通用 Typert 调用或 transfer。旧 Client 不使用新能力，既有方法与事件保持原义。
+
 ### 16.4 plugin.route.call
 
 `plugin.route.call`（capability `plugin.route.v1`）把 Host 本机其他 DSH 插件的 HTTP 路由

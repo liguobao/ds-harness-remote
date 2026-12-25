@@ -582,3 +582,37 @@ server changed       → NO_SERVER（切换到该 Server 独立的本地状态�
 ## Device pairing v1
 
 扫码配对是独立的设备授权入口，电脑本机确认和手机接入要求统一维护在[设备配对协议](device-pairing-v1.md)。Host 接入时按 discovery 能力判断是否提供该入口，不复制另一套 API 或状态定义。
+
+## 第三方插件双向二进制流
+
+Host 插件在自己的 Cordis 上下文中注册处理函数。以下示例假定插件包名为 `notes`，两端分别注入 `dsHarnessRemote`、`dsHarnessRemoteClient` 服务。类型从 `ds-harness-remote` 导入，运行时无需再加载一份 Remote。
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type { PluginStreamHost, PluginStreamClient } from 'ds-harness-remote'
+
+function register(ctx: Context, host: PluginStreamHost) {
+  return host.registerPluginStream(ctx, 'notes/sync', async (stream, peerDeviceId) => {
+    // peerDeviceId 来自当前认证连接。需要更细的业务权限时在这里检查。
+    for (;;) {
+      const chunk = await stream.read()
+      if (chunk === null) return
+      await stream.write(chunk)
+    }
+  })
+}
+
+async function exchange(ctx: Context, client: PluginStreamClient, deviceId: string, signal: AbortSignal) {
+  const stream = await client.openPluginStream(ctx, deviceId, 'notes', 'notes/sync', signal)
+  try {
+    await stream.write(Uint8Array.of(0, 255))
+    return await stream.read()
+  } finally {
+    stream.close()
+  }
+}
+```
+
+在 Host 本机「第三方插件授权」中单独开启 `notes · stream notes/sync`。注册返回注销函数，插件卸载时也会注销。Client 必须指定目标 Host 的设备 ID。旧版本缺少服务方法或能力时提示升级，不得改用当前选中设备、通用 RPC 或其他传输。
+
+每个方向同时只允许一次读和一次写，写入按读取进度推进。一次大写入可拆成多块，业务消息边界由插件定义。持续双向传输时独立运行读写循环，避免双方同时等待大写入完成。读到 `null` 表示关闭，未完成的写入可能失败。处理函数退出、取消、注销、撤权或连接关闭都会终止流。监听 `stream.signal` 释放插件自有资源，禁止自动重发未确认数据。
