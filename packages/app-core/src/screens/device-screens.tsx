@@ -5,7 +5,7 @@ import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, Laptop, MessageSquareText, Monitor, Pencil, Server, ShieldCheck, Trash2, type LucideIcon } from 'lucide-react-native'
-import { requireConnectionRpc, useAppStore } from '../state/store'
+import { getConnectionGeneration, loadDeviceDescriptor, requireConnectionRpc, useAppStore } from '../state/store'
 import { loadHostConnectionExpanded, saveHostConnectionExpanded } from '../services/storage'
 import { DshWebScreen } from './dsh-web-screen'
 import { shouldPollSessionStatus } from '../state/session-catalog-commands'
@@ -69,7 +69,7 @@ export function useLiveSessionStatus(enabled = true): void {
   }, [phase, enabled, hostSessionEvents])
 }
 
-const connectionStages = ['authenticating', 'transport', 'secure', 'loading'] as const satisfies readonly ConnectionStage[]
+const connectionStages = ['authenticating', 'transport', 'secure'] as const satisfies readonly ConnectionStage[]
 const CONNECTION_STUCK_MS = 3000
 
 export function ConnectionScreen({ device, onBack, onConnected, manual = false, embedded = false }: {
@@ -313,6 +313,10 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
   const [web, setWeb] = useState<{ rpc: ReturnType<typeof requireConnectionRpc>; port?: number }>()
   const isSelected = selected?.deviceId === device.deviceId
   const isConnected = isSelected && connection.phase === 'connected'
+  const generation = isConnected ? getConnectionGeneration() : undefined
+  useEffect(() => {
+    if (generation !== undefined) void loadDeviceDescriptor(device.deviceId).catch(() => undefined)
+  }, [device.deviceId, generation])
   const webAvailable = isConnected && requireConnectionRpc().supportsDshWeb
   const serviceAvailable = isConnected && requireConnectionRpc().supportsDshWebService
   const [webPorts, setWebPorts] = useState<number[]>([])
@@ -416,7 +420,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                       <View style={styles.contentCounts}>
                         <View style={styles.contentCount}><Text style={styles.contentCountValue}>{workspaces.length}</Text><Text style={styles.contentCountLabel}>{zhCN.devices.workspaces}</Text></View>
                         <View style={styles.contentCountDivider} />
-                        <View style={styles.contentCount}><Text style={styles.contentCountValue}>{descriptor?.attachedSessions ?? 0}</Text><Text style={styles.contentCountLabel}>{zhCN.devices.conversations}</Text></View>
+                        <View style={styles.contentCount}><Text style={styles.contentCountValue}>{descriptor?.attachedSessions ?? zhCN.common.unavailable}</Text><Text style={styles.contentCountLabel}>{zhCN.devices.conversations}</Text></View>
                       </View>
                     </View>
 

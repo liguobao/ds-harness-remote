@@ -246,15 +246,11 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (generation !== runtime.connectionGeneration) return false
         if (stored !== gateway) await persistGateway(routeKey, gateway)
         if (generation !== runtime.connectionGeneration) return false
-        set({ connectionStage: 'loading' })
-        // An agents-only connection has no Harness descriptor or session mux.
         const agentsOnly = runtime.connection.agentsOnly === true
-        const hostDescriptor = agentsOnly ? undefined : await runtime.connection.requireProxy().hostDescribe()
         const connectionNetworkDetails = await runtime.connection.getNetworkDetails().catch(() => undefined)
         if (generation !== runtime.connectionGeneration) return false
         const connectedStats = runtime.connection.getStats() ?? { mode: 'Relay', connected: true }
         set({
-          hostDescriptor,
           agentsOnly,
           hostSessionEvents: runtime.connection.hasSessionEvents(),
           hostWorkspaceGit: runtime.connection.hasWorkspaceGit?.() ?? false,

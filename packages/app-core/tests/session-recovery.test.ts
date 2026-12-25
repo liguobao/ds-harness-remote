@@ -65,7 +65,7 @@ vi.mock('../src/services/connection', async () => {
 vi.mock('../src/services/storage', () => storage)
 vi.mock('../src/services/login', () => ({}))
 vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate } }))
-import { sessionChatImageLoader, useAppStore } from '../src/state/store'
+import { loadDeviceDescriptor, sessionChatImageLoader, useAppStore } from '../src/state/store'
 import { strings } from '../src/locales/i18n'
 import { createAcpWorkspaceSession } from '../src/services/cursor'
 import { useBotTeamStore } from '../src/state/bot-store'
@@ -1024,6 +1024,29 @@ describe('session restore state machine', () => {
     expect(await old).toBe(false)
     expect(useAppStore.getState().selectedSession?.sessionId).toBe('s2')
   })
+  it('connects without loading device details or the session catalog', async () => {
+    useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    expect(proxy.hostDescribe).not.toHaveBeenCalled()
+    expect(proxy.sessionList).not.toHaveBeenCalled()
+  })
+
+  it('discards late device details after reconnecting to the same Host', async () => {
+    useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+    const device = { deviceId: 'host' } as never
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    let resolve!: (value: object) => void
+    proxy.hostDescribe.mockReturnValueOnce(new Promise(done => { resolve = done }))
+    const pending = loadDeviceDescriptor('host')
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    resolve({ attachedSessions: 12 })
+    await pending
+    expect(useAppStore.getState().hostDescriptor).toBeUndefined()
+    await loadDeviceDescriptor('host')
+    await loadDeviceDescriptor('host')
+    expect(proxy.hostDescribe).toHaveBeenCalledTimes(2)
+  })
+
   it('consumes a recent LAN hint on Wi-Fi and suppresses renewal after fallback', async () => {
     network.preferred = ['lan', 'p2p', 'turn', 'relay']
     transport.statsMode = 'LAN'

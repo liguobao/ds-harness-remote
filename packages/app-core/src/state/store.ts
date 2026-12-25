@@ -1,5 +1,6 @@
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { chatImageAttachmentReference, createChatImageLoader } from '../services/chat-image-loader'
+import { connectionLog } from '../services/connection-log'
 import { cursorNativeId, foldAcpHistory, readAcpHistory } from '../services/cursor'
 import { loadWorkspacePreview } from '../services/workspace-file-preview'
 import type { ChatImage, RemoteSession } from '../types'
@@ -27,6 +28,22 @@ const runtime: SessionRuntime = new SessionRuntime({
 
 /** Only exposes the authenticated native carrier of the current connection. */
 export const requireProxy = () => runtime.connection.requireProxy()
+
+// Only the device detail screen needs the descriptor. It can involve two RPCs.
+export async function loadDeviceDescriptor(deviceId: string) {
+  const state = useAppStore.getState()
+  if (state.selectedDevice?.deviceId !== deviceId || state.connection.phase !== 'connected'
+    || state.agentsOnly || state.hostDescriptor) return
+  const generation = runtime.connectionGeneration
+  const started = Date.now()
+  const descriptor = await requireProxy().hostDescribe()
+  const current = useAppStore.getState()
+  if (generation !== runtime.connectionGeneration || current.connection.phase !== 'connected'
+    || current.selectedDevice?.deviceId !== deviceId) return
+  useAppStore.setState({ hostDescriptor: descriptor })
+  connectionLog('route', { generation, hostDescribeMs: Date.now() - started })
+}
+
 export const requireSessionTools = (sessionId?: string) => runtime.connection.requireSessionTools(sessionId)
 export const requireBotClient = () => runtime.connection.requireBotClient()
 export const requireConnectionRpc = () => runtime.connection.createRpcCaller()
