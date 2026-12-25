@@ -577,12 +577,15 @@ describe('AgentAcpClient.openStream', () => {
 
           const pagedClient = new AgentAcpClient({ rpc } as never, ['agent.acp.v1', 'agent.acp.history.page.v1'])
           expect(pagedClient.supportsHistoryPagination()).toBe(true)
-          pagedClient.updateCapabilities(['agent.acp.v1', 'agent.acp.opencode.archive.v1'])
+          expect(pagedClient.supportsSessionListPagination()).toBe(false)
+          pagedClient.updateCapabilities(['agent.acp.v1', 'agent.acp.opencode.archive.v1', 'agent.acp.session.tools.v1'])
+          expect(pagedClient.supportsSessionListPagination()).toBe(true)
           expect(pagedClient.supportsHistoryPagination()).toBe(false)
           expect(pagedClient.supportsArchive('opencode')).toBe(true)
           pagedClient.updateCapabilities(['agent.acp.v1', 'agent.acp.history.page.v1'])
           expect(pagedClient.supportsHistoryPagination()).toBe(true)
           expect(pagedClient.supportsArchive('opencode')).toBe(false)
+          expect(pagedClient.supportsSessionListPagination()).toBe(false)
           const page = await pagedClient.loadSessionDetails('ses-1', 'antigravity', undefined, { beforeSeq: 100, maxMessages: 60 })
           expect(sentChunks[1]).toEqual({
             method: 'dsh/sessionHistory',

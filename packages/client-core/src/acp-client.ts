@@ -17,6 +17,7 @@ import type {
 import {
   ACP_FORK_MESSAGE_CAPABILITY,
   ACP_HISTORY_PAGE_CAPABILITY,
+  ACP_SESSION_TOOLS_CAPABILITY,
   AGENT_ACP_TRANSFER_CHUNK_BYTES,
   MAX_AGENT_ACP_TRANSFER_BYTES,
 } from '@ds-harness-remote/protocol'
@@ -71,6 +72,10 @@ export class AgentAcpClient {
 
   supportsArchive(backend: string): boolean {
     return backend === 'opencode' && this.capabilities.includes('agent.acp.opencode.archive.v1')
+  }
+
+  supportsSessionListPagination(): boolean {
+    return this.capabilities.includes(ACP_SESSION_TOOLS_CAPABILITY)
   }
 
   supportsHistoryPagination(): boolean {

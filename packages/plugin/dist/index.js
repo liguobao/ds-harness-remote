@@ -82852,6 +82852,9 @@ var AgentAcpClient = class {
   supportsArchive(backend) {
     return backend === "opencode" && this.capabilities.includes("agent.acp.opencode.archive.v1");
   }
+  supportsSessionListPagination() {
+    return this.capabilities.includes(ACP_SESSION_TOOLS_CAPABILITY);
+  }
   supportsHistoryPagination() {
     return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY);
   }

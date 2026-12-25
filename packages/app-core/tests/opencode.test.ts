@@ -23,6 +23,39 @@ describe('OpenCode catalog and recovery', () => {
     expect(merged.sessions.find(item => item.nativeId === 'new-blank')).toMatchObject({ blank: true, backend: 'opencode' })
   })
 
+  it('keeps an older pinned session across paged refresh and prewarms only once', async () => {
+    const items = Array.from({ length: 101 }, (_, i) => ({ conversationId: String(i), title: String(i) }))
+    const call = vi.fn(async (method: string, params: { offset: number; limit: number }) => {
+      if (method === 'dsh/workspaceList') return [{ path: '/project' }]
+      const end = params.offset + params.limit
+      return { items: items.slice(params.offset, end), hasMore: end < items.length, pinnedSessionIds: ['100'] }
+    })
+    const client = { call, supportsSessionListPagination: () => true } as unknown as AgentAcpClient
+    const catalog = await loadAcpBackendCatalog('opencode', client, [], '/project')
+    expect(call.mock.calls.slice(1).map(([, params]) => params)).toEqual([
+      { backend: 'opencode', path: '/project', limit: 100, offset: 0, prewarm: true },
+      { backend: 'opencode', path: '/project', limit: 100, offset: 100, prewarm: false },
+    ])
+    const old = createAcpSession({ backend: 'opencode', acpSessionId: '100', cwd: '/project', title: 'old' })
+    const merged = mergeAcpBackendCatalog('opencode', catalog, [], [old])
+    expect(merged.sessions).toHaveLength(101)
+    expect(merged.workspaces[0]?.sessionIds).toEqual(items.map(row => `opencode:${row.conversationId}`))
+    expect(merged.pinnedSessionIds).toEqual([old.sessionId])
+    expect(merged.sessions.find(item => item.sessionId === old.sessionId)?.title).toBe('100')
+  })
+
+  it('rejects an incomplete refresh when a continuation repeats or fails', async () => {
+    const page = { items: [{ conversationId: 'one' }], hasMore: true }
+    const call = vi.fn().mockResolvedValueOnce([{ path: '/project' }]).mockResolvedValueOnce(page)
+      .mockResolvedValueOnce(page)
+    const client = { call, supportsSessionListPagination: () => true } as unknown as AgentAcpClient
+    await expect(loadAcpBackendCatalog('opencode', client)).rejects.toThrow('Incomplete')
+    expect(call).toHaveBeenCalledTimes(3)
+    call.mockResolvedValueOnce([{ path: '/project' }]).mockResolvedValueOnce(page)
+      .mockRejectedValueOnce(Object.assign(new Error('directory disappeared'), { code: 'CURSOR_PATH_NOT_ALLOWED' }))
+    await expect(loadAcpBackendCatalog('opencode', client)).rejects.toThrow('directory disappeared')
+  })
+
   it('loads history through bounded transfer and restores messages', async () => {
     const transferCall = vi.fn(async () => ({ events: [{ event: { type: 'user/message', time: 100, seq: 0, data: {
       id: 'opc-msg-1', source: { kind: 'user' }, content: [{ type: 'text', text: 'Hello OpenCode' }],
