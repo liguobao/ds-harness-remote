@@ -755,27 +755,32 @@ export function WorkspaceFileViewer({
                   {filename}
                 </Text>
                 {formattedSize && <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{formattedSize}</Text>}
-                {canPlay && !tooLargeToSave ? (
-                  <Button label={t.tools.playVideo} icon={Play}
-                    disabled={downloading || sharing || iosDestination !== undefined}
-                    loading={opening === 'video'}
-                    onPress={() => void openFile('video')} />
-                ) : (
+                {(!canPlay || tooLargeToSave) && (
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>
                     {tooLargeToSave ? t.tools.downloadTooLarge : t.tools.previewUnsupported}
                   </Text>
                 )}
-                {(!canPlay || videoFailed) && externalAction}
-                {Platform.OS === 'android' && (
-                  <Button
-                    label={t.tools.download}
-                    loadingLabel={t.tools.downloading}
-                    icon={Download}
-                    variant={canPlay ? 'secondary' : 'primary'}
-                    disabled={tooLargeToSave || sharing || downloading}
-                    loading={downloading}
-                    onPress={() => void download()}
-                  />
+                {(Platform.OS === 'android' || (canPlay && !tooLargeToSave)) && (
+                  <View style={Platform.OS === 'android' ? styles.androidFileActions : undefined}>
+                    {canPlay && !tooLargeToSave && (
+                      <Button label={t.tools.playVideo} icon={Play}
+                        disabled={downloading || sharing || iosDestination !== undefined}
+                        loading={opening === 'video'}
+                        onPress={() => void openFile('video')} />
+                    )}
+                    {(!canPlay || videoFailed) && externalAction}
+                    {Platform.OS === 'android' && (
+                      <Button
+                        label={t.tools.download}
+                        loadingLabel={t.tools.downloading}
+                        icon={Download}
+                        variant={canPlay ? 'secondary' : 'primary'}
+                        disabled={tooLargeToSave || sharing || downloading}
+                        loading={downloading}
+                        onPress={() => void download()}
+                      />
+                    )}
+                  </View>
                 )}
                 {!ios && progress}
               </ScrollView>
@@ -1150,6 +1155,11 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
   body: { flex: 1 },
+  androidFileActions: {
+    width: '100%',
+    maxWidth: 240,
+    gap: spacing.md,
+  },
   centerState: {
     alignItems: 'center',
     justifyContent: 'center',
