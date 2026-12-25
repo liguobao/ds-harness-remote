@@ -48,11 +48,11 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
     e = e.slice(1, -1).trim()
   }
 
-  // Only map sandbox artifacts under the Host's explicitly supported POSIX root.
+  // The session Host decides which absolute paths can be read.
   const sandbox = /^sandbox:/i.test(e)
   if (sandbox) {
     e = e.slice('sandbox:'.length)
-    if (!e.startsWith('/mnt/data/')) return undefined
+    if (!e.startsWith('/')) return undefined
   }
 
   // 2. Separate '#' anchor from path

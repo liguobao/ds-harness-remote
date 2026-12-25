@@ -40,9 +40,19 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
     expect(mockOpenURL).not.toHaveBeenCalled()
   })
 
-  it('rejects sandbox authorities, other roots and unsafe artifact paths', () => {
+  it('leaves sandbox directory authorization to the session Host', () => {
+    for (const path of ['/tmp/report.pdf', '/home/user/project/build.apk', '/mnt/data-other/a']) {
+      const href = 'sandbox:' + path
+      expect(classifyMarkdownLink(href, 'File')).toMatchObject({ kind: 'workspace', filePath: path })
+      expect(markdownFilePath(href)).toBe(path)
+      expect(sanitizeAndValidateHref(href).safeHref).toBe(path)
+      expect(openSafeExternalUrl(href)).toBe(false)
+    }
+  })
+
+  it('rejects sandbox authorities, relative and unsafe artifact paths', () => {
     for (const path of [
-      '//host/mnt/data/a', '/tmp/a', '/mnt/data-other/a', '/mnt/data/', '/mnt/data/../a',
+      '//host/mnt/data/a', 'relative/a', 'https://example.com/a', '/mnt/data/', '/mnt/data/../a',
       '/mnt/data/%2e%2e/a', '/mnt/data/a%5Cb', '/mnt/data/a?b', '/mnt/data/%00a', '/mnt/data/%',
     ]) {
       const href = 'sandbox:' + path
