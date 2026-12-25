@@ -1333,6 +1333,7 @@ const frFR = {
     OPENCODE_REQUEST_TIMEOUT: "OpenCode a mis trop de temps à répondre. Assurez-vous qu'il fonctionne correctement sur l'ordinateur et réessayez.",
     OPENCODE_ACP_EXITED: "OpenCode s'est arrêté de façon inattendue sur l'ordinateur. Rouvrez la conversation ou redémarrez le plugin hôte.",
     OPENCODE_CLOSED: "OpenCode est fermé sur l'ordinateur. Reconnectez-vous et réessayez.",
+    OPENCODE_ARCHIVE_UNAVAILABLE: 'L’archivage natif est indisponible. Vérifiez la version et les options de lancement d’OpenCode sur l’hôte.',
     OPENCODE_UNAVAILABLE: "OpenCode n'est pas disponible sur cet appareil. Assurez-vous qu'OpenCode est activé et en cours d'exécution sur l'ordinateur.",
     OPENCODE_BINARY_UNAVAILABLE: "Impossible de démarrer OpenCode CLI sur l'ordinateur. Vérifiez l'installation et les paramètres d'environnement.",
     ACP_HISTORY_TOO_LARGE: "Cet historique de conversation dépasse la limite de transfert à distance. Actualisez la liste des conversations ou démarrez une nouvelle conversation.",

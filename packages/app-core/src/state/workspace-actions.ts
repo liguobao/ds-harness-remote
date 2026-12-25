@@ -214,6 +214,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             antigravityAvailable: connection.hasAntigravity(),
             piAvailable: connection.hasPi(),
             opencodeAvailable: connection.hasOpencode(),
+            opencodeArchiveSupported: connection.hasOpencodeArchive?.() ?? false,
             claudeAvailable: connection.hasClaude(),
             hermesAvailable: connection.hasHermes(),
             kimiAvailable: connection.hasKimi(),

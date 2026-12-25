@@ -37,6 +37,18 @@ interface HistoryEventEnvelope {
   }
 }
 
+export type AcpTurnOutcome = 'completed' | 'aborted' | 'failed'
+
+// Use opaque native IDs only. Replay order, titles and text are not stable identities.
+export function acpOutputKey(update: Record<string, unknown>): string | undefined {
+  const kind = update.sessionUpdate
+  const tool = kind === 'tool_call' || kind === 'tool_call_update'
+  if (!tool && kind !== 'agent_message_chunk' && kind !== 'agent_message'
+    && kind !== 'agent_thought_chunk' && kind !== 'agent_thought') return undefined
+  const id = sanitizeAcpMessageId(tool ? update.toolCallId ?? update.callId : update.messageId)
+  return id && (tool ? 'tool:' : 'message:') + id
+}
+
 interface TurnBucket {
   events: HistoryEventEnvelope[]
   bytes: number
@@ -110,12 +122,14 @@ export class AcpHistoryAccumulator {
   private truncated = false
   private overflowed = false
   private reachedPageEnd = false
+  private outcome?: AcpTurnOutcome
 
   constructor(
     private readonly sessionId: string,
     private readonly provider: string,
     private readonly limits: AcpHistoryLimits = {},
     private readonly beforeSeq?: number,
+    private readonly lookupOutcome?: (key: string) => AcpTurnOutcome | undefined,
   ) {}
 
   /**
@@ -132,13 +146,17 @@ export class AcpHistoryAccumulator {
     const update = params.update
     if (!update) return true
     const kind = update.sessionUpdate
+    if (this.lookupOutcome) {
+      const key = acpOutputKey(update)
+      if (key) this.outcome = this.lookupOutcome(key) ?? this.outcome
+    }
     const thought = kind === 'agent_thought_chunk' || kind === 'agent_thought'
     if (kind === 'user_message_chunk' || kind === 'agent_message_chunk' || kind === 'agent_message' || thought) {
       const role = kind === 'user_message_chunk' ? 'user' : 'assistant'
       const raw = update.content ?? update.text
-      const messageId = role === 'assistant' ? sanitizeAcpMessageId(update.messageId) : undefined
+      const messageId = role === 'assistant' || this.provider === 'opencode' ? sanitizeAcpMessageId(update.messageId) : undefined
       const blocks = typeof raw === 'string' ? [{ type: 'text', text: raw }] : acpContentBlocks(raw)
-      if (role === 'assistant' && messageId && this.pending?.messageId && messageId !== this.pending.messageId) {
+      if (role === 'assistant' && messageId && this.pending?.role === 'assistant' && this.pending.messageId && messageId !== this.pending.messageId) {
         this.flushMessage()
         this.advanceStep = true
       }
@@ -247,7 +265,10 @@ export class AcpHistoryAccumulator {
         if (role !== 'user' || typeof content.mimeType !== 'string') return true
       }
     }
-    if (role === 'user' && this.pending?.role !== 'user') {
+    // A failed prompt can be followed by another user message without an
+    // assistant chunk between them. Keep chunks of one native message together.
+    if (role === 'user' && (this.pending?.role !== 'user'
+      || (messageId && this.pending.messageId && messageId !== this.pending.messageId))) {
       this.startNewTurn(true)
     } else if (!this.turn) {
       this.startNewTurn(false)
@@ -262,7 +283,7 @@ export class AcpHistoryAccumulator {
       this.advanceStep = false
     }
     this.pending ??= { role, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES }
-    if (role === 'assistant' && messageId !== undefined) {
+    if (messageId !== undefined) {
       this.pending.messageId = messageId
     }
     if (text === undefined) {
@@ -375,7 +396,12 @@ export class AcpHistoryAccumulator {
     this.flushTools()
     if (this.turn) {
       this.pushEvent('step/end', { turn: this.turn, step: this.step })
-      this.pushEvent('turn/end', { turn: this.turn, reason: { kind: 'completed' } })
+      // OpenCode replays chunks, not the prompt result. Unmatched turns
+      // (including after a Host restart) have no known terminal reason.
+      const kind = this.provider === 'opencode' ? this.outcome : 'completed'
+      // Older clients interpret a reasonless turn/end as failure.
+      if (kind) this.pushEvent('turn/end', { turn: this.turn, reason: { kind } })
+      this.outcome = undefined
     }
     this.tools.clear()
     this.toolPendingBytes = 0

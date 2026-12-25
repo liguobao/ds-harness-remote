@@ -260,6 +260,34 @@ describe('AcpRemoteGateway', () => {
     } finally { finishOld?.({}); finishNew?.({}); await gateway.close() }
   })
 
+  it('distinguishes new OpenCode placeholders from saved conversations and loads before a cold prompt', async () => {
+    const cwd = await realpath(process.cwd())
+    const backend = 'opencode'
+    const title = 'New session - 2026-01-01T00:00:00.000Z'
+    const calls: string[] = []
+    const acp = Object.assign(readyAcp(), { isSessionLoaded: () => false })
+    acp.call = vi.fn(async method => {
+      calls.push(method)
+      if (method === 'session/list') return { sessions: ['empty', 'saved'].map(sessionId => ({ sessionId, cwd, title })) }
+      if (method === 'session/new') return { sessionId: 'empty' }
+      if (method === 'session/prompt') return { stopReason: 'end_turn' }
+      return {}
+    })
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => acp)
+    await gateway.start()
+    try {
+      await gateway.call('phone', { method: 'session/new', params: { backend, cwd } })
+      const list = () => gateway.call('phone', { method: 'dsh/sessionList', params: { backend, path: cwd } })
+      await expect(list()).resolves.toMatchObject({
+        items: [{ conversationId: 'empty', title: '' }, { conversationId: 'saved', title }],
+        pinnedSessionIds: [],
+      })
+      await gateway.call('phone', { method: 'session/prompt', params: { backend, sessionId: 'saved', prompt: [{ type: 'text', text: 'test' }] } })
+      expect(calls.filter(method => method === 'session/load' || method === 'session/prompt')).toEqual(['session/load', 'session/prompt'])
+    } finally { await gateway.close() }
+  })
+
   it('archives OpenCode natively with trusted authority and fences active turns, concurrent writes and backend replacement', async () => {
     const cwd = await realpath(process.cwd())
     let release!: () => void
@@ -292,7 +320,7 @@ describe('AcpRemoteGateway', () => {
       await expect(pending).resolves.toEqual({ backend: 'opencode', sessionId: 'saved', archived: true })
       expect(publishArchive).toHaveBeenCalledWith('agent.acp.catalog.changed', { backend: 'opencode', sessionId: 'saved', archived: true })
       await expect(gateway.call('owner', prompt)).rejects.toMatchObject({ code: 'ACP_SESSION_ARCHIVED' })
-      await expect(gateway.call('reader', { method: 'dsh/sessionList', params: { backend: 'opencode', path: cwd } })).resolves.toEqual({ items: [] })
+      await expect(gateway.call('reader', { method: 'dsh/sessionList', params: { backend: 'opencode', path: cwd } })).resolves.toEqual({ items: [], pinnedSessionIds: [] })
       await expect(gateway.call('reader', { method: 'dsh/sessionHistory', params: { backend: 'opencode', sessionId: 'opencode:saved' } })).resolves.toEqual({ events: [], running: false })
       const restarted = new AcpRemoteGateway({ enabled: true, backends: [{ id: 'opencode', enabled: true, command: 'fixture', args: [] }] }, silentLogger(), () => Object.assign(readyAcp(), { call: acp.call, history: acp.history, isSessionArchived: acp.isSessionArchived }))
       await restarted.start()

@@ -229,6 +229,9 @@ export class AcpRemoteGateway {
   private readonly backendDiagnostics = new Map<string, AcpAuthDiagnostic>()
   private readonly backendErrors = new Map<string, string>()
   private readonly sessionTitles = new Map<string, string>()
+  // Only sessions created here can be known empty. A timestamp title alone
+  // is never proof that an existing OpenCode conversation has no history.
+  private readonly emptyOpencodeSessions = new Set<string>()
   private readonly sessionTitleOverrides = new Set<string>()
   private readonly promptFallbackTitles = new Set<string>()
   private readonly pendingCatalogRefresh = new Map<string, {
@@ -394,6 +397,11 @@ export class AcpRemoteGateway {
 
   isAvailable(): boolean {
     return this.config.enabled && this.available && this.availableBackends().length > 0
+  }
+
+  supportsOpencodeArchive(): boolean {
+    return this.availableBackends().includes('opencode')
+      && this.backendInstances.get('opencode')?.client.supportsNativeArchive?.() === true
   }
 
   availableBackends(): string[] {
@@ -938,13 +946,14 @@ export class AcpRemoteGateway {
           ...(call.params.offset === undefined ? {} : { hasMore: sessions.length > offset + limit }),
           items: sessions.slice(offset, offset + limit).map(item => ({
             conversationId: item.sessionId,
-            title: titles.get(item.sessionId) ?? item.title ?? 'Untitled Session',
+            title: titles.get(item.sessionId) ?? (backend === 'opencode' && this.emptyOpencodeSessions.has(item.sessionId)
+              && !normalizeSessionTitle(item.title, backend) ? '' : item.title ?? 'Untitled Session'),
             ...(titles.has(item.sessionId) ? { titleOverridden: true } : {}),
             createdAt: Date.parse(item.updatedAt ?? '') || 0,
             updatedAt: Date.parse(item.updatedAt ?? '') || 0,
             cwd: item.cwd,
           })),
-          ...(pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}),
+          ...(backend === 'opencode' || pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}),
         }
       }
       return { items: [], ...(call.params.offset === undefined ? {} : { hasMore: false }) }
@@ -996,6 +1005,7 @@ export class AcpRemoteGateway {
             backend, client, client.history.bind(client), conversationId, cwd, assertCurrent, historySignal, replayBefore,
           )
           fullEvents = read.events
+          if (backend === 'opencode' && fullEvents.length) this.emptyOpencodeSessions.delete(conversationId)
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.()
           if (this.isHistoryEpochValid(conversationId, read.readEpoch)) {
             cachedMeta = read.metadata
@@ -1086,6 +1096,12 @@ export class AcpRemoteGateway {
           throw new RpcError('ACP_SESSION_COLLISION', 'The ACP backend returned an existing session identifier.')
         }
         this.sessionOwners.set(sessionId, connectionId)
+        if (requestedBackend === 'opencode') {
+          this.emptyOpencodeSessions.add(sessionId)
+          if (this.emptyOpencodeSessions.size > MAX_SESSION_TITLE_ENTRIES) {
+            this.emptyOpencodeSessions.delete(this.emptyOpencodeSessions.values().next().value!)
+          }
+        }
         this.sessionBackends.set(sessionId, requestedBackend)
         this.sessionCwds.set(sessionId, { backend: requestedBackend, cwd })
         if (isRecord(result)) this.rememberSessionTitle(sessionId, result.title, { backend: requestedBackend })
@@ -1436,6 +1452,7 @@ export class AcpRemoteGateway {
         }
         assertCurrent()
         this.turnCatchUp.set(sessionId, [])
+        if (backend === 'opencode') this.emptyOpencodeSessions.delete(sessionId)
         this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId))
         started = true
         void this.runPromptInBackground(sessionId, upstreamPromptParams, task)
@@ -2073,6 +2090,7 @@ export class AcpRemoteGateway {
       this.turnCatchUp.delete(id)
       this.sessionTitles.delete(id)
       this.sessionTitleOverrides.delete(id)
+      this.emptyOpencodeSessions.delete(id)
       this.promptFallbackTitles.delete(id)
     }
     const removedApprovals: Array<[string, PendingApproval]> = []
@@ -2145,6 +2163,7 @@ export class AcpRemoteGateway {
     this.sessionCwds.clear()
     this.sessionTitles.clear()
     this.sessionTitleOverrides.clear()
+    this.emptyOpencodeSessions.clear()
     this.promptFallbackTitles.clear()
     this.pendingCatalogRefresh.clear()
     this.pagedHistoryCache.clear()
@@ -2912,6 +2931,7 @@ export class AcpRemoteGateway {
     if (options.fromPrompt === true && this.sessionTitles.has(sessionId)) return
     this.sessionTitles.delete(sessionId)
     this.sessionTitles.set(sessionId, normalized)
+    this.emptyOpencodeSessions.delete(sessionId)
     if (options.override === true) {
       this.sessionTitleOverrides.add(sessionId)
       this.promptFallbackTitles.delete(sessionId)

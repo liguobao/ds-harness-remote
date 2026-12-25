@@ -16,7 +16,7 @@ CodeX 和全部 ACP 后端默认关闭。Host 必须明确开启所需后端。�
 | --- | --- | --- |
 | Cursor | `agent acp` stdio，每个会话独立进程 | 文字 Prompt、流式回复、中断、单次审批、真实模型选择 |
 | Claude | `claude-agent-acp` stdio | 工作区/历史、文字、流式工具、中断、单次审批、模型/effort |
-| OpenCode | `opencode acp` stdio | 工作区/历史、文字、流式回复、中断、模型/effort |
+| OpenCode | `opencode acp` stdio | 工作区/历史、文字、按能力发送图片、流式回复、中断、模型/effort |
 | AGY | 优先原生 `agy acp` stdio（回退 `agy --input-format stream-json --output-format stream-json`） | 工作区/历史、文字与受限图片、流式回复、模式/模型/Thinking 选择 |
 | Pi Agent | `pi-acp` stdio（内部启动 `pi --mode rpc`） | 工作区/历史、文字、流式工具、中断、模型/Thinking |
 | Hermes | `hermes acp` stdio（Hermes Agent 自带 ACP 服务端） | 工作区/历史、文字与多模态图片、流式思考与工具、中断、单次审批、模型选择 |
@@ -64,6 +64,10 @@ SessionStore。批量读取列表不触发预热，选中目录才预热。原�
 Host 通过 `opencode acp` 标准握手接入，优先探测官方安装目录与 PATH。v1 npm 包为 `opencode-ai`，v2 为 `@opencode/cli`；运行前按同一命令的 `--help` 检测参数能力，不凭版本猜测接口。
 
 仅当同时声明 `--hostname`、`--port`、`--mdns` 时，Host 在同一 ACP 进程启用 `127.0.0.1` 临时端口、`--mdns=false` 和每进程随机 Basic auth。三者均不支持时移除旧网络参数，使用纯 stdio；部分支持、检测失败或超限则明确拒绝启动，关闭后端会取消检测。不另起 opencode serve，也不暴露其 HTTP listener。
+
+移动端仅在 OpenCode 的 `initialize` 明确返回图片输入能力时直传图片，每条最多 4 张、合计 8 MiB，给历史回放中的 Base64 和回答留出空间。未声明能力时保留工作区文件路径。新建会话显示后端确认的模式，启动参数中的模式仅作请求。旧会话续聊前由主进程加载，历史读取进程不持有会话控制权。
+
+支持目录分页的 Host 按工作区每页返回最多 100 条会话。移动端最多读取 100 页，续页失败时保留原目录。已知空会话沿用占位规则，不能仅凭默认标题隐藏未知历史。OpenCode 回放不提供完整终态，Host 在内存中按会话和原生消息或工具 ID 关联最近 2048 条结果。无法匹配时不推断成功，移动端可复用同一会话同一原生消息的已知结果。
 
 原生归档仅对有私有 HTTP API 的构建可用（已知 v1 1.19.3）；v2 2.0.32 为纯 stdio 路径，归档返回 `OPENCODE_ARCHIVE_UNAVAILABLE`，目录、历史和对话继续工作。Host 先校验原生会话，再仅 PATCH time.archived；不调用删除、不维护 Remote 归档索引，也不改 OpenCode 数据库。
 

@@ -27,6 +27,8 @@ describe('OpencodeAcpClient', () => {
       try {
         await Promise.all([client.start(), client.start()])
         expect(client.isReady()).toBe(true)
+        expect(client.supportsNativeArchive()).toBe(mode === 'legacy')
+        expect(client.isSessionLoaded('saved')).toBe(false)
         await expect(client.call('session/list', {})).resolves.toMatchObject({ sessions: [{ sessionId: 'saved', cwd }] })
         if (mode === 'legacy') {
           await client.archiveSession('saved', cwd)
@@ -35,6 +37,7 @@ describe('OpencodeAcpClient', () => {
         } else {
           await expect(client.archiveSession('saved', cwd)).rejects.toMatchObject({ code: 'OPENCODE_ARCHIVE_UNAVAILABLE' })
           await expect(client.call('session/load', { sessionId: 'saved', cwd, mcpServers: [] })).resolves.toMatchObject({ sessionId: 'saved' })
+          expect(client.isSessionLoaded('saved')).toBe(true)
           await expect(client.call('session/prompt', { sessionId: 'saved', prompt: [] })).resolves.toMatchObject({ stopReason: 'end_turn' })
           await expect(client.history('saved', cwd)).resolves.toEqual([])
         }
@@ -150,8 +153,7 @@ describe('OpencodeAcpClient', () => {
             'step/end@1',
             'step/start@2',
             'assistant/message@2',
-            'step/end@2',
-            'turn/end@-',
+            'step/end@2', // A replay without a known outcome must stop at the step boundary.
           ])
         } else if (scenario === 'many chunks') {
           expect(outcome.error).toBeUndefined()

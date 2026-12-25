@@ -1,4 +1,5 @@
 import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
+import { catalogMutationVersion, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import { loadAcpModels } from '../services/acp-models'
 import type { AcpStream, CodexStream, CodexTimelineState } from '@ds-harness-remote/client-core'
 import { isAcpManagedBackend, workspaceStableKey, type AcpCatalogFilterOptions, type AcpManagedBackend } from '../lib/workspace-key'
@@ -316,15 +317,20 @@ export class SessionRuntime {
     if (!hasAcpBackendFor(this.connection, backend)) return
     const client = acpClientForBackend(this.connection, backend)
     const deviceId = this.store.get().selectedDevice?.deviceId
+    const metadataVersion = catalogMutationVersion(this.connection, backend)
     try {
       const options = this.acpCatalogOptions()
       const catalog = await loadAcpBackendCatalog(backend, client, this.store.get().workspaces, undefined, options)
       if (!hasAcpBackendFor(this.connection, backend)
         || acpClientForBackend(this.connection, backend) !== client
-        || this.store.get().selectedDevice?.deviceId !== deviceId) return
+        || this.store.get().selectedDevice?.deviceId !== deviceId
+        || metadataVersion !== catalogMutationVersion(this.connection, backend)) return
       this.store.set(state => {
         const merged = mergeAcpBackendCatalog(backend, catalog, state.workspaces, state.sessions, this.acpCatalogOptions())
         return {
+          ...(backend === 'opencode' && merged.pinnedSessionIds !== undefined
+            ? { pinnedSessionIds: mergeBackendPinnedSessionIds(state.pinnedSessionIds, backend, merged.pinnedSessionIds) }
+            : {}),
           workspaces: [...state.workspaces.filter(item => item.backend !== backend), ...merged.workspaces],
           sessions: [...state.sessions.filter(item => item.backend !== backend), ...merged.sessions],
           selectedSession: state.selectedSession?.backend === backend

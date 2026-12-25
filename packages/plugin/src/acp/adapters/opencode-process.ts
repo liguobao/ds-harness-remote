@@ -15,6 +15,8 @@ import { PLUGIN_VERSION } from '../../version.js'
 import type { CursorAcpInbound, CursorAcpLike } from './cursor-process.js'
 import {
   AcpHistoryAccumulator,
+  acpOutputKey,
+  type AcpTurnOutcome,
   ACP_HISTORY_LOAD_TIMEOUT_MS,
   ACP_HISTORY_MAX_RAW_BYTES,
   ACP_HISTORY_MAX_RAW_UPDATES,
@@ -87,6 +89,8 @@ export class OpencodeAcpClient implements CursorAcpLike {
   private nativeApi?: OpencodeNativeApi
   private readonly archivedSessions = new Set<string>()
   private readonly archivingSessions = new Set<string>()
+  private readonly activeOutputs = new Map<string, string>()
+  private readonly outcomes = new Map<string, AcpTurnOutcome>()
   private readonly sessionCommands = new Map<string, AcpAvailableCommand[]>()
   private get pending() { return this.rpc.pending }
   private initMetadata?: AcpInitializeMetadata
@@ -135,6 +139,12 @@ export class OpencodeAcpClient implements CursorAcpLike {
   })
 
   isReady(): boolean { return this.ready }
+
+  supportsNativeArchive(): boolean { return this.ready && this.nativeApi !== undefined }
+
+  // An isolated history reader never loads the live process. The gateway
+  // awaits (and coalesces) session/load before accepting a cold prompt.
+  isSessionLoaded(sessionId: string): boolean { return this.models.has(sessionId) }
 
   async isSessionArchived(sessionId: string, cwd: string): Promise<boolean> {
     if (!this.nativeApi) return this.archivedSessions.has(sessionId)
@@ -227,7 +237,8 @@ export class OpencodeAcpClient implements CursorAcpLike {
     }
     const onAbort = () => { void currentStop?.().catch(() => undefined) }
     this.historyStop = () => currentStop?.() ?? Promise.resolve()
-    const accumulator = new AcpHistoryAccumulator(sessionId, 'opencode', acpHistoryLimitsForBackend('opencode'))
+    const accumulator = new AcpHistoryAccumulator(sessionId, 'opencode', acpHistoryLimitsForBackend('opencode'),
+      undefined, key => this.outcomes.get(JSON.stringify([sessionId, key])))
     let rawBytes = 0
     let rawCount = 0
     let overflow = false
@@ -369,7 +380,26 @@ export class OpencodeAcpClient implements CursorAcpLike {
     if (method === 'session/prompt' && id) {
       if (this.busy.has(id)) throw new OpencodeAcpError('PROMPT_IN_PROGRESS', 'The OpenCode session is busy.')
       this.busy.add(id)
-      try { return await this.request(method, params, budget) } finally { this.busy.delete(id) }
+      this.activeOutputs.set(id, '')
+      let outcome: AcpTurnOutcome | undefined
+      try {
+        const result = await this.request(method, params, budget)
+        const reason = isRecord(result) ? result.stopReason : undefined
+        if (reason === 'cancelled' || reason === 'aborted' || reason === 'interrupted') outcome = 'aborted'
+        else if (reason === 'end_turn') outcome = 'completed'
+        return result
+      } catch (error) {
+        if (error instanceof OpencodeAcpError && error.code === 'OPENCODE_UPSTREAM_ERROR') outcome = 'failed'
+        throw error
+      } finally {
+        const key = this.activeOutputs.get(id)
+        this.activeOutputs.delete(id)
+        this.busy.delete(id)
+        if (key && outcome) {
+          this.outcomes.set(JSON.stringify([id, key]), outcome)
+          if (this.outcomes.size > 2048) this.outcomes.delete(this.outcomes.keys().next().value!)
+        }
+      }
     }
     if (method === 'session/cancel') {
       // OpenCode routes session/cancel through the ACP SDK's notification handler only.
@@ -474,6 +504,10 @@ export class OpencodeAcpClient implements CursorAcpLike {
     const models = new AcpSessionModelState('opencode')
     models.update(result)
     this.models.set(id, models)
+    if (method === 'session/new' && isRecord(result)) {
+      const { currentModeId } = models.modesCatalog()
+      if (currentModeId) return { ...result, currentModeId }
+    }
     return result
   }
 
@@ -658,6 +692,10 @@ export class OpencodeAcpClient implements CursorAcpLike {
       return
     }
     if (inbound.kind === 'notification' && inbound.method === 'session/update' && isRecord(params) && typeof params.sessionId === 'string') {
+      if (this.activeOutputs.has(params.sessionId) && isRecord(params.update)) {
+        const key = acpOutputKey(params.update)
+        if (key) this.activeOutputs.set(params.sessionId, key)
+      }
       this.models.get(params.sessionId)?.update(params.update)
       if (isRecord(params.update) && params.update.sessionUpdate === 'available_commands_update') {
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update))

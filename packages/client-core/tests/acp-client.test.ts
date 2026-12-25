@@ -619,3 +619,12 @@ describe('AgentAcpClient.openStream', () => {
     ])
   })
 })
+
+it('reports only the OpenCode mode confirmed by session/new', async () => {
+  const rpc = vi.fn().mockResolvedValueOnce({ sessionId: 'first', currentModeId: 'build' })
+    .mockResolvedValueOnce({ sessionId: 'second' })
+  const client = new AgentAcpClient({ rpc } as never)
+  await expect(client.createSession('/project', 'plan', 'opencode')).resolves.toMatchObject({ mode: 'build' })
+  await expect(client.createSession('/project', 'plan', 'opencode')).resolves.not.toHaveProperty('mode')
+  expect(rpc).toHaveBeenCalledTimes(2)
+})

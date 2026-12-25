@@ -1345,6 +1345,7 @@ const enUS = {
     OPENCODE_REQUEST_TIMEOUT: 'OpenCode took too long to respond. Make sure it is running properly on the computer and try again.',
     OPENCODE_ACP_EXITED: 'OpenCode exited unexpectedly on the computer. Reopen the conversation or restart the host plugin.',
     OPENCODE_CLOSED: 'OpenCode is closed on the computer. Reconnect and try again.',
+    OPENCODE_ARCHIVE_UNAVAILABLE: 'Native archiving is unavailable. Check the OpenCode version and launch options on the Host.',
     OPENCODE_UNAVAILABLE: 'OpenCode is unavailable on this device. Make sure OpenCode is enabled and running on the computer.',
     OPENCODE_BINARY_UNAVAILABLE: 'Could not start the OpenCode CLI on the computer. Check the installation and environment settings.',
     ACP_HISTORY_TOO_LARGE: 'This conversation history exceeds the remote transfer limit. Refresh the conversation list or start a new conversation.',

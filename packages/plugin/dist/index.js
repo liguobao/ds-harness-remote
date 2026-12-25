@@ -83097,10 +83097,11 @@ var AgentAcpClient = class {
     const sessionId = readString(result, "sessionId");
     if (sessionId === void 0)
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP session/new did not return sessionId.");
+    const current = backend === "opencode" ? readString(result, "currentModeId") : mode2;
     return {
       sessionId,
       cwd: cwd2,
-      ...mode2 === void 0 ? {} : { mode: mode2 }
+      ...current === "agent" || current === "plan" || current === "ask" || current === "build" ? { mode: current } : {}
     };
   }
   async prompt(sessionId, text, signal, images = [], backend) {
@@ -86184,6 +86185,13 @@ ${item.newText}` }];
 }
 
 // packages/plugin/src/acp/history-events.ts
+function acpOutputKey(update) {
+  const kind = update.sessionUpdate;
+  const tool = kind === "tool_call" || kind === "tool_call_update";
+  if (!tool && kind !== "agent_message_chunk" && kind !== "agent_message" && kind !== "agent_thought_chunk" && kind !== "agent_thought") return void 0;
+  const id7 = sanitizeAcpMessageId(tool ? update.toolCallId ?? update.callId : update.messageId);
+  return id7 && (tool ? "tool:" : "message:") + id7;
+}
 var ACP_HISTORY_SOFT_MAX_BYTES = 8 * 1024 * 1024;
 var ACP_HISTORY_HARD_MAX_BYTES = 16 * 1024 * 1024;
 var ACP_HISTORY_MULTIMODAL_HARD_MAX_BYTES = 48 * 1024 * 1024;
@@ -86203,11 +86211,12 @@ function acpHistoryLimitsForBackend(backend) {
 }
 var MESSAGE_ENVELOPE_OVERHEAD_BYTES = 192;
 var AcpHistoryAccumulator = class {
-  constructor(sessionId, provider, limits = {}, beforeSeq) {
+  constructor(sessionId, provider, limits = {}, beforeSeq, lookupOutcome) {
     this.sessionId = sessionId;
     this.provider = provider;
     this.limits = limits;
     this.beforeSeq = beforeSeq;
+    this.lookupOutcome = lookupOutcome;
   }
   completedTurns = [];
   tools = /* @__PURE__ */ new Map();
@@ -86223,6 +86232,7 @@ var AcpHistoryAccumulator = class {
   truncated = false;
   overflowed = false;
   reachedPageEnd = false;
+  outcome;
   /**
    * Consume one inbound ACP message during `session/load` replay.
    * Returns `false` if a hard single-turn safety limit was exceeded.
@@ -86237,13 +86247,17 @@ var AcpHistoryAccumulator = class {
     const update = params.update;
     if (!update) return true;
     const kind = update.sessionUpdate;
+    if (this.lookupOutcome) {
+      const key = acpOutputKey(update);
+      if (key) this.outcome = this.lookupOutcome(key) ?? this.outcome;
+    }
     const thought = kind === "agent_thought_chunk" || kind === "agent_thought";
     if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_message" || thought) {
       const role2 = kind === "user_message_chunk" ? "user" : "assistant";
       const raw = update.content ?? update.text;
-      const messageId = role2 === "assistant" ? sanitizeAcpMessageId(update.messageId) : void 0;
+      const messageId = role2 === "assistant" || this.provider === "opencode" ? sanitizeAcpMessageId(update.messageId) : void 0;
       const blocks = typeof raw === "string" ? [{ type: "text", text: raw }] : acpContentBlocks(raw);
-      if (role2 === "assistant" && messageId && this.pending?.messageId && messageId !== this.pending.messageId) {
+      if (role2 === "assistant" && messageId && this.pending?.role === "assistant" && this.pending.messageId && messageId !== this.pending.messageId) {
         this.flushMessage();
         this.advanceStep = true;
       }
@@ -86341,7 +86355,7 @@ var AcpHistoryAccumulator = class {
         if (role2 !== "user" || typeof content.mimeType !== "string") return true;
       }
     }
-    if (role2 === "user" && this.pending?.role !== "user") {
+    if (role2 === "user" && (this.pending?.role !== "user" || messageId && this.pending.messageId && messageId !== this.pending.messageId)) {
       this.startNewTurn(true);
     } else if (!this.turn) {
       this.startNewTurn(false);
@@ -86356,7 +86370,7 @@ var AcpHistoryAccumulator = class {
       this.advanceStep = false;
     }
     this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
-    if (role2 === "assistant" && messageId !== void 0) {
+    if (messageId !== void 0) {
       this.pending.messageId = messageId;
     }
     if (text === void 0) {
@@ -86460,7 +86474,9 @@ var AcpHistoryAccumulator = class {
     this.flushTools();
     if (this.turn) {
       this.pushEvent("step/end", { turn: this.turn, step: this.step });
-      this.pushEvent("turn/end", { turn: this.turn, reason: { kind: "completed" } });
+      const kind = this.provider === "opencode" ? this.outcome : "completed";
+      if (kind) this.pushEvent("turn/end", { turn: this.turn, reason: { kind } });
+      this.outcome = void 0;
     }
     this.tools.clear();
     this.toolPendingBytes = 0;
@@ -125463,6 +125479,8 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
   nativeApi;
   archivedSessions = /* @__PURE__ */ new Set();
   archivingSessions = /* @__PURE__ */ new Set();
+  activeOutputs = /* @__PURE__ */ new Map();
+  outcomes = /* @__PURE__ */ new Map();
   sessionCommands = /* @__PURE__ */ new Map();
   get pending() {
     return this.rpc.pending;
@@ -125505,6 +125523,14 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
   });
   isReady() {
     return this.ready;
+  }
+  supportsNativeArchive() {
+    return this.ready && this.nativeApi !== void 0;
+  }
+  // An isolated history reader never loads the live process. The gateway
+  // awaits (and coalesces) session/load before accepting a cold prompt.
+  isSessionLoaded(sessionId) {
+    return this.models.has(sessionId);
   }
   async isSessionArchived(sessionId, cwd2) {
     if (!this.nativeApi) return this.archivedSessions.has(sessionId);
@@ -125595,7 +125621,13 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       void currentStop?.().catch(() => void 0);
     };
     this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    const accumulator = new AcpHistoryAccumulator(sessionId, "opencode", acpHistoryLimitsForBackend("opencode"));
+    const accumulator = new AcpHistoryAccumulator(
+      sessionId,
+      "opencode",
+      acpHistoryLimitsForBackend("opencode"),
+      void 0,
+      (key) => this.outcomes.get(JSON.stringify([sessionId, key]))
+    );
     let rawBytes = 0;
     let rawCount = 0;
     let overflow = false;
@@ -125739,10 +125771,25 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     if (method === "session/prompt" && id7) {
       if (this.busy.has(id7)) throw new OpencodeAcpError("PROMPT_IN_PROGRESS", "The OpenCode session is busy.");
       this.busy.add(id7);
+      this.activeOutputs.set(id7, "");
+      let outcome;
       try {
-        return await this.request(method, params, budget);
+        const result2 = await this.request(method, params, budget);
+        const reason = isRecord24(result2) ? result2.stopReason : void 0;
+        if (reason === "cancelled" || reason === "aborted" || reason === "interrupted") outcome = "aborted";
+        else if (reason === "end_turn") outcome = "completed";
+        return result2;
+      } catch (error62) {
+        if (error62 instanceof OpencodeAcpError && error62.code === "OPENCODE_UPSTREAM_ERROR") outcome = "failed";
+        throw error62;
       } finally {
+        const key = this.activeOutputs.get(id7);
+        this.activeOutputs.delete(id7);
         this.busy.delete(id7);
+        if (key && outcome) {
+          this.outcomes.set(JSON.stringify([id7, key]), outcome);
+          if (this.outcomes.size > 2048) this.outcomes.delete(this.outcomes.keys().next().value);
+        }
       }
     }
     if (method === "session/cancel") {
@@ -125833,6 +125880,10 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     const models = new AcpSessionModelState("opencode");
     models.update(result);
     this.models.set(id7, models);
+    if (method === "session/new" && isRecord24(result)) {
+      const { currentModeId } = models.modesCatalog();
+      if (currentModeId) return { ...result, currentModeId };
+    }
     return result;
   }
   publish(message) {
@@ -126019,6 +126070,10 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       return;
     }
     if (inbound.kind === "notification" && inbound.method === "session/update" && isRecord24(params) && typeof params.sessionId === "string") {
+      if (this.activeOutputs.has(params.sessionId) && isRecord24(params.update)) {
+        const key = acpOutputKey(params.update);
+        if (key) this.activeOutputs.set(params.sessionId, key);
+      }
       this.models.get(params.sessionId)?.update(params.update);
       if (isRecord24(params.update) && params.update.sessionUpdate === "available_commands_update") {
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update));
@@ -127509,6 +127564,9 @@ var AcpRemoteGateway = class {
   backendDiagnostics = /* @__PURE__ */ new Map();
   backendErrors = /* @__PURE__ */ new Map();
   sessionTitles = /* @__PURE__ */ new Map();
+  // Only sessions created here can be known empty. A timestamp title alone
+  // is never proof that an existing OpenCode conversation has no history.
+  emptyOpencodeSessions = /* @__PURE__ */ new Set();
   sessionTitleOverrides = /* @__PURE__ */ new Set();
   promptFallbackTitles = /* @__PURE__ */ new Set();
   pendingCatalogRefresh = /* @__PURE__ */ new Map();
@@ -127600,6 +127658,9 @@ var AcpRemoteGateway = class {
   }
   isAvailable() {
     return this.config.enabled && this.available && this.availableBackends().length > 0;
+  }
+  supportsOpencodeArchive() {
+    return this.availableBackends().includes("opencode") && this.backendInstances.get("opencode")?.client.supportsNativeArchive?.() === true;
   }
   availableBackends() {
     const list2 = [];
@@ -128064,13 +128125,13 @@ var AcpRemoteGateway = class {
           ...call2.params.offset === void 0 ? {} : { hasMore: sessions.length > offset2 + limit },
           items: sessions.slice(offset2, offset2 + limit).map((item) => ({
             conversationId: item.sessionId,
-            title: titles.get(item.sessionId) ?? item.title ?? "Untitled Session",
+            title: titles.get(item.sessionId) ?? (backend === "opencode" && this.emptyOpencodeSessions.has(item.sessionId) && !normalizeSessionTitle(item.title, backend) ? "" : item.title ?? "Untitled Session"),
             ...titles.has(item.sessionId) ? { titleOverridden: true } : {},
             createdAt: Date.parse(item.updatedAt ?? "") || 0,
             updatedAt: Date.parse(item.updatedAt ?? "") || 0,
             cwd: item.cwd
           })),
-          ...pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}
+          ...backend === "opencode" || pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}
         };
       }
       return { items: [], ...call2.params.offset === void 0 ? {} : { hasMore: false } };
@@ -128120,6 +128181,7 @@ var AcpRemoteGateway = class {
             replayBefore
           );
           fullEvents = read.events;
+          if (backend === "opencode" && fullEvents.length) this.emptyOpencodeSessions.delete(conversationId);
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.();
           if (this.isHistoryEpochValid(conversationId, read.readEpoch)) {
             cachedMeta = read.metadata;
@@ -128209,6 +128271,12 @@ var AcpRemoteGateway = class {
           throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned an existing session identifier.");
         }
         this.sessionOwners.set(sessionId2, connectionId);
+        if (requestedBackend === "opencode") {
+          this.emptyOpencodeSessions.add(sessionId2);
+          if (this.emptyOpencodeSessions.size > MAX_SESSION_TITLE_ENTRIES) {
+            this.emptyOpencodeSessions.delete(this.emptyOpencodeSessions.values().next().value);
+          }
+        }
         this.sessionBackends.set(sessionId2, requestedBackend);
         this.sessionCwds.set(sessionId2, { backend: requestedBackend, cwd: cwd2 });
         if (isRecord28(result)) this.rememberSessionTitle(sessionId2, result.title, { backend: requestedBackend });
@@ -128524,6 +128592,7 @@ var AcpRemoteGateway = class {
         }
         assertCurrent();
         this.turnCatchUp.set(sessionId, []);
+        if (backend === "opencode") this.emptyOpencodeSessions.delete(sessionId);
         this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId));
         started = true;
         void this.runPromptInBackground(sessionId, upstreamPromptParams, task);
@@ -129073,6 +129142,7 @@ var AcpRemoteGateway = class {
       this.turnCatchUp.delete(id7);
       this.sessionTitles.delete(id7);
       this.sessionTitleOverrides.delete(id7);
+      this.emptyOpencodeSessions.delete(id7);
       this.promptFallbackTitles.delete(id7);
     }
     const removedApprovals = [];
@@ -129136,6 +129206,7 @@ var AcpRemoteGateway = class {
     this.sessionCwds.clear();
     this.sessionTitles.clear();
     this.sessionTitleOverrides.clear();
+    this.emptyOpencodeSessions.clear();
     this.promptFallbackTitles.clear();
     this.pendingCatalogRefresh.clear();
     this.pagedHistoryCache.clear();
@@ -129774,6 +129845,7 @@ var AcpRemoteGateway = class {
     if (options.fromPrompt === true && this.sessionTitles.has(sessionId)) return;
     this.sessionTitles.delete(sessionId);
     this.sessionTitles.set(sessionId, normalized);
+    this.emptyOpencodeSessions.delete(sessionId);
     if (options.override === true) {
       this.sessionTitleOverrides.add(sessionId);
       this.promptFallbackTitles.delete(sessionId);
@@ -142524,7 +142596,7 @@ var HostPluginRuntime = class {
     if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1", "codex.project.manage.v1");
     if (this.acp.enabledBackends().length > 0) {
       capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1", "agent.acp.history.page.v1", ACP_SESSION_TOOLS_CAPABILITY);
-      if (this.acp.enabledBackends().includes("opencode")) capabilities.push("agent.acp.opencode.archive.v1");
+      if (this.acp.supportsOpencodeArchive()) capabilities.push("agent.acp.opencode.archive.v1");
       if (this.terminalEnabled) capabilities.push("agent.acp.terminal.v1");
       if (this.acp.enabledBackends().includes("antigravity")) capabilities.push("agent.acp.antigravity.models.v1", "agent.acp.antigravity.model-load.v1", ACP_FORK_MESSAGE_CAPABILITY);
       for (const backend of this.acp.enabledBackends()) {

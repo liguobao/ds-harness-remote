@@ -1333,6 +1333,7 @@ const esES = {
     OPENCODE_REQUEST_TIMEOUT: "OpenCode tardó demasiado en responder. Asegúrate de que esté funcionando correctamente en la computadora y vuelve a intentarlo.",
     OPENCODE_ACP_EXITED: "OpenCode se cerró inesperadamente en la computadora. Vuelve a abrir la conversación o reinicia el complemento del host.",
     OPENCODE_CLOSED: "OpenCode está cerrado en la computadora. Vuelve a conectarte e inténtalo de nuevo.",
+    OPENCODE_ARCHIVE_UNAVAILABLE: 'El archivado nativo no está disponible. Revisa la versión y las opciones de inicio de OpenCode en el equipo anfitrión.',
     OPENCODE_UNAVAILABLE: "OpenCode no está disponible en este dispositivo. Asegúrate de que OpenCode esté habilitado y ejecutándose en la computadora.",
     OPENCODE_BINARY_UNAVAILABLE: "No se pudo iniciar OpenCode CLI en la computadora. Comprueba la instalación y la configuración del entorno.",
     ACP_HISTORY_TOO_LARGE: "Este historial de conversación supera el límite de transferencia remota. Actualiza la lista de conversaciones o inicia una nueva conversación.",

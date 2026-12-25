@@ -773,6 +773,7 @@ export class AndroidRemoteConnection {
 
   /** Optional Agent ACP client (OpenCode UI backend); available when the Host advertises agent.acp.opencode.v1. */
   requireOpencode(): AgentAcpClient { return this.requireAcpBackend('opencode') }
+  hasOpencodeArchive(): boolean { return this.hasOpencode() && this.cursor?.supportsArchive('opencode') === true }
   hasOpencode(): boolean { return this.hasAcpBackend('opencode') }
 
   requireClaude(): AgentAcpClient { return this.requireAcpBackend('claude') }

@@ -48,7 +48,7 @@ export const ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 270_000
 export interface AcpRemoteSession {
   sessionId: string
   cwd?: string
-  mode?: 'agent' | 'plan' | 'ask'
+  mode?: 'agent' | 'plan' | 'ask' | 'build'
 }
 
 export interface AcpStream {
@@ -427,10 +427,13 @@ export class AgentAcpClient {
     }, signal)
     const sessionId = readString(result, 'sessionId')
     if (sessionId === undefined) throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP session/new did not return sessionId.')
+    // OpenCode can ignore the requested mode and start in build. Never
+    // present an input hint as an acknowledgement from the agent.
+    const current = backend === 'opencode' ? readString(result, 'currentModeId') : mode
     return {
       sessionId,
       cwd,
-      ...(mode === undefined ? {} : { mode }),
+      ...(current === 'agent' || current === 'plan' || current === 'ask' || current === 'build' ? { mode: current } : {}),
     }
   }
 
