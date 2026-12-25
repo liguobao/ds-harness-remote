@@ -335,7 +335,7 @@ export function useChatAttachments({ session, memoryKey, images, setImages, stag
         if (realSize > maxUploadBytes) {
           Alert.alert(
             strings.chat.filePickerFailedTitle,
-            strings.chat.fileTooLargeForTransport(rawName, formatUploadLimit(maxUploadBytes), direct),
+            strings.chat.fileTooLargeForTransport(rawName, formatUploadLimit(maxUploadBytes), direct, serverMaxUploadBytes === undefined),
           )
           continue
         }

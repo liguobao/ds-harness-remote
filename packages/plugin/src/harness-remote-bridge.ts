@@ -902,7 +902,10 @@ export class HarnessRemoteBridge {
     if (!response.ok || !isJsonRecord(response.value)) return
     const { data } = response.value
     if (typeof data !== 'string' && !isBinary(data)) return
-    const bytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    const dataBytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    const reportedBytes = typeof response.value.bytes === 'number' && Number.isSafeInteger(response.value.bytes) && response.value.bytes >= 0
+      ? response.value.bytes : 0
+    const bytes = Math.max(dataBytes, reportedBytes)
     return () => this.assertCompleteWorkspaceReadSize(bytes, office)
   }
 

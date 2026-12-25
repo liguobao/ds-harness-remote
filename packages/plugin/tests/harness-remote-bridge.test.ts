@@ -3632,27 +3632,28 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
   it('enforces complete read limits for CodeX workspace reads and inline transfer responses', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-codex-read-limit-'))
     try {
-      const limit = 1024 * 1024
       const file = join(root, 'file.bin')
-      await writeFile(file, Buffer.alloc(limit))
-      const codexWorkspace = new CodexWorkspaceBridge(async () => root, () => false)
-      const bridge = new HarnessRemoteBridge(
-        gateway({ dispatch: vi.fn() }),
-        vi.fn(async () => undefined),
-        undefined,
-        undefined,
-        undefined,
-        codexWorkspace,
-        undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-        { mode: () => 'Relay', member: () => false, maxUploadBytes: () => limit },
-      )
-      const payload = { args: { workspaceFileScopeId: 'codex:one', path: 'file.bin' } }
-      await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
-        .resolves.toMatchObject({ ok: true, value: { bytes: limit } })
-      await writeFile(file, Buffer.alloc(limit + 1))
-      await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
-        .rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
-      await bridge.closeAll()
+      for (const limit of [1024 * 1024, 5 * 1024 * 1024]) {
+        await writeFile(file, Buffer.alloc(limit))
+        const codexWorkspace = new CodexWorkspaceBridge(async () => root, () => false)
+        const bridge = new HarnessRemoteBridge(
+          gateway({ dispatch: vi.fn() }),
+          vi.fn(async () => undefined),
+          undefined,
+          undefined,
+          undefined,
+          codexWorkspace,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          { mode: () => 'Relay', member: () => false, maxUploadBytes: () => limit },
+        )
+        const payload = { args: { workspaceFileScopeId: 'codex:one', path: 'file.bin' } }
+        await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
+          .resolves.toMatchObject({ ok: true, value: { bytes: limit } })
+        await writeFile(file, Buffer.alloc(limit + 1))
+        await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
+          .rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+        await bridge.closeAll()
+      }
 
       const store = new PeerTransferStore({
         label: 'test', chunkBytes: 1024, maxBytes: 1024 * 1024, maxActiveTransfers: 4,
