@@ -284,7 +284,8 @@ export function ConnectionScreen({ device, onBack, onConnected, manual = false, 
   )
 }
 
-export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, onOpenMembershipPlan }: {
+export function DeviceDetailScreen({ active, device, onBack, onConnect, onWorkspaces, onOpenMembershipPlan }: {
+  active: boolean
   device: RemoteDevice
   onBack: () => void
   onConnect: () => void
@@ -313,7 +314,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
   const [web, setWeb] = useState<{ rpc: ReturnType<typeof requireConnectionRpc>; port?: number }>()
   const isSelected = selected?.deviceId === device.deviceId
   const isConnected = isSelected && connection.phase === 'connected'
-  const generation = isConnected ? getConnectionGeneration() : undefined
+  const generation = active && isConnected ? getConnectionGeneration() : undefined
   useEffect(() => {
     if (generation !== undefined) void loadDeviceDescriptor(device.deviceId).catch(() => undefined)
   }, [device.deviceId, generation])
@@ -322,7 +323,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
   const [webPorts, setWebPorts] = useState<number[]>([])
   useEffect(() => {
     setWebPorts([])
-    if (!serviceAvailable) return
+    if (!active || !serviceAvailable) return
     const stop = new AbortController()
     void requireConnectionRpc()('loopback.call', { op: 'describe' }, stop.signal).then(result => {
       if (stop.signal.aborted) return
@@ -330,7 +331,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
       if (parsed.success) setWebPorts(parsed.data.ports)
     }).catch(() => undefined)
     return () => stop.abort()
-  }, [serviceAvailable, device.deviceId])
+  }, [active, serviceAvailable, device.deviceId])
   useEffect(() => {
     if (!isConnected) setWeb(undefined)
   }, [isConnected])
