@@ -2665,57 +2665,61 @@ const ChatConversationPane = memo(function ChatConversationPane({
         </ScrollView>
       )}
       {stagedFiles.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.fileTray}>
+        <ScrollView style={styles.fileList} keyboardShouldPersistTaps="always" contentContainerStyle={styles.fileTray}>
           {stagedFiles.map((file, index) => {
             const video = isVideoFile(file.name, file.mimeType)
-            const sizeLine = file.durationMs !== undefined
-              ? `${formatFileBytes(file.size)} · ${formatDurationMs(file.durationMs)}`
-              : formatFileBytes(file.size)
+            const progress = uploadProgress?.fileIndex === index ? uploadProgress : undefined
+            const completed = uploadProgress !== undefined && index < uploadProgress.fileIndex
+            const percent = completed ? 100 : progress && progress.totalBytes > 0
+              ? Math.min(100, Math.floor(progress.bytesSent * 100 / progress.totalBytes))
+              : undefined
+            const sizeLine = progress && progress.totalBytes > 0
+              ? `${formatFileBytes(progress.bytesSent)} / ${formatFileBytes(progress.totalBytes)}`
+              : file.durationMs !== undefined
+                ? `${formatFileBytes(file.size)} · ${formatDurationMs(file.durationMs)}`
+                : formatFileBytes(file.size)
             return (
-              <View key={`${file.id}:${index}`} style={styles.fileCard}>
-                {video ? <Film size={16} color={colors.muted} /> : <FileText size={16} color={colors.muted} />}
+              <View key={file.id} style={styles.fileCard}>
+                {video ? <Film size={18} color={colors.muted} /> : <FileText size={18} color={colors.muted} />}
                 <View style={styles.fileCardMeta}>
-                  <Text style={styles.fileCardName} numberOfLines={1}>{file.name}</Text>
-                  <Text style={styles.fileCardSize}>{sizeLine}</Text>
+                  <View style={styles.fileCardRow}>
+                    <Text style={styles.fileCardName} numberOfLines={1}>{file.name}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={uploadingFiles
+                        ? `${strings.chat.cancelUpload}, ${strings.chat.removeFile(file.name)}`
+                        : file.name ? strings.chat.removeFile(file.name) : strings.chat.unnamedFile}
+                      hitSlop={10}
+                      onPress={() => {
+                        triggerSelectionHaptic()
+                        // The batch shares a single prompt. Stop it before changing the draft.
+                        uploadControllerRef.current?.abort()
+                        setStagedFiles(current => current.filter(item => item.id !== file.id))
+                      }}
+                      style={styles.removeFileButton}
+                    >
+                      <X size={13} color={colors.muted} />
+                    </Pressable>
+                  </View>
+                  <View style={styles.fileCardRow}>
+                    <Text style={styles.fileCardSize}>{sizeLine}</Text>
+                    {percent !== undefined && <Text style={styles.filePercent}>{percent}%</Text>}
+                  </View>
+                  {percent !== undefined && (
+                    <View
+                      accessibilityRole="progressbar"
+                      accessibilityLabel={file.name}
+                      accessibilityValue={{ min: 0, max: 100, now: percent }}
+                      style={styles.fileTrack}
+                    >
+                      <View style={[styles.fileFill, { width: `${percent}%` }]} />
+                    </View>
+                  )}
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={file.name ? strings.chat.removeFile(file.name) : strings.chat.unnamedFile}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  onPress={() => setStagedFiles(current => current.filter((_, fileIndex) => fileIndex !== index))}
-                  style={styles.removeFileButton}
-                >
-                  <X size={13} color={colors.muted} />
-                </Pressable>
               </View>
             )
           })}
         </ScrollView>
-      )}
-      {uploadingFiles && (
-        <View style={styles.uploadStatusRow}>
-          <Text style={[styles.fileCardSize, { flexShrink: 1 }]} numberOfLines={1}>
-            {uploadProgress && uploadProgress.totalBytes > 0
-              ? strings.chat.uploadingFileProgress(
-                  uploadProgress.fileCount > 1
-                    ? `(${uploadProgress.fileIndex + 1}/${uploadProgress.fileCount}) ${uploadProgress.fileName}`
-                    : uploadProgress.fileName,
-                  Math.min(100, Math.round((uploadProgress.bytesSent / uploadProgress.totalBytes) * 100)),
-                )
-              : strings.chat.uploadingFile(uploadProgress?.fileName ?? stagedFiles[0]?.name ?? '')}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={strings.chat.cancelUpload}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => {
-              triggerSelectionHaptic()
-              uploadControllerRef.current?.abort()
-            }}
-          >
-            <Text style={[styles.fileCardSize, { color: colors.ink, fontWeight: '600' }]}>{strings.chat.cancelUpload}</Text>
-          </Pressable>
-        </View>
       )}
       <ReferencedChatPills
         items={stagedReferences}
