@@ -486,6 +486,13 @@ export function createRemoteServer(config: Config) {
       if (!gateway.authorizeIce(source.descriptor.deviceId, connectionId)) throw new ApiError('CONNECTION_NOT_FOUND', 404)
       json(res, 200, { iceServers: buildIceServers(ice, source.descriptor.deviceId) }); return
     }
+    if (method === 'GET' && path === '/api/v1/device-directory') {
+      const source = deviceAuth(req)
+      const items = store.listVisibleHosts(source.descriptor.deviceId)
+        .map(({ device, membershipId }) => descriptor(device, membershipId))
+      // Self-hosted memberships can be revoked, but cannot be temporarily suspended.
+      json(res, 200, { items, unavailableDeviceIds: [] }); return
+    }
     if (method === 'GET' && path === '/api/v1/devices') {
       const source = deviceAuth(req)
       const items = store.listVisibleHosts(source.descriptor.deviceId).map(({ device: d, membershipId }) => {

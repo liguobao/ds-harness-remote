@@ -369,6 +369,7 @@ Content-Type: application/json
 
 - Host 与 Client 的 `owner_account` 必须非空且完全一致。
 - 普通账号注册不接受匿名 Client。独立扫码设备配对使用另一组受密钥证明保护的接口及显式关系，见[配对协议](device-pairing-v1.md)，不绕过本节连接授权。
+- `GET /api/v1/device-directory` 返回完整的 `items`（含 Host 详情、公钥、在线状态与最后在线时间）和 `unavailableDeviceIds`（授权暂停，保留本地公钥但不可连接）。Client 继续核对本地公钥，仅在旧 Server 明确不支持该接口时回退至设备列表和逐台详情。目录请求失败时保留现有目录和信任记录。
 - `GET /api/v1/devices` 只返回当前 Client 通过同账号授权边可访问的 Host。
   自部署 Server 一次返回全部可见 Host 和 `nextCursor: null`。对支持分页的 Server，新客户端使用 `?limit=50` 启用分页（1–100），后续传回不透明的 `cursor`，
   直到 `nextCursor=null`。只传 cursor 时 limit 默认 50。分页按不可变 deviceId

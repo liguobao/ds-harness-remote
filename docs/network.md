@@ -58,6 +58,8 @@ Client 与 Host 通过 HTTPS 完成：
 - 受 membership 保护的 identity key 查询；
 - 按 `connectionId` 获取短期 ICE/TURN 配置。
 
+Android 和 iOS 优先调用 `GET /api/v1/device-directory`。仅当旧 Server 明确返回 HTTP 404 且错误码为 `METHOD_NOT_FOUND` 或 `NOT_FOUND` 时，改用 `GET /api/v1/devices` 和逐台详情，详情缺少在线状态时再查 presence。目录不完整或授权信息不一致时保留原目录和信任记录。
+
 生产 Server 必须使用 HTTPS；只有 localhost 开发环境允许 HTTP。Token 放在认证 header 或请求体中，不能进入 URL、日志或 WebRTC signaling。
 
 自建 Server 如果运行在企业内网的非标准地址段，可以通过 Host 配置 `httpServerAllowlist`
