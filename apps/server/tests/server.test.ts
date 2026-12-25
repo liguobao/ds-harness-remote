@@ -1194,6 +1194,61 @@ describe('webrtc signaling and TURN credentials', () => {
     })
   })
 
+  it('keeps the main connection on Relay when WebRTC is disabled', async () => {
+    await app.close()
+    await start(password, [], {
+      webrtcEnabled: false,
+      ice: {
+        stunUrls: ['stun:stun.example.test:3478'],
+        turnUrls: ['turn:turn.example.test:3478'],
+        turnSecret: 'test-turn-secret',
+        turnTtlSeconds: 120,
+      },
+    })
+    accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    const h = await device('host')
+    const c = await device()
+    const host = await socket(h, { capabilities: [...fullCapabilities, 'attention.signal.v1', 'transport.lan.fast.v1', 'transport.ice.prefetch.v1'] })
+    const client = await socket(c, { capabilities: fullCapabilities })
+    expect(await host.next('hello.ack')).toMatchObject({ capabilities: ['transport.relay', 'attention.signal.v1'], webrtcEnabled: false })
+    expect(await client.next('hello.ack')).toMatchObject({ capabilities: ['transport.relay'], webrtcEnabled: false })
+
+    client.send('connect.request', { hostDeviceId: h.deviceId, preferredTransports: fullPreferredTransports })
+    const incoming = await host.next('connect.incoming')
+    expect(incoming.preferredTransports).toEqual(['relay'])
+    host.send('connect.accepted', { connectionId: incoming.connectionId })
+    const accepted = await client.next('connect.accepted')
+    expect((await request(`/turn/credentials?connection_id=${incoming.connectionId}`, 'GET', undefined, c.accessToken)).status).toBe(404)
+
+    client.send('signal.offer', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, sdp: 'v=0 offer' })
+    client.send('signal.ice', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, candidate: candidate(0) })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(host.messages.filter(message => message.type.startsWith('signal.') || message.type === 'transport.selected')).toHaveLength(0)
+    client.send('ping', { nonce: 'relay-only' })
+    expect(await client.next('pong')).toEqual({ nonce: 'relay-only' })
+    await handshake({ h, c, host, client, connectionId: incoming.connectionId, incoming, accepted })
+    client.send('relay', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, counter: 0, ciphertext: 'AQIDBA' })
+    expect(await host.next('relay')).toMatchObject({ connectionId: incoming.connectionId })
+
+    client.send('connect.request', { hostDeviceId: h.deviceId, preferredTransports: fullPreferredTransports })
+    const selectedLink = await host.next('connect.incoming')
+    expect((await client.next('error')).code).toBe('CONNECTION_REPLACED')
+    host.send('connect.accepted', { connectionId: selectedLink.connectionId })
+    await client.next('connect.accepted')
+    let connectionId = selectedLink.connectionId
+    for (const transport of ['lan', 'p2p', 'turn']) {
+      client.send('transport.selected', { connectionId, targetDeviceId: h.deviceId, transport })
+      expect((await client.next('error')).code).toBe('CAPABILITY_NOT_SUPPORTED')
+      if (transport === 'turn') break
+      client.send('connect.request', { hostDeviceId: h.deviceId, preferredTransports: fullPreferredTransports })
+      const next = await host.next('connect.incoming')
+      expect(next.preferredTransports).toEqual(['relay'])
+      host.send('connect.accepted', { connectionId: next.connectionId })
+      await client.next('connect.accepted')
+      connectionId = next.connectionId
+    }
+  })
+
   it('advertises the configured WebRTC fallback timeout', async () => {
     await app.close()
     await start(password, [], { webrtcFallbackTimeoutMs: 8_000 })

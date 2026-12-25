@@ -29,6 +29,7 @@ const app = createRemoteServer({
   trustedProxyIps: (process.env.DSH_SERVER_TRUSTED_PROXY_IPS ?? '').split(',').map(value => value.trim()).filter(Boolean),
   helloTimeoutMs,
   webrtcFallbackTimeoutMs: parseWebrtcFallbackTimeoutMs(process.env.DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS),
+  webrtcEnabled: process.env.DSH_SERVER_WEBRTC_ENABLED !== '0',
   heartbeatIntervalMs,
   heartbeatDisconnectMs,
   forceTerminateGraceMs,
