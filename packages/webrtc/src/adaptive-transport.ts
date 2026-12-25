@@ -97,8 +97,10 @@ export interface AdaptiveDisconnectDiagnostic {
 
 export interface AdaptiveConnectionDetails {
   fastLan?: 'hit' | 'miss'
-  /** Milestones since socket creation, except ICE fetch and Noise which are phase durations. */
+  /** Milestones since socket creation, except Relay socket, attach, ICE fetch and Noise which are phase durations. */
   timings?: {
+    relaySocketOpenMs?: number
+    relayAttachMs?: number
     controlReadyMs?: number
     acceptedMs?: number
     clientIceMs?: number
@@ -867,6 +869,8 @@ export class AdaptiveTransport extends BaseTransport {
 
   private async openDataSocket(assignment: RelayAssignment): Promise<void> {
     if (this.connectionId === undefined || this.dataSocket !== undefined) return
+    const socketStarted = performance.now()
+    let attachStarted = socketStarted
     const socket = new WebSocket(assignment.relayEndpoint!)
     socket.binaryType = 'arraybuffer'
     this.dataSocket = socket
@@ -884,6 +888,8 @@ export class AdaptiveTransport extends BaseTransport {
       this.dataSocketTimer = timer
       socket.onopen = () => {
         if (this.dataSocket !== socket) return
+        attachStarted = performance.now()
+        this.timings.relaySocketOpenMs = Math.round(attachStarted - socketStarted)
         socket.send(encodeRelayDataFrame(createRelayDataFrame('relay.attach', {
           connectionId: this.connectionId,
           deviceId: this.options.deviceId,
@@ -902,6 +908,7 @@ export class AdaptiveTransport extends BaseTransport {
               throw new Error('Relay data attach assignment mismatch')
             }
             clearTimer()
+            this.timings.relayAttachMs = Math.round(performance.now() - attachStarted)
             this.dataReady = true
             resolve()
             return

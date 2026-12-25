@@ -143,7 +143,7 @@ export function RemoteHostsScreen({
           />
         }
       >
-        <Screen refreshing={refreshing} onRefresh={() => void refreshDevices()}>
+        <Screen refreshing={refreshing} onRefresh={() => void refreshDevices('force')}>
           <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
             <SectionTitle>{strings.remoteHosts.sectionRemote}</SectionTitle>
             <GroupCard>

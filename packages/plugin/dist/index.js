@@ -80637,6 +80637,8 @@ var AdaptiveTransport = class extends BaseTransport {
   async openDataSocket(assignment) {
     if (this.connectionId === void 0 || this.dataSocket !== void 0)
       return;
+    const socketStarted = performance.now();
+    let attachStarted = socketStarted;
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
@@ -80657,6 +80659,8 @@ var AdaptiveTransport = class extends BaseTransport {
       socket.onopen = () => {
         if (this.dataSocket !== socket)
           return;
+        attachStarted = performance.now();
+        this.timings.relaySocketOpenMs = Math.round(attachStarted - socketStarted);
         socket.send(encodeRelayDataFrame(createRelayDataFrame("relay.attach", {
           connectionId: this.connectionId,
           deviceId: this.options.deviceId,
@@ -80676,6 +80680,7 @@ var AdaptiveTransport = class extends BaseTransport {
               throw new Error("Relay data attach assignment mismatch");
             }
             clearTimer();
+            this.timings.relayAttachMs = Math.round(performance.now() - attachStarted);
             this.dataReady = true;
             resolve13();
             return;

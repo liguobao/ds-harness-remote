@@ -58,7 +58,9 @@ Client 与 Host 通过 HTTPS 完成：
 - 受 membership 保护的 identity key 查询；
 - 按 `connectionId` 获取短期 ICE/TURN 配置。
 
-Android 和 iOS 优先调用 `GET /api/v1/device-directory`。仅当旧 Server 明确返回 HTTP 404 且错误码为 `METHOD_NOT_FOUND` 或 `NOT_FOUND` 时，改用 `GET /api/v1/devices` 和逐台详情，详情缺少在线状态时再查 presence。目录不完整或授权信息不一致时保留原目录和信任记录。
+Android 和 iOS 优先调用 `GET /api/v1/device-directory`。仅当旧 Server 明确返回 HTTP 404 且错误码为 `METHOD_NOT_FOUND` 或 `NOT_FOUND` 时，改用 `GET /api/v1/devices` 和逐台详情，详情缺少在线状态时再查 presence。目录不完整或授权信息不一致时保留原目录和信任记录。同一账号的并发自动刷新共享进行中的请求，成功后 3 秒内打开切换面板或收件箱复用结果。手动刷新跳过复用。切换账号或变更设备时清除复用状态。打开自动连接进度面板不会再次请求目录。
+
+冷启动时，凭据与当前 Server、账号和 Client 匹配后，已在本机信任的目标可与目录请求并行建连。优先恢复范围匹配的会话，其次使用上次 Host，最后使用唯一可信 Host。此时不依据上次保存的在线状态，也不把本地记录发布为实时目录。深链接及无明确目标的启动仍等待目录。网关授权、Host 信任检查和 Noise 身份校验照常进行。目录确认撤销、密钥变化或云授权暂停会中止对应连接，目录超时或在线状态变化不会单独导致断线。
 
 生产 Server 必须使用 HTTPS；只有 localhost 开发环境允许 HTTP。Token 放在认证 header 或请求体中，不能进入 URL、日志或 WebRTC signaling。
 
@@ -270,6 +272,10 @@ Client 可以把当前模式显示为 `LAN`、`P2P`、`TURN`、`Relay` 或 `Disc
 这些诊断不得包含 token、私钥、Noise secret、Prompt、源码、工具输出或解密后的业务 payload。IP、candidate、连接时间和字节数本身仍属于敏感网络元数据，导出或上传日志前应脱敏。
 
 Android 和 iOS 的连接日志保留当前进程最近 500 条事件。排查恢复失败时，先看 `app-state` 与 `recovery` 的计划等待时间和定时器迟到时间，再看 `route` 的选路原因、实际网关 `gatewayHost` 和是否命中网关缓存 `gatewayCached`。`connect` 开始事件关联本次连接代次 `generation` 与拨号编号 `attempt`。这两个数字只在当前进程内有效，重试和健康检查事件中的 `attempt` 则是各自的尝试次数。
+
+冷启动的 `startup` 事件以应用导航器首次挂载为起点。`bootstrapMs` 包含本地设置和启动目录刷新，`autoConnectWaitMs` 记录进入自动连接界面的累计耗时，`startupToReadyMs` 记录连接就绪的累计耗时，不含原生启动和之后的历史消息加载。`devices` 中的 `credentialLoadMs` 包含等待凭据锁的时间，`directoryMs` 包含认证、目录请求和本地核对。`route` 中的 `gatewayResolveMs` 包含认证及网关缓存读取，`hostDescribeMs` 记录 Host 描述查询耗时。各项可能重叠，不能直接相加。
+
+独立 Relay 的 `handshake` 事件中，`relaySocketOpenMs` 记录创建 WebSocket 到打开的时间，`relayAttachMs` 记录从开始发送绑定请求到校验通过的时间。连接未完成时可结合 `relay-path` 判断停在哪一步。
 
 选中 Relay 后，`relay-path` 记录转发方式 `relayPath` 和端点 `relayHost`。独立节点（`node`）开始接入时记录 `starting`，校验 `relay.ready` 成功并完成传输选择后记录 `ready`。控制通道转发（`control`）直接记录 `ready`，端点与网关相同。LAN、P2P 或 TURN 成功时不会记录备用 Relay。传输就绪后，还要看 `connect` 和 `route` 是否就绪。
 

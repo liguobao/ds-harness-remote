@@ -3,6 +3,14 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { connectionFailure, connectionLog, connectionLogEntries, connectionLogText, subscribeConnectionLog } from '../src/services/connection-log'
 
 describe('connection diagnostics', () => {
+  it('exports numeric startup and relay durations without device or account fields', () => {
+    const timing = { bootstrapMs: 10, directoryMs: 8, credentialLoadMs: 2, autoConnectWaitMs: 12,
+      gatewayResolveMs: 4, relaySocketOpenMs: 5, relayAttachMs: 6, hostDescribeMs: 3, startupToReadyMs: 30 }
+    connectionLog('startup', { ...timing, deviceId: 'private-id', account: 'private-account' })
+    const line = connectionLogEntries().at(-1)!
+    expect(JSON.parse(line.slice(line.indexOf('{')))).toEqual(timing)
+  })
+
   it('identifies a gateway and distinguishes Relay nodes on the same endpoint from control forwarding', () => {
     const gateway = 'https://Gateway.example.com:8443/private-path?ticket=secret'
     const node = { path: 'node' as const, host: 'relay.example.com:9000', id: 'opaque-node-id' }

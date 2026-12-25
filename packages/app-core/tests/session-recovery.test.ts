@@ -1171,6 +1171,34 @@ describe('session restore state machine', () => {
     } })), prepareScenario1)
   })
 
+  it('overlaps gateway reads with authentication and publishes readiness before optional I/O', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let authorize!: () => void
+    const auth = new Promise<void>(resolve => { authorize = resolve })
+    authenticate.mockImplementationOnce(async () => {
+      await auth
+      return { api: { discoverHostGateway: async () => 'https://example.invalid' }, credentials: { accessToken: 'test' } }
+    })
+    storage.saveHostGateway.mockImplementationOnce(async () => { await gate })
+    transport.getNetworkDetails.mockImplementationOnce(async () => { await gate })
+    useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+    const dial = useAppStore.getState().connectDevice({ deviceId: 'host' } as never)
+    try {
+      await vi.waitFor(() => expect(storage.loadHostGateway).toHaveBeenCalledOnce())
+      expect(authenticate).toHaveBeenCalledOnce()
+      expect(transport.connect).not.toHaveBeenCalled()
+      authorize()
+      await vi.waitFor(() => expect(useAppStore.getState().connection.phase).toBe('connected'))
+      expect(storage.saveHostGateway).toHaveBeenCalledOnce()
+      expect(transport.getNetworkDetails).toHaveBeenCalledOnce()
+    } finally {
+      authorize()
+      release()
+      await dial
+    }
+  })
+
   it('reuses the assigned Host gateway until a connection attempt fails', async () => {
     const primary = 'https://test-dsh.r2049.cn'
     const pro = 'https://test-pro.r2049.cn'

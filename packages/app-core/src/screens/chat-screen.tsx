@@ -1002,6 +1002,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const storeError = useAppStore(state => state.error)
   const clearError = useAppStore(state => state.clearError)
   const busy = useAppStore(state => state.busyAction)
+  const checkingHost = useAppStore(state => state.startupHostName)
+  const autoConnectHost = useBrowseMemory(state => state.autoConnectHost)
   const commandRunning = useAppStore(selectCommandRunning)
   const codexReadySessionId = useAppStore(state => state.codexReadySessionId)
   const acpReadOnly = useAppStore(state => state.acpReadOnlySessionId !== undefined
@@ -2058,9 +2060,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
             <BlurHeaderFrame header={emptyHeader}>
               {headerHeight => (
                 <View style={[styles.list, readableColumn, styles.emptyList, { paddingTop: headerHeight + spacing.xl }]}>
-                  {busy !== undefined ? (
+                  {busy !== undefined || (autoConnectHost && checkingHost !== undefined) ? (
                     <View style={{ padding: spacing.xl, alignItems: 'center' }}>
                       <ActivityIndicator size="large" color={colors.muted} />
+                      {autoConnectHost && checkingHost !== undefined && (
+                        <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ marginTop: spacing.sm, color: colors.muted }}>
+                          {strings.devices.connectionSteps.authenticating.title}{checkingHost ? ' · ' + checkingHost : ''}
+                        </Text>
+                      )}
                     </View>
                   ) : (
                     <WelcomeMessage />
