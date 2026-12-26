@@ -14,7 +14,6 @@ import {
   turnSelectionParts,
   type ProcessActivity,
 } from '../src/screens/chat-process'
-import { applyCursorFrame } from '../src/services/cursor'
 import { chatSections } from '../src/state/message-helpers'
 import { foldHistory } from '../src/state/event-reducer'
 import type { ChatItem, ChatMessage, NativeSessionEvent, ToolActivity } from '../src/types'
@@ -145,7 +144,7 @@ describe('chat process turn footer & usage aggregation', () => {
     ])
   })
 
-  it('aggregates usage across folded Harness steps (including silent tool-only steps) and reconciles Harness vs ACP uncached input', async () => {
+  it('aggregates usage and reconciles uncached input across folded Harness steps including silent tool-only steps', async () => {
     await runScenarios([
       {
         name: 'returns undefined when no assistant step carries usage',
@@ -244,39 +243,6 @@ describe('chat process turn footer & usage aggregation', () => {
           })
           expect(turnUsage).not.toHaveProperty('totalTokens')
           expect(resolveUncachedInputTokens(turnUsage!)).toBe(5_200)
-        },
-      },
-      {
-        name: 'ACP inclusive inputTokens resolves uncachedInput so breakdown sums to totalTokens',
-        run: () => {
-          const sid = 'antigravity:s1'
-          let items = applyCursorFrame([], sid, {
-            streamId: 's',
-            frame: {
-              method: 'session/update',
-              params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done' } } },
-            },
-          })
-          items = applyCursorFrame(items, sid, {
-            streamId: 's',
-            frame: {
-              method: 'session/update',
-              params: {
-                sessionId: 's1',
-                update: {
-                  sessionUpdate: 'prompt_completed',
-                  stopReason: 'end_turn',
-                  usage: { inputTokens: 120, outputTokens: 30, cachedReadTokens: 20, cachedWriteTokens: 5, thoughtTokens: 10, totalTokens: 150 },
-                },
-              },
-            },
-          })
-          const msg = items.find((item): item is ChatMessage => item.kind === 'message' && item.role === 'assistant')
-          expect(msg?.usage).toBeDefined()
-          const uncached = resolveUncachedInputTokens(msg!.usage!)
-          expect(uncached).toBe(95)
-          expect(uncached + (msg!.usage!.cacheReadTokens ?? 0) + (msg!.usage!.cacheWriteTokens ?? 0) + msg!.usage!.outputTokens)
-            .toBe(msg!.usage!.totalTokens)
         },
       },
     ])

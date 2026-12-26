@@ -19,10 +19,9 @@ function validPeer(overrides: Partial<OwnerPeerLike> = {}): OwnerPeerLike {
 }
 
 describe('owner Peer resolution', () => {
-  it('prefers the official Peer export and reports the owner principal', () => {
+  it('creates separate official owner Peers for interactive calls and read-only observers', () => {
     const owner = {}
     const Peer = vi.fn(function (this: Record<string, unknown>, _ctx: unknown, options: { principal: unknown; interactions?: string }) {
-      this.options = options
       this.principal = options.principal
       this.interactions = options.interactions ?? 'answer'
       this.signal = new AbortController().signal
@@ -30,10 +29,18 @@ describe('owner Peer resolution', () => {
     })
     const ctor = ownerPeerConstructor({ Peer })
     const factory = createOwnerPeerFactory(owner, ctor, undefined)
-    const peer = factory() as OwnerPeerLike & { options?: { principal: unknown; interactions?: string } }
-    expect(Peer).toHaveBeenCalledTimes(1)
+    const interactive = factory()
+    const observer = factory({ interactions: 'none' })
+    expect(Peer.mock.calls).toEqual([
+      [owner, { principal: { kind: 'owner' }, interactions: 'answer' }],
+      [owner, { principal: { kind: 'owner' }, interactions: 'none' }],
+    ])
     expect(Peer.mock.calls[0]![0]).toBe(owner)
-    expect(peer.options).toEqual({ principal: { kind: 'owner' }, interactions: 'answer' })
+    expect(Peer.mock.calls[1]![0]).toBe(owner)
+    expect(interactive).toBe(Peer.mock.instances[0])
+    expect(observer).toBe(Peer.mock.instances[1])
+    expect(interactive?.interactions).toBe('answer')
+    expect(observer?.interactions).toBe('none')
   })
 
   it('accepts the legacy OperatorPeer export when Peer is absent', () => {
@@ -141,6 +148,7 @@ describe('owner Peer resolution', () => {
     expect(peerA?.interactions).toBe('answer')
     expect(readOnly?.principal).toEqual({ kind: 'owner' })
     expect(readOnly?.interactions).toBe('none')
+    expect(readOnly?.signal?.aborted).toBe(false)
     expect((globalThis as Record<string, unknown>).__dshRemoteStandInPeer).toBeUndefined()
 
     const firstDispose = peerA?.dispose?.()

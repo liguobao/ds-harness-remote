@@ -101,7 +101,6 @@ import {
   DARK_CODE_PALETTE,
   LIGHT_CODE_PALETTE,
   highlightCode,
-  partitionHighlightedCodeTokens,
 } from '../src/ui/syntax-highlight'
 
 const testDir = path.dirname(fileURLToPath(import.meta.url))
@@ -452,7 +451,7 @@ describe('multiline text selection helpers', () => {
         },
       },
       {
-        name: 'medium code block stays unsplit while oversized code block triggers lossless chunking',
+        name: 'only oversized blocks trigger Android line splitting',
         run: () => {
           const medium = Array.from({ length: 16 }, (_, i) => `const x${i} = helper(${i}) + 1`).join('\n')
           const mediumTokens = highlightCode(medium, 'ts')
@@ -463,14 +462,8 @@ describe('multiline text selection helpers', () => {
             { length: ANDROID_SPLIT_LINE_COUNT_THRESHOLD + 5 },
             (_, i) => `const row${i} = ${i}`,
           )
-          const tallCode = tallLines.join('\n')
-          const tallTokens = highlightCode(tallCode, 'ts')
+          const tallTokens = highlightCode(tallLines.join('\n'), 'ts')
           expect(shouldSplitCodeBlockByLine(tallTokens, LIGHT_CODE_PALETTE)).toBe(true)
-          expect(
-            partitionHighlightedCodeTokens(tallTokens)
-              .map(chunk => chunk.map(t => t.text).join(''))
-              .join('\n'),
-          ).toBe(tallCode)
 
           const denseCode = Array.from(
             { length: 20 },

@@ -29,6 +29,7 @@ vi.mock('expo-secure-store', () => ({
 
 import { registerAcpBackendId, sessionBackendFromId } from '../src/lib/session-backend'
 import { loadAcpDirectoryCatalog } from '../src/lib/workspace-key'
+import { resolveUncachedInputTokens } from '../src/screens/chat-process'
 import { applyCursorFrame, createAcpSession, createAcpWorkspace } from '../src/services/cursor'
 import { createSessionActions } from '../src/state/session-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
@@ -123,7 +124,8 @@ describe('Issue #469 ACP parity (app-core)', () => {
       },
     })
     const assistant = items.find((i): i is ChatMessage => i.kind === 'message' && i.role === 'assistant')
-    expect(assistant?.usage).toEqual({
+    const usage = assistant!.usage!
+    expect(usage).toEqual({
       inputTokens: 120,
       outputTokens: 30,
       cacheReadTokens: 20,
@@ -131,6 +133,11 @@ describe('Issue #469 ACP parity (app-core)', () => {
       reasoningTokens: 10,
       totalTokens: 150,
     })
+
+    // ACP input already includes both cache buckets.
+    const uncached = resolveUncachedInputTokens(usage)
+    expect(uncached).toBe(95)
+    expect(uncached + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0) + usage.outputTokens).toBe(usage.totalTokens)
 
     const withQuestion = applyCursorFrame(items, sid, {
       streamId: 's',

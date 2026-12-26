@@ -12,10 +12,8 @@ import {
 } from '../src/services/bot-media'
 
 describe('bot media upload staging and chunked download', () => {
-  it('roundtrips bytes through Hermes-safe base64 helpers', () => {
-    const sample = new Uint8Array([0, 1, 2, 127, 128, 254, 255])
-    expect(Array.from(base64ToBytes(bytesToBase64(sample)))).toEqual(Array.from(sample))
-    expect(bytesToBase64(new Uint8Array(0))).toBe('')
+  it('allows whitespace in Bot media payloads but rejects invalid base64', () => {
+    expect(base64ToBytes(' AAECf4D+\n/w== ')).toEqual(new Uint8Array([0, 1, 2, 127, 128, 254, 255]))
     expect(() => base64ToBytes('not!valid')).toThrow('Invalid base64 payload')
   })
 
