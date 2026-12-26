@@ -5481,13 +5481,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               React.createElement(
                 "div",
                 { className: "dshRemoteAcpRowActions" },
-                source?.enabled === !0 ? React.createElement("button", {
+                React.createElement("button", {
                   type: "button",
-                  className: "dshRemoteAcpActionBtn",
-                  disabled,
+                  className: `dshRemoteAcpActionBtn${source?.enabled === !0 ? "" : " isPlaceholder"}`,
+                  disabled: disabled || source?.enabled !== !0,
+                  "aria-hidden": source?.enabled !== !0 ? !0 : void 0,
                   "aria-label": `${t("modelShareRefresh")}: ${label(device)}`,
                   onClick: refreshSources
-                }, t("modelShareRefresh")) : null,
+                }, t("modelShareRefresh")),
                 device.online ? React.createElement("input", {
                   type: "checkbox",
                   role: "switch",
@@ -7591,6 +7592,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteModelShareSetting .dshRemoteAcpRowInfo>.dshRemoteAcpName { max-width: 100%; }
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
+    .dshRemoteBorrowRow .dshRemoteAcpRowMain { min-height: 28px; }
+    .dshRemoteBorrowRow .dshRemoteAcpActionBtn.isPlaceholder { visibility: hidden; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
       grid-template-columns: 240px minmax(64px, max-content) minmax(0, 1fr);

@@ -448,15 +448,14 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
                 : null,
             ),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
-              source?.enabled === true
-                ? React.createElement('button', {
-                  type: 'button',
-                  className: 'dshRemoteAcpActionBtn',
-                  disabled,
-                  'aria-label': `${t('modelShareRefresh')}: ${label(device)}`,
-                  onClick: refreshSources,
-                }, t('modelShareRefresh'))
-                : null,
+              React.createElement('button', {
+                type: 'button',
+                className: `dshRemoteAcpActionBtn${source?.enabled === true ? '' : ' isPlaceholder'}`,
+                disabled: disabled || source?.enabled !== true,
+                'aria-hidden': source?.enabled !== true ? true : undefined,
+                'aria-label': `${t('modelShareRefresh')}: ${label(device)}`,
+                onClick: refreshSources,
+              }, t('modelShareRefresh')),
               !device.online ? null : React.createElement('input', {
                 type: 'checkbox',
                 role: 'switch',

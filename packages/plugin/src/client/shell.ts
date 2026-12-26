@@ -270,6 +270,8 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteModelShareSetting .dshRemoteAcpRowInfo>.dshRemoteAcpName { max-width: 100%; }
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
+    .dshRemoteBorrowRow .dshRemoteAcpRowMain { min-height: 28px; }
+    .dshRemoteBorrowRow .dshRemoteAcpActionBtn.isPlaceholder { visibility: hidden; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
       grid-template-columns: 240px minmax(64px, max-content) minmax(0, 1fr);
