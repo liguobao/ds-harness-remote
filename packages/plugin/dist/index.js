@@ -91678,6 +91678,7 @@ function record7(value) {
 }
 
 // packages/plugin/src/codex/thread-pages.ts
+var CODEX_THREAD_LIST_SOURCE_KINDS2 = ["cli", "vscode", "exec", "appServer", "unknown"];
 var MAX_THREAD_PAGES = 256;
 function isUpstreamRejection(error62) {
   return error62 instanceof Error && "code" in error62 && error62.code === "CODEX_UPSTREAM_ERROR";
@@ -91717,7 +91718,7 @@ async function* codexThreadPages(request2) {
     const result = await request2({
       limit: 100,
       modelProviders: [],
-      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS2],
       sortKey: "updated_at",
       sortDirection: "desc",
       archived: false,
@@ -114054,7 +114055,7 @@ var schemas2 = {
     sortKey: external_exports.enum(["created_at", "updated_at", "recency_at"]).optional(),
     sortDirection: external_exports.enum(["asc", "desc"]).optional(),
     modelProviders: external_exports.array(external_exports.string().min(1).max(128)).max(32).nullable().optional(),
-    sourceKinds: external_exports.array(external_exports.enum(CODEX_THREAD_LIST_SOURCE_KINDS)).max(8).optional(),
+    sourceKinds: external_exports.array(external_exports.enum(["cli", "vscode", "exec", "appServer", "unknown"])).max(8).optional(),
     archived: external_exports.boolean().optional(),
     isPinned: external_exports.boolean().optional(),
     cwd: external_exports.union([external_exports.string().min(1).max(4096), external_exports.array(external_exports.string().min(1).max(4096)).min(1).max(32)]).optional(),
@@ -119033,7 +119034,7 @@ async function handleDirectoryList(ctx, _connectionId, params) {
 async function handleThreadList(ctx, _connectionId, params) {
   const requestedSourceKinds = params.sourceKinds;
   const filledSourceKinds = requestedSourceKinds === void 0;
-  const upstreamParams = filledSourceKinds ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] } : params;
+  const upstreamParams = filledSourceKinds ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS2] } : params;
   let upstreamResult;
   try {
     upstreamResult = await ctx.callUpstream("thread/list", upstreamParams);
@@ -119042,7 +119043,7 @@ async function handleThreadList(ctx, _connectionId, params) {
     upstreamResult = await ctx.callUpstream("thread/list", params);
   }
   const result = sanitizeThreadList(upstreamResult);
-  const requestsEveryLineage = requestedSourceKinds === void 0 || Array.isArray(requestedSourceKinds) && CODEX_THREAD_LIST_SOURCE_KINDS.every((kind) => requestedSourceKinds.includes(kind));
+  const requestsEveryLineage = requestedSourceKinds === void 0 || Array.isArray(requestedSourceKinds) && CODEX_THREAD_LIST_SOURCE_KINDS2.every((kind) => requestedSourceKinds.includes(kind));
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),

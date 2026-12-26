@@ -1,4 +1,3 @@
-import { CODEX_THREAD_LIST_SOURCE_KINDS } from '@ds-harness-remote/client-core'
 import { z } from 'zod'
 import { isCanonicalBase64 } from './codex-image-codec.js'
 import { RpcError } from '../safe-error.js'
@@ -75,7 +74,7 @@ const schemas = {
     sortKey: z.enum(['created_at', 'updated_at', 'recency_at']).optional(),
     sortDirection: z.enum(['asc', 'desc']).optional(),
     modelProviders: z.array(z.string().min(1).max(128)).max(32).nullable().optional(),
-    sourceKinds: z.array(z.enum(CODEX_THREAD_LIST_SOURCE_KINDS)).max(8).optional(),
+    sourceKinds: z.array(z.enum(['cli', 'vscode', 'exec', 'appServer', 'unknown'])).max(8).optional(),
     archived: z.boolean().optional(),
     isPinned: z.boolean().optional(),
     cwd: z.union([z.string().min(1).max(4096), z.array(z.string().min(1).max(4096)).min(1).max(32)]).optional(),

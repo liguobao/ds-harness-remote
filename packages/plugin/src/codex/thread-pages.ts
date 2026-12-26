@@ -1,8 +1,11 @@
-import { CODEX_THREAD_LIST_SOURCE_KINDS } from '@ds-harness-remote/client-core'
 import { RpcError } from '../safe-error.js'
 import { isRecord, type JsonRecord } from '../virtual-harness-core.js'
 
-export { CODEX_THREAD_LIST_SOURCE_KINDS }
+// App Server hides non-vscode lineages by default; request every lineage so
+// exec/CLI sessions stay visible. Keep this list identical to the
+// method-policy enum and client-core's CODEX_THREAD_LIST_SOURCE_KINDS;
+// changing it is a wire-visible filter change, not a refactor.
+export const CODEX_THREAD_LIST_SOURCE_KINDS = ['cli', 'vscode', 'exec', 'appServer', 'unknown'] as const
 
 // Match the mobile catalog. Filtered pages can be empty even with more threads.
 const MAX_THREAD_PAGES = 256
