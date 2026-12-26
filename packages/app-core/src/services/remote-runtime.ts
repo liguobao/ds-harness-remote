@@ -108,6 +108,7 @@ export class AndroidRemoteRuntime {
   requirePi() { return this.client.requirePi() }
   hasPi() { return this.client.hasPi() }
   requireOpencode() { return this.client.requireOpencode() }
+  hasOpencodeArchive() { return this.client.hasOpencodeArchive?.() ?? false }
   hasOpencode() { return this.client.hasOpencode() }
   requireClaude() { return this.client.requireClaude() }
   hasClaude() { return this.client.hasClaude() }
@@ -122,6 +123,7 @@ export class AndroidRemoteRuntime {
   hasAcpBackend(backend: string) { return this.client.hasAcpBackend?.(backend) ?? false }
   requireAcpBackend(backend: string) { return this.client.requireAcpBackend(backend) }
   getStats() { return this.client.getStats() }
+  getInitialNetworkDetails() { return this.client.getInitialNetworkDetails?.() }
   getNetworkDetails() { return this.client.getNetworkDetails() }
   checkHealth(timeoutMs?: number, options?: { confirm?: boolean; fresh?: boolean }) { return this.client.checkHealth(timeoutMs, options) }
 

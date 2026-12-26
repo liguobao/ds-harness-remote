@@ -2,6 +2,154 @@
   "name": "control-connect",
   "cases": [
     {
+      "name": "share-request",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "share-request",
+        "type": "connect.request",
+        "timestamp": 1786000000000,
+        "payload": {
+          "hostDeviceId": "host",
+          "grantId": "g1",
+          "preferredTransports": [
+            "relay"
+          ]
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "share-incoming",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "share-incoming",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "grantId": "g1",
+          "leaseExpiresAt": 1786000180000,
+          "connectionId": "c1",
+          "authorization": "agent-share",
+          "clientDeviceId": "client",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "preferredTransports": [
+            "p2p",
+            "relay"
+          ],
+          "scope": "dsh-agent-share/sshDevice"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "reject-share-scope",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "reject-share-scope",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "grantId": "g1",
+          "leaseExpiresAt": 1786000180000,
+          "connectionId": "c1",
+          "authorization": "agent-share",
+          "clientDeviceId": "client",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "preferredTransports": [
+            "p2p",
+            "relay"
+          ],
+          "scope": "other"
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "reject-share-recovery",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "reject-share-recovery",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "grantId": "g1",
+          "leaseExpiresAt": 1786000180000,
+          "connectionId": "c1",
+          "authorization": "agent-share",
+          "clientDeviceId": "client",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "preferredTransports": [
+            "p2p",
+            "relay"
+          ],
+          "scope": "dsh-agent-share/sshDevice",
+          "recoveryTicket": "ticket"
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "share-lease",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "share-lease",
+        "type": "agent-share.lease",
+        "timestamp": 1786000060000,
+        "payload": {
+          "grantId": "g1",
+          "leaseExpiresAt": 1786000240000,
+          "connectionId": "c1"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-fast-lan-incoming",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "fast-incoming", "type": "connect.incoming", "timestamp": 1786000000000,
+        "payload": {
+          "connectionId": "c1", "clientDeviceId": "client",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "authorization": "account", "preferredTransports": ["lan", "p2p", "relay"], "fastLan": true
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "accept-fast-lan-selection",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "fast-accepted", "type": "connect.accepted", "timestamp": 1786000000000,
+        "payload": { "connectionId": "c1", "fastLan": true }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "reject-invalid-fast-lan-selection",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "bad-fast-accepted", "type": "connect.accepted", "timestamp": 1786000000000,
+        "payload": { "connectionId": "c1", "fastLan": "true" }
+      },
+      "expect": { "accepted": false }
+    },
+    {
       "name": "accept-connect-request",
       "operation": "parseControlFrame",
       "input": {

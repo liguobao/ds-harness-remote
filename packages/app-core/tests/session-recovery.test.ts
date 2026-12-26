@@ -18,14 +18,17 @@ const { proxy, transport, storage, authenticate, acp, codex, botDispatch, networ
     sessionList: vi.fn(), sessionCreate: vi.fn(), hostDescribe: vi.fn(), workspaceList: vi.fn(), workspaceArchiveSession: vi.fn(), sessionSelectPermission: vi.fn(), sessionPrompt: vi.fn(), sessionUpdateQueue: vi.fn() },
   transport: { connect: vi.fn(), close: vi.fn(), checkHealth: vi.fn(), getNetworkDetails: vi.fn(), refreshBackends: vi.fn(), hasCodex: vi.fn(), hasCursor: vi.fn(), hasAntigravity: vi.fn(), hasPi: vi.fn(), hasOpencode: vi.fn(), hasClaude: vi.fn(), hasHermes: vi.fn(), hasKimi: vi.fn(), hasCopilot: vi.fn(), requireClaude: vi.fn(), requireHermes: vi.fn(), requireKimi: vi.fn(), requireCopilot: vi.fn(), requireSessionTools: vi.fn(), statsMode: 'Relay' },
   acp: { call: vi.fn(), transferCall: vi.fn(), openStream: vi.fn(), prompt: vi.fn(), sessionModels: vi.fn(), selectModel: vi.fn(), setMode: vi.fn(), selectPermission: vi.fn(), archiveSession: vi.fn(), createSession: vi.fn() },
-  storage: { saveRecentWorkspaces: vi.fn(), loadHostGateway: vi.fn(async (_key: string): Promise<string | null> => null), saveHostGateway: vi.fn(async (_key: string, _origin: string | null) => undefined), saveLastConnectedDeviceId: vi.fn(), loadCodexPermissionPresets: vi.fn(), saveCodexPermissionPreset: vi.fn() },
+  storage: { readLanSuccess: vi.fn(async () => 0), saveLanSuccess: vi.fn(), saveRecentWorkspaces: vi.fn(), loadHostGateway: vi.fn(async (_key: string): Promise<string | null> => null), saveHostGateway: vi.fn(async (_key: string, _origin: string | null) => undefined), saveLastConnectedDeviceId: vi.fn(), loadCodexPermissionPresets: vi.fn(), saveCodexPermissionPreset: vi.fn() },
   codex: { request: vi.fn(), subscribe: vi.fn() },
   authenticate: vi.fn(),
   botDispatch: vi.fn(),
   network: { active: true, preferred: ['relay'] as Array<'lan' | 'p2p' | 'turn' | 'relay'> },
 }))
 vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' } }))
-vi.mock('../src/services/network-route', () => ({ isAppActive: () => network.active, resolveAutomaticPreferredTransports: async () => network.preferred }))
+vi.mock('../src/services/network-route', () => ({ isAppActive: () => network.active, resolveAutomaticPreferredTransports: async (onLocal?: () => void) => {
+  if (network.preferred.includes('lan')) onLocal?.()
+  return network.preferred
+} }))
 vi.mock('../src/services/connection', async () => {
   const { BotRemoteClient } = await import('../src/services/bot-catalog')
   return { AndroidRemoteConnection: class {
@@ -62,7 +65,7 @@ vi.mock('../src/services/connection', async () => {
 vi.mock('../src/services/storage', () => storage)
 vi.mock('../src/services/login', () => ({}))
 vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate } }))
-import { sessionChatImageLoader, useAppStore } from '../src/state/store'
+import { loadDeviceDescriptor, sessionChatImageLoader, useAppStore } from '../src/state/store'
 import { strings } from '../src/locales/i18n'
 import { createAcpWorkspaceSession } from '../src/services/cursor'
 import { useBotTeamStore } from '../src/state/bot-store'
@@ -350,6 +353,32 @@ describe('OpenCode native archive confirmation', () => {
 })
 
 describe('ordered history recovery', () => {
+  it('replaces stale assistant output before live frames arrive while feedback is pending', async () => {
+    const delta = (seq: number, text: string) => entry('assistant/chunk', seq, {
+      turn: 1, step: 1, chunk: { type: 'text-delta', text },
+    })
+    const running = { ...session, running: true }
+    const get = useAppStore.getState
+    await runScenarios([
+      { name: 'suffix', before: [delta(4.5, 'A')], next: delta(4.8, 'D'), text: 'ABCD' },
+      { name: 'settled', before: [delta(4.5, 'A')], next: entry('assistant/message', 5, {
+        turn: 1, step: 1, message: { id: 'answer', content: [{ type: 'text', text: 'done' }] },
+      }), text: 'done' },
+      { name: 'shorter retry', before: [delta(4.5, 'old'), delta(4.9, ' attempt')], text: 'ABC' },
+    ].map(({ name, before, next, text }) => ({ name, run: async () => {
+      useAppStore.setState({ sessions: [running], selectedSession: running, messages: { s1: foldHistory(before, 's1') } })
+      proxy.sessionHistory.mockResolvedValueOnce(page([delta(4.5, 'A'), delta(4.66, 'B'), delta(4.75, 'C')], 4))
+      let finish!: () => void
+      proxy.messageFeedbackList.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve([]) }))
+      const opening = get().openSession(running, { recoveryAttempt: 0 })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      if (next) get().handleMuxFrame(frame(next))
+      finish()
+      expect(await opening).toBe(true)
+      expect(get().messages.s1).toMatchObject([{ text }])
+    } })), prepareScenario1)
+  })
+
   it('recovers retries when the running turn started before the first history page', async () => {
     const retry = (seq: number, attempt: number) => entry('llm/retry', seq, { turn: 7, retry: attempt, maxRetries: 5 })
     const get = useAppStore.getState
@@ -863,18 +892,21 @@ describe('session restore state machine', () => {
     }))
 
   it('resumes a delayed read once the app is idle without reviving a stale selection', async () => {
-    await runScenarios(['idle', 'changed', 'follow'].map(outcome => ({ name: outcome, run: () => withRecoveryClock(async () => {
+    await runScenarios(['idle', 'changed', 'follow', 'settled'].map(outcome => ({ name: outcome, run: () => withRecoveryClock(async () => {
       useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
-      if (outcome !== 'follow') proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
+      const follow = outcome === 'follow' || outcome === 'settled'
+      if (!follow) proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
       await useAppStore.getState().reconnect()
       useAppStore.setState({ busyAction: 'send-message' })
-      if (outcome === 'follow') transport.connect.mock.calls[0]![5].onFollowInterrupted((id: string) => id === 's1')
+      let active = true
+      if (follow) transport.connect.mock.calls[0]![5].onFollowInterrupted((id: string) => active && id === 's1')
       await vi.advanceTimersByTimeAsync(10_000)
       expect(proxy.sessionHistory).toHaveBeenCalledOnce()
       if (outcome === 'changed') useAppStore.setState({ selectedSession: { ...session, sessionId: 's2' } })
+      if (outcome === 'settled') active = false
       useAppStore.setState({ busyAction: undefined })
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(proxy.sessionHistory).toHaveBeenCalledTimes(outcome === 'changed' ? 1 : 2)
+      expect(proxy.sessionHistory).toHaveBeenCalledTimes(outcome === 'changed' || outcome === 'settled' ? 1 : 2)
       expect(proxy.sessionPrompt).not.toHaveBeenCalled()
       expect(transport.connect).toHaveBeenCalledOnce()
     }) })), prepareScenario1)
@@ -918,6 +950,28 @@ describe('session restore state machine', () => {
       expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
       expect(acp.prompt).not.toHaveBeenCalled()
     }) })), prepareScenario1)
+  })
+
+  it('restores released Codex permissions on open and uses the actual Host response before sending', async () => {
+    const selected = { ...session, backend: 'codex' as const, sessionId: 'codex:thread-1', nativeId: 'thread-1' }
+    useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never,
+      selectedSession: selected, sessions: [selected] })
+    transport.hasCodex.mockReturnValue(true)
+    codex.request.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: { id: 'thread-1', cwd: '/project', status: { type: 'notLoaded' } } }
+      if (method === 'dsh/sessionHistory') return { header: { id: 'codex:thread-1' }, records: [], hasMore: false,
+        permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' }
+      if (method === 'thread/resume') return { approvalPolicy: 'on-request', sandbox: { type: 'workspaceWrite' } }
+      if (method === 'model/list') return { data: [] }
+      throw new Error('unexpected request')
+    })
+    codex.subscribe.mockResolvedValue({ streamId: 'restored', close: async () => undefined })
+    expect(await useAppStore.getState().reconnect()).toBe(true)
+    expect(codex.request.mock.calls.filter(([method]) => method === 'thread/resume')).toEqual([
+      ['thread/resume', { threadId: 'thread-1', restoreLastConfirmed: true }, expect.any(AbortSignal)],
+    ])
+    expect(useAppStore.getState().selectedSession?.projections?.values?.permissions).toMatchObject({ currentValue: 'workspace-write' })
+    expect(codex.request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false)
   })
 
   it('recovers a timed-out CodeX subscription without reconnecting or starting a turn', () =>
@@ -999,6 +1053,43 @@ describe('session restore state machine', () => {
     expect(await old).toBe(false)
     expect(useAppStore.getState().selectedSession?.sessionId).toBe('s2')
   })
+  it('connects without loading device details or the session catalog', async () => {
+    useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    expect(proxy.hostDescribe).not.toHaveBeenCalled()
+    expect(proxy.sessionList).not.toHaveBeenCalled()
+  })
+
+  it('discards late device details after reconnecting to the same Host', async () => {
+    useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+    const device = { deviceId: 'host' } as never
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    let resolve!: (value: object) => void
+    proxy.hostDescribe.mockReturnValueOnce(new Promise(done => { resolve = done }))
+    const pending = loadDeviceDescriptor('host')
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    resolve({ attachedSessions: 12 })
+    await pending
+    expect(useAppStore.getState().hostDescriptor).toBeUndefined()
+    await loadDeviceDescriptor('host')
+    await loadDeviceDescriptor('host')
+    expect(proxy.hostDescribe).toHaveBeenCalledTimes(2)
+  })
+
+  it('consumes a recent LAN hint on Wi-Fi and suppresses renewal after fallback', async () => {
+    network.preferred = ['lan', 'p2p', 'turn', 'relay']
+    transport.statsMode = 'LAN'
+    storage.readLanSuccess.mockResolvedValueOnce(Date.now())
+    transport.getNetworkDetails.mockResolvedValueOnce({ fastLan: 'miss' })
+    useAppStore.setState({
+      config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never, transportPreference: 'auto',
+    })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    expect(transport.connect.mock.calls[0]![5].fastLan).toBe(true)
+    expect(storage.saveLanSuccess).toHaveBeenCalledWith(expect.any(String), false)
+    expect(storage.saveLanSuccess).not.toHaveBeenCalledWith(expect.any(String), true)
+  })
+
   it('selects the current network on every manual dial after a data channel closes', async () => {
     const wifi: typeof network.preferred = ['lan', 'p2p', 'turn', 'relay']
     const cellular: typeof network.preferred = ['p2p', 'turn', 'relay']
@@ -1017,6 +1108,7 @@ describe('session restore state machine', () => {
       expect(await useAppStore.getState().connectDevice(device)).toBe(true)
       const first = transport.connect.mock.calls[0]![5]
       expect(first.preferredTransports).toEqual(row.from)
+      expect(storage.readLanSuccess).toHaveBeenCalledTimes(row.from === wifi ? 1 : 0)
       first.onClose({ retryable: true, lastTransport: row.lost })
       network.preferred = row.to
       expect(await useAppStore.getState().connectDevice(device)).toBe(true)
@@ -1106,6 +1198,34 @@ describe('session restore state machine', () => {
       expect(await useAppStore.getState().connectDevice(device)).toBe(true)
       expect(transport.connect.mock.calls[1]![5].preferredTransports).toEqual(outcome === 'turn' ? ['turn', 'relay'] : network.preferred)
     } })), prepareScenario1)
+  })
+
+  it('overlaps gateway reads with authentication and publishes readiness before optional I/O', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let authorize!: () => void
+    const auth = new Promise<void>(resolve => { authorize = resolve })
+    authenticate.mockImplementationOnce(async () => {
+      await auth
+      return { api: { discoverHostGateway: async () => 'https://example.invalid' }, credentials: { accessToken: 'test' } }
+    })
+    storage.saveHostGateway.mockImplementationOnce(async () => { await gate })
+    transport.getNetworkDetails.mockImplementationOnce(async () => { await gate })
+    useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+    const dial = useAppStore.getState().connectDevice({ deviceId: 'host' } as never)
+    try {
+      await vi.waitFor(() => expect(storage.loadHostGateway).toHaveBeenCalledOnce())
+      expect(authenticate).toHaveBeenCalledOnce()
+      expect(transport.connect).not.toHaveBeenCalled()
+      authorize()
+      await vi.waitFor(() => expect(useAppStore.getState().connection.phase).toBe('connected'))
+      expect(storage.saveHostGateway).toHaveBeenCalledOnce()
+      expect(transport.getNetworkDetails).toHaveBeenCalledOnce()
+    } finally {
+      authorize()
+      release()
+      await dial
+    }
   })
 
   it('reuses the assigned Host gateway until a connection attempt fails', async () => {

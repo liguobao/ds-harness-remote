@@ -7,16 +7,20 @@ import {
 } from '@ds-harness-remote/protocol'
 import type { IdentityStore } from './identity-store.js'
 import type { SafeLogger } from './logging.js'
+import type { AgentShareLease } from './agent-share.js'
 import type { RpcRouter } from './rpc-router.js'
 import type { AuthenticatedPeerChannel } from './types.js'
 
+type PeerRouter = Pick<RpcRouter, 'handle' | 'closePeerStreams'>
+
 interface ActiveConnection {
   channel: AuthenticatedPeerChannel
-  router: RpcRouter
+  router: PeerRouter
   unsubscribe: () => void
 }
 
 export interface PeerConnectionContext {
+  share?: AgentShareLease
   peerIdentityKey?: string
   sameLinkIpv6Endpoints?: AuthenticatedPeerChannel['sameLinkIpv6Endpoints']
   lanWebAddress?: AuthenticatedPeerChannel['lanWebAddress']
@@ -47,7 +51,7 @@ export interface ConnectionCloseDetail {
 export type RpcRouterFactory = (
   context: PeerConnectionContext,
   send: (message: RemoteMessage, encoded?: Uint8Array) => Promise<void>,
-) => RpcRouter
+) => PeerRouter
 
 export class ConnectionController {
   private readonly active = new Map<string, ActiveConnection>()
@@ -60,25 +64,28 @@ export class ConnectionController {
     private readonly logger?: SafeLogger,
   ) {}
 
-  accept(channel: AuthenticatedPeerChannel): Promise<void> {
+  accept(channel: AuthenticatedPeerChannel, share?: AgentShareLease): Promise<void> {
     const epoch = this.closeEpoch
-    const operation = this.acceptQueue.then(() => this.acceptOne(channel, epoch))
+    const operation = this.acceptQueue.then(() => this.acceptOne(channel, epoch, share))
     this.acceptQueue = operation.catch(() => undefined)
     return operation
   }
 
-  private async acceptOne(channel: AuthenticatedPeerChannel, epoch: number): Promise<void> {
+  private async acceptOne(channel: AuthenticatedPeerChannel, epoch: number, share?: AgentShareLease): Promise<void> {
     if (this.closeEpoch !== epoch) {
       await channel.close('CONNECTION_CLOSED')
       throw new ConnectionRejectedError('CONNECTION_CLOSED', 'The connection controller was closed.')
     }
     if (channel.security?.protocol !== 'Noise_IK_25519_ChaChaPoly_SHA256'
       || channel.security.connectionId === ''
-      || channel.security.membershipId === '') {
+      || (share ? channel.security.membershipId !== undefined : !channel.security.membershipId)) {
       await channel.close('SECURE_CHANNEL_FAILED')
       throw new ConnectionRejectedError('SECURE_CHANNEL_FAILED', 'The channel is missing its authenticated Noise or membership context.')
     }
-    if (!this.identities.isTrusted(channel.peerDeviceId, channel.peerIdentityKey)) {
+    const authorized = () => share
+      ? share.matches(channel.security.connectionId, channel.peerDeviceId, channel.peerIdentityKey)
+      : this.identities.isTrusted(channel.peerDeviceId, channel.peerIdentityKey)
+    if (!authorized()) {
       await channel.close('PEER_IDENTITY_MISMATCH')
       throw new ConnectionRejectedError('PEER_IDENTITY_MISMATCH', 'The peer identity does not match local trust.')
     }
@@ -97,13 +104,13 @@ export class ConnectionController {
       await channel.close('CONNECTION_CLOSED')
       throw new ConnectionRejectedError('CONNECTION_CLOSED', 'The connection controller was closed.')
     }
-    if (!this.identities.isTrusted(channel.peerDeviceId, channel.peerIdentityKey)) {
+    if (!authorized()) {
       await channel.close('PEER_IDENTITY_MISMATCH')
       throw new ConnectionRejectedError('PEER_IDENTITY_MISMATCH', 'The peer identity does not match local trust.')
     }
 
     const router = this.createRouter(
-      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
+      { connectionId, share, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       (message, encoded) => this.sendTo(connectionId, channel, message, encoded),
     )
     const connection: ActiveConnection = {
@@ -137,6 +144,7 @@ export class ConnectionController {
     const peers: ConnectedPeer[] = []
     const seen = new Set<string>()
     for (const connection of this.active.values()) {
+      if (!connection.channel.security.membershipId) continue
       const deviceId = connection.channel.peerDeviceId
       if (seen.has(deviceId)) continue
       seen.add(deviceId)
@@ -161,7 +169,10 @@ export class ConnectionController {
   async send(message: RemoteMessage): Promise<void> {
     if (this.active.size === 0) return
     const encoded = encodeMessage(message)
-    await Promise.all([...this.active.values()].map(connection => this.sendConnection(connection, message, encoded)))
+    // Account broadcasts must never reach a restricted stream connection.
+    await Promise.all([...this.active.values()]
+      .filter(connection => connection.channel.security.membershipId)
+      .map(connection => this.sendConnection(connection, message, encoded)))
   }
 
   revoke(deviceId: string): Promise<void> {

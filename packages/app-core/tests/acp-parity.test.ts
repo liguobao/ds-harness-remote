@@ -242,6 +242,71 @@ describe('Issue #469 ACP parity (app-core)', () => {
     expect(state.selectedSession.projections.values.todos).toEqual([{ content: 'Write tests', status: 'completed' }])
   })
 
+  it('does not lock a blank ACP session in running state from startup frames without an active turn', () => {
+    const session: RemoteSession = {
+      sessionId: 'antigravity:new',
+      backend: 'antigravity',
+      nativeId: 'new',
+      updatedAt: 1,
+      running: false,
+      blank: true,
+    }
+    let state: Record<string, any> = {
+      selectedSession: session,
+      sessions: [session],
+      messages: { [session.sessionId]: [] },
+    }
+    const actions = createSessionEventActions({
+      get: () => state as any,
+      set: (updater: any) => {
+        const patch = typeof updater === 'function' ? updater(state) : updater
+        state = { ...state, ...patch }
+      },
+      runtime: {
+        connectionGeneration: 1,
+        acpFrameRevision: 0,
+        acpTerminalRevisions: new Map(),
+        refreshAntigravityCatalog: vi.fn(),
+        refreshCursorCatalog: vi.fn(),
+      } as any,
+    })
+    const startupFrame = (overrides: Record<string, unknown> = {}) => ({
+      streamId: 'session:new',
+      hostTurnActive: false,
+      frame: {
+        method: 'session/update',
+        params: {
+          sessionId: 'new',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Available skills' } },
+        },
+      },
+      ...overrides,
+    })
+
+    actions.handleCursorFrames([startupFrame({ replayed: true })])
+    expect(state.selectedSession.running).toBe(false)
+    expect(state.messages[session.sessionId]).toHaveLength(1)
+
+    actions.handleCursorFrames([startupFrame()])
+    expect(state.selectedSession.running).toBe(false)
+
+    actions.handleCursorFrames([startupFrame({ hostTurnActive: true })])
+    expect(state.selectedSession.running).toBe(true)
+
+    state = {
+      ...state,
+      selectedSession: { ...session, running: false },
+      sessions: [{ ...session, running: false }],
+      messages: {
+        [session.sessionId]: [
+          { kind: 'message', id: 'u1', sessionId: session.sessionId, role: 'user', text: 'hello', createdAt: 1 },
+        ],
+      },
+    }
+    actions.handleCursorFrames([startupFrame()])
+    expect(state.selectedSession.running).toBe(true)
+  })
+
   it('degrades loadAgentPresets without setting an error banner on ACP sessions and guards session changes + antigravity: pins', async () => {
     const agySession = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-1', cwd: '/tmp/repo' })
     const cursorSession: RemoteSession = {

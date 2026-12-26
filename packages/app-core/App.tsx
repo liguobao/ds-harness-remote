@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { connectionLog } from './src/services/connection-log'
 import { Platform, StyleSheet, Text, View } from 'react-native'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
@@ -79,6 +80,7 @@ function AppNavigator() {
   const { splitNav } = useResponsiveLayout()
   const config = useAppStore(state => state.config)
   const devices = useAppStore(state => state.devices)
+  const startupPins = useAppStore(state => state.startupPins)
   const selectedDevice = useAppStore(state => state.selectedDevice)
   const connectionPhase = useAppStore(state => state.connection.phase)
   const connectionError = useAppStore(state => state.connection.error)
@@ -112,7 +114,7 @@ function AppNavigator() {
   const deepLinks = useDeepLinksAndShare({
     bootPhase: lifecycle.bootPhase, bootstrapComplete: lifecycle.bootstrapComplete, browseReady: lifecycle.browseReady,
     didChooseInitialRoute: lifecycle.didChooseInitialRoute, reauthRequired, routeName: nav.route.name, routeRef: nav.routeRef,
-    devices, push: nav.push, reset: nav.reset, openKnownSession: routing.openKnownSession,
+    devices, startupPins, push: nav.push, reset: nav.reset, openKnownSession: routing.openKnownSession,
     openAttentionTarget: routing.openAttentionTarget, selectOfflineTrustedDevice: routing.selectOfflineTrustedDevice,
     setHostSwitcherOpen, setHomeMenuOpen,
   })
@@ -125,8 +127,21 @@ function AppNavigator() {
   })
 
   const resolveDeviceForRoute = (target: AppRoute) => findDeviceForRoute(target, devices, selectedDevice)
+    ?? (isSheetConnectionRoute(target) && startupPins ? findDeviceForRoute(target, startupPins) : undefined)
   const deviceForRoute = resolveDeviceForRoute(nav.route)
   const startupConnection = isSheetConnectionRoute(nav.route)
+  const startupDial = useRef<'waiting' | 'dialing' | 'done'>('waiting')
+  useEffect(() => {
+    if (startupDial.current === 'waiting' && startupConnection && nav.route.name === 'connecting' && !nav.route.manual) {
+      startupDial.current = 'dialing'
+      connectionLog('startup', { autoConnectWaitMs: Date.now() - lifecycle.startupAt })
+    }
+    if (startupDial.current !== 'dialing') return
+    if (connectionPhase === 'connected') {
+      connectionLog('startup', { startupToReadyMs: Date.now() - lifecycle.startupAt })
+      startupDial.current = 'done'
+    } else if (!startupConnection || connectionPhase === 'offline') startupDial.current = 'done'
+  }, [startupConnection, nav.route, connectionPhase, lifecycle.startupAt])
 
   useEffect(() => {
     if (lifecycle.bootPhase === 'ready' && startupConnection && deviceForRoute === undefined) pop()

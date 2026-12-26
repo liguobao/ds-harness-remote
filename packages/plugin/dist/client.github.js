@@ -1729,10 +1729,13 @@ Minimum version required to store current data is: ` + bestVersion + `.
       if ((init?.method ?? source?.method ?? "GET").toUpperCase() !== "POST") return original(input, init);
       let signal = AbortSignal.any([init?.signal ?? source?.signal ?? new AbortController().signal, AbortSignal.timeout(6e4)]), status = await control("status", {}, signal);
       if (status.mode !== "remote" || !status.connected) throw new Error2("Remote Host is disconnected. Reconnect before uploading a file.");
-      if (status.backend !== void 0 && status.backend !== "harness" && status.backend !== "codex") throw new Error2("Remote attachment receipts require a Harness or CodeX session.");
       let sessionId = url.searchParams.get("sessionId"), mediaType = url.searchParams.get("mediaType");
       if (!sessionId || mediaType !== null && !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType))
         throw new Error2("A Session and a supported image media type, when provided, are required.");
+      if (status.backend && status.backend !== "harness") {
+        let prefix = status.backend === "antigravity" ? "acp" : status.backend;
+        if (!sessionId.startsWith(prefix + ":")) throw new Error2("The selected upload backend changed.");
+      }
       let reader = (source ? new Request(source, init) : new Request(url, init)).body?.getReader(), abortRead = () => {
         reader?.cancel(signal.reason).catch(() => {
         });
@@ -1754,7 +1757,7 @@ Minimum version required to store current data is: ` + bestVersion + `.
       signal.throwIfAborted();
       let binary = "";
       for (let chunk of chunks) for (let i = 0; i < chunk.length; i += 32768) binary += String.fromCharCode(...chunk.subarray(i, i + 32768));
-      let result = await control("plugin.route", { route: "api/session/uploadFileBinary", targetDeviceId: status.target?.deviceId, body: {
+      let result = await control("plugin.route", { route: "api/session/uploadFileBinary", targetDeviceId: status.target?.deviceId, backend: status.backend, body: {
         endpoint: mediaType === null ? "file" : "image",
         payload: {
           sessionId,
@@ -1830,7 +1833,7 @@ If a code was sent, recover the original submission without changing it.`,
     remoteToolsSaved: "Remote Tools setting saved.",
     remoteRpcAllowlist: "Additional plugin RPC endpoints",
     remoteRpcPlugins: "Third-party plugin access",
-    remoteRpcPluginHint: "Only built-in DS Bot operations are enabled by default. Review new RPC and HTTP endpoints after upgrades.",
+    remoteRpcPluginHint: "Only built-in DS Bot operations are enabled by default. Review new RPC, HTTP and stream endpoints after upgrades.",
     remoteRpcEmpty: "No eligible interfaces found. Check that the plugin is enabled locally and refresh after restarting.",
     remoteRpcAdvanced: "Advanced settings",
     remoteRpcManual: "Manual RPC allowlist",
@@ -2350,7 +2353,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsSaved: "Remote Tools \u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     remoteRpcAllowlist: "\u7B2C\u4E09\u65B9\u63D2\u4EF6 RPC \u767D\u540D\u5355",
     remoteRpcPlugins: "\u7B2C\u4E09\u65B9\u63D2\u4EF6\u6388\u6743",
-    remoteRpcPluginHint: "\u9ED8\u8BA4\u53EA\u5F00\u653E DS Bot \u7684\u5185\u7F6E\u64CD\u4F5C\u3002\u5176\u4ED6\u63D2\u4EF6\u548C\u5347\u7EA7\u540E\u65B0\u589E\u7684 RPC\u3001HTTP \u63A5\u53E3\u9700\u624B\u52A8\u6388\u6743\u3002",
+    remoteRpcPluginHint: "\u9ED8\u8BA4\u53EA\u5F00\u653E DS Bot \u7684\u5185\u7F6E\u64CD\u4F5C\u3002\u5176\u4ED6\u63D2\u4EF6\u548C\u5347\u7EA7\u540E\u65B0\u589E\u7684 RPC\u3001HTTP\u3001\u6D41 \u63A5\u53E3\u9700\u624B\u52A8\u6388\u6743\u3002",
     remoteRpcEmpty: "\u672A\u53D1\u73B0\u53EF\u6388\u6743\u7684\u63D2\u4EF6\u63A5\u53E3\u3002\u8BF7\u786E\u8BA4\u63D2\u4EF6\u5DF2\u5728\u672C\u673A\u542F\u7528\uFF0C\u5E76\u5728\u91CD\u542F\u540E\u5237\u65B0\u3002",
     remoteRpcAdvanced: "\u9AD8\u7EA7\u8BBE\u7F6E",
     remoteRpcManual: "\u624B\u52A8\u914D\u7F6E RPC \u767D\u540D\u5355",
@@ -2870,7 +2873,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Tools \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430.",
     remoteRpcAllowlist: "\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 RPC-\u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432",
     remoteRpcPlugins: "\u0414\u043E\u0441\u0442\u0443\u043F \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0445 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432",
-    remoteRpcPluginHint: "\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0432\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0435 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438 DS Bot. \u041F\u043E\u0441\u043B\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043D\u043E\u0432\u044B\u0435 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u044B RPC \u0438 HTTP.",
+    remoteRpcPluginHint: "\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0432\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0435 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438 DS Bot. \u041F\u043E\u0441\u043B\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043D\u043E\u0432\u044B\u0435 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u044B RPC, HTTP \u0438 \u043F\u043E\u0442\u043E\u043A\u043E\u0432.",
     remoteRpcEmpty: "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0435 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u044B \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B. \u0412\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u043F\u043B\u0430\u0433\u0438\u043D \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u0438 \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0430.",
     remoteRpcAdvanced: "\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
     remoteRpcManual: "\u0421\u043F\u0438\u0441\u043E\u043A \u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043D\u043D\u044B\u0445 RPC \u0432\u0440\u0443\u0447\u043D\u0443\u044E",
@@ -3390,7 +3393,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F Remote Tools \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     remoteRpcAllowlist: "\u0414\u043E\u0434\u0430\u0442\u043A\u043E\u0432\u0456 RPC-\u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432",
     remoteRpcPlugins: "\u0414\u043E\u0441\u0442\u0443\u043F \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0456\u0445 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432",
-    remoteRpcPluginHint: "\u0417\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u043B\u0438\u0448\u0435 \u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0456 \u043E\u043F\u0435\u0440\u0430\u0446\u0456\u0457 DS Bot. \u041F\u0456\u0441\u043B\u044F \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u043D\u043E\u0432\u0456 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0438 RPC \u0442\u0430 HTTP.",
+    remoteRpcPluginHint: "\u0417\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u043B\u0438\u0448\u0435 \u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0456 \u043E\u043F\u0435\u0440\u0430\u0446\u0456\u0457 DS Bot. \u041F\u0456\u0441\u043B\u044F \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u043D\u043E\u0432\u0456 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0438 RPC, HTTP \u0442\u0430 \u043F\u043E\u0442\u043E\u043A\u0456\u0432.",
     remoteRpcEmpty: "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0445 \u0456\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0456\u0432 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u0423\u0432\u0456\u043C\u043A\u043D\u0456\u0442\u044C \u043F\u043B\u0430\u0433\u0456\u043D \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u0439 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A \u043F\u0456\u0441\u043B\u044F \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0443.",
     remoteRpcAdvanced: "\u0420\u043E\u0437\u0448\u0438\u0440\u0435\u043D\u0456 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F",
     remoteRpcManual: "\u0421\u043F\u0438\u0441\u043E\u043A \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0438\u0445 RPC \u0432\u0440\u0443\u0447\u043D\u0443",
@@ -5148,8 +5151,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createModelSharingSection(React, portal) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [borrowingOpen, setBorrowingOpen] = React.useState(!1), [detailHostId, setDetailHostId] = React.useState(void 0), [connections, setConnections] = React.useState({}), detailPanel = React.useRef(null), detailTrigger = React.useRef(null), [networkError, setNetworkError] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
-        viewRef.current = next, setView(next), next.peers.length === 0 && setBorrowingOpen(!1), setConcurrencyDraft(void 0), setNameDrafts({});
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [sharingOpen, setSharingOpen] = React.useState(!1), [detailHostId, setDetailHostId] = React.useState(void 0), [connections, setConnections] = React.useState({}), detailPanel = React.useRef(null), detailTrigger = React.useRef(null), [networkError, setNetworkError] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
+        viewRef.current = next, setView(next), setConcurrencyDraft(void 0), setNameDrafts({});
       }, load = React.useCallback(async () => {
         setError(void 0);
         try {
@@ -5171,7 +5174,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           pageDocument.removeEventListener("keydown", onKey), trigger?.focus();
         };
       }, [detailHostId]), React.useEffect(() => {
-        if (!borrowingOpen || !available) return;
+        if (!sharingOpen || !available || !view?.peers.length) return;
         let stopped = !1, timer, poll = async () => {
           if (!pageDocument.hidden)
             try {
@@ -5187,7 +5190,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return poll(), () => {
           stopped = !0, clearTimeout(timer);
         };
-      }, [available, borrowingOpen, control, detailHostId, t, view?.store]);
+      }, [available, sharingOpen, control, detailHostId, t, view?.store, view?.peers.length]);
       let enqueue = React.useCallback((mutate, onSaved) => {
         let current = viewRef.current;
         if (current === void 0 || !current.writable || !available) return;
@@ -5407,7 +5410,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         control("modelshare.resync").then((next) => applyView(next)).catch((reason) => setError(messageOf(reason, t)));
       }, borrowingHeading = React.createElement(
         "div",
-        { className: "dshRemoteAcpSummaryText" },
+        { className: "dshRemoteAcpSummaryText dshRemoteBorrowHeading" },
         React.createElement("strong", null, t("modelShareBorrowing")),
         React.createElement("p", null, t("modelShareBorrowingHint"))
       ), borrowingRows = view.peers.length === 0 ? null : React.createElement(
@@ -5514,7 +5517,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         connectionDialog,
         React.createElement(
           "details",
-          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting" },
+          {
+            className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting",
+            onToggle: (event) => setSharingOpen(event.currentTarget.open)
+          },
           React.createElement(
             "summary",
             { className: "dshRemoteModelShareHeading" },
@@ -5531,20 +5537,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               Chevron(React)
             )
           ),
-          lendingRows
-        ),
-        borrowingRows === null ? React.createElement("div", { className: "dshRemoteAuthorizationSetting" }, borrowingHeading) : React.createElement(
-          "details",
-          {
-            className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting",
-            onToggle: (event) => setBorrowingOpen(event.currentTarget.open)
-          },
-          React.createElement(
-            "summary",
-            null,
-            borrowingHeading,
-            React.createElement("span", { className: "dshRemoteAcpSummaryMeta" }, Chevron(React))
-          ),
+          lendingRows,
+          borrowingHeading,
           borrowingRows
         ),
         error !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, error) : null
@@ -5605,6 +5599,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     "dsbot",
     "dsh-remote",
     "dynamiccordis",
+    "exechostoption",
     "filepicker",
     "filereferences",
     "files",
@@ -5664,7 +5659,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     "web",
     "webserver",
     "workspace",
-    "workspacefiles"
+    "workspacefiles",
+    "worktreeui"
   ]);
 
   // packages/plugin/src/plugin-http-policy.ts
@@ -6110,7 +6106,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (!(busy || remoteRpcAllowlistBusy || action !== "refresh" && !writable)) {
           setRemoteRpcAllowlistBusy(!0), setRpcError(void 0), setNotice(void 0);
           try {
-            let view = action === "refresh" ? await props.control("settings.get") : action === "save" ? await props.control("settings.remoteRpcAllowlist.set", { remoteRpcAllowlist: draftEndpoints }) : await props.control("settings.remoteRpcPlugin.set", { ...action.plugin, enabled: action.enabled });
+            let view = action === "refresh" ? await props.control("settings.get") : action === "save" ? await props.control("settings.remoteRpcAllowlist.set", { remoteRpcAllowlist: draftEndpoints }) : await props.control("settings.remoteRpcPlugin.set", { ...action.plugin, enabled: action.enabled, stream: action.stream });
             (action !== "refresh" || !remoteRpcAllowlistDirty) && (remoteRpcAllowlistDraftEdited.current = !1), applyView(view), action === "save" && setNotice({ key: "remoteRpcAllowlistSaved" });
           } catch (reason) {
             let code = reason instanceof Error2 && "code" in reason ? reason.code : void 0;
@@ -6151,21 +6147,24 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ), grants = settingsView?.config.remoteRpcPluginGrants ?? [], plugins = [...settingsView?.remoteRpcPlugins ?? []];
       for (let grant of grants)
         plugins.some((item) => item.packageName === grant.packageName) || plugins.push({ packageName: grant.packageName, endpoints: [] });
-      let rpcCount = remoteRpcAllowlist.length + grants.reduce((count, grant) => count + grant.endpoints.length, 0), enabledPlugins = 0, rpcPluginRows = plugins.map((plugin) => {
-        let { packageName, endpoints } = plugin, grant = grants.find((item) => item.packageName === packageName), allowed = endpoints.filter((endpoint) => endpoint === BOT_ENDPOINT && packageName === "ds-bot" && settingsView?.config.dsBotEnabled === !0 || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint)), pending = endpoints.filter((endpoint) => !allowed.includes(endpoint)), inactive = grant?.endpoints.filter((endpoint) => !endpoints.includes(endpoint)) ?? [], enabled = grant !== void 0 || allowed.length > 0, visible = enabled ? allowed : endpoints, counts = /* @__PURE__ */ new Map();
+      let rpcCount = remoteRpcAllowlist.length + grants.reduce((count, grant) => count + grant.endpoints.length, 0), enabledPlugins = 0, rpcPluginRows = plugins.flatMap((item) => {
+        let saved = grants.find((grant) => grant.packageName === item.packageName)?.endpoints ?? [], streams = [...new Set([...item.endpoints, ...saved].filter((key) => key.startsWith("stream ")))], ordinary = (key) => !key.startsWith("stream "), scopes = streams;
+        return (item.endpoints.some(ordinary) || saved.some(ordinary)) && scopes.unshift(void 0), scopes.map((stream) => ({ item, stream }));
+      }).map(({ item, stream }) => {
+        let selected = (key) => stream === void 0 ? !key.startsWith("stream ") : key === stream, plugin = { packageName: item.packageName, endpoints: item.endpoints.filter(selected) }, { packageName, endpoints } = plugin, saved = grants.find((item2) => item2.packageName === packageName)?.endpoints.filter(selected), grant = saved?.length ? { endpoints: saved } : void 0, label = stream ? packageName + " \xB7 " + stream : packageName, allowed = endpoints.filter((endpoint) => endpoint === BOT_ENDPOINT && packageName === "ds-bot" && settingsView?.config.dsBotEnabled === !0 || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint)), pending = endpoints.filter((endpoint) => !allowed.includes(endpoint)), inactive = grant?.endpoints.filter((endpoint) => !endpoints.includes(endpoint)) ?? [], enabled = grant !== void 0 || allowed.length > 0, visible = enabled ? allowed : endpoints, counts = /* @__PURE__ */ new Map();
         for (let key of visible) {
-          let kind = key.startsWith("fetch ") ? "Fetch" : key.startsWith("web ") ? "WebServer" : "RPC";
+          let kind = stream ? "Stream" : key.startsWith("fetch ") ? "Fetch" : key.startsWith("web ") ? "WebServer" : "RPC";
           counts.set(kind, (counts.get(kind) ?? 0) + 1);
         }
         enabled && enabledPlugins++;
         let disabled = rpcDisabled || remoteRpcAllowlistDirty;
         return React.createElement(
           "div",
-          { className: "dshRemoteRpcRow", key: packageName },
+          { className: "dshRemoteRpcRow", key: label },
           React.createElement(
             "div",
             { className: "dshRemoteRpcMethods" },
-            React.createElement("strong", null, packageName),
+            React.createElement("strong", null, label),
             visible.length > 0 ? React.createElement(
               "details",
               { className: "dshRemoteRpcAdvanced" },
@@ -6173,7 +6172,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 "summary",
                 null,
                 settingsChevron,
-                [...counts].map(([label, count]) => `${label} ${count}`).join(" \xB7 ")
+                [...counts].map(([label2, count]) => `${label2} ${count}`).join(" \xB7 ")
               ),
               ...visible.map((key) => React.createElement("div", { key }, React.createElement("code", null, key)))
             ) : null,
@@ -6193,7 +6192,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 type: "button",
                 className: "dshRemoteAcpActionBtn isConfigure",
                 disabled,
-                onClick: () => void updateRemoteRpc({ plugin, enabled: !0 })
+                onClick: () => void updateRemoteRpc({ plugin, stream, enabled: !0 })
               }, t("remoteRpcGrantAll"))
             ) : null
           ),
@@ -6201,10 +6200,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             type: "checkbox",
             role: "switch",
             className: "dshRemoteSwitch",
-            "aria-label": packageName,
+            "aria-label": label,
             checked: enabled,
             disabled,
-            onChange: (event) => void updateRemoteRpc({ plugin, enabled: event.target.checked })
+            onChange: (event) => void updateRemoteRpc({ plugin, stream, enabled: event.target.checked })
           })
         );
       }), manualRpcSetting = React.createElement(
@@ -6260,7 +6259,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         settingsSummary(
           t("remoteRpcPlugins"),
           t("remoteRpcPluginHint"),
-          plugins.length ? `${enabledPlugins}/${plugins.length}` : void 0
+          rpcPluginRows.length ? `${enabledPlugins}/${rpcPluginRows.length}` : void 0
         ),
         React.createElement(
           "div",
@@ -6279,7 +6278,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           rpcPluginRows.length > 0 ? React.createElement("div", { className: "dshRemoteAgentList" }, rpcPluginRows) : React.createElement("p", null, t("remoteRpcEmpty")),
           rpcError ? React.createElement("div", { role: "alert", className: "dshRemoteError" }, rpcError) : null,
           remoteRpcAllowlistDirty ? React.createElement("span", { className: "dshRemoteNotice", role: "status" }, t("remoteRpcAllowlistUnsaved")) : null,
-          remoteRpcAllowlist.length || remoteRpcAllowlistDirty ? manualRpcSetting : null
+          manualRpcSetting
         )
       ), taskNotificationSetting = React.createElement(
         "div",
@@ -7275,13 +7274,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         syncObserved([]), applyClearance(root, void 0);
         return;
       }
-      let overlay = header.getBoundingClientRect(), chrome = collectChrome(pageDocument);
-      syncObserved([header, ...chrome]), applyClearance(root, measureHeaderOverlayClearance({
-        viewportWidth: page.innerWidth,
-        narrow: page.innerWidth <= 760,
+      let overlay = header.getBoundingClientRect(), chrome = collectChrome(pageDocument), panel = pageDocument.querySelector("[data-sidebar-right-open]"), panelBox = panel?.getBoundingClientRect(), rightEdge = panelBox && panelBox.width > 0 && panelBox.left > 120 && panelBox.top < overlay.bottom ? panelBox.left : page.innerWidth;
+      panel && chrome.push(...Array.from(pageDocument.querySelectorAll('[data-slot="conversation.session.header.utilities"] button')));
+      let title = pageDocument.querySelector('[data-slot="conversation.session.header"] nav');
+      syncObserved([header, ...chrome, ...panel ? [panel] : [], ...title ? [title] : []]);
+      let clearance = measureHeaderOverlayClearance({
+        viewportWidth: rightEdge,
+        narrow: rightEdge <= 760,
         overlay: { top: overlay.top - 6, bottom: overlay.bottom + 6 },
         chrome: chrome.map(boxOf)
-      }));
+      });
+      title && (clearance.left = Math.max(clearance.left, Math.ceil(title.getBoundingClientRect().right + 12))), clearance.right += page.innerWidth - rightEdge, applyClearance(root, clearance);
     }, schedule = () => {
       frame === 0 && (typeof page.requestAnimationFrame == "function" ? frame = page.requestAnimationFrame(update) : update());
     }, mutations = new MutationObserver(schedule);
@@ -7307,10 +7310,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       'html.dshRemoteTargetActive button[aria-label="\u6DFB\u52A0\u5DE5\u4F5C\u533A"],html.dshRemoteTargetActive button[aria-label="Add workspace"]{display:none!important}',
       'html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="\u6307\u4EE4"],html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="Commands"]{display:none!important}',
       "[data-dsh-remote-hidden-action]{display:none!important}",
-      // The 0.1.6 right sidebar occupies the same shell header area as the
-      // remote status strip. Hide the strip while that sidebar is expanded;
-      // the sidebar itself remains the active context for terminal/files.
-      ":has([data-sidebar-right-open]) .dshRemoteSessionHeader{display:none!important}",
+      // Reserve room beside long session titles for the native overlay exit.
+      'html:has(.dshRemoteSessionHeader:not(.dshRemoteHeaderSeat)) [data-slot="conversation.session.header"] div:has(>[data-slot="conversation.session.header.utilities"]){margin-inline-start:96px}',
       // TerminalRecovery renders a retry action in the conversation header.
       // A failed remote terminal is reported when its tab is opened/closed;
       // keeping this background recovery action out of the top-left header
@@ -7333,10 +7334,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteSidebarEntry:not(.isAccountRow){position:relative;z-index:0}",
       // Share the row with neighbouring actions. In Compact mode the portal
       // wrapper, rather than the entry itself, is the account row's flex item.
-      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow),span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}",
+      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow){min-width:76px;flex:1 1 0}",
+      "span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:76px;flex:1 1 100%}",
+      // Reserve account controls only when the portal shares the row.
+      "span:not(:only-child):has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){max-width:calc(100% - 104px)}",
+      ".dshRemoteSidebarEntry.isWide.isActive.isAccountRow{width:100%}",
       ".dshRemoteComputerIcon{box-sizing:border-box;width:18px;height:18px;flex:0 0 18px;color:var(--dsw-alias-label-primary)}.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon{width:16px;height:16px;flex-basis:16px}",
-      // Compact entry: the same button portalled to the end of the host account row.
-      ".dshRemoteAccountEntry{display:inline-flex;align-items:center;flex:none}.dshRemoteAccountEntry .dshRemoteAccountEntryButton{box-sizing:border-box;width:26px;height:26px;min-width:26px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:0}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:disabled{opacity:.45;cursor:default}.dshRemoteAccountEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}",
+      // Stretch the portal and button to the host account row without setting its height.
+      "span:has(>.dshRemoteAccountEntry){display:flex;align-self:stretch;flex:none}",
+      ".dshRemoteAccountEntry{display:flex;flex:none}.dshRemoteAccountEntry .dshRemoteAccountEntryButton{box-sizing:border-box;width:42px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:0}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:disabled{opacity:.45;cursor:default}.dshRemoteAccountEntry .dshRemoteComputerIcon{width:24px;height:24px;flex-basis:24px}.dshRemoteAccountEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}",
       // Segmented control for the entry style; scoped through the group because the
       // page body rule for bare buttons outranks a single class.
       ".dshRemoteEntryStyleChoices{box-sizing:border-box;height:30px;flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3)}.dshRemoteEntryStyleChoices>button{box-sizing:border-box;height:24px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:1;padding:0 10px;border-radius:6px;white-space:nowrap;cursor:pointer;transition:color .14s,background .14s}.dshRemoteEntryStyleChoices>button:hover:not(:disabled):not(.isSelected){color:var(--dsw-alias-label-primary)}.dshRemoteEntryStyleChoices>button.isSelected{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}.dshRemoteEntryStyleChoices>button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.dshRemoteEntryStyleChoices>button:disabled{opacity:.45;cursor:default}",
@@ -7363,9 +7369,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemotePageActions>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dshRemotePageActions>button:active:not(:disabled){background:var(--dsw-alias-border-l2)}.dshRemotePageActions>button:disabled{opacity:.5;cursor:default}",
       `.dshRemotePage:focus { outline:none }
     .dshRemotePageActions>button { color:var(--dsw-alias-label-secondary); border-radius:10px }
-    .dshRemotePageRefresh span { display:none }
-    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack{width:auto;min-width:0;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500}
-    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);color:var(--dsw-alias-label-primary)}`,
+    .dshRemotePageRefresh span { display:none }`,
       "@keyframes dshRemoteRefresh{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:no-preference){.dshRemotePageRefresh[aria-busy=true] svg{animation:dshRemoteRefresh 1s linear infinite}}",
       ".dshRemotePageBody{padding:20px 22px 22px;overflow:auto;display:flex;flex-direction:column;gap:18px}.dshRemotePageBody button{font:inherit;color:inherit}",
       ".dshRemotePageTitleRow{display:flex;align-items:center;gap:10px;min-width:0}.dshRemotePageTitleRow>strong{min-width:0;flex:0 1 auto}.dshRemoteStarLink{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:400;text-decoration:none}.dshRemoteStarLink:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}.dshRemoteStarLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;border-radius:3px}",
@@ -7533,6 +7537,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       --model-share-border: 1px;
       --model-share-action: 32px;
     }
+    .dshRemoteModelShareSetting .dshRemoteBorrowHeading { margin-top: 16px; }
     .dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
       width: 100%;
@@ -7865,12 +7870,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteAccountPlan { color: var(--dsw-alias-label-primary); text-decoration: underline; }
     @media (max-width: 760px) { .dshRemoteAccountPlanCopy { display: none; } }
     .dshRemoteAccountFooter :is(a,button:enabled):hover { color: var(--dsw-alias-label-primary); text-decoration: underline; }
-    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemoteAccountExit) {
+    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemoteAccountExit,.dshRemotePageBack) {
       display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:0 12px;
       border:1px solid transparent; border-radius:9px; color:var(--dsw-alias-label-secondary);
       font-size:13px; font-weight:500; line-height:1.2; white-space:nowrap; transition:background .16s,color .16s;
     }
-    .dshRemotePage .dshRemoteAccountSettings:enabled:hover {
+    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemotePageBack):enabled:hover {
       background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); text-decoration:none;
     }
     .dshRemotePage .dshRemoteAccountExit { color:var(--dsw-alias-state-error-primary); }
@@ -7886,7 +7891,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemotePage.hasSelectedHost>.dshRemotePageBody { min-height:0; gap:12px; overflow-wrap:anywhere }
     .dshRemotePage.hasSelectedHost .dshRemotePageBody>p { flex:none; font-size:13px; line-height:1.5 }
     .dshRemoteBrowser { display:flex; flex-direction:column; min-height:0; flex:1 1 auto; font-size:14px; line-height:1.5 }
-    .dshRemoteWorkspaceLists { overflow:auto; min-height:120px; overscroll-behavior:contain }
+    .dshRemoteWorkspaceLists {
+      overflow:auto; min-height:120px; overscroll-behavior:contain;
+      margin-inline-end:-12px; padding-inline-end:12px;
+    }
     .dshRemoteBrowser :is(button,input):focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:-2px }
     .dshRemoteBrowser :is(button,input):disabled { opacity:.55; cursor:default }
     .dshRemoteBrowser :is(.dshRemoteWorkspaceHeading,.dshRemoteWorkspaceSourceHeading) {
@@ -7946,7 +7954,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     @media(max-width:460px) { .dshRemoteOpenBar>button { width:100% } }
     @media(max-height:440px) {
       .dshRemotePage.hasSelectedHost .dshRemoteBrowser { flex:none }
-      .dshRemoteWorkspaceLists { overflow:visible; min-height:0 }
+      .dshRemoteWorkspaceLists { overflow:visible; min-height:0; margin-inline-end:0; padding-inline-end:0 }
     }`,
       ".dshRemoteDevelopmentSettings{width:100%;margin:0}.dshRemoteDevelopmentSettings .dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin:8px 0}.dshRemoteDevelopmentSettings .dshRemotePathField>label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}",
       ".dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin-top:20px}.dshRemotePathField>span{font-size:13px;font-weight:600}.dshRemotePathField>input{min-height:40px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:inherit;padding:0 12px;font:inherit}.dshRemotePathField>small{color:var(--dsw-alias-label-secondary)}",
@@ -9174,7 +9182,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             setError(messageOf(reason, t)), setBusy(!1);
           }
         }
-      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
+      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel;
+      function showMoreWorkspaces(listId, label, onClick) {
+        return React.createElement("button", {
+          type: "button",
+          className: "dshRemoteWorkspaceMore",
+          disabled: busy,
+          "aria-controls": listId,
+          onClick
+        }, label);
+      }
+      let visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
         if (!(!canUpgradeInPlace || updateInfo === void 0)) {
           setUpgradePhase("running"), setUpgradeError(void 0);
           try {
@@ -9290,7 +9308,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         },
         React.createElement("rect", { x: 1.5, y: 2.5, width: 13, height: 9, rx: 1.5 }),
         React.createElement("path", { d: "M5 14h6M8 11.5v2.5" })
-      ), remoteActive = status?.mode === "remote", labelled = props.wide && entryForm === "label", updateDot = localUpdateAvailable ? React.createElement("span", { className: "dshRemoteUpdateDot", title: t("updateBadge"), "aria-hidden": !0 }) : null, renderEntry = (entryLabelled, options = {}) => {
+      ), remoteActive = status?.mode === "remote", labelled = props.wide && (remoteActive || entryForm === "label"), updateDot = localUpdateAvailable ? React.createElement("span", { className: "dshRemoteUpdateDot", title: t("updateBadge"), "aria-hidden": !0 }) : null, renderEntry = (entryLabelled, options = {}) => {
         let updateSuffix = localUpdateAvailable && entryLabelled ? React.createElement("span", {
           className: "dshRemoteUpdateSuffix",
           title: updateNotice,
@@ -9953,13 +9971,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
                           workspaceLabel(workspace)
                         )),
-                        workspaces.length <= 3 || showAllWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": workspaceListId,
-                          onClick: () => setShowAllWorkspaces(!0)
-                        }, t("showAllWorkspaces"))
+                        workspaces.length <= 3 || showAllWorkspaces ? null : showMoreWorkspaces(
+                          workspaceListId,
+                          t("showAllWorkspaces"),
+                          () => setShowAllWorkspaces(!0)
+                        )
                       ),
                       codexAvailable ? React.createElement(
                         "section",
@@ -9989,37 +10005,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: codexWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": codexWorkspaceHeadingId
-                        }, visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "codex",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: codexWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": codexWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon isGpt", src: gptWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": codexWorkspaceListId,
-                          onClick: () => setShowAllCodexWorkspaces(!0)
-                        }, t("showAllCodexWorkspaces"))
+                          visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "codex",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon isGpt", src: gptWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : showMoreWorkspaces(
+                            codexWorkspaceListId,
+                            t("showAllCodexWorkspaces"),
+                            () => setShowAllCodexWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       cursorAvailable ? React.createElement(
                         "section",
@@ -10049,37 +10067,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: cursorWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": cursorWorkspaceHeadingId
-                        }, visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "cursor",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: cursorWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": cursorWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": cursorWorkspaceListId,
-                          onClick: () => setShowAllCursorWorkspaces(!0)
-                        }, t("showAllCursorWorkspaces"))
+                          visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "cursor",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : showMoreWorkspaces(
+                            cursorWorkspaceListId,
+                            t("showAllCursorWorkspaces"),
+                            () => setShowAllCursorWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       antigravityAvailable ? React.createElement(
                         "section",
@@ -10109,37 +10129,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: antigravityWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": antigravityWorkspaceHeadingId
-                        }, visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "antigravity",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: antigravityWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": antigravityWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": antigravityWorkspaceListId,
-                          onClick: () => setShowAllAntigravityWorkspaces(!0)
-                        }, t("showAllAntigravityWorkspaces"))
+                          visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "antigravity",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : showMoreWorkspaces(
+                            antigravityWorkspaceListId,
+                            t("showAllAntigravityWorkspaces"),
+                            () => setShowAllAntigravityWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       piAvailable ? React.createElement(
                         "section",
@@ -10169,37 +10191,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                         ),
-                        React.createElement("div", {
-                          id: piWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": piWorkspaceHeadingId
-                        }, visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "pi",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: piWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": piWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": piWorkspaceListId,
-                          onClick: () => setShowAllPiWorkspaces(!0)
-                        }, t("showAllPiWorkspaces"))
+                          visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "pi",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : showMoreWorkspaces(
+                            piWorkspaceListId,
+                            t("showAllPiWorkspaces"),
+                            () => setShowAllPiWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       opencodeAvailable ? React.createElement(
                         "section",
@@ -10225,37 +10249,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: opencodeWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": opencodeWorkspaceHeadingId
-                        }, visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "opencode",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: opencodeWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": opencodeWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": opencodeWorkspaceListId,
-                          onClick: () => setShowAllOpencodeWorkspaces(!0)
-                        }, t("showAllOpencodeWorkspaces"))
+                          visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "opencode",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : showMoreWorkspaces(
+                            opencodeWorkspaceListId,
+                            t("showAllOpencodeWorkspaces"),
+                            () => setShowAllOpencodeWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       hermesAvailable ? React.createElement(
                         "section",
@@ -10281,37 +10307,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: hermesWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": hermesWorkspaceHeadingId
-                        }, visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "hermes",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: hermesWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": hermesWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": hermesWorkspaceListId,
-                          onClick: () => setShowAllHermesWorkspaces(!0)
-                        }, t("showAllHermesWorkspaces"))
+                          visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "hermes",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : showMoreWorkspaces(
+                            hermesWorkspaceListId,
+                            t("showAllHermesWorkspaces"),
+                            () => setShowAllHermesWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       kimiAvailable ? React.createElement(
                         "section",
@@ -10337,37 +10365,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: kimiWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": kimiWorkspaceHeadingId
-                        }, visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "kimi",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: kimiWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": kimiWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": kimiWorkspaceListId,
-                          onClick: () => setShowAllKimiWorkspaces(!0)
-                        }, t("showAllKimiWorkspaces"))
+                          visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "kimi",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : showMoreWorkspaces(
+                            kimiWorkspaceListId,
+                            t("showAllKimiWorkspaces"),
+                            () => setShowAllKimiWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       copilotAvailable ? React.createElement(
                         "section",
@@ -10393,37 +10423,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: copilotWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": copilotWorkspaceHeadingId
-                        }, visibleCopilotWorkspaces.length === 0 ? React.createElement("p", null, t("noCopilotWorkspaces")) : visibleCopilotWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("copilot"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "copilot",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: copilotWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": copilotWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        copilotWorkspaces.length <= 3 || showAllCopilotWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": copilotWorkspaceListId,
-                          onClick: () => setShowAllCopilotWorkspaces(!0)
-                        }, t("showAllCopilotWorkspaces"))
+                          visibleCopilotWorkspaces.length === 0 ? React.createElement("p", null, t("noCopilotWorkspaces")) : visibleCopilotWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("copilot"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "copilot",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          copilotWorkspaces.length <= 3 || showAllCopilotWorkspaces ? null : showMoreWorkspaces(
+                            copilotWorkspaceListId,
+                            t("showAllCopilotWorkspaces"),
+                            () => setShowAllCopilotWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       claudeAvailable ? React.createElement(
                         "section",
@@ -10449,37 +10481,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             focusable: !1
                           }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                         ),
-                        React.createElement("div", {
-                          id: claudeWorkspaceListId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": claudeWorkspaceHeadingId
-                        }, visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => React.createElement(
-                          "button",
+                        React.createElement(
+                          "div",
                           {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: "claude",
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
+                            id: claudeWorkspaceListId,
+                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                            "aria-labelledby": claudeWorkspaceHeadingId
                           },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          workspaceLabel(workspace)
-                        ))),
-                        claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": claudeWorkspaceListId,
-                          onClick: () => setShowAllClaudeWorkspaces(!0)
-                        }, t("showAllClaudeWorkspaces"))
+                          visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => React.createElement(
+                            "button",
+                            {
+                              type: "button",
+                              key: workspace.workspaceId,
+                              disabled: busy,
+                              className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                              "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
+                              onClick: () => {
+                                setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                              },
+                              onDoubleClick: () => void openWorkspace({
+                                backend: "claude",
+                                path: workspace.path,
+                                workspaceId: workspace.workspaceId
+                              })
+                            },
+                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                            workspaceLabel(workspace)
+                          )),
+                          claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : showMoreWorkspaces(
+                            claudeWorkspaceListId,
+                            t("showAllClaudeWorkspaces"),
+                            () => setShowAllClaudeWorkspaces(!0)
+                          )
+                        )
                       ) : null,
                       ...customAcpBackends.map((customBackend) => {
                         let list = customAcpWorkspaces[customBackend.id] ?? [], showAll = showAllCustomAcpWorkspaces[customBackend.id] === !0, visible = showAll ? list : list.slice(0, 3), selectedCustomId = customAcpWorkspaceIds[customBackend.id], headingId = `dsh-remote-${customBackend.id}-workspace-heading`, listId = `dsh-remote-${customBackend.id}-workspace-list`;
@@ -10504,37 +10538,39 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                               focusable: !1
                             }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                           ),
-                          React.createElement("div", {
-                            id: listId,
-                            className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                            "aria-labelledby": headingId
-                          }, visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => React.createElement(
-                            "button",
+                          React.createElement(
+                            "div",
                             {
-                              type: "button",
-                              key: workspace.workspaceId,
-                              disabled: busy,
-                              className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
-                              "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
-                              onClick: () => {
-                                setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                              },
-                              onDoubleClick: () => void openWorkspace({
-                                backend: customBackend.id,
-                                path: workspace.path,
-                                workspaceId: workspace.workspaceId
-                              })
+                              id: listId,
+                              className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                              "aria-labelledby": headingId
                             },
-                            React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                            workspaceLabel(workspace)
-                          ))),
-                          list.length <= 3 || showAll ? null : React.createElement("button", {
-                            type: "button",
-                            className: "dshRemoteWorkspaceMore",
-                            disabled: busy,
-                            "aria-controls": listId,
-                            onClick: () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
-                          }, t("showAllCustomAcpWorkspaces", { name: customBackend.name }))
+                            visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => React.createElement(
+                              "button",
+                              {
+                                type: "button",
+                                key: workspace.workspaceId,
+                                disabled: busy,
+                                className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
+                                "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                                onClick: () => {
+                                  setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                                },
+                                onDoubleClick: () => void openWorkspace({
+                                  backend: customBackend.id,
+                                  path: workspace.path,
+                                  workspaceId: workspace.workspaceId
+                                })
+                              },
+                              React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
+                              workspaceLabel(workspace)
+                            )),
+                            list.length <= 3 || showAll ? null : showMoreWorkspaces(
+                              listId,
+                              t("showAllCustomAcpWorkspaces", { name: customBackend.name }),
+                              () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
+                            )
+                          )
                         );
                       })
                     )
@@ -10834,9 +10870,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
   }
   function createStatusFeed(options) {
-    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, publish = (next) => {
+    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, notify = (listener, next) => {
+      try {
+        listener(next);
+      } catch {
+        console.warn("ds-harness-remote: status subscriber failed");
+      }
+    }, publish = (next) => {
       status = next;
-      for (let listener of [...listeners]) listener(next);
+      for (let listener of [...listeners]) notify(listener, next);
     }, teardown = () => {
       openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0), pollTimer !== void 0 && (clearInterval(pollTimer), pollTimer = void 0), source?.close(), source = void 0;
     }, poll = () => {
@@ -10855,20 +10897,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return;
       }
       source = opened;
-      let received = !1;
-      openTimer = setTimeout(() => {
-        received || fallbackToPolling("silent");
-      }, openTimeoutMs), opened.onmessage = (event) => {
-        received = !0, openTimer !== void 0 && (clearTimeout(openTimer), openTimer = void 0);
+      let awaitSnapshot = () => {
+        openTimer === void 0 && (openTimer = setTimeout(() => fallbackToPolling("silent"), openTimeoutMs));
+      };
+      awaitSnapshot(), opened.onmessage = (event) => {
+        if (source !== opened) return;
         let next = parseStatus(event.data);
-        next !== void 0 && publish(next);
+        next !== void 0 && (clearTimeout(openTimer), openTimer = void 0, publish(next));
       }, opened.onerror = () => {
-        opened.readyState === 2 && fallbackToPolling("unavailable");
+        source === opened && (opened.readyState === 2 ? fallbackToPolling("unavailable") : awaitSnapshot());
       };
     };
     return {
       getSnapshot: () => status,
-      subscribe: (listener) => (listeners.add(listener), status !== void 0 && listener(status), listeners.size === 1 && openStream(), () => {
+      subscribe: (listener) => (listeners.add(listener), status !== void 0 && notify(listener, status), listeners.size === 1 && openStream(), () => {
         listeners.delete(listener), listeners.size === 0 && teardown();
       }),
       close: () => {
@@ -10989,7 +11031,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       protocol = location.protocol, hostname = location.hostname, origin = location.origin, search = location.search;
     else
       return;
-    if (!(protocol !== "http:" || typeof hostname != "string" || !IP_HOST.test(hostname)) && !(typeof search == "string" && new URLSearchParams(search).get("dshDesktop") === "1") && !(typeof origin != "string" || origin.length === 0))
+    if (!(protocol !== "http:" || typeof hostname != "string" || !IP_HOST.test(hostname)) && !((hostname.startsWith("127.") || hostname === "[::1]") && !globalThis.performance?.getEntriesByType?.("navigation")[0]?.serverTiming?.some((metric) => metric.name === "dsh-lan")) && !(typeof search == "string" && new URLSearchParams(search).get("dshDesktop") === "1") && !(typeof origin != "string" || origin.length === 0))
       try {
         return new URL("/__remote/lan-status", origin);
       } catch {
@@ -11039,7 +11081,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     } catch {
       return !1;
     }
-  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar"), readyPluginSessions, pluginSessions = new Promise((resolve) => {
+  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || desktopWindow.dshDesktop !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar"), readyPluginSessions, pluginSessions = new Promise((resolve) => {
     readyPluginSessions = resolve;
   }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),

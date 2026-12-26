@@ -169,7 +169,7 @@ export function DsBotSettingsModal({
   const { colors, scheme, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
-  const { contentMaxWidth, landscape } = useResponsiveLayout()
+  const { contentMaxWidth } = useResponsiveLayout()
   const isDark = scheme === 'dark'
 
   const language = useAppStore(store => store.language)
@@ -593,7 +593,7 @@ export function DsBotSettingsModal({
         >
           <Screen key={subpage ?? 'index'}>
             <View style={[styles.contentColumn, subpage !== null && styles.subpageColumn,
-              embedded ? { maxWidth: SETTINGS_DETAIL_MAX_WIDTH } : landscape && { maxWidth: contentMaxWidth }]}>
+              embedded ? { maxWidth: SETTINGS_DETAIL_MAX_WIDTH } : { maxWidth: contentMaxWidth }]}>
               {isLiveState && visibleError !== undefined && (
                 <Text accessibilityRole="alert" style={styles.errorBanner}>{visibleError}</Text>
               )}

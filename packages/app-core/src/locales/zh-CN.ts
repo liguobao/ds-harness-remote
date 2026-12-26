@@ -1343,6 +1343,7 @@ const zhCN = {
     OPENCODE_REQUEST_TIMEOUT: 'OpenCode 响应超时，请确认电脑端进程运行正常后重试。',
     OPENCODE_ACP_EXITED: '电脑端 OpenCode 进程意外退出，请重新打开对话或重启主机插件。',
     OPENCODE_CLOSED: '电脑端 OpenCode 服务已关闭，请重新连接后重试。',
+    OPENCODE_ARCHIVE_UNAVAILABLE: '当前 OpenCode 接入方式不支持原生归档。请检查电脑端 OpenCode 版本和启动参数。',
     OPENCODE_UNAVAILABLE: '这台设备上的 OpenCode 当前不可用，请确认电脑端已启用并运行 OpenCode。',
     OPENCODE_BINARY_UNAVAILABLE: '电脑端未能启动 OpenCode CLI，请检查电脑端安装与环境配置。',
     ACP_HISTORY_TOO_LARGE: '这段对话历史超出远程传输上限。请返回对话列表刷新或新建对话继续。',

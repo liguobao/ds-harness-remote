@@ -275,6 +275,8 @@ describe('attention.signal.v1 and blind webhook', () => {
     const detailRes = await api<DeviceApiItem>(`/devices/${host.deviceId}`, 'GET', undefined, client.accessToken)
     expect(detailRes.status).toBe(200)
     expect(detailRes.data.attentionDigest).toEqual(digest)
+    const directory = await api<DeviceListResponse>('/device-directory', 'GET', undefined, client.accessToken)
+    expect(directory.data.items[0]).toMatchObject({ online: true, attentionDigest: digest })
 
     const presenceRes = await api<PresenceResponse>(`/devices/${host.deviceId}/presence`, 'GET', undefined, client.accessToken)
     expect(presenceRes.status).toBe(200)

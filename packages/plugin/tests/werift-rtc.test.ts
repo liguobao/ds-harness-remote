@@ -1,4 +1,5 @@
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createSocket } from 'node:dgram'
 import { createRequire } from 'node:module'
 import type { NetworkInterfaceInfo } from 'node:os'
 import { tmpdir } from 'node:os'
@@ -31,6 +32,8 @@ import {
   loadNodeRtcFactory,
   loadWeriftFactory,
   orderIceServersForWerift,
+  collectProbeableStunUrls,
+  resolveWeriftStunIceServers,
   shouldAdvertiseCandidate,
   wrapLocalCandidateFilterFactory,
   wrapNativeRuntimeFallbackFactory,
@@ -66,6 +69,7 @@ class CapturingWeriftPeerConnection {
     CapturingWeriftPeerConnection.instances.push(this)
   }
 
+  setConfiguration(config: unknown): void { CapturingWeriftPeerConnection.configs.push(config) }
   createDataChannel(): never { throw new Error('not used') }
   async createOffer(): Promise<{ type: 'offer'; sdp: string }> { return { type: 'offer', sdp: 'v=0' } }
   async createAnswer(): Promise<{ type: 'answer'; sdp: string }> { return { type: 'answer', sdp: 'v=0' } }
@@ -845,7 +849,7 @@ describe('werift RTC backend', () => {
       return
     }
     const factory = buildExternalNativeRtcFactory(process.execPath)
-    await assertOrderedDataChannel(factory, 'hello-from-helper', ['lan'], process.platform === 'win32' ? forwardLoopback : undefined)
+    await assertOrderedDataChannel(factory, 'hello-from-helper', ['lan'], forwardLoopback)
   }, 20_000)
 
   it('delivers many concurrent ordered frames without loss or reordering', async () => {
@@ -1245,3 +1249,268 @@ function ipv6(address: string): NetworkInterfaceInfo {
     scopeid: 0,
   }
 }
+
+async function startUdpStunTestServer(respond: boolean | 'empty'): Promise<{ url: string; close: () => void }> {
+  const socket = createSocket('udp4')
+  await new Promise<void>((resolve, reject) => {
+    socket.once('error', reject)
+    socket.bind(0, '127.0.0.1', () => resolve())
+  })
+  socket.on('error', () => undefined)
+  if (respond) {
+    socket.on('message', (message, remote) => {
+      if (message.length < 20 || message.readUInt16BE(0) !== 0x0001) return
+      const response = Buffer.alloc(respond === 'empty' ? 20 : 32)
+      message.copy(response, 0, 0, 20)
+      response.writeUInt16BE(0x0101, 0)
+      response.writeUInt16BE(response.length - 20, 2)
+      if (respond !== 'empty') {
+        response.writeUInt16BE(0x0020, 20) // XOR-MAPPED-ADDRESS
+        response.writeUInt16BE(8, 22)
+        response[25] = 1
+        response.writeUInt16BE(remote.port ^ 0x2112, 26)
+        response.writeUInt32BE(0x7f000001 ^ 0x2112a442, 28)
+      }
+      socket.send(response, remote.port, remote.address)
+    })
+  }
+  const address = socket.address() as { port: number }
+  return {
+    url: `stun:127.0.0.1:${address.port}`,
+    close: () => {
+      socket.removeAllListeners()
+      socket.close()
+    },
+  }
+}
+
+describe('werift STUN reachability fallback (#1116)', () => {
+  it('probes all STUN urls concurrently and prioritizes the first reachable one', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const responder = await startUdpStunTestServer(true)
+    try {
+      const resolved = await resolveWeriftStunIceServers([
+        { urls: [silent.url, responder.url] },
+        { urls: 'turn:turn.example.test:3479?transport=udp', username: 'user', credential: 'secret' },
+      ], { timeoutMs: 200 })
+      expect(resolved).toEqual([
+        { urls: [responder.url, silent.url] },
+        { urls: 'turn:turn.example.test:3479?transport=udp', username: 'user', credential: 'secret' },
+      ])
+    } finally {
+      silent.close()
+      responder.close()
+    }
+  })
+
+  it('keeps configured order and logs a warning when no STUN server responds', async () => {
+    const first = await startUdpStunTestServer(false)
+    const second = await startUdpStunTestServer(false)
+    const warn = vi.fn()
+    const logger = new SafeLogger({ warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() })
+    try {
+      const resolved = await resolveWeriftStunIceServers([
+        { urls: [first.url, second.url] },
+      ], { timeoutMs: 150, logger })
+      expect(resolved).toEqual([{ urls: [first.url, second.url] }])
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0]?.[0]).toContain('no configured STUN server responded')
+      const warning = warn.mock.calls[0]?.[0]
+      expect(warning).toContain('"stunUrlCount":2')
+      expect(warning).not.toContain('127.0.0.1')
+      expect(warning).not.toContain(first.url)
+      expect(warning).not.toContain(second.url)
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+
+  it('gathers a real werift srflx candidate when only the second local STUN server responds', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const responder = await startUdpStunTestServer(true)
+    const factory = await loadWeriftFactory()
+    const pc = factory!.create({ iceServers: [{ urls: [silent.url, responder.url] }] })
+    let mapped = false
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate?.candidate?.includes(' typ srflx ')) mapped = true
+    }
+    try {
+      pc.createDataChannel('test')
+      await pc.setLocalDescription(await pc.createOffer())
+      expect(mapped).toBe(true)
+    } finally {
+      pc.close()
+      silent.close()
+      responder.close()
+    }
+  }, 10000)
+
+  it('ignores a Binding success without a mapped address', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const empty = await startUdpStunTestServer('empty')
+    try {
+      const servers = [{ urls: [silent.url, empty.url] }]
+      expect(await resolveWeriftStunIceServers(servers, { timeoutMs: 100 })).toEqual(servers)
+    } finally {
+      silent.close()
+      empty.close()
+    }
+  })
+
+  it('never hands secure or TCP STUN to the UDP-only backend and preserves TURN credentials', () => {
+    CapturingWeriftPeerConnection.configs = []
+    const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection })
+    const turn = { urls: 'turns:turn.example.test:5349', username: 'user', credential: 'test' }
+    const pc = factory.create({ iceServers: [
+      { urls: ['STUNS:secure.example.test', 'stun:tcp.example.test?transport=tcp', 'stun:plain.example.test'] }, turn,
+    ] })
+    expect(CapturingWeriftPeerConnection.configs.at(-1)).toMatchObject({
+      iceServers: [{ urls: ['stun:plain.example.test'] }, turn],
+    })
+    pc.close()
+  })
+
+  it('creates the peer immediately and selects a reachable STUN server before gathering', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const responder = await startUdpStunTestServer(true)
+    CapturingWeriftPeerConnection.configs = []
+    try {
+      const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection }, {
+        interfaces: { en7: [ipv4('192.168.50.10')] },
+        stunProbeTimeoutMs: 200,
+      })
+      const pc = factory.create({ iceServers: [{ urls: [silent.url, responder.url] }] })
+      expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
+      await pc.setLocalDescription(await pc.createOffer())
+      pc.close()
+      const config = CapturingWeriftPeerConnection.configs.at(-1) as {
+        iceServers?: Array<{ urls: string | string[] }>
+      }
+      expect(config.iceServers).toEqual([{ urls: [responder.url, silent.url] }])
+    } finally {
+      silent.close()
+      responder.close()
+    }
+  })
+
+  it('warns when STUN is configured but gathering completes with only host candidates', () => {
+    const warn = vi.fn()
+    const logger = new SafeLogger({ warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() })
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection }, {
+      interfaces: { en7: [ipv4('192.168.50.10')] },
+      logger,
+    })
+    const pc = factory.create({ iceServers: [{ urls: 'stun:stun.example.test:3478?token=probe-canary' }] })
+    const raw = CapturingWeriftPeerConnection.instances.at(-1)!
+    const gathering = vi.fn()
+    pc.onicegatheringstatechange = gathering
+    raw.onicecandidate?.({
+      candidate: { toJSON: () => ({ candidate: 'candidate:1 1 udp 2130706431 192.168.50.10 5000 typ host generation 0' }) },
+    })
+    raw.iceGatheringState = 'complete'
+    raw.onicegatheringstatechange?.()
+    expect(gathering).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]?.[0]).toContain('no srflx ICE candidate gathered')
+    const warning = warn.mock.calls[0]?.[0]
+    expect(warning).toContain('"stunUrlCount":1')
+    expect(warning).not.toContain('stun.example.test')
+    expect(warning).not.toContain('probe-canary')
+    raw.onicegatheringstatechange?.()
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not warn when a reflexive candidate is gathered', () => {
+    const warn = vi.fn()
+    const logger = new SafeLogger({ warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() })
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection }, {
+      interfaces: { en7: [ipv4('192.168.50.10')] },
+      logger,
+    })
+    const pc = factory.create({ iceServers: [{ urls: 'stun:stun.example.test:3478' }] })
+    const raw = CapturingWeriftPeerConnection.instances.at(-1)!
+    pc.onicecandidate = vi.fn()
+    raw.onicecandidate?.({
+      candidate: {
+        toJSON: () => ({
+          candidate: 'candidate:2 1 udp 1694498815 203.0.113.5 5000 typ srflx raddr 192.168.50.10 rport 5000 generation 0',
+        }),
+      },
+    })
+    raw.iceGatheringState = 'complete'
+    raw.onicegatheringstatechange?.()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('excludes IPv6 STUN literals from probing so werift keeps its IPv4 path', () => {
+    expect(collectProbeableStunUrls([{
+      urls: [
+        'stun:stun.example.test:3478',
+        'stun:[2001:db8::1]:3478',
+        'stun:203.0.113.1:3478',
+      ],
+    }])).toEqual(['stun:stun.example.test:3478', 'stun:203.0.113.1:3478'])
+  })
+
+  it('strips IPv6 STUN URLs so a lone IPv4 STUN becomes werift’s first server', async () => {
+    const resolved = await resolveWeriftStunIceServers([{
+      urls: ['stun:[2001:db8::1]:3478', 'stun:203.0.113.1:3478'],
+    }])
+    expect(resolved).toEqual([{ urls: ['stun:203.0.113.1:3478'] }])
+  })
+
+  it('skips STUN probing and srflx warnings in relay-only mode', async () => {
+    const first = await startUdpStunTestServer(false)
+    const second = await startUdpStunTestServer(false)
+    const warn = vi.fn()
+    const logger = new SafeLogger({ warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() })
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    try {
+      const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection }, {
+        interfaces: { en7: [ipv4('192.168.50.10')] },
+        stunProbeTimeoutMs: 5_000,
+        logger,
+      })
+      const pc = factory.create({
+        iceServers: [{ urls: [first.url, second.url] }],
+        iceTransportPolicy: 'relay',
+      })
+      expect(CapturingWeriftPeerConnection.instances).toHaveLength(1)
+      const raw = CapturingWeriftPeerConnection.instances[0]!
+      raw.iceGatheringState = 'complete'
+      raw.onicegatheringstatechange?.()
+      expect(warn).not.toHaveBeenCalled()
+      pc.close()
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+
+  it('cancels pending STUN probes and prevents gathering after close', async () => {
+    const first = await startUdpStunTestServer(false)
+    const second = await startUdpStunTestServer(false)
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    try {
+      const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection }, {
+        interfaces: { en7: [ipv4('192.168.50.10')] },
+        stunProbeTimeoutMs: 200,
+      })
+      const pc = factory.create({ iceServers: [{ urls: [first.url, second.url] }] })
+      const gathering = pc.setLocalDescription(await pc.createOffer())
+      pc.close()
+      await expect(gathering).rejects.toThrow('Peer connection closed')
+      expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+})

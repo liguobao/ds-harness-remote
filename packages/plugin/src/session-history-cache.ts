@@ -206,6 +206,7 @@ export function extractSessionIdFromGatewayPayload(payload: unknown): string | u
 export function isSessionMutationEndpoint(endpoint: string): boolean {
   return endpoint === 'session/prompt'
     || endpoint === 'session/cancel'
+    || endpoint === 'session/resumeQueue'
     || endpoint === 'session/rename'
     || endpoint === 'session/selectModel'
     || endpoint === 'session/selectPermission'
@@ -567,6 +568,26 @@ interface CachedCodexThreadHistory {
  * and session switches on the same remote Host.
  */
 export class CodexSessionHistoryCache {
+  // A live tool can emit many replacements that collapse into one history
+  // record. Preserve the published tail across carrier changes on this Host.
+  private readonly journals = new Map<string, { cursor: number; offset: number }>()
+
+  openJournal(threadId: string, nativeCursor: number): number {
+    const cursor = Math.max(nativeCursor, this.journals.get(threadId)?.cursor ?? -1)
+    const offset = nativeCursor < 0 ? 0 : cursor - nativeCursor
+    touchLru(this.journals, threadId, { cursor, offset }, MAX_INVALIDATION_KEYS)
+    return offset
+  }
+
+  advanceJournal(threadId: string, seq: number): void {
+    const journal = this.journals.get(threadId)
+    if (journal !== undefined) journal.cursor = Math.max(journal.cursor, seq)
+  }
+
+  journalOffset(threadId: string): number {
+    return this.journals.get(threadId)?.offset ?? 0
+  }
+
   private readonly threads = new Map<string, CachedCodexThreadHistory>()
   private readonly pendingPages = new Map<string, SharedInFlightEntry<CodexNativeHistoryPage>>()
   private readonly invalidatedAt = new Map<string, number>()
@@ -728,12 +749,14 @@ export class CodexSessionHistoryCache {
 
   removeThread(threadId: string): void {
     this.invalidateThread(threadId)
+    this.journals.delete(threadId)
     this.threads.delete(threadId)
   }
 
   clear(): void {
     this.minValidEpoch = ++this.epoch
     this.invalidatedAt.clear()
+    this.journals.clear()
     this.threads.clear()
     for (const pending of this.pendingPages.values()) {
       pending.settled = true

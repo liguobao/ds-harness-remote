@@ -104,6 +104,7 @@ export function TaskDetailView({
       </View>
 
       <ScrollView contentContainerStyle={styles.detailContent}>
+        <View style={styles.contentColumn}>
         {activeTab === 'rule' ? (
           <>
             <View style={styles.card}>
@@ -259,6 +260,7 @@ export function TaskDetailView({
             )}
           </View>
         )}
+        </View>
       </ScrollView>
     </View>
   )

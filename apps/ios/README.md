@@ -21,7 +21,7 @@ the Android client.
 | `app.config.js` | Reads the Apple team and bundle identifier overrides from the environment |
 | `index.ts` | Entry point: polyfills, WebRTC globals, root component |
 | `plugins/` | Expo configuration plugins and the lock screen / Dynamic Island widget |
-| `modules/remote-native/` | Local ActivityKit updates and CryptoKit acceleration for Noise frames |
+| `modules/remote-native/` | Local ActivityKit updates and CryptoKit acceleration for Noise IK handshakes (X25519) and frames (ChaChaPoly) |
 | `scripts/` | Hermes compiler wrapper supplying runtime global declarations |
 
 The repository includes the generated `ios/` workspace and its embedded widget target for Xcode Cloud.

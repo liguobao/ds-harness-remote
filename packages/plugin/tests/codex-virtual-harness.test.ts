@@ -85,13 +85,33 @@ describe('CodexVirtualHarness', () => {
     const iterator = control[Symbol.asyncIterator]()
     await iterator.next()
 
+    await expect(target.invoke({ namespace: 'permissionPresets', method: 'catalog', args: {} }))
+      .resolves.toMatchObject({
+        options: [{ value: 'workspace-write' }, { value: 'danger-full-access' }],
+        defaultOptions: [{ value: 'workspace-write' }],
+        defaultPreset: 'workspace-write',
+      })
+    await expect(target.invoke({
+      namespace: 'commands', method: 'execute',
+      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', images: [], attachments: [{}] },
+    })).resolves.toMatchObject({ result: { kind: 'error' } })
+    await expect(target.invoke({
+      namespace: 'commands', method: 'execute',
+      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', submittedAttachments: [{ type: 'file', receiptId: 'file' }] },
+    })).resolves.toMatchObject({ result: { kind: 'error' } })
+    expect(client.request).not.toHaveBeenCalled()
     await expect(target.invoke({ namespace: 'commands', method: 'list', args: { agentId: 'codex:thr_1' } }))
       .resolves.toEqual([expect.objectContaining({ name: 'permission' })])
-    await expect(target.invoke({
-      namespace: 'commands',
-      method: 'execute',
-      args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', images: [] },
-    })).resolves.toMatchObject({ result: { kind: 'success' } })
+    await runScenarios(['submittedAttachments', 'attachments', 'images'].map(field => ({
+      name: field,
+      run: async () => {
+        await expect(target.invoke({
+          namespace: 'commands',
+          method: 'execute',
+          args: { agentId: 'codex:thr_1', line: '/permission danger-full-access', [field]: [] },
+        })).resolves.toMatchObject({ result: { kind: 'success' } })
+      },
+    })))
     const projectionFrame = await iterator.next()
     expect(projectionFrame).toMatchObject({ value: {
       type: 'projection',
@@ -109,7 +129,7 @@ describe('CodexVirtualHarness', () => {
     expect(client.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({
       threadId: 'thr_1',
     }), expect.any(AbortSignal))
-    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).toHaveProperty('permissionPreset', 'danger-full-access')
+    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).not.toHaveProperty('permissionPreset')
     await iterator.return?.()
     await target.close()
   })
@@ -179,6 +199,78 @@ describe('CodexVirtualHarness', () => {
     await expect(discoverCodexVirtualWorkspaces(client, signal)).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
   })
 
+  it('rechecks permissions after unsubscribe even if the Codex thread timestamp did not change', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    let released = false
+    client.request.mockImplementation(async (method, params, signal) => {
+      if (method === 'thread/resume') throw new Error('Old Host does not support restoration')
+      const response = await request(method, params, signal)
+      if (method !== 'dsh/sessionHistory') return response
+      return released ? { ...response, permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' }
+        : { ...response, permissionPreset: 'danger-full-access' }
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const open = async () => (await target.open('session/follow', {
+      args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+    }, signal))[Symbol.asyncIterator]()
+    try {
+      const first = await open()
+      expect(await first.next()).toMatchObject({ value: { projections: { values: { permissions: { currentValue: 'danger-full-access' } } } } })
+      await first.return?.()
+      released = true
+      const second = await open()
+      expect(await second.next()).toMatchObject({ value: { projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } } })
+      expect(client.request.mock.calls.filter(([method]) => method === 'thread/resume')).toHaveLength(1)
+      await second.return?.()
+    } finally { await target.close() }
+  })
+
+  it('restores an unloaded thread only on follow and never supplies a cached preset to a turn', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method: string, params: unknown, signal?: AbortSignal) => {
+      if (method === 'thread/resume' && (params as Record<string, unknown>).restoreLastConfirmed) {
+        return { thread: { id: 'thr_1' }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } }
+      }
+      const response = await request(method, params, signal)
+      return method === 'dsh/sessionHistory'
+        ? { ...response, permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' }
+        : response
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const sessionId = 'codex:thr_1'
+    try {
+      const history = await target.dispatch('session/history', { args: { request: { sessionId } } }, signal)
+      const projection = { projections: { values: { permissions: { currentValue: 'danger-full-access' } } } }
+      expect(history).toMatchObject({ value: { projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } } })
+      expect(client.request.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false)
+      const stream = await target.open('session/follow', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
+      expect(await stream[Symbol.asyncIterator]().next()).toMatchObject({ value: projection })
+      expect(client.request.mock.calls.filter(([method]) => method === 'thread/resume')).toEqual([
+        ['thread/resume', { threadId: 'thr_1', restoreLastConfirmed: true }, signal],
+      ])
+      client.request.mockClear()
+      client.emit('thr_1', { method: 'thread/settings/updated', params: { threadSettings: {
+        approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' },
+      } } })
+      expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({
+        value: { items: [{ projections: { values: { permissions: { currentValue: 'workspace-write' } } } }] },
+      })
+      await target.dispatch('session/prompt', { args: { request: {
+        sessionId, content: [{ type: 'text', text: 'Continue' }],
+      } } }, signal)
+      for (const method of ['thread/resume', 'turn/start']) {
+        const call = client.request.mock.calls.find(([name]) => name === method)
+        expect(call?.[1]).toMatchObject({ threadId: 'thr_1' })
+        expect(call?.[1]).not.toHaveProperty('permissionPreset')
+        expect(call?.[1]).not.toHaveProperty('lastConfirmedPermissionPreset')
+      }
+    } finally { await target.close() }
+  })
+
   it('hydrates read-only permission snapshots through Typert history and follow and clears unsupported live policies', async () => {
     for (const carrier of ['history', 'follow']) {
       const client = fakeCodex()
@@ -207,6 +299,13 @@ describe('CodexVirtualHarness', () => {
           permissions: expect.objectContaining({ currentValue: 'Host settings (not reported)' }),
         }) }) })],
       } })
+      client.emit('thr_1', { method: 'thread/settings/updated', params: { threadSettings: {
+        approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' },
+      } } })
+      client.emit('thr_1', { method: 'thread/status/changed', params: { status: { type: 'notLoaded' } } })
+      expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({
+        value: { items: [{ projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } }] },
+      })
       await stream?.return?.()
       await target.close()
     }
@@ -304,6 +403,67 @@ describe('CodexVirtualHarness', () => {
         expect((await first.next()).done).toBe(true)
       } finally { controller.abort(); await target.close() }
     } })))
+  })
+
+  it('keeps a contiguous desktop journal when a replacement connection reads fewer records than live events', async () => {
+    const cache = new CodexSessionHistoryCache()
+    const client = fakeCodex()
+    const host = { deviceId: 'host-1', name: 'Host' }
+    const controller = new AbortController()
+    const address = { kind: 'session', sessionId: 'codex:thr_1' }
+    const payload = { args: { request: { address } } }
+    const first = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    const second = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    try {
+      const stream = (await first.open('session/follow', payload, controller.signal))[Symbol.asyncIterator]()
+      const original = (await stream.next()).value
+      client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'turn_live', items: [] } } })
+      await stream.next()
+      const last = (await stream.next()).value.event.seq
+      expect(last).toBe(original.cursor + 2)
+      await first.close()
+      const resumed = (await second.open('session/follow', payload, controller.signal))[Symbol.asyncIterator]()
+      const snapshot = (await resumed.next()).value
+      expect(snapshot.cursor).toBe(last)
+      expect(snapshot.projections.asOfSeq).toBe(last)
+      expect(snapshot.records.at(-1).event.seq).toBe(last)
+      const page = await second.dispatch('session/page', {
+        args: { request: { address, beforeSeq: last, throughSeq: last } },
+      }, controller.signal)
+      expect(page).toMatchObject({ ok: true, value: { cursor: last, records: snapshot.records.slice(0, -1) } })
+      client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'turn_next', items: [] } } })
+      expect((await resumed.next()).value.event.seq).toBe(last + 1)
+    } finally {
+      controller.abort()
+      await first.close()
+      await second.close()
+    }
+  })
+
+  it('resolves Stop from fresh Host history after follow loss and never acknowledges a missing turn', async () => {
+    const turns = [{ id: 'old', status: 'inProgress', items: [] }]
+    const client = fakeCodex([{ id: 'thr_stop', cwd: '/workspace/repo', turns }])
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const sessionId = 'codex:thr_stop'
+    const cancel = () => target.dispatch('session/cancel', { args: { request: { sessionId } } }, signal)
+    try {
+      await target.open('session/follow', {
+        args: { request: { address: { kind: 'session', sessionId }, maxMessages: 1 } },
+      }, signal)
+      client.closeStream('thr_stop', 'failed')
+      client.request.mockRejectedValueOnce(new Error('Host unavailable'))
+      await expect(cancel()).resolves.toMatchObject({ ok: false })
+      expect(client.request.mock.calls.some(([method]) => method === 'turn/interrupt')).toBe(false)
+      turns[0]!.id = 'current'
+      await expect(cancel()).resolves.toMatchObject({ ok: true, value: { accepted: true } })
+      expect(client.request).toHaveBeenCalledWith('turn/interrupt', { threadId: 'thr_stop', turnId: 'current' }, signal)
+      turns[0]!.status = 'completed'
+      await expect(cancel()).resolves.toMatchObject({ ok: false })
+      expect(client.request.mock.calls.filter(([method]) => method === 'turn/interrupt')).toHaveLength(1)
+    } finally {
+      await target.close()
+    }
   })
 
   it('projects persisted CodeX history and live frames into native session events', async () => {
@@ -662,6 +822,71 @@ describe('CodexVirtualHarness', () => {
     }
   })
 
+  it('preserves intermediate Codex replies as distinct DSH steps across tools, follow and replay', async () => {
+    const items = [
+      { id: 'progress', type: 'agentMessage', phase: 'commentary', text: 'Checking' },
+      { id: 'command', type: 'commandExecution', command: 'pwd', status: 'completed' },
+      { id: 'update', type: 'agentMessage', phase: 'commentary', text: 'Found it' },
+      { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: 'Done' },
+    ]
+    const turn = { id: 'multi', status: 'completed', items }
+    const thread = { id: 'thr_multi', cwd: '/workspace/repo', turns: [turn] }
+    const expected = [
+      ['step/start', 1], ['assistant/message', 1], ['tool/call', 1], ['tool/result', 1],
+      ['step/end', 1], ['step/start', 2], ['assistant/message', 2],
+      ['step/end', 2], ['step/start', 3], ['assistant/message', 3], ['step/end', 3],
+    ]
+    await runScenarios((['legacy', 'v3'] as const).map(generation => ({
+      name: generation,
+      run: async () => {
+        const history = projectCodexNativeHistory(thread, 'codex:thr_multi', generation)
+        const coordinates = history.entries.slice(1, -1).map(({ event }) =>
+          [event.type, (event.data as { step: number }).step])
+        expect(coordinates).toEqual(expected)
+        const client = fakeCodex([{ ...thread, turns: [{ ...turn, status: 'inProgress', items: items.slice(0, 3) }] }])
+        const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, generation)
+        const controller = new AbortController()
+        try {
+          const stream = await target.open('session/follow', { args: { request: {
+            address: { kind: 'session', sessionId: 'codex:thr_multi' },
+          } } }, controller.signal)
+          const iterator = stream[Symbol.asyncIterator]()
+          const snapshot = (await iterator.next()).value
+          expect(snapshot.records.at(-1).event.data).toMatchObject({ step: 2, message: { id: 'update' } })
+          client.emit('thr_multi', { method: 'item/agentMessage/delta', params: {
+            turnId: turn.id, itemId: 'answer', delta: 'Done',
+          } })
+          client.emit('thr_multi', { method: 'turn/completed', params: { turn } })
+          for (const [type, step] of expected.slice(7, 9)) {
+            expect((await iterator.next()).value.event).toMatchObject({ type, data: { step } })
+          }
+          const start = (await iterator.next()).value
+          expect(generation === 'v3' ? start.frame : start.event.data).toMatchObject({ step: 3 })
+          const settled = []
+          for (;;) {
+            const { event } = (await iterator.next()).value
+            if (event?.type === 'turn/end') break
+            if (event) expect(event.type).not.toMatch(/^tool\//u)
+            if (event?.type === 'assistant/message') settled.push(event.data)
+          }
+          expect(settled).toMatchObject([{ step: 3, message: { id: 'answer', content: [{ text: 'Done' }] } }])
+
+          client.emit('thr_multi', { method: 'turn/started', params: { turn: { id: 'fresh', items: [] } } })
+          for (const item of items) client.emit('thr_multi', { method: 'item/completed', params: { turnId: 'fresh', item } })
+          client.emit('thr_multi', { method: 'turn/completed', params: { turn: { ...turn, id: 'fresh' } } })
+          expect((await iterator.next()).value.event.type).toBe('turn/start')
+          for (const [type, step] of expected) {
+            expect((await iterator.next()).value.event).toMatchObject({ type, data: { turn: 2, step } })
+          }
+          expect((await iterator.next()).value.event.type).toBe('turn/end')
+        } finally {
+          controller.abort()
+          await target.close()
+        }
+      },
+    })))
+  })
+
   it('emits Session V3 history, replacements, and assistant stream frames for v0.1.5', async () => {
     const sessionSurface = await import('@deepseek-ai/dsh-session/types') as unknown as {
       validateSurfaceMetadata(event: unknown): void
@@ -886,7 +1111,7 @@ describe('CodexVirtualHarness', () => {
     expect(client.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({
       threadId: 'thr_full',
     }), expect.any(AbortSignal))
-    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).toHaveProperty('permissionPreset', 'danger-full-access')
+    expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).not.toHaveProperty('permissionPreset')
     expect(await target.dispatch('session/list', { args: {} }, new AbortController().signal))
       .toMatchObject({ value: { items: expect.arrayContaining([expect.objectContaining({
         sessionId: 'codex:thr_full', projections: { kind: 'sequenced', asOfSeq: 0, values: expect.objectContaining({ permissions: expect.objectContaining({ currentValue: 'danger-full-access' }) }) },
@@ -894,7 +1119,7 @@ describe('CodexVirtualHarness', () => {
     await target.close()
   })
 
-  it('keeps the confirmed permission when resuming resets the upstream settings', async () => {
+  it('reflects stricter resume settings without replaying cached full access', async () => {
     const client = fakeCodex()
     const request = client.request.getMockImplementation()!
     client.request.mockImplementation(async (method, params, signal) => {
@@ -910,9 +1135,16 @@ describe('CodexVirtualHarness', () => {
     await target.dispatch('session/prompt', { args: { request: {
       sessionId: 'codex:thr_1', content: [{ type: 'text', text: 'Continue' }],
     } } }, new AbortController().signal)
-    expect(client.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({
-      threadId: 'thr_1', permissionPreset: 'danger-full-access',
-    }), expect.any(AbortSignal))
+    const turn = client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]
+    expect(turn).toMatchObject({ threadId: 'thr_1' })
+    expect(turn).not.toHaveProperty('permissionPreset')
+    expect(await target.dispatch('session/list', { args: {} }, new AbortController().signal))
+      .toMatchObject({ value: { items: [expect.objectContaining({
+        sessionId: 'codex:thr_1',
+        projections: expect.objectContaining({ values: expect.objectContaining({
+          permissions: expect.objectContaining({ currentValue: 'workspace-write' }),
+        }) }),
+      })] } })
     await target.close()
   })
 
@@ -1157,6 +1389,7 @@ describe('CodexVirtualHarness', () => {
       await target.selectWorkspace(workspaceId)
       await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
       const sessionId = 'codex:new_1'
+      await expect(target.assertDesktopUploadSession(sessionId, signal)).resolves.toBe('/workspace/repo')
       await vi.waitFor(async () => {
         expect(await target.dispatch('session/list', { args: {} }, signal))
           .toMatchObject({ value: { items: [{ sessionId }] } })
@@ -1176,7 +1409,13 @@ describe('CodexVirtualHarness', () => {
       args: { request: { workspaceId: 'codex-workspace:project:repo-project' } },
     }, new AbortController().signal)
     expect(created).toEqual({ ok: true, value: { sessionId: 'codex:new_1' } })
+    expect(client.request).toHaveBeenCalledWith('thread/start', expect.objectContaining({
+      permissionPreset: 'workspace-write',
+    }), expect.any(AbortSignal))
 
+    const control = await target.open('session/control', { args: {} }, new AbortController().signal)
+    const events = control[Symbol.asyncIterator]()
+    await events.next() // initial snapshot
     const prompted = await target.dispatch('session/prompt', {
       args: {
         request: {
@@ -1195,8 +1434,15 @@ describe('CodexVirtualHarness', () => {
       input: [{ type: 'text', text: 'Start here' }],
       model: 'gpt-5.6-sol',
       effort: 'low',
-      permissionPreset: 'workspace-write',
     }, expect.any(AbortSignal))
+    expect((await events.next()).value).toMatchObject({
+      type: 'projection', sessionId: 'codex:new_1', key: 'title', value: 'Start here',
+    })
+    await expect(target.dispatch('session/projections', {
+      args: { request: { sessionId: 'codex:new_1' } },
+    }, new AbortController().signal)).resolves.toMatchObject({
+      ok: true, value: { values: { title: 'Start here' } },
+    })
     await target.close()
   })
 

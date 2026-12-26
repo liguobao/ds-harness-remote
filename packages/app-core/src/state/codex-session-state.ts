@@ -15,3 +15,25 @@ export function withCodexPermissionState(
     selectedSession: state.selectedSession === undefined ? undefined : update(state.selectedSession),
   }
 }
+
+// thread/list and thread/read may omit different parts of the same title.
+export function mergeCodexTitle(next: RemoteSession, previous?: RemoteSession, firstPrompt?: string): RemoteSession {
+  if (next.backend !== 'codex') return next
+  const prior = previous?.backend === 'codex' && previous.sessionId === next.sessionId ? previous : undefined
+  const title = next.title?.trim() || prior?.title?.trim()
+  const summary = next.projections?.values?.summary
+  const cached = prior?.projections?.values?.summary
+  const preview = (typeof summary === 'string' && summary.trim())
+    || (typeof cached === 'string' && cached.trim())
+    || firstPrompt?.replace(/\s+/g, ' ').trim().slice(0, 160)
+  if (!title && !preview) return next
+  return {
+    ...next,
+    blank: false,
+    ...(title ? { title } : {}),
+    ...(preview ? { projections: {
+      ...next.projections,
+      values: { ...next.projections?.values, summary: preview },
+    } } : {}),
+  }
+}

@@ -42,7 +42,7 @@ export function RemoteHostsScreen({
   const hiddenHosts = useBrowseMemory(state => state.hiddenHosts)
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const { contentMaxWidth, landscape } = useResponsiveLayout()
+  const { contentMaxWidth } = useResponsiveLayout()
 
   const scope = hostListScope(config)
   const hiddenIds = scope ? (hiddenHosts[scope] ?? EMPTY_HIDDEN_HOSTS) : EMPTY_HIDDEN_HOSTS
@@ -143,8 +143,8 @@ export function RemoteHostsScreen({
           />
         }
       >
-        <Screen refreshing={refreshing} onRefresh={() => void refreshDevices()}>
-          <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
+        <Screen refreshing={refreshing} onRefresh={() => void refreshDevices('force')}>
+          <View style={[styles.contentColumn, { maxWidth: contentMaxWidth }]}>
             <SectionTitle>{strings.remoteHosts.sectionRemote}</SectionTitle>
             <GroupCard>
               {devices.length === 0

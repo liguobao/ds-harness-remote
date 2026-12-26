@@ -54,6 +54,13 @@ export function catalogMutationVersion(connection: object, backend: AgentBackend
   return catalogMutationVersions.get(connection)?.get(backend) ?? 0
 }
 
+// Manual and background OpenCode reads replace the same snapshot. Starting a
+// newer read invalidates older snapshots just like a local metadata mutation.
+export function beginCatalogRefresh(connection: object, backend: AgentBackend): number {
+  if (backend === 'opencode') invalidateCatalogMetadata(connection, backend)
+  return catalogMutationVersion(connection, backend)
+}
+
 export function invalidateCatalogMetadata(connection: object, backend: AgentBackend): void {
   let versions = catalogMutationVersions.get(connection)
   if (versions === undefined) {

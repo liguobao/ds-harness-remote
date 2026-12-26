@@ -22,6 +22,7 @@ import type { AccountVerification, ClientServerApi, OAuthProvider } from './serv
 /** Collaborates with one ClientModeRuntime; never creates a second session or connection state. */
 export interface ClientControlContext {
   readonly detailedStatus: () => Promise<Record<string, unknown>>
+  readonly activeBackend: () => unknown
   readonly devices: () => Promise<RemoteDeviceView[]>
   readonly server: ClientServerApi
   readonly authorizeClientWithAccount: (email: string, password: string, verification?: AccountVerification) => Promise<unknown>
@@ -248,7 +249,8 @@ function buildHostAndRouteHandlers(context: ClientControlContext): readonly Cont
         throw new ClientModeError('INVALID_MESSAGE', 'A valid plugin route is required.')
       }
       if (value.route === 'api/session/uploadFileBinary'
-        && (typeof value.targetDeviceId !== 'string' || context.activeRemote()?.target.deviceId !== value.targetDeviceId)) {
+        && (typeof value.targetDeviceId !== 'string' || context.activeRemote()?.target.deviceId !== value.targetDeviceId
+          || (value.backend !== undefined && value.backend !== context.activeBackend()))) {
         throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected upload Host changed. Select the file again.')
       }
       if (!isRecord(value.body)) throw new ClientModeError('INVALID_MESSAGE', 'A plugin route body object is required.')

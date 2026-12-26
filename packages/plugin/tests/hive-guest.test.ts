@@ -201,6 +201,59 @@ it('releases live guests and ignores late answers on stop, removal and deletion'
   } })))
 })
 
+it('runs a message from a room created by the directly connected node', async () => {
+  const b = await host('/guest')
+  const opened: unknown[] = []
+  const pump = async () => {
+    for (;;) {
+      const next = await b.stream.next()
+      if (next.done) return
+      const { frames } = next.value as { frames: Frame[] }
+      opened.push(...frames.filter(([op]) => op === 'open').map(([, , name]) => name))
+    }
+  }
+  const pumped = pump()
+  const push = async (frame: Frame) => {
+    expect((await b.push([frame])).ok).toBe(true)
+    await tick()
+  }
+  const row = (n: number, body: Row): [number, Row] => [n, { id: n + '.phone.r', at: [n, 'phone'], by: 'you', ...body }]
+  try {
+    // The connected node owns the room, so its node card only lists this Host.
+    await push(['node', 'phone', 1, [b.node], 'boot'])
+    expect(opened).toEqual(['phone/hive'])
+    await push(['data', 1, [
+      [1, { here: { id: 'phone', agents: [] } }],
+      [2, { room: 'room', nodes: ['phone', b.node] }],
+    ], { epoch: 'directory', floor: 0, head: 2 }])
+    expect(opened).toEqual(['phone/hive', 'phone/t/room'])
+    await push(['data', 2, [
+      row(1, { open: {} }),
+      row(2, { seat: { id: 'codex', node: b.node, agent: 'codex' } }),
+      row(3, { say: 'hello', to: [] }),
+    ], { epoch: 'log', floor: 0, head: 3 }])
+    expect(b.turns).toEqual(['hello'])
+  } finally { b.close(); await pumped }
+})
+
+it('asks a connected node without a Hive only once', async () => {
+  const feeds = new HiveFeeds()
+  const abort = new AbortController()
+  const stream = feeds.watch('phone', abort.signal)[Symbol.asyncIterator]()
+  await stream.next()
+  await stream.next()
+  const next = async () => ((await stream.next()).value as { frames: Frame[] }).frames
+  try {
+    feeds.receive('phone', [['node', 'phone', 1, [feeds.id], 'boot']])
+    expect(await next()).toEqual([['open', 1, 'phone/hive', {}]])
+    feeds.receive('phone', [['data', 1, null], ['node', 'phone', 2, [feeds.id, 'far'], 'boot']])
+    expect(await next()).toEqual([['open', 2, 'far/hive', {}]])
+    // Other nodes are still retried.
+    feeds.receive('phone', [['data', 2, null], ['node', 'phone', 3, [feeds.id, 'far'], 'boot']])
+    expect(await next()).toEqual([['open', 3, 'far/hive', {}]])
+  } finally { abort.abort() }
+})
+
 it('matches folder hints only against the local backend catalog', () => {
   const roots = ['/first', '/one/project', '/two/project']
   expect(guestWorkspace(roots, '/two/project')).toBe('/two/project')

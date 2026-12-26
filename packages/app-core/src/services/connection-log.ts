@@ -4,11 +4,14 @@ import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 const entries: string[] = []
 const limit = 500
 const allowed = new Set(['delayMs', 'timeoutMs', 'preferLan', 'attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
+  'bootstrapMs', 'credentialLoadMs', 'directoryMs', 'autoConnectWaitMs', 'gatewayResolveMs',
+  'relaySocketOpenMs', 'relayAttachMs', 'hostDescribeMs', 'startupToReadyMs',
+  'fastLan', 'controlReadyMs', 'acceptedMs', 'clientIceMs', 'rtcReadyMs', 'noiseReadyMs', 'totalMs',
   'stageMs', 'lateMs', 'background', 'available', 'retryable', 'code', 'stream', 'generation', 'routeChanged', 'gatewayCached',
   'connectionState', 'iceConnectionState', 'localCandidates', 'remoteCandidates', 'localScope', 'remoteScope', 'rttMs',
   'protocol', 'localCandidateType', 'remoteCandidateType', 'status', 'durationMs', 'method', 'request', 'stage', 'errorName', 'lane',
   'listed', 'resolved', 'unpinned', 'keyMismatch', 'lookupFailed', 'missingTrusted', 'from', 'to', 'outcome', 'relaySentBytes', 'relayReceivedBytes'])
-const safeWords = new Set(['local', 'remote', 'route-change', 'network-restored', 'foreground', 'periodic',
+const safeWords = new Set(['hit', 'miss', 'local', 'remote', 'route-change', 'network-restored', 'foreground', 'periodic',
   'cleanup', 'control', 'negotiation', 'path', 'capabilities', 'subscriptions', 'busy', 'events', 'follow',
   'scheduled', 'exhausted', 'delayed', 'background', 'preference', 'recovery', 'transport', 'loading', 'authenticating',
   'private', 'public', 'loopback', 'link-local', 'cgnat', 'reserved', 'start', 'stop',
@@ -18,7 +21,7 @@ const safeWords = new Set(['local', 'remote', 'route-change', 'network-restored'
   'gathering', 'complete', 'host', 'srflx', 'prflx', 'GET', 'POST', 'PATCH', 'DELETE',
   'tcp', 'udp', 'reassembly', 'message-handler', 'control-closed', 'webrtc-closed', 'timeout', 'network', 'control-close', 'control-error', 'invalid-control-frame',
   'transport-close', 'data-channel-close', 'decrypt', 'decode', 'dispatch', 'unknown',
-  'auth', 'devices', 'account', 'turn', 'routing', 'primary', 'pro', 'shared', 'other', 'authorization', 'handshake', 'unavailable', 'Relay', 'TURN', 'P2P', 'LAN', 'activated', 'skipped-not-higher', 'rejected', 'aborted', 'reorder-gap-timeout', 'TimeoutError', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'ZodError'])
+  'auth', 'devices', 'device-directory', 'account', 'turn', 'routing', 'primary', 'pro', 'shared', 'other', 'authorization', 'handshake', 'unavailable', 'Relay', 'TURN', 'P2P', 'LAN', 'activated', 'skipped-not-higher', 'rejected', 'aborted', 'reorder-gap-timeout', 'TimeoutError', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'ZodError'])
 
 // Server and Gateway codes can be arbitrary strings. Keep their vocabulary separate
 // from ordinary log labels and never serialize a failure object or its message.
@@ -107,7 +110,7 @@ export function subscribeConnectionLog(listener: ConnectionLogListener): () => v
 }
 
 export function connectionLog(
-  event: 'connect' | 'handshake' | 'disconnect' | 'fallback' | 'selected-path' | 'relay-path' | 'stream-failed'
+  event: 'startup' | 'connect' | 'handshake' | 'disconnect' | 'fallback' | 'selected-path' | 'relay-path' | 'stream-failed'
     | 'upgrade-probe' | 'network-change' | 'carrier-check' | 'stream-ended' | 'connect-stage'
     | 'recovery' | 'app-state' | 'route' | 'session-restore' | 'foreground-service'
     | 'workspace-text-preview' | 'health-failed' | 'secure-send-failed' | 'secure-receive-failed' | 'http' | 'devices' | 'transport-upgrade',

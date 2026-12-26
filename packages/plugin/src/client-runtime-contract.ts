@@ -11,7 +11,10 @@ import { SafeCodedError } from './safe-error.js'
 
 export interface ConnectedRemote {
   client: RemoteClientCore
-  target: TrustedPeer
+  target: TrustedPeer | (Pick<TrustedPeer, 'deviceId' | 'name' | 'publicKey' | 'platform'> & {
+    grantId: string
+    membershipId?: never
+  })
   transport: AdaptiveTransport
   features: RemoteHostFeatures
   progressRunId: number
@@ -24,6 +27,7 @@ export interface ConnectedRemote {
 export interface RemoteHostFeatures {
   dshWebService?: boolean
   memberRelayUpload?: boolean
+  workspaceUpload?: boolean
   binaryUpload?: boolean
   binaryWorkspaceDownload?: boolean
   largeWorkspaceDownloadChunks?: boolean
@@ -46,6 +50,7 @@ export interface RemoteHostFeatures {
   acpSessionTools?: boolean
   acpHistoryPage?: boolean
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
+  pluginStream?: boolean
   pluginRoute: boolean
 }
 
@@ -110,7 +115,10 @@ export interface RemoteDeviceView {
   deviceId: string
   name: string
   platform: string
-  membershipId: string
+  membershipId?: string
+  authorization?: 'agent-share'
+  grantId?: string
+  expiresAt?: number
   online: boolean
   lastSeenAt?: number
   clientVersion?: string
@@ -137,6 +145,8 @@ export interface HostConnectionHandle {
 }
 
 export interface HostAuthorizationControl {
+  createAgentShareInvite?(signal?: AbortSignal): Promise<{ code: string; expiresAt: number }>
+  createdAgentShares?(signal?: AbortSignal): Promise<import('./server-api.js').AgentShareGrant[]>
   localAttentionSnapshot?(): {
     hostId: string
     revision: number

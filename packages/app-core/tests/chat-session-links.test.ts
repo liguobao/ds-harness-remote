@@ -20,6 +20,7 @@ import {
   decodeSessionMentionUri,
   decodeBase64ToBytes,
   decodeUtf8Bytes,
+  markdownFilePath,
   parseDshFileLink,
   classifyDshWebBrand,
 } from '../src/ui/link-helpers'
@@ -27,6 +28,38 @@ import {
 describe('会话链接排版与交互系统 (Link & Citation System)', () => {
   beforeEach(() => {
     mockOpenURL.mockClear()
+  })
+
+  it('routes sandbox artifacts to the session Host without opening an external URL', () => {
+    const href = 'sandbox:/mnt/data/build%201.apk'
+    const info = classifyMarkdownLink(href, 'APK')
+    expect(info).toMatchObject({ kind: 'workspace', isBlocked: false, filePath: '/mnt/data/build 1.apk' })
+    expect(markdownFilePath(info.safeHref!)).toBe('/mnt/data/build 1.apk')
+    expect(sanitizeAndValidateHref(href).safeHref).toBe('/mnt/data/build%201.apk')
+    expect(openSafeExternalUrl(href)).toBe(false)
+    expect(mockOpenURL).not.toHaveBeenCalled()
+  })
+
+  it('leaves sandbox directory authorization to the session Host', () => {
+    for (const path of ['/tmp/report.pdf', '/home/user/project/build.apk', '/mnt/data-other/a']) {
+      const href = 'sandbox:' + path
+      expect(classifyMarkdownLink(href, 'File')).toMatchObject({ kind: 'workspace', filePath: path })
+      expect(markdownFilePath(href)).toBe(path)
+      expect(sanitizeAndValidateHref(href).safeHref).toBe(path)
+      expect(openSafeExternalUrl(href)).toBe(false)
+    }
+  })
+
+  it('rejects sandbox authorities, relative and unsafe artifact paths', () => {
+    for (const path of [
+      '//host/mnt/data/a', 'relative/a', 'https://example.com/a', '/mnt/data/', '/mnt/data/../a',
+      '/mnt/data/%2e%2e/a', '/mnt/data/a%5Cb', '/mnt/data/a?b', '/mnt/data/%00a', '/mnt/data/%',
+    ]) {
+      const href = 'sandbox:' + path
+      expect(classifyMarkdownLink(href, 'APK').isBlocked).toBe(true)
+      expect(markdownFilePath(href)).toBeUndefined()
+      expect(sanitizeAndValidateHref(href).isBlocked).toBe(true)
+    }
   })
 
   describe('1. 严格协议白名单校验与安全清洗 (sanitizeAndValidateHref)', () => {

@@ -98,6 +98,7 @@ export function BotProfileSubPageOverlay({
         { backgroundColor: canvasBg, transform: [{ translateX: subSlideAnim }] },
       ]}
     >
+      <View style={styles.pageColumn}>
       <View style={[styles.topBar, { paddingTop: insetsTop + 8 }]}>
         <Pressable
           accessibilityRole="button"
@@ -150,6 +151,7 @@ export function BotProfileSubPageOverlay({
           style={styles.scroll}
           contentContainerStyle={[styles.scrollContent, { paddingTop: 12, paddingBottom: insetsBottom + 28 }]}
         >
+          <View style={styles.scrollColumn}>
           <View style={[styles.groupCard, { backgroundColor: cardBg }]}>
             {allParts.map((partId, index) => {
               const current = index === 0
@@ -193,6 +195,7 @@ export function BotProfileSubPageOverlay({
               )
             })}
           </View>
+          </View>
         </ScrollView>
       )}
 
@@ -210,14 +213,16 @@ export function BotProfileSubPageOverlay({
           style={styles.scroll}
           contentContainerStyle={[styles.scrollContent, { paddingTop: 12, paddingBottom: insetsBottom + 28 }]}
         >
-          <BotSchedulesPanel
-            state={state}
-            client={client}
-            fixedBotId={bot?.id}
-            fixedRoomId={room?.id}
-            initialCreating={schedulesStartCreating}
-            onChanged={onReloadSchedules}
-          />
+          <View style={styles.scrollColumn}>
+            <BotSchedulesPanel
+              state={state}
+              client={client}
+              fixedBotId={bot?.id}
+              fixedRoomId={room?.id}
+              initialCreating={schedulesStartCreating}
+              onChanged={onReloadSchedules}
+            />
+          </View>
         </ScrollView>
       )}
 
@@ -231,6 +236,7 @@ export function BotProfileSubPageOverlay({
             style={styles.scroll}
             contentContainerStyle={[styles.scrollContent, { paddingTop: 12, paddingBottom: insetsBottom + 28 }]}
           >
+            <View style={styles.scrollColumn}>
             <View style={[styles.groupCard, { backgroundColor: cardBg, padding: 16, marginBottom: 14, gap: 6 }]}>
               <Text style={styles.subCardTitle}>{bot?.name ?? room?.name ?? s.bots.usage}</Text>
               <Text style={styles.memberRole}>{usageInlineText}</Text>
@@ -254,9 +260,11 @@ export function BotProfileSubPageOverlay({
                 ))}
               </View>
             )}
+            </View>
           </ScrollView>
         )
       )}
+      </View>
     </Animated.View>
   )
 }

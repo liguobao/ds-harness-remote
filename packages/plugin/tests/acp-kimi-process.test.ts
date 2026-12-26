@@ -263,17 +263,19 @@ describe('KimiAcpClient', () => {
       await client.call('session/load', { sessionId: 'saved-1', cwd: '/work/repo', mcpServers: [] })
       const history = await client.history('saved-1', '/work/repo') as Array<{ event: { type: string; data: any } }>
       const users = history.filter(entry => entry.event.type === 'user/message')
-      expect(users).toHaveLength(4)
+      expect(users).toHaveLength(5)
       expect(users[0]!.event.data.content).toEqual([{ type: 'text', text: 'run the tests' }])
       expect(users[1]!.event.data.content).toHaveLength(1)
       expect(users[1]!.event.data.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png' })
       expect(users[2]!.event.data.content).toEqual([{ type: 'text', text: literalReminder }])
-      expect(users[3]!.event.data.content).toEqual([
-        { type: 'text', text: `   \n${literalReminder}<system-reminder>a</system-reminder> keep user text <system-reminder>b</system-reminder>` },
+      expect(users[3]!.event.data.content).toEqual([{ type: 'text', text: '   \n' }])
+      expect(users[4]!.event.data.content).toEqual([
+        { type: 'text', text: `${literalReminder}<system-reminder>a</system-reminder> keep user text <system-reminder>b</system-reminder>` },
       ])
 
       const assistant = history.filter(entry => entry.event.type === 'assistant/message')
-      expect(assistant).toHaveLength(4)
+      expect(assistant).toHaveLength(5)
+      expect(assistant[3]!.event.data.message.content).toEqual([{ type: 'text', text: 'turn boundary' }])
       expect(assistant[0]!.event.data.message.source).toMatchObject({ kind: 'model', provider: 'kimi' })
       expect(live).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'session/update' }))
       // Replay for an already-loaded idle session stays on the active process to avoid Kimi's exclusive session lock.

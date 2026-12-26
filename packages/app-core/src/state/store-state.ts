@@ -94,6 +94,7 @@ export interface AppState {
   antigravityAvailable: boolean
   piAvailable: boolean
   opencodeAvailable: boolean
+  opencodeArchiveSupported: boolean
   claudeAvailable: boolean
   hermesAvailable: boolean
   kimiAvailable: boolean
@@ -156,6 +157,8 @@ export interface AppState {
   scheduleError?: string
   authPhase: AuthPhase
   refreshing: boolean
+  startupHostName?: string
+  startupPins?: RemoteDevice[]
   busyAction?: string
   error?: string
   pendingHarnessCommand?: {
@@ -197,7 +200,7 @@ export interface AppState {
   startQrLogin(input: string, providerId: string): Promise<QrLoginStart | undefined>
   pollQrLogin(baseUrl: string, qrId: string): Promise<OAuthQrPollResult | undefined>
   completeQrLogin(baseUrl: string, token: string, method: RedirectLoginMethod): Promise<boolean>
-  refreshDevices(): Promise<void>
+  refreshDevices(mode?: 'auto' | 'force' | 'startup'): Promise<void>
   refreshWorkspaces(backend?: AgentBackend): Promise<void>
   refreshSessionStatus(): Promise<void>
   syncHarnessCatalog(): Promise<void>
@@ -284,7 +287,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'opencodeArchiveSupported' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'archivedSessionsLoading' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'pendingHarnessCommand' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
@@ -307,6 +310,7 @@ export function initialData(): Pick<AppState,
     antigravityAvailable: false,
     piAvailable: false,
     opencodeAvailable: false,
+    opencodeArchiveSupported: false,
     claudeAvailable: false,
     hermesAvailable: false,
     kimiAvailable: false,

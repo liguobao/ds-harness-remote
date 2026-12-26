@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 import type { PairingAuthorization, PairingCredentials } from './pairing-contract.js'
 import { platform } from 'node:os'
@@ -61,6 +62,18 @@ export interface DeviceAuthorization {
 export type FetchImplementation = typeof fetch
 
 const TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u
+
+const agentShareGrant = z.object({
+  grantId: z.string().min(1).max(256),
+  hostDeviceId: z.string().min(1),
+  hostName: z.string(),
+  hostIdentityKey: z.string().refine(isIdentityKey),
+  clientDeviceId: z.string().min(1),
+  clientName: z.string(),
+  createdAt: z.number().int().positive(),
+  expiresAt: z.number().int().positive(),
+})
+export type AgentShareGrant = z.infer<typeof agentShareGrant>
 
 export interface ServerHostDevice {
   deviceId: string
@@ -733,6 +746,43 @@ export class HostServerApi {
     } while (cursor !== undefined)
   }
 
+  async createAgentShareInvite(signal?: AbortSignal) {
+    if (this.role !== 'host' || this.pairingHostOnly()) throw new ServerApiError('AGENT_SHARE_FORBIDDEN', 'Host authorization required.', false)
+    const hostDeviceId = this.requireIdentity().deviceId
+    const result = await this.request('/api/v1/agent-shares/invites', {
+      method: 'POST', body: JSON.stringify({ hostDeviceId }), redirect: 'error', signal,
+    })
+    const invite = z.object({ code: z.string().min(1).max(128), expiresAt: z.number().int().positive() }).safeParse(result)
+    if (!invite.success || invite.data.expiresAt <= Date.now()) throw new ServerApiError('INVALID_MESSAGE', 'Invalid invite.', false)
+    return invite.data
+  }
+
+  async acceptAgentShareInvite(code: string, signal?: AbortSignal) {
+    if (this.role !== 'client' || typeof code !== 'string' || !code.trim() || code.length > 128) {
+      throw new ServerApiError('INVALID_MESSAGE', 'Invalid share request.', false)
+    }
+    const clientDeviceId = this.requireIdentity().deviceId
+    const result = await this.request('/api/v1/agent-shares/invites/accept', {
+      method: 'POST', body: JSON.stringify({ code, clientDeviceId }), redirect: 'error', signal,
+    })
+    const grant = agentShareGrant.safeParse(result)
+    if (!grant.success || grant.data.clientDeviceId !== clientDeviceId || grant.data.expiresAt <= Date.now()) {
+      throw new ServerApiError('INVALID_MESSAGE', 'Invalid agent share.', false)
+    }
+    return grant.data
+  }
+
+  async agentShares(signal?: AbortSignal): Promise<AgentShareGrant[]> {
+    const deviceId = this.requireIdentity().deviceId
+    const received = this.role === 'client'
+    const result = await this.request('/api/v1/agent-shares/' + (received ? 'received' : 'created'),
+      { signal, cache: 'no-store', redirect: 'error' })
+    const grants = z.object({ items: z.array(agentShareGrant) }).safeParse(result)
+    if (!grants.success) throw new ServerApiError('INVALID_MESSAGE', 'Invalid agent shares.', false)
+    return grants.data.items.filter(grant => grant.expiresAt > Date.now()
+      && (received ? grant.clientDeviceId : grant.hostDeviceId) === deviceId)
+  }
+
   async deviceFor(peerDeviceId: string, signal?: AbortSignal): Promise<AuthorizedPeerDevice> {
     const result = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(peerDeviceId)}`, { signal })
     return parseAuthorizedPeer(result)
@@ -779,9 +829,9 @@ export class HostServerApi {
     return this.store.forgetGateway()
   }
 
-  async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl): Promise<RtcIceServer[]> {
+  async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl, signal?: AbortSignal): Promise<RtcIceServer[]> {
     const result = await this.request<{ iceServers?: unknown }>(
-      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`, { redirect: 'error' }, gatewayBaseUrl,
+      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`, { redirect: 'error', signal }, gatewayBaseUrl,
     )
     if (!Array.isArray(result.iceServers)) return []
     return result.iceServers.map(parseIceServer)
@@ -1035,6 +1085,15 @@ export class ClientServerApi extends HostServerApi {
 
   forgetPeerGateway(hostId: string, origin: string): void {
     if (this.peerRoutes.get(hostId)?.origin === origin) this.peerRoutes.delete(hostId)
+  }
+
+  async discoverShareGateway(grant: AgentShareGrant, signal?: AbortSignal): Promise<string> {
+    if (grant.clientDeviceId !== this.requireIdentity().deviceId || grant.expiresAt <= Date.now()) {
+      throw new ServerApiError('AGENT_SHARE_FORBIDDEN', 'Invalid agent share.', false)
+    }
+    const route = await this.discoverGateway('/api/v1/routing/hosts/' + encodeURIComponent(grant.hostDeviceId)
+      + '?grantId=' + encodeURIComponent(grant.grantId), signal)
+    return route?.origin ?? this.baseUrl
   }
 
   async discoverPeerGateway(hostId: string, signal?: AbortSignal): Promise<string> {

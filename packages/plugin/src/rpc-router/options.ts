@@ -49,6 +49,7 @@ export type PositionalRpcRouterArgs = [
   attention?: AttentionPeerRoute,
   enableLargeSecureMessages?: () => void,
   modelShare?: ModelShareHost,
+  pluginStream?: import('../plugin-stream.js').PluginStreamPeer,
 ]
 
 function isOptionsObject(value: unknown): value is RpcRouterOptions {
@@ -93,6 +94,7 @@ export function normalizeRpcRouterOptions(
     attention,
     enableLargeSecureMessages,
     modelShare,
+    pluginStream,
   ] = ([first, ...rest] as unknown) as PositionalRpcRouterArgs
 
   return finalizeOptions({
@@ -117,5 +119,6 @@ export function normalizeRpcRouterOptions(
     attention,
     enableLargeSecureMessages,
     modelShare,
+    pluginStream,
   })
 }

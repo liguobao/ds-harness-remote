@@ -669,6 +669,56 @@ describe('chat scroll follow intent', () => {
     expect(test.switchSession('other').windowSize).toBe(3)
   })
 
+  it.each([10, 18])('keeps a measured Android tail after repeated bottom jumps with %i rows', count => {
+    const test = setup('bottom-loop', 'android', count)
+    test.state.showOlder(test.loadOlder)
+    test.read()
+    flushScroll(test.render)
+    const expanded = test.read()
+    expect(expanded.displaySections).toHaveLength(count)
+    expanded.jumpToLatest()
+    flushScroll(test.render)
+
+    // Android clamps to the shorter end, then the measured row returns
+    // and leaves the same offset most of a viewport above the bottom.
+    for (const height of [8800, 8260, 8800, 8260]) {
+      const list = test.read()
+      list.onListContentSizeChange(400, height)
+      if (height === 8800) list.onListScroll(scrollEvent(8260 - VIEWPORT_HEIGHT, 0, height))
+      list.onListScroll(scrollEvent(height - VIEWPORT_HEIGHT, 0, height))
+      flushScroll(test.render)
+    }
+    const settled = test.read()
+    expect(settled.displaySections).toEqual(expanded.displaySections.slice(-16))
+    expect(settled.initialNumToRender).toBe(settled.displaySections.length)
+    expect(settled.maintainVisibleContentPosition).toBeUndefined()
+    expect(settled.awayFromLatest).toBe(false)
+    test.clearScrollCalls()
+    settled.onListContentSizeChange(400, 8300)
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+    if (count > 16) {
+      settled.showOlder(test.loadOlder)
+      test.read()
+      flushScroll(test.render)
+      expect(test.read().displaySections).toEqual(expanded.displaySections)
+      expect(test.loadOlder).not.toHaveBeenCalled()
+    }
+    expect(test.switchSession('next').initialNumToRender).toBe(2)
+  })
+
+  it.each(['android', 'ios'] as const)('does not retain an extra batch for isolated height drops on %s', platform => {
+    const test = setup('isolated', platform, 2)
+    const list = test.appendMessage()
+    for (let i = 0; i < 2; i++) {
+      list.onListContentSizeChange(400, 8800)
+      list.onListContentSizeChange(400, 8260)
+      flushScroll(test.render)
+      if (platform === 'android') vi.advanceTimersByTime(1500)
+    }
+    expect(test.read().initialNumToRender).toBe(2)
+  })
+
   it('does not widen the render window or scroll during an Android drag', () => {
     const test = setup('drag-shrink')
     const list = test.appendMessage()

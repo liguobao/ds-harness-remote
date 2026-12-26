@@ -68,7 +68,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     const [view, setView] = React.useState<ModelShareView | undefined>(undefined)
     const [draftRows, setDraftRows] = React.useState<number[]>([])
     const nextDraftId = React.useRef(0)
-    const [borrowingOpen, setBorrowingOpen] = React.useState(false)
+    const [sharingOpen, setSharingOpen] = React.useState(false)
     const [detailHostId, setDetailHostId] = React.useState<string | undefined>(undefined)
     const [connections, setConnections] = React.useState<Record<string, Pick<RemoteStatus, 'connected' | 'transport' | 'network'> & { connecting?: boolean }>>({})
     const detailPanel = React.useRef<HTMLElement | null>(null)
@@ -91,7 +91,6 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     const applyView = (next: ModelShareView): void => {
       viewRef.current = next
       setView(next)
-      if (next.peers.length === 0) setBorrowingOpen(false)
       setConcurrencyDraft(undefined)
       setNameDrafts({})
     }
@@ -128,7 +127,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     // Poll only while visible. This endpoint observes the existing connection
     // pool; it does not sync catalogs, contact the Server, or dial a Host.
     React.useEffect(() => {
-      if (!borrowingOpen || !available) return
+      if (!sharingOpen || !available || !view?.peers.length) return
       let stopped = false
       let timer: ReturnType<typeof setTimeout> | undefined
       const poll = async (): Promise<void> => {
@@ -144,7 +143,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
       }
       void poll()
       return () => { stopped = true; clearTimeout(timer) }
-    }, [available, borrowingOpen, control, detailHostId, t, view?.store])
+    }, [available, sharingOpen, control, detailHostId, t, view?.store, view?.peers.length])
 
     /**
      * Enqueue a mutation. `mutate` receives the latest saved store and returns
@@ -402,7 +401,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         .catch((reason: unknown) => setError(messageOf(reason, t)))
     }
 
-    const borrowingHeading = React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
+    const borrowingHeading = React.createElement('div', { className: 'dshRemoteAcpSummaryText dshRemoteBorrowHeading' },
       React.createElement('strong', null, t('modelShareBorrowing')),
       React.createElement('p', null, t('modelShareBorrowingHint')),
     )
@@ -517,7 +516,10 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
 
     return React.createElement('div', { className: 'dshRemoteModelShareSections' },
       connectionDialog,
-      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting' },
+      React.createElement('details', {
+        className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting',
+        onToggle: (event: Event) => setSharingOpen((event.currentTarget as HTMLDetailsElement).open),
+      },
         React.createElement('summary', { className: 'dshRemoteModelShareHeading' },
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
             React.createElement('strong', null, t('modelSharing')),
@@ -529,19 +531,9 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
           ),
         ),
         lendingRows,
+        borrowingHeading,
+        borrowingRows,
       ),
-      borrowingRows === null
-        ? React.createElement('div', { className: 'dshRemoteAuthorizationSetting' }, borrowingHeading)
-        : React.createElement('details', {
-          className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting',
-          onToggle: (event: Event) => setBorrowingOpen((event.currentTarget as HTMLDetailsElement).open),
-        },
-          React.createElement('summary', null,
-            borrowingHeading,
-            React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' }, Chevron(React)),
-          ),
-          borrowingRows,
-        ),
       error !== undefined ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, error) : null,
     )
   }

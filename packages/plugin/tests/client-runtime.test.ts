@@ -1,3 +1,6 @@
+import { RemoteRpcCatalog } from '../src/remote-rpc-plugins.js'
+import type { HostServerApi } from '../src/server-api.js'
+import { Context } from '@deepseek-ai/cordis'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -863,7 +866,7 @@ describe('ClientModeRuntime Host account control', () => {
             transfers.delete((params as { transferId: string }).transferId)
             return { closed: true }
           }
-          if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1',
+          if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1', 'workspace.upload.v1',
             ...(scenario.successor === undefined ? [] : [`agent.acp.${scenario.successor}.v1`]),
           ] }
           if (method === 'codex.app.call') {
@@ -885,6 +888,13 @@ describe('ClientModeRuntime Host account control', () => {
               const thread = threads.find(thread => thread.id === call.params.threadId)!
               return paginateCodexNativeHistory(projectCodexNativeHistory(thread, `codex:${thread.id}`), {})
             }
+          }
+          if (method.startsWith('workspace.upload.')) {
+            const { uploadId, sessionId } = params as { uploadId: string; sessionId: string }
+            expect(sessionId).toBe('codex:other-older')
+            if (method === 'workspace.upload.open') return { uploadId, chunkBytes: 65536 }
+            if (method === 'workspace.upload.chunk') return { uploadId, receivedBytes: 3 }
+            if (method === 'workspace.upload.commit') return { name: 'notes.txt', path: './notes.txt', bytes: 3 }
           }
           if (method === 'codex.app.stream.open') return { opened: true }
           if (method === 'codex.app.stream.close') {
@@ -908,6 +918,7 @@ describe('ClientModeRuntime Host account control', () => {
           await runtime.start()
           connect('host-1')
           const workspaces = await runtime.listCodexWorkspaces('host-1')
+          expect(workspaces.map(row => row.path)).toEqual(['/srv/other', '/srv/repo'])
           const repo = workspaces.find(workspace => workspace.path === '/srv/repo')!
           await runtime.openCodexWorkspace('host-1', repo.workspaceId)
           const history = await state.codexVirtual.dispatch('session/history', { args: { request: { sessionId: 'codex:older' as never } } }, new AbortController().signal)
@@ -916,6 +927,26 @@ describe('ClientModeRuntime Host account control', () => {
           if (scenario.nativeNavigation) {
             const otherHistory = await state.codexVirtual.dispatch('session/history', { args: { request: { sessionId: 'codex:other-older' as never } } }, new AbortController().signal)
             expect(otherHistory.ok).toBe(true)
+            const upload = (sessionId: string, mediaType?: string) => runtime.handleControl('plugin.route', {
+              route: 'api/session/uploadFileBinary', targetDeviceId: 'host-1',
+              body: { endpoint: mediaType ? 'image' : 'file', payload: {
+                sessionId, mediaType, name: mediaType ? 'pixel.gif' : 'notes.txt',
+                data: mediaType ? 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' : 'YWJj',
+              } },
+            }, new AbortController().signal)
+            await expect(upload('codex:other-latest')).resolves.toMatchObject({ ok: false })
+            await expect(upload('codex:other-older')).resolves.toMatchObject({
+              ok: true, value: { status: 200, json: { ok: true, value: {
+                receiptId: expect.any(String), file: { name: 'notes.txt', bytes: 3 },
+              } } },
+            })
+            await expect(upload('codex:other-older', 'image/gif')).resolves.toMatchObject({
+              ok: true, value: { status: 200, json: { ok: true, value: {
+                receiptId: expect.any(String), image: {
+                  attachmentId: expect.any(String), name: 'pixel.gif', mediaType: 'image/gif', width: 1, height: 1, bytes: 34,
+                },
+              } } },
+            })
           }
           if (scenario.successor !== undefined) {
             const workspace = { workspaceId: `${scenario.successor}:cwd:/srv/repo`, path: '/srv/repo', title: 'Repo', sessionIds: ['acp-successor'] }
@@ -1268,6 +1299,12 @@ describe('ClientModeRuntime Host account control', () => {
         if (request.endpoint === 'directoryPicker/list') {
           return { ok: true, value: { path: '/srv', home: '/home/remote', crumbs: [], entries: [], truncated: false } }
         }
+        if (request.endpoint === 'session/list') {
+          return { ok: true, value: { items: [
+            { sessionId: 'active', updatedAt: Date.parse('2026-12-03T00:00:00Z') },
+            { sessionId: 'old', updatedAt: Date.parse('2026-12-01T00:00:00Z') },
+          ] } }
+        }
         if (request.endpoint === 'workspace/create') {
           return {
             ok: true,
@@ -1288,7 +1325,10 @@ describe('ClientModeRuntime Host account control', () => {
               hasValue: true,
               value: {
                 type: 'baseline',
-                value: { items: [{ workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project' }] },
+                value: { items: [
+                  { workspaceId: 'other', path: '/srv/other', title: 'other', updatedAt: '2026-12-02T00:00:00Z' },
+                  { workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project', sessionIds: ['active', 'old'] },
+                ] },
               },
             },
           })
@@ -1317,6 +1357,7 @@ describe('ClientModeRuntime Host account control', () => {
     await expect(runtime.listRemoteDirectory('host-device-1', '/srv')).resolves.toMatchObject({ path: '/srv' })
     await expect(runtime.listRemoteWorkspaces('host-device-1')).resolves.toEqual([
       { workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project' },
+      { workspaceId: 'other', path: '/srv/other', title: 'other' },
     ])
     await expect(runtime.openRemoteWorkspace('host-device-1', '/srv/project')).resolves.toMatchObject({
       mode: 'remote',
@@ -2185,3 +2226,164 @@ function gatewayWithCarrier() {
     },
   }
 }
+
+it('pins plugin streams to a background lease and never sends to an old or mismatched Host', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-stream-'))
+  directories.push(directory)
+  const ctx = new Context()
+  const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
+  await runtime.start()
+  const rpc = vi.fn(async (_method: string, params: { id: string }) => ({ id: params.id }))
+  const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
+    .mockImplementation(async id => ({
+      target: { deviceId: id === 'wrong' ? 'other' : id },
+      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
+      features: { ...remoteHostFeatures(), pluginStream: id !== 'old' },
+    }))
+  try {
+    const open = (id: string) => runtime.openPluginStream(ctx, id, 'notes', 'notes/sync')
+    await expect(open('')).rejects.toThrow()
+    await expect(open('old')).rejects.toThrow()
+    await expect(open('wrong')).rejects.toThrow()
+    expect(rpc).not.toHaveBeenCalled()
+    const before = runtime.status().mode
+    const channels = await Promise.all([open('host'), open('host')])
+    expect(connect.mock.calls.filter(([id]) => id === 'host')).toHaveLength(1)
+    expect(runtime.status().mode).toBe(before)
+    await ctx.fiber.dispose()
+    expect(channels.every(channel => channel.signal.aborted)).toBe(true)
+  } finally {
+    await runtime.close()
+  }
+})
+
+it('isolates cross-account Agent streams over Noise Relay, drops both ends on revocation and refuses redial', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-agent-share-'))
+  directories.push(dir)
+  const hostStore = new IdentityStore({ directory: join(dir, 'host') })
+  const clientStore = new IdentityStore({ directory: join(dir, 'client') })
+  const host = await hostStore.loadOrCreate('Host')
+  const client = await clientStore.loadOrCreate('Client')
+  const grant = { grantId: 'grant', clientDeviceId: client.deviceId, hostDeviceId: host.deviceId,
+    hostIdentityKey: host.publicKey, hostName: host.name, expiresAt: Date.now() + 600000 }
+  const ctx = new Context()
+  const catalog = new RemoteRpcCatalog(ctx)
+  const packageName = 'dsh-agent-share'
+  const endpoint = 'dsh-agent-share/sshDevice'
+  const settings = { ...config(), forceRelay: true }
+  const service = new HostPluginRuntime({ ...settings, serverUrl: undefined,
+    remoteRpcPluginGrants: [{ packageName, endpoints: ['stream ' + endpoint] }] },
+  hostStore, logger(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, 0,
+  undefined, undefined, undefined, undefined, catalog)
+  let provider!: Context
+  let hostSignal: AbortSignal | undefined
+  ctx.provide('loader', { locate: (fiber: unknown) => fiber === provider.fiber ? 'entry' : undefined,
+    resolve: () => ({ options: { name: packageName } }) })
+  await ctx.plugin((child: Context) => {
+    provider = child
+    service.registerPluginStream(child, endpoint, async (stream, peer) => {
+      hostSignal = stream.signal
+      if (peer !== client.deviceId) throw new Error('Wrong peer')
+      for (;;) {
+        const data = await stream.read()
+        if (!data) return
+        await stream.write(data)
+      }
+    })
+  })
+  const connectionId = 'restricted'
+  const requests: unknown[] = []
+  const sockets: Socket[] = []
+  class Socket {
+    static OPEN = 1
+    readyState = 0
+    binaryType = ''
+    onopen: (() => void) | null = null
+    onmessage: ((event: { data: unknown }) => void) | null = null
+    onclose: ((event: { code: number; reason: string }) => void) | null = null
+    onerror = null
+    constructor() {
+      sockets.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    receive(type: Parameters<typeof createControlFrame>[0], payload: unknown) {
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(createControlFrame(type, payload)) }))
+    }
+    send(raw: string) {
+      const { type, payload } = JSON.parse(raw)
+      if (type === 'hello') {
+        expect(payload.share).toEqual(payload.role === 'client'
+          ? { grantId: grant.grantId, hostDeviceId: host.deviceId } : undefined)
+        this.receive('hello.ack', { protocol: 1, serverVersion: 'test', connectionSessionId: payload.role,
+          heartbeatIntervalMs: 25000, maxControlFrameBytes: 65536, maxRelayFrameBytes: 1048576,
+          capabilities: ['transport.relay', 'agent-share-v1'] })
+      } else if (type === 'connect.request') {
+        requests.push(payload)
+        sockets[0]!.receive('connect.incoming', {
+          authorization: 'agent-share', scope: endpoint, grantId: payload.grantId, leaseExpiresAt: Date.now() + 180000,
+          connectionId, clientDeviceId: client.deviceId, clientIdentityKey: client.publicKey, preferredTransports: ['relay'],
+        })
+      } else if (['connect.accepted', 'secure.handshake', 'transport.selected', 'relay'].includes(type)) {
+        sockets[this === sockets[0] ? 1 : 0]!.receive(type, payload)
+      }
+    }
+    close() { this.readyState = 3; this.onclose?.({ code: 1000, reason: '' }) }
+  }
+  const baseUrl = 'https://test.example'
+  const api = { baseUrl, authenticate: async () => ({ accessToken: 'test-token' }),
+    discoverHostGateway: async () => undefined, forgetHostGateway: async () => {} }
+  const control = new HostServerConnection(settings, host, hostStore, api as unknown as HostServerApi,
+    service.connections, logger(), () => new Socket())
+  const agentShares = vi.fn(async () => [grant])
+  const runtime = new ClientModeRuntime(settings, clientStore, { ...api, bindIdentity() {},
+    async *devicePages() { yield [] }, listDevices: async () => [], agentShares,
+    discoverShareGateway: async () => baseUrl } as unknown as ClientServerApi, gateway(), logger())
+  vi.stubGlobal('WebSocket', Socket)
+  try {
+    await service.start()
+    await runtime.start()
+    control.start()
+    await vi.waitFor(() => expect(control.isOnline()).toBe(true))
+    expect(await runtime.devices()).toEqual([expect.objectContaining({ deviceId: host.deviceId, authorization: 'agent-share', online: true })])
+    expect(await runtime.devices(undefined, false)).toEqual([])
+    const open = () => runtime.openPluginStream(ctx, host.deviceId, packageName, endpoint)
+    await expect(runtime.openPluginStream(ctx, host.deviceId, 'notes', 'notes/sync')).rejects.toThrow()
+    const rpc = vi.spyOn(RemoteClientCore.prototype, 'rpc')
+    const stream = await open()
+    const channel = rpc.mock.contexts[0] as RemoteClientCore
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['plugin.stream'])
+    rpc.mockRestore()
+    const attempt = { op: 'open', id: crypto.randomUUID(), deviceId: host.deviceId, packageName, endpoint }
+    await runScenarios([
+      { method: 'harness.transport.describe', params: {} },
+      { method: 'harness.api.call', params: { method: 'host.describe' } },
+      { method: 'plugin.stream', params: { ...attempt, packageName: 'other' } },
+      { method: 'plugin.stream', params: { ...attempt, endpoint: 'dsh-agent-share/other' } },
+      { method: 'plugin.stream', params: { ...attempt, deviceId: 'other' } },
+      { method: 'plugin.stream', params: { op: 'data', id: attempt.id, seq: 0, bytes: 'AQ==' } },
+    ].map(({ method, params }, index) => ({ name: method + index, run: async () => {
+      await expect(channel.rpc(method, params)).rejects.toMatchObject({ code: 'AGENT_SHARE_FORBIDDEN' })
+    } })))
+    expect(requests).toEqual([expect.objectContaining({ hostDeviceId: host.deviceId, grantId: grant.grantId })])
+    await stream.write(Uint8Array.of(0, 255))
+    expect(Array.from((await stream.read())!)).toEqual([0, 255])
+    expect(service.connections.connectedPeers()).toEqual([])
+    expect(hostStore.trustedPeer(client.deviceId)).toBeUndefined()
+    expect(clientStore.trustedPeer(host.deviceId)).toBeUndefined()
+    agentShares.mockResolvedValue([])
+    const pending = stream.read()
+    for (const socket of sockets) socket.receive('error', {
+      connectionId, code: 'AGENT_SHARE_REVOKED', message: 'Revoked', retryable: false,
+    })
+    await expect(pending).resolves.toBeNull()
+    await vi.waitFor(() => expect(hostSignal?.aborted).toBe(true))
+    await expect(open()).rejects.toThrow()
+    expect(requests).toHaveLength(1)
+  } finally {
+    vi.unstubAllGlobals()
+    await runtime.close()
+    await control.stop()
+    await service.close()
+    await ctx.fiber.dispose()
+  }
+})
