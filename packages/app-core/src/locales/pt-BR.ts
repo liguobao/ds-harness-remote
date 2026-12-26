@@ -735,6 +735,8 @@ const ptBR = {
     copyContent: "Copiar todo o texto",
     textPreview: "Voltar à visualização",
     selectionHint: "Toque e segure e arraste para selecionar e copiar. Markdown é mostrado como origem.",
+    viewSource: "Ver código-fonte",
+    htmlPreviewHint: "Pré-visualização estática: scripts, formulários, links e recursos externos desativados.",
     copyPath: "Copiar caminho",
     pathCopied: "Caminho copiado",
     pdfThumbnails: "Miniaturas de páginas",
