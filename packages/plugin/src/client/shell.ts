@@ -272,7 +272,7 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
-      grid-template-columns: 140px minmax(64px, max-content) minmax(0, 1fr);
+      grid-template-columns: 240px minmax(64px, max-content) minmax(0, 1fr);
       gap: 12px;
     }
     .dshRemoteBorrowRow + .dshRemoteBorrowRow,

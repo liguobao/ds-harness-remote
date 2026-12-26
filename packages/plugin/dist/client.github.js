@@ -7593,7 +7593,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
-      grid-template-columns: 140px minmax(64px, max-content) minmax(0, 1fr);
+      grid-template-columns: 240px minmax(64px, max-content) minmax(0, 1fr);
       gap: 12px;
     }
     .dshRemoteBorrowRow + .dshRemoteBorrowRow,
