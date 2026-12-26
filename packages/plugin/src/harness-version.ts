@@ -308,3 +308,13 @@ export async function readHarnessDistributionVersion(
   }
   return undefined
 }
+
+/** WorkspaceLocation and session/searchStream landed together after 0.4.0-alpha.1. */
+export function hasWorkspaceLocation(version: string | undefined): boolean {
+  const parsed = parseHarnessVersion(version)
+  if (!parsed || !version) return false
+  if (parsed.major !== 0 || parsed.minor !== 4) return parsed.major > 0 || parsed.minor > 4
+  if (parsed.patch > 0) return true
+  const tag = /0\.4\.0-([^+]+)/u.exec(version.trim())?.[1]
+  return tag === undefined || /^(?:beta|rc)(?:\.|$)/u.test(tag) || Number(/^alpha\.(\d+)(?:\.|$)/u.exec(tag)?.[1]) >= 2
+}

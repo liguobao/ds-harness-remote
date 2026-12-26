@@ -256,6 +256,8 @@ export const controlFrameTypes = [
   'signal.ice',
   'transport.selected',
   'connection.lease.request',
+  'agent-share.lease',
+  'agent-share.closed',
   'connection.lease.ack',
   'connection.lease.close',
   'host.attention.signal',
@@ -385,6 +387,8 @@ export const errorCodes = [
   'DEVICE_NOT_FOUND',
   'DEVICE_REVOKED',
   'DEVICE_OWNERSHIP_REQUIRED',
+  'AGENT_SHARE_REVOKED',
+  'AGENT_SHARE_FORBIDDEN',
   'MEMBERSHIP_REQUIRED',
   'PEER_IDENTITY_MISMATCH',
   'HOST_REGISTRATION_CODE_NOT_FOUND',
@@ -530,7 +534,12 @@ export interface HelloAckPayload {
   webrtcFallbackTimeoutMs?: number
 }
 
+export const AGENT_SHARE_CLOSE_CAPABILITY = 'agent-share.close.v1'
+export const AGENT_SHARE_CAPABILITY = 'agent-share-v1'
+export const AGENT_SHARE_SCOPE = 'dsh-agent-share/sshDevice'
+
 export interface ConnectRequestPayload {
+  grantId?: string
   hostDeviceId: string
   preferredTransports: Array<'lan' | 'p2p' | 'turn' | 'relay'>
 }
@@ -545,7 +554,10 @@ export interface ConnectIncomingPayload {
   connectionId: string
   clientDeviceId: string
   clientIdentityKey: string
-  authorization: 'account'
+  authorization: 'account' | 'agent-share'
+  grantId?: string
+  scope?: typeof AGENT_SHARE_SCOPE
+  leaseExpiresAt?: number
   preferredTransports: Array<'lan' | 'p2p' | 'turn' | 'relay'>
   /** Optional independent Relay data-plane assignment. */
   relayEndpoint?: string
@@ -1409,6 +1421,10 @@ const MAX_WORKSPACE_TYPE_ENTRIES = MAX_REMOTE_WORKSPACE_TYPE_ENTRIES
 const MAX_PREFERRED_TRANSPORT_ENTRIES = selectedTransports.length
 
 export const helloPayloadSchema = z.object({
+  share: z.object({
+    grantId: z.string().min(1),
+    hostDeviceId: z.string().min(1),
+  }).strict().optional(),
   recoveryTickets: z.array(z.string().min(1).max(4096)).max(64).optional(),
   role: z.enum(['host', 'client']),
   deviceId: z.string().min(1),
@@ -1421,7 +1437,9 @@ export const helloPayloadSchema = z.object({
   ),
   clientVersion: z.string().optional(),
   harnessVersion: z.string().optional(),
-})
+}).refine(hello => !hello.share || (hello.role === 'client'
+  && hello.capabilities.includes(AGENT_SHARE_CAPABILITY) && !hello.recoveryTickets?.length),
+'Sharing requires a dedicated agent-share client')
 
 export const helloAckPayloadSchema = z.object({
   protocol: z.literal(PROTOCOL_VERSION),
@@ -1466,7 +1484,16 @@ export function parseRemoteWorkspaceTypes(value: unknown): RemoteWorkspaceTypeDe
   return types
 }
 
+const grantIdSchema = z.string().min(1).max(256).refine(value => value === value.trim())
+export const agentShareClosedSchema = z.object({ connectionId: z.string().min(1).max(128) })
+export const agentShareLeaseSchema = z.object({
+  connectionId: z.string().min(1),
+  grantId: grantIdSchema,
+  leaseExpiresAt: z.number().int().positive(),
+})
+
 export const connectRequestPayloadSchema = z.object({
+  grantId: grantIdSchema.optional(),
   hostDeviceId: z.string().min(1),
   preferredTransports: z.array(z.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(
     z.array(transportEnum),
@@ -1482,7 +1509,10 @@ export const connectIncomingPayloadSchema = z.object({
   connectionId: z.string().min(1),
   clientDeviceId: z.string().min(1),
   clientIdentityKey: identityKeySchema,
-  authorization: z.literal('account'),
+  authorization: z.enum(['account', 'agent-share']),
+  grantId: grantIdSchema.optional(),
+  scope: z.literal(AGENT_SHARE_SCOPE).optional(),
+  leaseExpiresAt: z.number().int().positive().optional(),
   preferredTransports: z.array(z.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(
     z.array(transportEnum),
   ),
@@ -1490,7 +1520,10 @@ export const connectIncomingPayloadSchema = z.object({
   relayTicket: z.string().min(1).optional(),
   relayNodeId: z.string().min(1).optional(),
   relayEpoch: z.number().int().nonnegative().optional(),
-})
+}).refine(value => value.authorization === 'account'
+  ? value.grantId === undefined && value.scope === undefined && value.leaseExpiresAt === undefined
+  : value.grantId !== undefined && value.scope !== undefined && value.leaseExpiresAt !== undefined
+    && value.recoveryTicket === undefined && value.relayRecoveryTicket === undefined)
 
 export const connectAcceptedPayloadSchema = z.object({
   fastLan: z.literal(true).optional(),
@@ -1586,6 +1619,8 @@ const controlFramePayloadSchemas: Record<ControlFrameType, z.ZodType> = {
   'signal.ice': signalIcePayloadSchema,
   'transport.selected': transportSelectedPayloadSchema,
   'connection.lease.request': connectionLeaseRequestSchema,
+  'agent-share.lease': agentShareLeaseSchema,
+  'agent-share.closed': agentShareClosedSchema,
   'connection.lease.ack': connectionLeaseAckSchema,
   'connection.lease.close': z.object({ connectionId: z.string().min(1).max(128) }),
   'host.attention.signal': hostAttentionSignalPayloadSchema,

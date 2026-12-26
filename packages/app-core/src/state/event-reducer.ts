@@ -75,6 +75,7 @@ function applyNativeEvent(
     const turn = replyGroup(event.data)
     if (turn === undefined) return current
     const reasonData = event.data.reason
+    if (reasonData === undefined && sessionId.startsWith('opencode:')) return settleTurnItems(current, turn)
     const kind = isRecord(reasonData) ? reasonData.kind : reasonData
     const reason: 'completed' | 'stopped' | 'failed' = kind === 'completed' ? 'completed'
       : kind === 'aborted' || kind === 'interrupted' ? 'stopped'

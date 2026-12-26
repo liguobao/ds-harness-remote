@@ -1,0 +1,50 @@
+diff --git a/android/src/main/java/com/horcrux/svg/PathParser.java b/android/src/main/java/com/horcrux/svg/PathParser.java
+--- a/android/src/main/java/com/horcrux/svg/PathParser.java
++++ b/android/src/main/java/com/horcrux/svg/PathParser.java
+@@ -1,7 +1,6 @@
+ package com.horcrux.svg;
+ 
+ import android.graphics.Path;
+-import android.graphics.RectF;
+ import java.util.ArrayList;
+ 
+ class PathElement {
+@@ -417,36 +416,8 @@
+     mPenX = mPivotX = x;
+     mPenY = mPivotY = y;
+ 
+-    if (rx != ry || rad != 0f) {
+-      arcToBezier(cx, cy, rx, ry, sa, ea, clockwise, rad);
+-    } else {
+-
+-      float start = (float) Math.toDegrees(sa);
+-      float end = (float) Math.toDegrees(ea);
+-      float sweep = Math.abs((start - end) % 360);
+-
+-      if (outer) {
+-        if (sweep < 180) {
+-          sweep = 360 - sweep;
+-        }
+-      } else {
+-        if (sweep > 180) {
+-          sweep = 360 - sweep;
+-        }
+-      }
+-
+-      if (!clockwise) {
+-        sweep = -sweep;
+-      }
+-
+-      RectF oval =
+-          new RectF((cx - rx) * mScale, (cy - rx) * mScale, (cx + rx) * mScale, (cy + rx) * mScale);
+-
+-      mPath.arcTo(oval, start, sweep);
+-      elements.add(
+-          new PathElement(
+-              ElementType.kCGPathElementAddCurveToPoint, new Point[] {new Point(x, y)}));
+-    }
++    // Markers require two control points and an endpoint, including for circular arcs.
++    arcToBezier(cx, cy, rx, ry, sa, ea, clockwise, rad);
+   }
+ 
+   private static void close() {

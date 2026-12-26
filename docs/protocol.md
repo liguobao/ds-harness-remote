@@ -365,7 +365,7 @@ Content-Type: application/json
 未撤销的异角色设备建立 membership；后注册的 Host 或 Client 必须得到相同结果。
 已撤销授权边在同账号设备重新注册时恢复，因为账号状态是权威来源。
 
-规范要求：
+以下要求适用于普通账号连接。跨账号 Agent 分享由 §9.1 单独规定。
 
 - Host 与 Client 的 `owner_account` 必须非空且完全一致。
 - 普通账号注册不接受匿名 Client。独立扫码设备配对使用另一组受密钥证明保护的接口及显式关系，见[配对协议](device-pairing-v1.md)，不绕过本节连接授权。
@@ -384,6 +384,27 @@ Content-Type: application/json
 - Host 只接受 `authorization: "account"` 的连接事件，并使用自己的 device token
   调用 `GET /api/v1/devices/{clientDeviceId}`；Host 校验详情中的 membership、Client 角色，以及设备 ID 和公钥与事件的一致性，再按 §11 的本机信任规则绑定该连接。
 - 注销账号会清除 Client 设备 token；重新登录同账号可重新注册设备并恢复访问。
+
+### 9.1 跨账号 Agent 分享（可选）
+
+仅支持多账号且实现 `agent-share-v1` 的 Server 提供此功能。自部署单账号 Server 保持原有边界。授权只绑定分享账号的一台 Host 和另一个账号的一台 Client，不创建 membership，不开放普通设备详情、presence 或工作区。双方以各自的设备 bearer 调用以下接口，时间为 Unix 毫秒。
+
+| HTTP | 请求 | 成功响应 |
+| --- | --- | --- |
+| POST `/api/v1/agent-shares/invites` | `{hostDeviceId}` | `{code,expiresAt}`，不透明一次性码有效 10 分钟 |
+| POST `/api/v1/agent-shares/invites/accept` | `{code,clientDeviceId}` | Grant |
+| GET `/api/v1/agent-shares/received`、`/created` | 接收方、分享方分别查询 | `{items: Grant[]}`，仅有效授权 |
+| DELETE `/api/v1/agent-shares/{grantId}` | 仅分享者在 Server 管理页使用 Web token | `{ok:true}` |
+
+Grant 包含 `grantId, hostDeviceId, hostName, hostIdentityKey, clientDeviceId, clientName, createdAt, expiresAt`，默认有效 30 天。接受时 Server 原子校验并消耗邀请码，按分享账号所有 Host 合计有效授权，普通账号最多 5 个、有效会员最多 20 个。过期、撤销释放名额，降级保留已有授权。超限返回 `AGENT_SHARE_LIMIT`。两种 POST 均不可自动重试，邀请码不得写入 URL、日志或持久缓存。
+
+Client 只使用匹配本机 Client ID 的有效 Grant，通过 `GET /api/v1/routing/hosts/{hostDeviceId}?grantId={grantId}` 发现网关。双方在 hello 中声明 `agent-share-v1`。分享 Client 在 `hello.payload.share` 发送 `{grantId,hostDeviceId}`，网关使用已认证的 Client 身份校验并绑定该授权。Pro 仍校验 Host 会员资格，分享接收方无需会员。普通连接省略 share。分享会话禁止恢复票据，禁止换目标或去掉授权。Client 在 §11 的 `connect.request.payload` 增加非空 `grantId`。网关校验授权、设备、账号和能力，失败拒绝连接。禁止去掉 grantId 重试。网关在 `connect.incoming.payload` 中给出 `authorization: "agent-share"`、`grantId`、`scope: "dsh-agent-share/sshDevice"`、`leaseExpiresAt` 和原有连接、Client ID、公钥、传输字段。未知授权、错误范围、缺字段、恢复票据均拒绝。
+
+Host 仅在该 connectionId 内使用网关提供的 Client 公钥，Client 以 Grant 的 hostIdentityKey 验证 Host。两端按原 Noise IK 握手，不把对端加入普通 trusted peers。所有数据通道均只接受 `plugin.stream`，open 必须指定本机 Host、包 `dsh-agent-share` 和端点 `dsh-agent-share/sshDevice`，并满足本地插件授权。后续 data、ack、close 限本连接流，出站限对应响应和 `plugin.stream.frame`。禁止普通广播、能力探测及其他业务 RPC。
+
+网关持续重验，向 Host 发送 `agent-share.lease`，载荷为 `{connectionId,grantId,leaseExpiresAt}`。仅匹配的未到期连接可续租，网关约每 60 秒续租，单次最长 180 秒，且不超过授权到期时间。Host 同时检查网关帧时间、绝对到期时间和本地单调时钟。普通同账号连接的恢复租约及心跳不变。控制连接断开、租期届满或收到指向该连接的 `error`（`AGENT_SHARE_REVOKED`、`retryable:false`）立即关闭流和底层传输。禁止恢复票据、离线保活和重放，新连接必须重新授权，失效授权返回 `AGENT_SHARE_FORBIDDEN`。
+
+分享专用 Client 正常关闭 WebSocket 时使用 1000，包括主动取消尚未完成协商的并行备用连接。网关记录 `CONNECTION_CLOSED`，向协商了 `agent-share.close.v1` 的 Host 发送 `agent-share.closed`，载荷为 `{connectionId}`。Host 只释放对应分享隧道，保持控制连接和分享授权。旧 Host 继续通过原有错误帧释放隧道。网关在 5 秒内丢弃原 Host 控制连接发给原 Client 的同一连接的迟到连接应答、信令应答、ICE、握手、Relay 和传输选择帧。已建立的分享直连正常退出时，Client 先结束应用收发和控制连接，等待 Host 关闭 RTC，1 秒后仍未关闭则本地释放。协商此能力后，分享数据通道先关闭时 Host 最多等 1 秒接收网关通知。超时按断线处理，显式 RTC 错误和授权撤销立即处理。
 
 ## 10. Control Channel
 
@@ -578,7 +599,7 @@ Responder 在自己的数据通道打开后也会上报一条 `transport.selecte
 的上报按通知忽略，不得据此关闭连接或丢弃链路。Initiator（Client）的选择仍是绑定的权威
 来源，不在协商集合内时按协议拒绝。
 
-Host 必须要求 `authorization` 为 `account`，校验 identityKey 格式，并通过受 membership
+除 §9.1 的受限连接外，Host 必须要求 `authorization` 为 `account`，校验 identityKey 格式，并通过受 membership
 保护的设备详情接口确认 Client descriptor。同一设备与本机固定的公钥不符时默认拒绝。仅当 Host 管理员显式启用 `rotatePinnedPeerKey`、新公钥与受保护的设备详情一致、且 membership 与旧记录相同时，才可在新连接认证前更新本机记录。
 验证通过后写入/更新本机 pinned peer，并把该 key 与 `connectionId` 绑定，才可返回
 `connect.accepted`。安全握手期间不允许替换远端 key。Host 拒绝待处理请求时发送 `connect.rejected`，携带原 `connectionId`，可附 `code` 和 `message`。自部署 Server 只接受该连接的 Host 作此响应，转发给发起方并删除待处理连接。
@@ -831,7 +852,7 @@ Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionI
 `room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
 `room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
 同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
-跨设备时，已启用蜂巢的 Host 信任已认证手机转发的群记录。邻居身份由手机转述，不单独证明下游设备身份。仅当唯一邻居的 `hive` 群目录同时包含该邻居和本机时，访客订阅其 `t/<room>`。按群绑定来源并校验记录的 `at`、`id` 和递增时钟。重读旧流不会重新派发。
+跨设备时，已启用蜂巢的 Host 信任已认证手机转发的群记录。邻居身份由手机转述，不单独证明下游设备身份。仅当唯一邻居的 `hive` 群目录同时包含该邻居和本机时，访客订阅其 `t/<room>`。直连节点的节点卡不列出自身，因此也订阅直连节点的 `hive`，首次答复为 `null` 时本连接不再重试。按群绑定来源并校验记录的 `at`、`id` 和递增时钟。重读旧流不会重新派发。
 群主的 `open` 和指向本机的 `seat` 或 `seatRebind` 建立访客席位。`by=you` 的非开场、非任务回复文字按 `to` 点名，空数组表示群发。`add` 和版本匹配的 `change` 用于手动派单。群记录不能触发权限切换、代答审批或恢复已有会话。工作区只从本机后端目录中选取。
 群主只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
 流关闭后原节点的读者失效。混合读写端点不自动重试。未启用时两个端点均拒绝。外层 RPC 和加密协议不变。
@@ -1615,7 +1636,7 @@ Host 声明 `agent.acp.fork.message.v1` 时，`session/fork` 支持可选参数 
 `antigravity` 后端将其映射为上游 `_meta.jetbrains.air.fork.messageId` 精确按轮次分叉；不支持的后端收到 `messageId`
 时必须 fail-closed 返回 `METHOD_NOT_ALLOWED`，不得静默退回整会话分叉。
 
-OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`。`dsh/sessionArchive` 的严格参数
+OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`，仅在已就绪的适配器有私有原生 API 时通告。`dsh/sessionArchive` 的严格参数
 为 `{ backend: "opencode", sessionId: nativeId }`，不接受 Client cwd、URL 或附加 payload。
 Host 按 CLI 帮助中的参数能力决定是否启动私有 HTTP listener；不支持网络参数的 ACP
 构建仍可通过 stdio 提供会话列表、历史和对话。此时归档返回 `OPENCODE_ARCHIVE_UNAVAILABLE`，
@@ -1675,6 +1696,8 @@ Host 声明 `agent.acp.session.tools.v1` 后，Remote Tools 可将已发现的 A
 `dsh/sessionList` 接受可选 `offset`（0–100000），传入时返回当前目录页的 `items` 和 `hasMore`。
 `dsh/sessionStatus` 接收显式 `backend`、原生 `sessionId` 与 `workspacePath`，根据 Host 已创建或从后端目录验证的会话根核对路径，再返回 `{ status }`（`idle`、`running`、`needs_user_input`）。查询不认领会话。
 `session/prompt`、`session/cancel` 和 `dsh/sessionHistory` 可携带同样的 backend 和 workspacePath 约束。路径必须等于经 Host realpath 校验的会话根，历史读取兼容带后端前缀的 sessionId。Host 保留原连接归属、审批和中断边界，向上游发送前移除 workspacePath。ACP 工具使用原有 `session/new` 和文字 Prompt，一次操作使用一个本机内存去重的 operationId。
+
+OpenCode 目录在没有置顶项时显式返回 `pinnedSessionIds: []`。OpenCode 历史中，只有可关联到真实终态的轮次才发出 `turn/end`，其余保留 `step/end`。会话当前运行状态以 `running` 为准。
 
 Host 声明 `agent.acp.history.page.v1` 时，`dsh/sessionHistory` 支持可选分页参数 `beforeSeq`
 （非负安全整数）与 `maxMessages`（`1..200`，默认 60）：Host 按最近可见消息与完整工具调用对

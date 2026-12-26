@@ -130,6 +130,7 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_DATA_FILE` | 默认 `data/state.json`，相对启动目录 |
 | `DSH_SERVER_TRUSTED_PROXY_IPS` | 受信任反向代理 peer IP 列表，逗号分隔；留空（默认）时忽略转发 IP |
 | `DSH_SERVER_P2P_ENABLED` | 独立信令服务，默认 `0`。仅设为 `1` 时开放 `/ws/v1/p2p` |
+| `DSH_SERVER_WEBRTC_ENABLED` | 主连接 `/ws/v1/connect` 的 WebRTC，默认 `1`。设为 `0` 时关闭服务端 WebRTC 协调并声明仅 Relay（完整禁止带内 `remote.transport.upgrade.v1` 升级还需配套新版 Host 插件或客户端），不改变独立 `/ws/v1/p2p` 接口 |
 | `DSH_SERVER_STUN_URLS` | 下发给 Host/Client 的 STUN URL，逗号分隔；留空（默认）时只使用 host candidate |
 | `DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS` | 在 `hello.ack` 下发的 WebRTC 回退超时提示，单位毫秒（整数 1–2147483647）。留空时，仅支持直连 WebRTC 的握手下发 3000，其余下发 12000。实际等待时间由客户端按自身规则决定。 |
 | `DSH_SERVER_TURN_URLS` | TURN URL，逗号分隔；必须同时配置 `DSH_SERVER_TURN_SECRET` 或 `DSH_SERVER_TURN_USERNAME` + `DSH_SERVER_TURN_PASSWORD` |
@@ -159,7 +160,7 @@ Server 协调与托管 Server 相同的四条路径：`LAN -> P2P -> TURN -> Rel
 - 仅向正在建立的连接的两台设备签发短期 STUN/TURN 配置：`GET /api/v1/turn/credentials`。TURN credential 采用 coturn REST API：`username=<过期秒级时间戳>:<deviceId>`，`credential=base64(HMAC-SHA1(secret, username))`。
 - `DSH_SERVER_MAX_UPLOAD_BYTES` 可覆盖 TURN/Relay 文件传输上限。Server 在 `connect.incoming` 中下发给 Host，Host 将生效值以能力声明给 Client，两端共同校验。留空保持原有 20 MiB / 会员 100 MiB 分档；LAN/P2P 不经过 Server，仍由插件限制为 1 GiB。
 - Server 不读取也不解密业务流量：WebRTC 直接承载 Noise 密文，TURN 只转发 WebRTC 数据包，Relay 通过 WebSocket 转发密文。
-- WebRTC/TURN 不可用时客户端会自动回退到加密 Relay；`DSH_SERVER_STUN_URLS` / `DSH_SERVER_TURN_URLS` 留空即保持原来的 Relay-only 行为。
+- WebRTC/TURN 不可用时客户端会自动回退到加密 Relay。STUN 和 TURN 留空时，局域网设备仍可通过 host candidate 直连。在 `/ws/v1/connect` 关闭服务端 WebRTC 协调并下发 `webrtcEnabled: false`，请设置 `DSH_SERVER_WEBRTC_ENABLED=0`。由于 Server 盲转发 Noise 密文，完整禁止带内 WebRTC 升级（`remote.transport.upgrade.v1`）还需 Host 插件或客户端任一端升级到支持该门禁的版本（否则自动模式的移动端对旧版 Host 仍可能发起带内直连升级）。
 
 需要单独部署 coturn，配置 `use-auth-secret` 且 `static-auth-secret` 与 `DSH_SERVER_TURN_SECRET` 一致，开放 TURN 端口（通常为 3478/UDP、TCP 以及 relay 端口段），并让 STUN/TURN URL 指向 Host 与 Client 都能访问的地址。HTTPS 反向代理只需承载控制 WebSocket 与 REST API，WebRTC/TURN 流量不经过它。
 

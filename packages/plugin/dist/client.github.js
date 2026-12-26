@@ -11037,7 +11037,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       protocol = location.protocol, hostname = location.hostname, origin = location.origin, search = location.search;
     else
       return;
-    if (!(protocol !== "http:" || typeof hostname != "string" || !IP_HOST.test(hostname)) && !(typeof search == "string" && new URLSearchParams(search).get("dshDesktop") === "1") && !(typeof origin != "string" || origin.length === 0))
+    if (!(protocol !== "http:" || typeof hostname != "string" || !IP_HOST.test(hostname)) && !((hostname.startsWith("127.") || hostname === "[::1]") && !globalThis.performance?.getEntriesByType?.("navigation")[0]?.serverTiming?.some((metric) => metric.name === "dsh-lan")) && !(typeof search == "string" && new URLSearchParams(search).get("dshDesktop") === "1") && !(typeof origin != "string" || origin.length === 0))
       try {
         return new URL("/__remote/lan-status", origin);
       } catch {
@@ -11087,7 +11087,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     } catch {
       return !1;
     }
-  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar"), readyPluginSessions, pluginSessions = new Promise((resolve) => {
+  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || desktopWindow.dshDesktop !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar"), readyPluginSessions, pluginSessions = new Promise((resolve) => {
     readyPluginSessions = resolve;
   }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),

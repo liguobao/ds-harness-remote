@@ -7,8 +7,10 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   RtcDataChannelTransport,
+  summarizeIceCandidate,
   type RtcPeerConnection,
   type RtcPeerConnectionFactory,
+  type RtcSignal,
   type RtcSessionDescriptionInit,
 } from '@ds-harness-remote/webrtc'
 import { describe, expect, it, vi } from 'vitest'
@@ -847,7 +849,7 @@ describe('werift RTC backend', () => {
       return
     }
     const factory = buildExternalNativeRtcFactory(process.execPath)
-    await assertOrderedDataChannel(factory, 'hello-from-helper', ['lan'])
+    await assertOrderedDataChannel(factory, 'hello-from-helper', ['lan'], forwardLoopback)
   }, 20_000)
 
   it('delivers many concurrent ordered frames without loss or reordering', async () => {
@@ -1168,22 +1170,40 @@ describe('werift RTC backend', () => {
   }, 20_000)
 })
 
+// Native ICE can prefer a public interface even when both helpers run on this
+// machine. Constrain the fixture's signaling to actual loopback host candidates.
+function forwardLoopback(peer: RtcDataChannelTransport, signal: RtcSignal): void {
+  const allowed = (candidate?: string) => {
+    const summary = summarizeIceCandidate({ candidate })
+    return summary.candidateType === 'host' && summary.addressScope === 'loopback'
+  }
+  if (signal.type === 'ice') {
+    if (allowed(signal.candidate.candidate)) peer.handleSignal(signal)
+    return
+  }
+  const sdp = signal.sdp.split(/\r?\n/)
+    .filter(line => !/^a=candidate:/i.test(line) || allowed(line.slice(2)))
+    .join('\r\n')
+  peer.handleSignal({ ...signal, sdp })
+}
+
 async function assertOrderedDataChannel(
   factory: RtcPeerConnectionFactory,
   payload: string,
   expectedTransports: readonly string[],
+  forward: (peer: RtcDataChannelTransport, signal: RtcSignal) => void = (peer, signal) => peer.handleSignal(signal),
 ): Promise<void> {
   const received: Uint8Array[] = []
   const initiator = new RtcDataChannelTransport({
     role: 'initiator',
     factory,
-    onSignal: signal => responder.handleSignal(signal),
+    onSignal: signal => forward(responder, signal),
     negotiateTimeoutMs: 8_000,
   })
   const responder = new RtcDataChannelTransport({
     role: 'responder',
     factory,
-    onSignal: signal => initiator.handleSignal(signal),
+    onSignal: signal => forward(initiator, signal),
     negotiateTimeoutMs: 8_000,
   })
   responder.onMessage(data => received.push(data))

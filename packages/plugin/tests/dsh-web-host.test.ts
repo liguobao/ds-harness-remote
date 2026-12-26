@@ -1300,6 +1300,7 @@ describe('LAN Web connection ownership', () => {
       const page = await fetch(url, { headers: { cookie } })
       expect(await page.text()).toBe('hello')
       expect(page.headers.has('set-cookie')).toBe(false)
+      expect(page.headers.get('server-timing')).toBe(scope === 'loopback' ? 'dsh-lan' : null)
       expect((await fetch(url + 'ds-harness-remote', { headers: { cookie } })).status).toBe(403)
       expect((await fetch(url, { method: 'POST', headers: { cookie, origin: 'http://example.invalid' } })).status).toBe(403)
       const ws = new WebSocket(wsUrl, { headers: { cookie, origin: new URL(url).origin } })

@@ -4,12 +4,13 @@ export interface AuthenticatedPeerChannel {
   /**
    * Attestation supplied by the Noise/control-plane integration. Implementors
    * must expose this channel only after both the Noise IK transcript and the
-   * Server membership for this exact connection have been verified.
+   * Server authorization for this exact connection have been verified.
+   * Absence of membership requires a separate, live Agent Share lease.
    */
   readonly security: {
     protocol: 'Noise_IK_25519_ChaChaPoly_SHA256'
     connectionId: string
-    membershipId: string
+    membershipId?: string
   }
   readonly memberRelayUpload?: boolean
   readonly maxUploadBytes?: number

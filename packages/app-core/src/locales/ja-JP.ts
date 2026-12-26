@@ -1333,6 +1333,7 @@ const jaJP = {
     OPENCODE_REQUEST_TIMEOUT: "OpenCode の応答に時間がかかりすぎています。コンピューターで正常に動作していることを確認して、もう一度お試しください。",
     OPENCODE_ACP_EXITED: "コンピューターで OpenCode が予期せず終了しました。会話を開き直すか、ホストプラグインを再起動してください。",
     OPENCODE_CLOSED: "コンピューターで OpenCode が終了しています。再接続してからもう一度お試しください。",
+    OPENCODE_ARCHIVE_UNAVAILABLE: 'ネイティブアーカイブを利用できません。ホストの OpenCode のバージョンと起動オプションを確認してください。',
     OPENCODE_UNAVAILABLE: "このデバイスでは OpenCode を利用できません。コンピューターで OpenCode が有効になっており、実行中であることを確認してください。",
     OPENCODE_BINARY_UNAVAILABLE: "コンピューターで OpenCode CLI を起動できませんでした。インストール状況と環境設定を確認してください。",
     ACP_HISTORY_TOO_LARGE: "この会話履歴はリモート転送の上限を超えています。会話リストを更新するか、新しい会話を開始してください。",

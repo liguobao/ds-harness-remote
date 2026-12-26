@@ -52,6 +52,7 @@ interface Relay {
   sendHandshake(step: number, bytes: Uint8Array): Promise<void>
   close(): void
   transportKind(): string
+  webRtcAllowed(): boolean
 }
 
 interface HarmonyModule {
@@ -211,6 +212,8 @@ function start(options: {
   stats?: StatsProvider
   fetchIceServers?: RelayOptions['fetchIceServers']
   preference?: 'turn' | 'relay' | 'auto'
+  helloAckCapabilities?: string[]
+  helloAckWebRtcEnabled?: boolean
 } = {}) {
   activeRelay?.close()
   vi.clearAllTimers()
@@ -272,7 +275,14 @@ function start(options: {
   const ready = relay.connect().then(() => { connected = true })
   void ready.catch(() => undefined)
   socket.open()
-  socket.receive('hello.ack', { protocol: 1, capabilities: ['transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay'] })
+  const helloAck: Record<string, unknown> = {
+    protocol: 1,
+    capabilities: options.helloAckCapabilities ?? ['transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay'],
+  }
+  if (options.helloAckWebRtcEnabled !== undefined) {
+    helloAck.webrtcEnabled = options.helloAckWebRtcEnabled
+  }
+  socket.receive('hello.ack', helloAck)
   socket.receive('connect.accepted', { connectionId })
   return { socket, relay, ready, peers, events, vmErrors, isConnected: () => connected }
 }
@@ -405,5 +415,46 @@ describe('Harmony WebRTC 选路', () => {
     expect(fixture.peers).toHaveLength(0)
     expect(fixture.socket.selections()).toEqual(['relay'])
     await fixture.ready
+  })
+
+  it('服务端禁用 WebRTC 或仅协商 Relay 时，自动档立即走中继且禁止带内升级', async () => {
+    await runScenarios([
+      {
+        name: 'relay-only capabilities and webrtcEnabled=false',
+        capabilities: ['transport.relay'],
+        webrtcEnabled: false,
+      },
+      {
+        name: 'WebRTC capabilities with webrtcEnabled=false',
+        capabilities: ['transport.lan', 'transport.p2p', 'transport.relay'],
+        webrtcEnabled: false,
+      },
+      {
+        name: 'relay-only capabilities without explicit webrtcEnabled',
+        capabilities: ['transport.relay'],
+        webrtcEnabled: undefined,
+      },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        const fetchIceServers = vi.fn(fetchTurn)
+        const fixture = start({
+          preference: 'auto',
+          fetchIceServers,
+          helloAckCapabilities: row.capabilities,
+          helloAckWebRtcEnabled: row.webrtcEnabled,
+        })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(fetchIceServers).not.toHaveBeenCalled()
+        expect(fixture.peers).toHaveLength(0)
+        expect(fixture.socket.frames.filter(frame => frame.type.startsWith('signal.'))).toEqual([])
+        const connectReq = fixture.socket.frames.find(frame => frame.type === 'connect.request')
+        expect((connectReq?.payload as { preferredTransports?: string[] } | undefined)?.preferredTransports).toEqual(['relay'])
+        expect(fixture.socket.selections()).toEqual(['relay'])
+        expect(fixture.relay.transportKind()).toBe('relay')
+        expect(fixture.relay.webRtcAllowed()).toBe(false)
+        await fixture.ready
+      },
+    })))
   })
 })

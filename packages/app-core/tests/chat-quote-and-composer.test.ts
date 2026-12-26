@@ -108,6 +108,7 @@ describe('Hardware keyboard Enter action resolution', () => {
     sending: false,
     stopping: false,
     busyActionsActive: false,
+    mentionOpen: false,
   }
 
   it('mirrors send button and dual busy-send gates', async () => {
@@ -119,6 +120,10 @@ describe('Hardware keyboard Enter action resolution', () => {
       { name: 'dual busy actions use preferred mode', input: { ...ready, busyActionsActive: true }, expected: 'busy-preferred' },
       { name: 'dual busy actions ignore while stopping', input: { ...ready, busyActionsActive: true, stopping: true }, expected: 'ignore' },
       { name: 'normal composer still submits while stopping if send enabled', input: { ...ready, stopping: true }, expected: 'submit' },
+      { name: 'open mention popover selects suggestion instead of sending', input: { ...ready, mentionOpen: true }, expected: 'mention' },
+      { name: 'open mention popover still selects while send is disabled', input: { ...ready, mentionOpen: true, sendDisabled: true }, expected: 'mention' },
+      { name: 'open mention popover ignores when composer is not editable', input: { ...ready, mentionOpen: true, editable: false }, expected: 'ignore' },
+      { name: 'open mention popover takes precedence over dual busy actions', input: { ...ready, mentionOpen: true, busyActionsActive: true }, expected: 'mention' },
     ].map(({ name, input, expected }) => ({
       name,
       run: () => { expect(resolveHardwareEnterAction(input), name).toBe(expected) },

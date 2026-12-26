@@ -1333,6 +1333,7 @@ const deDE = {
     OPENCODE_REQUEST_TIMEOUT: "OpenCode hat zu lange für eine Antwort gebraucht. Stellen Sie sicher, dass es auf dem Computer ordnungsgemäß ausgeführt wird, und versuchen Sie es erneut.",
     OPENCODE_ACP_EXITED: "OpenCode wurde auf dem Computer unerwartet beendet. Öffnen Sie die Konversation erneut oder starten Sie das Host-Plugin neu.",
     OPENCODE_CLOSED: "OpenCode ist auf dem Computer geschlossen. Verbinden Sie sich erneut und versuchen Sie es noch einmal.",
+    OPENCODE_ARCHIVE_UNAVAILABLE: 'Native Archivierung ist nicht verfügbar. Prüfe die OpenCode-Version und die Startoptionen auf dem Host.',
     OPENCODE_UNAVAILABLE: "OpenCode ist auf diesem Gerät nicht verfügbar. Stellen Sie sicher, dass OpenCode auf dem Computer aktiviert ist und ausgeführt wird.",
     OPENCODE_BINARY_UNAVAILABLE: "Die OpenCode CLI konnte auf dem Computer nicht gestartet werden. Überprüfen Sie die Installation und die Umgebungseinstellungen.",
     ACP_HISTORY_TOO_LARGE: "Dieser Konversationsverlauf überschreitet das Limit für die Remote-Übertragung. Aktualisieren Sie die Konversationsliste oder starten Sie eine neue Konversation.",

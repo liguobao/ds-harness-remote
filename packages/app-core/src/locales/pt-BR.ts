@@ -1345,6 +1345,7 @@ const ptBR = {
     OPENCODE_REQUEST_TIMEOUT: "O OpenCode demorou muito para responder. Certifique-se de que ele esteja funcionando corretamente no computador e tente novamente.",
     OPENCODE_ACP_EXITED: "OpenCode foi encerrado inesperadamente no computador. Reabra a conversa ou reinicie o plugin host.",
     OPENCODE_CLOSED: "OpenCode está fechado no computador. Reconecte e tente novamente.",
+    OPENCODE_ARCHIVE_UNAVAILABLE: 'O arquivamento nativo está indisponível. Verifique a versão e as opções de inicialização do OpenCode no host.',
     OPENCODE_UNAVAILABLE: "OpenCode não está disponível neste dispositivo. Certifique-se de que o OpenCode esteja ativado e em execução no computador.",
     OPENCODE_BINARY_UNAVAILABLE: "Não foi possível iniciar a CLI do OpenCode no computador. Verifique as configurações de instalação e ambiente.",
     ACP_HISTORY_TOO_LARGE: "Este histórico de conversa excede o limite de transferência remota. Atualize a lista de conversas ou inicie uma nova conversa.",

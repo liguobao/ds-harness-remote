@@ -1,3 +1,4 @@
+import { agentShareRouter } from './agent-share.js'
 import { PluginStreamPeer } from './plugin-stream.js'
 import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY, workspaceUploadRelayMaxCapability } from '@ds-harness-remote/protocol'
 import { DshWebLanPeer } from './dsh-web-lan.js'
@@ -93,6 +94,16 @@ export interface HostRemoteStatus {
 const CODEX_STARTUP_GRACE_MS = 1_500
 
 export class HostPluginRuntime {
+  createAgentShareInvite(signal?: AbortSignal) {
+    if (this.closed || !this.serverApi) throw new Error('Host unavailable')
+    return this.serverApi.createAgentShareInvite(signal)
+  }
+
+  createdAgentShares(signal?: AbortSignal) {
+    if (this.closed || !this.serverApi) throw new Error('Host unavailable')
+    return this.serverApi.agentShares(signal)
+  }
+
   registerPluginStream(ctx: import('@deepseek-ai/cordis').Context, endpoint: string, handler: import('../public.js').PluginStreamHandler) {
     if (!this.rpcCatalog) throw new Error('Plugin streams unavailable')
     return this.rpcCatalog.register(ctx, endpoint, handler)
@@ -257,6 +268,13 @@ export class HostPluginRuntime {
     })
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate())
     this.connections = new ConnectionController(this.identities, (context, send) => {
+      if (context.share) {
+        return agentShareRouter(context.share, this.rpcCatalog && this.identity
+          ? new PluginStreamPeer(this.rpcCatalog, () => this.remoteRpcAllowlist,
+            this.identity.deviceId, context.peerDeviceId, frame => send(createEvent('plugin.stream.frame', frame)),
+            context.share.valid)
+          : undefined)
+      }
       let hive: HiveHost | undefined
       const codex = this.codex.createPeer(context, attachEncodedPublish(
         async (event, data) => {
@@ -913,7 +931,7 @@ export class HostPluginRuntime {
     // Protocol support is stable during background warmup; workspaceTypes reports readiness.
     if (this.acp.enabledBackends().length > 0) {
       capabilities.push('agent.acp.v1', 'agent.acp.transfer.v1', 'agent.acp.workspace-files.v1', 'agent.acp.history.page.v1', ACP_SESSION_TOOLS_CAPABILITY)
-      if (this.acp.enabledBackends().includes('opencode')) capabilities.push('agent.acp.opencode.archive.v1')
+      if (this.acp.supportsOpencodeArchive()) capabilities.push('agent.acp.opencode.archive.v1')
       if (this.terminalEnabled) capabilities.push('agent.acp.terminal.v1')
       if (this.acp.enabledBackends().includes('antigravity')) capabilities.push('agent.acp.antigravity.models.v1', 'agent.acp.antigravity.model-load.v1', ACP_FORK_MESSAGE_CAPABILITY)
       for (const backend of this.acp.enabledBackends()) {

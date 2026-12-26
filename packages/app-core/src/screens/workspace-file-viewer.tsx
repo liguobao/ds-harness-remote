@@ -37,6 +37,7 @@ import {
   loadWorkspacePreview,
   loadWorkspaceTextPreview,
   PREVIEW_CHUNK_BYTES,
+  androidViewerMimeType,
   safeOpenMimeType,
   sameFileIdentity,
   sanitizeOpenFileName,
@@ -64,7 +65,8 @@ import { useTheme } from '../ui/theme-context'
 
 const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
   supported: boolean
-  chooseVideoPlayer?(uri: string, mimeType: string, title: string): Promise<void>
+  mimeForExtension?(extension: string): Promise<string | null>
+  chooseFileViewer?(uri: string, mimeType: string, title: string): Promise<void>
   hasPriorExport?(name: string, bytes: number): Promise<boolean>
   prepare(source: string, name: string): Promise<string>
   finish(uri: string, publish: boolean): Promise<void>
@@ -164,7 +166,7 @@ export function WorkspaceFileViewer({
 }) {
   const { colors, scheme, highContrast } = useTheme()
   const insets = useSafeAreaInsets()
-  const { width: windowWidth, fontScale } = useWindowDimensions()
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions()
   const [text, setText] = useState<string>()
   const [binary, setBinary] = useState<Awaited<ReturnType<typeof loadWorkspacePreview>>>()
   const [loading, setLoading] = useState(true)
@@ -218,7 +220,6 @@ export function WorkspaceFileViewer({
   const canPlay = workspaceVideoExtension(file, Platform.OS) !== undefined
   const safeName = sanitizeOpenFileName(filename)
   const openMime = safeOpenMimeType(safeName)
-  const choosePlayer = openMime.startsWith('video/') && downloads?.chooseVideoPlayer
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
   const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload, stats.maxUploadBytes))
   const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
@@ -616,8 +617,10 @@ export function WorkspaceFileViewer({
       if (controller.signal.aborted) return
       setTransferProgress(undefined)
       try {
-        if (choosePlayer) {
-          await choosePlayer(contentUri, openMime, t.tools.openExternal)
+        const viewerMime = await androidViewerMimeType(safeName, downloads?.mimeForExtension)
+        if (controller.signal.aborted) return
+        if (downloads?.chooseFileViewer) {
+          await downloads.chooseFileViewer(contentUri, viewerMime, t.tools.openExternal)
         } else {
           const IntentLauncher = await import('expo-intent-launcher')
           if (controller.signal.aborted) return
@@ -625,7 +628,7 @@ export function WorkspaceFileViewer({
             data: contentUri,
             // Read-only grant (`FLAG_GRANT_READ_URI_PERMISSION`); never pass write flags.
             flags: 1,
-            type: openMime,
+            type: viewerMime,
           })
         }
         // External Android apps read `content://` asynchronously; leave cleanup to stale sweep.
@@ -752,27 +755,32 @@ export function WorkspaceFileViewer({
                   {filename}
                 </Text>
                 {formattedSize && <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{formattedSize}</Text>}
-                {canPlay && !tooLargeToSave ? (
-                  <Button label={t.tools.playVideo} icon={Play}
-                    disabled={downloading || sharing || iosDestination !== undefined}
-                    loading={opening === 'video'}
-                    onPress={() => void openFile('video')} />
-                ) : (
+                {(!canPlay || tooLargeToSave) && (
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>
                     {tooLargeToSave ? t.tools.downloadTooLarge : t.tools.previewUnsupported}
                   </Text>
                 )}
-                {(!canPlay || videoFailed) && externalAction}
-                {Platform.OS === 'android' && (
-                  <Button
-                    label={t.tools.download}
-                    loadingLabel={t.tools.downloading}
-                    icon={Download}
-                    variant={canPlay ? 'secondary' : 'primary'}
-                    disabled={tooLargeToSave || sharing || downloading}
-                    loading={downloading}
-                    onPress={() => void download()}
-                  />
+                {(Platform.OS === 'android' || (canPlay && !tooLargeToSave)) && (
+                  <View style={Platform.OS === 'android' ? styles.androidFileActions : undefined}>
+                    {canPlay && !tooLargeToSave && (
+                      <Button label={t.tools.playVideo} icon={Play}
+                        disabled={downloading || sharing || iosDestination !== undefined}
+                        loading={opening === 'video'}
+                        onPress={() => void openFile('video')} />
+                    )}
+                    {(!canPlay || videoFailed) && externalAction}
+                    {Platform.OS === 'android' && (
+                      <Button
+                        label={t.tools.download}
+                        loadingLabel={t.tools.downloading}
+                        icon={Download}
+                        variant={canPlay ? 'secondary' : 'primary'}
+                        disabled={tooLargeToSave || sharing || downloading}
+                        loading={downloading}
+                        onPress={() => void download()}
+                      />
+                    )}
+                  </View>
                 )}
                 {!ios && progress}
               </ScrollView>
@@ -895,12 +903,13 @@ export function WorkspaceFileViewer({
             style={[styles.menuBackdrop, { backgroundColor: colors.menuDismiss }]}
             onPress={() => setMenuOpen(false)}
           />
-          <View
+          <ScrollView
             style={[
               styles.menuCard,
               floatingShadow(colors, 'high'),
               {
                 top: insets.top + 58,
+                maxHeight: windowHeight - insets.top - insets.bottom - 68,
                 right: spacing.md,
                 width: Math.min(286, windowWidth - spacing.md * 2),
                 backgroundColor: colors.elevated,
@@ -933,6 +942,22 @@ export function WorkspaceFileViewer({
                 style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: colors.surfaceStrong }]}>
                 <Copy size={18} color={colors.ink} strokeWidth={1.9} />
                 <Text style={[styles.menuRowText, { color: colors.ink }]}>{t.tools.copyContent}</Text>
+              </Pressable>
+            )}
+
+            {Platform.OS === 'android' && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={tooLargeToSave || downloading || sharing}
+                onPress={() => void openFile('external')}
+                style={({ pressed }) => [
+                  styles.menuRow,
+                  pressed && { backgroundColor: colors.surfaceStrong },
+                  (tooLargeToSave || downloading || sharing) && styles.menuRowDisabled,
+                ]}
+              >
+                <ExternalLink size={18} color={colors.ink} strokeWidth={1.9} />
+                <Text style={[styles.menuRowText, { color: colors.ink }]}>{t.tools.openExternal}</Text>
               </Pressable>
             )}
 
@@ -993,7 +1018,7 @@ export function WorkspaceFileViewer({
               <RefreshCw size={18} color={colors.ink} strokeWidth={1.9} />
               <Text style={[styles.menuRowText, { color: colors.ink }]}>{t.tools.refresh}</Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </View>
       )}
 
@@ -1130,6 +1155,11 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
   body: { flex: 1 },
+  androidFileActions: {
+    width: '100%',
+    maxWidth: 240,
+    gap: spacing.md,
+  },
   centerState: {
     alignItems: 'center',
     justifyContent: 'center',

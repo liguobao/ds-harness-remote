@@ -1,3 +1,5 @@
+import { RemoteRpcCatalog } from '../src/remote-rpc-plugins.js'
+import type { HostServerApi } from '../src/server-api.js'
 import { Context } from '@deepseek-ai/cordis'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -2277,5 +2279,136 @@ it('pins plugin streams to a background lease and never sends to an old or misma
     expect(channels.every(channel => channel.signal.aborted)).toBe(true)
   } finally {
     await runtime.close()
+  }
+})
+
+it('isolates cross-account Agent streams over Noise Relay, drops both ends on revocation and refuses redial', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-agent-share-'))
+  directories.push(dir)
+  const hostStore = new IdentityStore({ directory: join(dir, 'host') })
+  const clientStore = new IdentityStore({ directory: join(dir, 'client') })
+  const host = await hostStore.loadOrCreate('Host')
+  const client = await clientStore.loadOrCreate('Client')
+  const grant = { grantId: 'grant', clientDeviceId: client.deviceId, hostDeviceId: host.deviceId,
+    hostIdentityKey: host.publicKey, hostName: host.name, expiresAt: Date.now() + 600000 }
+  const ctx = new Context()
+  const catalog = new RemoteRpcCatalog(ctx)
+  const packageName = 'dsh-agent-share'
+  const endpoint = 'dsh-agent-share/sshDevice'
+  const settings = { ...config(), forceRelay: true }
+  const service = new HostPluginRuntime({ ...settings, serverUrl: undefined,
+    remoteRpcPluginGrants: [{ packageName, endpoints: ['stream ' + endpoint] }] },
+  hostStore, logger(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, 0,
+  undefined, undefined, undefined, undefined, catalog)
+  let provider!: Context
+  let hostSignal: AbortSignal | undefined
+  ctx.provide('loader', { locate: (fiber: unknown) => fiber === provider.fiber ? 'entry' : undefined,
+    resolve: () => ({ options: { name: packageName } }) })
+  await ctx.plugin((child: Context) => {
+    provider = child
+    service.registerPluginStream(child, endpoint, async (stream, peer) => {
+      hostSignal = stream.signal
+      if (peer !== client.deviceId) throw new Error('Wrong peer')
+      for (;;) {
+        const data = await stream.read()
+        if (!data) return
+        await stream.write(data)
+      }
+    })
+  })
+  const connectionId = 'restricted'
+  const requests: unknown[] = []
+  const sockets: Socket[] = []
+  class Socket {
+    static OPEN = 1
+    readyState = 0
+    binaryType = ''
+    onopen: (() => void) | null = null
+    onmessage: ((event: { data: unknown }) => void) | null = null
+    onclose: ((event: { code: number; reason: string }) => void) | null = null
+    onerror = null
+    constructor() {
+      sockets.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    receive(type: Parameters<typeof createControlFrame>[0], payload: unknown) {
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(createControlFrame(type, payload)) }))
+    }
+    send(raw: string) {
+      const { type, payload } = JSON.parse(raw)
+      if (type === 'hello') {
+        expect(payload.share).toEqual(payload.role === 'client'
+          ? { grantId: grant.grantId, hostDeviceId: host.deviceId } : undefined)
+        this.receive('hello.ack', { protocol: 1, serverVersion: 'test', connectionSessionId: payload.role,
+          heartbeatIntervalMs: 25000, maxControlFrameBytes: 65536, maxRelayFrameBytes: 1048576,
+          capabilities: ['transport.relay', 'agent-share-v1'] })
+      } else if (type === 'connect.request') {
+        requests.push(payload)
+        sockets[0]!.receive('connect.incoming', {
+          authorization: 'agent-share', scope: endpoint, grantId: payload.grantId, leaseExpiresAt: Date.now() + 180000,
+          connectionId, clientDeviceId: client.deviceId, clientIdentityKey: client.publicKey, preferredTransports: ['relay'],
+        })
+      } else if (['connect.accepted', 'secure.handshake', 'transport.selected', 'relay'].includes(type)) {
+        sockets[this === sockets[0] ? 1 : 0]!.receive(type, payload)
+      }
+    }
+    close() { this.readyState = 3; this.onclose?.({ code: 1000, reason: '' }) }
+  }
+  const baseUrl = 'https://test.example'
+  const api = { baseUrl, authenticate: async () => ({ accessToken: 'test-token' }),
+    discoverHostGateway: async () => undefined, forgetHostGateway: async () => {} }
+  const control = new HostServerConnection(settings, host, hostStore, api as unknown as HostServerApi,
+    service.connections, logger(), () => new Socket())
+  const agentShares = vi.fn(async () => [grant])
+  const runtime = new ClientModeRuntime(settings, clientStore, { ...api, bindIdentity() {},
+    async *devicePages() { yield [] }, listDevices: async () => [], agentShares,
+    discoverShareGateway: async () => baseUrl } as unknown as ClientServerApi, gateway(), logger())
+  vi.stubGlobal('WebSocket', Socket)
+  try {
+    await service.start()
+    await runtime.start()
+    control.start()
+    await vi.waitFor(() => expect(control.isOnline()).toBe(true))
+    expect(await runtime.devices()).toEqual([expect.objectContaining({ deviceId: host.deviceId, authorization: 'agent-share', online: true })])
+    expect(await runtime.devices(undefined, false)).toEqual([])
+    const open = () => runtime.openPluginStream(ctx, host.deviceId, packageName, endpoint)
+    await expect(runtime.openPluginStream(ctx, host.deviceId, 'notes', 'notes/sync')).rejects.toThrow()
+    const rpc = vi.spyOn(RemoteClientCore.prototype, 'rpc')
+    const stream = await open()
+    const channel = rpc.mock.contexts[0] as RemoteClientCore
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['plugin.stream'])
+    rpc.mockRestore()
+    const attempt = { op: 'open', id: crypto.randomUUID(), deviceId: host.deviceId, packageName, endpoint }
+    await runScenarios([
+      { method: 'harness.transport.describe', params: {} },
+      { method: 'harness.api.call', params: { method: 'host.describe' } },
+      { method: 'plugin.stream', params: { ...attempt, packageName: 'other' } },
+      { method: 'plugin.stream', params: { ...attempt, endpoint: 'dsh-agent-share/other' } },
+      { method: 'plugin.stream', params: { ...attempt, deviceId: 'other' } },
+      { method: 'plugin.stream', params: { op: 'data', id: attempt.id, seq: 0, bytes: 'AQ==' } },
+    ].map(({ method, params }, index) => ({ name: method + index, run: async () => {
+      await expect(channel.rpc(method, params)).rejects.toMatchObject({ code: 'AGENT_SHARE_FORBIDDEN' })
+    } })))
+    expect(requests).toEqual([expect.objectContaining({ hostDeviceId: host.deviceId, grantId: grant.grantId })])
+    await stream.write(Uint8Array.of(0, 255))
+    expect(Array.from((await stream.read())!)).toEqual([0, 255])
+    expect(service.connections.connectedPeers()).toEqual([])
+    expect(hostStore.trustedPeer(client.deviceId)).toBeUndefined()
+    expect(clientStore.trustedPeer(host.deviceId)).toBeUndefined()
+    agentShares.mockResolvedValue([])
+    const pending = stream.read()
+    for (const socket of sockets) socket.receive('error', {
+      connectionId, code: 'AGENT_SHARE_REVOKED', message: 'Revoked', retryable: false,
+    })
+    await expect(pending).resolves.toBeNull()
+    await vi.waitFor(() => expect(hostSignal?.aborted).toBe(true))
+    await expect(open()).rejects.toThrow()
+    expect(requests).toHaveLength(1)
+  } finally {
+    vi.unstubAllGlobals()
+    await runtime.close()
+    await control.stop()
+    await service.close()
+    await ctx.fiber.dispose()
   }
 })

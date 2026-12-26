@@ -340,6 +340,7 @@ interface AssistantStreamState {
   turn: number
   step: number
   nextIndex: number
+  gap?: { through: number }
 }
 
 type SessionFollowHandle = StreamHandle & {
@@ -387,6 +388,8 @@ export class HarnessAlphaClient {
   /** Local notification. The follow guard is for matching the active view only. */
   onStreamEnd?: (stream: 'events' | 'control' | 'follow', outcome: 'completed' | 'failed', code?: string,
     context?: { matchesFollow?: (sessionId: string) => boolean; retryable?: boolean }) => void
+  /** A live follow can still deliver its durable result while a snapshot repair is pending. */
+  onAssistantGap?: (sessionId: string, matches: (id: string) => boolean) => void
 
   constructor(
     core: RemoteClientCore,
@@ -1500,6 +1503,11 @@ export class HarnessAlphaClient {
     if (this.host.sessionFormat !== 3 || !isRecord(value) || value.type !== 'assistant-stream') {
       const entries = entriesFromFollowValue(value)
       for (const entry of entries) {
+        const attempt = handle.assistant
+        if (attempt && entry.event.type === 'assistant/message'
+          && entry.event.data.turn === attempt.turn && entry.event.data.step === attempt.step) {
+          handle.assistant = undefined
+        }
         handle.durableCursor = Math.max(handle.durableCursor, entry.event.seq)
         handle.transientInGap = 0
       }
@@ -1531,10 +1539,24 @@ export class HarnessAlphaClient {
     }
     if (frame.type !== 'chunk' || attempt === undefined
       || frame.attemptId !== attempt.attemptId
-      || frame.index !== attempt.nextIndex
+      || typeof frame.index !== 'number' || !Number.isSafeInteger(frame.index) || frame.index < attempt.nextIndex
       || typeof frame.time !== 'number'
       || !isRecord(frame.chunk)) return []
+    if (frame.index > attempt.nextIndex) {
+      // A skipped delta cannot be appended out of order. Coalesce the entire
+      // missing range until it is covered by a snapshot or contiguous frames.
+      if (attempt.gap) {
+        attempt.gap.through = Math.max(attempt.gap.through, frame.index)
+        return []
+      }
+      const gap = { through: frame.index }
+      attempt.gap = gap
+      this.onAssistantGap?.(handle.sessionId, id => this.sessionFollow === handle
+        && id === handle.sessionId && handle.assistant === attempt && attempt.gap === gap)
+      return []
+    }
     attempt.nextIndex += 1
+    if (attempt.gap && attempt.nextIndex > attempt.gap.through) attempt.gap = undefined
     handle.transientInGap += 1
     return [{
       event: {

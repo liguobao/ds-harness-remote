@@ -274,6 +274,20 @@ export class PluginControlRuntime {
 
   private async dispatch(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     try {
+      if (endpoint === 'agentShare.invite' && this.host?.createAgentShareInvite) {
+        return { ok: true, value: await this.host.createAgentShareInvite(signal) }
+      }
+      if (endpoint === 'agentShare.created' && this.host?.createdAgentShares) {
+        return { ok: true, value: await this.host.createdAgentShares(signal) }
+      }
+      if (endpoint === 'agentShare.accept' && this.client) {
+        const { code } = record(payload)
+        if (typeof code !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'Invalid invitation.')
+        return { ok: true, value: await this.client.acceptAgentShareInvite(code, signal) }
+      }
+      if (endpoint === 'agentShare.received' && this.client) {
+        return { ok: true, value: await this.client.receivedAgentShares(signal) }
+      }
       if (endpoint.startsWith('host.pairing.')) {
         if (this.host?.pairingControl === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host device pairing is unavailable.')
         const action = endpoint.slice('host.pairing.'.length)
@@ -1143,7 +1157,7 @@ export class PluginControlRuntime {
     }
     if (this.client !== undefined) {
       try {
-        for (const device of await this.client.devices()) {
+        for (const device of await this.client.devices(undefined, false)) {
           remember(device.deviceId, device.name ?? '', { online: device.online })
         }
       } catch {

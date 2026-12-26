@@ -1833,3 +1833,50 @@ it.each(['lookup', 'refresh'])('a delayed %s completion cannot replace a newer g
   await pending
   expect(await api.authenticate()).toMatchObject(fresh)
 })
+
+it('binds Agent invites to the authenticated role and filters account-wide grants by device and expiry', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-share-api-'))
+  directories.push(directory)
+  const store = new ServerCredentialStore(directory)
+  const serverUrl = 'https://test.example'
+  const host = hostIdentity()
+  const client = { ...hostIdentity(), deviceId: '0198a2d0-0000-7000-8000-000000000002' }
+  const grant = { grantId: 'grant', hostDeviceId: host.deviceId, hostName: 'Host', hostIdentityKey: host.publicKey,
+    clientDeviceId: client.deviceId, clientName: 'Client', createdAt: Date.now(), expiresAt: Date.now() + 60000 }
+  const invite = { code: 'opaque', expiresAt: Date.now() + 60000 }
+  const request = vi.fn<typeof fetch>()
+  const owner = new HostServerApi(serverUrl, store, request)
+  const receiver = new ClientServerApi(serverUrl, store, request)
+  owner.bindIdentity(host)
+  receiver.bindIdentity(client)
+  for (const [api, identity] of [[owner, host], [receiver, client]] as const) {
+    vi.spyOn(api, 'authenticate').mockResolvedValue({ schemaVersion: 1, serverUrl, deviceId: identity.deviceId,
+      authorizationMethod: 'account', ...tokens() })
+  }
+  const prefix = serverUrl + '/api/v1/agent-shares/'
+  request.mockResolvedValueOnce(json(invite)).mockResolvedValueOnce(json(grant))
+  await expect(owner.createAgentShareInvite()).resolves.toEqual(invite)
+  await expect(receiver.acceptAgentShareInvite(invite.code)).resolves.toEqual(grant)
+  expect(request).toHaveBeenNthCalledWith(1, prefix + 'invites', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ hostDeviceId: host.deviceId }), redirect: 'error',
+  }))
+  expect(request).toHaveBeenNthCalledWith(2, prefix + 'invites/accept', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ code: invite.code, clientDeviceId: client.deviceId }), redirect: 'error',
+  }))
+  await expect(receiver.createAgentShareInvite()).rejects.toThrow()
+  await expect(owner.acceptAgentShareInvite(invite.code)).rejects.toThrow()
+  expect(request).toHaveBeenCalledTimes(2)
+  request.mockResolvedValueOnce(json({ items: [grant, { ...grant, clientDeviceId: 'other' }, { ...grant, expiresAt: 1 }] }))
+    .mockResolvedValueOnce(json({ items: [grant, { ...grant, hostDeviceId: 'other' }] }))
+  await expect(receiver.agentShares()).resolves.toEqual([grant])
+  await expect(owner.agentShares()).resolves.toEqual([grant])
+  expect(request.mock.calls.slice(2).map(call => call[0])).toEqual([prefix + 'received', prefix + 'created'])
+  await runScenarios(['AGENT_SHARE_LIMIT', 'AGENT_SHARE_EXISTS', 'AGENT_SHARE_FORBIDDEN', 'TOKEN_EXPIRED'].map(code => ({
+    name: code, run: async () => {
+      request.mockClear().mockResolvedValueOnce(json({ error: { code, message: 'Denied', retryable: false } },
+        code === 'TOKEN_EXPIRED' ? 401 : 409))
+      await expect(receiver.acceptAgentShareInvite(invite.code)).rejects.toMatchObject({ code })
+      expect(request).toHaveBeenCalledOnce()
+    },
+  })))
+})

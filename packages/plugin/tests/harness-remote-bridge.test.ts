@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
+import { legacyDesktopTarget } from '../src/harness-carrier-compat.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { PeerTransferStore } from '../src/virtual-peer-transfer.js'
 import { HostSessionListCache } from '../src/session-list-cache.js'
@@ -16,6 +17,80 @@ import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CH
 import { createWorkspaceFixture } from './workspace-fixture.js'
 
 describe('HarnessRemoteBridge', () => {
+  it('selects one native search contract and requires the terminal frame before returning legacy results', async () => {
+    const request = { query: 'needle' }
+    const call = { endpoint: 'session/search', payload: { args: { request } } }
+    const items = [{ sessionId: 'a', snippet: 'one' }, { sessionId: 'b', snippet: 'two' }]
+    const result = { ok: true as const, value: { items, hasMore: true } }
+    await runScenarios(['0.3.0-rc.5', '0.4.0-alpha.1', 'dsh-v0.4.0-alpha.2', '0.4.0'].map(version => ({
+      name: version,
+      run: async () => {
+        const dispatch = vi.fn(async () => result)
+        const open = vi.fn(async () => (async function* () {
+          for (const item of items) yield { type: 'matches', items: [{ ...item, highlights: [], field: 'prompt' }] }
+          yield { type: 'done', hasMore: true, available: true, complete: true }
+        })())
+        const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), vi.fn(), undefined, version)
+        await expect(bridge.call(call)).resolves.toEqual(result)
+        if (version === '0.3.0-rc.5' || version === '0.4.0-alpha.1') {
+          expect(dispatch).toHaveBeenCalledWith(call.endpoint, call.payload, expect.any(AbortSignal))
+          expect(open).not.toHaveBeenCalled()
+        } else {
+          expect(open).toHaveBeenCalledWith('session/searchStream', { args: { request: { ...request, archived: 'include' } } }, expect.any(AbortSignal))
+          expect(dispatch).not.toHaveBeenCalled()
+        }
+      },
+    })))
+    const dispatch = vi.fn(async () => result)
+    const open = async () => (async function* () { yield { type: 'matches', items } })()
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), vi.fn(), undefined, '0.4.0-alpha.2')
+    await expect(bridge.call(call)).rejects.toThrow('Incomplete session search stream')
+    await expect(bridge.call({ ...call, endpoint: 'session/searchStream' })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('adapts legacy search rows to Desktop streams with archive and seen filters and closes the baseline', async () => {
+    const items = ['archived', 'seen', 'active'].map(sessionId => ({ sessionId, snippet: sessionId }))
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { items, hasMore: false } }))
+    const closed = vi.fn()
+    const open = vi.fn(async () => (async function* () {
+      try { yield { type: 'baseline', value: { archivedSessionIds: ['archived'] } } } finally { closed() }
+    })())
+    const target = legacyDesktopTarget(gateway({ dispatch, open }))
+    await runScenarios(['exclude', 'only', 'include'].map(archived => ({
+      name: archived,
+      run: async () => {
+        const request = { query: 'one', seen: ['seen'], archived }
+        const source = await target.open('session/searchStream', { args: { request } }, new AbortController().signal)
+        const frames = []
+        for await (const frame of source) frames.push(frame)
+        const ids = archived === 'only' ? ['archived'] : archived === 'exclude' ? ['active'] : ['archived', 'active']
+        expect(frames).toMatchObject([{ type: 'matches', items: ids.map(sessionId => ({ sessionId })) }, { type: 'done', available: true }])
+        expect(dispatch).toHaveBeenLastCalledWith('session/search', { args: { request: { query: 'one' } } }, expect.any(AbortSignal))
+      },
+    })))
+    expect(closed).toHaveBeenCalledTimes(2)
+  })
+
+  it('converts only verified local WorkspaceLocations and keeps Office on absolute path arguments', async () => {
+    const root = await createWorkspaceFixture('.dsh-located-files-')
+    const path = join(root, 'note.txt')
+    await writeFile(path, 'hello')
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: {} }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, '0.4.0-alpha.2',
+      undefined, undefined, async () => root)
+    const scope = { workspaceFileScopeId: 's1' }
+    const endpoint = 'workspaceFiles/stat'
+    const call = (args: unknown) => bridge.call({ endpoint, payload: { args } })
+    await expect(call({ ...scope, location: { path, hostId: 'other' } })).rejects.toThrow()
+    await expect(call({ ...scope, location: { path }, path: 'note.txt' })).rejects.toThrow()
+    expect(dispatch).not.toHaveBeenCalled()
+    await call({ ...scope, location: { path } })
+    expect(dispatch).toHaveBeenLastCalledWith(endpoint, { args: { ...scope, location: { path } } }, expect.any(AbortSignal))
+    await bridge.call({ endpoint: 'officeKit/render', payload: { args: { ...scope, path: 'note.txt' } } })
+    expect(dispatch).toHaveBeenLastCalledWith('officeKit/render', { args: { ...scope, path } }, expect.any(AbortSignal))
+  })
+
   it('uses the logged official proposal and returns Core receipts without a second mutation', async () => {
     const name = '@deepseek-ai/dsh-cua-bundle'
     const card = { cardId: 'msg', action: 'enable_official_plugin', details: { name } }

@@ -108,6 +108,7 @@ export class AndroidRemoteRuntime {
   requirePi() { return this.client.requirePi() }
   hasPi() { return this.client.hasPi() }
   requireOpencode() { return this.client.requireOpencode() }
+  hasOpencodeArchive() { return this.client.hasOpencodeArchive?.() ?? false }
   hasOpencode() { return this.client.hasOpencode() }
   requireClaude() { return this.client.requireClaude() }
   hasClaude() { return this.client.hasClaude() }

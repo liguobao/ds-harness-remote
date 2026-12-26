@@ -87,6 +87,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   antigravityAvailable: false,
   piAvailable: false,
   opencodeAvailable: false,
+  opencodeArchiveSupported: false,
   claudeAvailable: false,
   hermesAvailable: false,
   kimiAvailable: false,

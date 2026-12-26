@@ -42,6 +42,12 @@ function resolveLanStatusUrl(location: string | LanWebPageLocation | undefined):
   }
 
   if (protocol !== 'http:' || typeof hostname !== 'string' || !IP_HOST.test(hostname)) return undefined
+  // Same-machine LAN leases also use loopback. The navigation hint only enables
+  // the authenticated probe, never direct routing by itself.
+  if (hostname.startsWith('127.') || hostname === '[::1]') {
+    const navigation = globalThis.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
+    if (!navigation?.serverTiming?.some(metric => metric.name === 'dsh-lan')) return undefined
+  }
   if (typeof search === 'string' && new URLSearchParams(search).get('dshDesktop') === '1') return undefined
   if (typeof origin !== 'string' || origin.length === 0) return undefined
   try {
