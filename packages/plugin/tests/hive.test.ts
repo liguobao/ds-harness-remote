@@ -1107,6 +1107,45 @@ describe('DSH Go Hive', () => {
     expect(codex.respond).not.toHaveBeenCalled()
   })
 
+  it('delivers a new Codex session to a second live channel while keeping guests public', async () => {
+    const { hive, codex } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    const watch = async (node: string, hiveOnly?: boolean) => {
+      const controller = new AbortController()
+      const stream = hive.watch(envelope({ node, hiveOnly }), controller.signal)[Symbol.asyncIterator]()
+      await stream.next()
+      await stream.next()
+      return {
+        close: () => controller.abort(),
+        read: async (feed: string, ch = 1) => {
+          await send({ op: 'frames', node, frames: [['open', ch, feed, {}]] })
+          return ((await stream.next()).value as { frames: unknown[][] }).frames[0]![2]
+        },
+      }
+    }
+    const watcher = await watch('watcher')
+    const chat = await watch('chat')
+    const guest = await watch('guest', true)
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } }).mockResolvedValue({ turn: { id: 'turn' } })
+    const opened = await send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/project' } })
+    const { key, feed } = opened.result as { key: string; feed: string }
+    expect(await guest.read(feed)).toBeNull()
+    expect(await chat.read(feed)).toEqual(expect.arrayContaining([[expect.any(Number), expect.objectContaining({ type: 'host.state', key }), expect.anything()]]))
+    expect(await send({ op: 'submit', key, input: { clientMessageId: 'one', text: 'sample' } })).toMatchObject({ result: { accepted: true } })
+    guest.close()
+    chat.close()
+    const retry = await watch('guest', false)
+    const resumed = await watch('chat')
+    expect(await resumed.read(feed)).toBeNull()
+    expect(await send({ op: 'attach', key, feed: true })).toMatchObject({ result: { feed } })
+    expect(await retry.read(feed)).toBeNull()
+    expect(await resumed.read(feed, 2)).toEqual(expect.any(Array))
+    retry.close()
+    resumed.close()
+    watcher.close()
+    hive.close()
+  })
+
   it('keeps additional Hive subscriptions public across reconnects even without a restriction flag', async () => {
     const { hive, acp } = fixture()
     acp.callHive.mockResolvedValueOnce({ sessionId: 'direct' }).mockResolvedValueOnce({ availableModes: [] })

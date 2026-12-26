@@ -140432,8 +140432,9 @@ var HiveFeeds = class {
   boot = hiveId();
   feeds = /* @__PURE__ */ new Map();
   links = /* @__PURE__ */ new Map();
-  // A connection has one direct subscriber. Forwarded node names are not
-  // identities, and cannot promote themselves by omitting the restriction.
+  // Only the first subscriber gets the private index. Guest downgrades
+  // survive relinking for the lifetime of this authenticated connection.
+  guests = /* @__PURE__ */ new Set();
   directNode;
   sequence = 0;
   findRemoteAgent(host, agent) {
@@ -140473,6 +140474,16 @@ var HiveFeeds = class {
       link3.wake?.();
     }
   }
+  // Go links before open/attach. Only links present at that point can use
+  // the opaque feed address returned by the authenticated RPC.
+  allowAttachment(name2) {
+    const feed = this.feeds.get(name2);
+    if (!feed) return;
+    const attachments = feed.attachments ??= /* @__PURE__ */ new WeakSet();
+    for (const link3 of this.links.values()) {
+      if (!this.guests.has(link3.node)) attachments.add(link3);
+    }
+  }
   remove(name2) {
     this.feeds.delete(name2);
     for (const link3 of this.links.values()) link3.wake?.();
@@ -140493,11 +140504,11 @@ var HiveFeeds = class {
       if (frame[0] === "open") {
         if (link3.readers.size + link3.denied.length >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
         const [, , name2, from2] = frame;
-        if (link3.hiveOnly && !allowedHiveOnlyFeed(this.id, name2)) {
+        const feed = this.feeds.get(name2);
+        if (link3.hiveOnly && !allowedHiveOnlyFeed(this.id, name2) && !feed?.attachments?.has(link3)) {
           link3.denied.push(["data", ch, null]);
           continue;
         }
-        const feed = this.feeds.get(name2);
         const resume = feed && feed.epoch === from2.epoch && (!from2.mark || from2.mark === this.boot) && (from2.after ?? 0) <= feed.head;
         link3.readers.set(ch, { name: name2, sent: resume ? from2.after ?? 0 : -1, first: true, waiting: false });
       } else if (frame[0] === "close") link3.readers.delete(ch);
@@ -140510,6 +140521,10 @@ var HiveFeeds = class {
   }
   watch(node2, signal, options = {}) {
     if (this.links.has(node2) || this.links.size >= 8 || node2 === this.id) throw new Error("already-linked");
+    if (options.hiveOnly) {
+      if (this.guests.size >= 128 && !this.guests.has(node2)) throw new Error("too-many-guests");
+      this.guests.add(node2);
+    }
     if (this.directNode === void 0) this.directNode = node2;
     if (node2 === this.directNode && options.hiveOnly) this.directNode = null;
     const link3 = {
@@ -141450,7 +141465,7 @@ var Session2 = class {
     this.agent = agent;
     this.key = hiveSessionKey.parse(agent.id + "/" + sessionId);
     this.instanceId = agent.id === "dsh" ? this.key : agent.id + "/" + hiveId();
-    this.feed = feeds.id + "/s/" + this.instanceId;
+    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID28());
   }
   key;
   instanceId;
@@ -141493,6 +141508,10 @@ var Session2 = class {
       if (this.syntheticBypass && id7 === (this.nativeMode ?? "default")) return true;
       return !this.busy && !this.approvals.size;
     });
+  }
+  attachment() {
+    if (this.agent.id !== "dsh") this.feeds.allowAttachment(this.feed);
+    return this.view();
   }
   view() {
     const options = this.modeOptions;
@@ -142152,7 +142171,7 @@ var HiveHost = class {
       return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) };
     }
     if (req.op === "open") {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).view();
+      return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment();
     }
     if (req.op === "room-open") {
       if (req.agents[0].includes("@") || this.rooms.size >= 16) throw new Error("invalid-room");
@@ -142260,7 +142279,7 @@ var HiveHost = class {
       return { mode: session2.mode, synthetic: session2.syntheticBypass };
     }
     if (session2.modeChange === "pending" || req.op === "submit" && session2.modeChange === "unconfirmed") throw new Error("mode-unconfirmed");
-    if (req.op === "attach") return session2.view();
+    if (req.op === "attach") return session2.attachment();
     if (req.op === "submit") {
       const { clientMessageId, text } = req.input;
       if (session2.busy || session2.submitted.has(clientMessageId) || session2.submitted.size >= 2048) {
