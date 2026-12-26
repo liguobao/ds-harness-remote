@@ -836,7 +836,7 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteHostToolbar .dshRemoteConnectedMenu>button { color:var(--dsh-remote-status-ok); font-size:12px; }
       .dshRemoteHostToolbar .dshRemoteConnectedMenu>button:disabled { color:var(--dsw-alias-label-secondary); text-decoration:none; }
       .dshRemoteHostList {
-        --host-row-height:64px;
+        --host-row-height:52px; container:host-list / inline-size;
         display:flex; flex-direction:column; box-sizing:border-box; max-height:calc(5 * var(--host-row-height) + 2px); padding-block:0;
         border:1px solid var(--dsw-alias-border-l2); border-radius:14px; background:var(--dsw-alias-bg-layer-1);
         overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:auto;
@@ -865,6 +865,23 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteHostList>button>span { min-width:0; display:flex; flex-direction:column; gap:1px; }
       .dshRemoteHostList>button strong { font-size:14px; font-weight:500; line-height:22px; }
       .dshRemoteHostList>button small { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:18px; }
+      .dshRemoteHostList>button>.dshRemoteHostDetails {
+        flex:1; display:grid; grid-template-columns:minmax(0,1fr) 8ch 20ch 15ch; align-items:center; gap:12px;
+        container:host-details / inline-size;
+      }
+      .dshRemoteHostDetails>strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .dshRemoteHostMetadata { display:contents; font-variant-numeric:tabular-nums; }
+      .dshRemoteHostMetadata>span { min-width:0; }
+      .dshRemoteHostPluginVersion { display:flex; align-items:center; gap:5px; }
+      .dshRemoteHostUpdate { flex:none; font-weight:600; }
+      @container host-list (max-width:680px) {
+        .dshRemoteHostList>button>.dshRemoteHostDetails { display:flex; align-items:stretch; gap:2px; }
+        .dshRemoteHostMetadata { display:grid; grid-template-columns:8ch minmax(0,21ch) minmax(0,1fr); gap:2px 12px; }
+      }
+      @container host-details (max-width:360px) {
+        .dshRemoteHostMetadata { grid-template-columns:minmax(0,1fr); }
+        .dshRemoteHostMetadata>span:empty { display:none; }
+      }
       .dshRemoteHostList>button>small {
         flex:0 0 auto; min-width:52px; max-width:45%; display:inline-flex; align-items:center; justify-content:flex-end;
         gap:6px; text-align:end; white-space:nowrap;
