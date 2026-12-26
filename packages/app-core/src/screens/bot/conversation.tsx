@@ -295,7 +295,10 @@ function BotConversationComposerArea({
           sendDisabled={composer.composerSendDisabled}
           compactComposer={compactComposer}
           composerInputMaxHeight={composerInputMaxHeight}
-          onOpenExpand={() => composer.setComposerExpanded(true)}
+          onOpenExpand={() => {
+            composer.setAtQuery(null)
+            composer.setComposerExpanded(true)
+          }}
           onOpenActions={() => {
             Keyboard.dismiss()
             composer.setAtQuery(null)
