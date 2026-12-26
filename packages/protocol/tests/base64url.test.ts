@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fromBase64Url, toBase64Url } from '../src/index.js'
 
@@ -25,10 +26,11 @@ function assertPlainUnpooledUint8Array(out: Uint8Array, expected: Uint8Array): v
 }
 
 describe('protocol base64url codec', () => {
-  afterEach(() => {
+  function restoreCodecGlobals() {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-  })
+  }
+  afterEach(restoreCodecGlobals)
 
   const modes: Array<{ name: string; setup: () => void }> = [
     { name: 'native Buffer fast path', setup: () => {} },
@@ -54,62 +56,56 @@ describe('protocol base64url codec', () => {
     },
   ]
 
-  for (const mode of modes) {
-    describe(mode.name, () => {
-      it('round-trips empty payloads and mod 3 / mod 4 boundary lengths', () => {
-        mode.setup()
-        for (const length of [0, 1, 2, 3, 4]) {
-          const input = makePatternBytes(length)
-          const encoded = toBase64Url(input)
-          expect(encoded).toBe(OriginalBuffer.from(input).toString('base64url'))
-          expect(encoded).not.toMatch(/[+/=]/)
-          const decoded = fromBase64Url(encoded)
-          assertPlainUnpooledUint8Array(decoded, input)
-        }
-      })
-
-      it('encodes sliced Uint8Array views without leaking adjacent backing bytes', () => {
-        mode.setup()
-        const backing = new Uint8Array([0xaa, 0xbb, 0xfb, 0xff, 0xfe, 0x01, 0xcc, 0xdd])
-        const view = backing.subarray(2, 6)
-        const encoded = toBase64Url(view)
-        expect(encoded).toBe(OriginalBuffer.from([0xfb, 0xff, 0xfe, 0x01]).toString('base64url'))
-        const decoded = fromBase64Url(encoded)
-        assertPlainUnpooledUint8Array(decoded, new Uint8Array([0xfb, 0xff, 0xfe, 0x01]))
-      })
-
-      it('round-trips 48 KiB fragments and 1 MiB frames', () => {
-        mode.setup()
-        for (const size of [48 * 1024, 1024 * 1024]) {
-          const input = makePatternBytes(size)
-          const encoded = toBase64Url(input)
-          expect(encoded).toBe(OriginalBuffer.from(input).toString('base64url'))
-          const decoded = fromBase64Url(encoded)
-          assertPlainUnpooledUint8Array(decoded, input)
-        }
-      })
-
-      it('rejects invalid base64url inputs identically', () => {
-        mode.setup()
-        const invalidInputs = [
-          'a',
-          'aaaaa',
-          'ab+c',
-          'ab/c',
-          'abcd=',
-          'ab==',
-          'ab cd',
-          'ab\ncd',
-          'ab\tcd',
-          'ab!c',
-          'ab@c',
-        ]
-        for (const invalid of invalidInputs) {
-          expect(() => fromBase64Url(invalid)).toThrow('Invalid base64url input')
-        }
-      })
-    })
+  function acrossModes(check: () => void) {
+    return runScenarios(modes.map(({ name, setup }) => ({
+      name,
+      run() {
+        setup()
+        check()
+      },
+    })), restoreCodecGlobals)
   }
+
+  it('round-trips padding boundaries, 48 KiB fragments and 1 MiB frames across codecs', () =>
+    acrossModes(() => {
+      for (const size of [0, 1, 2, 3, 4, 48 * 1024, 1024 * 1024]) {
+        const input = makePatternBytes(size)
+        const encoded = toBase64Url(input)
+        expect(encoded, `size ${size}`).toBe(OriginalBuffer.from(input).toString('base64url'))
+        expect(encoded).not.toMatch(/[+/=]/)
+        assertPlainUnpooledUint8Array(fromBase64Url(encoded), input)
+      }
+    }))
+
+  it('encodes sliced Uint8Array views without leaking adjacent backing bytes', () =>
+    acrossModes(() => {
+      const backing = new Uint8Array([0xaa, 0xbb, 0xfb, 0xff, 0xfe, 0x01, 0xcc, 0xdd])
+      const view = backing.subarray(2, 6)
+      const encoded = toBase64Url(view)
+      expect(encoded).toBe(OriginalBuffer.from([0xfb, 0xff, 0xfe, 0x01]).toString('base64url'))
+      const decoded = fromBase64Url(encoded)
+      assertPlainUnpooledUint8Array(decoded, new Uint8Array([0xfb, 0xff, 0xfe, 0x01]))
+    }))
+
+  it('rejects invalid base64url inputs identically', () =>
+    acrossModes(() => {
+      const invalidInputs = [
+        'a',
+        'aaaaa',
+        'ab+c',
+        'ab/c',
+        'abcd=',
+        'ab==',
+        'ab cd',
+        'ab\ncd',
+        'ab\tcd',
+        'ab!c',
+        'ab@c',
+      ]
+      for (const invalid of invalidInputs) {
+        expect(() => fromBase64Url(invalid)).toThrow('Invalid base64url input')
+      }
+    }))
 
   it('exercises the legacy Buffer base64 encoding and decoding path when base64url and btoa/atob are absent', () => {
     vi.spyOn(Buffer, 'isEncoding').mockReturnValue(false)

@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { openURLMock } = vi.hoisted(() => ({
@@ -50,47 +51,44 @@ describe('openSafeExternalUrl', () => {
     openURLMock.mockImplementation(() => Promise.resolve(true))
   })
 
-  it('opens https and http links', () => {
-    expect(openSafeExternalUrl('https://example.com/docs')).toBe(true)
-    expect(openURLMock).toHaveBeenLastCalledWith('https://example.com/docs')
-
-    expect(openSafeExternalUrl('http://example.com')).toBe(true)
-    expect(openURLMock).toHaveBeenLastCalledWith('http://example.com')
+  it('opens supported schemes once with the normalized URL', async () => {
+    const links = [
+      ['https://example.com/docs', 'https://example.com/docs'],
+      ['http://example.com', 'http://example.com'],
+      ['HTTPS://EXAMPLE.COM/A', 'HTTPS://EXAMPLE.COM/A'],
+      ['mailto:dev@example.com', 'mailto:dev@example.com'],
+      ['www.example.com/docs', 'https://www.example.com/docs'],
+      ['   https://example.com   ', 'https://example.com'],
+    ] as const
+    await runScenarios(links.map(([url, expected]) => ({
+      name: JSON.stringify(url),
+      run() {
+        expect(openSafeExternalUrl(url)).toBe(true)
+        expect(openURLMock).toHaveBeenCalledOnce()
+        expect(openURLMock).toHaveBeenCalledWith(expected)
+      },
+    })), () => openURLMock.mockClear())
   })
 
-  it('matches schemes case-insensitively', () => {
-    expect(openSafeExternalUrl('HTTPS://EXAMPLE.COM/A')).toBe(true)
-    expect(openURLMock).toHaveBeenLastCalledWith('HTTPS://EXAMPLE.COM/A')
-  })
-
-  it('opens mailto links', () => {
-    expect(openSafeExternalUrl('mailto:dev@example.com')).toBe(true)
-    expect(openURLMock).toHaveBeenLastCalledWith('mailto:dev@example.com')
-  })
-
-  it('upgrades a bare www host to https', () => {
-    expect(openSafeExternalUrl('www.example.com/docs')).toBe(true)
-    expect(openURLMock).toHaveBeenLastCalledWith('https://www.example.com/docs')
-  })
-
-  it('trims surrounding whitespace', () => {
-    expect(openSafeExternalUrl('   https://example.com   ')).toBe(true)
-    expect(openURLMock).toHaveBeenLastCalledWith('https://example.com')
-  })
-
-  it.each([
-    'javascript:alert(1)',
-    'JavaScript:alert(1)',
-    'data:text/html,<b>x</b>',
-    'vbscript:msgbox(1)',
-    'intent://scan#Intent;scheme=zxing;end',
-    'file:///workspace/src/index.ts',
-    'dsh-session:eyJhIjoxfQ==',
-    '',
-    '    ',
-  ])('rejects %p without calling the opener', (url) => {
-    expect(openSafeExternalUrl(url)).toBe(false)
-    expect(openURLMock).not.toHaveBeenCalled()
+  it('rejects unsafe or empty links without calling the opener', async () => {
+    const blocked = [
+      'javascript:alert(1)',
+      'JavaScript:alert(1)',
+      'data:text/html,<b>x</b>',
+      'vbscript:msgbox(1)',
+      'intent://scan#Intent;scheme=zxing;end',
+      'file:///workspace/src/index.ts',
+      'dsh-session:eyJhIjoxfQ==',
+      '',
+      '    ',
+    ]
+    await runScenarios(blocked.map(url => ({
+      name: JSON.stringify(url),
+      run() {
+        expect(openSafeExternalUrl(url)).toBe(false)
+        expect(openURLMock).not.toHaveBeenCalled()
+      },
+    })), () => openURLMock.mockClear())
   })
 
   it('reports "attempted" and swallows a rejected openURL promise', async () => {
@@ -104,73 +102,59 @@ describe('openSafeExternalUrl', () => {
 })
 
 describe('markdownFilePath', () => {
-  it('keeps workspace-relative paths', () => {
-    expect(markdownFilePath('1000000161.png')).toBe('1000000161.png')
-    expect(markdownFilePath('src/index.ts')).toBe('src/index.ts')
-    expect(markdownFilePath('docs/guide.md')).toBe('docs/guide.md')
+  it('normalizes relative, absolute, file and workspace references', async () => {
+    const paths = [
+      ['1000000161.png', '1000000161.png'],
+      ['src/index.ts', 'src/index.ts'],
+      ['docs/guide.md', 'docs/guide.md'],
+      ['./src/index.ts', 'src/index.ts'],
+      ['docs/My%20File.md', 'docs/My File.md'],
+      ['./docs/a%23b.md', 'docs/a#b.md'],
+      ['src/index.ts?view=raw', 'src/index.ts'],
+      ['src/index.ts#L10', 'src/index.ts'],
+      ['src/index.ts?view=raw#L10', 'src/index.ts'],
+      ['/workspace/src/index.ts', '/workspace/src/index.ts'],
+      ['/home/user/Downloads/My%20File.md#L2', '/home/user/Downloads/My File.md'],
+      ['workspace:src/index.ts#L2', 'src/index.ts'],
+      ['file:///workspace/src/index.ts', '/workspace/src/index.ts'],
+      ['file:///C:/repo/src/index.ts', 'C:/repo/src/index.ts'],
+      ['file:///workspace/My%20File.md', '/workspace/My File.md'],
+      ['C:/repo/src/index.ts', 'C:/repo/src/index.ts'],
+      ['C:/repo/docs/My%20File.md#L3', 'C:/repo/docs/My File.md'],
+    ] as const
+    await runScenarios(paths.map(([href, expected]) => ({
+      name: href,
+      run: () => expect(markdownFilePath(href)).toBe(expected),
+    })))
   })
 
-  it('strips a leading ./', () => {
-    expect(markdownFilePath('./src/index.ts')).toBe('src/index.ts')
-    expect(markdownFilePath('./')).toBeUndefined()
-  })
-
-  it('percent-decodes path segments', () => {
-    expect(markdownFilePath('docs/My%20File.md')).toBe('docs/My File.md')
-    expect(markdownFilePath('./docs/a%23b.md')).toBe('docs/a#b.md')
-  })
-
-  it('rejects malformed percent-encoding', () => {
-    expect(markdownFilePath('docs/%ZZ.md')).toBeUndefined()
-    expect(markdownFilePath('docs/%E0%A4%A.md')).toBeUndefined()
-  })
-
-  it('removes query strings and fragments', () => {
-    expect(markdownFilePath('src/index.ts?view=raw')).toBe('src/index.ts')
-    expect(markdownFilePath('src/index.ts#L10')).toBe('src/index.ts')
-    expect(markdownFilePath('src/index.ts?view=raw#L10')).toBe('src/index.ts')
-  })
-
-  it('returns absolute paths unchanged', () => {
-    expect(markdownFilePath('/workspace/src/index.ts')).toBe('/workspace/src/index.ts')
-    expect(markdownFilePath('/home/user/Downloads/My%20File.md#L2')).toBe('/home/user/Downloads/My File.md')
-    expect(markdownFilePath('workspace:src/index.ts#L2')).toBe('src/index.ts')
-  })
-
-  it('normalizes file: URLs', () => {
-    expect(markdownFilePath('file:///workspace/src/index.ts')).toBe('/workspace/src/index.ts')
-    expect(markdownFilePath('file:///C:/repo/src/index.ts')).toBe('C:/repo/src/index.ts')
-    expect(markdownFilePath('file:///workspace/My%20File.md')).toBe('/workspace/My File.md')
-  })
-
-  it('accepts Windows drive paths without treating them as a scheme', () => {
-    expect(markdownFilePath('C:/repo/src/index.ts')).toBe('C:/repo/src/index.ts')
-    expect(markdownFilePath('C:/repo/docs/My%20File.md#L3')).toBe('C:/repo/docs/My File.md')
-  })
-
-  it('rejects anchors, protocol-relative paths, and empty input', () => {
-    expect(markdownFilePath('#section')).toBeUndefined()
-    expect(markdownFilePath('//host/share/file.md')).toBeUndefined()
-    expect(markdownFilePath('')).toBeUndefined()
-    expect(markdownFilePath('   ')).toBeUndefined()
-  })
-
-  it.each([
-    'file://server/share/a.md',
-    'file:///home/user/%2e%2e/secret.txt',
-    'workspace:/home/user/file.txt',
-    'workspace:../file.txt',
-    '../file.txt',
-    '%2F%2Fserver/share/a.md',
-    'content://host/path',
-    'https://example.com/a.ts',
-    'http://example.com',
-    'mailto:dev@example.com',
-    'data:text/plain,hello',
-    'javascript:alert(1)',
-    'dsh-session:eyJhIjoxfQ==',
-  ])('does not classify %p as a workspace path', (href) => {
-    expect(markdownFilePath(href)).toBeUndefined()
+  it('rejects malformed paths, traversal, authorities and non-file schemes', async () => {
+    const invalid = [
+      './',
+      'docs/%ZZ.md',
+      'docs/%E0%A4%A.md',
+      '#section',
+      '//host/share/file.md',
+      '',
+      '   ',
+      'file://server/share/a.md',
+      'file:///home/user/%2e%2e/secret.txt',
+      'workspace:/home/user/file.txt',
+      'workspace:../file.txt',
+      '../file.txt',
+      '%2F%2Fserver/share/a.md',
+      'content://host/path',
+      'https://example.com/a.ts',
+      'http://example.com',
+      'mailto:dev@example.com',
+      'data:text/plain,hello',
+      'javascript:alert(1)',
+      'dsh-session:eyJhIjoxfQ==',
+    ]
+    await runScenarios(invalid.map(href => ({
+      name: JSON.stringify(href),
+      run: () => expect(markdownFilePath(href)).toBeUndefined(),
+    })))
   })
 })
 
@@ -183,12 +167,19 @@ describe('classifyDshFileType', () => {
 })
 
 describe('decodeSessionMentionUri', () => {
-  it('decodes the JSON-encoded canonical payload', () => {
-    expect(decodeSessionMentionUri(sessionMention('session-id-123'))).toBe('session-id-123')
-  })
-
-  it('decodes base64url payloads without padding', () => {
-    expect(decodeSessionMentionUri(sessionMention('session-id-123', true))).toBe('session-id-123')
+  it('decodes padded, unpadded, Unicode and whitespace-wrapped session IDs', async () => {
+    const ids = [
+      ['canonical', sessionMention('session-id-123'), 'session-id-123'],
+      ['unpadded', sessionMention('session-id-123', true), 'session-id-123'],
+      ['CJK', sessionMention('会话-123'), '会话-123'],
+      ['emoji', sessionMention('séance-émoji-🚀'), 'séance-émoji-🚀'],
+      ['whitespace', `  ${sessionMention('abc')}  `, 'abc'],
+      ['unknown session', sessionMention('does-not-exist'), 'does-not-exist'],
+    ] as const
+    await runScenarios(ids.map(([name, href, expected]) => ({
+      name,
+      run: () => expect(decodeSessionMentionUri(href)).toBe(expected),
+    })))
   })
 
   it('parses the JSON envelope instead of returning the raw payload', () => {
@@ -197,37 +188,16 @@ describe('decodeSessionMentionUri', () => {
     expect(decoded).not.toBe('"abc"')
   })
 
-  it('decodes non-ASCII (UTF-8) session ids', () => {
-    expect(decodeSessionMentionUri(sessionMention('会话-123'))).toBe('会话-123')
-    expect(decodeSessionMentionUri(sessionMention('séance-émoji-🚀'))).toBe('séance-émoji-🚀')
-  })
-
-  it('trims surrounding whitespace', () => {
-    expect(decodeSessionMentionUri(`  ${sessionMention('abc')}  `)).toBe('abc')
-  })
-
-  it.each([
-    'dsh-session:',
-    'dsh-session:   ',
-    'dsh-session:!!!!',
-    'dsh-session:a',
-    'https://example.com',
-    'src/index.ts',
-    '',
-  ])('returns undefined for %p', (href) => {
-    expect(decodeSessionMentionUri(href)).toBeUndefined()
-  })
-
-  it('returns undefined for payloads that are not a JSON string', () => {
-    expect(decodeSessionMentionUri(mentionFromJson('not json'))).toBeUndefined()
-    expect(decodeSessionMentionUri(mentionFromJson('123'))).toBeUndefined()
-    expect(decodeSessionMentionUri(mentionFromJson('null'))).toBeUndefined()
-    expect(decodeSessionMentionUri(mentionFromJson('{"id":"abc"}'))).toBeUndefined()
-    expect(decodeSessionMentionUri(mentionFromJson('""'))).toBeUndefined()
-  })
-
-  it('returns an id that the caller may fail to resolve', () => {
-    expect(decodeSessionMentionUri(sessionMention('does-not-exist'))).toBe('does-not-exist')
+  it('rejects malformed mentions, unrelated links and invalid JSON payloads', async () => {
+    const invalid = [
+      'dsh-session:', 'dsh-session:   ', 'dsh-session:!!!!', 'dsh-session:a',
+      'https://example.com', 'src/index.ts', '',
+      ...['not json', '123', 'null', '{"id":"abc"}', '""'].map(json => mentionFromJson(json)),
+    ]
+    await runScenarios(invalid.map(href => ({
+      name: JSON.stringify(href),
+      run: () => expect(decodeSessionMentionUri(href)).toBeUndefined(),
+    })))
   })
 
   it('returns undefined when the bytes are not valid UTF-8', () => {
@@ -257,13 +227,16 @@ describe('parser linkification', () => {
     ])
   })
 
-  it('does not linkify inline code', () => {
-    expect(collectLinkHrefs('use `https://example.com` here')).toEqual([])
-  })
-
-  it('does not linkify fenced or indented code blocks', () => {
-    expect(collectLinkHrefs('```\nhttps://example.com\n```')).toEqual([])
-    expect(collectLinkHrefs('    https://example.com')).toEqual([])
+  it('does not linkify URLs inside code', async () => {
+    const cases = [
+      ['inline', 'use `https://example.com` here'],
+      ['fenced', '```\nhttps://example.com\n```'],
+      ['indented', '    https://example.com'],
+    ] as const
+    await runScenarios(cases.map(([name, source]) => ({
+      name,
+      run: () => expect(collectLinkHrefs(source)).toEqual([]),
+    })))
   })
 
   it('keeps markdown links inside code fences as code', () => {

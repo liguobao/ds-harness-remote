@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dshWebGrantSchema, dshWebLanGrantSchema } from '../../../packages/protocol/src/dsh-web'
@@ -39,45 +40,57 @@ const grantUrl = 'https://dsh.example/'
 const grant = { url: grantUrl, browserGrant: 'a'.repeat(43), expiresAt: now + 60_000 }
 
 describe('Harmony DSH Web protocol parity', () => {
-  it.each([
-    grant,
-    { ...grant, url: 'https://DSH.example:443' },
-    { ...grant, url: 'https://[2001:db8::1]:8443/' },
-    { ...grant, url: 'https://dsh.example/path' },
-    { ...grant, url: 'https://user@dsh.example/' },
-    { ...grant, url: 'http://dsh.example/' },
-    { ...grant, url: 'https://dsh.example/?query' },
-    { ...grant, browserGrant: 'invalid' },
-    { ...grant, expiresAt: 0 },
-    { ...grant, extra: true },
-  ])('agrees with the shared grant schema for %o', (value) => {
-    const reference = dshWebGrantSchema.safeParse(value)
-    if (reference.success) {
-      const canonical = new URL(reference.data.url)
-      expect(harmony.parseDshWebGrant(value, now)).toMatchObject({
-        url: canonical.href, origin: canonical.origin, browserGrant: reference.data.browserGrant,
-      })
-    } else {
-      expect(() => harmony.parseDshWebGrant(value, now)).toThrow()
-    }
+  it('validates browser grants against the shared schema', async () => {
+    const cases = [
+      { name: 'canonical', value: grant },
+      { name: 'uppercase and default port', value: { ...grant, url: 'https://DSH.example:443' } },
+      { name: 'IPv6', value: { ...grant, url: 'https://[2001:db8::1]:8443/' } },
+      { name: 'path', value: { ...grant, url: 'https://dsh.example/path' } },
+      { name: 'user info', value: { ...grant, url: 'https://user@dsh.example/' } },
+      { name: 'plaintext', value: { ...grant, url: 'http://dsh.example/' } },
+      { name: 'query', value: { ...grant, url: 'https://dsh.example/?query' } },
+      { name: 'invalid grant', value: { ...grant, browserGrant: 'invalid' } },
+      { name: 'expired', value: { ...grant, expiresAt: 0 } },
+      { name: 'unexpected field', value: { ...grant, extra: true } },
+    ]
+    await runScenarios(cases.map(({ name, value }) => ({
+      name,
+      run() {
+        const reference = dshWebGrantSchema.safeParse(value)
+        if (reference.success) {
+          const canonical = new URL(reference.data.url)
+          expect(harmony.parseDshWebGrant(value, now)).toMatchObject({
+            url: canonical.href, origin: canonical.origin, browserGrant: reference.data.browserGrant,
+          })
+        } else {
+          expect(() => harmony.parseDshWebGrant(value, now)).toThrow()
+        }
+      },
+    })))
   })
 
-  it.each([
-    'http://192.168.31.225:8080/',
-    'http://127.0.0.1:8080/',
-    'http://127.0.0.2:8080/',
-    'http://192.168.01.2:8080/',
-    'http://192.168.1.2:80/',
-    'http://192.168.1.2:65536/',
-    'http://8.8.8.8:8080/',
-  ])('matches shared IPv4 grant validation for %s', (url) => {
-    const value = { ...grant, url, sessionId: '01900000-0000-7000-8000-000000000000' }
-    if (URL.canParse(url) && dshWebLanGrantSchema.safeParse(value).success) {
-      expect(harmony.parseDshWebLanGrant(value, now).url).toBe(url)
-      expect(() => harmony.parseDshWebLanGrant({ ...value, expiresAt: now }, now)).toThrow()
-    } else {
-      expect(() => harmony.parseDshWebLanGrant(value, now)).toThrow()
-    }
+  it('validates LAN grants against the shared IPv4 and expiry rules', async () => {
+    const cases = [
+      'http://192.168.31.225:8080/',
+      'http://127.0.0.1:8080/',
+      'http://127.0.0.2:8080/',
+      'http://192.168.01.2:8080/',
+      'http://192.168.1.2:80/',
+      'http://192.168.1.2:65536/',
+      'http://8.8.8.8:8080/',
+    ]
+    await runScenarios(cases.map(url => ({
+      name: url,
+      run() {
+        const value = { ...grant, url, sessionId: '01900000-0000-7000-8000-000000000000' }
+        if (URL.canParse(url) && dshWebLanGrantSchema.safeParse(value).success) {
+          expect(harmony.parseDshWebLanGrant(value, now).url).toBe(url)
+          expect(() => harmony.parseDshWebLanGrant({ ...value, expiresAt: now }, now)).toThrow()
+        } else {
+          expect(() => harmony.parseDshWebLanGrant(value, now)).toThrow()
+        }
+      },
+    })))
   })
 
   it('matches the Android expiry boundary', () => {

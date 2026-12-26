@@ -811,41 +811,53 @@ describe('HostServerConnection', () => {
     await server.stop()
   })
 
-  it('waits for a newer credential revision before resuming after AUTH_INVALID', async () => {
-    const keys = generateKeyPair(new Uint8Array(32).fill(13))
-    let revision = 'rev-1'
-    const api = {
-      baseUrl: 'https://dsh.r2049.cn',
-      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
-      authenticate: vi.fn()
-        .mockRejectedValueOnce(new ServerApiError('AUTH_INVALID', 'stale token', false, 401))
-        .mockResolvedValue({ accessToken: 'renewed-access-token' }),
-      hasUsableStoredAuthorization: vi.fn(async () => true),
-      storedAuthorizationRevision: vi.fn(async () => revision),
-      resetCachedCredentials: vi.fn(),
-    } as unknown as HostServerApi
-    const server = new HostServerConnection(
-      { ...config(), reconnect: { ...config().reconnect, enabled: true } },
-      { schemaVersion: 1, deviceId: 'host-2', name: 'Host', fingerprint: 'HOST', ...keys },
-      { trustedPeer: vi.fn() } as unknown as IdentityStore,
-      api,
-      { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
-      logger(),
-      () => new FakeWebSocket(),
-      undefined, undefined, undefined, undefined, 5,
-    )
+  it('waits for a newer credential revision before resuming rejected authorization', async () => {
+    const failures = [
+      { code: 'AUTH_INVALID', message: 'stale token' },
+      { code: 'TOKEN_EXPIRED', message: 'expired token' },
+    ] as const
+    await runScenarios(failures.map(({ code, message }) => ({
+      name: code,
+      async run() {
+        const keys = generateKeyPair(new Uint8Array(32).fill(13))
+        let revision = 'rev-1'
+        const api = {
+          baseUrl: 'https://dsh.r2049.cn',
+          forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+          authenticate: vi.fn()
+            .mockRejectedValueOnce(new ServerApiError(code, message, false, 401))
+            .mockResolvedValue({ accessToken: 'renewed-access-token' }),
+          hasUsableStoredAuthorization: vi.fn(async () => true),
+          storedAuthorizationRevision: vi.fn(async () => revision),
+          resetCachedCredentials: vi.fn(),
+        } as unknown as HostServerApi
+        const server = new HostServerConnection(
+          { ...config(), reconnect: { ...config().reconnect, enabled: true } },
+          { schemaVersion: 1, deviceId: 'host-2', name: 'Host', fingerprint: 'HOST', ...keys },
+          { trustedPeer: vi.fn() } as unknown as IdentityStore,
+          api,
+          { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
+          logger(),
+          () => new FakeWebSocket(),
+          undefined, undefined, undefined, undefined, 5,
+        )
 
-    server.start()
-    await flush()
-    expect(api.authenticate).toHaveBeenCalledTimes(1)
-    expect(server.lastError()).toBe('AUTH_INVALID')
-    await new Promise(resolve => setTimeout(resolve, 25))
-    expect(api.authenticate).toHaveBeenCalledTimes(1)
+        try {
+          server.start()
+          await flush()
+          expect(api.authenticate).toHaveBeenCalledTimes(1)
+          expect(server.lastError()).toBe(code)
+          await new Promise(resolve => setTimeout(resolve, 25))
+          expect(api.authenticate).toHaveBeenCalledTimes(1)
 
-    revision = 'rev-2'
-    await vi.waitFor(() => expect(api.authenticate).toHaveBeenCalledTimes(2))
-    expect(api.resetCachedCredentials).toHaveBeenCalledTimes(1)
-    await server.stop()
+          revision = 'rev-2'
+          await vi.waitFor(() => expect(api.authenticate).toHaveBeenCalledTimes(2))
+          expect(api.resetCachedCredentials).toHaveBeenCalledTimes(1)
+        } finally {
+          await server.stop()
+        }
+      },
+    })))
   })
 
   it('captures the failed credential revision before external renewal can advance it', async () => {
@@ -914,43 +926,6 @@ describe('HostServerConnection', () => {
       await server.stop()
       await rm(directory, { recursive: true, force: true })
     }
-  })
-
-  it('resumes after TOKEN_EXPIRED once credentials are renewed', async () => {
-    const keys = generateKeyPair(new Uint8Array(32).fill(13))
-    let revision = 'rev-1'
-    const api = {
-      baseUrl: 'https://dsh.r2049.cn',
-      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
-      authenticate: vi.fn()
-        .mockRejectedValueOnce(new ServerApiError('TOKEN_EXPIRED', 'expired token', false, 401))
-        .mockResolvedValue({ accessToken: 'renewed-access-token' }),
-      hasUsableStoredAuthorization: vi.fn(async () => true),
-      storedAuthorizationRevision: vi.fn(async () => revision),
-      resetCachedCredentials: vi.fn(),
-    } as unknown as HostServerApi
-    const server = new HostServerConnection(
-      { ...config(), reconnect: { ...config().reconnect, enabled: true } },
-      { schemaVersion: 1, deviceId: 'host-2', name: 'Host', fingerprint: 'HOST', ...keys },
-      { trustedPeer: vi.fn() } as unknown as IdentityStore,
-      api,
-      { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
-      logger(),
-      () => new FakeWebSocket(),
-      undefined, undefined, undefined, undefined, 5,
-    )
-
-    server.start()
-    await flush()
-    expect(api.authenticate).toHaveBeenCalledTimes(1)
-    expect(server.lastError()).toBe('TOKEN_EXPIRED')
-    await new Promise(resolve => setTimeout(resolve, 25))
-    expect(api.authenticate).toHaveBeenCalledTimes(1)
-
-    revision = 'rev-2'
-    await vi.waitFor(() => expect(api.authenticate).toHaveBeenCalledTimes(2))
-    expect(api.resetCachedCredentials).toHaveBeenCalledTimes(1)
-    await server.stop()
   })
 
   it('does not wait for credential renewal when reconnect is disabled', async () => {
@@ -2070,37 +2045,50 @@ describe('pinned peer identity rotation', () => {
       () => ['harness.api.v1'],
       '0.1.0-rc.8',
     )
-    server.start()
-    await flush()
-    socket.open()
-    await flush()
-    socket.receive(createControlFrame('hello.ack', {
-      protocol: 1,
-      serverVersion: '0.1.0',
-      connectionSessionId: 'control-1',
-      heartbeatIntervalMs: 25_000,
-      maxControlFrameBytes: 65_536,
-      maxRelayFrameBytes: 1_048_576,
-      capabilities: ['transport.relay'],
-    }))
-    await flush()
-    socket.receive(createControlFrame('connect.incoming', {
-      connectionId: 'connection-rotation',
-      clientDeviceId: 'client-1',
-      clientIdentityKey: NEW_KEY,
-      authorization: 'account',
-      preferredTransports: ['relay'],
-    }))
-    await flush()
-    const types = socket.sent.map(frame => (JSON.parse(frame) as { type?: string }).type)
-    return { trustPeer, types }
+    try {
+      server.start()
+      await flush()
+      socket.open()
+      await flush()
+      socket.receive(createControlFrame('hello.ack', {
+        protocol: 1,
+        serverVersion: '0.1.0',
+        connectionSessionId: 'control-1',
+        heartbeatIntervalMs: 25_000,
+        maxControlFrameBytes: 65_536,
+        maxRelayFrameBytes: 1_048_576,
+        capabilities: ['transport.relay'],
+      }))
+      await flush()
+      socket.receive(createControlFrame('connect.incoming', {
+        connectionId: 'connection-rotation',
+        clientDeviceId: 'client-1',
+        clientIdentityKey: NEW_KEY,
+        authorization: 'account',
+        preferredTransports: ['relay'],
+      }))
+      await flush()
+      const types = socket.sent.map(frame => (JSON.parse(frame) as { type?: string }).type)
+      return { trustPeer, types }
+    } finally {
+      await server.stop()
+    }
   }
 
-  it('rejects a stale pinned peer key by default', async () => {
-    const { trustPeer, types } = await rotationHarness({ rotate: false })
-    expect(types).toContain('connect.rejected')
-    expect(types).not.toContain('connect.accepted')
-    expect(trustPeer).not.toHaveBeenCalled()
+  it('rejects stale pins without opt-in or with a different membership', async () => {
+    const cases = [
+      { name: 'rotation disabled', rotate: false },
+      { name: 'cross-membership', rotate: true, descriptorMembershipId: 'membership-OTHER' },
+    ]
+    await runScenarios(cases.map(({ name, ...options }) => ({
+      name,
+      async run() {
+        const { trustPeer, types } = await rotationHarness(options)
+        expect(types).toContain('connect.rejected')
+        expect(types).not.toContain('connect.accepted')
+        expect(trustPeer).not.toHaveBeenCalled()
+      },
+    })))
   })
 
   it('rotates the stale pin for the same membership when opted in', async () => {
@@ -2112,13 +2100,6 @@ describe('pinned peer identity rotation', () => {
       publicKey: NEW_KEY,
       membershipId: 'membership-1',
     }))
-  })
-
-  it('still rejects cross-membership rotation attempts', async () => {
-    const { trustPeer, types } = await rotationHarness({ rotate: true, descriptorMembershipId: 'membership-OTHER' })
-    expect(types).toContain('connect.rejected')
-    expect(types).not.toContain('connect.accepted')
-    expect(trustPeer).not.toHaveBeenCalled()
   })
 })
 

@@ -10,10 +10,17 @@ import { ServerCredentialStore } from '../src/server-credentials.js'
 
 const directories: string[] = []
 
-const cleanupContract1 = async () => {
+const cleanupApiDirectories = async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 }
-afterEach(cleanupContract1)
+afterEach(cleanupApiDirectories)
+
+function apiCases<T extends string>(rows: readonly T[], check: (row: T) => Promise<void>) {
+  return () => runScenarios(rows.map(row => ({
+    name: row || 'production gateway',
+    run: () => check(row),
+  })), cleanupApiDirectories)
+}
 
 describe('HostServerApi', () => {
   it('bypasses an undeletable gateway across failed discovery and failed writes until a new route is saved', async () => {
@@ -160,50 +167,50 @@ describe('HostServerApi', () => {
     ])
   })
 
-  it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn', 'https://issuer.example:7443'])(
-    'caches each Host on the issuing server %s and rediscovers after invalidation', async issuer => {
-      const directory = await mkdtemp(join(tmpdir(), 'dsh-client-discovery-'))
-      directories.push(directory)
-      const primary = 'https://entry.example:7443'
-      const pro = 'https://premium.example.org:8443'
-      const route = (lane: 'standard' | 'pro', base: string) => ({ lane, apiBaseUrl: base,
-        deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
-      const identity = hostIdentity()
-      const store = new ServerCredentialStore(directory)
-      await store.save({ serverUrl: issuer, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
-      const fetcher = vi.fn<typeof fetch>()
-        .mockResolvedValueOnce(json(route('pro', pro)))
-        .mockResolvedValueOnce(json(route('standard', primary)))
-        .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
-        .mockResolvedValueOnce(errorJson('HOST_OFFLINE', 'offline', 409))
-        .mockResolvedValueOnce(errorJson('MEMBERSHIP_REQUIRED', 'no access', 403))
-        .mockResolvedValueOnce(json({ ...route('pro', 'https://untrusted.example'), deviceWsUrl: 'ws://untrusted.example/ws/v1/connect' }))
-        .mockResolvedValueOnce(json({ ...route('pro', pro), deviceWsUrl: 'wss://untrusted.example/ws/v1/connect' }))
-      const api = new ClientServerApi(issuer, store, fetcher)
-      api.bindIdentity(identity)
-      try {
-        const discover = () => api.discoverPeerGateway('target/host')
-        await expect(discover()).resolves.toBe(pro)
-        await expect(discover()).resolves.toBe(pro)
-        expect(fetcher).toHaveBeenCalledTimes(1)
-        api.forgetPeerGateway('target/host', pro)
-        await expect(discover()).resolves.toBe(primary)
-        api.forgetPeerGateway('target/host', pro)
-        await expect(discover()).resolves.toBe(primary)
-        api.forgetPeerGateway('target/host', primary)
-        await expect(discover()).resolves.toBe(issuer)
-        await expect(discover()).rejects.toMatchObject({ code: 'HOST_OFFLINE' })
-        await expect(discover()).rejects.toMatchObject({ code: 'MEMBERSHIP_REQUIRED' })
-        await expect(discover()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
-        await expect(discover()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
-        expect(fetcher.mock.calls).toHaveLength(7)
-        for (const [url, init] of fetcher.mock.calls) {
-          expect(String(url)).toBe(issuer + '/api/v1/routing/hosts/target%2Fhost')
-          expect(init).toMatchObject({ redirect: 'error', cache: 'no-store' })
-          expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token-value')
-        }
-      } finally { api.close() }
-    })
+  const issuers = ['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn', 'https://issuer.example:7443']
+  it('caches each Host on the issuing server and rediscovers after invalidation', apiCases(issuers, async issuer => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-client-discovery-'))
+    directories.push(directory)
+    const primary = 'https://entry.example:7443'
+    const pro = 'https://premium.example.org:8443'
+    const route = (lane: 'standard' | 'pro', base: string) => ({ lane, apiBaseUrl: base,
+      deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    await store.save({ serverUrl: issuer, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json(route('pro', pro)))
+      .mockResolvedValueOnce(json(route('standard', primary)))
+      .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
+      .mockResolvedValueOnce(errorJson('HOST_OFFLINE', 'offline', 409))
+      .mockResolvedValueOnce(errorJson('MEMBERSHIP_REQUIRED', 'no access', 403))
+      .mockResolvedValueOnce(json({ ...route('pro', 'https://untrusted.example'), deviceWsUrl: 'ws://untrusted.example/ws/v1/connect' }))
+      .mockResolvedValueOnce(json({ ...route('pro', pro), deviceWsUrl: 'wss://untrusted.example/ws/v1/connect' }))
+    const api = new ClientServerApi(issuer, store, fetcher)
+    api.bindIdentity(identity)
+    try {
+      const discover = () => api.discoverPeerGateway('target/host')
+      await expect(discover()).resolves.toBe(pro)
+      await expect(discover()).resolves.toBe(pro)
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      api.forgetPeerGateway('target/host', pro)
+      await expect(discover()).resolves.toBe(primary)
+      api.forgetPeerGateway('target/host', pro)
+      await expect(discover()).resolves.toBe(primary)
+      api.forgetPeerGateway('target/host', primary)
+      await expect(discover()).resolves.toBe(issuer)
+      await expect(discover()).rejects.toMatchObject({ code: 'HOST_OFFLINE' })
+      await expect(discover()).rejects.toMatchObject({ code: 'MEMBERSHIP_REQUIRED' })
+      await expect(discover()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(discover()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      expect(fetcher.mock.calls).toHaveLength(7)
+      for (const [url, init] of fetcher.mock.calls) {
+        expect(String(url)).toBe(issuer + '/api/v1/routing/hosts/target%2Fhost')
+        expect(init).toMatchObject({ redirect: 'error', cache: 'no-store' })
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token-value')
+      }
+    } finally { api.close() }
+  }))
 
   it('rediscovers a self-hosted standard assignment and uses its own gateway origin for Host, Client and TURN', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-host-gateway-cache-'))
@@ -248,7 +255,7 @@ describe('HostServerApi', () => {
     } finally { host.close(); client.close() }
   })
 
-  it.each(['', 'test-'])('routes Host, Client and TURN to a validated %sshared gateway and rediscovers on reconnect', async prefix => {
+  it('routes Host, Client and TURN to a validated shared gateway and rediscovers on reconnect', apiCases(['', 'test-'], async prefix => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-shared-discovery-'))
     directories.push(directory)
     const primary = `https://${prefix}dsh.r2049.cn`
@@ -292,7 +299,7 @@ describe('HostServerApi', () => {
         await expect(client.discoverPeerGateway('target')).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
       }
     } finally { host.close(); client.close() }
-  })
+  }))
 
   it('waits to register until account verification succeeds on the issuing Server', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-server-2fa-'))
@@ -950,7 +957,7 @@ describe('HostServerApi', () => {
         },
       ],
       async () => {
-        await cleanupContract1()
+        await cleanupApiDirectories()
       },
     )
   }, 15000)
@@ -1023,7 +1030,7 @@ describe('HostServerApi', () => {
         else expect(await api.listDevices()).toHaveLength(scenario.count)
         expect(fetchMock).toHaveBeenCalledTimes(scenario.bodies.length)
       } finally { api.close() }
-    } })), cleanupContract1)
+    } })), cleanupApiDirectories)
   })
 
   it('refreshes a server-rejected access token once for a read before requiring a login', async () => {
@@ -1307,7 +1314,7 @@ describe('HostServerApi', () => {
         },
       ],
       async () => {
-        await cleanupContract1()
+        await cleanupApiDirectories()
       },
     )
   }, 20000)
@@ -1404,7 +1411,7 @@ it('preserves credentials through gateway failures and recovers on the next atte
       const bodies = fetchMock.mock.calls.map(call => JSON.parse(call[1].body as string))
       expect(bodies.every(body => body.refreshToken === initial.refreshToken)).toBe(true)
     },
-  })), cleanupContract1)
+  })), cleanupApiDirectories)
 })
 
 it('does not treat a 503 authorization-shaped envelope as permanent authorization failure', async () => {
@@ -1471,7 +1478,7 @@ it('retries unstructured authorization responses but preserves explicit protocol
       expect((await api.authenticate(identity)).refreshToken).toBe('recovered-refresh-value')
       expect(fetchMock).toHaveBeenCalledTimes(2)
     } else expect(fetchMock).toHaveBeenCalledTimes(1)
-  } })), cleanupContract1)
+  } })), cleanupApiDirectories)
 })
 
 function deferredSignal() {
@@ -1480,7 +1487,7 @@ function deferredSignal() {
   return { promise, resolve }
 }
 
-it.each(['refresh response', 'disk write'])('clears authorization during a pending %s', async stage => {
+it('clears authorization during a pending refresh response or disk write', apiCases(['refresh response', 'disk write'], async stage => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-clear-refresh-'))
   directories.push(directory)
   const identity = hostIdentity()
@@ -1510,9 +1517,9 @@ it.each(['refresh response', 'disk write'])('clears authorization during a pendi
   await Promise.all([refresh, clearing])
   expect(await new ServerCredentialStore(directory).load(url, identity.deviceId)).toBeUndefined()
   expect(api.currentAuthorization()).toBeUndefined()
-})
+}))
 
-it.each(['logout', 'new identity'])('discards an outstanding stored policy read after %s', async change => {
+it('discards outstanding policy reads on logout or identity change', apiCases(['logout', 'new identity'], async change => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-stale-policy-'))
   directories.push(directory)
   const store = new ServerCredentialStore(directory)
@@ -1541,31 +1548,30 @@ it.each(['logout', 'new identity'])('discards an outstanding stored policy read 
   await loading
   expect(api.pairingHostOnly()).toBe(false)
   expect(api.currentAuthorization()).toBeUndefined()
-})
+}))
 
 describe('Host background authorization', () => {
-  it.each(['credentials_missing', 'server_url_mismatch', 'device_id_mismatch', 'refresh_token_expired'] as const)(
-    'reports %s at both entry points without making a registration request', async reason => {
-      const directory = await mkdtemp(join(tmpdir(), 'dsh-host-auth-'))
-      directories.push(directory)
-      const identity = hostIdentity()
-      const store = new ServerCredentialStore(directory)
-      const serverUrl = 'https://dsh.r2049.cn'
-      if (reason !== 'credentials_missing') {
-        await store.save({
-          serverUrl: reason === 'server_url_mismatch' ? 'https://other.example' : serverUrl,
-          deviceId: reason === 'device_id_mismatch' ? 'other-device' : identity.deviceId,
-          authorizationMethod: 'account',
-          ...tokens({ accessTokenExpiresAt: Date.now() - 1, refreshTokenExpiresAt: Date.now() - 1 }),
-        })
-      }
-      const fetchMock = vi.fn<typeof fetch>()
-      const api = new HostServerApi(serverUrl, store, fetchMock)
-      await expect(api.authenticate(identity)).rejects.toMatchObject({ code: 'ACCOUNT_AUTH_REQUIRED', phase: 'credential_lookup', reason })
-      await expect(api.refreshCredentials('rejected')).rejects.toMatchObject({ code: 'ACCOUNT_AUTH_REQUIRED', phase: 'credential_refresh', reason })
-      expect(fetchMock).not.toHaveBeenCalled()
-    },
-  )
+  const rejections = ['credentials_missing', 'server_url_mismatch', 'device_id_mismatch', 'refresh_token_expired'] as const
+  it('reports credential rejection at both entry points without registration', apiCases(rejections, async reason => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-host-auth-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    const serverUrl = 'https://dsh.r2049.cn'
+    if (reason !== 'credentials_missing') {
+      await store.save({
+        serverUrl: reason === 'server_url_mismatch' ? 'https://other.example' : serverUrl,
+        deviceId: reason === 'device_id_mismatch' ? 'other-device' : identity.deviceId,
+        authorizationMethod: 'account',
+        ...tokens({ accessTokenExpiresAt: Date.now() - 1, refreshTokenExpiresAt: Date.now() - 1 }),
+      })
+    }
+    const fetchMock = vi.fn<typeof fetch>()
+    const api = new HostServerApi(serverUrl, store, fetchMock)
+    await expect(api.authenticate(identity)).rejects.toMatchObject({ code: 'ACCOUNT_AUTH_REQUIRED', phase: 'credential_lookup', reason })
+    await expect(api.refreshCredentials('rejected')).rejects.toMatchObject({ code: 'ACCOUNT_AUTH_REQUIRED', phase: 'credential_refresh', reason })
+    expect(fetchMock).not.toHaveBeenCalled()
+  }))
 
   it('rotates a still-valid refresh token in its final ten seconds', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-host-auth-'))
@@ -1637,7 +1643,7 @@ it('only enrolls an empty installer credential slot and fences concurrent author
   })))
 })
 
-it.each(['logout', 'logout from another instance', 'identity switch'])('discards a registration code response after %s', async change => {
+it('discards a registration code response after logout or identity switch', apiCases(['logout', 'logout from another instance', 'identity switch'], async change => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-stale-grant-'))
   directories.push(directory)
   const store = new ServerCredentialStore(directory)
@@ -1659,9 +1665,9 @@ it.each(['logout', 'logout from another instance', 'identity switch'])('discards
   await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
   expect(api.currentAuthorization()).toBeUndefined()
   expect(await store.load(url, identity.deviceId)).toBeUndefined()
-})
+}))
 
-it.each(['refresh', 'identity replacement'])('fences delayed registration after another instance completes %s', async change => {
+it('fences delayed registration after cross-instance refresh or identity replacement', apiCases(['refresh', 'identity replacement'], async change => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-registration-revision-'))
   directories.push(directory)
   const url = 'https://server.example'
@@ -1687,7 +1693,7 @@ it.each(['refresh', 'identity replacement'])('fences delayed registration after 
   } finally { resume.resolve() }
   await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
   expect(await store.load(url, current.deviceId)).toMatchObject({ refreshToken: 'replacement-refresh-token' })
-})
+}))
 
 it('distinguishes two successful saves even when the Server returns the identical token pair', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-reissued-pair-'))
@@ -1759,7 +1765,7 @@ it('refuses to register a stale identity after another runtime already replaced 
   expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([url + '/api/v1/auth/login'])
 })
 
-it.each(['unchanged', 'replaced'] as const)('keeps the same Host grant boundary while refreshing the authorizing Client (%s)', async state => {
+it('keeps the Host grant boundary while refreshing the authorizing Client', apiCases(['unchanged', 'replaced'] as const, async state => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-owned-role-retry-'))
   directories.push(directory)
   const url = 'https://server.example'
@@ -1786,7 +1792,7 @@ it.each(['unchanged', 'replaced'] as const)('keeps the same Host grant boundary 
     expect(fetcher.mock.calls[1]?.[1]?.headers).toMatchObject({ Authorization: 'Bearer renewed-client-bearer' })
   }
   expect(refreshSource).toHaveBeenCalledOnce()
-})
+}))
 
 it('discards an account recovery when the runtime switches identity during the reset callback', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-recovery-identity-switch-'))
@@ -1808,7 +1814,7 @@ it('discards an account recovery when the runtime switches identity during the r
   expect(await store.load(url, 'stale-recovery-identity')).toBeUndefined()
 })
 
-it.each(['lookup', 'refresh'])('a delayed %s completion cannot replace a newer grant in the runtime cache', async stage => {
+it('a delayed lookup or refresh cannot replace a newer grant in the runtime cache', apiCases(['lookup', 'refresh'], async stage => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-delayed-cache-'))
   directories.push(directory)
   const identity = hostIdentity()
@@ -1832,7 +1838,7 @@ it.each(['lookup', 'refresh'])('a delayed %s completion cannot replace a newer g
   try { await api.authorizeOwnedRole(identity, 'client-bearer-token') } finally { resume.resolve() }
   await pending
   expect(await api.authenticate()).toMatchObject(fresh)
-})
+}))
 
 it('binds Agent invites to the authenticated role and filters account-wide grants by device and expiry', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-share-api-'))

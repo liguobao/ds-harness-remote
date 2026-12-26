@@ -23,15 +23,19 @@ import {
 } from '../src/virtual-history-pagination.js'
 
 describe('CodexVirtualHarness', () => {
-  it.each([
-    { summary: ['Checking files'], content: ['Raw trace'], expected: 'Checking files' },
-    { summary: [], content: ['Raw trace'], expected: 'Raw trace' },
-    { summary: ['Checking files'], expected: 'Checking files' },
-  ])('projects reasoning with $expected as a reasoning block', ({ expected, ...item }) => {
-    expect(itemEvents({ type: 'reasoning', id: 'reasoning-1', ...item }, 1, 1)).toMatchObject([{
-      type: 'assistant/message',
-      data: { message: { content: [{ type: 'reasoning', text: expected }] } },
-    }])
+  it('projects reasoning using the summary before raw content', async () => {
+    const cases = [
+      { name: 'prefer summary', summary: ['Checking files'], content: ['Raw trace'], expected: 'Checking files' },
+      { name: 'empty summary', summary: [], content: ['Raw trace'], expected: 'Raw trace' },
+      { name: 'no content', summary: ['Checking files'], expected: 'Checking files' },
+    ]
+    await runScenarios(cases.map(({ name, expected, ...item }) => ({
+      name,
+      run: () => expect(itemEvents({ type: 'reasoning', id: 'reasoning-1', ...item }, 1, 1)).toMatchObject([{
+        type: 'assistant/message',
+        data: { message: { content: [{ type: 'reasoning', text: expected }] } },
+      }]),
+    })))
   })
 
   it('forwards CodeX workspace files and terminal calls to the Host carrier', async () => {

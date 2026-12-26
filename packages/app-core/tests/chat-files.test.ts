@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import {
   type StagedFile,
@@ -21,41 +22,25 @@ import {
 } from '../src/screens/chat-files'
 
 describe('chat-files utilities', () => {
-  describe('isTextFile', () => {
-    it('detects common code and text file extensions', () => {
-      expect(isTextFile('script.py')).toBe(true)
-      expect(isTextFile('main.ts')).toBe(true)
-      expect(isTextFile('App.tsx')).toBe(true)
-      expect(isTextFile('README.md')).toBe(true)
-      expect(isTextFile('data.json')).toBe(true)
-      expect(isTextFile('config.yaml')).toBe(true)
-      expect(isTextFile('table.csv')).toBe(true)
-      expect(isTextFile('Dockerfile')).toBe(true)
-      expect(isTextFile('Makefile')).toBe(true)
-    })
-
-    it('detects text mime types', () => {
-      expect(isTextFile('unknown', 'text/plain')).toBe(true)
-      expect(isTextFile('unknown', 'application/json')).toBe(true)
-      expect(isTextFile('unknown', 'application/javascript')).toBe(true)
-    })
-
-    it('rejects unsupported binary formats', () => {
-      expect(isTextFile('archive.zip')).toBe(false)
-      expect(isTextFile('program.exe')).toBe(false)
-      expect(isTextFile('audio.mp3')).toBe(false)
-      expect(isTextFile('video.mp4')).toBe(false)
-      expect(isTextFile('file.bin', 'application/octet-stream')).toBe(false)
-    })
-
-    it('keeps playlists as binary even when OEM labels them as text', () => {
-      expect(isTextFile('rec.m3u')).toBe(false)
-      expect(isTextFile('stream.m3u8')).toBe(false)
-      expect(isTextFile('rec.m3u', 'text/plain')).toBe(false)
-      expect(isTextFile('rec.m3u', 'text/uri-list')).toBe(false)
-      expect(isTextFile('playlist', 'audio/x-mpegurl')).toBe(false)
-      expect(isTextFile('playlist', 'application/vnd.apple.mpegurl')).toBe(false)
-    })
+  it('classifies text by extension and MIME type while excluding binary and playlist formats', async () => {
+    const text = ['script.py', 'main.ts', 'App.tsx', 'README.md', 'data.json', 'config.yaml', 'table.csv', 'Dockerfile', 'Makefile']
+    const binary = ['archive.zip', 'program.exe', 'audio.mp3', 'video.mp4', 'rec.m3u', 'stream.m3u8']
+    const cases: Array<[string, boolean, string?]> = [
+      ...text.map((name): [string, boolean] => [name, true]),
+      ...binary.map((name): [string, boolean] => [name, false]),
+      ['unknown', true, 'text/plain'],
+      ['unknown', true, 'application/json'],
+      ['unknown', true, 'application/javascript'],
+      ['file.bin', false, 'application/octet-stream'],
+      ['rec.m3u', false, 'text/plain'],
+      ['rec.m3u', false, 'text/uri-list'],
+      ['playlist', false, 'audio/x-mpegurl'],
+      ['playlist', false, 'application/vnd.apple.mpegurl'],
+    ]
+    await runScenarios(cases.map(([name, expected, mime]) => ({
+      name: mime ? `${name} (${mime})` : name,
+      run: () => expect(isTextFile(name, mime)).toBe(expected),
+    })))
   })
 
   describe('isValidUtf8Text', () => {
@@ -158,24 +143,18 @@ describe('chat-files utilities', () => {
   })
 
   describe('formatUploadedFilesReferencePrompt', () => {
-    it('returns raw text unchanged when files list is empty', () => {
-      expect(formatUploadedFilesReferencePrompt('hello', [])).toBe('hello')
-      expect(formatUploadedFilesReferencePrompt('', [])).toBe('')
-    })
-
-    it('formats single file as @path with leading dot slash stripped', () => {
-      expect(formatUploadedFilesReferencePrompt('Please check this', [{ name: 'test.py', path: './test.py' }]))
-        .toBe('Please check this\n\n@test.py')
-    })
-
-    it('quotes file paths that contain spaces', () => {
-      expect(formatUploadedFilesReferencePrompt('', [{ name: 'my notes.txt', path: './docs/my notes.txt' }]))
-        .toBe('@"docs/my notes.txt"')
-    })
-
-    it('escapes and quotes file paths that contain double quotes', () => {
-      expect(formatUploadedFilesReferencePrompt('', [{ name: 'a" b.txt', path: './a" b.txt' }]))
-        .toBe('@"a\\" b.txt"')
+    it('preserves drafts and escapes single file references', async () => {
+      const cases = [
+        { name: 'text only', text: 'hello', files: [], expected: 'hello' },
+        { name: 'empty draft', text: '', files: [], expected: '' },
+        { name: 'relative path', text: 'Please check this', files: [{ name: 'test.py', path: './test.py' }], expected: 'Please check this\n\n@test.py' },
+        { name: 'spaces', text: '', files: [{ name: 'my notes.txt', path: './docs/my notes.txt' }], expected: '@"docs/my notes.txt"' },
+        { name: 'embedded quote', text: '', files: [{ name: 'a" b.txt', path: './a" b.txt' }], expected: '@"a\\" b.txt"' },
+      ]
+      await runScenarios(cases.map(({ name, text, files, expected }) => ({
+        name,
+        run: () => expect(formatUploadedFilesReferencePrompt(text, files)).toBe(expected),
+      })))
     })
 
     it('joins multiple files with space and falls back to name when path is omitted', () => {

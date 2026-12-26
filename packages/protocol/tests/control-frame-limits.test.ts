@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it } from 'vitest'
 import {
   MAX_CONTROL_FRAME_BYTES,
@@ -27,16 +28,8 @@ describe('Control frame byte limits', () => {
     expect(() => decodeControlFrame(encoded, { maxControlFrameBytes: bytes - 1 })).toThrow('Control frame exceeds')
   })
 
-  it.each([
-    NaN,
-    Infinity,
-    -Infinity,
-    0,
-    -1,
-    128.5,
-    MAX_RELAY_FRAME_BYTES + 0.5,
-    Number.MAX_SAFE_INTEGER + 1,
-  ])('rejects the configured byte limit %s on encode and decode', (limit) => {
+  it('rejects invalid negotiated limits in both directions for Control and Relay', async () => {
+    const limits = [NaN, Infinity, -Infinity, 0, -1, 128.5, MAX_RELAY_FRAME_BYTES + 0.5, Number.MAX_SAFE_INTEGER + 1]
     const control = createControlFrame('ping', { nonce: 'nonce-1' })
     const relay = createControlFrame('relay', {
       connectionId: 'connection-1',
@@ -44,16 +37,20 @@ describe('Control frame byte limits', () => {
       counter: 0,
       ciphertext: 'AQIDBA',
     })
-    const controlLimits = { maxControlFrameBytes: limit }
-    const relayLimits = { maxRelayFrameBytes: limit }
     const invalidLimit = 'Control frame limit is invalid.'
-
-    expect(() => encodeControlFrame(control, controlLimits)).toThrow(invalidLimit)
-    expect(() => decodeControlFrame(encodeControlFrame(control), controlLimits)).toThrow(invalidLimit)
-    expect(() => encodeControlFrame(relay, relayLimits)).toThrow(invalidLimit)
-    expect(() => decodeControlFrame(encodeControlFrame(relay), relayLimits)).toThrow(invalidLimit)
-    expect(() => encodeRelayDataFrame(relay, relayLimits)).toThrow(invalidLimit)
-    expect(() => decodeRelayDataFrame(encodeRelayDataFrame(relay), relayLimits)).toThrow(invalidLimit)
+    await runScenarios(limits.map(limit => ({
+      name: String(limit),
+      run() {
+        const controlLimits = { maxControlFrameBytes: limit }
+        const relayLimits = { maxRelayFrameBytes: limit }
+        expect(() => encodeControlFrame(control, controlLimits)).toThrow(invalidLimit)
+        expect(() => decodeControlFrame(encodeControlFrame(control), controlLimits)).toThrow(invalidLimit)
+        expect(() => encodeControlFrame(relay, relayLimits)).toThrow(invalidLimit)
+        expect(() => decodeControlFrame(encodeControlFrame(relay), relayLimits)).toThrow(invalidLimit)
+        expect(() => encodeRelayDataFrame(relay, relayLimits)).toThrow(invalidLimit)
+        expect(() => decodeRelayDataFrame(encodeRelayDataFrame(relay), relayLimits)).toThrow(invalidLimit)
+      },
+    })))
   })
 
   it('uses the separate Relay limit', () => {

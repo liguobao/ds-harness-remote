@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { HarnessRemoteBridge, dispatchCommandForHost } from '../src/harness-remote-bridge.js'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { RemoteClientCore } from '@ds-harness-remote/client-core'
@@ -142,49 +143,33 @@ describe('Remote attachment upload', () => {
     expect(handler).toHaveBeenCalledOnce()
   })
 
-  it.each([404, 405])('rejects the first remote upload when status returns %i', async status => {
-    const original = vi.fn(async () => new Response('', { status }))
-    await expect(createRemoteUploadFetch(original, base)(base + 'api/session/uploadFileBinary?sessionId=s',
-      { method: 'POST', body: 'file' })).rejects.toThrow(`HTTP ${status}`)
-    expect(original).toHaveBeenCalledOnce()
-  })
-  it.each([404, 405])('rejects a plugin route answered %i once the status was remote', async status => {
-    const original = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body))
-      expect(String(input)).toContain('/ds-harness-remote/')
-      if (body.method === 'status') {
-        return Response.json({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { mode: 'remote', connected: true, target: { deviceId: 'host-1' } } } })
-      }
-      return new Response('', { status })
-    }) as unknown as typeof fetch
-    const upload = createRemoteUploadFetch(original, base)
-    // A swallowed failure here would surface upstream as `HTTP 200` with an empty body.
-    await expect(upload(`${base}api/session/uploadFileBinary?sessionId=s&mediaType=image/png`, { method: 'POST', body: new Uint8Array([1, 2, 3]) }))
-      .rejects.toThrow(`Remote upload control failed (HTTP ${status}).`)
-    expect(original).toHaveBeenCalledTimes(2)
-  })
-  it.each([404, 405])('stays closed when the control route answers %i after a remote upload', async status => {
-    let gone = false
-    const passthroughs: string[] = []
-    const original = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (!url.includes('/ds-harness-remote/')) {
-        passthroughs.push(url)
-        return new Response('local-response')
-      }
-      const body = JSON.parse(String(init?.body))
-      if (body.method === 'status') {
-        if (gone) return new Response('', { status })
-        return Response.json({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { mode: 'remote', connected: true, target: { deviceId: 'host-1' } } } })
-      }
-      return Response.json({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { status: 200, json: { ok: true } } } })
-    }) as unknown as typeof fetch
-    const upload = createRemoteUploadFetch(original, base)
-    await upload(`${base}api/session/uploadFileBinary?sessionId=s&name=a.txt`, { method: 'POST', body: 'x' })
-    gone = true
-    // Once a remote Host was observed, a 404/405 is that route going away — never a local upload.
-    await expect(upload(`${base}api/session/uploadFileBinary?sessionId=s&name=a.txt`, { method: 'POST', body: 'x' }))
-      .rejects.toThrow(`Remote upload control failed (HTTP ${status}).`)
-    expect(passthroughs.filter(url => url.includes('uploadFileBinary'))).toHaveLength(0)
+  it('never falls back to a local upload when a control route disappears', async () => {
+    const cases = [
+      { stage: 'initial status', query: '', body: 'file', methods: ['status'] },
+      { stage: 'upload', query: '&mediaType=image/png', body: new Uint8Array([1, 2, 3]), methods: ['status', 'plugin.route'] },
+      { stage: 'subsequent status', query: '&name=a.txt', body: 'x', methods: ['status', 'plugin.route', 'status'] },
+    ]
+    await runScenarios(cases.flatMap(({ stage, query, body, methods }) => [404, 405].map(status => ({
+      name: `${stage} HTTP ${status}`,
+      async run() {
+        const calls: string[] = []
+        const original = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          expect(String(input)).toContain('/ds-harness-remote/')
+          const { method, rpcId } = JSON.parse(String(init?.body))
+          calls.push(method)
+          if (calls.length === methods.length) return new Response('', { status })
+          const value = method === 'status'
+            ? { mode: 'remote', connected: true, target: { deviceId: 'host-1' } }
+            : { status: 200, json: { ok: true } }
+          return Response.json({ type: 'server-response', rpcId, result: { ok: true, value } })
+        })
+        const upload = createRemoteUploadFetch(original as unknown as typeof fetch, base)
+        const send = () => upload(base + 'api/session/uploadFileBinary?sessionId=s' + query, { method: 'POST', body })
+        if (stage === 'subsequent status') expect((await send()).status).toBe(200)
+        await expect(send()).rejects.toThrow(`Remote upload control failed (HTTP ${status}).`)
+        expect(original).toHaveBeenCalledTimes(methods.length)
+        expect(calls).toEqual(methods)
+      },
+    }))))
   })
 })
