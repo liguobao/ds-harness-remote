@@ -46,6 +46,7 @@ function confirmShareForCreatedSession() {
 }
 
 export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
+  visible,
   inline,
   hasBottomInset,
   errorBannerVisible,
@@ -641,6 +642,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   )
 
   const selectedSessionId = store.selected?.sessionId
+  const animateRunning = visible && !reduceMotion
   const renderItem = useCallback(
     ({ item, section, index }: { item: RemoteSession; section: DrawerSection; index: number }) => {
       const activeDrag = dragState
@@ -672,6 +674,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           isFirstInCard={index === 0 && (prefs.groupBy === 'list' || (!section.title && colors.outlineWidth > 0))}
           isLastInCard={index === section.data.length - 1 && !hasFooter}
           attentionStatus={attentionStatus}
+          animateRunning={attentionStatus === 'running' && animateRunning}
           scheme={scheme}
           isPinned={isPinned}
           isArchived={isHarness && store.archivedSet.has(item.sessionId)}
@@ -695,6 +698,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     },
     [
       store.attentionStatusBySession,
+      animateRunning,
       scheme,
       selectedSessionId,
       prefs.groupBy,

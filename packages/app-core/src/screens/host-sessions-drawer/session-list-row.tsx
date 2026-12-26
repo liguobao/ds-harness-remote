@@ -1,14 +1,59 @@
-import { memo } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { memo, useEffect, useRef } from 'react'
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
-import { spacing } from '../../ui/theme'
+import { hexToRgba, mixHexColors, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { OfficialMenuIcons } from '../../ui/official-menu-icons'
 import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
 import type { DrawerStyles } from './types'
+
+const RunningRing = memo(function RunningRing({
+  color,
+  style,
+}: {
+  color: string
+  style: DrawerStyles['statusSpinnerRing']
+}) {
+  const spin = useRef(new Animated.Value(0)).current
+
+  useEffect(() => {
+    spin.setValue(0)
+    const loop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 850,
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    )
+    loop.start()
+    return () => {
+      loop.stop()
+    }
+  }, [spin])
+
+  const rotate = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  })
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          borderColor: hexToRgba(color, 0.24),
+          borderTopColor: color,
+          transform: [{ rotate }],
+        },
+      ]}
+    />
+  )
+})
 
 export interface SessionListRowProps {
   item: RemoteSession
@@ -22,6 +67,7 @@ export interface SessionListRowProps {
   isFirstInCard: boolean
   isLastInCard: boolean
   attentionStatus?: AttentionStatus
+  animateRunning: boolean
   scheme: Parameters<typeof attentionStatusVisual>[2]
   isPinned: boolean
   isArchived: boolean
@@ -54,6 +100,7 @@ export const SessionListRow = memo(function SessionListRow({
   isFirstInCard,
   isLastInCard,
   attentionStatus,
+  animateRunning,
   scheme,
   isPinned,
   isArchived,
@@ -75,8 +122,10 @@ export const SessionListRow = memo(function SessionListRow({
 }: SessionListRowProps) {
   const { highContrast } = useTheme()
   const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
+  const isUrgent = attentionStatus === 'waiting_approval' || attentionStatus === 'failed_unread'
   const titleStyle = StyleSheet.flatten([
     styles.sessionText,
+    status !== undefined && !isSelected && !isArchived && styles.sessionTextActive,
     isSelected && styles.sessionTextSelected,
     isArchived && styles.archivedText,
   ])
@@ -105,6 +154,7 @@ export const SessionListRow = memo(function SessionListRow({
         outlinedGroup && isLastInCard && styles.groupedSessionBottom,
         isLastInCard && styles.sessionRowCardBottom,
         depth > 0 && { paddingLeft: spacing.lg + spacing.xs + depth * 14 },
+        isUrgent && !isSelected && !isDragging && status && { backgroundColor: mixHexColors(status.bg, colors.card, scheme === 'dark' ? 0.55 : 0.65) },
         isSelected && styles.sessionRowSelected,
         pressed && styles.pressedBg,
         isDragging && styles.sessionRowDragging,
@@ -112,8 +162,23 @@ export const SessionListRow = memo(function SessionListRow({
         dropBelow && styles.dropTargetBelow,
       ]}
     >
+      {status && <View pointerEvents="none" style={[styles.statusAccentBar, { backgroundColor: status.border }]} />}
       <View style={styles.statusIndicatorSlot}>
-        {status && <status.Icon size={13} color={status.fg} strokeWidth={2.2} />}
+        {status && (
+          <View
+            style={[
+              styles.statusBadge,
+              {
+                backgroundColor: status.bg,
+                borderColor: highContrast ? status.border : hexToRgba(status.border, 0.45),
+              },
+            ]}
+          >
+            {animateRunning
+              ? <RunningRing color={status.fg} style={styles.statusSpinnerRing} />
+              : <status.Icon size={12} color={status.fg} strokeWidth={2.4} />}
+          </View>
+        )}
       </View>
       <Text style={titleStyle} numberOfLines={1}>
         {displayTitle}
