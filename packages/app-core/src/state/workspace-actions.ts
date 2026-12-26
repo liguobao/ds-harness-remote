@@ -16,10 +16,10 @@ import { mergeCodexTitle } from './codex-session-state'
 import { codexPermissionPreset, createCodexWorkspace, loadCodexCatalog, withCodexPermission } from '../services/codex'
 import { createAcpWorkspace } from '../services/cursor'
 import type { AndroidRemoteRuntime } from '../services/remote-runtime'
-import { saveFavoriteWorkspaces, saveRecentWorkspaces } from '../services/storage'
 import type { RemoteSession, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
 import type { AppState, StoreAccess } from './store-state'
+import { AccountEffects } from './account-effects'
 
 interface WorkspaceAccess extends StoreAccess {
   connection: AndroidRemoteRuntime
@@ -28,7 +28,7 @@ interface WorkspaceAccess extends StoreAccess {
   reconcileCodexSession?(session: RemoteSession, previousSelected?: RemoteSession): void
 }
 
-export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream, reconcileCodexSession }: WorkspaceAccess): Pick<AppState,
+export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream, reconcileCodexSession }: WorkspaceAccess, effects = new AccountEffects()): Pick<AppState,
   'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostCreateDirectory' | 'hostListDirectory' | 'workspaceCreate'> {
   let mutationGeneration = 0
   let refreshGeneration = 0
@@ -55,23 +55,16 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
     } catch { /* ignore partial mock environments */ }
   }
 
-  function clearDeletedShortcuts(target: WorkspaceView | undefined): void {
+  async function clearDeletedShortcuts(target: WorkspaceView | undefined): Promise<void> {
     const device = get().selectedDevice
     if (!target || !device) return
     const stableKey = workspaceStableKey(target, device.platform)
     const matchesTarget = (item: { deviceId: string; key: string; workspaceId: string }) =>
       item.deviceId === device.deviceId && (item.key === stableKey || item.workspaceId === target.workspaceId)
-    const nextFavorites = get().favoriteWorkspaces.filter(item => !matchesTarget(item))
-    const nextRecent = get().recentWorkspaces.filter(item => !matchesTarget(item))
-    const favChanged = nextFavorites.length !== get().favoriteWorkspaces.length
-    const recentChanged = nextRecent.length !== get().recentWorkspaces.length
-    if (!favChanged && !recentChanged) return
-    set({
-      ...(favChanged ? { favoriteWorkspaces: nextFavorites } : {}),
-      ...(recentChanged ? { recentWorkspaces: nextRecent } : {}),
-    })
-    if (favChanged) void Promise.resolve(saveFavoriteWorkspaces?.(nextFavorites)).catch(() => undefined)
-    if (recentChanged) void Promise.resolve(saveRecentWorkspaces?.(nextRecent)).catch(() => undefined)
+    // The remote mutation already succeeded: keep its local cleanup across
+    // reauthentication, but never write into a different shortcut owner.
+    const current = effects.captureCommittedShortcutOwner(get)
+    await effects.run(() => effects.pruneCommittedShortcuts({ get, set }, item => !matchesTarget(item), current))
   }
 
   function captureConnection() {
@@ -333,8 +326,8 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
               : state.sessionModels,
             busyAction: undefined,
           }))
-          clearDeletedShortcuts(target)
           persistCatalogNow()
+          await clearDeletedShortcuts(target)
           return true
         }
         const proxy = scope.bind(() => connection.requireProxy())
@@ -348,8 +341,8 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           pinnedSessionIds: (state.pinnedSessionIds ?? []).filter(id => !sessionIds.has(id)),
           busyAction: undefined,
         }))
-        clearDeletedShortcuts(target)
         persistCatalogNow()
+        await clearDeletedShortcuts(target)
         return true
       } catch (error) {
         if (!scope.current()) return false
@@ -419,44 +412,58 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       const device = get().selectedDevice
       if (device === undefined) return false
       const key = workspaceStableKey(workspace, device.platform)
-      const current = get().favoriteWorkspaces
-      const existing = current.some(item => item.deviceId === device.deviceId && item.key === key)
-      const next = existing
-        ? current.filter(item => !(item.deviceId === device.deviceId && item.key === key))
-        : [...current, {
-          deviceId: device.deviceId,
-          deviceName: device.name,
-          key,
-          workspaceId: workspace.workspaceId,
-          backend: workspace.backend ?? 'harness',
-          title: workspace.title,
-          path: workspace.path,
-          addedAt: Date.now(),
-        }]
-      try {
-        await saveFavoriteWorkspaces(next)
-      } catch (error) {
-        set({ error: friendlyError(error) })
-        return existing
-      }
-      set({ favoriteWorkspaces: next })
-      triggerSelectionHaptic()
-      return !existing
+      const valid = effects.capture()
+      return effects.run(async () => {
+        if (!valid() || !effects.allowsHost(device.deviceId)) return false
+        const current = get().favoriteWorkspaces.filter(item => effects.allowsHost(item.deviceId))
+        const existing = current.some(item => item.deviceId === device.deviceId && item.key === key)
+        const next = existing
+          ? current.filter(item => !(item.deviceId === device.deviceId && item.key === key))
+          : [...current, {
+            deviceId: device.deviceId,
+            deviceName: get().devices?.find(item => item.deviceId === device.deviceId)?.name ?? device.name,
+            key,
+            workspaceId: workspace.workspaceId,
+            backend: workspace.backend ?? 'harness',
+            title: workspace.title,
+            path: workspace.path,
+            addedAt: Date.now(),
+          }]
+        try {
+          await effects.writeShortcuts('favorites', next, set)
+        } catch (error) {
+          if (valid()) {
+            const message = friendlyError(error)
+            if (effects.needsShortcutCleanup('favorites')) effects.reportShortcutCleanupError(message)
+            set({ error: message })
+          }
+          return existing
+        }
+        if (valid()) triggerSelectionHaptic()
+        return !existing
+      })
     },
 
     async removeFavoriteWorkspace(deviceId, key) {
-      const current = get().favoriteWorkspaces
-      const next = current.filter(item => !(item.deviceId === deviceId && item.key === key))
-      if (next.length === current.length) return false
-      try {
-        await saveFavoriteWorkspaces(next)
-      } catch (error) {
-        set({ error: friendlyError(error) })
-        return false
-      }
-      set({ favoriteWorkspaces: next })
-      triggerSelectionHaptic()
-      return true
+      const valid = effects.capture()
+      return effects.run(async () => {
+        if (!valid()) return false
+        const current = get().favoriteWorkspaces
+        const next = current.filter(item => effects.allowsHost(item.deviceId) && !(item.deviceId === deviceId && item.key === key))
+        if (next.length === current.length) return false
+        try {
+          await effects.writeShortcuts('favorites', next, set)
+        } catch (error) {
+          if (valid()) {
+            const message = friendlyError(error)
+            if (effects.needsShortcutCleanup('favorites')) effects.reportShortcutCleanupError(message)
+            set({ error: message })
+          }
+          return false
+        }
+        if (valid()) triggerSelectionHaptic()
+        return true
+      })
     },
 
     async openFavoriteWorkspaceSession(key) {

@@ -56,6 +56,7 @@ describe('trusted device reconciliation', () => {
             ] }),
           }
           const result = await reconcileTrustedDevices(api, trusted)
+          expect(result.memberDeviceIds).toEqual(['host-1'])
           expect(result.missingTrustedDeviceIds).toEqual(['revoked-host'])
           expect(result.devices).toEqual([
             expect.objectContaining({
@@ -101,6 +102,7 @@ describe('trusted device reconciliation', () => {
           }
           const result = await reconcileTrustedDevices(api, trusted)
           expect(result.devices).toEqual([])
+          expect(result.memberDeviceIds).toEqual(['host-1'])
           expect(result.missingTrustedDeviceIds).toEqual([])
           expect(result.keyMismatchDeviceIds).toEqual(['host-1'])
         },
@@ -132,6 +134,22 @@ describe('trusted device reconciliation', () => {
               trusted: false,
             }),
           ])
+        },
+      },
+      {
+        name: 'keeps unavailable memberships without granting them a routable descriptor',
+        run: async () => {
+          const pinned: RemoteDevice = {
+            deviceId: 'unavailable', name: 'Host', platform: 'linux',
+            identityKey: 'pin', membershipId: 'member', online: false, trusted: true,
+          }
+          const result = await reconcileTrustedDevices({
+            deviceDirectory: async () => ({ items: [], unavailableDeviceIds: ['unavailable'] }),
+          }, [pinned])
+          expect(result.memberDeviceIds).toEqual(['unavailable'])
+          expect(result.unavailableDeviceIds).toEqual(['unavailable'])
+          expect(result.missingTrustedDeviceIds).toEqual([])
+          expect(result.devices).toEqual([])
         },
       },
       {

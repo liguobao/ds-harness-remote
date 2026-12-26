@@ -1376,13 +1376,53 @@ describe('session restore state machine', () => {
     }
   })
 
+  it('restores a conversation before an unrelated account network operation completes without stale Host writes', async () => {
+    await runScenarios([false, true].map(disconnect => ({ name: disconnect ? 'retired route' : 'current route', run: async () => {
+      const baseUrl = 'https://primary.example'
+      useAppStore.setState({ config: { baseUrl } as never, identity: {} as never })
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const removeAccountDevice = vi.fn(async () => {
+        await gate
+        throw new Error('unrelated Host removal failed')
+      })
+      authenticate.mockResolvedValue({
+        api: { removeAccountDevice, discoverHostGateway: vi.fn(async () => 'https://remote.example.com') },
+        credentials: { accessToken: 'synthetic' },
+      })
+      const forgetting = useAppStore.getState().forgetDevice('unrelated')
+      await vi.waitFor(() => expect(removeAccountDevice).toHaveBeenCalledOnce())
+      let outcome: boolean | undefined
+      const reconnecting = useAppStore.getState().reconnect().then(value => { outcome = value; return value })
+      try {
+        // Session recovery must finish while the account queue still owns a network request.
+        await vi.waitFor(() => expect(outcome).toBe(true))
+        expect(proxy.sessionHistory).toHaveBeenCalledOnce()
+        expect(useAppStore.getState().connection.phase).toBe('connected')
+        expect(storage.saveLastConnectedDeviceId).not.toHaveBeenCalled()
+        if (disconnect) await useAppStore.getState().disconnect()
+      } finally {
+        release()
+        await Promise.all([forgetting, reconnecting])
+      }
+      // Drain the queue through its public API before checking deferred side effects.
+      await useAppStore.getState().forgetDevice('another-unrelated')
+      if (disconnect) expect(storage.saveLastConnectedDeviceId).not.toHaveBeenCalled()
+      else {
+        expect(storage.saveLastConnectedDeviceId).toHaveBeenCalledOnce()
+        expect(storage.saveLastConnectedDeviceId).toHaveBeenCalledWith('host')
+        expect(useAppStore.getState().lastConnectedDeviceId).toBe('host')
+      }
+    } })), prepareScenario1)
+  })
+
   it('does not reopen a conversation when disconnect wins the final reconnect await', async () => {
     useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
     let finish!: () => void
     const saving = new Promise<void>(resolve => { finish = resolve })
-    storage.saveLastConnectedDeviceId.mockReturnValueOnce(saving)
+    storage.saveLanSuccess.mockReturnValueOnce(saving)
     const reconnecting = useAppStore.getState().reconnect()
-    await vi.waitFor(() => expect(storage.saveLastConnectedDeviceId).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(storage.saveLanSuccess).toHaveBeenCalledOnce())
     const disconnecting = useAppStore.getState().disconnect()
     expect(useAppStore.getState().selectedDevice).toBeUndefined()
     finish()
