@@ -1,5 +1,6 @@
 import { compactPageBoundary } from '@ds-harness-remote/protocol'
 import {
+  CODEX_THREAD_LIST_SOURCE_KINDS,
   codexSubagentActivity,
   codexThreadSubagent,
   deriveCodexCwdWorkspaces,
@@ -598,17 +599,41 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
   const threads = new Map<string, Record<string, unknown>>()
   const seen = new Set<string>()
   let cursor: string | undefined
+  let useStateDbOnly = true
+  let includeSourceKinds = true
   for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
-    const result = record(await client.request('thread/list', {
+    // Omitting modelProviders restricts local App Server history to the
+    // current provider. The default view also hides writer-locked threads
+    // and non-vscode lineages; read the state db and request every lineage.
+    // CODEX_UPSTREAM_ERROR is generic, so on first-page rejection degrade in
+    // stages: drop state-db paging, then the filled lineage default. Never
+    // mix cursor families: fallbacks apply to the first page only and stay
+    // in effect for the rest of this scan.
+    const attempt = () => client.request('thread/list', {
       limit: PAGE_LIMIT,
-      // Omitting this filter restricts local App Server history to the
-      // current provider. Keep the default interactive source filter.
       modelProviders: [],
+      ...(includeSourceKinds ? { sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] } : {}),
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,
       ...(cursor === undefined ? {} : { cursor }),
-    }))
+      ...(useStateDbOnly ? { useStateDbOnly: true } : {}),
+    })
+    let response: unknown
+    try {
+      response = await attempt()
+    } catch (error) {
+      if (cursor !== undefined || !isCodexUpstreamError(error)) throw error
+      useStateDbOnly = false
+      try {
+        response = await attempt()
+      } catch (secondError) {
+        if (!isCodexUpstreamError(secondError)) throw secondError
+        includeSourceKinds = false
+        response = await attempt()
+      }
+    }
+    const result = record(response)
     if (!Array.isArray(result.data)) throw new Error(strings.runtime.codexInvalidResponse)
     for (const value of result.data) {
       const thread = record(value)
@@ -716,6 +741,10 @@ function isProjectListUnavailable(error: unknown): boolean {
     || code === 'METHOD_NOT_FOUND'
     || code === 'CODEX_UPSTREAM_ERROR'
     || error.message.includes('The requested Codex method is not available over Remote.')
+}
+
+function isCodexUpstreamError(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'CODEX_UPSTREAM_ERROR'
 }
 
 function containsPath(root: string, candidate: string): boolean {

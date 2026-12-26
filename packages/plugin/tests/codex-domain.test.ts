@@ -188,6 +188,26 @@ describe('CodexRemoteDomain', () => {
     await domain.close()
   })
 
+  it('fills the full lineage filter for peer thread lists without forcing state-db paging', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    try {
+      await domain.call('connection-1', { method: 'thread/list', params: {} })
+      const implicit = app.calls.find(call => call.method === 'thread/list')?.params
+      expect(implicit).toMatchObject({
+        sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+      })
+      expect(implicit).not.toHaveProperty('useStateDbOnly')
+      await domain.call('connection-1', { method: 'thread/list', params: { useStateDbOnly: true } })
+      const explicit = app.calls.filter(call => call.method === 'thread/list').at(-1)?.params
+      expect(explicit).toMatchObject({ useStateDbOnly: true })
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('enforces CodeX workspace authority for thread and project operations', async () => {
     await runScenarios(
       [
