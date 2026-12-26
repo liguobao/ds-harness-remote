@@ -1,16 +1,16 @@
 # Workspace backend artwork
 
-The Host plugin uses locally bundled official artwork in `packages/plugin/src/client/icons.ts`. All workspace icons occupy a 22 × 22 CSS-pixel box and retain their original aspect ratio. DSH uses blue and CodeX uses blue-purple in the workspace list. Other monochrome artwork follows the current text color; color artwork retains its original colors. Custom ACP adapters use a generic terminal glyph because they do not declare brand artwork.
+The Host plugin uses locally bundled official artwork in `packages/plugin/src/client/icons.ts`. All workspace icons occupy a 22 × 22 CSS-pixel box and retain their original aspect ratio. DSH uses blue and CodeX uses blue-purple in the workspace list. Cursor uses its official silver-gray 2.5D artwork and Pi uses its official three-color artwork. Copilot is tinted with GitHub Purple 3 (`#B870FF`); OpenCode uses a muted warm-gray treatment (`#B7B1B1` / `#5A5858`). Other color artwork retains its original colors. Custom ACP adapters use a generic terminal glyph because they do not declare brand artwork.
 
 | Backend | Official source | Asset |
 | --- | --- | --- |
-| Cursor | [Brand guidelines](https://cursor.com/brand) | `General Logos/Cube/SVG/CUBE_2D_DARK.svg` from the linked brand kit; original geometry with theme-dependent fill |
+| Cursor | [Brand guidelines](https://cursor.com/brand) | `General Logos/Cube/SVG/CUBE_25D.svg` from the linked brand kit; original geometry and fills |
 | Antigravity | [Press assets](https://antigravity.google/press/) | `antigravity-symbol-full-color.svg`, unchanged |
-| Pi | [Official website](https://pi.dev/) | `pi/logo/monochrome-on-light/pi-logo-monochrome-on-light.svg` from the linked press kit; original geometry with theme-dependent fill |
-| OpenCode | [Official website](https://opencode.ai/) | Header symbol (`viewBox="0 0 240 300"`); original geometry, theme-dependent outer fill and muted inner fill |
+| Pi | [Official website](https://pi.dev/) | `pi/logo/on-dark/pi-logo-on-dark.svg` from the linked press kit; original geometry and fills |
+| OpenCode | [Official website](https://opencode.ai/) | Header symbol (`viewBox="0 0 240 300"`); original geometry, muted warm-gray outer and inner fills |
 | Hermes | [Official website](https://hermesagent.com/) | Official site's `assets/hermes-agent/icon.png`, unchanged |
 | Kimi | [Official CLI repository](https://github.com/MoonshotAI/kimi-cli/blob/main/web/public/logo.png) | `web/public/logo.png`, unchanged |
-| Copilot | [GitHub Octicons](https://github.com/primer/octicons/blob/main/icons/copilot-24.svg) | `copilot-24.svg`; original geometry with theme-dependent fill |
+| Copilot | [GitHub Octicons](https://github.com/primer/octicons/blob/main/icons/copilot-24.svg) | `copilot-24.svg`; original geometry, tinted with Purple 3 from the [official GitHub palette](https://brand.github.com/foundations/color) |
 | Claude | [Official website icon](https://claude.com/icon.svg) | `icon.svg`, unchanged |
 
 DSH uses official `FishLogo.tsx` geometry (see `harness-logo.ts` for source and license). CodeX uses the official `codex.svg` supplied by the ChatGPT desktop app (see `codex-logo.ts`). Artwork remains owned by its respective brand owners; its inclusion identifies the corresponding backend.
