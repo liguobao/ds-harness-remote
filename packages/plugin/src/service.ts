@@ -1,6 +1,6 @@
 import { agentShareRouter } from './agent-share.js'
 import { PluginStreamPeer } from './plugin-stream.js'
-import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY } from '@ds-harness-remote/protocol'
+import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY, workspaceUploadRelayMaxCapability } from '@ds-harness-remote/protocol'
 import { DshWebLanPeer } from './dsh-web-lan.js'
 import { DshWebPeer, type DshWebRuntime } from './dsh-web-host.js'
 import { HostAttentionTracker } from './attention-tracker.js'
@@ -329,7 +329,7 @@ export class HostPluginRuntime {
             this.attention.createHarnessBridgeObserver(),
             this.sessionListCache,
             this.turnDiff,
-            { mode: context.transportMode, member: context.memberRelayUpload },
+            { mode: context.transportMode, member: context.memberRelayUpload, maxUploadBytes: context.maxUploadBytes },
             this.readArchivedSessionIds,
             undefined,
             () => this.remoteRpcAllowlist,
@@ -379,7 +379,7 @@ export class HostPluginRuntime {
           threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
           lookupHarnessSessionRoot,
-        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload)
+        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload, context.maxUploadBytes)
       const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
         peerGateway,
         () => harnessSessionGeneration(this.harnessVersion) === 'v3',
@@ -397,7 +397,7 @@ export class HostPluginRuntime {
         this.logger,
         undefined,
         harnessRemote,
-        () => this.transportCapabilities(peerGateway, context.memberRelayUpload?.()),
+        () => this.transportCapabilities(peerGateway, context.memberRelayUpload?.(), context.maxUploadBytes?.()),
         codex,
         cursor,
         // Handles and their lifetime belong to this connection; only policy is shared.
@@ -941,9 +941,11 @@ export class HostPluginRuntime {
     return capabilities
   }
 
-  private async transportCapabilities(gateway?: LocalTypertGateway, memberRelayUpload = false): Promise<string[]> {
+  private async transportCapabilities(gateway?: LocalTypertGateway, memberRelayUpload = false, maxUploadBytes?: number): Promise<string[]> {
     const capabilities = this.hostCapabilities()
     if (memberRelayUpload) capabilities.push(MEMBER_RELAY_UPLOAD_CAPABILITY)
+    const relayMax = maxUploadBytes === undefined ? undefined : workspaceUploadRelayMaxCapability(maxUploadBytes)
+    if (relayMax !== undefined) capabilities.push(relayMax)
     if (gateway?.supportsCarrier !== true) return capabilities
     let result: Awaited<ReturnType<LocalTypertGateway['dispatch']>>
     try {

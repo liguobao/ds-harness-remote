@@ -4,7 +4,7 @@ import type { ServerResponse } from 'node:http'
 import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
 import { parseCodexSessionId } from './codex/session-id.js'
 import { uploadRemoteBuffer } from './remote-file-upload.js'
-import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
+import { formatWorkspaceUploadBytes, workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { withLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
 import { AgentAcpClient, CodexRemoteClient } from '@ds-harness-remote/client-core'
@@ -48,7 +48,8 @@ import { codexImageDimensions } from './codex/codex-image-codec.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostWebServerLike } from './control-route.js'
 import { registerControlRoute } from './control-route.js'
-import { harnessSessionGeneration } from './harness-version.js'
+import { legacyDesktopTarget } from './harness-carrier-compat.js'
+import { harnessSessionGeneration, hasWorkspaceLocation } from './harness-version.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import { uuidV7 } from './ids.js'
 import type { SafeLogger } from './logging.js'
@@ -1391,17 +1392,19 @@ export class ClientModeRuntime {
       const sessionId = payload.sessionId
       const data = typeof payload.data === 'string' ? payload.data : undefined
       const mode = remote.client.getStats().mode
-      const limit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload)
+      const limit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload, remote.features.maxUploadBytes)
       if (typeof sessionId !== 'string' || (virtual === this.codexVirtual && !parseCodexSessionId(sessionId)) || data === undefined
         || (request.endpoint !== 'file' && request.endpoint !== 'image')) {
         throw new ClientModeError('INVALID_MESSAGE', 'The remote upload is invalid.')
       }
       const checkSize = (oversized: boolean) => {
         if (!oversized) return
-        const size = limit === 1024 ** 3 ? '1 GiB' : `${limit / 1024 ** 2} MiB`
-        const tiers = mode === 'Relay' || mode === 'TURN'
-          ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.' : ''
-        throw new UploadSizeError(limit, mode === 'Relay' || mode === 'TURN', `The file exceeds the current upload limit of ${size}.${tiers}`)
+        const size = formatWorkspaceUploadBytes(limit)
+        const relay = (mode === 'Relay' || mode === 'TURN') && remote.features.maxUploadBytes === undefined
+        const tiers = relay
+          ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.'
+          : ''
+        throw new UploadSizeError(limit, relay, `The file exceeds the current upload limit of ${size}.${tiers}`)
       }
       checkSize(data.length > Math.ceil(limit / 3) * 4)
       const assertCurrent = () => {
@@ -1461,7 +1464,7 @@ export class ClientModeRuntime {
     this.clientAuthRequired = false
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
     const gateway = this.remoteTypertGateway(remote)
-    this.gatewaySwitch.selectRemote(withLocalMentions(gateway), undefined, target)
+    this.gatewaySwitch.selectRemote(withLocalMentions(hasWorkspaceLocation(remote.harnessVersion) ? gateway : legacyDesktopTarget(gateway)), undefined, target)
     this.recoverable = remote
   }
 
@@ -1540,7 +1543,7 @@ export class ClientModeRuntime {
   private selectVirtualTarget(virtual: CodexVirtualHarness | AcpVirtualHarness, remote: ConnectedRemote): void {
     this.recoverable = undefined
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    const selected = withLocalMentions(virtual, {
+    const selected = withLocalMentions(legacyDesktopTarget(virtual), {
       remote,
       resolveRoot: (sessionId, signal) => virtual.assertDesktopUploadSession(sessionId, signal),
       assertCurrent: () => {

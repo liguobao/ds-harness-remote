@@ -14,6 +14,7 @@ import {
   AGENT_SHARE_SCOPE,
   agentShareLeaseSchema,
   ATTENTION_SIGNAL_CAPABILITY,
+  MAX_WORKSPACE_UPLOAD_BYTES,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_PREVIOUS_LEG_DRAIN_MS,
   PROTOCOL_VERSION,
@@ -91,6 +92,7 @@ export type WebSocketFactory = (url: string) => WebSocketLike
 
 interface PendingTunnel {
   memberUploadExpiresAt?: number
+  maxUploadBytes?: number
   recoveryTicket?: string
   relayRecoveryTicket?: string
   lease?: ControlLease
@@ -870,6 +872,12 @@ export class HostServerConnection {
   }
 
   private async handleConnectIncoming(payload: ConnectIncomingPayload, issuedAt: number): Promise<void> {
+    // Each connection attempt has a unique ID, even for the same device.
+    // A repeated frame must not destroy a live channel or orphan its sockets.
+    if (this.tunnels.has(payload.connectionId)) {
+      this.logger.warn('duplicate incoming connection ignored', { connectionId: shortId(payload.connectionId) })
+      return
+    }
     const sourceSocket = this.socket
     if (payload.fastLan && (!this.canUseWebRtc() || !this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY)
       || !this.negotiatedCapabilities.includes('transport.lan') || !payload.preferredTransports.includes('lan')
@@ -880,10 +888,6 @@ export class HostServerConnection {
     let peer: Pick<TrustedPeer, 'deviceId' | 'publicKey'>
     let membershipId: string | undefined
     let share: AgentShareLease | undefined
-    if (this.tunnels.has(payload.connectionId)) {
-      this.sendControl('connect.rejected', { connectionId: payload.connectionId })
-      return
-    }
     if (payload.authorization === 'agent-share') {
       if (!this.negotiatedCapabilities.includes(AGENT_SHARE_CAPABILITY)
         || payload.scope !== AGENT_SHARE_SCOPE || !payload.grantId || !payload.leaseExpiresAt) {
@@ -969,6 +973,7 @@ export class HostServerConnection {
     })
     const tunnel: PendingTunnel = {
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
+      maxUploadBytes: payload.maxUploadBytes,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : undefined,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : undefined,
       connectionId: payload.connectionId,
@@ -1009,10 +1014,17 @@ export class HostServerConnection {
 
   private async handleHandshake(payload: SecureHandshakePayload): Promise<void> {
     const tunnel = this.tunnels.get(payload.connectionId)
-    if (tunnel !== undefined
-      && tunnel.channel !== undefined
-      && payload.targetDeviceId === this.identity.deviceId
-      && payload.step === 1) {
+    if (payload.targetDeviceId !== this.identity.deviceId || payload.step !== 1) {
+      throw new ControlConnectionError('SECURE_CHANNEL_FAILED', 'Noise IK handshake is not valid for this connection.')
+    }
+    if (tunnel === undefined) {
+      // A peer may disconnect while its first handshake is still queued.
+      // No matching tunnel means no authentication or reply, not a failure
+      // of the shared control socket and its other established tunnels.
+      this.logger.warn('stale secure handshake ignored', { connectionId: shortId(payload.connectionId) })
+      return
+    }
+    if (tunnel.channel !== undefined) {
       // A queued Relay/WebRTC fallback can deliver the initiator's first
       // handshake again after the authenticated channel is already ready.
       // It belongs to this exact tunnel, so ignore it without taking the
@@ -1022,9 +1034,6 @@ export class HostServerConnection {
         peerDeviceId: shortId(tunnel.peer.deviceId),
       })
       return
-    }
-    if (tunnel === undefined || payload.targetDeviceId !== this.identity.deviceId || payload.step !== 1) {
-      throw new ControlConnectionError('SECURE_CHANNEL_FAILED', 'Noise IK handshake is not valid for this connection.')
     }
     const awaitingRelayData = tunnel.transport === 'relay' && tunnel.relayAssignment !== undefined && !tunnel.dataReady
     if ((tunnel.transport === 'negotiating' && (tunnel.rtc !== undefined || tunnel.relayAssignment !== undefined))
@@ -1070,24 +1079,7 @@ export class HostServerConnection {
       if (this.tunnels.get(tunnel.connectionId) !== tunnel) return
       this.notifyTunnelClosed(tunnel)
       this.tunnels.delete(tunnel.connectionId)
-      clearTimeout(tunnel.shareCloseTimer)
-      tunnel.share?.stop()
-      tunnel.lease?.stop()
-      try {
-        await tunnel.rtc?.close()
-        for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => undefined)
-        tunnel.drainingRtcs?.clear()
-      } catch (error) {
-        this.logger.warn('remote connection RTC cleanup failed', {
-          connectionId: shortId(tunnel.connectionId), reason: diagnosticReason(error),
-        })
-      }
-      tunnel.abortDataSocketOpen?.()
-      tunnel.relayPacer?.close()
-      const dataSocket = tunnel.dataSocket
-      tunnel.dataSocket = undefined
-      tunnel.dataReady = false
-      dataSocket?.close()
+      await this.closeTunnelTransport(tunnel)
     }, mode, !allowTransportUpgrade ? undefined : (publishEvent: (message: RemoteMessage) => Promise<void>): TransportUpgradeHost => new TransportUpgradeHost({
       connectionId: tunnel.connectionId,
       peerDeviceId: tunnel.peer.deviceId,
@@ -1178,9 +1170,18 @@ export class HostServerConnection {
       logger: this.logger,
     }))
     tunnel.channel = channel
-    if (tunnel.share) await this.connections.accept(channel, tunnel.share)
-    else await this.connections.accept(channel)
-    if (this.tunnels.get(tunnel.connectionId) !== tunnel || (tunnel.share && !tunnel.share.valid())) return
+    const sourceSocket = this.socket
+    try {
+      if (tunnel.share) await this.connections.accept(channel, tunnel.share)
+      else await this.connections.accept(channel)
+    } catch (error) {
+      if (this.socket !== sourceSocket || this.tunnels.get(tunnel.connectionId) !== tunnel) return
+      throw error
+    }
+    // Registration can wait behind another peer. Never send step 2 or start
+    // a recovery lease after the data channel or control socket was retired.
+    if (sourceSocket?.readyState !== 1 || this.socket !== sourceSocket || this.tunnels.get(tunnel.connectionId) !== tunnel) return
+    if (tunnel.share && !tunnel.share.valid()) return
     // Publish the responder handshake only after the channel is registered.
     // The Client starts its first RPC as soon as step 2 arrives; sending the
     // reply earlier lets WebRTC deliver that RPC while tunnel.channel is still
@@ -1452,8 +1453,11 @@ export class HostServerConnection {
       tunnel.transport = 'relay'
       tunnel.transportMode = undefined
       await rtc?.close()
-      if (!await this.attachRelayDataSocket(tunnel)) return
-      await this.resumePendingHandshake(tunnel)
+      // relay.ready arrives on the assigned data socket and may take up
+      // to 15 seconds. Keep servicing control pings, cancellations and new
+      // connects in the meantime. handleHandshake queues step 1 until ready.
+      if (tunnel.relayAssignment !== undefined) void this.finishRelayHandshake(tunnel)
+      else await this.resumePendingHandshake(tunnel)
       return
     }
     if (tunnel.rtc === undefined) {
@@ -1563,6 +1567,7 @@ export class HostServerConnection {
       })
     }
     void this.resumePendingHandshake(tunnel).catch(error => {
+      if (this.tunnels.get(tunnel.connectionId) !== tunnel) return
       this.logger.warn('pending secure handshake failed', {
         connectionId: shortId(tunnel.connectionId),
         reason: diagnosticReason(error),
@@ -1621,10 +1626,15 @@ export class HostServerConnection {
       })
     }
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel !== undefined || tunnel.transport !== 'relay') return
-    if (!await this.attachRelayDataSocket(tunnel)) return
+    await this.finishRelayHandshake(tunnel)
+  }
+
+  private async finishRelayHandshake(tunnel: PendingTunnel): Promise<void> {
     try {
+      if (!await this.attachRelayDataSocket(tunnel)) return
       await this.resumePendingHandshake(tunnel)
     } catch (handshakeError) {
+      if (this.tunnels.get(tunnel.connectionId) !== tunnel) return
       this.logger.warn('pending secure handshake failed', {
         connectionId: shortId(tunnel.connectionId),
         reason: diagnosticReason(handshakeError),
@@ -1645,8 +1655,9 @@ export class HostServerConnection {
         peerDeviceId: shortId(tunnel.peer.deviceId),
         reason: diagnosticReason(error),
       })
+      const sourceSocket = this.socket
       await this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
-      if (this.socket?.readyState === 1) {
+      if (sourceSocket?.readyState === 1 && this.socket === sourceSocket && !this.tunnels.has(tunnel.connectionId)) {
         try {
           this.sendControl('error', {
             code: 'CONNECTION_FAILED',
@@ -1860,23 +1871,49 @@ export class HostServerConnection {
     try { this.sendControl('connection.lease.close', { connectionId: tunnel.connectionId }) } catch { /* local cleanup proceeds */ }
   }
 
+  private async closeTunnelTransport(tunnel: PendingTunnel): Promise<void> {
+    tunnel.iceRequest?.controller.abort()
+    clearTimeout(tunnel.shareCloseTimer)
+    tunnel.share?.stop()
+    tunnel.lease?.stop()
+    tunnel.abortDataSocketOpen?.()
+    tunnel.relayPacer?.close()
+    const dataSocket = tunnel.dataSocket
+    tunnel.dataSocket = undefined
+    tunnel.dataReady = false
+    try {
+      dataSocket?.close()
+    } catch (error) {
+      this.logger.warn('remote connection Relay cleanup failed', {
+        connectionId: shortId(tunnel.connectionId),
+        reason: diagnosticReason(error),
+      })
+    }
+    // A failed close on one leg must not skip any other transports, the
+    // authenticated channel, or the rest of the controller's cleanup.
+    const transports = new Set(tunnel.drainingRtcs)
+    tunnel.drainingRtcs?.clear()
+    if (tunnel.rtc !== undefined) transports.add(tunnel.rtc)
+    await Promise.all([...transports].map(async rtc => {
+      try {
+        await rtc.close()
+      } catch (error) {
+        this.logger.warn('remote connection RTC cleanup failed', {
+          connectionId: shortId(tunnel.connectionId),
+          reason: diagnosticReason(error),
+        })
+      }
+    }))
+  }
+
   private async dropTunnels(): Promise<void> {
     const tunnels = [...this.tunnels.values()]
     this.tunnels.clear()
     await Promise.all(tunnels.map(async tunnel => {
-      tunnel.iceRequest?.controller.abort()
-      clearTimeout(tunnel.shareCloseTimer)
-      tunnel.share?.stop()
-      tunnel.lease?.stop()
-      tunnel.abortDataSocketOpen?.()
-      tunnel.relayPacer?.close()
-      if (tunnel.rtc !== undefined) await tunnel.rtc.close()
-      const dataSocket = tunnel.dataSocket
-      tunnel.dataSocket = undefined
-      tunnel.dataReady = false
-      dataSocket?.close()
+      const closing = this.closeTunnelTransport(tunnel)
       if (tunnel.channel !== undefined) await tunnel.channel.close()
       else tunnel.noise.destroy()
+      await closing
     }))
     await this.connections.close()
   }
@@ -1890,26 +1927,9 @@ export class HostServerConnection {
     if (tunnel === undefined) return
     this.notifyTunnelClosed(tunnel)
     this.tunnels.delete(connectionId)
-    clearTimeout(tunnel.shareCloseTimer)
-    tunnel.iceRequest?.controller.abort()
-    tunnel.share?.stop()
-    tunnel.lease?.stop()
-    tunnel.abortDataSocketOpen?.()
-    tunnel.relayPacer?.close()
-    try {
-      await tunnel.rtc?.close()
-      for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => undefined)
-      tunnel.drainingRtcs?.clear()
-    } catch (error) {
-      this.logger.warn('remote connection RTC cleanup failed', {
-        connectionId: shortId(connectionId),
-        reason: diagnosticReason(error),
-      })
-    }
-    const dataSocket = tunnel.dataSocket
-    tunnel.dataSocket = undefined
-    tunnel.dataReady = false
-    dataSocket?.close()
+    // closeConnection removes the old channel synchronously by ID. Start
+    // it before awaiting RTC shutdown so it can never evict a later reuse.
+    const closing = this.closeTunnelTransport(tunnel)
     if (tunnel.channel !== undefined) {
       try {
         const closed = detail === undefined
@@ -1926,6 +1946,7 @@ export class HostServerConnection {
     } else {
       tunnel.noise.destroy()
     }
+    await closing
   }
 
   private async readStoredAuthorizationRevision(): Promise<StoredAuthorizationRevision> {
@@ -2060,6 +2081,7 @@ const LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024
 
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   get memberRelayUpload(): boolean { return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now() }
+  get maxUploadBytes(): number | undefined { return this.tunnel.maxUploadBytes }
   private readonly sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes)
   readonly security
   readonly peerDeviceId: string
@@ -2255,6 +2277,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   }
 
   onMessage(handler: (message: RemoteMessage) => void): () => void {
+    if (this.closed) throw new Error('Secure channel closed before registration')
     this.handlers.add(handler)
     return () => this.handlers.delete(handler)
   }
@@ -2469,7 +2492,12 @@ function requireConnectIncoming(value: unknown): ConnectIncomingPayload {
   const payload = requireObject(value)
   if (typeof payload.connectionId !== 'string' || typeof payload.clientDeviceId !== 'string'
     || typeof payload.clientIdentityKey !== 'string' || (payload.authorization !== 'account' && payload.authorization !== 'agent-share')
-    || !Array.isArray(payload.preferredTransports)) {
+    || !Array.isArray(payload.preferredTransports)
+    || (payload.maxUploadBytes !== undefined
+      && (typeof payload.maxUploadBytes !== 'number'
+        || !Number.isSafeInteger(payload.maxUploadBytes)
+        || payload.maxUploadBytes <= 0
+        || payload.maxUploadBytes > MAX_WORKSPACE_UPLOAD_BYTES))) {
     throw new ControlConnectionError('INVALID_MESSAGE', 'connect.incoming payload is invalid.')
   }
   return payload as unknown as ConnectIncomingPayload

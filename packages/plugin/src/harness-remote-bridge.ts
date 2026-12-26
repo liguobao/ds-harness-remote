@@ -34,7 +34,8 @@ import {
 } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-policy.js'
-import { harnessSessionGeneration, hasModelsNamespace, sessionPageEndpoint } from './harness-version.js'
+import { collectSessionSearch, localFileArgs, localLocation } from './harness-carrier-compat.js'
+import { hasWorkspaceLocation, harnessSessionGeneration, hasModelsNamespace, sessionPageEndpoint } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
 import { assertAllowedWorkspacePath, inspectWorkspacePath } from './workspace-path-guard.js'
@@ -119,6 +120,7 @@ const directoryListSchema = z.object({
   path: z.string().min(1).max(4096).optional(),
 }).strict()
 const workspaceSearchPayloadSchema = z.object({ args: z.object({
+  location: localLocation.optional(),
   workspaceFileScopeId: z.string().min(1),
   request: z.object({
     query: z.string(),
@@ -161,6 +163,7 @@ const SESSION_LIST_INVALIDATING_EVENTS = new Set([
 ])
 
 const unaryOnlyCalls = [
+  'session/search',
   'actionCards/act',
   'cuaAccess/animationsAvailable',
   'cuaAccess/previewAvailable',
@@ -176,7 +179,8 @@ const unaryOnlyCalls = [
   'subagents/interruptByUser',
   'subagents/selectModelByUser',
 ]
-const core03Streams = [
+const streamOnlyCalls = [
+  'session/searchStream',
   'cuaAccess/sessionApps',
   'mcpManager/watch',
   'sessionAutoResume/watch',
@@ -196,7 +200,7 @@ function requiresLocalCuaConsent(frame: Record<string, unknown>): boolean {
 /** Fixed Typert Remote subset exposed to authenticated peers. */
 export const HARNESS_REMOTE_ALLOWLIST = [
   ...unaryOnlyCalls,
-  ...core03Streams,
+  ...streamOnlyCalls,
   '$events',
   '$events/result',
   'agentPresets/list',
@@ -274,7 +278,6 @@ export const HARNESS_REMOTE_ALLOWLIST = [
   'session/initializeDefaultModel',
   'session/workspacePathApplications',
   'session/rename',
-  'session/search',
   'session/selectModel',
   'session/updateQueue',
   'sessionReferenceResolver/candidates',
@@ -432,7 +435,7 @@ export class HarnessRemoteBridge {
   private readonly lifetime = new AbortController()
   readonly workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true, { additional: false }),
-    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
+    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.(), this.workspaceReadTransport?.maxUploadBytes?.()),
     (office, args) => this.call({ endpoint: office + '/render', payload: { args: { ...args, priority: 'foreground' } } }, true, { additional: false }),
   )
   private readonly streams = new Map<string, ActiveRemoteStream>()
@@ -463,7 +466,7 @@ export class HarnessRemoteBridge {
     private readonly forwardedEventsObserver?: HarnessForwardedEventsObserver,
     private readonly sessionListCache?: HostSessionListCache,
     private readonly turnDiff?: TurnDiffLifecycleObserver,
-    private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
+    private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean; maxUploadBytes?: () => number | undefined },
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
     private hive?: HiveHost,
     private readonly additionalAllowedEndpoints?: () => Pick<ReadonlySet<string>, 'has'>,
@@ -509,7 +512,7 @@ export class HarnessRemoteBridge {
       return this.gateway.dispatch(params.endpoint, { args }, signal)
     }
     this.assertAllowed(params.endpoint)
-    if (core03Streams.includes(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this endpoint.')
+    if (streamOnlyCalls.includes(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this endpoint.')
     if (params.endpoint === 'actionCards/act') await this.checkCardAction(params.payload)
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this terminal endpoint.')
     if (params.endpoint === 'speech/follow') throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this speech endpoint.')
@@ -556,12 +559,16 @@ export class HarnessRemoteBridge {
       }
       params = { ...params, payload: { args } }
     }
+    if (params.endpoint.startsWith('workspaceFiles/') && params.endpoint !== 'workspaceFiles/search') {
+      params = { ...params, payload: localFilePayload(params.endpoint, params.payload) }
+    }
     await this.checkPluginManagement(params.endpoint, params.payload)
     const reservation = params.endpoint.startsWith('terminal/') ? this.terminal.check(params.endpoint, params.payload) : undefined
     let codexResult: TypertRpcResult | undefined
     if (this.codexWorkspace !== undefined) {
       try {
         codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(60_000))
+        if (codexResult !== undefined) this.completeWorkspaceResponseGuard(params, codexResult)?.()
       } catch (error) {
         // Release failed allocations only after their process cleanup succeeds.
         if (reservation !== undefined) {
@@ -626,10 +633,19 @@ export class HarnessRemoteBridge {
       nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal)
       if (params.endpoint === 'workspaceFiles/search') {
         const search = workspaceSearchPayloadSchema.parse(nativePayload)
-        if (!await this.resolveWorkspaceRootForSession(search.args.workspaceFileScopeId, signal)) {
+        const workspace = await this.resolveWorkspaceRootForSession(search.args.workspaceFileScopeId, signal)
+        if (!workspace) {
           throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The workspace is unavailable.', 'authority-unavailable')
         }
-        nativePayload = search
+        const { location, ...args } = search.args
+        const directory = location === undefined ? '.' : await this.verifyWorkspacePathContainment(
+          workspace.root, location.path, params.endpoint, workspace.cwd, false, false,
+        )
+        const located = hasWorkspaceLocation(this.harnessVersion)
+        if (!located && directory !== '.') {
+          throw new RpcError('FEATURE_NOT_SUPPORTED', 'Directory-scoped search requires WorkspaceLocation.')
+        }
+        nativePayload = { args: located ? { ...args, path: resolve(workspace.root, directory) } : args }
       } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint))
         && isMessageFilePath(typertArgsEnvelope(record(nativePayload)).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal)
@@ -742,7 +758,7 @@ export class HarnessRemoteBridge {
       const wireResult = normalizeWorkspaceBinaryResult(params.endpoint,
         this.compactHistoryEnabled && ['session/page', 'session/events', 'session/history', 'subagent/history'].includes(params.endpoint)
           ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== 'session/events') : filteredResult, binaryWorkspaceRead)
-      this.completeWorkspaceResponseGuard(params, wireResult)?.()
+      this.completeWorkspaceResponseGuard({ ...params, payload: nativePayload }, wireResult)?.()
       return reservation === undefined ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation)
     } catch (error) {
       if (promptSessionId !== undefined) {
@@ -779,6 +795,10 @@ export class HarnessRemoteBridge {
     nativePayload: unknown,
     signal: AbortSignal,
   ): Promise<TypertRpcResult> {
+    if (hasWorkspaceLocation(this.harnessVersion)) {
+      if (endpoint === 'session/search') return collectSessionSearch(this.gateway, nativePayload, signal)
+      if (endpoint.startsWith('workspaceFiles/')) nativePayload = locatedFilePayload(nativePayload)
+    }
     if (endpoint === 'session/initializeDefaultModel' || endpoint === 'models/initializeDefaultModel') {
       // Select the native endpoint before invoking the mutation. Any failure is final.
       const nativeEndpoint = hasModelsNamespace(this.harnessVersion)
@@ -897,18 +917,27 @@ export class HarnessRemoteBridge {
 
   private completeWorkspaceResponseGuard(request: HarnessRemoteCallParams, response: TypertRpcResult): (() => void) | undefined {
     const office = OFFICE_RENDER_ENDPOINTS.has(request.endpoint)
-    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(typertArgsEnvelope(record(request.payload))))) return
+    const args = typertArgsEnvelope(record(request.payload))
+    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(args))) return
+    // Before Harness 0.2.2, a path-based readBytes call without an explicit
+    // range is rewritten into a bounded 4 MiB window, so its total file size
+    // must not be treated as a complete-read quota check.
+    if (request.endpoint === 'workspaceFiles/readBytes' && !isDshV022OrNewer(this.harnessVersion)
+      && this.resolveWorkspaceRoot !== undefined && !this.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return
     if (!response.ok || !isJsonRecord(response.value)) return
     const { data } = response.value
     if (typeof data !== 'string' && !isBinary(data)) return
-    const bytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    const dataBytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    const reportedBytes = typeof response.value.bytes === 'number' && Number.isSafeInteger(response.value.bytes) && response.value.bytes >= 0
+      ? response.value.bytes : 0
+    const bytes = Math.max(dataBytes, reportedBytes)
     return () => this.assertCompleteWorkspaceReadSize(bytes, office)
   }
 
   private assertCompleteWorkspaceReadSize(bytes: number, office = false): void {
     const mode = this.workspaceReadTransport?.mode?.()
     const member = this.workspaceReadTransport?.member?.()
-    const networkLimit = workspaceUploadMaxBytes(mode, member)
+    const networkLimit = workspaceUploadMaxBytes(mode, member, this.workspaceReadTransport?.maxUploadBytes?.())
     const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit)
     if (bytes > limit) {
       throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
@@ -985,17 +1014,21 @@ export class HarnessRemoteBridge {
     this.streams.set(params.streamId, { controller, hive: hive !== undefined })
     let source: AsyncIterable<unknown>
     try {
-      let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion)
+      const localPayload = localFilePayload(params.endpoint, params.payload)
+      let payload = normalizeWorkspaceChangesPayload(params.endpoint, localPayload, this.harnessVersion)
       const messageFileWatch = params.endpoint === 'workspaceFiles/changes' && isMessageFilePath(typertArgsEnvelope(record(payload)).path)
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal)
       }
-      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
+      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, localPayload, signal)
       if (virtualSource === undefined && params.endpoint === 'workspaceFiles/changes' && !messageFileWatch
         && this.resolveWorkspaceRoot !== undefined) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal)
       }
       signal.throwIfAborted()
+      if (!virtualSource && params.endpoint === 'workspaceFiles/changes' && hasWorkspaceLocation(this.harnessVersion)) {
+        payload = locatedFilePayload(payload)
+      }
       source = virtualSource ?? await (params.endpoint === 'terminal/follow' && this.terminalCarrier !== undefined
           ? this.terminalCarrier.open(params.payload, signal)
           : this.gateway.open(params.endpoint, payload, signal))
@@ -1477,7 +1510,7 @@ export class HarnessRemoteBridge {
     }
 
     signal.throwIfAborted()
-    const verifiedPath = external ? resolve(root, safeRel) : safeRel
+    const verifiedPath = external || hasWorkspaceLocation(this.harnessVersion) ? resolve(root, safeRel) : safeRel
     let finalArgs: Record<string, unknown> = isRecord(rootPayload.args)
       ? { ...rootPayload.args, path: verifiedPath }
       : { ...rootPayload, path: verifiedPath }
@@ -1580,7 +1613,7 @@ export class HarnessRemoteBridge {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The workspace root is invalid or a symlink.', 'root-invalid')
       }
 
-      if (endpoint === 'workspaceFiles/list' || endpoint === 'workspaceFiles/changes') {
+      if (endpoint === 'workspaceFiles/list' || endpoint === 'workspaceFiles/changes' || endpoint === 'workspaceFiles/search') {
         return await resolveCanonicalWorkspaceTreePath(root, candidate)
       }
 
@@ -1676,7 +1709,8 @@ function isPathOutside(rel: string): boolean {
 
 function isCompleteWorkspaceRead(args: Record<string, unknown>): boolean {
   const options = isRecord(args.options) ? args.options : undefined
-  return !('range' in args || 'offset' in args || 'length' in args || (options !== undefined && 'range' in options))
+  return !('range' in args || 'offset' in args || 'length' in args || 'limit' in args
+    || (options !== undefined && 'range' in options))
 }
 
 function byteOrLineRange(args: Record<string, unknown>): Record<string, unknown> {
@@ -2111,4 +2145,17 @@ function mapHarnessTurnEndOutcome(reason: unknown): WorkspaceGitTurnOutcome {
     return 'stopped'
   }
   return 'completed'
+}
+
+function localFilePayload(endpoint: string, payload: unknown): unknown {
+  if (!endpoint.startsWith('workspaceFiles/') || !isRecord(payload) || !isRecord(payload.args)) return payload
+  return { ...payload, args: localFileArgs(endpoint, payload.args) }
+}
+
+function locatedFilePayload(payload: unknown): unknown {
+  const { path, ...args } = typertArgsEnvelope(record(payload))
+  if (typeof path !== 'string' || !isAbsolute(path)) {
+    throw new RpcError('WORKSPACE_UNAVAILABLE', 'A verified absolute workspace path is required.')
+  }
+  return { args: { ...args, location: { path } } }
 }

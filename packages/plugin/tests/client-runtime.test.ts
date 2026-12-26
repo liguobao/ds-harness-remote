@@ -657,6 +657,31 @@ describe('ClientModeRuntime Host account control', () => {
             })
           },
         },
+        {
+          name: 'parses the Server-provided relay upload limit capability',
+          run: async () => {
+            const client = {
+              rpc: vi.fn(async () => ({
+                capabilities: [
+                  'transport.relay',
+                  'harness.remote.v1',
+                  'harness.remote.transfer.v1',
+                  'workspace.upload.relay.max.104857600.v1',
+                ],
+              })),
+            }
+            await expect(probeRemoteHostFeatures(client as never, '0.4.19')).resolves.toMatchObject({
+              remoteGateway: true,
+              maxUploadBytes: 100 * 1024 * 1024,
+            })
+            client.rpc.mockResolvedValueOnce({
+              capabilities: ['transport.relay', 'harness.remote.v1', 'harness.remote.transfer.v1'],
+            })
+            const legacyHost = await probeRemoteHostFeatures(client as never, '0.4.19')
+            expect(legacyHost.remoteGateway).toBe(true)
+            expect(legacyHost).not.toHaveProperty('maxUploadBytes')
+          },
+        },
       ],
       async () => {
         await cleanupRuntimeDirectories()

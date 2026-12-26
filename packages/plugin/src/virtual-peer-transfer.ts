@@ -178,6 +178,7 @@ export class PeerTransferStore {
   ): { kind: 'inline'; response: TResponse } | { kind: 'chunked'; transferId: string; totalBytes: number; totalChunks: number } {
     const responseBytes = new TextEncoder().encode(JSON.stringify(response))
     if (responseBytes.byteLength <= INLINE_TRANSFER_RESPONSE_BYTES) {
+      validate?.()
       return { kind: 'inline', response }
     }
     return this.storeResponse(transferId, responseBytes, false, validate)

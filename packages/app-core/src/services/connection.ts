@@ -106,6 +106,7 @@ export class AndroidRemoteConnection {
   private compactHistorySupported = false
   private filterHistoryToolsSupported = false
   private memberRelayUpload = false
+  private maxUploadBytes?: number
   private binaryUploads = false
   private lanWeb = false
   private lanWebIpv6 = false
@@ -418,6 +419,7 @@ export class AndroidRemoteConnection {
       this.compactHistorySupported = features.capabilities.includes('remote.history.compact.v1')
       this.filterHistoryToolsSupported = features.capabilities.includes('remote.history.filter-tools.v1')
       this.memberRelayUpload = features.capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
+      this.maxUploadBytes = features.maxUploadBytes
       this.binaryUploads = features.capabilities.includes('workspace.upload.v1') && features.capabilities.includes('workspace.upload.binary.v1')
       const sender = this.binaryUploads && features.capabilities.includes(LAN_UPLOAD_CAPABILITY) ? nativeWebSocketSender() : undefined
       const carrier = this.transport
@@ -445,6 +447,21 @@ export class AndroidRemoteConnection {
         )
         const retries = new Map<string, number[]>()
         const timers = new Set<ReturnType<typeof setTimeout>>()
+        // Let an imminent settlement win. A presentation gap alone must never
+        // retire a healthy carrier or consume the transport recovery budget.
+        let repairs: number[] = []
+        alpha.onAssistantGap = (sessionId, matches) => {
+          const timer = setTimeout(() => {
+            timers.delete(timer)
+            if (this.core !== core || !matches(sessionId) || !options.onFollowInterrupted) return
+            const now = Date.now()
+            repairs = repairs.filter(time => now - time < 60_000)
+            if (repairs.length >= 2) return
+            repairs.push(now)
+            options.onFollowInterrupted(matches)
+          }, 100)
+          timers.add(timer)
+        }
         const retire = (retryable: boolean) => {
           if (this.core !== core) return
           void this.close().catch(() => undefined)
@@ -710,7 +727,7 @@ export class AndroidRemoteConnection {
   requireSessionTools(sessionId?: string): SessionTools {
     for (const backend of this.acpBackends) {
       if (sessionId?.startsWith(`${backend}:`) && this.cursor !== undefined) {
-        return new AcpSessionTools(this.cursor, backend, () => workspaceUploadMaxBytes(this.getStats()?.mode, this.memberRelayUpload))
+        return new AcpSessionTools(this.cursor, backend, () => workspaceUploadMaxBytes(this.getStats()?.mode, this.memberRelayUpload, this.maxUploadBytes))
       }
     }
     if (this.sessionTools === undefined) throw Object.assign(new Error('Native session tools require a compatible Host.'), { code: 'FEATURE_NOT_SUPPORTED' })
@@ -799,7 +816,12 @@ export class AndroidRemoteConnection {
 
   getStats() {
     const stats = this.core?.getStats()
-    return stats && this.memberRelayUpload ? { ...stats, memberRelayUpload: true } : stats
+    if (!stats) return stats
+    return {
+      ...stats,
+      ...(this.memberRelayUpload ? { memberRelayUpload: true } : {}),
+      ...(this.maxUploadBytes === undefined ? {} : { maxUploadBytes: this.maxUploadBytes }),
+    }
   }
 
   /** A locally open socket can be half-open after the OS suspends networking. */
@@ -969,6 +991,7 @@ export class AndroidRemoteConnection {
     this.sameLinkIpv6PairProbe = false
     this.lanWebIpv6 = false
     this.memberRelayUpload = false
+    this.maxUploadBytes = undefined
     this.binaryUploads = false
     this.relayUpgrade = undefined
     const upgrader = this.upgrader

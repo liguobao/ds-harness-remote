@@ -2,7 +2,7 @@ import {
   HARNESS_API_TRANSFER_CHUNK_BYTES, MEMBER_RELAY_UPLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
-  workspaceDownloadDescriptorSchema, workspaceUploadMaxBytes,
+  workspaceDownloadDescriptorSchema, workspaceUploadMaxBytes, parseWorkspaceUploadRelayMaxBytes,
 } from '@ds-harness-remote/protocol'
 import type { RemoteClientCore } from './index.js'
 import { RemoteGatewayError } from './remote-gateway.js'
@@ -26,17 +26,19 @@ export class WorkspaceDownloads {
   readonly binary: boolean
   readonly office: boolean
   private readonly member: boolean
+  private readonly maxUploadBytes?: number
   private readonly chunkBytes?: number
 
   constructor(private readonly client: Pick<RemoteClientCore, 'rpc' | 'getStats'>, capabilities: readonly string[]) {
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
+    this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities)
     this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY)
     this.office = this.binary && capabilities.includes(WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY)
     if (capabilities.includes(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY)) this.chunkBytes = WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES
   }
 
   maxBytes() {
-    return workspaceUploadMaxBytes(this.client.getStats().mode, this.member)
+    return workspaceUploadMaxBytes(this.client.getStats().mode, this.member, this.maxUploadBytes)
   }
 
   async render(request: Request, office: Office, timeoutMs: number) {

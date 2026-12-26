@@ -57,7 +57,7 @@ Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，
 - `plugin.http` 按包转发有界 JSON。Fetch 从 Connection 的精确注册和活动 Fiber 的路由记录交叉核实，走 Shared Fetch。WebServer 在 Remote 运行期间记录注册者，按原路由对象、实际处理函数和 Loader 复核，拒绝无法追溯的存量路由。资源读取走 `readResource`，普通处理函数仅经认证回环调用。没有方法声明的 WebServer 路由只尝试 GET。市场仅开放 capabilities 和 updates/summary 两个只读 GET。DS Bot 的固定接口默认开启，须核实 `fetch POST /api/bot` 归属 `ds-bot`。Host 可在「第三方插件授权」中关闭，`dsBotEnabled: false` 随配置保存。固定接口不占 64 条附加授权额度，通用入口不能绕过专用校验。
 - `packages/plugin/src/plugin-route-bridge.ts`（与 `HarnessRemoteBridge` `dsBot/call` 共享白名单与脱敏边界）的固定路由仅放行 `api/session/uploadFileBinary`、受限 `plugin/git-worktree/worktree` 与 `packages/plugin/tests/fixtures/ds-bot-v0.4.6-endpoints.json` 178 端点及旧版兼容（`btw`/`btw-cancel`/`room-continue`/`bot-new-part`/`bot-open-part`/`provider-models-save`）。保持固定 30s 预算与不重放 mutation（`localDsBotCall` 仅在终端不可用错误码时进入 30s 冷却回落 HTTP），拒绝 `dsh-update-install`、`phone-*` 与电脑控制专有端点；请求校验 `approval-answer.choice` 仅限 `'allow'|'reject'`、拒绝 `image.parent` 并剥离 `set-prefs` 桌面外观键，响应剥离 `folders.data` 与 `state` 敏感/桌面私有字段。
 - 禁止通用文件系统写入、native open/picker、动态 Cordis runtime/source、任意目标路径附件访问与远程桌面 RPC。仅以下七类受限写入例外：
-  1. `workspace.upload(.lan).v1` 写会话验证根（排他 tmp + `fsync` + 原子不覆盖；直连 1 GiB / 中继普通用户 20 MiB、有效会员 100 MiB，动态复检 `channel.mode`；LAN 限 `>=1 MiB`，发 `open` 后禁换通道重放，Host 仅在本机非回环 RFC1918 IPv4 临时监听，Client 锁死 RTC 选中 IPv4 禁 DNS/公网/loopback，凭 10s 一次性票据绑定 connection/device key/session/upload 并随父连接回收）。
+  1. `workspace.upload(.lan).v1` 写会话验证根（排他 tmp + `fsync` + 原子不覆盖；直连 1 GiB / 中继普通用户默认 20 MiB、有效会员 100 MiB，Server 在 `connect.incoming` 下发 `maxUploadBytes` 时以该值为准（≤1 GiB），动态复检 `channel.mode`；LAN 限 `>=1 MiB`，发 `open` 后禁换通道重放，Host 仅在本机非回环 RFC1918 IPv4 临时监听，Client 锁死 RTC 选中 IPv4 禁 DNS/公网/loopback，凭 10s 一次性票据绑定 connection/device key/session/upload 并随父连接回收）。
   2. 官方 `workspace/create` 递归建非根无 NUL 绝对目录；Harness 的 `directoryPicker/createDirectory` 仅在现有绝对父目录下排他创建一个子目录，不注册工作区。
   3. AGY 私有 `tmp` 图缓（PNG/JPEG/WebP/GIF，≤4×8 MiB / 总 512 MiB / 24h 清理）。
   4. OpenCode v1 `--help` 确认后经私有 `127.0.0.1` 认证 HTTP 调 `PATCH time.archived`（纯 stdio/v2 返 `OPENCODE_ARCHIVE_UNAVAILABLE`）。
@@ -147,7 +147,7 @@ Host 控制路由限 loopback `/ds-harness-remote`（Web SSE 用相对路径保�
 - 每群最多 16 名成员，开场成员也可选 16 名。每条连接最多 8 个单聊和 16 个群，所有群合计最多 16 个本机会话。群、任务和订阅仅保存在当前连接的内存里，连接断开后销毁。后端自行管理原生会话。DSH Go 重启后可重新打开 Codex 线程和支持历史读取及加载的 ACP 会话，查看近期文字并继续对话。默认读取最近一页，最多请求 100 条消息，不回填附件、工具输出、审批或旧群记录。
 - 停止群会暂停任务，保留群和席位。需要释放名额时，在群成员面板移除成员或确认删除群。删除会撤销本地自动放行、尝试中止任务并关闭群订阅，保留后端原生历史。取消未确认时，先检查后端执行状态。重新绑定空闲席位会先打开新会话，失败时保留原绑定，因此后端必须有可用流名额。
 - 跨设备建群时，在 DSH Go 选中这台 Remote 电脑，进入蜂巢开启「和其他设备互通」，点「拉一个群」，先选电脑成员，再选手机本地 DSH 或其他已配对的 DSH Go Agent Host 成员。Go 2.1.0 切回本地引擎时不会主动连接普通 Remote 主机。外部成员保留默认权限模式。支持指定开场成员、点名、群发和手动派单。外部成员需要通过自己的 Host 报告任务完成，回复不会自动触发本机 Agent。
-- 手机负责转发。每条已认证连接的首个订阅节点可读取私聊。该节点指定 `hiveOnly: true` 后，本连接内不能再恢复私聊订阅。其他节点始终只能订阅协作频道，公开索引不包含私聊目录和待审批信息。群记录和群目录仍对参与者可见。仅连接互信设备，插件无法独立验证手机转发的下游设备身份，也无法阻止手机转发已收到的内容。离线时无法新派单，发送后断线不能保证对端收到或停止，请先核实再操作。
+- 手机负责转发。每条已认证连接仅首个订阅节点有资格读取完整私聊索引。其他节点的公开索引不包含私聊目录和待审批信息。DSH Go 先建立订阅，再调用外部 Agent 的 `open` 或 `attach`。调用成功时已连接的非受限通道可凭返回的随机地址读取该会话，额外通道重连后须重新挂接。任何节点指定 `hiveOnly: true` 后，在本连接内始终只能订阅协作频道，重连或省略标志也不会恢复私聊权限。群记录和群目录仍对参与者可见。仅连接互信设备，插件无法独立验证手机转发的下游设备身份，也无法阻止手机转发已收到的内容。离线时无法新派单，发送后断线不能保证对端收到或停止，请先核实再操作。
 - 群主可以在本机成员空闲时切换原生权限模式，也可以在执行中开启或撤回 DSH 和 ACP 自动放行。建群时先核对全部成员，再发送开场消息。权限切换结果未确认时，该成员暂停接收任务，直到重新选择权限并得到确认。群内不能修改外部成员权限。
 - 两台 Remote 均启用蜂巢后，已配对手机可通过「和其他设备互通」将另一台主机的成员加入群，无需另配密钥或工作区。打开互通意味着信任手机转发的群主消息可在本机启动访客任务，请仅在设备互信时启用。
 - 访客从本机后端已授权的工作区中依次匹配完整路径、同名目录。无匹配时使用后端列表中的首个工作区，无可用目录则拒绝执行。访客使用新会话和本机默认权限，不能通过群记录恢复历史会话、提权或审批。停止、重绑、移除或断开连接会释放访客会话。暂不支持 Agent 自主互问和附件。

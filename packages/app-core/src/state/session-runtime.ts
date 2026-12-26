@@ -143,7 +143,7 @@ export class SessionRuntime {
   constructor(private readonly store: StoreAccess, private readonly subscribe?: (listener: () => void) => () => void) {}
 
   /** Wait for the current operation without spending another read or replacing a new session. */
-  scheduleSessionRestore(session: RemoteSession, attempt: number, delayMs: number): void {
+  scheduleSessionRestore(session: RemoteSession, attempt: number, delayMs: number, matches?: (id: string) => boolean): void {
     const generation = this.connectionGeneration
     const load = this.sessionLoadGeneration
     const host = this.store.get().selectedDevice?.deviceId
@@ -160,7 +160,8 @@ export class SessionRuntime {
       const selected = state.selectedSession
       if (signal?.aborted || generation !== this.connectionGeneration || load !== this.sessionLoadGeneration
         || state.reauthRequired || state.connection.phase !== 'connected' || !host || state.selectedDevice?.deviceId !== host
-        || selected?.sessionId !== session.sessionId || selected.backend !== session.backend) return cancel()
+        || selected?.sessionId !== session.sessionId || selected.backend !== session.backend
+        || matches?.(session.sessionId) === false) return cancel()
       if (state.busyAction) {
         if (!unsubscribe) {
           connectionLog('session-restore', { generation, phase: 'paused', reason: 'busy', attempt })

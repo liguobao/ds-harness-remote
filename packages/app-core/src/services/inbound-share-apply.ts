@@ -33,6 +33,7 @@ export interface ApplyInboundShareInput {
   stagedFiles: StagedFile[]
   transportMode?: string
   memberRelayUpload?: boolean
+  maxUploadBytes?: number
   canAttachImages: boolean
 }
 
@@ -130,6 +131,7 @@ async function stageFile(
   stagedTextBytes: number,
   transportMode: string | undefined,
   memberRelayUpload: boolean | undefined,
+  serverMaxUploadBytes: number | undefined,
 ): Promise<{ file?: StagedFile; nextTextBytes: number; skippedWithAlert: boolean }> {
   const rawName = item.name ?? 'file'
   const safeName = sanitizeUploadFileName(rawName, item.mimeType, item.uri)
@@ -138,7 +140,7 @@ async function stageFile(
     Alert.alert(strings.chat.shareFailedTitle, strings.chat.fileSizeUnavailable(rawName))
     return { nextTextBytes: stagedTextBytes, skippedWithAlert: true }
   }
-  const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload)
+  const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload, serverMaxUploadBytes)
   const direct = isDirectTransportMode(transportMode)
 
   if (isTextFile(rawName, item.mimeType) && realSize <= MAX_INLINE_TEXT_BYTES && stagedTextBytes + realSize <= MAX_TOTAL_INLINE_TEXT_BYTES) {
@@ -167,7 +169,7 @@ async function stageFile(
   if (realSize > maxUploadBytes) {
     Alert.alert(
       strings.chat.shareFailedTitle,
-      strings.chat.fileTooLargeForTransport(rawName, formatUploadLimit(maxUploadBytes), direct),
+      strings.chat.fileTooLargeForTransport(rawName, formatUploadLimit(maxUploadBytes), direct, serverMaxUploadBytes === undefined),
     )
     return { nextTextBytes: stagedTextBytes, skippedWithAlert: true }
   }
@@ -221,7 +223,7 @@ export async function applyInboundShareToComposer(input: ApplyInboundShareInput)
   }
 
   for (const item of normalized.files) {
-    const staged = await stageFile(item, stagedTextBytes, input.transportMode, input.memberRelayUpload)
+    const staged = await stageFile(item, stagedTextBytes, input.transportMode, input.memberRelayUpload, input.maxUploadBytes)
     stagedTextBytes = staged.nextTextBytes
     if (staged.file === undefined) {
       if (staged.skippedWithAlert) skippedWithAlert = true

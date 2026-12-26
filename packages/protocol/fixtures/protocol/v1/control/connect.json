@@ -210,7 +210,7 @@
       "expect": { "accepted": false }
     },
     {
-      "name": "accept-connect-incoming",
+      "name": "accept-connect-incoming-legacy-without-max-upload-bytes",
       "operation": "parseControlFrame",
       "input": {
         "v": 1,
@@ -227,6 +227,101 @@
         }
       },
       "expect": { "accepted": true }
+    },
+    {
+      "name": "accept-connect-incoming-with-max-upload-bytes",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "0198abc0-0012-7abc-8123-123456789abc",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "connectionId": "0198abc0-2001-7abc-8123-123456789abc",
+          "clientDeviceId": "0198abc0-3001-7abc-8123-123456789abc",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "authorization": "account",
+          "maxUploadBytes": 104857600,
+          "preferredTransports": ["p2p", "turn", "relay"]
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "accept-connect-incoming-with-max-upload-bytes-at-limit",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "0198abc0-0013-7abc-8123-123456789abc",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "connectionId": "0198abc0-2001-7abc-8123-123456789abc",
+          "clientDeviceId": "0198abc0-3001-7abc-8123-123456789abc",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "authorization": "account",
+          "maxUploadBytes": 1073741824,
+          "preferredTransports": ["p2p", "turn", "relay"]
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "reject-connect-incoming-with-max-upload-bytes-over-limit",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "0198abc0-0014-7abc-8123-123456789abc",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "connectionId": "0198abc0-2001-7abc-8123-123456789abc",
+          "clientDeviceId": "0198abc0-3001-7abc-8123-123456789abc",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "authorization": "account",
+          "maxUploadBytes": 1073741825,
+          "preferredTransports": ["p2p", "turn", "relay"]
+        }
+      },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "reject-connect-incoming-with-zero-max-upload-bytes",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "0198abc0-0015-7abc-8123-123456789abc",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "connectionId": "0198abc0-2001-7abc-8123-123456789abc",
+          "clientDeviceId": "0198abc0-3001-7abc-8123-123456789abc",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "authorization": "account",
+          "maxUploadBytes": 0,
+          "preferredTransports": ["p2p", "turn", "relay"]
+        }
+      },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "reject-connect-incoming-with-negative-max-upload-bytes",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "0198abc0-0016-7abc-8123-123456789abc",
+        "type": "connect.incoming",
+        "timestamp": 1786000000000,
+        "payload": {
+          "connectionId": "0198abc0-2001-7abc-8123-123456789abc",
+          "clientDeviceId": "0198abc0-3001-7abc-8123-123456789abc",
+          "clientIdentityKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "authorization": "account",
+          "maxUploadBytes": -1,
+          "preferredTransports": ["p2p", "turn", "relay"]
+        }
+      },
+      "expect": { "accepted": false }
     },
     {
       "name": "reject-connect-incoming-with-invalid-authorization",

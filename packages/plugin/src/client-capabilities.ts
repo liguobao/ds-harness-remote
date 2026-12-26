@@ -1,4 +1,4 @@
-import { ACP_FORK_MESSAGE_CAPABILITY, ATTENTION_INBOX_CAPABILITY, LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY } from '@ds-harness-remote/protocol'
+import { ACP_FORK_MESSAGE_CAPABILITY, ATTENTION_INBOX_CAPABILITY, LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, parseWorkspaceUploadRelayMaxBytes } from '@ds-harness-remote/protocol'
 import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@ds-harness-remote/client-core'
 import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@ds-harness-remote/protocol'
 import type { RemoteHostFeatures } from './client-runtime-contract.js'
@@ -37,6 +37,7 @@ export async function probeRemoteHostFeatures(
     throw new ClientModeError('INVALID_MESSAGE', 'The remote Host returned invalid transport capabilities.')
   }
   const capabilities = new Set(value.capabilities as string[])
+  const maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(value.capabilities as string[])
   if (capabilities.has(LARGE_SECURE_MESSAGES_CAPABILITY)) await client.negotiateSecureMessageLimit()
   const remoteV1 = capabilities.has('harness.remote.v1')
   const remoteV3 = capabilities.has('harness.remote.v3')
@@ -65,6 +66,7 @@ export async function probeRemoteHostFeatures(
   return {
     ...(capabilities.has(DSH_WEB_SERVICE_CAPABILITY) ? { dshWebService: true } : {}),
     ...(capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {}),
+    ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
     ...(capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {}),
     ...(capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {}),
     ...(capabilities.has(ATTENTION_INBOX_CAPABILITY) ? { attentionInbox: true } : {}),

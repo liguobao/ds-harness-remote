@@ -65,9 +65,10 @@ const isHostcTunnel = (() => {
   }
 })()
 const originalPluginFetch = window.fetch
-const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown }
+const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown; dshDesktop?: unknown }
 const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
   || desktopWindow.__TAURI__ !== undefined
+  || desktopWindow.dshDesktop !== undefined
   || (typeof document !== 'undefined'
     && typeof document.documentElement?.hasAttribute === 'function'
     && document.documentElement.hasAttribute('data-windows-titlebar'))

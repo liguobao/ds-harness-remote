@@ -9,7 +9,7 @@ import {
 } from './server.js'
 import { parseLogLevel } from './logger.js'
 import { parseIceConfig } from './ice.js'
-import { parseWebrtcFallbackTimeoutMs } from './config.js'
+import { parseMaxUploadBytes, parseWebrtcFallbackTimeoutMs } from './config.js'
 
 const port = Number(process.env.DSH_SERVER_PORT ?? '8080')
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid DSH_SERVER_PORT.')
@@ -29,6 +29,7 @@ const app = createRemoteServer({
   trustedProxyIps: (process.env.DSH_SERVER_TRUSTED_PROXY_IPS ?? '').split(',').map(value => value.trim()).filter(Boolean),
   helloTimeoutMs,
   webrtcFallbackTimeoutMs: parseWebrtcFallbackTimeoutMs(process.env.DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS),
+  maxUploadBytes: parseMaxUploadBytes(process.env.DSH_SERVER_MAX_UPLOAD_BYTES),
   webrtcEnabled: process.env.DSH_SERVER_WEBRTC_ENABLED !== '0',
   heartbeatIntervalMs,
   heartbeatDisconnectMs,

@@ -1049,6 +1049,79 @@ function decodeAllFrames(frames: (ArrayBuffer | string)[]): Uint8Array[] {
   return messages
 }
 
+describe('RtcDataChannelTransport path loss', () => {
+  it('releases a half-open channel and blocked sends once on terminal PC and ICE states', async () => {
+    await runScenarios([
+      ['pc', 'failed'], ['pc', 'closed'], ['ice', 'failed'], ['ice', 'closed'],
+    ].map(([source, state]) => ({
+      name: source + ' ' + state,
+      run: async () => {
+        vi.useFakeTimers()
+        try {
+          const { pc, channel, transport } = await openTestTransport({
+            sendHighWaterBytes: 16 * 1024, sendLowWaterBytes: 8 * 1024,
+          })
+          const closed = vi.fn()
+          transport.onClose(closed)
+          channel.bufferedAmount = 32 * 1024
+          const active = expect(transport.send(new Uint8Array([1]))).rejects.toThrow('not open')
+          const queued = expect(transport.send(new Uint8Array([2]))).rejects.toThrow('not open')
+          const notify = source === 'ice' ? pc.oniceconnectionstatechange! : pc.onconnectionstatechange!
+          if (source === 'ice') pc.iceConnectionState = state
+          else pc.connectionState = state
+          notify()
+          notify()
+          await Promise.all([active, queued])
+          expect(closed).toHaveBeenCalledOnce()
+          expect(channel.readyState).toBe('closed')
+          expect(pc.connectionState).toBe('closed')
+          expect(channel.sent).toHaveLength(0)
+          expect(vi.getTimerCount()).toBe(0)
+        } finally { vi.useRealTimers() }
+      },
+    })))
+  })
+
+  it('keeps an established channel through transient network disconnection', async () => {
+    vi.useFakeTimers()
+    try {
+      const { pc, channel, transport } = await openTestTransport({})
+      const closed = vi.fn()
+      transport.onClose(closed)
+      for (const state of ['disconnected', 'connected']) {
+        pc.iceConnectionState = pc.connectionState = state
+        pc.oniceconnectionstatechange?.()
+        pc.onconnectionstatechange?.()
+      }
+      await transport.send(new Uint8Array([1]))
+      expect(channel.sent).toHaveLength(1)
+      expect(closed).not.toHaveBeenCalled()
+      await transport.close()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('does not report a successful connection after ICE failed during the selected path probe', async () => {
+    const pc = new FakePeerConnection()
+    let finish!: (stats: RtcStats) => void
+    vi.spyOn(pc, 'getStats').mockImplementation(() => new Promise<RtcStats>(resolve => { finish = resolve }))
+    const transport = new RtcDataChannelTransport({
+      role: 'initiator', factory: factoryFor(pc), onSignal: () => undefined,
+    })
+    const closed = vi.fn()
+    transport.onClose(closed)
+    const opening = expect(transport.connect()).rejects.toMatchObject({ code: 'RTC_CLOSED' })
+    await flush()
+    pc.channels[0]!.open()
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    pc.iceConnectionState = 'failed'
+    pc.oniceconnectionstatechange?.()
+    finish(asStats(lanStats()))
+    await opening
+    expect(transport.getStats().connected).toBe(false)
+    expect(closed).not.toHaveBeenCalled()
+  })
+})
+
 describe('RtcDataChannelTransport send backpressure', () => {
   it('enforces high/low watermarks via onbufferedamountlow and polling fallback while keeping chunk order', async () => {
     await runScenarios([
