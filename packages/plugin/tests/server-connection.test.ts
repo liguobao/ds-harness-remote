@@ -502,7 +502,7 @@ describe('HostServerConnection', () => {
         deviceId: 'host-1',
         clientVersion: PLUGIN_VERSION,
         harnessVersion: '0.1.0-rc.8',
-        capabilities: ['transport.relay.resume.v1', 'attention.signal.v1', 'transport.relay', 'transport.relay.attach', 'harness.api.v1', 'agent-share-v1', 'gateway.discovery.v1'],
+        capabilities: ['transport.relay.resume.v1', 'attention.signal.v1', 'transport.relay', 'transport.relay.attach', 'harness.api.v1', 'agent-share-v1', 'agent-share.close.v1', 'gateway.discovery.v1'],
       },
     })
     socket.receive(createControlFrame('hello.ack', {
@@ -1418,6 +1418,38 @@ describe('HostServerConnection', () => {
     expect(closeConnection).toHaveBeenCalledWith(tunnel.connectionId, 'CONNECTION_FAILED')
     expect(rtc.close).toHaveBeenCalledOnce()
     expect(internals.tunnels.has(tunnel.connectionId)).toBe(false)
+  })
+
+  it('releases only a negotiated share tunnel on a normal close, once and without a failure code', async () => {
+    const closeConnection = vi.fn(async () => true)
+    const server = new HostServerConnection(
+      config(),
+      { schemaVersion: 1, deviceId: 'host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+      {} as IdentityStore,
+      { baseUrl: 'https://dsh.r2049.cn' } as HostServerApi,
+      { closeConnection } as unknown as ConnectionController,
+      logger(),
+      () => new FakeWebSocket(),
+    )
+    const state = server as unknown as {
+      tunnels: Map<string, unknown>
+      negotiatedCapabilities: string[]
+      handleFrame(frame: unknown): Promise<void>
+    }
+    const share = { stop: vi.fn() }
+    state.tunnels.set('shared', { connectionId: 'shared', share, channel: {} })
+    state.tunnels.set('account', { connectionId: 'account', channel: {} })
+    const close = (connectionId: string) => state.handleFrame(createControlFrame('agent-share.closed', { connectionId }))
+    state.negotiatedCapabilities = ['agent-share-v1']
+    await close('shared')
+    expect(share.stop).not.toHaveBeenCalled()
+    state.negotiatedCapabilities.push('agent-share.close.v1')
+    await close('account')
+    await close('shared')
+    await close('shared')
+    expect([...state.tunnels.keys()]).toEqual(['account'])
+    expect(share.stop).toHaveBeenCalledOnce()
+    expect(closeConnection.mock.calls).toEqual([['shared', undefined]])
   })
 
   it('closes an established WebRTC peer when the Server Control socket closes', async () => {

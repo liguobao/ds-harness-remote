@@ -224,11 +224,11 @@ export class AdaptiveTransport extends BaseTransport {
     await new Promise<void>((resolve, reject) => {
       this.readyResolve = resolve
       this.readyReject = reject
-      const onAbort = () => this.failConnection(new Error('Adaptive connection was aborted'))
+      const onAbort = () => this.endConnection(new Error('Adaptive connection was aborted'))
       this.options.signal?.addEventListener('abort', onAbort, { once: true })
       this.removeAbort = () => this.options.signal?.removeEventListener('abort', onAbort)
       this.handshakeTimer = setTimeout(
-        () => this.failConnection(Object.assign(new Error('Adaptive control handshake timed out'), { code: 'TRANSPORT_SETUP_FAILED' })),
+        () => this.endConnection(Object.assign(new Error('Adaptive control handshake timed out'), { code: 'TRANSPORT_SETUP_FAILED' })),
         this.options.handshakeTimeoutMs ?? 15_000,
       )
       const socket = this.socket!
@@ -364,7 +364,7 @@ export class AdaptiveTransport extends BaseTransport {
   }
 
   async close(): Promise<void> {
-    this.failConnection(new Error('Adaptive transport closed'))
+    this.endConnection()
   }
 
   getStats(): TransportStats {
@@ -458,7 +458,7 @@ export class AdaptiveTransport extends BaseTransport {
         }
         this.clearHandshake()
         void this.negotiate(lifetime.signal).catch(error => {
-          if (this.lifetime === lifetime) this.failConnection(error instanceof Error ? error : new Error('Adaptive transport negotiation failed'))
+          if (this.lifetime === lifetime) this.endConnection(error instanceof Error ? error : new Error('Adaptive transport negotiation failed'))
         })
         return
       }
@@ -472,7 +472,7 @@ export class AdaptiveTransport extends BaseTransport {
         const message = typeof payload.message === 'string' ? payload.message : 'Server rejected the connection'
         const failure = Object.assign(new Error(message), { code: payload.code, retryable: payload.retryable })
         const code = errorCodeSchema.safeParse(payload.code)
-        this.failConnection(failure, {
+        this.endConnection(failure, {
           reason: payload.retryable === true ? 'control-error' : 'invalid-control-frame',
           ...(code.success ? { errorCode: code.data } : {}),
         })
@@ -516,7 +516,7 @@ export class AdaptiveTransport extends BaseTransport {
       const failure = error instanceof Error ? error : new Error('Invalid adaptive control frame')
       if (!('code' in failure)) Object.assign(failure, { code: 'INVALID_MESSAGE' })
       const code = errorCodeSchema.safeParse((failure as Error & { code?: unknown }).code)
-      this.failConnection(failure, { reason: 'invalid-control-frame', ...(code.success ? { errorCode: code.data } : {}) })
+      this.endConnection(failure, { reason: 'invalid-control-frame', ...(code.success ? { errorCode: code.data } : {}) })
     }
   }
 
@@ -577,7 +577,7 @@ export class AdaptiveTransport extends BaseTransport {
           const reject = this.readyReject!
           this.readyReject = undefined
           this.probeResult = 'miss'
-          this.failConnection(new Error('LAN probe missed'), undefined, true)
+          this.endConnection(new Error('LAN probe missed'), undefined, true)
           void this.dial(false).then(resolve, reject)
           return
         }
@@ -684,7 +684,7 @@ export class AdaptiveTransport extends BaseTransport {
       // Adaptive transport, so only surface closes from an active WebRTC path.
       if (this.rtc === rtc && this.dataMode === 'webrtc') {
         const transport = this.selected
-        this.failConnection(new Error('Active WebRTC channel closed'), {
+        this.endConnection(new Error('Active WebRTC channel closed'), {
           reason: 'webrtc-closed',
           ...(transport === 'lan' || transport === 'p2p' || transport === 'turn' ? { transport } : {}),
         })
@@ -728,7 +728,7 @@ export class AdaptiveTransport extends BaseTransport {
         throw new Error('Control heartbeat timed out')
       }
       this.sendControl('connection.lease.request', payload)
-    }, () => this.failConnection(Object.assign(new Error('Control authorization lease expired'), { code: 'TRANSPORT_CLOSED', retryable: true })))
+    }, () => this.endConnection(Object.assign(new Error('Control authorization lease expired'), { code: 'TRANSPORT_CLOSED', retryable: true })))
     this.lease.start()
   }
 
@@ -764,14 +764,14 @@ export class AdaptiveTransport extends BaseTransport {
     if (diagnostic.closeCode === 1013 && diagnostic.closeReason === 'rediscover gateway') {
       // A lease can recover on the same gateway only. Let the App resolve the next endpoint.
       // Before establishment connect() rejects without an onDisconnect callback.
-      this.failConnection(Object.assign(error, { rediscoverGateway: true }), { ...diagnostic, rediscoverGateway: true })
+      this.endConnection(Object.assign(error, { rediscoverGateway: true }), { ...diagnostic, rediscoverGateway: true })
       return
     }
     const dataPlaneAlive = this.dataMode === 'webrtc'
       ? this.rtc?.getStats().connected === true
       : (this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN) || this.isUpgradedLegActive?.() === true
     if ((error as Error & { retryable?: boolean }).retryable === false || !this.lease?.canDetach() || !dataPlaneAlive) {
-      this.failConnection(error, diagnostic)
+      this.endConnection(error, diagnostic)
       return
     }
     const socket = this.socket
@@ -818,7 +818,7 @@ export class AdaptiveTransport extends BaseTransport {
       if (this.lifetime !== lifetime) return
       if (typeof error === 'object' && error && (('retryable' in error && error.retryable === false)
         || ('code' in error && ['AUTH_INVALID', 'DEVICE_REVOKED', 'MEMBERSHIP_REQUIRED', 'PEER_IDENTITY_MISMATCH', 'DEVICE_NOT_FOUND', 'TOKEN_REUSED'].includes(String(error.code))))) {
-        this.failConnection(error instanceof Error ? error : new Error('Control recovery authorization failed'))
+        this.endConnection(error instanceof Error ? error : new Error('Control recovery authorization failed'))
       } else this.controlLost(new Error('Control recovery unavailable'), { reason: 'control-error' })
     }
   }
@@ -928,7 +928,7 @@ export class AdaptiveTransport extends BaseTransport {
           void this.handleDataSocketFrame(socket, data.type, data.payload).catch(error => {
             if (this.dataSocket === socket) {
               if (this.isRelayPrimaryDataPlane()) {
-                this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
+                this.endConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
               } else {
                 this.retireDataSocket(socket)
               }
@@ -939,7 +939,7 @@ export class AdaptiveTransport extends BaseTransport {
           reject(error instanceof Error ? error : new Error('Invalid Relay data frame'))
           if (this.dataSocket === socket) {
             if (this.isRelayPrimaryDataPlane()) {
-              this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
+              this.endConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
             } else {
               this.retireDataSocket(socket)
             }
@@ -958,7 +958,7 @@ export class AdaptiveTransport extends BaseTransport {
           this.dataSocket = undefined
           reject(new Error('Relay data socket closed before attach'))
         } else if (this.isRelayPrimaryDataPlane()) {
-          this.failConnection(new Error('Relay data socket closed'))
+          this.endConnection(new Error('Relay data socket closed'))
         } else {
           this.retireDataSocket(socket)
         }
@@ -986,7 +986,7 @@ export class AdaptiveTransport extends BaseTransport {
   private async handleDataSocketFrame(socket: WebSocket, type: string, payload: Record<string, unknown>): Promise<void> {
     if (this.dataSocket !== socket) return
     if (type === 'relay.detach') {
-      if (this.isRelayPrimaryDataPlane()) this.failConnection(new Error('Relay peer detached'))
+      if (this.isRelayPrimaryDataPlane()) this.endConnection(new Error('Relay peer detached'))
       else this.retireDataSocket(socket)
       return
     }
@@ -1033,7 +1033,8 @@ export class AdaptiveTransport extends BaseTransport {
     this.readyReject = undefined
   }
 
-  private failConnection(error: Error, diagnostic?: AdaptiveDisconnectDiagnostic, redialing = false): void {
+  private endConnection(failure?: Error, diagnostic?: AdaptiveDisconnectDiagnostic, redialing = false): void {
+    const error = failure ?? new Error('Adaptive transport closed')
     if (this.lease && this.connectionId && this.socket?.readyState === WebSocket.OPEN) {
       try { this.sendControl('connection.lease.close', { connectionId: this.connectionId }) } catch { /* local cleanup proceeds */ }
     }
@@ -1078,7 +1079,10 @@ export class AdaptiveTransport extends BaseTransport {
     reject?.(error)
     void rtc?.close()
     this.retireDataSocket(dataSocket)
-    socket?.close()
+    // A dedicated share socket uses 1000 to acknowledge an intentional close.
+    if (this.options.grantId !== undefined && socket?.readyState === WebSocket.OPEN) {
+      socket.close(failure ? 4000 : 1000)
+    } else socket?.close()
     if (established && diagnostic !== undefined) {
       try { this.options.onDisconnect?.(diagnostic) } catch { /* diagnostics must not prevent close */ }
     }

@@ -65530,6 +65530,7 @@ var controlFrameTypes = [
   "transport.selected",
   "connection.lease.request",
   "agent-share.lease",
+  "agent-share.closed",
   "connection.lease.ack",
   "connection.lease.close",
   "host.attention.signal",
@@ -65668,6 +65669,7 @@ var errorCodes = [
   "FULL_RESYNC_REQUIRED",
   "INTERNAL_ERROR"
 ];
+var AGENT_SHARE_CLOSE_CAPABILITY = "agent-share.close.v1";
 var AGENT_SHARE_CAPABILITY = "agent-share-v1";
 var AGENT_SHARE_SCOPE = "dsh-agent-share/sshDevice";
 var selectedTransports = ["lan", "p2p", "turn", "relay"];
@@ -65941,6 +65943,7 @@ function parseRemoteWorkspaceTypes(value) {
   return types22;
 }
 var grantIdSchema = external_exports.string().min(1).max(256).refine((value) => value === value.trim());
+var agentShareClosedSchema = external_exports.object({ connectionId: external_exports.string().min(1).max(128) });
 var agentShareLeaseSchema = external_exports.object({
   connectionId: external_exports.string().min(1),
   grantId: grantIdSchema,
@@ -66053,6 +66056,7 @@ var controlFramePayloadSchemas = {
   "transport.selected": transportSelectedPayloadSchema,
   "connection.lease.request": connectionLeaseRequestSchema,
   "agent-share.lease": agentShareLeaseSchema,
+  "agent-share.closed": agentShareClosedSchema,
   "connection.lease.ack": connectionLeaseAckSchema,
   "connection.lease.close": external_exports.object({ connectionId: external_exports.string().min(1).max(128) }),
   "host.attention.signal": hostAttentionSignalPayloadSchema,
@@ -80327,10 +80331,10 @@ var AdaptiveTransport = class extends BaseTransport {
     await new Promise((resolve13, reject) => {
       this.readyResolve = resolve13;
       this.readyReject = reject;
-      const onAbort = () => this.failConnection(new Error("Adaptive connection was aborted"));
+      const onAbort = () => this.endConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
       this.removeAbort = () => this.options.signal?.removeEventListener("abort", onAbort);
-      this.handshakeTimer = setTimeout(() => this.failConnection(Object.assign(new Error("Adaptive control handshake timed out"), { code: "TRANSPORT_SETUP_FAILED" })), this.options.handshakeTimeoutMs ?? 15e3);
+      this.handshakeTimer = setTimeout(() => this.endConnection(Object.assign(new Error("Adaptive control handshake timed out"), { code: "TRANSPORT_SETUP_FAILED" })), this.options.handshakeTimeoutMs ?? 15e3);
       const socket = this.socket;
       socket.onmessage = (event2) => {
         if (this.socket === socket)
@@ -80470,7 +80474,7 @@ var AdaptiveTransport = class extends BaseTransport {
     return () => this.sequencedHandlers.delete(cb);
   }
   async close() {
-    this.failConnection(new Error("Adaptive transport closed"));
+    this.endConnection();
   }
   getStats() {
     const webrtcConnected = this.dataMode === "webrtc" && this.rtc?.getStats().connected === true;
@@ -80569,7 +80573,7 @@ var AdaptiveTransport = class extends BaseTransport {
         this.clearHandshake();
         void this.negotiate(lifetime2.signal).catch((error62) => {
           if (this.lifetime === lifetime2)
-            this.failConnection(error62 instanceof Error ? error62 : new Error("Adaptive transport negotiation failed"));
+            this.endConnection(error62 instanceof Error ? error62 : new Error("Adaptive transport negotiation failed"));
         });
         return;
       }
@@ -80584,7 +80588,7 @@ var AdaptiveTransport = class extends BaseTransport {
         const message = typeof payload.message === "string" ? payload.message : "Server rejected the connection";
         const failure5 = Object.assign(new Error(message), { code: payload.code, retryable: payload.retryable });
         const code = errorCodeSchema.safeParse(payload.code);
-        this.failConnection(failure5, {
+        this.endConnection(failure5, {
           reason: payload.retryable === true ? "control-error" : "invalid-control-frame",
           ...code.success ? { errorCode: code.data } : {}
         });
@@ -80631,7 +80635,7 @@ var AdaptiveTransport = class extends BaseTransport {
       if (!("code" in failure5))
         Object.assign(failure5, { code: "INVALID_MESSAGE" });
       const code = errorCodeSchema.safeParse(failure5.code);
-      this.failConnection(failure5, { reason: "invalid-control-frame", ...code.success ? { errorCode: code.data } : {} });
+      this.endConnection(failure5, { reason: "invalid-control-frame", ...code.success ? { errorCode: code.data } : {} });
     }
   }
   handleRelay(payload) {
@@ -80683,7 +80687,7 @@ var AdaptiveTransport = class extends BaseTransport {
           const reject = this.readyReject;
           this.readyReject = void 0;
           this.probeResult = "miss";
-          this.failConnection(new Error("LAN probe missed"), void 0, true);
+          this.endConnection(new Error("LAN probe missed"), void 0, true);
           void this.dial(false).then(resolve13, reject);
           return;
         }
@@ -80793,7 +80797,7 @@ var AdaptiveTransport = class extends BaseTransport {
     rtc.onClose(() => {
       if (this.rtc === rtc && this.dataMode === "webrtc") {
         const transport = this.selected;
-        this.failConnection(new Error("Active WebRTC channel closed"), {
+        this.endConnection(new Error("Active WebRTC channel closed"), {
           reason: "webrtc-closed",
           ...transport === "lan" || transport === "p2p" || transport === "turn" ? { transport } : {}
         });
@@ -80835,7 +80839,7 @@ var AdaptiveTransport = class extends BaseTransport {
         throw new Error("Control heartbeat timed out");
       }
       this.sendControl("connection.lease.request", payload);
-    }, () => this.failConnection(Object.assign(new Error("Control authorization lease expired"), { code: "TRANSPORT_CLOSED", retryable: true })));
+    }, () => this.endConnection(Object.assign(new Error("Control authorization lease expired"), { code: "TRANSPORT_CLOSED", retryable: true })));
     this.lease.start();
   }
   /**
@@ -80865,12 +80869,12 @@ var AdaptiveTransport = class extends BaseTransport {
   }
   controlLost(error62, diagnostic) {
     if (diagnostic.closeCode === 1013 && diagnostic.closeReason === "rediscover gateway") {
-      this.failConnection(Object.assign(error62, { rediscoverGateway: true }), { ...diagnostic, rediscoverGateway: true });
+      this.endConnection(Object.assign(error62, { rediscoverGateway: true }), { ...diagnostic, rediscoverGateway: true });
       return;
     }
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
     if (error62.retryable === false || !this.lease?.canDetach() || !dataPlaneAlive) {
-      this.failConnection(error62, diagnostic);
+      this.endConnection(error62, diagnostic);
       return;
     }
     const socket = this.socket;
@@ -80929,7 +80933,7 @@ var AdaptiveTransport = class extends BaseTransport {
       if (this.lifetime !== lifetime2)
         return;
       if (typeof error62 === "object" && error62 && ("retryable" in error62 && error62.retryable === false || "code" in error62 && ["AUTH_INVALID", "DEVICE_REVOKED", "MEMBERSHIP_REQUIRED", "PEER_IDENTITY_MISMATCH", "DEVICE_NOT_FOUND", "TOKEN_REUSED"].includes(String(error62.code)))) {
-        this.failConnection(error62 instanceof Error ? error62 : new Error("Control recovery authorization failed"));
+        this.endConnection(error62 instanceof Error ? error62 : new Error("Control recovery authorization failed"));
       } else
         this.controlLost(new Error("Control recovery unavailable"), { reason: "control-error" });
     }
@@ -81047,7 +81051,7 @@ var AdaptiveTransport = class extends BaseTransport {
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
             if (this.dataSocket === socket) {
               if (this.isRelayPrimaryDataPlane()) {
-                this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+                this.endConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
               } else {
                 this.retireDataSocket(socket);
               }
@@ -81058,7 +81062,7 @@ var AdaptiveTransport = class extends BaseTransport {
           reject(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
           if (this.dataSocket === socket) {
             if (this.isRelayPrimaryDataPlane()) {
-              this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+              this.endConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
             } else {
               this.retireDataSocket(socket);
             }
@@ -81079,7 +81083,7 @@ var AdaptiveTransport = class extends BaseTransport {
           this.dataSocket = void 0;
           reject(new Error("Relay data socket closed before attach"));
         } else if (this.isRelayPrimaryDataPlane()) {
-          this.failConnection(new Error("Relay data socket closed"));
+          this.endConnection(new Error("Relay data socket closed"));
         } else {
           this.retireDataSocket(socket);
         }
@@ -81111,7 +81115,7 @@ var AdaptiveTransport = class extends BaseTransport {
       return;
     if (type === "relay.detach") {
       if (this.isRelayPrimaryDataPlane())
-        this.failConnection(new Error("Relay peer detached"));
+        this.endConnection(new Error("Relay peer detached"));
       else
         this.retireDataSocket(socket);
       return;
@@ -81157,7 +81161,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.readyResolve = void 0;
     this.readyReject = void 0;
   }
-  failConnection(error62, diagnostic, redialing = false) {
+  endConnection(failure5, diagnostic, redialing = false) {
+    const error62 = failure5 ?? new Error("Adaptive transport closed");
     if (this.lease && this.connectionId && this.socket?.readyState === WebSocket.OPEN) {
       try {
         this.sendControl("connection.lease.close", { connectionId: this.connectionId });
@@ -81201,7 +81206,10 @@ var AdaptiveTransport = class extends BaseTransport {
     reject?.(error62);
     void rtc?.close();
     this.retireDataSocket(dataSocket);
-    socket?.close();
+    if (this.options.grantId !== void 0 && socket?.readyState === WebSocket.OPEN) {
+      socket.close(failure5 ? 4e3 : 1e3);
+    } else
+      socket?.close();
     if (established && diagnostic !== void 0) {
       try {
         this.options.onDisconnect?.(diagnostic);
@@ -134972,7 +134980,7 @@ var HostServerConnection = class {
     this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) };
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
-    offeredCapabilities.push(AGENT_SHARE_CAPABILITY);
+    offeredCapabilities.push(AGENT_SHARE_CAPABILITY, AGENT_SHARE_CLOSE_CAPABILITY);
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
     let socket;
     try {
@@ -135352,6 +135360,13 @@ var HostServerConnection = class {
       const nonce = objectValue(frame.payload, "nonce");
       if (typeof nonce !== "string") throw new ControlConnectionError("INVALID_MESSAGE", "Control ping has no nonce.");
       this.sendControl("pong", { nonce });
+      return;
+    }
+    if (frame.type === "agent-share.closed") {
+      const { connectionId } = agentShareClosedSchema.parse(frame.payload);
+      if (this.negotiatedCapabilities.includes(AGENT_SHARE_CLOSE_CAPABILITY) && this.tunnels.get(connectionId)?.share) {
+        await this.dropTunnel(connectionId);
+      }
       return;
     }
     if (frame.type === "agent-share.lease") {

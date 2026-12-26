@@ -9,6 +9,8 @@ import {
 } from '@ds-harness-remote/crypto'
 import {
   AGENT_SHARE_CAPABILITY,
+  AGENT_SHARE_CLOSE_CAPABILITY,
+  agentShareClosedSchema,
   AGENT_SHARE_SCOPE,
   agentShareLeaseSchema,
   ATTENTION_SIGNAL_CAPABILITY,
@@ -343,7 +345,7 @@ export class HostServerConnection {
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
       : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
-    offeredCapabilities.push(AGENT_SHARE_CAPABILITY)
+    offeredCapabilities.push(AGENT_SHARE_CAPABILITY, AGENT_SHARE_CLOSE_CAPABILITY)
     const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
     let socket: WebSocketLike
     try { socket = this.createWebSocket(websocketUrl(gatewayBaseUrl)) }
@@ -766,6 +768,13 @@ export class HostServerConnection {
       const nonce = objectValue(frame.payload, 'nonce')
       if (typeof nonce !== 'string') throw new ControlConnectionError('INVALID_MESSAGE', 'Control ping has no nonce.')
       this.sendControl('pong', { nonce })
+      return
+    }
+    if (frame.type === 'agent-share.closed') {
+      const { connectionId } = agentShareClosedSchema.parse(frame.payload)
+      if (this.negotiatedCapabilities.includes(AGENT_SHARE_CLOSE_CAPABILITY) && this.tunnels.get(connectionId)?.share) {
+        await this.dropTunnel(connectionId)
+      }
       return
     }
     if (frame.type === 'agent-share.lease') {

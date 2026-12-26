@@ -257,6 +257,7 @@ export const controlFrameTypes = [
   'transport.selected',
   'connection.lease.request',
   'agent-share.lease',
+  'agent-share.closed',
   'connection.lease.ack',
   'connection.lease.close',
   'host.attention.signal',
@@ -533,6 +534,7 @@ export interface HelloAckPayload {
   webrtcFallbackTimeoutMs?: number
 }
 
+export const AGENT_SHARE_CLOSE_CAPABILITY = 'agent-share.close.v1'
 export const AGENT_SHARE_CAPABILITY = 'agent-share-v1'
 export const AGENT_SHARE_SCOPE = 'dsh-agent-share/sshDevice'
 
@@ -1454,6 +1456,7 @@ export function parseRemoteWorkspaceTypes(value: unknown): RemoteWorkspaceTypeDe
 }
 
 const grantIdSchema = z.string().min(1).max(256).refine(value => value === value.trim())
+export const agentShareClosedSchema = z.object({ connectionId: z.string().min(1).max(128) })
 export const agentShareLeaseSchema = z.object({
   connectionId: z.string().min(1),
   grantId: grantIdSchema,
@@ -1587,6 +1590,7 @@ const controlFramePayloadSchemas: Record<ControlFrameType, z.ZodType> = {
   'transport.selected': transportSelectedPayloadSchema,
   'connection.lease.request': connectionLeaseRequestSchema,
   'agent-share.lease': agentShareLeaseSchema,
+  'agent-share.closed': agentShareClosedSchema,
   'connection.lease.ack': connectionLeaseAckSchema,
   'connection.lease.close': z.object({ connectionId: z.string().min(1).max(128) }),
   'host.attention.signal': hostAttentionSignalPayloadSchema,
