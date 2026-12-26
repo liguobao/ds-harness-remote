@@ -132621,8 +132621,8 @@ var DshWebLanPeer = class {
     if (!address2 || (pair ? address2 !== pair.hostAddress : this.mode() !== "LAN" || !isDshWebLanAddress(address2))) return;
     return Object.values(networkInterfaces3()).flat().some((iface) => iface?.address === address2 && (!iface.internal || address2 === "127.0.0.1")) ? address2 : void 0;
   }
-  async onLan() {
-    return this.available() && await this.listenAddress() !== void 0;
+  async onLan(pair) {
+    return this.available() && await this.listenAddress(pair) !== void 0;
   }
   async open(params) {
     const { sameLinkIpv6Pair } = dshWebLanOpenSchema.parse(params);
@@ -134801,7 +134801,7 @@ async function describeTransport(deps, params) {
   ];
   const workspaceTypes = resolveWorkspaceTypes(deps.workspaceTypes);
   const sameLinkIpv6Endpoints = await probeSameLinkIpv6Endpoints(deps, sameLinkIpv6Pair);
-  const dshWebLanReady = capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? await deps.lanWeb?.onLan() === true : void 0;
+  const dshWebLanReady = capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? await deps.lanWeb?.onLan(sameLinkIpv6Pair) === true : void 0;
   return {
     capabilities,
     ...deps.sameLinkIpv6Endpoints ? { sameLinkIpv6PairProbe: true } : {},

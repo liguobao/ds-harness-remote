@@ -117,7 +117,7 @@ export async function describeTransport(deps: NormalizedRpcRouterDeps, params: u
   ]
   const workspaceTypes = resolveWorkspaceTypes(deps.workspaceTypes)
   const sameLinkIpv6Endpoints = await probeSameLinkIpv6Endpoints(deps, sameLinkIpv6Pair)
-  const dshWebLanReady = capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? await deps.lanWeb?.onLan() === true : undefined
+  const dshWebLanReady = capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? await deps.lanWeb?.onLan(sameLinkIpv6Pair) === true : undefined
 
   return {
     capabilities,

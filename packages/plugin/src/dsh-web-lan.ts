@@ -39,7 +39,7 @@ export class DshWebLanPeer {
       iface?.address === address && (!iface.internal || address === '127.0.0.1')) ? address : undefined
   }
 
-  async onLan() { return this.available() && await this.listenAddress() !== undefined }
+  async onLan(pair?: SameLinkIpv6Pair) { return this.available() && await this.listenAddress(pair) !== undefined }
 
   async open(params: unknown) {
     const { sameLinkIpv6Pair } = dshWebLanOpenSchema.parse(params)

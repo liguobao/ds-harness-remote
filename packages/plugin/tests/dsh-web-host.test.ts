@@ -1232,6 +1232,17 @@ describe('DSH Web connector establishment', () => {
 })
 
 describe('LAN Web connection ownership', () => {
+  it('checks the supplied IPv6 pair for readiness even in P2P mode', async () => {
+    const { DshWebLanPeer } = await import('../src/dsh-web-lan.js')
+    const pair = { hostAddress: '2001:db8::1', hostPort: 1234, peerAddress: '2001:db8::2', peerPort: 5678 }
+    const auth = { authenticatedUrl: vi.fn(), authorizeIndex: vi.fn(), requestRejection: vi.fn() }
+    const address = vi.fn(async () => undefined)
+    const peer = new DshWebLanPeer(() => ({ origin: new URL('http://127.0.0.1'), auth }), () => 'P2P', address)
+    expect(await peer.onLan(pair)).toBe(false)
+    expect(address).toHaveBeenCalledWith(pair)
+    peer.dispose()
+  })
+
   it.each([
     ['missing candidate', async (): Promise<string | undefined> => undefined],
     ['ineligible address', async (): Promise<string | undefined> => '192.0.2.1'],
