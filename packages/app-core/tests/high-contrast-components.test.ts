@@ -261,7 +261,7 @@ describe('high-contrast component branches', () => {
     }
   })
 
-  it('keeps border widths numeric across overflow-hidden drawer row state toggles', () => {
+  it('keeps border widths numeric across overflow-hidden drawer row state toggles and outlines floating pills in high contrast', () => {
     const isBorderWidthKey = (key: string) => /^border(?:Top|Right|Bottom|Left|Start|End)?Width$/.test(key)
     for (const scheme of ['light', 'dark'] as const) {
       for (const highContrast of [false, true] as const) {
@@ -269,26 +269,11 @@ describe('high-contrast component branches', () => {
         const styles = createDrawerStyles(colors)
         const label = `${scheme} hc=${highContrast}`
 
-        // workspaceRow toggles between workspaceRowCardTop (expanded) and workspaceRowCardSingle (collapsed).
-        expect(styles.workspaceRow.overflow, label).toBe('hidden')
-        const expanded = flattenStyle([styles.workspaceRow, styles.workspaceRowCardTop])
-        const collapsed = flattenStyle([styles.workspaceRow, styles.workspaceRowCardSingle])
-        for (const key of Object.keys(expanded).filter(isBorderWidthKey)) {
-          expect(typeof collapsed[key], `${label} workspaceRow.${key}`).toBe('number')
-          expect(Number.isFinite(collapsed[key]), `${label} workspaceRow.${key}`).toBe(true)
-        }
-        expect(expanded.borderBottomWidth, label).toBe(0)
-        expect(collapsed.borderBottomWidth, label).toBe(colors.outlineWidth)
-
         // sessionRow toggles conditional modifiers; none may introduce a border*Width absent from the base style
         // or mix shorthand borderWidth with per-edge widths.
         expect(styles.sessionRow.overflow, label).toBe('hidden')
         const baseRow = styles.sessionRow as Record<string, unknown>
         const modifiers: Array<[string, Record<string, unknown>]> = [
-          ['groupedSessionRow', styles.groupedSessionRow as Record<string, unknown>],
-          ['groupedSessionTop', styles.groupedSessionTop as Record<string, unknown>],
-          ['groupedSessionBottom', styles.groupedSessionBottom as Record<string, unknown>],
-          ['sessionRowCardTop', styles.sessionRowCardTop as Record<string, unknown>],
           ['sessionRowSelected', styles.sessionRowSelected as Record<string, unknown>],
           ['sessionRowDragging', styles.sessionRowDragging as Record<string, unknown>],
           ['dropTargetAbove', styles.dropTargetAbove as Record<string, unknown>],
@@ -302,9 +287,11 @@ describe('high-contrast component branches', () => {
           }
         }
         expect(baseRow.borderWidth, `${label} sessionRow must not use shorthand borderWidth`).toBeUndefined()
-        if (!highContrast) {
-          const selected = flattenStyle([styles.sessionRow, styles.sessionRowSelected])
-          expect(selected.borderTopWidth, `${label} normal selected keeps top separator`).toBe(0.5)
+        if (highContrast) {
+          for (const pillName of ['headerActionsPill', 'newSessionPill', 'floatingCircleBtn', 'floatingSearchPill'] as const) {
+            expect(styles[pillName].borderColor, `${label} ${pillName}.borderColor`).toBe(colors.outline)
+            expect(styles[pillName].borderWidth, `${label} ${pillName}.borderWidth`).toBe(colors.outlineWidth)
+          }
         }
       }
     }

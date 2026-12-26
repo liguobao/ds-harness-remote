@@ -126,6 +126,11 @@ export function useDrawerDragReorder({
       dragActiveRef.current = false
       setDragState(null)
       const { fromIndex, overIndex, accountKey: currentAccountKey } = activeDrag
+      if (fromIndex === overIndex) {
+        triggerLightHaptic()
+        ctx.onOpenMenu(item)
+        return
+      }
       const section = ctx.sections.find(s => s.id === sectionId)
       if (!section) return
       const next = computeDragReorderedSessionIds({

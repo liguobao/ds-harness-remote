@@ -519,6 +519,12 @@ export function ChatScreen({
   const handleBotDeviceInfo = useCallback(() => onOpenDeviceInfoRef.current?.(), [])
   const handleBotMore = useCallback(() => onOpenSettingsRef.current?.(), [])
 
+  const [composerFocusRevision, setComposerFocusRevision] = useState(0)
+  const handleDrawerNewSession = useCallback(() => {
+    markConversationChosen()
+    setComposerFocusRevision(n => n + 1)
+    onNewSessionRef.current?.()
+  }, [markConversationChosen])
   const handleDrawerSelectBot = useCallback((id: string) => {
     markConversationChosen()
     onSelectBotRef.current?.(id)
@@ -830,6 +836,7 @@ export function ChatScreen({
       onOpenAttentionInbox={openAttentionInbox}
       onOpenSettings={handleDrawerOpenSettings}
       onSelect={handleDrawerSelect}
+      onNewSession={handleDrawerNewSession}
       onHandoffSession={handleOpenHandoff}
     />
   )
@@ -904,6 +911,7 @@ export function ChatScreen({
                   onOpenHandoff={handleOpenHandoff}
                   onBack={stableOnBack}
                   onNewSession={hasNewSession ? stableOnNewSession : undefined}
+                  composerFocusRevision={composerFocusRevision}
                   onOpenWorkspaces={hasOpenWorkspaces ? stableOnOpenWorkspaces : undefined}
                   onOpenHostSwitcher={hasOpenHostSwitcher ? stableOnOpenHostSwitcher : undefined}
                 />
@@ -967,6 +975,7 @@ interface ChatConversationPaneProps {
   onOpenHandoff: (session: RemoteSession, workspace?: WorkspaceView) => void
   onBack: () => void
   onNewSession?: () => void
+  composerFocusRevision?: number
   onOpenWorkspaces?: (focusWorkspaceKey?: string) => void
   onOpenHostSwitcher?: () => void
 }
@@ -993,6 +1002,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   onOpenHandoff,
   onBack,
   onNewSession,
+  composerFocusRevision = 0,
   onOpenWorkspaces,
   onOpenHostSwitcher,
 }: ChatConversationPaneProps) {
@@ -1170,6 +1180,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
     return undefined
   }, [memoryKey, quotes.length, composerInputRef])
+
+  const lastComposerFocusRef = useRef(0)
+  useEffect(() => {
+    if (composerFocusRevision <= 0 || composerFocusRevision === lastComposerFocusRef.current) return
+    if (!active || (!splitNav && sessionsOpen)) return
+    lastComposerFocusRef.current = composerFocusRevision
+    const timer = setTimeout(() => {
+      composerInputRef.current?.focus()
+    }, Platform.OS === 'ios' ? 240 : 80)
+    return () => clearTimeout(timer)
+  }, [composerFocusRevision, active, splitNav, sessionsOpen, composerInputRef])
 
   const acpReadOnlyRef = useRef(acpReadOnly)
   acpReadOnlyRef.current = acpReadOnly
