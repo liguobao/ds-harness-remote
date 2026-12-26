@@ -53,6 +53,7 @@ export interface Config {
   trustedProxyIps?: readonly string[]
   helloTimeoutMs?: number
   webrtcFallbackTimeoutMs?: number
+  webrtcEnabled?: boolean
   heartbeatIntervalMs?: number
   heartbeatDisconnectMs?: number
   forceTerminateGraceMs?: number
@@ -264,6 +265,7 @@ export function createRemoteServer(config: Config) {
     p2p,
     ...timing,
     webrtcFallbackTimeoutMs: config.webrtcFallbackTimeoutMs,
+    webrtcEnabled: config.webrtcEnabled,
     maxFramesPerSec: normalizeMaxFramesPerSec(config.maxFramesPerSec),
     logLevel: config.logLevel,
     logger: logger.child('gateway'),
@@ -403,7 +405,7 @@ export function createRemoteServer(config: Config) {
       sessions.delete(hash(token(req))); res.setHeader('Set-Cookie', cookie('', 0)); json(res, 200, { status: 'ok' }); return
     }
     if (method === 'GET' && path === '/api/v1/account/devices') {
-      accountAuth(req); json(res, 200, { items: store.listForAccount(store.account).map(d => descriptor(d)), serverUrl: url.origin, transport: 'webrtc' }); return
+      accountAuth(req); json(res, 200, { items: store.listForAccount(store.account).map(d => descriptor(d)), serverUrl: url.origin, transport: gateway.webrtcEnabled ? 'webrtc' : 'relay' }); return
     }
     const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && accountDeviceMatch) {

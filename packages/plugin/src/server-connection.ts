@@ -145,6 +145,7 @@ export class HostServerConnection {
   private authRecoveryAttempted = false
   private rtcFactory?: RtcPeerConnectionFactory
   private negotiatedCapabilities: string[] = ['transport.relay']
+  private serverWebRtcEnabled = true
   private controlFrameLimits: ControlFrameByteLimits = {}
   private gatewayBaseUrl?: string
   private heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
@@ -662,6 +663,7 @@ export class HostServerConnection {
               maxRelayFrameBytes: payload.maxRelayFrameBytes,
             }
             this.negotiatedCapabilities = acceptNegotiatedCapabilities(offeredCapabilities, payload.capabilities)
+            this.serverWebRtcEnabled = payload.webrtcEnabled !== false
             if (!this.negotiatedCapabilities.some(capability =>
               capability === 'transport.relay'
               || capability === 'transport.lan'
@@ -677,7 +679,7 @@ export class HostServerConnection {
             // Warm the RTC backend right away: loading it lazily inside the
             // first signal.offer handler added seconds to every first WebRTC
             // negotiation and blocked the control frame queue.
-            if (this.rtcFactory === undefined && this.rtcFactoryProvider !== undefined && !this.config.forceRelay) {
+            if (this.rtcFactory === undefined && this.rtcFactoryProvider !== undefined && !this.config.forceRelay && this.canUseWebRtc()) {
               void this.rtcFactoryProvider().then(factory => {
                 if (factory !== undefined) this.rtcFactory ??= factory
               }).catch(() => undefined)
@@ -775,7 +777,7 @@ export class HostServerConnection {
       return
     }
     if (frame.type === 'signal.offer') {
-      if (!this.canUseWebRtc()) {
+      if (!this.hasNegotiatedWebRtcCapability()) {
         throw new ControlConnectionError('INVALID_MESSAGE', 'Server forwarded WebRTC signaling without negotiating it.')
       }
       // RTC backend loading and the TURN credential fetch must not block the
@@ -842,7 +844,7 @@ export class HostServerConnection {
 
   private async handleConnectIncoming(payload: ConnectIncomingPayload): Promise<void> {
     const sourceSocket = this.socket
-    if (payload.fastLan && (!this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY)
+    if (payload.fastLan && (!this.canUseWebRtc() || !this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY)
       || !this.negotiatedCapabilities.includes('transport.lan') || !payload.preferredTransports.includes('lan')
       || this.config.forceRelay)) {
       this.sendControl('connect.rejected', { connectionId: payload.connectionId })
@@ -933,8 +935,9 @@ export class HostServerConnection {
     }
     this.tunnels.set(payload.connectionId, tunnel)
     this.sendControl('connect.accepted', { connectionId: payload.connectionId })
-    if (!tunnel.fastLan && !this.config.forceRelay && this.rtcFactoryProvider && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY)
-      && tunnel.preferredTransports.some(t => t !== 'relay' && this.negotiatedCapabilities.includes(`transport.${t}`))) {
+    if (!tunnel.fastLan && !this.config.forceRelay && this.rtcFactoryProvider
+      && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY)
+      && this.tunnelAllowsWebRtc(tunnel)) {
       void this.startIceRequest(tunnel, true)
     }
   }
@@ -1007,6 +1010,9 @@ export class HostServerConnection {
     const transmit = viaWebRtc
       ? (ciphertext: Uint8Array) => tunnel.rtc!.send(ciphertext)
       : (ciphertext: Uint8Array) => this.sendRelay(tunnel, ciphertext)
+    const allowTransportUpgrade = this.rtcFactoryProvider !== undefined
+      && !this.config.forceRelay
+      && this.tunnelAllowsWebRtc(tunnel)
     const channel: ServerNoiseChannel = new ServerNoiseChannel(tunnel, transmit, async () => {
       // The connection controller may close the channel directly. If it still
       // owns this tunnel, clean up its transport without re-entering the
@@ -1030,7 +1036,7 @@ export class HostServerConnection {
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
       dataSocket?.close()
-    }, mode, this.rtcFactoryProvider === undefined || this.config.forceRelay ? undefined : (publishEvent: (message: RemoteMessage) => Promise<void>): TransportUpgradeHost => new TransportUpgradeHost({
+    }, mode, !allowTransportUpgrade ? undefined : (publishEvent: (message: RemoteMessage) => Promise<void>): TransportUpgradeHost => new TransportUpgradeHost({
       connectionId: tunnel.connectionId,
       peerDeviceId: tunnel.peer.deviceId,
       currentMode: () => channel.mode,
@@ -1208,9 +1214,13 @@ export class HostServerConnection {
       this.logger.warn('duplicate webrtc offer ignored', { connectionId: shortId(tunnel.connectionId) })
       return
     }
-    if (this.config.forceRelay) {
-      // Device-level forced degradation (webrtc plan §11).
-      this.logger.warn('webrtc offer ignored: forceRelay is enabled', { connectionId: shortId(tunnel.connectionId) })
+    if (this.config.forceRelay || !this.serverWebRtcEnabled) {
+      // Device-level or server-advertised relay-only mode (webrtc plan §11):
+      // ignore the offer so only this tunnel falls back to Relay.
+      this.logger.warn(
+        this.config.forceRelay ? 'webrtc offer ignored: forceRelay is enabled' : 'webrtc offer ignored: server disabled WebRTC',
+        { connectionId: shortId(tunnel.connectionId) },
+      )
       return
     }
     tunnel.rtcOfferCount = (tunnel.rtcOfferCount ?? 0) + 1
@@ -1314,11 +1324,12 @@ export class HostServerConnection {
   }
 
   private handleSignalIce(payload: SignalIcePayload): void {
-    if (!this.canUseWebRtc()) {
+    if (!this.hasNegotiatedWebRtcCapability()) {
       throw new ControlConnectionError('INVALID_MESSAGE', 'Server forwarded WebRTC signaling without negotiating it.')
     }
     const tunnel = this.tunnels.get(payload.connectionId)
     if (tunnel === undefined || payload.targetDeviceId !== this.identity.deviceId) return
+    if (this.config.forceRelay || !this.serverWebRtcEnabled) return
     const rtc = tunnel.rtc
     if (rtc !== undefined) {
       rtc.handleSignal({ type: 'ice', candidate: payload.candidate })
@@ -1354,6 +1365,25 @@ export class HostServerConnection {
         'INVALID_MESSAGE',
         `Client selected unnegotiated transport: ${payload.transport}`,
       )
+    }
+    if (payload.transport !== 'relay' && !this.serverWebRtcEnabled) {
+      this.logger.warn('client selected WebRTC while server disabled WebRTC', {
+        connectionId: shortId(tunnel.connectionId),
+        peerDeviceId: shortId(tunnel.peer.deviceId),
+        transport: payload.transport,
+      })
+      await this.dropTunnel(tunnel.connectionId, 'CAPABILITY_NOT_SUPPORTED')
+      if (this.socket?.readyState === 1) {
+        try {
+          this.sendControl('error', {
+            code: 'CAPABILITY_NOT_SUPPORTED',
+            message: 'WebRTC is disabled by the server.',
+            retryable: false,
+            connectionId: tunnel.connectionId,
+          })
+        } catch { /* control socket already closed */ }
+      }
+      return
     }
     if (payload.transport === 'relay') {
       const rtc = tunnel.rtc
@@ -1410,10 +1440,20 @@ export class HostServerConnection {
     await this.resumePendingHandshake(tunnel)
   }
 
-  private canUseWebRtc(): boolean {
+  private hasNegotiatedWebRtcCapability(): boolean {
     return this.negotiatedCapabilities.includes('transport.lan')
       || this.negotiatedCapabilities.includes('transport.p2p')
       || this.negotiatedCapabilities.includes('transport.turn')
+  }
+
+  private canUseWebRtc(): boolean {
+    return this.serverWebRtcEnabled && this.hasNegotiatedWebRtcCapability()
+  }
+
+  private tunnelAllowsWebRtc(tunnel: Pick<PendingTunnel, 'preferredTransports'>): boolean {
+    return this.canUseWebRtc() && Array.isArray(tunnel.preferredTransports) && tunnel.preferredTransports.some(
+      transport => transport !== 'relay' && this.negotiatedCapabilities.includes(`transport.${transport}`),
+    )
   }
 
   private sendRtcSignal(tunnel: PendingTunnel, signal: RtcSignal): void {

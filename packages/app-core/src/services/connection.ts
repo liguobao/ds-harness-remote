@@ -356,9 +356,15 @@ export class AndroidRemoteConnection {
       const features = await probeRemoteHostFeatures(core, host.clientVersion)
       advance('subscriptions')
       if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')
+      const serverAllowsWebRtc = initialDetails === undefined
+        || (initialDetails.webRtcEnabled !== false && (
+          initialDetails.negotiatedCapabilities.includes('transport.lan')
+          || initialDetails.negotiatedCapabilities.includes('transport.p2p')
+          || initialDetails.negotiatedCapabilities.includes('transport.turn')
+        ))
       // Only Relay fallback needs an in-band upgrade. Initial WebRTC legs use
       // unsequenced framing and must not enter the sequenced upgrade path.
-      if ((wantDirectUpgrade || options.deferredUpgrade) && rtcFactory !== undefined && this.secureChannel !== undefined
+      if ((wantDirectUpgrade || options.deferredUpgrade) && serverAllowsWebRtc && rtcFactory !== undefined && this.secureChannel !== undefined
         && this.transport?.getStats().mode === 'Relay'
         && features.capabilities.includes(TRANSPORT_UPGRADE_CAPABILITY)) {
         const preferLan = (options.preferredTransports ?? ['lan']).includes('lan')
