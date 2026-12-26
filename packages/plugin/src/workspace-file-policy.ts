@@ -1,5 +1,7 @@
 import { homedir } from 'node:os'
-import { isAbsolute, parse as parsePath, relative, sep as pathSeparator } from 'node:path'
+import { isAbsolute, parse as parsePath, posix, relative, sep as pathSeparator, win32 } from 'node:path'
+
+const WSL_UNC_ROOT = /^\\\\(wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/iu
 
 // Remote previews are read-only, independent of the thread's execution sandbox.
 // Never turn the filesystem root into the default read scope for an authenticated peer.
@@ -25,4 +27,28 @@ export function userFileReadRoot(path: string, workspaceRoot: string, cwd = work
   if (process.platform !== 'win32' && !outside('/mnt/data')) return '/mnt/data'
   const home = homedir()
   if (isAbsolute(home) && home !== parsePath(home).root) return home
+}
+
+/**
+ * Translate a WSL distro POSIX file path into the Windows UNC path of the same
+ * file, but only when it lies inside a WSL UNC workspace root. Remote runs in
+ * the Windows host while its WSL sessions write local Markdown links in the
+ * distro's spelling (`/home/me/project/a.png`): a Windows `path.resolve` would
+ * read that as `C:\home\...` and reject an otherwise in-root file. The alias
+ * keeps the root's share and distro; callers still run the canonical realpath
+ * and symlink checks on the result.
+ */
+export function wslWorkspacePathAlias(path: string, workspaceRoot: string): string | undefined {
+  if (!/^\/(?!\/)/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path) || path.split('/').includes('..')) return undefined
+  let root = win32.normalize(workspaceRoot)
+  if (root.startsWith('\\\\?\\UNC\\')) root = `\\\\${root.slice(8)}`
+  const match = WSL_UNC_ROOT.exec(root)
+  if (match === null) return undefined
+  const rest = (match[3] ?? '').replace(/\\+$/u, '')
+  const linuxRoot = rest === '' ? '/' : `/${rest.replace(/\\/gu, '/')}`
+  const normalized = posix.normalize(path)
+  if (linuxRoot !== '/' && normalized !== linuxRoot && !normalized.startsWith(`${linuxRoot}/`)) return undefined
+  const rel = linuxRoot === '/' ? normalized : normalized.slice(linuxRoot.length)
+  const prefix = `\\\\${match[1]}\\${match[2]}${rest === '' ? '' : `\\${rest}`}`
+  return `${prefix}${rel.replace(/\//gu, '\\')}`
 }

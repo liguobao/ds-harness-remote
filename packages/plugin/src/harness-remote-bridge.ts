@@ -1,5 +1,5 @@
 import type { HiveHost } from './hive/host.js'
-import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
+import { ordinaryUserFile, userFileReadRoot, wslWorkspacePathAlias } from './workspace-file-policy.js'
 import { tmpFileRoot } from './tmp-file-root.js'
 import { WorkspaceDownloadPeer } from './workspace-download-peer.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
@@ -1549,6 +1549,11 @@ export class HarnessRemoteBridge {
     completeByteRead: boolean,
     external: boolean,
   ): Promise<string> {
+    // WSL sessions author local Markdown links in the distro's POSIX spelling;
+    // on this Windows host it only names the same file after the UNC alias.
+    if (process.platform === 'win32') {
+      path = wslWorkspacePathAlias(path, root) ?? wslWorkspacePathAlias(path, cwd) ?? path
+    }
     const supplied = isAbsolute(path) ? resolve(path) : resolve(root, path)
     const cwdRelative = relative(resolve(cwd), supplied)
     // Only the Host-authorized cwd is an accepted alias for the canonical root.
