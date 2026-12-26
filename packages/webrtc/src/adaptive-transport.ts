@@ -1077,10 +1077,17 @@ export class AdaptiveTransport extends BaseTransport {
     this.connectedAt = undefined
     lifetime?.abort()
     reject?.(error)
-    void rtc?.close()
+    const shareSocket = this.options.grantId !== undefined && socket?.readyState === WebSocket.OPEN
+    if (shareSocket && !failure && established && rtc && this.dataMode === 'webrtc') {
+      // The Host may see a local SCTP shutdown as an error or lose its last
+      // write. Let it close RTC after the gateway notification. Application
+      // callbacks are already detached, and a missing peer cannot leak RTC.
+      const fallback = setTimeout(() => { void rtc.close() }, 1_000)
+      rtc.onClose(() => clearTimeout(fallback))
+    } else void rtc?.close()
     this.retireDataSocket(dataSocket)
     // A dedicated share socket uses 1000 to acknowledge an intentional close.
-    if (this.options.grantId !== undefined && socket?.readyState === WebSocket.OPEN) {
+    if (shareSocket) {
       socket.close(failure ? 4000 : 1000)
     } else socket?.close()
     if (established && diagnostic !== undefined) {

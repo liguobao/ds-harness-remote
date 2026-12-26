@@ -81204,9 +81204,16 @@ var AdaptiveTransport = class extends BaseTransport {
     this.connectedAt = void 0;
     lifetime2?.abort();
     reject?.(error62);
-    void rtc?.close();
+    const shareSocket = this.options.grantId !== void 0 && socket?.readyState === WebSocket.OPEN;
+    if (shareSocket && !failure5 && established && rtc && this.dataMode === "webrtc") {
+      const fallback = setTimeout(() => {
+        void rtc.close();
+      }, 1e3);
+      rtc.onClose(() => clearTimeout(fallback));
+    } else
+      void rtc?.close();
     this.retireDataSocket(dataSocket);
-    if (this.options.grantId !== void 0 && socket?.readyState === WebSocket.OPEN) {
+    if (shareSocket) {
       socket.close(failure5 ? 4e3 : 1e3);
     } else
       socket?.close();

@@ -404,7 +404,7 @@ Host 仅在该 connectionId 内使用网关提供的 Client 公钥，Client 以 
 
 网关持续重验，向 Host 发送 `agent-share.lease`，载荷为 `{connectionId,grantId,leaseExpiresAt}`。仅匹配的未到期连接可续租，网关约每 60 秒续租，单次最长 180 秒，且不超过授权到期时间。Host 同时检查网关帧时间、绝对到期时间和本地单调时钟。普通同账号连接的恢复租约及心跳不变。控制连接断开、租期届满或收到指向该连接的 `error`（`AGENT_SHARE_REVOKED`、`retryable:false`）立即关闭流和底层传输。禁止恢复票据、离线保活和重放，新连接必须重新授权，失效授权返回 `AGENT_SHARE_FORBIDDEN`。
 
-分享专用 Client 正常关闭 WebSocket 时使用 1000，包括主动取消尚未完成协商的并行备用连接。网关记录 `CONNECTION_CLOSED`，向协商了 `agent-share.close.v1` 的 Host 发送 `agent-share.closed`，载荷为 `{connectionId}`。Host 只释放对应分享隧道，保持控制连接和分享授权。旧 Host 继续通过原有错误帧释放隧道。网关在 5 秒内丢弃原 Host 控制连接发给原 Client 的同一连接的迟到连接应答、信令应答、ICE、握手、Relay 和传输选择帧。协商此能力后，分享数据通道先关闭时 Host 最多等 1 秒接收网关通知。超时按断线处理，显式 RTC 错误和授权撤销立即处理。
+分享专用 Client 正常关闭 WebSocket 时使用 1000，包括主动取消尚未完成协商的并行备用连接。网关记录 `CONNECTION_CLOSED`，向协商了 `agent-share.close.v1` 的 Host 发送 `agent-share.closed`，载荷为 `{connectionId}`。Host 只释放对应分享隧道，保持控制连接和分享授权。旧 Host 继续通过原有错误帧释放隧道。网关在 5 秒内丢弃原 Host 控制连接发给原 Client 的同一连接的迟到连接应答、信令应答、ICE、握手、Relay 和传输选择帧。已建立的分享直连正常退出时，Client 先结束应用收发和控制连接，等待 Host 关闭 RTC，1 秒后仍未关闭则本地释放。协商此能力后，分享数据通道先关闭时 Host 最多等 1 秒接收网关通知。超时按断线处理，显式 RTC 错误和授权撤销立即处理。
 
 ## 10. Control Channel
 
