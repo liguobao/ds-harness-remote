@@ -64,7 +64,7 @@ export function remoteDiscoveryTools(
       execute: (args, exec) => {
         emptyInput.parse(args)
         return run(exec.signal, async (client, signal) => ({
-          hosts: (await client.devices(signal)).filter(host => host.online).map(host => ({
+          hosts: (await client.devices(signal, false)).filter(host => host.online).map(host => ({
             hostId: host.deviceId, name: host.name, platform: host.platform,
           })),
         })).then(result => {

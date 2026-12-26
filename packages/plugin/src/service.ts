@@ -1,3 +1,4 @@
+import { agentShareRouter } from './agent-share.js'
 import { PluginStreamPeer } from './plugin-stream.js'
 import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY } from '@ds-harness-remote/protocol'
 import { DshWebLanPeer } from './dsh-web-lan.js'
@@ -93,6 +94,16 @@ export interface HostRemoteStatus {
 const CODEX_STARTUP_GRACE_MS = 1_500
 
 export class HostPluginRuntime {
+  createAgentShareInvite(signal?: AbortSignal) {
+    if (this.closed || !this.serverApi) throw new Error('Host unavailable')
+    return this.serverApi.createAgentShareInvite(signal)
+  }
+
+  createdAgentShares(signal?: AbortSignal) {
+    if (this.closed || !this.serverApi) throw new Error('Host unavailable')
+    return this.serverApi.agentShares(signal)
+  }
+
   registerPluginStream(ctx: import('@deepseek-ai/cordis').Context, endpoint: string, handler: import('../public.js').PluginStreamHandler) {
     if (!this.rpcCatalog) throw new Error('Plugin streams unavailable')
     return this.rpcCatalog.register(ctx, endpoint, handler)
@@ -257,6 +268,13 @@ export class HostPluginRuntime {
     })
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate())
     this.connections = new ConnectionController(this.identities, (context, send) => {
+      if (context.share) {
+        return agentShareRouter(context.share, this.rpcCatalog && this.identity
+          ? new PluginStreamPeer(this.rpcCatalog, () => this.remoteRpcAllowlist,
+            this.identity.deviceId, context.peerDeviceId, frame => send(createEvent('plugin.stream.frame', frame)),
+            context.share.valid)
+          : undefined)
+      }
       let hive: HiveHost | undefined
       const codex = this.codex.createPeer(context, attachEncodedPublish(
         async (event, data) => {

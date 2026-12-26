@@ -65529,6 +65529,7 @@ var controlFrameTypes = [
   "signal.ice",
   "transport.selected",
   "connection.lease.request",
+  "agent-share.lease",
   "connection.lease.ack",
   "connection.lease.close",
   "host.attention.signal",
@@ -65637,6 +65638,8 @@ var errorCodes = [
   "DEVICE_NOT_FOUND",
   "DEVICE_REVOKED",
   "DEVICE_OWNERSHIP_REQUIRED",
+  "AGENT_SHARE_REVOKED",
+  "AGENT_SHARE_FORBIDDEN",
   "MEMBERSHIP_REQUIRED",
   "PEER_IDENTITY_MISMATCH",
   "HOST_REGISTRATION_CODE_NOT_FOUND",
@@ -65665,6 +65668,8 @@ var errorCodes = [
   "FULL_RESYNC_REQUIRED",
   "INTERNAL_ERROR"
 ];
+var AGENT_SHARE_CAPABILITY = "agent-share-v1";
+var AGENT_SHARE_SCOPE = "dsh-agent-share/sshDevice";
 var selectedTransports = ["lan", "p2p", "turn", "relay"];
 function normalizeSdpMLineIndex(value) {
   if (value === void 0)
@@ -65931,7 +65936,14 @@ function parseRemoteWorkspaceTypes(value) {
   }
   return types22;
 }
+var grantIdSchema = external_exports.string().min(1).max(256).refine((value) => value === value.trim());
+var agentShareLeaseSchema = external_exports.object({
+  connectionId: external_exports.string().min(1),
+  grantId: grantIdSchema,
+  leaseExpiresAt: external_exports.number().int().positive()
+});
 var connectRequestPayloadSchema = external_exports.object({
+  grantId: grantIdSchema.optional(),
   hostDeviceId: external_exports.string().min(1),
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum))
 });
@@ -65943,13 +65955,16 @@ var connectIncomingPayloadSchema = external_exports.object({
   connectionId: external_exports.string().min(1),
   clientDeviceId: external_exports.string().min(1),
   clientIdentityKey: identityKeySchema,
-  authorization: external_exports.literal("account"),
+  authorization: external_exports.enum(["account", "agent-share"]),
+  grantId: grantIdSchema.optional(),
+  scope: external_exports.literal(AGENT_SHARE_SCOPE).optional(),
+  leaseExpiresAt: external_exports.number().int().positive().optional(),
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum)),
   relayEndpoint: external_exports.string().url().optional(),
   relayTicket: external_exports.string().min(1).optional(),
   relayNodeId: external_exports.string().min(1).optional(),
   relayEpoch: external_exports.number().int().nonnegative().optional()
-});
+}).refine((value) => value.authorization === "account" ? value.grantId === void 0 && value.scope === void 0 && value.leaseExpiresAt === void 0 : value.grantId !== void 0 && value.scope !== void 0 && value.leaseExpiresAt !== void 0 && value.recoveryTicket === void 0 && value.relayRecoveryTicket === void 0);
 var connectAcceptedPayloadSchema = external_exports.object({
   fastLan: external_exports.literal(true).optional(),
   webrtcFallbackTimeoutMs: external_exports.number().int().positive().max(2147483647).optional(),
@@ -66033,6 +66048,7 @@ var controlFramePayloadSchemas = {
   "signal.ice": signalIcePayloadSchema,
   "transport.selected": transportSelectedPayloadSchema,
   "connection.lease.request": connectionLeaseRequestSchema,
+  "agent-share.lease": agentShareLeaseSchema,
   "connection.lease.ack": connectionLeaseAckSchema,
   "connection.lease.close": external_exports.object({ connectionId: external_exports.string().min(1).max(128) }),
   "host.attention.signal": hostAttentionSignalPayloadSchema,
@@ -77000,6 +77016,16 @@ var PLUGIN_VERSION = "0.6.13";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
+var agentShareGrant = external_exports.object({
+  grantId: external_exports.string().min(1).max(256),
+  hostDeviceId: external_exports.string().min(1),
+  hostName: external_exports.string(),
+  hostIdentityKey: external_exports.string().refine(isIdentityKey),
+  clientDeviceId: external_exports.string().min(1),
+  clientName: external_exports.string(),
+  createdAt: external_exports.number().int().positive(),
+  expiresAt: external_exports.number().int().positive()
+});
 var HostServerApi = class {
   constructor(serverUrl, store, fetchImplementation = fetch, role2 = "host", httpServerAllowlist = []) {
     this.store = store;
@@ -77542,6 +77568,47 @@ var HostServerApi = class {
       yield page;
     } while (cursor3 !== void 0);
   }
+  async createAgentShareInvite(signal) {
+    if (this.role !== "host" || this.pairingHostOnly()) throw new ServerApiError("AGENT_SHARE_FORBIDDEN", "Host authorization required.", false);
+    const hostDeviceId = this.requireIdentity().deviceId;
+    const result = await this.request("/api/v1/agent-shares/invites", {
+      method: "POST",
+      body: JSON.stringify({ hostDeviceId }),
+      redirect: "error",
+      signal
+    });
+    const invite = external_exports.object({ code: external_exports.string().min(1).max(128), expiresAt: external_exports.number().int().positive() }).safeParse(result);
+    if (!invite.success || invite.data.expiresAt <= Date.now()) throw new ServerApiError("INVALID_MESSAGE", "Invalid invite.", false);
+    return invite.data;
+  }
+  async acceptAgentShareInvite(code, signal) {
+    if (this.role !== "client" || typeof code !== "string" || !code.trim() || code.length > 128) {
+      throw new ServerApiError("INVALID_MESSAGE", "Invalid share request.", false);
+    }
+    const clientDeviceId = this.requireIdentity().deviceId;
+    const result = await this.request("/api/v1/agent-shares/invites/accept", {
+      method: "POST",
+      body: JSON.stringify({ code, clientDeviceId }),
+      redirect: "error",
+      signal
+    });
+    const grant = agentShareGrant.safeParse(result);
+    if (!grant.success || grant.data.clientDeviceId !== clientDeviceId || grant.data.expiresAt <= Date.now()) {
+      throw new ServerApiError("INVALID_MESSAGE", "Invalid agent share.", false);
+    }
+    return grant.data;
+  }
+  async agentShares(signal) {
+    const deviceId = this.requireIdentity().deviceId;
+    const received = this.role === "client";
+    const result = await this.request(
+      "/api/v1/agent-shares/" + (received ? "received" : "created"),
+      { signal, cache: "no-store", redirect: "error" }
+    );
+    const grants = external_exports.object({ items: external_exports.array(agentShareGrant) }).safeParse(result);
+    if (!grants.success) throw new ServerApiError("INVALID_MESSAGE", "Invalid agent shares.", false);
+    return grants.data.items.filter((grant) => grant.expiresAt > Date.now() && (received ? grant.clientDeviceId : grant.hostDeviceId) === deviceId);
+  }
   async deviceFor(peerDeviceId, signal) {
     const result = await this.request(`/api/v1/devices/${encodeURIComponent(peerDeviceId)}`, { signal });
     return parseAuthorizedPeer(result);
@@ -77797,6 +77864,13 @@ var ClientServerApi = class extends HostServerApi {
   }
   forgetPeerGateway(hostId, origin) {
     if (this.peerRoutes.get(hostId)?.origin === origin) this.peerRoutes.delete(hostId);
+  }
+  async discoverShareGateway(grant, signal) {
+    if (grant.clientDeviceId !== this.requireIdentity().deviceId || grant.expiresAt <= Date.now()) {
+      throw new ServerApiError("AGENT_SHARE_FORBIDDEN", "Invalid agent share.", false);
+    }
+    const route = await this.discoverGateway("/api/v1/routing/hosts/" + encodeURIComponent(grant.hostDeviceId) + "?grantId=" + encodeURIComponent(grant.grantId), signal);
+    return route?.origin ?? this.baseUrl;
   }
   async discoverPeerGateway(hostId, signal) {
     signal?.throwIfAborted();
@@ -80440,7 +80514,11 @@ var AdaptiveTransport = class extends BaseTransport {
           return;
         }
         this.timings.controlReadyMs = Math.round(performance.now() - this.dialStarted);
+        if (this.options.grantId !== void 0 && !this.negotiatedCapabilities.includes(AGENT_SHARE_CAPABILITY)) {
+          throw new Error("Agent sharing unavailable");
+        }
         this.sendControl("connect.request", {
+          ...this.options.grantId === void 0 ? {} : { grantId: this.options.grantId },
           hostDeviceId: this.options.targetDeviceId,
           preferredTransports
         });
@@ -80452,6 +80530,9 @@ var AdaptiveTransport = class extends BaseTransport {
         const payload = frame.payload;
         if (typeof payload.connectionId !== "string" || payload.connectionId.length === 0) {
           throw new Error("connect.accepted did not include a connectionId");
+        }
+        if (this.options.grantId !== void 0 && (payload.recoveryTicket || payload.relayRecoveryTicket)) {
+          throw new Error("Unexpected share recovery ticket");
         }
         this.timings.acceptedMs = Math.round(performance.now() - this.dialStarted);
         this.connectionId = payload.connectionId;
@@ -89522,20 +89603,35 @@ var ClientConnection = class {
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const serverDevice = (await this.context.server.listDevices(signal)).find((device) => device.deviceId === targetDeviceId);
-      signal?.throwIfAborted();
-      if (serverDevice === void 0) {
-        throw new ClientModeError("MEMBERSHIP_REQUIRED", "The selected Host is not authorized for this account.");
+      const { share } = options;
+      if (share && (share.hostDeviceId !== targetDeviceId || share.clientDeviceId !== identity3.deviceId || share.expiresAt <= Date.now())) {
+        throw new ClientModeError("AGENT_SHARE_FORBIDDEN", "Invalid agent share.");
       }
-      publishProgress("authorizing-peer");
-      const target3 = await this.authorizeHostPeer(serverDevice, signal);
+      const serverDevice = share ? void 0 : (await this.context.server.listDevices(signal)).find((device) => device.deviceId === targetDeviceId);
       signal?.throwIfAborted();
-      const presence = await this.context.server.presenceFor(targetDeviceId, signal);
+      let target3;
+      let gatewayBaseUrl;
+      if (share) {
+        target3 = {
+          deviceId: targetDeviceId,
+          name: share.hostName,
+          platform: "unknown",
+          publicKey: share.hostIdentityKey,
+          grantId: share.grantId
+        };
+        gatewayBaseUrl = await this.context.server.discoverShareGateway(share, signal);
+      } else {
+        if (!serverDevice) throw new ClientModeError("MEMBERSHIP_REQUIRED", "The selected Host is not authorized for this account.");
+        publishProgress("authorizing-peer");
+        target3 = await this.authorizeHostPeer(serverDevice, signal);
+        signal?.throwIfAborted();
+        const presence = await this.context.server.presenceFor(targetDeviceId, signal);
+        signal?.throwIfAborted();
+        if (!presence.online) throw new ClientModeError("HOST_OFFLINE", "The selected Host is offline.", true);
+        gatewayBaseUrl = await this.context.server.discoverPeerGateway(targetDeviceId, signal);
+      }
       signal?.throwIfAborted();
-      if (!presence.online) throw new ClientModeError("HOST_OFFLINE", "The selected Host is offline.", true);
-      const gatewayBaseUrl = await this.context.server.discoverPeerGateway(targetDeviceId, signal);
-      signal?.throwIfAborted();
-      releaseGatewayGate = await this.context.beforeGatewayConnect?.(gatewayBaseUrl, targetDeviceId, signal, options) ?? void 0;
+      if (!share) releaseGatewayGate = await this.context.beforeGatewayConnect?.(gatewayBaseUrl, targetDeviceId, signal, options) ?? void 0;
       signal?.throwIfAborted();
       const credentials = await this.context.server.authenticate(identity3);
       signal?.throwIfAborted();
@@ -89545,7 +89641,9 @@ var ClientConnection = class {
           targetDeviceId: shortId(target3.deviceId)
         });
       }
-      const forgetRoute = () => this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl);
+      const forgetRoute = () => {
+        if (!share) this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl);
+      };
       invalidateGateway = forgetRoute;
       const lanScope = JSON.stringify([
         this.context.server.baseUrl,
@@ -89561,7 +89659,8 @@ var ClientConnection = class {
         websocketUrl(gatewayBaseUrl),
         {
           role: "client",
-          capabilities: [...DEFAULT_ADAPTIVE_CAPABILITIES, "gateway.discovery.v1"],
+          capabilities: [...DEFAULT_ADAPTIVE_CAPABILITIES, "gateway.discovery.v1", ...share ? [AGENT_SHARE_CAPABILITY] : []],
+          ...share ? { grantId: share.grantId } : {},
           deviceId: identity3.deviceId,
           accessToken: credentials.accessToken,
           refreshAccessToken: async () => (await this.context.server.authenticate(identity3)).accessToken,
@@ -89597,7 +89696,7 @@ var ClientConnection = class {
           onConnectAccepted: (info) => {
             observedParallelConnections = info.parallelConnections;
             hooks.onConnectAccepted?.(info);
-            this.context.onGatewayParallelConnections?.(gatewayBaseUrl, info.parallelConnections);
+            if (!share) this.context.onGatewayParallelConnections?.(gatewayBaseUrl, info.parallelConnections);
           },
           onWebRtcFallback: (error62, diagnostics) => {
             this.context.logger.warn(attempt === "direct" ? "remote Harness direct WebRTC failed; trying TURN" : "remote Harness TURN WebRTC failed; using relay", {
@@ -89675,7 +89774,7 @@ var ClientConnection = class {
           ...webrtcDiagnosticsLogFields(connectionDetails.webRtc.diagnostics)
         });
       }
-      const features = await probeRemoteHostFeatures(connectedClient, serverDevice.clientVersion);
+      const features = share ? { ...remoteHostFeatures(), pluginStream: true } : await probeRemoteHostFeatures(connectedClient, serverDevice?.clientVersion);
       signal?.throwIfAborted();
       if (closed) throw closeError ?? new ClientModeError("TRANSPORT_CLOSED", "The Remote connection closed during discovery.", true);
       connectSucceeded = true;
@@ -89687,8 +89786,8 @@ var ClientConnection = class {
         progressRunId,
         gatewayBaseUrl,
         ...observedParallelConnections === void 0 ? {} : { parallelConnections: observedParallelConnections },
-        ...serverDevice.clientVersion === void 0 ? {} : { clientVersion: serverDevice.clientVersion },
-        ...serverDevice.harnessVersion === void 0 ? {} : { harnessVersion: serverDevice.harnessVersion }
+        ...serverDevice?.clientVersion === void 0 ? {} : { clientVersion: serverDevice.clientVersion },
+        ...serverDevice?.harnessVersion === void 0 ? {} : { harnessVersion: serverDevice.harnessVersion }
       };
     } catch (error62) {
       if (!signal?.aborted) invalidateGateway?.();
@@ -106465,7 +106564,7 @@ var ClientModeRuntime = class {
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
       activeBackend: () => owner.status().backend,
-      devices: (...args) => owner.devices(...args),
+      devices: () => owner.devices(void 0, false),
       get server() {
         return owner.server;
       },
@@ -106515,6 +106614,16 @@ var ClientModeRuntime = class {
     this.gatewaySwitch = new TypertGatewaySwitch(typertGateway);
     this.attentionFollow = new ClientAttentionFollow(logger2);
   }
+  async acceptAgentShareInvite(code, signal) {
+    this.assertHostAuthorizationForDeviceDiscovery();
+    await this.ensureIdentity();
+    return this.server.acceptAgentShareInvite(code, signal);
+  }
+  async receivedAgentShares(signal) {
+    this.assertHostAuthorizationForDeviceDiscovery();
+    await this.ensureIdentity();
+    return this.server.agentShares(signal);
+  }
   async openPluginStream(ctx, deviceId, packageName2, endpoint, signal) {
     if (!deviceId || deviceId.trim() !== deviceId || this.closed || this.host?.hostStatus().pairingHostOnly) {
       throw new Error("Invalid plugin stream target");
@@ -106523,15 +106632,25 @@ var ClientModeRuntime = class {
     const dispose = ctx.effect(() => () => lifetime2.abort());
     const combined = AbortSignal.any([lifetime2.signal, this.sessionLifetime.signal, ...signal ? [signal] : []]);
     let remote;
+    let shared = false;
     const release = () => {
-      if (remote) this.releaseBorrowRemote(remote);
+      if (remote && shared) void remote.client.close().catch(() => void 0);
+      else if (remote) this.releaseBorrowRemote(remote);
       remote = void 0;
       void dispose();
     };
     try {
       combined.throwIfAborted();
-      remote = await this.acquireBorrowRemote(deviceId, combined);
-      if (remote.target.deviceId !== deviceId || !remote.features.pluginStream || this.peerSlots.get(deviceId)?.remote !== remote) {
+      try {
+        remote = await this.acquireBorrowRemote(deviceId, combined);
+      } catch (error62) {
+        if (!(error62 instanceof ClientModeError) || error62.code !== "MEMBERSHIP_REQUIRED" || packageName2 !== "dsh-agent-share" || endpoint !== AGENT_SHARE_SCOPE) throw error62;
+        const grants = (await this.receivedAgentShares(combined)).filter((grant) => grant.hostDeviceId === deviceId);
+        if (grants.length !== 1) throw error62;
+        shared = true;
+        remote = await this.connection.connect(deviceId, combined, { background: true, share: grants[0] });
+      }
+      if (remote.target.deviceId !== deviceId || !remote.features.pluginStream || !shared && this.peerSlots.get(deviceId)?.remote !== remote) {
         throw new Error("Plugin stream unavailable");
       }
       return await connectPluginStream(remote.client, deviceId, packageName2, endpoint, combined, release);
@@ -106630,7 +106749,7 @@ var ClientModeRuntime = class {
     const connected = this.host?.hostStatus().connectedClients?.find((peer) => peer.deviceId === deviceId);
     if (connected?.name !== void 0 && connected.name.trim() !== "") return connected.name;
     try {
-      const devices = await this.devices();
+      const devices = await this.devices(void 0, false);
       const match = devices.find((device) => device.deviceId === deviceId);
       return match?.name !== void 0 && match.name.trim() !== "" ? match.name : void 0;
     } catch {
@@ -106981,7 +107100,7 @@ var ClientModeRuntime = class {
       }
     };
   }
-  async devices(signal) {
+  async devices(signal, includeShares = true) {
     signal = signal === void 0 ? this.remoteLifetime.signal : AbortSignal.any([signal, this.remoteLifetime.signal]);
     signal?.throwIfAborted();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
@@ -107019,6 +107138,27 @@ var ClientModeRuntime = class {
     }
     signal.throwIfAborted();
     this.assertHostAuthorizationForDeviceDiscovery();
+    if (includeShares) {
+      const grants = await this.receivedAgentShares(signal).catch(() => []);
+      const known = new Set(devices.map((device) => device.deviceId));
+      for (const grant of grants) {
+        signal.throwIfAborted();
+        if (known.has(grant.hostDeviceId)) continue;
+        known.add(grant.hostDeviceId);
+        const online = await this.server.discoverShareGateway(grant, signal).then(() => true, () => false);
+        devices.push({
+          deviceId: grant.hostDeviceId,
+          name: grant.hostName,
+          platform: "unknown",
+          authorization: "agent-share",
+          grantId: grant.grantId,
+          expiresAt: grant.expiresAt,
+          online
+        });
+      }
+      signal.throwIfAborted();
+      this.assertHostAuthorizationForDeviceDiscovery();
+    }
     return devices;
   }
   /**
@@ -130563,6 +130703,20 @@ var PluginControlRuntime = class {
   }
   async dispatch(endpoint, payload, signal) {
     try {
+      if (endpoint === "agentShare.invite" && this.host?.createAgentShareInvite) {
+        return { ok: true, value: await this.host.createAgentShareInvite(signal) };
+      }
+      if (endpoint === "agentShare.created" && this.host?.createdAgentShares) {
+        return { ok: true, value: await this.host.createdAgentShares(signal) };
+      }
+      if (endpoint === "agentShare.accept" && this.client) {
+        const { code } = record12(payload);
+        if (typeof code !== "string") throw new ClientModeError("INVALID_MESSAGE", "Invalid invitation.");
+        return { ok: true, value: await this.client.acceptAgentShareInvite(code, signal) };
+      }
+      if (endpoint === "agentShare.received" && this.client) {
+        return { ok: true, value: await this.client.receivedAgentShares(signal) };
+      }
       if (endpoint.startsWith("host.pairing.")) {
         if (this.host?.pairingControl === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "Host device pairing is unavailable.");
         const action = endpoint.slice("host.pairing.".length);
@@ -131357,7 +131511,7 @@ var PluginControlRuntime = class {
     }
     if (this.client !== void 0) {
       try {
-        for (const device of await this.client.devices()) {
+        for (const device of await this.client.devices(void 0, false)) {
           remember(device.deviceId, device.name ?? "", { online: device.online });
         }
       } catch {
@@ -132025,6 +132179,69 @@ function redact(value, key = "") {
   if (Array.isArray(value)) return value.map((item) => redact(item));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([childKey, child]) => [childKey, redact(child, childKey)]));
+}
+
+// packages/plugin/src/agent-share.ts
+var AgentShareLease = class {
+  constructor(binding2, grantId, expiresAt, expire, issuedAt = Date.now()) {
+    this.binding = binding2;
+    this.grantId = grantId;
+    this.expire = expire;
+    this.arm(expiresAt, issuedAt);
+  }
+  timer;
+  deadline = 0;
+  expiresAt = 0;
+  issuedAt = 0;
+  lifetime = new AbortController();
+  signal = this.lifetime.signal;
+  valid = () => !this.signal.aborted && Date.now() < this.expiresAt && performance.now() < this.deadline;
+  matches(connectionId, clientDeviceId, clientIdentityKey) {
+    return this.valid() && this.binding.connectionId === connectionId && this.binding.clientDeviceId === clientDeviceId && this.binding.clientIdentityKey === clientIdentityKey;
+  }
+  renew(grantId, expiresAt, issuedAt = Date.now()) {
+    if (grantId === this.grantId && this.valid() && issuedAt > this.issuedAt) this.arm(expiresAt, issuedAt);
+  }
+  arm(expiresAt, issuedAt) {
+    const remaining = expiresAt - Math.max(Date.now(), issuedAt);
+    if (!Number.isSafeInteger(remaining) || remaining <= 0 || expiresAt - issuedAt > 18e4) return;
+    this.issuedAt = issuedAt;
+    this.expiresAt = expiresAt;
+    this.deadline = performance.now() + remaining;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.stop();
+      this.expire();
+    }, remaining);
+    this.timer.unref();
+  }
+  stop() {
+    clearTimeout(this.timer);
+    this.lifetime.abort();
+  }
+};
+var shareStreamRequest = external_exports.object({ method: external_exports.literal("plugin.stream"), params: pluginStreamRequestSchema }).strict();
+function agentShareRouter(lease, peer) {
+  const close = () => peer?.closeAll();
+  lease.signal.addEventListener("abort", close, { once: true });
+  return {
+    async closePeerStreams() {
+      close();
+    },
+    async handle(message) {
+      const parsed = message.type === "rpc.request" && shareStreamRequest.safeParse(message.payload);
+      if (peer && lease.valid() && parsed && parsed.success) {
+        const frame = parsed.data.params;
+        if (frame.op !== "open" || frame.packageName === "dsh-agent-share" && frame.endpoint === AGENT_SHARE_SCOPE) {
+          try {
+            return createRpcResponse(message.id, await peer.call(frame));
+          } catch {
+          }
+        }
+      }
+      return createRpcError(message.id, "AGENT_SHARE_FORBIDDEN", "Agent stream unavailable.");
+    }
+  };
 }
 
 // packages/plugin/src/dsh-web-lan.ts
@@ -133417,22 +133634,23 @@ var ConnectionController = class {
   active = /* @__PURE__ */ new Map();
   acceptQueue = Promise.resolve();
   closeEpoch = 0;
-  accept(channel) {
+  accept(channel, share) {
     const epoch = this.closeEpoch;
-    const operation = this.acceptQueue.then(() => this.acceptOne(channel, epoch));
+    const operation = this.acceptQueue.then(() => this.acceptOne(channel, epoch, share));
     this.acceptQueue = operation.catch(() => void 0);
     return operation;
   }
-  async acceptOne(channel, epoch) {
+  async acceptOne(channel, epoch, share) {
     if (this.closeEpoch !== epoch) {
       await channel.close("CONNECTION_CLOSED");
       throw new ConnectionRejectedError("CONNECTION_CLOSED", "The connection controller was closed.");
     }
-    if (channel.security?.protocol !== "Noise_IK_25519_ChaChaPoly_SHA256" || channel.security.connectionId === "" || channel.security.membershipId === "") {
+    if (channel.security?.protocol !== "Noise_IK_25519_ChaChaPoly_SHA256" || channel.security.connectionId === "" || (share ? channel.security.membershipId !== void 0 : !channel.security.membershipId)) {
       await channel.close("SECURE_CHANNEL_FAILED");
       throw new ConnectionRejectedError("SECURE_CHANNEL_FAILED", "The channel is missing its authenticated Noise or membership context.");
     }
-    if (!this.identities.isTrusted(channel.peerDeviceId, channel.peerIdentityKey)) {
+    const authorized = () => share ? share.matches(channel.security.connectionId, channel.peerDeviceId, channel.peerIdentityKey) : this.identities.isTrusted(channel.peerDeviceId, channel.peerIdentityKey);
+    if (!authorized()) {
       await channel.close("PEER_IDENTITY_MISMATCH");
       throw new ConnectionRejectedError("PEER_IDENTITY_MISMATCH", "The peer identity does not match local trust.");
     }
@@ -133449,12 +133667,12 @@ var ConnectionController = class {
       await channel.close("CONNECTION_CLOSED");
       throw new ConnectionRejectedError("CONNECTION_CLOSED", "The connection controller was closed.");
     }
-    if (!this.identities.isTrusted(channel.peerDeviceId, channel.peerIdentityKey)) {
+    if (!authorized()) {
       await channel.close("PEER_IDENTITY_MISMATCH");
       throw new ConnectionRejectedError("PEER_IDENTITY_MISMATCH", "The peer identity does not match local trust.");
     }
     const router = this.createRouter(
-      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
+      { connectionId, share, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       (message, encoded) => this.sendTo(connectionId, channel, message, encoded)
     );
     const connection = {
@@ -133490,6 +133708,7 @@ var ConnectionController = class {
     const peers = [];
     const seen = /* @__PURE__ */ new Set();
     for (const connection of this.active.values()) {
+      if (!connection.channel.security.membershipId) continue;
       const deviceId = connection.channel.peerDeviceId;
       if (seen.has(deviceId)) continue;
       seen.add(deviceId);
@@ -133511,7 +133730,7 @@ var ConnectionController = class {
   async send(message) {
     if (this.active.size === 0) return;
     const encoded = encodeMessage(message);
-    await Promise.all([...this.active.values()].map((connection) => this.sendConnection(connection, message, encoded)));
+    await Promise.all([...this.active.values()].filter((connection) => connection.channel.security.membershipId).map((connection) => this.sendConnection(connection, message, encoded)));
   }
   revoke(deviceId) {
     const operation = this.acceptQueue.then(async () => {
@@ -134664,6 +134883,7 @@ var HostServerConnection = class {
     this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) };
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
+    offeredCapabilities.push(AGENT_SHARE_CAPABILITY);
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
     let socket;
     try {
@@ -134742,6 +134962,7 @@ var HostServerConnection = class {
           return;
         }
         closing = true;
+        for (const tunnel of this.tunnels.values()) tunnel.share?.stop();
         reroute = event2.code === 1013 && event2.reason === "rediscover gateway";
         clearLiveness();
         const closeSemantics = classifyControlClose(event2.code, event2.reason);
@@ -134934,6 +135155,9 @@ var HostServerConnection = class {
           const preview = decodeControl(event2.data, this.controlFrameLimits);
           if (preview.type === "error") {
             const payload = requireControlError(preview.payload);
+            if (payload.code === "AGENT_SHARE_REVOKED" && payload.connectionId !== void 0) {
+              this.tunnels.get(payload.connectionId)?.share?.stop();
+            }
             if (payload.code === "DEVICE_REVOKED" || payload.connectionId === void 0) {
               socketError = payload.code;
               if (payload.code !== "AUTH_INVALID" && payload.code !== "TOKEN_EXPIRED") {
@@ -134989,6 +135213,7 @@ var HostServerConnection = class {
           if (!acknowledged && (frame.type !== "error" || requireControlError(frame.payload).connectionId !== void 0)) {
             throw new ControlConnectionError("INVALID_MESSAGE", "Server sent a frame before hello.ack.");
           }
+          if (closing && frame.type === "connect.incoming") return;
           await this.handleFrame(frame);
           if (!acknowledged && !closing) closeSocket(4001, socketError ?? "hello rejected");
         }).catch((error62) => {
@@ -135040,6 +135265,11 @@ var HostServerConnection = class {
       this.sendControl("pong", { nonce });
       return;
     }
+    if (frame.type === "agent-share.lease") {
+      const lease = agentShareLeaseSchema.parse(frame.payload);
+      this.tunnels.get(lease.connectionId)?.share?.renew(lease.grantId, lease.leaseExpiresAt, frame.timestamp);
+      return;
+    }
     if (frame.type === "connection.lease.ack") {
       const ack = frame.payload;
       this.tunnels.get(ack.connectionId)?.lease?.acknowledge(ack);
@@ -135047,7 +135277,7 @@ var HostServerConnection = class {
     }
     if (frame.type === "pong") return;
     if (frame.type === "connect.incoming") {
-      await this.handleConnectIncoming(requireConnectIncoming(frame.payload));
+      await this.handleConnectIncoming(requireConnectIncoming(frame.payload), frame.timestamp);
       return;
     }
     if (frame.type === "secure.handshake") {
@@ -135119,61 +135349,82 @@ var HostServerConnection = class {
     }
     throw new ControlConnectionError("INVALID_MESSAGE", `Unexpected Server control frame: ${frame.type}`);
   }
-  async handleConnectIncoming(payload) {
+  async handleConnectIncoming(payload, issuedAt) {
     const sourceSocket = this.socket;
     if (payload.fastLan && (!this.canUseWebRtc() || !this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY) || !this.negotiatedCapabilities.includes("transport.lan") || !payload.preferredTransports.includes("lan") || this.config.forceRelay)) {
       this.sendControl("connect.rejected", { connectionId: payload.connectionId });
       return;
     }
-    let descriptor2;
-    try {
-      descriptor2 = await this.api.deviceFor(payload.clientDeviceId);
-    } catch (error62) {
+    let peer;
+    let membershipId;
+    let share;
+    if (this.tunnels.has(payload.connectionId)) {
+      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+      return;
+    }
+    if (payload.authorization === "agent-share") {
+      if (!this.negotiatedCapabilities.includes(AGENT_SHARE_CAPABILITY) || payload.scope !== AGENT_SHARE_SCOPE || !payload.grantId || !payload.leaseExpiresAt) {
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        return;
+      }
+      share = new AgentShareLease(payload, payload.grantId, payload.leaseExpiresAt, () => {
+        if (this.tunnels.get(payload.connectionId)?.share === share) void this.dropTunnel(payload.connectionId, "AGENT_SHARE_REVOKED");
+      }, issuedAt);
+      if (!share.valid()) {
+        share.stop();
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        return;
+      }
+      peer = { deviceId: payload.clientDeviceId, publicKey: payload.clientIdentityKey };
+    } else {
+      let descriptor2;
+      try {
+        descriptor2 = await this.api.deviceFor(payload.clientDeviceId);
+      } catch (error62) {
+        if (this.socket !== sourceSocket) return;
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        this.logger.warn("connection rejected by account authorization", {
+          clientDeviceId: shortId3(payload.clientDeviceId),
+          code: errorCode4(error62),
+          ...error62 instanceof ServerApiError && error62.phase !== void 0 ? { phase: error62.phase } : {},
+          ...error62 instanceof ServerApiError && error62.reason !== void 0 ? { reason: error62.reason } : {},
+          ...error62 instanceof ServerApiError && error62.status !== void 0 ? { status: error62.status } : {}
+        });
+        return;
+      }
       if (this.socket !== sourceSocket) return;
-      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
-      this.logger.warn("connection rejected by account authorization", {
-        clientDeviceId: shortId3(payload.clientDeviceId),
-        code: errorCode4(error62),
-        ...error62 instanceof ServerApiError && error62.phase !== void 0 ? { phase: error62.phase } : {},
-        ...error62 instanceof ServerApiError && error62.reason !== void 0 ? { reason: error62.reason } : {},
-        ...error62 instanceof ServerApiError && error62.status !== void 0 ? { status: error62.status } : {}
+      if (descriptor2.role !== "client" || descriptor2.deviceId !== payload.clientDeviceId || descriptor2.identityKey !== payload.clientIdentityKey) {
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        this.logger.warn("connection rejected by peer identity validation", {
+          clientDeviceId: shortId3(payload.clientDeviceId)
+        });
+        return;
+      }
+      membershipId = descriptor2.membershipId;
+      const existing = this.identities.trustedPeer(descriptor2.deviceId);
+      const stalePin = existing !== void 0 && existing.publicKey !== descriptor2.identityKey;
+      const rotateStalePin = stalePin && this.config.rotatePinnedPeerKey && existing.membershipId === descriptor2.membershipId;
+      if (stalePin && !rotateStalePin) {
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        this.logger.warn("connection rejected by pinned peer identity", {
+          clientDeviceId: shortId3(payload.clientDeviceId)
+        });
+        return;
+      }
+      if (rotateStalePin) {
+        this.logger.warn("rotating pinned peer identity for same-membership device", {
+          clientDeviceId: shortId3(payload.clientDeviceId)
+        });
+      }
+      peer = existing !== void 0 && !stalePin && existing.membershipId === descriptor2.membershipId && existing.name === descriptor2.name && existing.platform === descriptor2.platform ? existing : await this.identities.trustPeer({
+        deviceId: descriptor2.deviceId,
+        name: descriptor2.name,
+        platform: descriptor2.platform,
+        publicKey: descriptor2.identityKey,
+        membershipId: descriptor2.membershipId
       });
-      return;
     }
     if (this.socket !== sourceSocket) return;
-    if (descriptor2.role !== "client" || descriptor2.deviceId !== payload.clientDeviceId || descriptor2.identityKey !== payload.clientIdentityKey) {
-      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
-      this.logger.warn("connection rejected by peer identity validation", {
-        clientDeviceId: shortId3(payload.clientDeviceId)
-      });
-      return;
-    }
-    const existing = this.identities.trustedPeer(descriptor2.deviceId);
-    const stalePin = existing !== void 0 && existing.publicKey !== descriptor2.identityKey;
-    const rotateStalePin = stalePin && this.config.rotatePinnedPeerKey && existing.membershipId === descriptor2.membershipId;
-    if (stalePin && !rotateStalePin) {
-      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
-      this.logger.warn("connection rejected by pinned peer identity", {
-        clientDeviceId: shortId3(payload.clientDeviceId)
-      });
-      return;
-    }
-    if (rotateStalePin) {
-      this.logger.warn("rotating pinned peer identity for same-membership device", {
-        clientDeviceId: shortId3(payload.clientDeviceId)
-      });
-    }
-    const peer = existing !== void 0 && !stalePin && existing.membershipId === descriptor2.membershipId && existing.name === descriptor2.name && existing.platform === descriptor2.platform ? existing : await this.identities.trustPeer({
-      deviceId: descriptor2.deviceId,
-      name: descriptor2.name,
-      platform: descriptor2.platform,
-      publicKey: descriptor2.identityKey,
-      membershipId: descriptor2.membershipId
-    });
-    if (this.socket !== sourceSocket) return;
-    const previous = this.tunnels.get(payload.connectionId);
-    previous?.iceRequest?.controller.abort();
-    previous?.noise.destroy();
     const noise = new NoiseIkSession({
       role: "responder",
       localPrivateKey: this.identity.privateKey,
@@ -135186,7 +135437,8 @@ var HostServerConnection = class {
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : void 0,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
       connectionId: payload.connectionId,
-      membershipId: descriptor2.membershipId,
+      membershipId,
+      share,
       peer,
       preferredTransports: payload.preferredTransports,
       fastLan: payload.fastLan,
@@ -135254,6 +135506,7 @@ var HostServerConnection = class {
       if (this.tunnels.get(tunnel.connectionId) !== tunnel) return;
       this.notifyTunnelClosed(tunnel);
       this.tunnels.delete(tunnel.connectionId);
+      tunnel.share?.stop();
       tunnel.lease?.stop();
       try {
         await tunnel.rtc?.close();
@@ -135354,7 +135607,9 @@ var HostServerConnection = class {
       logger: this.logger
     }));
     tunnel.channel = channel;
-    await this.connections.accept(channel);
+    if (tunnel.share) await this.connections.accept(channel, tunnel.share);
+    else await this.connections.accept(channel);
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.share && !tunnel.share.valid()) return;
     this.sendControl("secure.handshake", {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
@@ -135956,6 +136211,7 @@ var HostServerConnection = class {
     this.tunnels.clear();
     await Promise.all(tunnels.map(async (tunnel) => {
       tunnel.iceRequest?.controller.abort();
+      tunnel.share?.stop();
       tunnel.lease?.stop();
       tunnel.abortDataSocketOpen?.();
       tunnel.relayPacer?.close();
@@ -135975,6 +136231,7 @@ var HostServerConnection = class {
     this.notifyTunnelClosed(tunnel);
     this.tunnels.delete(connectionId);
     tunnel.iceRequest?.controller.abort();
+    tunnel.share?.stop();
     tunnel.lease?.stop();
     tunnel.abortDataSocketOpen?.();
     tunnel.relayPacer?.close();
@@ -136264,6 +136521,7 @@ var ServerNoiseChannel = class {
         if (this.closed) throw new Error("secure channel is closed");
         if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error("Control lease expired");
         for (const plaintext of this.outgoing.encode(encoded)) {
+          if (this.tunnel.share && !this.tunnel.share.valid()) throw new Error("Share lease expired");
           if (this.closed) throw new Error("Secure channel closed");
           const ciphertext = this.tunnel.noise.encrypt(plaintext);
           const frameCounter = Number(this.tunnel.noise.sendingCounter() - 1n);
@@ -136299,6 +136557,7 @@ var ServerNoiseChannel = class {
     for (const handler of this.handlers) handler(message);
   }
   receive(counter2, ciphertext, _source) {
+    if (this.tunnel.share && !this.tunnel.share.valid()) return;
     if (this.tunnel.lease && !this.tunnel.lease.valid()) return;
     if (this.closed) return;
     if (counter2 !== void 0) {
@@ -136447,7 +136706,7 @@ function requireHelloAck(value) {
 }
 function requireConnectIncoming(value) {
   const payload = requireObject(value);
-  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" || !Array.isArray(payload.preferredTransports)) {
+  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" && payload.authorization !== "agent-share" || !Array.isArray(payload.preferredTransports)) {
     throw new ControlConnectionError("INVALID_MESSAGE", "connect.incoming payload is invalid.");
   }
   return payload;
@@ -141905,6 +142164,16 @@ var HostPluginRuntime = class {
     });
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate());
     this.connections = new ConnectionController(this.identities, (context, send) => {
+      if (context.share) {
+        return agentShareRouter(context.share, this.rpcCatalog && this.identity ? new PluginStreamPeer(
+          this.rpcCatalog,
+          () => this.remoteRpcAllowlist,
+          this.identity.deviceId,
+          context.peerDeviceId,
+          (frame) => send(createEvent("plugin.stream.frame", frame)),
+          context.share.valid
+        ) : void 0);
+      }
       let hive;
       const codex = this.codex.createPeer(context, attachEncodedPublish(
         async (event2, data2) => {
@@ -142071,6 +142340,14 @@ var HostPluginRuntime = class {
     if (config2.serverUrl !== void 0) {
       this.serverApi = new HostServerApi(config2.serverUrl, new ServerCredentialStore(identities.directory), fetch, "host", config2.httpServerAllowlist);
     }
+  }
+  createAgentShareInvite(signal) {
+    if (this.closed || !this.serverApi) throw new Error("Host unavailable");
+    return this.serverApi.createAgentShareInvite(signal);
+  }
+  createdAgentShares(signal) {
+    if (this.closed || !this.serverApi) throw new Error("Host unavailable");
+    return this.serverApi.agentShares(signal);
   }
   registerPluginStream(ctx, endpoint, handler) {
     if (!this.rpcCatalog) throw new Error("Plugin streams unavailable");
@@ -142761,7 +143038,7 @@ function remoteDiscoveryTools(resolve13, onHostsFound) {
       execute: (args, exec3) => {
         emptyInput.parse(args);
         return run2(exec3.signal, async (client, signal) => ({
-          hosts: (await client.devices(signal)).filter((host) => host.online).map((host) => ({
+          hosts: (await client.devices(signal, false)).filter((host) => host.online).map((host) => ({
             hostId: host.deviceId,
             name: host.name,
             platform: host.platform

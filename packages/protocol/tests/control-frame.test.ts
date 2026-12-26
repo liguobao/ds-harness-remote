@@ -47,6 +47,7 @@ const validPayloads: Record<string, unknown> = {
   'signal.ice': { connectionId: 'conn-1', targetDeviceId: 'host-1', candidate: { candidate: 'candidate:1' } },
   'transport.selected': { connectionId: 'conn-1', targetDeviceId: 'host-1', transport: 'relay' },
   'connection.lease.request': { connectionId: 'conn-1', requestId: 'request-1', ticket: 'signed-ticket' },
+  'agent-share.lease': { connectionId: 'conn-1', grantId: 'grant', leaseExpiresAt: 1786000030000 },
   'connection.lease.ack': { connectionId: 'conn-1', requestId: 'request-1', ticket: 'signed-ticket', leaseMs: 300000 },
   'connection.lease.close': { connectionId: 'conn-1' },
   'host.attention.signal': {
@@ -709,7 +710,7 @@ describe('golden vectors', () => {
       'hello', 'hello.ack', 'connect.request', 'connect.incoming',
       'connect.accepted', 'connect.rejected', 'secure.handshake',
       'relay', 'signal.offer', 'signal.answer', 'signal.ice',
-      'transport.selected', 'connection.lease.request', 'connection.lease.ack', 'connection.lease.close', 'host.attention.signal', 'ping', 'pong', 'error',
+      'transport.selected', 'connection.lease.request', 'agent-share.lease', 'connection.lease.ack', 'connection.lease.close', 'host.attention.signal', 'ping', 'pong', 'error',
     ]
     expect([...expected].sort()).toEqual([...Array.from(controlFrameTypes)].sort())
   })

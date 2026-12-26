@@ -1,3 +1,4 @@
+import { AGENT_SHARE_SCOPE } from '@ds-harness-remote/protocol'
 import { connectPluginStream } from './plugin-stream.js'
 import type { ServerResponse } from 'node:http'
 import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
@@ -142,6 +143,18 @@ function isRemoteAlive(remote: ConnectedRemote): boolean {
 }
 
 export class ClientModeRuntime {
+  async acceptAgentShareInvite(code: string, signal?: AbortSignal) {
+    this.assertHostAuthorizationForDeviceDiscovery()
+    await this.ensureIdentity()
+    return this.server.acceptAgentShareInvite(code, signal)
+  }
+
+  async receivedAgentShares(signal?: AbortSignal) {
+    this.assertHostAuthorizationForDeviceDiscovery()
+    await this.ensureIdentity()
+    return this.server.agentShares(signal)
+  }
+
   async openPluginStream(ctx: import('@deepseek-ai/cordis').Context, deviceId: string, packageName: string, endpoint: string, signal?: AbortSignal) {
     if (!deviceId || deviceId.trim() !== deviceId || this.closed || this.host?.hostStatus().pairingHostOnly) {
       throw new Error('Invalid plugin stream target')
@@ -150,15 +163,27 @@ export class ClientModeRuntime {
     const dispose = ctx.effect(() => () => lifetime.abort())
     const combined = AbortSignal.any([lifetime.signal, this.sessionLifetime.signal, ...(signal ? [signal] : [])])
     let remote: ConnectedRemote | undefined
+    let shared = false
     const release = () => {
-      if (remote) this.releaseBorrowRemote(remote)
+      if (remote && shared) void remote.client.close().catch(() => undefined)
+      else if (remote) this.releaseBorrowRemote(remote)
       remote = undefined
       void dispose()
     }
     try {
       combined.throwIfAborted()
-      remote = await this.acquireBorrowRemote(deviceId, combined)
-      if (remote.target.deviceId !== deviceId || !remote.features.pluginStream || this.peerSlots.get(deviceId)?.remote !== remote) {
+      try {
+        remote = await this.acquireBorrowRemote(deviceId, combined)
+      } catch (error) {
+        if (!(error instanceof ClientModeError) || error.code !== 'MEMBERSHIP_REQUIRED'
+          || packageName !== 'dsh-agent-share' || endpoint !== AGENT_SHARE_SCOPE) throw error
+        const grants = (await this.receivedAgentShares(combined)).filter(grant => grant.hostDeviceId === deviceId)
+        if (grants.length !== 1) throw error
+        // Never put a restricted channel into the ordinary UI/tools/borrow pool.
+        shared = true
+        remote = await this.connection.connect(deviceId, combined, { background: true, share: grants[0]! })
+      }
+      if (remote.target.deviceId !== deviceId || !remote.features.pluginStream || (!shared && this.peerSlots.get(deviceId)?.remote !== remote)) {
         throw new Error('Plugin stream unavailable')
       }
       return await connectPluginStream(remote.client, deviceId, packageName, endpoint, combined, release)
@@ -268,7 +293,7 @@ export class ClientModeRuntime {
     const connected = this.host?.hostStatus().connectedClients?.find(peer => peer.deviceId === deviceId)
     if (connected?.name !== undefined && connected.name.trim() !== '') return connected.name
     try {
-      const devices = await this.devices()
+      const devices = await this.devices(undefined, false)
       const match = devices.find(device => device.deviceId === deviceId)
       return match?.name !== undefined && match.name.trim() !== '' ? match.name : undefined
     } catch {
@@ -529,7 +554,7 @@ export class ClientModeRuntime {
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
       activeBackend: () => owner.status().backend,
-      devices: (...args) => owner.devices(...args),
+      devices: () => owner.devices(undefined, false),
       get server() { return owner.server },
       authorizeClientWithAccount: (...args) => owner.authorizeClientWithAccount(...args),
       startClientOAuthQrLogin: (...args) => owner.startClientOAuthQrLogin(...args),
@@ -729,7 +754,7 @@ export class ClientModeRuntime {
     }
   }
 
-  async devices(signal?: AbortSignal): Promise<RemoteDeviceView[]> {
+  async devices(signal?: AbortSignal, includeShares = true): Promise<RemoteDeviceView[]> {
     signal = signal === undefined ? this.remoteLifetime.signal : AbortSignal.any([signal, this.remoteLifetime.signal])
     signal?.throwIfAborted()
     if (this.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
@@ -766,6 +791,21 @@ export class ClientModeRuntime {
     }
     signal.throwIfAborted()
     this.assertHostAuthorizationForDeviceDiscovery()
+    if (includeShares) {
+      // Older Servers lack this optional directory. Never lose ordinary peers.
+      const grants = await this.receivedAgentShares(signal).catch(() => [])
+      const known = new Set(devices.map(device => device.deviceId))
+      for (const grant of grants) {
+        signal.throwIfAborted()
+        if (known.has(grant.hostDeviceId)) continue
+        known.add(grant.hostDeviceId)
+        const online = await this.server.discoverShareGateway(grant, signal).then(() => true, () => false)
+        devices.push({ deviceId: grant.hostDeviceId, name: grant.hostName, platform: 'unknown',
+          authorization: 'agent-share', grantId: grant.grantId, expiresAt: grant.expiresAt, online })
+      }
+      signal.throwIfAborted()
+      this.assertHostAuthorizationForDeviceDiscovery()
+    }
     return devices
   }
 

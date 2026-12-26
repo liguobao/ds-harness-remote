@@ -39,3 +39,34 @@ export interface PluginStreamHost {
 export interface PluginStreamClient {
   openPluginStream(ctx: Context, deviceId: string, packageName: string, endpoint: string, signal?: AbortSignal): Promise<PluginStream>
 }
+
+export interface AgentShareGrant {
+  grantId: string
+  hostDeviceId: string
+  hostName: string
+  hostIdentityKey: string
+  clientDeviceId: string
+  clientName: string
+  createdAt: number
+  expiresAt: number
+}
+
+export interface AgentShareHost extends PluginStreamHost {
+  createAgentShareInvite(signal?: AbortSignal): Promise<{ code: string; expiresAt: number }>
+  createdAgentShares(signal?: AbortSignal): Promise<AgentShareGrant[]>
+}
+
+export interface AgentShareClient extends PluginStreamClient {
+  acceptAgentShareInvite(code: string, signal?: AbortSignal): Promise<AgentShareGrant>
+  receivedAgentShares(signal?: AbortSignal): Promise<AgentShareGrant[]>
+  devices(signal?: AbortSignal): Promise<Array<{
+    deviceId: string
+    name: string
+    platform: string
+    online: boolean
+    membershipId?: string
+    authorization?: 'agent-share'
+    grantId?: string
+    expiresAt?: number
+  }>>
+}
