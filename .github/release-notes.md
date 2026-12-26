@@ -10,7 +10,7 @@ Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionC
 - **附件与文件** · 聊天附件卡片显示上传进度，可直接取消。手机可打开会话主机上有权读取的 `/mnt/data` 文件，Android 文件预览支持选择其他应用打开。
 - **Codex 与 ACP** · 桌面端发送消息前会先上传引用的文件。重新打开 Codex 会话时恢复权限设置，历史回放保留工具调用之间的回复。修复手机端 OpenCode 会话目录、续聊和历史状态同步问题。
 - **桌面工作台与蜂巢** · 工作区按最近活动分组排序，侧栏布局变化时仍可切换和退出远程主机。修复蜂巢跟随会话时选错直连节点的问题。
-- **跨账号 Agent 分享（可选）** · 在支持 `agent-share-v1` 的多账号 Server 上，Host 可向另一账号的一台 Client 授予可撤销的专用通道访问权。需安装提供端插件并单独授权，不开放主机工作区。单账号自部署 Server 不支持此功能。
+- **跨账号 Agent 共享（可选）** · Remote 配合 [Agent Share](https://github.com/AkaraChen/agent-share)（`dsh-agent-share`）插件，让朋友在自己的项目中使用你电脑上运行的 Claude Code、Codex 等 Agent。你可以随时撤销授权，共享不会开放主机工作区。需单独授权插件通道，并使用支持 `agent-share-v1` 的多账号 Server。单账号自部署 Server 不支持跨账号共享。
 - **自部署 Server** · 设置 `DSH_SERVER_WEBRTC_ENABLED=0` 可只用 Relay。用 `DSH_SERVER_MAX_UPLOAD_BYTES` 调整 TURN/Relay 文件传输上限，单位为字节，最高 1 GiB。留空沿用原额度，LAN/P2P 上限仍为 1 GiB。
 
 ## English
@@ -21,7 +21,7 @@ Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionC
 - **Attachments and files** · Track and cancel uploads from attachment cards. Mobile clients can open files under `/mnt/data` when the session Host permits access. Android file previews now offer the system app chooser.
 - **Codex and ACP** · Desktop uploads referenced files before sending a prompt. Codex restores permission settings when you reopen a session and preserves replies between tool calls in history. Fixed OpenCode working directories, session resumption and history synchronization on mobile.
 - **Desktop and Hive** · Workspace groups are ordered by recent activity. Host switching and exit controls stay available as the sidebar changes. Hive now follows the correct directly connected node.
-- **Cross-account Agent sharing (optional)** · On multi-account Servers supporting `agent-share-v1`, a Host can grant one Client on another account revocable access to a dedicated stream. This requires a provider plugin and explicit stream authorization. The Host workspace stays private. Single-account self-hosted Servers do not support this feature.
+- **Cross-account Agent sharing (optional)** · Remote works with the [Agent Share](https://github.com/AkaraChen/agent-share) plugin (`dsh-agent-share`) so friends can use agents such as Claude Code and Codex in their own projects while the agents run on your computer. You can revoke access at any time. Your Host workspace stays private. This requires explicit stream authorization and a multi-account Server supporting `agent-share-v1`. Single-account self-hosted Servers do not support cross-account sharing.
 - **Self-hosting** · Set `DSH_SERVER_WEBRTC_ENABLED=0` for Relay-only operation. Set `DSH_SERVER_MAX_UPLOAD_BYTES` in bytes to cap TURN/Relay file transfers at up to 1 GiB. Leave it unset to keep existing limits. LAN/P2P retains its 1 GiB limit.
 
 ## 升级说明 / Upgrade notes
