@@ -5181,8 +5181,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createModelSharingSection(React, portal) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [sharingOpen, setSharingOpen] = React.useState(!1), [detailHostId, setDetailHostId] = React.useState(void 0), [connections, setConnections] = React.useState({}), detailPanel = React.useRef(null), detailTrigger = React.useRef(null), [networkError, setNetworkError] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
-        viewRef.current = next, setView(next), setConcurrencyDraft(void 0), setNameDrafts({});
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [sharingOpen, setSharingOpen] = React.useState(!1), [detailHostId, setDetailHostId] = React.useState(void 0), [connections, setConnections] = React.useState({}), detailPanel = React.useRef(null), detailTrigger = React.useRef(null), [networkError, setNetworkError] = React.useState(void 0), [pendingWrites, setPendingWrites] = React.useState({ host: 0, borrower: 0 }), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next, resetDrafts = !0) => {
+        viewRef.current = next, setView(next), resetDrafts && (setConcurrencyDraft(void 0), setNameDrafts({}));
       }, load = React.useCallback(async () => {
         setError(void 0);
         try {
@@ -5221,25 +5221,22 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           stopped = !0, clearTimeout(timer);
         };
       }, [available, sharingOpen, control, detailHostId, t, view?.store, view?.peers.length]);
-      let enqueue = React.useCallback((mutate, onSaved) => {
+      let enqueue = React.useCallback((mutate, onSaved, scope = "host") => {
         let current = viewRef.current;
-        if (current === void 0 || !current.writable || !available) return;
-        setBusy(!0), setError(void 0), queueRef.current = queueRef.current.then(async () => {
+        current === void 0 || !current.writable || !available || (setPendingWrites((current2) => ({ ...current2, [scope]: current2[scope] + 1 })), setError(void 0), queueRef.current = queueRef.current.then(async () => {
           try {
             let expected = viewRef.current?.store ?? current.store, next = mutate(expected), result = await control("modelshare.set", { store: next, expected });
-            applyView(result), onSaved?.();
+            applyView(result, scope === "host"), onSaved?.();
           } catch (reason) {
             setError(messageOf(reason, t));
+          } finally {
+            setPendingWrites((current2) => ({ ...current2, [scope]: current2[scope] - 1 }));
           }
-        });
-        let pending = queueRef.current;
-        pending.then(() => {
-          queueRef.current === pending && setBusy(!1);
-        });
+        }));
       }, [available, control, t]), patchHost = (changes) => {
         enqueue((current) => ({ ...current, host: { ...current.host, ...changes } }));
       }, patchSources = (sources) => {
-        enqueue((current) => ({ ...current, borrower: { ...current.borrower, sources } }));
+        enqueue((current) => ({ ...current, borrower: { ...current.borrower, sources } }), void 0, "borrower");
       }, label = (device) => `${device.name}${device.online ? ` \xB7 ${t("modelShareOnline")}` : device.known ? ` \xB7 ${t("modelShareOffline")}` : ""}`, borrowStatus = (deviceId, source) => {
         if (view === void 0 || source?.enabled !== !0) return;
         let diagnostics = view.borrowerDiagnostics;
@@ -5271,7 +5268,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             React.createElement("p", { className: "dshRemoteAcpDiag" }, error ?? t("modelShareNotLoaded"))
           )
         );
-      let { host, borrower } = view.store, disabled = busy || !view.writable || !available, localModels = new Map(view.localProviders.flatMap((provider) => provider.models.map((model) => [
+      let { host, borrower } = view.store, disabled = pendingWrites.host > 0 || !view.writable || !available, borrowerDisabled = pendingWrites.borrower > 0 || !view.writable || !available, localModels = new Map(view.localProviders.flatMap((provider) => provider.models.map((model) => [
         `${provider.id}${ROUTE_SEPARATOR}${model.id}`,
         { name: model.name ?? model.id, provider: provider.name ?? provider.id }
       ]))), sharedRoutes = new Set(host.models), availableModels = [...localModels].filter(([route]) => !sharedRoutes.has(route)), changeSharedModels = (route, add, onSaved) => {
@@ -5437,7 +5434,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           )
         )
       ), refreshSources = () => {
-        control("modelshare.resync").then((next) => applyView(next)).catch((reason) => setError(messageOf(reason, t)));
+        control("modelshare.resync").then((next) => applyView(next, !1)).catch((reason) => setError(messageOf(reason, t)));
       }, borrowingHeading = React.createElement(
         "div",
         { className: "dshRemoteAcpSummaryText dshRemoteBorrowHeading" },
@@ -5484,7 +5481,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 React.createElement("button", {
                   type: "button",
                   className: `dshRemoteAcpActionBtn${source?.enabled === !0 ? "" : " isPlaceholder"}`,
-                  disabled: disabled || source?.enabled !== !0,
+                  disabled: borrowerDisabled || source?.enabled !== !0,
                   "aria-hidden": source?.enabled !== !0 ? !0 : void 0,
                   "aria-label": `${t("modelShareRefresh")}: ${label(device)}`,
                   onClick: refreshSources
@@ -5495,7 +5492,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   className: "dshRemoteSwitch",
                   checked: source?.enabled ?? !1,
                   "aria-checked": source?.enabled ?? !1,
-                  disabled,
+                  disabled: borrowerDisabled,
                   "aria-label": `${t("modelShareBorrowFrom", { name: label(device) })}`,
                   onChange: () => {
                     let sources = { ...borrower.sources };
