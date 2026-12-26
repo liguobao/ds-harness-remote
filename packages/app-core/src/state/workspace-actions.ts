@@ -1,6 +1,6 @@
 import { triggerSelectionHaptic } from '../ui/haptics'
 import { friendlyError } from '../lib/errors'
-import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
+import { beginCatalogRefresh, catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import {
   filterVisibleAcpCatalog,
   isAcpManagedBackend,
@@ -12,6 +12,7 @@ import { strings as zhCN } from '../locales/i18n'
 import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-backends'
 import * as browseMemory from '../services/browse-memory'
 import { createNativeRpcId } from '../services/rpc-id'
+import { mergeCodexTitle } from './codex-session-state'
 import { codexPermissionPreset, createCodexWorkspace, loadCodexCatalog, withCodexPermission } from '../services/codex'
 import { createAcpWorkspace } from '../services/cursor'
 import type { AndroidRemoteRuntime } from '../services/remote-runtime'
@@ -114,7 +115,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       }
       const scope = captureConnection()
       const refresh = ++refreshGeneration
-      const metadataVersion = catalogMutationVersion(connection, backend)
+      const metadataVersion = beginCatalogRefresh(connection, backend)
       const mutation = mutationGeneration
       // Cold start restores the last Codex thread concurrently with the drawer
       // refresh. Starting or finishing that read must not discard the catalog.
@@ -125,6 +126,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       const busyAction = blockingAction()
       const current = () => scope.current() && refresh === refreshGeneration
         && mutation === mutationGeneration && blockingAction() === busyAction
+        && (backend !== 'opencode' || metadataVersion === catalogMutationVersion(connection, backend))
       set({ workspaceCatalog: { backend, loading: true } })
       try {
         await connection.refreshBackends()
@@ -143,7 +145,15 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             break
           }
           case 'codex': {
+            const titles = new Map(get().sessions.map(item => [item.sessionId, item.title]))
             catalog = await loadCodexCatalog(scope.bind(() => connection.requireCodex()))
+            const previous = new Map(get().sessions.map(item => [item.sessionId, item]))
+            catalog.sessions = catalog.sessions.map(item => {
+              const latest = previous.get(item.sessionId)
+              const incoming = latest?.title && latest.title !== titles.get(item.sessionId)
+                ? { ...item, title: latest.title } : item
+              return mergeCodexTitle(incoming, latest)
+            })
             const current = get().selectedSession
             if (current?.backend === 'codex' && get().codexReadySessionId === current.sessionId) {
               catalog.sessions = catalog.sessions.map(session => session.sessionId === current.sessionId
@@ -205,6 +215,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             antigravityAvailable: connection.hasAntigravity(),
             piAvailable: connection.hasPi(),
             opencodeAvailable: connection.hasOpencode(),
+            opencodeArchiveSupported: connection.hasOpencodeArchive?.() ?? false,
             claudeAvailable: connection.hasClaude(),
             hermesAvailable: connection.hasHermes(),
             kimiAvailable: connection.hasKimi(),

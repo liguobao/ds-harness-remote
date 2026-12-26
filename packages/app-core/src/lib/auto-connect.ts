@@ -15,6 +15,8 @@ export function resolveAutoConnectDevice(
 
 export interface StartupAutoConnectInput {
   devices: readonly RemoteDevice[]
+  /** Local presence is stale until the directory responds. */
+  pendingDirectory?: boolean
   autoConnectHost: boolean
   resumeConversation: boolean
   lastBrowse?: { scope: string; deviceId: string; sessionId: string }
@@ -40,7 +42,7 @@ export function resolveStartupAutoConnect(input: StartupAutoConnectInput): Start
     const device = input.devices.find(candidate => (
       candidate.deviceId === deviceId
       && candidate.trusted
-      && candidate.online
+      && (input.pendingDirectory || candidate.online)
       && input.scopeForDevice(candidate) === scope
     ))
     if (device !== undefined) {
@@ -51,12 +53,14 @@ export function resolveStartupAutoConnect(input: StartupAutoConnectInput): Start
   }
 
   // (b) Reconnect the last used host even when conversation resume is off.
-  const remembered = resolveAutoConnectDevice([...input.devices], input.lastConnectedDeviceId)
+  const remembered = input.pendingDirectory
+    ? input.devices.find(host => host.trusted && host.deviceId === input.lastConnectedDeviceId)
+    : resolveAutoConnectDevice([...input.devices], input.lastConnectedDeviceId)
   if (remembered !== undefined) return { kind: 'connect', device: remembered }
 
   // (c) A single trusted, online host is an unambiguous default.
   const only = input.devices.length === 1 ? input.devices[0] : undefined
-  if (only?.trusted && only.online) return { kind: 'connect', device: only }
+  if (only?.trusted && (input.pendingDirectory || only.online)) return { kind: 'connect', device: only }
 
   // (d) Offline, untrusted or ambiguous multi-host lists stay on the list.
   return { kind: 'none' }

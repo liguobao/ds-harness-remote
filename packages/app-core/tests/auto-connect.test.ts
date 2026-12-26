@@ -28,6 +28,16 @@ describe('resolveStartupAutoConnect', () => {
   const untrustedA = device('host-a', { trusted: false })
   const browseA = { scope: 'scope:host-a', deviceId: 'host-a', sessionId: 'session-1' }
 
+  it('uses local trust but ignores stale presence only during pending directory lookup', async () => {
+    await matrix([
+      { name: 'only pin', input: base({ pendingDirectory: true, devices: [offlineA] }), expected: { kind: 'connect', device: offlineA } },
+      { name: 'disabled', input: base({ pendingDirectory: true, devices: [offlineA], autoConnectHost: false }), expected: { kind: 'none' } },
+      { name: 'untrusted', input: base({ pendingDirectory: true, devices: [untrustedA] }), expected: { kind: 'none' } },
+      { name: 'ambiguous', input: base({ pendingDirectory: true, devices: [offlineA, hostB] }), expected: { kind: 'none' } },
+      { name: 'scoped session', input: base({ pendingDirectory: true, devices: [offlineA, hostB], resumeConversation: true, lastBrowse: browseA }), expected: { kind: 'connect', device: offlineA, sessionId: 'session-1' } },
+    ])
+  })
+
   it('keeps startup on the device list whenever autoConnectHost is off', async () => {
     await matrix([
       { name: 'off: resume + single trusted online host', input: base({ devices: [hostA], autoConnectHost: false, resumeConversation: true, lastBrowse: browseA }), expected: { kind: 'none' } },

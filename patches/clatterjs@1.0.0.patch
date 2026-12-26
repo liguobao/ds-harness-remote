@@ -1,0 +1,44 @@
+diff --git a/dist/nqHandshake.js b/dist/nqHandshake.js
+--- a/dist/nqHandshake.js
++++ b/dist/nqHandshake.js
+@@ -249,6 +249,7 @@
+         return p;
+     }
+     mapDh(t) {
++        const dh = this.config.dh ?? x25519Dh;
+         const needS = (kp) => {
+             if (!kp) {
+                 throw new HandshakeError('MissingMaterial');
+@@ -264,26 +265,26 @@
+         let ss;
+         try {
+             if (t === 2 /* Token.EE */) {
+-                ss = x25519Dh(needS(this.e).secretKey, needB(this.re));
++                ss = dh(needS(this.e).secretKey, needB(this.re));
+             }
+             else if (t === 3 /* Token.ES */) {
+                 if (this.isInitiator()) {
+-                    ss = x25519Dh(needS(this.e).secretKey, needB(this.rs));
++                    ss = dh(needS(this.e).secretKey, needB(this.rs));
+                 }
+                 else {
+-                    ss = x25519Dh(needS(this.s).secretKey, needB(this.re));
++                    ss = dh(needS(this.s).secretKey, needB(this.re));
+                 }
+             }
+             else if (t === 4 /* Token.SE */) {
+                 if (this.isInitiator()) {
+-                    ss = x25519Dh(needS(this.s).secretKey, needB(this.re));
++                    ss = dh(needS(this.s).secretKey, needB(this.re));
+                 }
+                 else {
+-                    ss = x25519Dh(needS(this.e).secretKey, needB(this.rs));
++                    ss = dh(needS(this.e).secretKey, needB(this.rs));
+                 }
+             }
+             else if (t === 5 /* Token.SS */) {
+-                ss = x25519Dh(needS(this.s).secretKey, needB(this.rs));
++                ss = dh(needS(this.s).secretKey, needB(this.rs));
+             }
+             else {
+                 throw new Error('mapDh');

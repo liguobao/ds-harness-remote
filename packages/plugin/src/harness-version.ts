@@ -81,6 +81,12 @@ export function isLiveSessionEventsHarnessVersion(version: string | undefined): 
   return parsed.major > 0 || (parsed.major === 0 && parsed.minor >= 2)
 }
 
+/** DSH 0.4 removed the deprecated session/page alias. */
+export function sessionPageEndpoint(version: string | undefined): 'session/page' | 'session/events' {
+  const parsed = parseHarnessVersion(version)
+  return parsed && (parsed.major > 0 || parsed.minor >= 4) ? 'session/events' : 'session/page'
+}
+
 /** DSH moved the default-model mutation out of Session in 0.2.3-alpha.4. */
 export function hasModelsNamespace(version: string | undefined): boolean {
   if (version === undefined) return false
@@ -301,4 +307,14 @@ export async function readHarnessDistributionVersion(
     if (version !== undefined) return version
   }
   return undefined
+}
+
+/** WorkspaceLocation and session/searchStream landed together after 0.4.0-alpha.1. */
+export function hasWorkspaceLocation(version: string | undefined): boolean {
+  const parsed = parseHarnessVersion(version)
+  if (!parsed || !version) return false
+  if (parsed.major !== 0 || parsed.minor !== 4) return parsed.major > 0 || parsed.minor > 4
+  if (parsed.patch > 0) return true
+  const tag = /0\.4\.0-([^+]+)/u.exec(version.trim())?.[1]
+  return tag === undefined || /^(?:beta|rc)(?:\.|$)/u.test(tag) || Number(/^alpha\.(\d+)(?:\.|$)/u.exec(tag)?.[1]) >= 2
 }

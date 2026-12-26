@@ -26,17 +26,20 @@ interface Source {
   position: number
 }
 
-// One phone link. Its node card says which other nodes are attached to it.
+// One authenticated link: the connected node and the nodes its card lists.
 // The transport node id and the room host id (here.id) can be different.
 export class HiveNeighbours {
   private readonly sources = new Map<number, Source>()
   private readonly hosts = new Map<string, z.infer<typeof advertisement>>()
   private next = 0
   private sequence = -1
+  // The connected node answered that it has no Hive of its own.
+  private relayOnly = false
   private readonly outgoing: unknown[][] = []
 
   constructor(
     private readonly self: string,
+    private readonly peer: string,
     private readonly invited: (room: string, host: string) => boolean,
     private readonly receive: (room: string, host: string, body: unknown) => void,
     private readonly index?: (room: string, host: string, joined: boolean, deleted: boolean) => void,
@@ -77,10 +80,12 @@ export class HiveNeighbours {
     }
   }
 
+  // The card lists only the peer's neighbours. The peer can own rooms too.
   update(seq: number, nodes: string[]) {
     if (seq <= this.sequence) return
     this.sequence = seq
-    const current = new Set(nodes.filter(n => n !== this.self).slice(0, 16))
+    const others = nodes.filter(n => n !== this.self && n !== this.peer).slice(0, 16)
+    const current = new Set(this.relayOnly ? others : [this.peer, ...others])
     for (const [ch, source] of this.sources) {
       if (current.has(source.node)) continue
       this.forget(source.node)
@@ -108,7 +113,10 @@ export class HiveNeighbours {
     const { node, room } = source
     if (entries === null) {
       this.sources.delete(ch)
-      if (!room) this.forget(node)
+      if (!room) {
+        if (node === this.peer && !source.epoch) this.relayOnly = true
+        this.forget(node)
+      }
       return
     }
     if (first?.epoch) {

@@ -376,6 +376,7 @@ export function TextSelectionSheet({
             key={mode}
             ref={inputRef}
             selectionColor={colors.selectionBg}
+            cursorColor={colors.focusRing ?? colors.primary}
             accessibilityLabel={strings.messageActions.selectText}
             value={activeText}
             multiline

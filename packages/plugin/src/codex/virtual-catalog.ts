@@ -88,8 +88,22 @@ export interface CodexModelDirectory {
 export async function discoverCodexVirtualWorkspaces(
   client: CodexClientLike,
   signal?: AbortSignal,
+  order: 'source' | 'recent' = 'source',
 ): Promise<CodexVirtualWorkspaceView[]> {
-  return (await loadCatalog(client, signal)).workspaces
+  const { workspaces, projects, sessions } = await loadCatalog(client, signal)
+  if (order === 'source') return workspaces
+  // The native view fills missing project dates with the current time.
+  // Use the original catalog times so discovery itself never counts as activity.
+  const activity = new Map(projects.map(project => [
+    codexProjectWorkspaceId(project.id), project.updatedAt || project.createdAt,
+  ]))
+  const times = new Map(sessions.map(session => [session.id, session.updatedAt || session.createdAt]))
+  for (const workspace of workspaces) {
+    let latest = activity.get(workspace.workspaceId) ?? 0
+    for (const id of workspace.sessionIds) latest = Math.max(latest, times.get(id) ?? 0)
+    activity.set(workspace.workspaceId, latest)
+  }
+  return workspaces.sort((a, b) => (activity.get(b.workspaceId) ?? 0) - (activity.get(a.workspaceId) ?? 0))
 }
 
 export async function loadCatalog(

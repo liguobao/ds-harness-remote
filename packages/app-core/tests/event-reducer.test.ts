@@ -684,6 +684,47 @@ describe('image attachment metadata tolerance', () => {
   })
 })
 
+describe('assistant message recovery', () => {
+  it('settles incomplete live output exactly like history without retaining the final stream', async () => {
+    const step = { turn: 2, step: 1 }
+    const usage = { inputTokens: 12, outputTokens: 8, reasoningTokens: 3 }
+    const message = { id: 'final', role: 'assistant', content: [
+      { type: 'reasoning', text: 'checked' },
+      { type: 'text', text: 'complete reply' },
+    ] }
+    const delta = (seq: number, type: string, text: string) => sessionEvent({
+      type: 'assistant/chunk', seq, data: { ...step, chunk: { type, text } },
+    })
+    const thought = delta(1.5, 'reasoning-delta', 'check')
+    const prefix = delta(1.6, 'text-delta', 'com')
+    const suffix = delta(1.8, 'text-delta', 'reply')
+    const abandoned = sessionEvent({ type: 'assistant/attempt-abandoned', seq: 1.7, data: { ...step, attemptId: 'old' } })
+    const stream = [
+      { type: 'reasoning-chunks', index: 0, time0: 10, texts: ['check', 'ed'], dt: [1] },
+      { type: 'text-chunks', index: 1, time0: 12, texts: ['com', 'plete ', 'reply'], dt: [1, 1] },
+      { type: 'chunk', time: 15, chunk: { type: 'usage', usage } },
+    ]
+    const full = sessionEvent({ type: 'assistant/message', seq: 2, data: { ...step, message, stream } })
+    const projected = { ...full, data: { ...step, message, usage } }
+    const expected = foldHistory([{ event: full }], 's1')
+    expect(expected).toMatchObject([{ id: 'final', nativeSeq: 2, reasoning: 'checked', text: 'complete reply', usage }])
+    expect(foldHistory([{ event: projected }], 's1')).toStrictEqual(expected)
+    const receive = (items: ChatItem[], event: NativeSessionEvent) =>
+      applyMuxFrame(items, frame('', { type: 'session/event', sessionId: 's1', event }))
+    await runScenarios([
+      { name: 'no chunks', events: [] },
+      { name: 'disconnected after prefix', events: [thought, prefix] },
+      { name: 'joined late', events: [suffix] },
+      { name: 'missing middle', events: [prefix, suffix] },
+      { name: 'retry', events: [delta(1.5, 'text-delta', 'obsolete'), abandoned, suffix] },
+    ].map(({ name, events }) => ({ name, run() {
+      const pending = events.reduce<ChatItem[]>(receive, [])
+      expect(receive(pending, full)).toStrictEqual(expected)
+      expect(receive(pending, projected)).toStrictEqual(expected)
+    } })))
+  })
+})
+
 describe('assistant attempt abandonment', () => {
   it('clears only the matching streaming item on assistant/attempt-abandoned so retry chunks start clean', () => {
     const finalizedOtherStep = sessionEvent({

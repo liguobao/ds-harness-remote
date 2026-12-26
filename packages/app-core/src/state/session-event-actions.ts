@@ -40,6 +40,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
     let markOpencodePending = false
     let failedError: string | undefined
     let shouldRefreshCatalog = false
+    let hasUserMessage = (get().messages[session.sessionId] ?? [])
+      .some(item => item.kind === 'message' && item.role === 'user')
 
     for (const frame of frames) {
       let safeMethod = 'unknown'
@@ -139,6 +141,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         if (kind === 'usage_update' && update !== undefined && typeof update.used === 'number' && typeof update.size === 'number') {
           nextContextPressure = { used: update.used, size: update.size, ratio: update.size > 0 ? Math.min(1, Math.max(0, update.used / update.size)) : 0 }
         }
+        if (kind === 'user_message_chunk') hasUserMessage = true
         if (kind === 'prompt_completed' || kind === 'prompt_failed') {
           runningState = false
           if (kind === 'prompt_completed') {
@@ -148,7 +151,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
             failedError = acpPromptFailureMessage(session.backend, update)
           }
         } else if (isAcpActiveUpdateKind(kind)
-          && !(kind === 'tool_call_update' && (update?.status === 'completed' || update?.status === 'failed'))) {
+          && !(kind === 'tool_call_update' && (update?.status === 'completed' || update?.status === 'failed'))
+          && !(frame.hostTurnActive === false && kind !== 'user_message_chunk' && !hasUserMessage)) {
           runningState = true
         }
       } catch {
@@ -584,9 +588,10 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const current = state.sessions.find(item => item.sessionId === next.session.id)
           ?? state.selectedSession
         if (current === undefined || current.backend !== 'codex') return {}
+        const updated = updateCodexSession(current, next.session, timeline.session)
         const session = framePermission === undefined
-          ? updateCodexSession(current, next.session)
-          : withCodexPermission(updateCodexSession(current, next.session), framePermission ?? undefined)
+          ? updated
+          : withCodexPermission(updated, framePermission ?? undefined)
         const withUsage = codexUsage === undefined ? session : {
           ...session,
           projections: {

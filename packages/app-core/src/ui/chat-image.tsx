@@ -8,6 +8,7 @@ import { chatImageError } from '../services/chat-image-error'
 import { createDefaultChatImageSaver } from '../services/chat-image-save-native'
 import type { ChatImageLoader } from '../services/chat-image-loader'
 import { validatedImageDataUri } from '../services/chat-image-loader'
+import { useAndroidModalBack } from './android-modal-back'
 import { Alert } from './alert'
 import { useTheme } from './theme-context'
 import { PinchZoomView } from './pinch-zoom-view'
@@ -82,6 +83,8 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     saveController.current?.abort()
     setExpanded(false)
   }
+  const previewVisible = expanded && current?.uri !== undefined && current.error === undefined
+  useAndroidModalBack(previewVisible, closeImage)
   useEffect(() => {
     const controller = new AbortController()
     setResult(undefined)
@@ -143,7 +146,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
             <Text numberOfLines={2} style={{ color: colors.muted }}>{label}</Text>
           </View>}
     </Pressable>
-    {expanded && current?.uri !== undefined && (
+    {previewVisible && (
       <Modal visible transparent statusBarTranslucent onRequestClose={closeImage}>
         <View style={[styles.backdrop, ios && { paddingTop: insets.top + 44, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <PinchZoomView disabled={saving !== undefined} onLongPress={saveImage}>

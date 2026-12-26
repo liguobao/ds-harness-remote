@@ -21,10 +21,8 @@ export function installStyle(clientModuleId: string): () => void {
     'html.dshRemoteTargetActive button[aria-label="添加工作区"],html.dshRemoteTargetActive button[aria-label="Add workspace"]{display:none!important}',
     'html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="指令"],html.dshRemoteCodexTargetActive [data-composer-card] button[aria-haspopup="listbox"][aria-label="Commands"]{display:none!important}',
     '[data-dsh-remote-hidden-action]{display:none!important}',
-    // The 0.1.6 right sidebar occupies the same shell header area as the
-    // remote status strip. Hide the strip while that sidebar is expanded;
-    // the sidebar itself remains the active context for terminal/files.
-    ':has([data-sidebar-right-open]) .dshRemoteSessionHeader{display:none!important}',
+    // Reserve room beside long session titles for the native overlay exit.
+    'html:has(.dshRemoteSessionHeader:not(.dshRemoteHeaderSeat)) [data-slot="conversation.session.header"] div:has(>[data-slot="conversation.session.header.utilities"]){margin-inline-start:96px}',
     // TerminalRecovery renders a retry action in the conversation header.
     // A failed remote terminal is reported when its tab is opened/closed;
     // keeping this background recovery action out of the top-left header
@@ -47,10 +45,15 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteSidebarEntry:not(.isAccountRow){position:relative;z-index:0}',
     // Share the row with neighbouring actions. In Compact mode the portal
     // wrapper, rather than the entry itself, is the account row's flex item.
-    '.dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow),span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}',
+    '.dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow){min-width:76px;flex:1 1 0}',
+    'span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:76px;flex:1 1 100%}',
+    // Reserve account controls only when the portal shares the row.
+    'span:not(:only-child):has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){max-width:calc(100% - 104px)}',
+    '.dshRemoteSidebarEntry.isWide.isActive.isAccountRow{width:100%}',
     '.dshRemoteComputerIcon{box-sizing:border-box;width:18px;height:18px;flex:0 0 18px;color:var(--dsw-alias-label-primary)}.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon{width:16px;height:16px;flex-basis:16px}',
-    // Compact entry: the same button portalled to the end of the host account row.
-    '.dshRemoteAccountEntry{display:inline-flex;align-items:center;flex:none}.dshRemoteAccountEntry .dshRemoteAccountEntryButton{box-sizing:border-box;width:26px;height:26px;min-width:26px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:0}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:disabled{opacity:.45;cursor:default}.dshRemoteAccountEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}',
+    // Stretch the portal and button to the host account row without setting its height.
+    'span:has(>.dshRemoteAccountEntry){display:flex;align-self:stretch;flex:none}',
+    '.dshRemoteAccountEntry{display:flex;flex:none}.dshRemoteAccountEntry .dshRemoteAccountEntryButton{box-sizing:border-box;width:42px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:0}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:disabled{opacity:.45;cursor:default}.dshRemoteAccountEntry .dshRemoteComputerIcon{width:24px;height:24px;flex-basis:24px}.dshRemoteAccountEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}',
     // Segmented control for the entry style; scoped through the group because the
     // page body rule for bare buttons outranks a single class.
     '.dshRemoteEntryStyleChoices{box-sizing:border-box;height:30px;flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3)}.dshRemoteEntryStyleChoices>button{box-sizing:border-box;height:24px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:1;padding:0 10px;border-radius:6px;white-space:nowrap;cursor:pointer;transition:color .14s,background .14s}.dshRemoteEntryStyleChoices>button:hover:not(:disabled):not(.isSelected){color:var(--dsw-alias-label-primary)}.dshRemoteEntryStyleChoices>button.isSelected{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}.dshRemoteEntryStyleChoices>button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.dshRemoteEntryStyleChoices>button:disabled{opacity:.45;cursor:default}',
@@ -79,9 +82,7 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemotePageActions>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dshRemotePageActions>button:active:not(:disabled){background:var(--dsw-alias-border-l2)}.dshRemotePageActions>button:disabled{opacity:.5;cursor:default}',
     `.dshRemotePage:focus { outline:none }
     .dshRemotePageActions>button { color:var(--dsw-alias-label-secondary); border-radius:10px }
-    .dshRemotePageRefresh span { display:none }
-    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack{width:auto;min-width:0;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500}
-    .dshRemotePage .dshRemotePageActions>.dshRemotePageBack:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);color:var(--dsw-alias-label-primary)}`,
+    .dshRemotePageRefresh span { display:none }`,
     '@keyframes dshRemoteRefresh{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:no-preference){.dshRemotePageRefresh[aria-busy=true] svg{animation:dshRemoteRefresh 1s linear infinite}}',
     '.dshRemotePageBody{padding:20px 22px 22px;overflow:auto;display:flex;flex-direction:column;gap:18px}.dshRemotePageBody button{font:inherit;color:inherit}',
     '.dshRemotePageTitleRow{display:flex;align-items:center;gap:10px;min-width:0}.dshRemotePageTitleRow>strong{min-width:0;flex:0 1 auto}.dshRemoteStarLink{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:400;text-decoration:none}.dshRemoteStarLink:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}.dshRemoteStarLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;border-radius:3px}',
@@ -249,6 +250,7 @@ export function installStyle(clientModuleId: string): () => void {
       --model-share-border: 1px;
       --model-share-action: 32px;
     }
+    .dshRemoteModelShareSetting .dshRemoteBorrowHeading { margin-top: 16px; }
     .dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
       width: 100%;
@@ -581,12 +583,12 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteAccountPlan { color: var(--dsw-alias-label-primary); text-decoration: underline; }
     @media (max-width: 760px) { .dshRemoteAccountPlanCopy { display: none; } }
     .dshRemoteAccountFooter :is(a,button:enabled):hover { color: var(--dsw-alias-label-primary); text-decoration: underline; }
-    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemoteAccountExit) {
+    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemoteAccountExit,.dshRemotePageBack) {
       display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:0 12px;
       border:1px solid transparent; border-radius:9px; color:var(--dsw-alias-label-secondary);
       font-size:13px; font-weight:500; line-height:1.2; white-space:nowrap; transition:background .16s,color .16s;
     }
-    .dshRemotePage .dshRemoteAccountSettings:enabled:hover {
+    .dshRemotePage :is(.dshRemoteAccountSettings,.dshRemotePageBack):enabled:hover {
       background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); text-decoration:none;
     }
     .dshRemotePage .dshRemoteAccountExit { color:var(--dsw-alias-state-error-primary); }
@@ -602,7 +604,10 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemotePage.hasSelectedHost>.dshRemotePageBody { min-height:0; gap:12px; overflow-wrap:anywhere }
     .dshRemotePage.hasSelectedHost .dshRemotePageBody>p { flex:none; font-size:13px; line-height:1.5 }
     .dshRemoteBrowser { display:flex; flex-direction:column; min-height:0; flex:1 1 auto; font-size:14px; line-height:1.5 }
-    .dshRemoteWorkspaceLists { overflow:auto; min-height:120px; overscroll-behavior:contain }
+    .dshRemoteWorkspaceLists {
+      overflow:auto; min-height:120px; overscroll-behavior:contain;
+      margin-inline-end:-12px; padding-inline-end:12px;
+    }
     .dshRemoteBrowser :is(button,input):focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:-2px }
     .dshRemoteBrowser :is(button,input):disabled { opacity:.55; cursor:default }
     .dshRemoteBrowser :is(.dshRemoteWorkspaceHeading,.dshRemoteWorkspaceSourceHeading) {
@@ -662,7 +667,7 @@ export function installStyle(clientModuleId: string): () => void {
     @media(max-width:460px) { .dshRemoteOpenBar>button { width:100% } }
     @media(max-height:440px) {
       .dshRemotePage.hasSelectedHost .dshRemoteBrowser { flex:none }
-      .dshRemoteWorkspaceLists { overflow:visible; min-height:0 }
+      .dshRemoteWorkspaceLists { overflow:visible; min-height:0; margin-inline-end:0; padding-inline-end:0 }
     }`,
     '.dshRemoteDevelopmentSettings{width:100%;margin:0}.dshRemoteDevelopmentSettings .dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin:8px 0}.dshRemoteDevelopmentSettings .dshRemotePathField>label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}',
     '.dshRemotePathField{display:flex;flex-direction:column;gap:6px;margin-top:20px}.dshRemotePathField>span{font-size:13px;font-weight:600}.dshRemotePathField>input{min-height:40px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);color:inherit;padding:0 12px;font:inherit}.dshRemotePathField>small{color:var(--dsw-alias-label-secondary)}',

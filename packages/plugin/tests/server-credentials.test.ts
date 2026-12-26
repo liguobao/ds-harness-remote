@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { link, mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,10 +16,17 @@ vi.mock('node:fs/promises', async importOriginal => {
 })
 
 const directories: string[] = []
-afterEach(async () => {
+async function cleanupLockScenario() {
   vi.restoreAllMocks()
   await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
-})
+}
+afterEach(cleanupLockScenario)
+
+function lockCases(rows: readonly string[], check: (row: string) => Promise<void>) {
+  return () => runScenarios(rows.map(name => ({
+    name, run: () => check(name),
+  })), cleanupLockScenario)
+}
 
 async function directory(): Promise<string> {
   const path = await mkdtemp(join(tmpdir(), 'dsh-refresh-lock-'))
@@ -110,7 +118,7 @@ describe('credential refresh process lock', () => {
     await expect(readFile(lock, 'utf8')).resolves.toBe(legacy)
   })
 
-  it.each(['EEXIST', 'EPERM', 'EACCES'])('reports a directory lock when link returns %s', async code => {
+  it('reports a directory lock for occupied and permission-denied links', lockCases(['EEXIST', 'EPERM', 'EACCES'], async code => {
     const path = await directory()
     const lock = lockPath(path)
     await mkdir(lock)
@@ -122,9 +130,9 @@ describe('credential refresh process lock', () => {
     await expect(assertRefreshQueueIdle(path)).rejects.toMatchObject(expected)
     expect(operation).not.toHaveBeenCalled()
     await expect(readdir(lock)).resolves.toEqual(['legacy-owner'])
-  })
+  }))
 
-  it.each(['EPERM', 'EACCES'])('treats %s on existing queue markers as contention instead of unsupported hard links', async code => {
+  it('treats permission errors on existing queue markers as contention', lockCases(['EPERM', 'EACCES'], async code => {
     const root = await directory()
     const home = join(root, 'home')
     const hostDir = join(home, 'ds-harness-remote', 'servers', '0123456789abcdef01234567', 'host')
@@ -146,9 +154,9 @@ describe('credential refresh process lock', () => {
     const operation = vi.fn(async () => 'refreshed')
     await expect(new ServerCredentialStore(hostDir).withRefreshLock(operation)).resolves.toBe('refreshed')
     expect(operation).toHaveBeenCalledOnce()
-  })
+  }))
 
-  it.each(['EPERM', 'EACCES'])('reports unsupported hard links when %s occurs on a missing lock target', async code => {
+  it('reports unsupported hard links on a missing lock target', lockCases(['EPERM', 'EACCES'], async code => {
     const path = await directory()
     vi.mocked(link).mockRejectedValueOnce(Object.assign(new Error('hard links blocked'), { code }))
     const operation = vi.fn()
@@ -157,9 +165,9 @@ describe('credential refresh process lock', () => {
       message: expect.stringContaining('hard link'),
     })
     expect(operation).not.toHaveBeenCalled()
-  })
+  }))
 
-  it.each(['EPERM', 'EACCES'])('serializes Android refreshes when every hard link fails with %s', async code => {
+  it('serializes Android refreshes when every hard link is denied', lockCases(['EPERM', 'EACCES'], async code => {
     const path = await directory()
     vi.spyOn(process, 'platform', 'get').mockReturnValue('android')
     vi.mocked(link).mockRejectedValue(Object.assign(new Error('link denied'), { code }))
@@ -178,7 +186,7 @@ describe('credential refresh process lock', () => {
     } finally {
       vi.mocked(link).mockImplementation((await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).link)
     }
-  })
+  }))
 
   it('waits for an Android holder still publishing its intent', async () => {
     const path = await directory()
@@ -227,7 +235,7 @@ describe('credential refresh process lock', () => {
     }
   })
 
-  it.each(['choosing', '1'] as const)('does not pass a live %s owner or invalid record', async state => {
+  it('does not pass a live choosing or ticketed owner or invalid record', lockCases(['choosing', '1'] as const, async state => {
     const path = await directory()
     await writeFile(lockPath(path), marker)
     const holder = holderPath(path, process.pid, '00000000-0000-7000-8000-000000000000')
@@ -237,7 +245,7 @@ describe('credential refresh process lock', () => {
     await writeFile(holder, 'invalid')
     vi.mocked(Date.now).mockReturnValueOnce(0)
     await expect(new ServerCredentialStore(path).withRefreshLock(async () => 'stolen')).rejects.toMatchObject({ code: 'SERVER_CREDENTIALS_BUSY' })
-  })
+  }))
 
   it('ignores a dead process that exits before it publishes a ticket', async () => {
     const path = await directory()

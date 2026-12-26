@@ -235,6 +235,8 @@ async function hydrateTranscriptRecords(
   const events: HydratedSessionEvent[] = []
   let currentTurn = 0
   let turnOpen = false
+  let step = 1
+  let hasReply = false
 
   for (let index = 0; index < records.length; index += 1) {
     options.signal?.throwIfAborted()
@@ -263,7 +265,7 @@ async function hydrateTranscriptRecords(
       currentTurn = entry.offset + 1
       turnOpen = true
       push('turn/start', { turn: currentTurn }, time)
-      push('step/start', { turn: currentTurn, step: 1 }, time)
+      push('step/start', { turn: currentTurn, step }, time)
 
       const text = cleanUserPrompt(record.content)
       const images = (await Promise.all(agyImageReferences(record.content ?? '').map(path => options.readImage(conversationId, path))))
@@ -279,9 +281,15 @@ async function hydrateTranscriptRecords(
         currentTurn = entry.offset + 1
         turnOpen = true
         push('turn/start', { turn: currentTurn }, time)
-        push('step/start', { turn: currentTurn, step: 1 }, time)
+        push('step/start', { turn: currentTurn, step }, time)
       }
 
+      if (hasReply) {
+        push('step/end', { turn: currentTurn, step }, time)
+        step += 1
+        push('step/start', { turn: currentTurn, step }, time)
+        hasReply = false
+      }
       if (Array.isArray(record.tool_calls)) {
         const seenNames = new Map<string, number>()
         for (const call of record.tool_calls) {
@@ -292,7 +300,7 @@ async function hydrateTranscriptRecords(
           const isError = call.status === 'ERROR'
           push('tool/call', {
             turn: currentTurn,
-            step: 1,
+            step,
             callId,
             name: toolName,
             arguments: typeof call.args === 'object' && call.args !== null ? JSON.stringify(call.args) : '{}',
@@ -316,7 +324,7 @@ async function hydrateTranscriptRecords(
             }
             push('tool/result', {
               turn: currentTurn,
-              step: 1,
+              step,
               message: {
                 id: `${sessionId}:${record.step_index}:tool-result:${callId}`,
                 role: 'user',
@@ -341,9 +349,10 @@ async function hydrateTranscriptRecords(
         if (record.content?.trim()) contentBlocks.push({ type: 'text', text: record.content.trim() })
         contentBlocks.push(...acpOutputImages(record.images ?? [], `${sessionId}:${record.step_index}`))
 
+        hasReply = true
         push('assistant/message', {
           turn: currentTurn,
-          step: 1,
+          step,
           message: {
             id: `${sessionId}:${record.step_index}`,
             role: 'assistant',
@@ -357,9 +366,11 @@ async function hydrateTranscriptRecords(
     }
 
     if (turnOpen && (next === undefined || next.record.type === 'USER_INPUT')) {
-      push('step/end', { turn: currentTurn, step: 1 }, time)
+      push('step/end', { turn: currentTurn, step }, time)
       push('turn/end', { turn: currentTurn, reason: { kind: 'completed' } }, time)
       turnOpen = false
+      step = 1
+      hasReply = false
     }
   }
 

@@ -16,6 +16,7 @@ const hiveIncoming = z.array(z.union([
 
 type Entry = [number, unknown, { b: string; k?: string; x?: string }]
 interface Feed {
+  attachments?: WeakSet<Link>
   epoch: string
   head: number
   bytes: number
@@ -51,8 +52,9 @@ export class HiveFeeds {
   private readonly boot = hiveId()
   private readonly feeds = new Map<string, Feed>()
   private readonly links = new Map<string, Link>()
-  // A connection has one direct subscriber. Forwarded node names are not
-  // identities, and cannot promote themselves by omitting the restriction.
+  // Only the first subscriber gets the private index. Guest downgrades
+  // survive relinking for the lifetime of this authenticated connection.
+  private readonly guests = new Set<string>()
   private directNode?: string | null
   private sequence = 0
 
@@ -106,6 +108,17 @@ export class HiveFeeds {
     }
   }
 
+  // Go links before open/attach. Only links present at that point can use
+  // the opaque feed address returned by the authenticated RPC.
+  allowAttachment(name: string) {
+    const feed = this.feeds.get(name)
+    if (!feed) return
+    const attachments = feed.attachments ??= new WeakSet<Link>()
+    for (const link of this.links.values()) {
+      if (!this.guests.has(link.node)) attachments.add(link)
+    }
+  }
+
   remove(name: string): void {
     this.feeds.delete(name)
     for (const link of this.links.values()) link.wake?.()
@@ -127,11 +140,11 @@ export class HiveFeeds {
       if (frame[0] === 'open') {
         if (link.readers.size + link.denied.length >= 64 || link.readers.has(ch)) throw new Error('invalid-channel')
         const [, , name, from] = frame
-        if (link.hiveOnly && !allowedHiveOnlyFeed(this.id, name)) {
+        const feed = this.feeds.get(name)
+        if (link.hiveOnly && !allowedHiveOnlyFeed(this.id, name) && !feed?.attachments?.has(link)) {
           link.denied.push(['data', ch, null])
           continue
         }
-        const feed = this.feeds.get(name)
         const resume = feed && feed.epoch === from.epoch && (!from.mark || from.mark === this.boot) && (from.after ?? 0) <= feed.head
         link.readers.set(ch, { name, sent: resume ? from.after ?? 0 : -1, first: true, waiting: false })
       } else if (frame[0] === 'close') link.readers.delete(ch)
@@ -145,6 +158,10 @@ export class HiveFeeds {
 
   watch(node: string, signal: AbortSignal, options: { hiveOnly?: boolean } = {}): AsyncIterable<unknown> {
     if (this.links.has(node) || this.links.size >= 8 || node === this.id) throw new Error('already-linked')
+    if (options.hiveOnly) {
+      if (this.guests.size >= 128 && !this.guests.has(node)) throw new Error('too-many-guests')
+      this.guests.add(node)
+    }
     if (this.directNode === undefined) this.directNode = node
     if (node === this.directNode && options.hiveOnly) this.directNode = null
     const link: Link = {
@@ -153,7 +170,7 @@ export class HiveFeeds {
       denied: [],
       signal,
       readers: new Map(),
-      peers: new HiveNeighbours(this.id, this.invited, this.result, this.index, this.disconnected),
+      peers: new HiveNeighbours(this.id, node, this.invited, this.result, this.index, this.disconnected),
     }
     this.links.set(node, link)
     const close = () => {

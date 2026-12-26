@@ -250,6 +250,22 @@ describe('PluginControlRuntime settings setup', () => {
     expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith(['legacy/read'], [notes], true)
   })
 
+  it('authorizes one exact stream independently of package methods and sibling streams', async () => {
+    const settings = settingsBinding({})
+    const stream = 'stream notes/sync'
+    const plugin = { packageName: 'notes', endpoints: ['notes/manage', stream, 'stream notes/other'] }
+    const host = { hostStatus: () => ({}), remoteRpcPlugins: () => [plugin] } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    const toggle = (enabled: boolean, endpoints: string[], key?: string) =>
+      handler('settings.remoteRpcPlugin.set', { ...plugin, enabled, endpoints, stream: key }, signal())
+    expect(await toggle(true, plugin.endpoints)).toMatchObject({ ok: false })
+    expect(await toggle(true, [stream], stream)).toMatchObject({ ok: true })
+    expect(settings.get().remoteRpcPluginGrants).toEqual([{ packageName: 'notes', endpoints: [stream] }])
+    expect(await toggle(true, ['notes/manage'])).toMatchObject({ ok: true })
+    expect(await toggle(false, [stream], stream)).toMatchObject({ ok: true })
+    expect(settings.get().remoteRpcPluginGrants).toEqual([{ packageName: 'notes', endpoints: ['notes/manage'] }])
+  })
+
   it('stores RPC, Fetch and WebServer together and refuses a partial or stale snapshot', async () => {
     const settings = settingsBinding({})
     const host = { hostStatus: () => ({}), remoteRpcPlugins: () => [plugin] } as unknown as HostAuthorizationControl

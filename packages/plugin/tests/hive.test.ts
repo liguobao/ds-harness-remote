@@ -594,11 +594,11 @@ describe('DSH Go Hive', () => {
     const frames = (...frames: unknown[][]) => send({ op: 'frames', node: 'phone', frames })
     const open = { op: 'room-open', agents: ['codex', 'dsh@guest'], first: ['dsh@guest'], text: 'hello', cwd: '/project' }
     await frames(['node', 'phone', 1, [self, 'far'], 'boot'])
-    expect(await next()).toEqual([['open', 1, 'far/hive', {}]])
+    expect(await next()).toEqual([['open', 1, 'phone/hive', {}], ['open', 2, 'far/hive', {}]])
     expect((await send(open)).ok).toBe(false)
     expect(codex.call).not.toHaveBeenCalled()
-    await frames(['data', 1, [[1, { here: { id: 'guest', name: 'Phone', agents: [{ id: 'dsh' }] } }]], { epoch: 'index' }])
-    expect(await next()).toEqual([['ack', 1, 'index', 1]])
+    await frames(['data', 2, [[1, { here: { id: 'guest', name: 'Phone', agents: [{ id: 'dsh' }] } }]], { epoch: 'index' }])
+    expect(await next()).toEqual([['ack', 2, 'index', 1]])
     codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
     expect((await send({ ...open, modes: { 'dsh@guest': 'plan' } })).ok).toBe(false)
     const { room } = (await send(open)).result as { room: string }
@@ -607,27 +607,27 @@ describe('DSH Go Hive', () => {
     expect(guest()).toMatchObject({ external: true, hostId: 'guest', hostName: 'Phone', options: [] })
     expect(hive.applySettingsChange({ kind: 'mode', room, node: self, revision: 0, seat: 'dsh',
       previous: null, mode: 'bypassPermissions' })).toBeUndefined()
-    await frames(['data', 1, [[2, { room: 'unknown', nodes: [self] }], [3, { room, nodes: [self] }]]])
-    expect(await next()).toEqual([['open', 2, 'far/t/' + room, {}], ['ack', 1, 'index', 3]])
+    await frames(['data', 2, [[2, { room: 'unknown', nodes: [self] }], [3, { room, nodes: [self] }]]])
+    expect(await next()).toEqual([['open', 3, 'far/t/' + room, {}], ['ack', 2, 'index', 3]])
     const { task } = (await send({ op: 'room-add', room, title: 'test', to: 'dsh' })).result as { task: string }
     expect((await send({ op: 'room-add', room, title: 'second', to: 'dsh' })).ok).toBe(false)
     const result = { seatMode: { seat: 'codex', mode: 'full-access' }, id: '7.guest.abc', by: 'dsh', at: [7, 'guest'], time: 1, say: 'reply', wake: 'codex', to: ['codex'] }
-    await frames(['data', 2, [
+    await frames(['data', 3, [
       [1, { ...result, by: 'you' }], [2, { ...result, at: [7, self] }],
       [3, { ...result, by: 'codex' }], [4, result], [5, result],
     ], { epoch: 'room' }], ['open', 9, self + '/t/' + room, {}])
     const [ack, data] = await next()
-    expect(ack).toEqual(['ack', 2, 'room', 5])
+    expect(ack).toEqual(['ack', 3, 'room', 5])
     const rows = data![2] as [number, { id: string }][]
     expect(rows).toHaveLength(7)
     expect(rows[3]![1]).toMatchObject({ by: 'you', to: ['dsh'], say: 'hello', start: false })
     expect(rows[6]![1]).toEqual({ id: result.id, at: result.at, time: 1, by: 'dsh', say: 'reply', to: ['you'] })
     const done = { id: '8.guest.done', at: [8, 'guest'], by: 'dsh', task, time: 2, change: { state: 'done', result: 'ok' } }
     await frames(['ack', 9, (data![3] as { epoch: string }).epoch, 7],
-      ['data', 2, [[6, { ...done, on: 'stale' }], [7, { ...done, on: rows[5]![1].id }]]])
+      ['data', 3, [[6, { ...done, on: 'stale' }], [7, { ...done, on: rows[5]![1].id }]]])
     expect((await next())[1]![2]).toMatchObject([[8, { task, change: { state: 'done', result: 'ok' } }, {}]])
     await frames(['node', 'phone', 2, [self], 'boot'], ['node', 'phone', 1, [self, 'far'], 'boot'])
-    expect(await next()).toEqual([['close', 1], ['close', 2]])
+    expect(await next()).toEqual([['close', 2], ['close', 3]])
     expect(guest()).toMatchObject({ hostId: 'guest', hostName: undefined, options: [] })
     expect((await send({ op: 'room-say', room, to: 'dsh', text: 'offline' })).ok).toBe(false)
     expect(codex.call).toHaveBeenCalledTimes(1)
@@ -1105,6 +1105,45 @@ describe('DSH Go Hive', () => {
     expect((await respond(live.live[1]!.key, 'allow-once')).ok).toBe(false)
     expect(acp.respond).toHaveBeenCalledTimes(1)
     expect(codex.respond).not.toHaveBeenCalled()
+  })
+
+  it('delivers a new Codex session to a second live channel while keeping guests public', async () => {
+    const { hive, codex } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    const watch = async (node: string, hiveOnly?: boolean) => {
+      const controller = new AbortController()
+      const stream = hive.watch(envelope({ node, hiveOnly }), controller.signal)[Symbol.asyncIterator]()
+      await stream.next()
+      await stream.next()
+      return {
+        close: () => controller.abort(),
+        read: async (feed: string, ch = 1) => {
+          await send({ op: 'frames', node, frames: [['open', ch, feed, {}]] })
+          return ((await stream.next()).value as { frames: unknown[][] }).frames[0]![2]
+        },
+      }
+    }
+    const watcher = await watch('watcher')
+    const chat = await watch('chat')
+    const guest = await watch('guest', true)
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } }).mockResolvedValue({ turn: { id: 'turn' } })
+    const opened = await send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/project' } })
+    const { key, feed } = opened.result as { key: string; feed: string }
+    expect(await guest.read(feed)).toBeNull()
+    expect(await chat.read(feed)).toEqual(expect.arrayContaining([[expect.any(Number), expect.objectContaining({ type: 'host.state', key }), expect.anything()]]))
+    expect(await send({ op: 'submit', key, input: { clientMessageId: 'one', text: 'sample' } })).toMatchObject({ result: { accepted: true } })
+    guest.close()
+    chat.close()
+    const retry = await watch('guest', false)
+    const resumed = await watch('chat')
+    expect(await resumed.read(feed)).toBeNull()
+    expect(await send({ op: 'attach', key, feed: true })).toMatchObject({ result: { feed } })
+    expect(await retry.read(feed)).toBeNull()
+    expect(await resumed.read(feed, 2)).toEqual(expect.any(Array))
+    retry.close()
+    resumed.close()
+    watcher.close()
+    hive.close()
   })
 
   it('keeps additional Hive subscriptions public across reconnects even without a restriction flag', async () => {

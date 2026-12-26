@@ -11,10 +11,12 @@ export function isAppActive(): boolean {
  * unknown result keeps LAN enabled: ICE host candidates remain safe and will
  * fall back to P2P, TURN, then Relay if no local route is available.
  */
-export async function resolveAutomaticPreferredTransports(): Promise<PreferredTransport[]> {
+export async function resolveAutomaticPreferredTransports(onLocal?: () => void): Promise<PreferredTransport[]> {
   try {
     const state = await NetInfo.fetch()
-    return automaticPreferredTransports(networkRouteForNativeType(state.type))
+    const route = networkRouteForNativeType(state.type)
+    if (route === 'local') onLocal?.()
+    return automaticPreferredTransports(route)
   } catch {
     return automaticPreferredTransports('unknown')
   }

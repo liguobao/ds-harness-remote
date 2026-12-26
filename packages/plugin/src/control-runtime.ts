@@ -274,6 +274,20 @@ export class PluginControlRuntime {
 
   private async dispatch(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     try {
+      if (endpoint === 'agentShare.invite' && this.host?.createAgentShareInvite) {
+        return { ok: true, value: await this.host.createAgentShareInvite(signal) }
+      }
+      if (endpoint === 'agentShare.created' && this.host?.createdAgentShares) {
+        return { ok: true, value: await this.host.createdAgentShares(signal) }
+      }
+      if (endpoint === 'agentShare.accept' && this.client) {
+        const { code } = record(payload)
+        if (typeof code !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'Invalid invitation.')
+        return { ok: true, value: await this.client.acceptAgentShareInvite(code, signal) }
+      }
+      if (endpoint === 'agentShare.received' && this.client) {
+        return { ok: true, value: await this.client.receivedAgentShares(signal) }
+      }
       if (endpoint.startsWith('host.pairing.')) {
         if (this.host?.pairingControl === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host device pairing is unavailable.')
         const action = endpoint.slice('host.pairing.'.length)
@@ -769,15 +783,23 @@ export class PluginControlRuntime {
     if (toggle) {
       const { packageName, enabled, endpoints } = value
       const live = this.host?.remoteRpcPlugins?.().find(item => item.packageName === packageName)
-      const listed = live?.endpoints ?? []
+      const previous = grants.find(item => item.packageName === packageName)?.endpoints ?? []
+      const stream = value.stream
+      if (stream !== undefined && (typeof stream !== 'string' || !stream.startsWith('stream '))) {
+        throw new ClientModeError('INVALID_MESSAGE', 'Invalid stream endpoint.')
+      }
+      const selected = (key: string) => stream === undefined ? !key.startsWith('stream ') : key === stream
+      const listed = live?.endpoints.filter(selected) ?? []
       if (typeof enabled !== 'boolean' || !Array.isArray(endpoints)
-        || (enabled ? !live : !live && !grants.some(item => item.packageName === packageName))
+        || (enabled ? !listed.length : !listed.length && !previous.some(selected))
         || listed.length !== endpoints.length || listed.some((endpoint, i) => endpoint !== endpoints[i])) {
         throw new ClientModeError('RPC_PLUGIN_CHANGED', 'Plugin methods changed. Refresh the settings before granting access.')
       }
       grants = grants.filter(grant => grant.packageName !== packageName)
-      if (packageName === 'ds-bot') dsBotEnabled = enabled
-      if (enabled && live) grants.push(...additionalPluginGrants(live))
+      if (stream === undefined && packageName === 'ds-bot') dsBotEnabled = enabled
+      const retained = previous.filter(key => !selected(key))
+      if (live && enabled) retained.push(...listed)
+      if (typeof packageName === 'string') grants.push(...additionalPluginGrants({ packageName, endpoints: retained }))
       // The switch takes over matching manual entries. Switching off must not
       // leave a second, less restrictive grant for the same endpoint.
       allowlist = effective.remoteRpcAllowlist.filter(endpoint => !listed.includes(endpoint))
@@ -1135,7 +1157,7 @@ export class PluginControlRuntime {
     }
     if (this.client !== undefined) {
       try {
-        for (const device of await this.client.devices()) {
+        for (const device of await this.client.devices(undefined, false)) {
           remember(device.deviceId, device.name ?? '', { online: device.online })
         }
       } catch {

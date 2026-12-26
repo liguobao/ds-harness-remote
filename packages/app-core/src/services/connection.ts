@@ -83,6 +83,7 @@ export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: 
 type RemoteHarnessClient = HarnessAlphaClient
 
 export interface AndroidConnectionOptions {
+  fastLan?: boolean
   /** Process-local counter only, unrelated to device or connection IDs. */
   generation?: number
   onFollowInterrupted?: (matches: (sessionId: string) => boolean) => void
@@ -105,6 +106,7 @@ export class AndroidRemoteConnection {
   private compactHistorySupported = false
   private filterHistoryToolsSupported = false
   private memberRelayUpload = false
+  private maxUploadBytes?: number
   private binaryUploads = false
   private lanWeb = false
   private lanWebIpv6 = false
@@ -135,6 +137,8 @@ export class AndroidRemoteConnection {
   private unsubscribeArchived?: () => void
   private onOpencodeArchived?: (sessionId: string) => void
   private muxHandler?: MuxFrameHandler
+  private initialNetworkDetails?: ConnectionNetworkDetails
+  getInitialNetworkDetails() { return this.initialNetworkDetails }
   private transport?: AdaptiveTransport
   private secureChannel?: SecureTransport
   private relayUpgrade?: RelayUpgrade
@@ -196,6 +200,7 @@ export class AndroidRemoteConnection {
     const createTransport = () => new AdaptiveTransport(websocketUrl(baseUrl), {
       role: 'client',
       rtcFactory: nativeRtcFactory(),
+      fastLan: options.fastLan,
       deviceId: identity.deviceId,
       accessToken,
       refreshAccessToken: options.refreshAccessToken,
@@ -338,19 +343,29 @@ export class AndroidRemoteConnection {
       // second relay-only connection doubled every fallback into two full
       // handshakes and added 10s+ to mobile connections.
       const core = await connectCore()
+      const totalMs = Date.now() - startedAt
       advance('path')
       const initialDetails = typeof this.transport?.connectionDetails === 'function'
         ? await this.transport.connectionDetails().catch(() => undefined)
         : undefined
+      if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')
+      this.initialNetworkDetails = initialDetails
+      connectionLog('handshake', { ...dial, ...initialDetails?.timings, totalMs, fastLan: initialDetails?.fastLan })
       this.pushWakeSupported = Array.isArray(initialDetails?.negotiatedCapabilities)
         && initialDetails.negotiatedCapabilities.includes(PUSH_WAKE_CAPABILITY)
       advance('capabilities')
       const features = await probeRemoteHostFeatures(core, host.clientVersion)
       advance('subscriptions')
       if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')
+      const serverAllowsWebRtc = initialDetails === undefined
+        || (initialDetails.webRtcEnabled !== false && (
+          initialDetails.negotiatedCapabilities.includes('transport.lan')
+          || initialDetails.negotiatedCapabilities.includes('transport.p2p')
+          || initialDetails.negotiatedCapabilities.includes('transport.turn')
+        ))
       // Only Relay fallback needs an in-band upgrade. Initial WebRTC legs use
       // unsequenced framing and must not enter the sequenced upgrade path.
-      if ((wantDirectUpgrade || options.deferredUpgrade) && rtcFactory !== undefined && this.secureChannel !== undefined
+      if ((wantDirectUpgrade || options.deferredUpgrade) && serverAllowsWebRtc && rtcFactory !== undefined && this.secureChannel !== undefined
         && this.transport?.getStats().mode === 'Relay'
         && features.capabilities.includes(TRANSPORT_UPGRADE_CAPABILITY)) {
         const preferLan = (options.preferredTransports ?? ['lan']).includes('lan')
@@ -404,6 +419,7 @@ export class AndroidRemoteConnection {
       this.compactHistorySupported = features.capabilities.includes('remote.history.compact.v1')
       this.filterHistoryToolsSupported = features.capabilities.includes('remote.history.filter-tools.v1')
       this.memberRelayUpload = features.capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
+      this.maxUploadBytes = features.maxUploadBytes
       this.binaryUploads = features.capabilities.includes('workspace.upload.v1') && features.capabilities.includes('workspace.upload.binary.v1')
       const sender = this.binaryUploads && features.capabilities.includes(LAN_UPLOAD_CAPABILITY) ? nativeWebSocketSender() : undefined
       const carrier = this.transport
@@ -431,6 +447,21 @@ export class AndroidRemoteConnection {
         )
         const retries = new Map<string, number[]>()
         const timers = new Set<ReturnType<typeof setTimeout>>()
+        // Let an imminent settlement win. A presentation gap alone must never
+        // retire a healthy carrier or consume the transport recovery budget.
+        let repairs: number[] = []
+        alpha.onAssistantGap = (sessionId, matches) => {
+          const timer = setTimeout(() => {
+            timers.delete(timer)
+            if (this.core !== core || !matches(sessionId) || !options.onFollowInterrupted) return
+            const now = Date.now()
+            repairs = repairs.filter(time => now - time < 60_000)
+            if (repairs.length >= 2) return
+            repairs.push(now)
+            options.onFollowInterrupted(matches)
+          }, 100)
+          timers.add(timer)
+        }
         const retire = (retryable: boolean) => {
           if (this.core !== core) return
           void this.close().catch(() => undefined)
@@ -696,7 +727,7 @@ export class AndroidRemoteConnection {
   requireSessionTools(sessionId?: string): SessionTools {
     for (const backend of this.acpBackends) {
       if (sessionId?.startsWith(`${backend}:`) && this.cursor !== undefined) {
-        return new AcpSessionTools(this.cursor, backend, () => workspaceUploadMaxBytes(this.getStats()?.mode, this.memberRelayUpload))
+        return new AcpSessionTools(this.cursor, backend, () => workspaceUploadMaxBytes(this.getStats()?.mode, this.memberRelayUpload, this.maxUploadBytes))
       }
     }
     if (this.sessionTools === undefined) throw Object.assign(new Error('Native session tools require a compatible Host.'), { code: 'FEATURE_NOT_SUPPORTED' })
@@ -765,6 +796,7 @@ export class AndroidRemoteConnection {
 
   /** Optional Agent ACP client (OpenCode UI backend); available when the Host advertises agent.acp.opencode.v1. */
   requireOpencode(): AgentAcpClient { return this.requireAcpBackend('opencode') }
+  hasOpencodeArchive(): boolean { return this.hasOpencode() && this.cursor?.supportsArchive('opencode') === true }
   hasOpencode(): boolean { return this.hasAcpBackend('opencode') }
 
   requireClaude(): AgentAcpClient { return this.requireAcpBackend('claude') }
@@ -784,7 +816,12 @@ export class AndroidRemoteConnection {
 
   getStats() {
     const stats = this.core?.getStats()
-    return stats && this.memberRelayUpload ? { ...stats, memberRelayUpload: true } : stats
+    if (!stats) return stats
+    return {
+      ...stats,
+      ...(this.memberRelayUpload ? { memberRelayUpload: true } : {}),
+      ...(this.maxUploadBytes === undefined ? {} : { maxUploadBytes: this.maxUploadBytes }),
+    }
   }
 
   /** A locally open socket can be half-open after the OS suspends networking. */
@@ -943,6 +980,7 @@ export class AndroidRemoteConnection {
   }
 
   private async clearConnection(): Promise<void> {
+    this.initialNetworkDetails = undefined
     this.clearHealthTimer()
     this.muxHandler = undefined
     const mux = this.closeMux
@@ -953,6 +991,7 @@ export class AndroidRemoteConnection {
     this.sameLinkIpv6PairProbe = false
     this.lanWebIpv6 = false
     this.memberRelayUpload = false
+    this.maxUploadBytes = undefined
     this.binaryUploads = false
     this.relayUpgrade = undefined
     const upgrader = this.upgrader

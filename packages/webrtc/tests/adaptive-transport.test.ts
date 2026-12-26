@@ -80,3 +80,32 @@ describe('AdaptiveTransport default socket factory', () => {
     await expect(connecting).rejects.toThrow()
   })
 })
+
+it('lets the Host close shared RTC after control shutdown and bounds cleanup if it never responds', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', { OPEN: 1 })
+  try {
+    for (const peerCloses of [true, false]) {
+      const transport = new AdaptiveTransport('wss://remote.example/ws/v1/connect', {
+        role: 'client', deviceId: 'client', targetDeviceId: 'host', accessToken: 'token', grantId: 'grant',
+      })
+      const socket = { readyState: 1, close: vi.fn() }
+      let notify = () => {}
+      const rtc = {
+        close: vi.fn(),
+        onClose(handler: () => void) { notify = handler },
+      }
+      Object.assign(transport, { socket, rtc, connectedAt: 1, dataMode: 'webrtc' })
+      await transport.close()
+      expect(socket.close).toHaveBeenCalledWith(1000)
+      expect(rtc.close).not.toHaveBeenCalled()
+      if (peerCloses) notify()
+      expect(vi.getTimerCount()).toBe(peerCloses ? 0 : 1)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(rtc.close).toHaveBeenCalledTimes(peerCloses ? 0 : 1)
+    }
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})

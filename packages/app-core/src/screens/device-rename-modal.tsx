@@ -7,7 +7,7 @@ import { strings } from '../locales/i18n'
 import { useAppStore } from '../state/store'
 import type { RemoteDevice } from '../types'
 import { Button, IconButton } from '../ui/components'
-import { useResponsiveLayout } from '../ui/responsive'
+import { DIALOG_SHEET_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
 import { radius, spacing, type, type ThemeColors } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
@@ -90,7 +90,7 @@ export function DeviceRenameModal({ device, onClose }: { device: RemoteDevice; o
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     backdrop: { flex: 1, justifyContent: 'center', padding: spacing.xl, backgroundColor: colors.modalBackdrop },
-    sheet: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm, zIndex: 1, elevation: 1 },
+    sheet: { width: '100%', maxWidth: DIALOG_SHEET_MAX_WIDTH, alignSelf: 'center', backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm, zIndex: 1, elevation: 1 },
     sheetScroll: { flexGrow: 0, flexShrink: 1 },
     sheetScrollContent: { gap: spacing.sm },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },

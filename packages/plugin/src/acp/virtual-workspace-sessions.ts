@@ -71,7 +71,11 @@ export class AcpWorkspaceSessions {
 
   async workspaces(): Promise<AcpVirtualWorkspaceView[]> {
     for (const workspace of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace)
-    return [...this.ctx.workspaceById.values()]
+    const latest = (workspace: AcpVirtualWorkspaceView) => {
+      const first = workspace.sessionIds[0]
+      return first === undefined ? 0 : this.ctx.sessions.get(first)?.updatedAt ?? 0
+    }
+    return [...this.ctx.workspaceById.values()].sort((a, b) => latest(b) - latest(a))
   }
 
   visibleWorkspaces(): AcpVirtualWorkspaceView[] {

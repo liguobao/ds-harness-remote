@@ -29,6 +29,7 @@ vi.mock('expo-secure-store', () => ({
 
 import { registerAcpBackendId, sessionBackendFromId } from '../src/lib/session-backend'
 import { loadAcpDirectoryCatalog } from '../src/lib/workspace-key'
+import { resolveUncachedInputTokens } from '../src/screens/chat-process'
 import { applyCursorFrame, createAcpSession, createAcpWorkspace } from '../src/services/cursor'
 import { createSessionActions } from '../src/state/session-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
@@ -123,7 +124,8 @@ describe('Issue #469 ACP parity (app-core)', () => {
       },
     })
     const assistant = items.find((i): i is ChatMessage => i.kind === 'message' && i.role === 'assistant')
-    expect(assistant?.usage).toEqual({
+    const usage = assistant!.usage!
+    expect(usage).toEqual({
       inputTokens: 120,
       outputTokens: 30,
       cacheReadTokens: 20,
@@ -131,6 +133,11 @@ describe('Issue #469 ACP parity (app-core)', () => {
       reasoningTokens: 10,
       totalTokens: 150,
     })
+
+    // ACP input already includes both cache buckets.
+    const uncached = resolveUncachedInputTokens(usage)
+    expect(uncached).toBe(95)
+    expect(uncached + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0) + usage.outputTokens).toBe(usage.totalTokens)
 
     const withQuestion = applyCursorFrame(items, sid, {
       streamId: 's',
@@ -240,6 +247,71 @@ describe('Issue #469 ACP parity (app-core)', () => {
     expect(state.selectedSession.availableCommands).toEqual([{ name: 'compact', description: 'Compact' }])
     expect(state.selectedSession.projections.values.contextPressure).toEqual({ used: 50, size: 200, ratio: 0.25 })
     expect(state.selectedSession.projections.values.todos).toEqual([{ content: 'Write tests', status: 'completed' }])
+  })
+
+  it('does not lock a blank ACP session in running state from startup frames without an active turn', () => {
+    const session: RemoteSession = {
+      sessionId: 'antigravity:new',
+      backend: 'antigravity',
+      nativeId: 'new',
+      updatedAt: 1,
+      running: false,
+      blank: true,
+    }
+    let state: Record<string, any> = {
+      selectedSession: session,
+      sessions: [session],
+      messages: { [session.sessionId]: [] },
+    }
+    const actions = createSessionEventActions({
+      get: () => state as any,
+      set: (updater: any) => {
+        const patch = typeof updater === 'function' ? updater(state) : updater
+        state = { ...state, ...patch }
+      },
+      runtime: {
+        connectionGeneration: 1,
+        acpFrameRevision: 0,
+        acpTerminalRevisions: new Map(),
+        refreshAntigravityCatalog: vi.fn(),
+        refreshCursorCatalog: vi.fn(),
+      } as any,
+    })
+    const startupFrame = (overrides: Record<string, unknown> = {}) => ({
+      streamId: 'session:new',
+      hostTurnActive: false,
+      frame: {
+        method: 'session/update',
+        params: {
+          sessionId: 'new',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Available skills' } },
+        },
+      },
+      ...overrides,
+    })
+
+    actions.handleCursorFrames([startupFrame({ replayed: true })])
+    expect(state.selectedSession.running).toBe(false)
+    expect(state.messages[session.sessionId]).toHaveLength(1)
+
+    actions.handleCursorFrames([startupFrame()])
+    expect(state.selectedSession.running).toBe(false)
+
+    actions.handleCursorFrames([startupFrame({ hostTurnActive: true })])
+    expect(state.selectedSession.running).toBe(true)
+
+    state = {
+      ...state,
+      selectedSession: { ...session, running: false },
+      sessions: [{ ...session, running: false }],
+      messages: {
+        [session.sessionId]: [
+          { kind: 'message', id: 'u1', sessionId: session.sessionId, role: 'user', text: 'hello', createdAt: 1 },
+        ],
+      },
+    }
+    actions.handleCursorFrames([startupFrame()])
+    expect(state.selectedSession.running).toBe(true)
   })
 
   it('degrades loadAgentPresets without setting an error banner on ACP sessions and guards session changes + antigravity: pins', async () => {

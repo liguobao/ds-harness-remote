@@ -208,7 +208,7 @@ export function CreateWorkspaceModal({
   const [browseOpen, setBrowseOpen] = useState(false)
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const { contentMaxWidth, landscape } = useResponsiveLayout()
+  const { contentMaxWidth } = useResponsiveLayout()
   const sheetScrollRef = useRef<ScrollView>(null)
   const requestEpochRef = useRef(0)
 
@@ -315,7 +315,7 @@ export function CreateWorkspaceModal({
           }
         >
           <Screen scrollRef={sheetScrollRef}>
-            <View style={[styles.createContentColumn, landscape && { maxWidth: contentMaxWidth }]}>
+            <View style={[styles.createContentColumn, { maxWidth: contentMaxWidth }]}>
               {selectedDevice !== undefined && (
                 <>
                   <SectionTitle>{strings.sessionInfo.host}</SectionTitle>

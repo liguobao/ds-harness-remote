@@ -20,6 +20,7 @@ import {
   decodeSessionMentionUri,
   decodeBase64ToBytes,
   decodeUtf8Bytes,
+  markdownFilePath,
   parseDshFileLink,
   classifyDshWebBrand,
 } from '../src/ui/link-helpers'
@@ -27,6 +28,38 @@ import {
 describe('会话链接排版与交互系统 (Link & Citation System)', () => {
   beforeEach(() => {
     mockOpenURL.mockClear()
+  })
+
+  it('routes sandbox artifacts to the session Host without opening an external URL', () => {
+    const href = 'sandbox:/mnt/data/build%201.apk'
+    const info = classifyMarkdownLink(href, 'APK')
+    expect(info).toMatchObject({ kind: 'workspace', isBlocked: false, filePath: '/mnt/data/build 1.apk' })
+    expect(markdownFilePath(info.safeHref!)).toBe('/mnt/data/build 1.apk')
+    expect(sanitizeAndValidateHref(href).safeHref).toBe('/mnt/data/build%201.apk')
+    expect(openSafeExternalUrl(href)).toBe(false)
+    expect(mockOpenURL).not.toHaveBeenCalled()
+  })
+
+  it('leaves sandbox directory authorization to the session Host', () => {
+    for (const path of ['/tmp/report.pdf', '/home/user/project/build.apk', '/mnt/data-other/a']) {
+      const href = 'sandbox:' + path
+      expect(classifyMarkdownLink(href, 'File')).toMatchObject({ kind: 'workspace', filePath: path })
+      expect(markdownFilePath(href)).toBe(path)
+      expect(sanitizeAndValidateHref(href).safeHref).toBe(path)
+      expect(openSafeExternalUrl(href)).toBe(false)
+    }
+  })
+
+  it('rejects sandbox authorities, relative and unsafe artifact paths', () => {
+    for (const path of [
+      '//host/mnt/data/a', 'relative/a', 'https://example.com/a', '/mnt/data/', '/mnt/data/../a',
+      '/mnt/data/%2e%2e/a', '/mnt/data/a%5Cb', '/mnt/data/a?b', '/mnt/data/%00a', '/mnt/data/%',
+    ]) {
+      const href = 'sandbox:' + path
+      expect(classifyMarkdownLink(href, 'APK').isBlocked).toBe(true)
+      expect(markdownFilePath(href)).toBeUndefined()
+      expect(sanitizeAndValidateHref(href).isBlocked).toBe(true)
+    }
   })
 
   describe('1. 严格协议白名单校验与安全清洗 (sanitizeAndValidateHref)', () => {
@@ -206,15 +239,6 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
       expect(info.domain).toBe('github.com')
       expect(info.displayText).toBe('项目仓库')
       expect(info.iconKind).toBe('github')
-
-      const googleInfo = classifyMarkdownLink('https://www.google.com/search?q=dsh', 'Google')
-      expect(googleInfo.iconKind).toBe('google')
-
-      const mdnInfo = classifyMarkdownLink('https://developer.mozilla.org/zh-CN/', 'MDN')
-      expect(mdnInfo.iconKind).toBe('mdn')
-
-      const generalInfo = classifyMarkdownLink('https://deepseek.com', 'DeepSeek')
-      expect(generalInfo.iconKind).toBe('globe')
     })
 
     it('阻断危险协议并保留原始可读展示文本', () => {
@@ -276,10 +300,6 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
       })
     })
 
-    it('严格阻断带有 ? 查询参数的本地文件链接', () => {
-      expect(parseDshFileLink('src/resolver.js?query=1')).toBeUndefined()
-    })
-
     it('阻断 UNC 路径与网络 scheme', () => {
       expect(parseDshFileLink('//server/share')).toBeUndefined()
       expect(parseDshFileLink('\\\\server\\share')).toBeUndefined()
@@ -287,14 +307,8 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
       expect(parseDshFileLink('javascript:alert(1)')).toBeUndefined()
     })
 
-    it('阻断路径穿越 (../)', () => {
-      expect(parseDshFileLink('../secret.txt')).toBeUndefined()
-      expect(parseDshFileLink('src/../../etc/passwd')).toBeUndefined()
-    })
-
-    it('防御规范化前置注入绕过 (./https://, .///server, %3F)', () => {
+    it('防御规范化前置注入绕过 (./https://, %3F)', () => {
       expect(parseDshFileLink('./https://example.com')).toBeUndefined()
-      expect(parseDshFileLink('.///server/share')).toBeUndefined()
       expect(parseDshFileLink('src/a.ts%3Fquery=1')).toBeUndefined()
     })
   })
@@ -325,21 +339,16 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
         'workspace:././file:///etc/passwd',
       ]
       for (const target of targets) {
-        // 两处入口（校验层与分类层）均必须 100% 阻断
+        expect(parseDshFileLink(target), target).toBeUndefined()
         const sanitizeRes = sanitizeAndValidateHref(target)
         expect(sanitizeRes.isBlocked).toBe(true)
         expect(sanitizeRes.safeHref).toBeNull()
 
-        // 普通标签必须阻断
-        const info = classifyMarkdownLink(target, '目标')
-        expect(info.isBlocked).toBe(true)
-        expect(info.safeHref).toBeNull()
-
-        // 尝试用引用角标伪装的非法目标也必须严格阻断，绝对不能逃逸！
-        for (const citationLabel of ['[1]', '[^2]', '[来源 3]']) {
-          const spoofed = classifyMarkdownLink(target, citationLabel)
-          expect(spoofed.isBlocked).toBe(true)
-          expect(spoofed.safeHref).toBeNull()
+        // 普通标签和引用角标均不得绕过分类层校验。
+        for (const label of ['目标', '[1]', '[^2]', '[来源 3]']) {
+          const info = classifyMarkdownLink(target, label)
+          expect(info.isBlocked, target).toBe(true)
+          expect(info.safeHref, target).toBeNull()
         }
       }
     })

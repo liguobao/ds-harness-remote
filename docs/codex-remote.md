@@ -111,9 +111,10 @@ Project create、Thread create、rename、archive、restore、prompt、interrupt
 扩权。
 
 Host 仅将 Codex 已确认的当前权限作为 Thread 的生效设置。显式切换需上游确认，并同步给观察者。
-普通发送和 fork 不重放缓存的 preset，新 Thread 使用 `workspace-write`。纯查看只读取已授权的历史和
-Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，Web 可单独显示上次确认的值。
-这项提示由 Host 在内存中按线程保存，最多 256 项，App Server 重置后清空，不能用于执行或文件授权。
+普通发送和 fork 不重放客户端缓存的 preset，新 Thread 使用 `workspace-write`。仅查看历史或文件不会恢复会话。
+桌面 Remote 和移动端打开对话时，若当前权限未知且有上次确认记录，可以请求 Host 恢复已卸载的 Thread。
+Host 按 Thread 保存最多 256 条内存记录，App Server 重置后清空。恢复完全访问会取消后续命令的逐次审批。
+以 Codex 实际返回的权限为准，未确认时仍显示 Host 设置，不强制改写已加载线程的策略。
 
 文件预览与执行权限分开。Host 对每次读取和下载分块校验连接及 Thread 工作区，允许按绝对路径
 读取 Host 用户主目录中的普通文件，例如 Downloads 中的图片。工作区和 POSIX 临时目录沿用原有读取范围。
@@ -124,6 +125,7 @@ Codex 支持文本 Prompt，以及 Desktop 剪贴板粘贴或 Android 系统图�
 GIF 图片 Prompt。长截图按单张总像素（最多 4000 万）和文件大小校验，图片走受限的加密分块传输。
 Desktop 普通文件通过专用工作区上传通道写入当前
 Codex 会话的工作目录，发送时将同一会话的上传回执转换为相对路径引用。上传不会覆盖已有文件。
+Desktop 的「+」、拖拽或粘贴普通文件可能生成本机绝对路径引用。发送时，Client 会将这些引用和手动输入的绝对路径 `@file` 一并处理，上传本机文件并换成 Host 确认的相对路径。含空格的路径使用 `@"绝对路径"`。升级时需更新发消息的 Client 插件。
 外部图片 URL 和由 Client 指定 Host 上传目录的操作不开放。
 
 权限遵循 Remote 原有 Host 边界：同账号 membership、Host identity 固定、Noise 安全通道、自适应

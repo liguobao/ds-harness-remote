@@ -556,3 +556,20 @@ export function safeOpenMimeType(fileName: string): string {
   const ext = extensionOf(fileName)
   return ext && Object.hasOwn(SAFE_OPEN_MIME_TYPES, ext) ? SAFE_OPEN_MIME_TYPES[ext]! : 'application/octet-stream'
 }
+
+// Only for user-initiated ACTION_VIEW. Never use wildcard types for saving or preview.
+export async function androidViewerMimeType(
+  name: string,
+  lookup?: (extension: string) => Promise<string | null>,
+): Promise<string> {
+  const ext = extensionOf(name)
+  if (!ext) return '*/*'
+  if (ext === 'apk') return 'application/vnd.android.package-archive'
+  if (/^(?:html?|xhtml|svgz?)$/u.test(ext)) return 'application/octet-stream'
+  const system = await lookup?.(ext)
+  if (system && system !== 'application/octet-stream' && system !== 'application/vnd.android.package-archive') {
+    return system
+  }
+  const fallback = safeOpenMimeType(name)
+  return fallback === 'application/octet-stream' ? '*/*' : fallback
+}

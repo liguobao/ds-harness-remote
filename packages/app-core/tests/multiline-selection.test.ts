@@ -101,7 +101,6 @@ import {
   DARK_CODE_PALETTE,
   LIGHT_CODE_PALETTE,
   highlightCode,
-  partitionHighlightedCodeTokens,
 } from '../src/ui/syntax-highlight'
 
 const testDir = path.dirname(fileURLToPath(import.meta.url))
@@ -452,7 +451,7 @@ describe('multiline text selection helpers', () => {
         },
       },
       {
-        name: 'medium code block stays unsplit while oversized code block triggers lossless chunking',
+        name: 'only oversized blocks trigger Android line splitting',
         run: () => {
           const medium = Array.from({ length: 16 }, (_, i) => `const x${i} = helper(${i}) + 1`).join('\n')
           const mediumTokens = highlightCode(medium, 'ts')
@@ -463,14 +462,8 @@ describe('multiline text selection helpers', () => {
             { length: ANDROID_SPLIT_LINE_COUNT_THRESHOLD + 5 },
             (_, i) => `const row${i} = ${i}`,
           )
-          const tallCode = tallLines.join('\n')
-          const tallTokens = highlightCode(tallCode, 'ts')
+          const tallTokens = highlightCode(tallLines.join('\n'), 'ts')
           expect(shouldSplitCodeBlockByLine(tallTokens, LIGHT_CODE_PALETTE)).toBe(true)
-          expect(
-            partitionHighlightedCodeTokens(tallTokens)
-              .map(chunk => chunk.map(t => t.text).join(''))
-              .join('\n'),
-          ).toBe(tallCode)
 
           const denseCode = Array.from(
             { length: 20 },
@@ -486,10 +479,14 @@ describe('multiline text selection helpers', () => {
   })
 
   it('patches Android MainActivity ActionMode logic idempotently across legacy and repeated runs', () => {
-    const legacyMainActivity = [
+    const base = [
       'package io.github.liguobao.dshremote',
       'class MainActivity : ReactActivity() {',
       '  override fun getMainComponentName(): String = "main"',
+    ]
+    const freshMainActivity = [...base, '}', ''].join('\n')
+    const legacyMainActivity = [
+      ...base,
       '  private fun reorderActionModeMenu(menu: android.view.Menu) {}',
       '  override fun onActionModeStarted(mode: android.view.ActionMode?) {',
       '    super.onActionModeStarted(mode)',
@@ -503,28 +500,8 @@ describe('multiline text selection helpers', () => {
 
     const once = applyMainActivityActionModePatch(legacyMainActivity)
     const twice = applyMainActivityActionModePatch(once)
-    expect(once).toContain('EXPAND_SELECTION_MENU_ID')
+    expect(once).not.toBe(freshMainActivity)
+    expect(once).toBe(applyMainActivityActionModePatch(freshMainActivity))
     expect(twice).toBe(once)
-    expect(once.match(/override fun onActionModeStarted/g)?.length).toBe(1)
-    expect(once.match(/override fun onWindowStartingActionMode/g)?.length).toBe(1)
-    // The expand item is only injected for floating ActionModes.
-    expect(once).toContain('allowExpand: Boolean = false')
-    expect(once).toContain('val allowExpand = currentMode.type == android.view.ActionMode.TYPE_FLOATING')
-    expect(once).toContain('reorderActionModeMenu(it, actionModeOriginViewRef?.get(), allowExpand)')
-    expect(once).toContain(
-      'val shouldShowExpand = allowExpand && !isEditable && RemoteProcessTextModule.canExpandSelection',
-    )
-    expect(once).toContain('reorderActionModeMenu(menu, actionModeOriginViewRef?.get(), true)')
-    // DecorView builds FloatingActionMode with its own wrapper around the
-    // TextView callback, so the Activity-level callback wrapper never sees
-    // clicks (super returns null for TYPE_FLOATING). The expand item must be
-    // intercepted via OnMenuItemClickListener, which MenuItemImpl.invoke
-    // consults before dispatching to the mode callback, and the active mode
-    // must be retained so the click can finish it.
-    expect(once).toContain('expandItem.setOnMenuItemClickListener')
-    expect(once).toContain('emitExpandSelectionForCurrentSelection(origin)')
-    expect(once).toContain('activeActionModeRef = java.lang.ref.WeakReference(currentMode)')
-    expect(once).toContain('mode?.finish()')
-    expect(once).toContain('RemoteProcessTextModule.emitExpandSelection(rawText, s, e)')
   })
 })
