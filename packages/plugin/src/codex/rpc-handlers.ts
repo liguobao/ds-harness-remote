@@ -6,7 +6,7 @@ import {
   VirtualHistoryResponseTooLargeError,
 } from '../virtual-history-pagination.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
-import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import { CodexAppServerError, CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
 import { CODEX_THREAD_LIST_SOURCE_KINDS } from './thread-pages.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
@@ -253,10 +253,22 @@ async function handleThreadList(
   // Never add useStateDbOnly here: callers retry without it on older servers,
   // and that withdrawn parameter must stay withdrawn. Default only the
   // lineage filter, while projectless chats keep using the caller's omission.
-  const upstreamParams = requestedSourceKinds === undefined
+  const filledSourceKinds = requestedSourceKinds === undefined
+  const upstreamParams = filledSourceKinds
     ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] }
     : params
-  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', upstreamParams)) as {
+  let upstreamResult: unknown
+  try {
+    upstreamResult = await ctx.callUpstream('thread/list', upstreamParams)
+  } catch (error) {
+    // CODEX_UPSTREAM_ERROR cannot say which parameter an older App Server
+    // rejected. Only withdraw the lineage default this handler filled;
+    // caller-explicit sourceKinds (and any useStateDbOnly choice, whose
+    // withdrawal the caller owns) is never rewritten here.
+    if (!filledSourceKinds || !(error instanceof CodexAppServerError) || error.code !== 'CODEX_UPSTREAM_ERROR') throw error
+    upstreamResult = await ctx.callUpstream('thread/list', params)
+  }
+  const result = sanitizeThreadList(upstreamResult) as {
     data: Record<string, unknown>[]
   }
   // Passing the full default lineage set is equivalent to omitting the filter;

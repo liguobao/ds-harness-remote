@@ -600,32 +600,38 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
   const seen = new Set<string>()
   let cursor: string | undefined
   let useStateDbOnly = true
+  let includeSourceKinds = true
   for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
-    const params = {
+    // Omitting modelProviders restricts local App Server history to the
+    // current provider. The default view also hides writer-locked threads
+    // and non-vscode lineages; read the state db and request every lineage.
+    // CODEX_UPSTREAM_ERROR is generic, so on first-page rejection degrade in
+    // stages: drop state-db paging, then the filled lineage default. Never
+    // mix cursor families: fallbacks apply to the first page only and stay
+    // in effect for the rest of this scan.
+    const attempt = () => client.request('thread/list', {
       limit: PAGE_LIMIT,
-      // Omitting this filter restricts local App Server history to the
-      // current provider. The default view also hides writer-locked threads
-      // and non-vscode lineages; read the state db and request every lineage.
       modelProviders: [],
-      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
+      ...(includeSourceKinds ? { sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] } : {}),
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,
       ...(cursor === undefined ? {} : { cursor }),
-    }
+      ...(useStateDbOnly ? { useStateDbOnly: true } : {}),
+    })
     let response: unknown
-    if (useStateDbOnly) {
+    try {
+      response = await attempt()
+    } catch (error) {
+      if (cursor !== undefined || !isCodexUpstreamError(error)) throw error
+      useStateDbOnly = false
       try {
-        response = await client.request('thread/list', { ...params, useStateDbOnly: true })
-      } catch (error) {
-        // Older App Servers reject state-db paging. Retry the first page without
-        // it and keep it off; never mix cursor families on later pages.
-        if (cursor !== undefined || !isCodexUpstreamError(error)) throw error
-        useStateDbOnly = false
-        response = await client.request('thread/list', params)
+        response = await attempt()
+      } catch (secondError) {
+        if (!isCodexUpstreamError(secondError)) throw secondError
+        includeSourceKinds = false
+        response = await attempt()
       }
-    } else {
-      response = await client.request('thread/list', params)
     }
     const result = record(response)
     if (!Array.isArray(result.data)) throw new Error(strings.runtime.codexInvalidResponse)

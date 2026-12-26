@@ -90,12 +90,55 @@ describe('Codex display projection', () => {
     })
     const client = new CodexRemoteClient({ rpc } as never)
     await expect(client.threads({ limit: 20 })).resolves.toMatchObject({ nextCursor: 'page-2' })
-    await client.threads({ limit: 20, cursor: 'page-2' })
+    // Stateless: a later page must declare its cursor family explicitly;
+    // without it the state-db default is filled again.
+    await client.threads({ limit: 20, cursor: 'page-2', useStateDbOnly: false })
     const sourceKinds = ['cli', 'vscode', 'exec', 'appServer', 'unknown']
     expect(rpc.mock.calls.map(([, envelope]) => envelope.params)).toEqual([
       { useStateDbOnly: true, sourceKinds, limit: 20 },
       { sourceKinds, limit: 20 },
-      { sourceKinds, limit: 20, cursor: 'page-2' },
+      { useStateDbOnly: false, sourceKinds, limit: 20, cursor: 'page-2' },
+    ])
+  })
+
+  it('does not remember a state-db fallback across independent first-page calls', async () => {
+    const rpc = vi.fn(async (_method: string, envelope: { params: Record<string, unknown> }) => {
+      if (envelope.params.useStateDbOnly === true) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return { data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: null }
+    })
+    const client = new CodexRemoteClient({ rpc } as never)
+    await client.threads({ limit: 20 })
+    await client.threads({ limit: 20 })
+    // Each first page re-probes state-db paging: a transient failure on one
+    // call must not permanently hide writer-locked threads later.
+    expect(rpc.mock.calls.map(([, envelope]) => envelope.params.useStateDbOnly === true)).toEqual([true, false, true, false])
+  })
+
+  it('degrades past a rejected sourceKinds default on the first page only', async () => {
+    const rpc = vi.fn(async (_method: string, envelope: { params: Record<string, unknown> }) => {
+      if (envelope.params.sourceKinds !== undefined) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return { data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: null }
+    })
+    const client = new CodexRemoteClient({ rpc } as never)
+    await expect(client.threads({ limit: 20 })).resolves.toMatchObject({ sessions: [{ id: 'codex:thr_1' }] })
+    expect(rpc.mock.calls.map(([, envelope]) => [
+      envelope.params.useStateDbOnly === true,
+      envelope.params.sourceKinds !== undefined,
+    ])).toEqual([[true, true], [false, true], [false, false]])
+  })
+
+  it('never rewrites an explicit sourceKinds filter during fallback', async () => {
+    const rejected = Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+    const rpc = vi.fn(async () => { throw rejected })
+    const client = new CodexRemoteClient({ rpc } as never)
+    await expect(client.threads({ sourceKinds: ['vscode'] })).rejects.toBe(rejected)
+    expect(rpc.mock.calls.map(([, envelope]) => envelope.params)).toEqual([
+      { useStateDbOnly: true, sourceKinds: ['vscode'] },
+      { sourceKinds: ['vscode'] },
     ])
   })
 

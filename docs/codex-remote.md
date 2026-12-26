@@ -63,7 +63,9 @@ Remote 仅给自身 App Server 设置零空闲卸载延迟，不改变桌面端�
 ## Workspace 来源
 
 可见 Workspace 优先来自 Codex App Server 的 `project/list`。当该接口不可用或没有可用根目录时，
-Host 可以使用 `thread/list` 已返回的绝对 `cwd` 精确生成只读后备 Workspace。
+Host 可以使用 `thread/list` 已返回的绝对 `cwd` 精确生成只读后备 Workspace。后备根目录的派生扫描
+使用状态数据库全量列表（包含 `codex exec`/CLI 等非 vscode 血统与写入锁定的会话），因此这些会话的
+`cwd` 在无项目根目录时同样可成为后备 Workspace；受保护路径检查仍先行排除敏感目录。
 
 默认只显示授权工作区内的会话。在 Host 进程启动前设置环境变量
 `DSH_REMOTE_CODEX_INCLUDE_PROJECTLESS=1`，可让已授权的远程设备查看和续聊本机
@@ -76,7 +78,8 @@ Go 默认不列出归档会话。可在 Host 设置 `DSH_REMOTE_CODEX_ARCHIVED_P
 的归档对话以只读条目合并到历史列表。归档条目有独立的预览标识，不能用它续聊或取消归档。
 
 Go 在线历史列表会遍历分页并按最后活跃时间倒序排列。优先使用 Codex App Server
-的状态数据库列表，旧版服务拒绝首个请求时回退到普通列表。移动端离线缓存仍由客户端管理。
+的状态数据库列表并请求全部会话血统；旧版服务拒绝首个请求时先回退普通列表，仍被拒时再撤回
+血统默认过滤，并将该降级保持到本次扫描结束（不混用游标家族）。移动端离线缓存仍由客户端管理。
 
 新增 Workspace 通过固定白名单中的 `project/create` 写入 Codex 项目目录。Host 只接受单个现存绝对
 目录，并在调用 App Server 前执行 `realpath` 和目录类型校验；成功后 Client 重新读取 `project/list`，

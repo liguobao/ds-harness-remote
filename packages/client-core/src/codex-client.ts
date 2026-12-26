@@ -137,7 +137,6 @@ export class CodexRemoteClient {
 
   /** Low-level allowlisted request used by the Desktop Web loopback facade. */
   private previewSupported = true
-  private useStateDbOnly = true
   async request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     if (method === 'dsh/sessionHistory' && this.historyPreview && this.previewSupported) {
       try {return await this.core.rpc('codex.app.call', {method, params, previewHistory: true}, signal)}
@@ -160,24 +159,46 @@ export class CodexRemoteClient {
     return this.call('model/list', {}, false, signal)
   }
 
+  /**
+   * List Codex threads from the complete state-db catalog across every
+   * lineage by default. Stateless: the caller owns pagination state and
+   * must pass `useStateDbOnly` matching the cursor family it received —
+   * after a first-page fallback withdraws state-db paging, later pages
+   * must pass `useStateDbOnly: false` explicitly. Never mix families.
+   */
   async threads(params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<CodexThreadListPage> {
-    const request = (useStateDbOnly: boolean) => this.call('thread/list', {
-      ...(useStateDbOnly ? { useStateDbOnly: true } : {}),
-      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
-      ...params,
-    }, false, signal)
+    const explicitStateDb = params.useStateDbOnly !== undefined
+    const explicitSourceKinds = params.sourceKinds !== undefined
+    const attempt = (withStateDbDefault: boolean, withSourceKindsDefault: boolean) => {
+      const requestParams: Record<string, unknown> = { ...params }
+      if (!explicitStateDb) {
+        if (withStateDbDefault) requestParams.useStateDbOnly = true
+        else delete requestParams.useStateDbOnly
+      }
+      if (!explicitSourceKinds) {
+        if (withSourceKindsDefault) requestParams.sourceKinds = [...CODEX_THREAD_LIST_SOURCE_KINDS]
+        else delete requestParams.sourceKinds
+      }
+      return this.call('thread/list', requestParams, false, signal)
+    }
     let result: unknown
-    if (params.useStateDbOnly !== undefined || !this.useStateDbOnly) {
-      result = await request(params.useStateDbOnly === true)
+    if (explicitStateDb || params.cursor !== undefined) {
+      result = await attempt(true, true)
     } else {
+      // First page without a caller-chosen paging mode: degrade in stages.
+      // CODEX_UPSTREAM_ERROR is generic, so an older server rejecting either
+      // new parameter must not fail the whole list. Only filled defaults are
+      // withdrawn, never caller-explicit values.
       try {
-        result = await request(true)
+        result = await attempt(true, true)
       } catch (error) {
-        // Older App Servers reject state-db paging. Retry the first page without
-        // it and keep it off; never mix cursor families on later pages.
-        if (params.cursor !== undefined || !hasCode(error, 'CODEX_UPSTREAM_ERROR')) throw error
-        this.useStateDbOnly = false
-        result = await request(false)
+        if (!hasCode(error, 'CODEX_UPSTREAM_ERROR')) throw error
+        try {
+          result = await attempt(false, true)
+        } catch (secondError) {
+          if (explicitSourceKinds || !hasCode(secondError, 'CODEX_UPSTREAM_ERROR')) throw secondError
+          result = await attempt(false, false)
+        }
       }
     }
     if (!isRecord(result) || !Array.isArray(result.data)) throw invalidResponse('thread list')

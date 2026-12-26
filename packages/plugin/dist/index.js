@@ -82303,7 +82303,6 @@ var CodexRemoteClient = class {
   }
   /** Low-level allowlisted request used by the Desktop Web loopback facade. */
   previewSupported = true;
-  useStateDbOnly = true;
   async request(method, params, signal) {
     if (method === "dsh/sessionHistory" && this.historyPreview && this.previewSupported) {
       try {
@@ -82325,23 +82324,48 @@ var CodexRemoteClient = class {
   async models(signal) {
     return this.call("model/list", {}, false, signal);
   }
+  /**
+   * List Codex threads from the complete state-db catalog across every
+   * lineage by default. Stateless: the caller owns pagination state and
+   * must pass `useStateDbOnly` matching the cursor family it received —
+   * after a first-page fallback withdraws state-db paging, later pages
+   * must pass `useStateDbOnly: false` explicitly. Never mix families.
+   */
   async threads(params = {}, signal) {
-    const request2 = (useStateDbOnly) => this.call("thread/list", {
-      ...useStateDbOnly ? { useStateDbOnly: true } : {},
-      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
-      ...params
-    }, false, signal);
+    const explicitStateDb = params.useStateDbOnly !== void 0;
+    const explicitSourceKinds = params.sourceKinds !== void 0;
+    const attempt = (withStateDbDefault, withSourceKindsDefault) => {
+      const requestParams = { ...params };
+      if (!explicitStateDb) {
+        if (withStateDbDefault)
+          requestParams.useStateDbOnly = true;
+        else
+          delete requestParams.useStateDbOnly;
+      }
+      if (!explicitSourceKinds) {
+        if (withSourceKindsDefault)
+          requestParams.sourceKinds = [...CODEX_THREAD_LIST_SOURCE_KINDS];
+        else
+          delete requestParams.sourceKinds;
+      }
+      return this.call("thread/list", requestParams, false, signal);
+    };
     let result;
-    if (params.useStateDbOnly !== void 0 || !this.useStateDbOnly) {
-      result = await request2(params.useStateDbOnly === true);
+    if (explicitStateDb || params.cursor !== void 0) {
+      result = await attempt(true, true);
     } else {
       try {
-        result = await request2(true);
+        result = await attempt(true, true);
       } catch (error62) {
-        if (params.cursor !== void 0 || !hasCode(error62, "CODEX_UPSTREAM_ERROR"))
+        if (!hasCode(error62, "CODEX_UPSTREAM_ERROR"))
           throw error62;
-        this.useStateDbOnly = false;
-        result = await request2(false);
+        try {
+          result = await attempt(false, true);
+        } catch (secondError) {
+          if (explicitSourceKinds || !hasCode(secondError, "CODEX_UPSTREAM_ERROR"))
+            throw secondError;
+          result = await attempt(false, false);
+        }
       }
     }
     if (!isRecord2(result) || !Array.isArray(result.data))
@@ -91638,19 +91662,31 @@ function record7(value) {
 
 // packages/plugin/src/codex/thread-pages.ts
 var MAX_THREAD_PAGES = 256;
-var CODEX_THREAD_LIST_SOURCE_KINDS2 = ["cli", "vscode", "exec", "appServer", "unknown"];
 function codexHistoryPages(request2) {
   let useStateDbOnly = true;
+  let includeSourceKinds = true;
   return codexThreadPages(async (params) => {
-    if (useStateDbOnly) {
+    const withoutSourceKinds = (value) => {
+      if (includeSourceKinds) return value;
+      const { sourceKinds: _withdrawn, ...rest } = value;
+      return rest;
+    };
+    const attempt = () => request2(withoutSourceKinds(
+      useStateDbOnly ? { ...params, useStateDbOnly: true } : params
+    ));
+    try {
+      return await attempt();
+    } catch (error62) {
+      if (params.cursor !== void 0 || !(error62 instanceof RpcError) || error62.code !== "CODEX_UPSTREAM_ERROR") throw error62;
+      useStateDbOnly = false;
       try {
-        return await request2({ ...params, useStateDbOnly: true });
-      } catch (error62) {
-        if (params.cursor !== void 0 || !(error62 instanceof RpcError) || error62.code !== "CODEX_UPSTREAM_ERROR") throw error62;
-        useStateDbOnly = false;
+        return await attempt();
+      } catch (secondError) {
+        if (!(secondError instanceof RpcError) || secondError.code !== "CODEX_UPSTREAM_ERROR") throw secondError;
+        includeSourceKinds = false;
+        return attempt();
       }
     }
-    return request2(params);
   });
 }
 async function* codexThreadPages(request2) {
@@ -91660,7 +91696,7 @@ async function* codexThreadPages(request2) {
     const result = await request2({
       limit: 100,
       modelProviders: [],
-      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS2],
+      sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS],
       sortKey: "updated_at",
       sortDirection: "desc",
       archived: false,
@@ -113997,7 +114033,7 @@ var schemas2 = {
     sortKey: external_exports.enum(["created_at", "updated_at", "recency_at"]).optional(),
     sortDirection: external_exports.enum(["asc", "desc"]).optional(),
     modelProviders: external_exports.array(external_exports.string().min(1).max(128)).max(32).nullable().optional(),
-    sourceKinds: external_exports.array(external_exports.enum(["cli", "vscode", "exec", "appServer", "unknown"])).max(8).optional(),
+    sourceKinds: external_exports.array(external_exports.enum(CODEX_THREAD_LIST_SOURCE_KINDS)).max(8).optional(),
     archived: external_exports.boolean().optional(),
     isPinned: external_exports.boolean().optional(),
     cwd: external_exports.union([external_exports.string().min(1).max(4096), external_exports.array(external_exports.string().min(1).max(4096)).min(1).max(32)]).optional(),
@@ -118975,9 +119011,17 @@ async function handleDirectoryList(ctx, _connectionId, params) {
 }
 async function handleThreadList(ctx, _connectionId, params) {
   const requestedSourceKinds = params.sourceKinds;
-  const upstreamParams = requestedSourceKinds === void 0 ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS2] } : params;
-  const result = sanitizeThreadList(await ctx.callUpstream("thread/list", upstreamParams));
-  const requestsEveryLineage = requestedSourceKinds === void 0 || Array.isArray(requestedSourceKinds) && CODEX_THREAD_LIST_SOURCE_KINDS2.every((kind) => requestedSourceKinds.includes(kind));
+  const filledSourceKinds = requestedSourceKinds === void 0;
+  const upstreamParams = filledSourceKinds ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] } : params;
+  let upstreamResult;
+  try {
+    upstreamResult = await ctx.callUpstream("thread/list", upstreamParams);
+  } catch (error62) {
+    if (!filledSourceKinds || !(error62 instanceof CodexAppServerError) || error62.code !== "CODEX_UPSTREAM_ERROR") throw error62;
+    upstreamResult = await ctx.callUpstream("thread/list", params);
+  }
+  const result = sanitizeThreadList(upstreamResult);
+  const requestsEveryLineage = requestedSourceKinds === void 0 || Array.isArray(requestedSourceKinds) && CODEX_THREAD_LIST_SOURCE_KINDS.every((kind) => requestedSourceKinds.includes(kind));
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),

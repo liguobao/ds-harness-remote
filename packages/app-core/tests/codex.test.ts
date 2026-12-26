@@ -352,6 +352,25 @@ describe('Android CodeX Remote projection', () => {
       .every(([, params]) => params?.useStateDbOnly === undefined)).toBe(true)
   })
 
+  it('degrades past a rejected sourceKinds default and keeps both fallbacks for later pages', async () => {
+    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'project/list') return { data: [] }
+      if (method !== 'thread/list') throw new Error(`unexpected ${method}`)
+      if (params?.sourceKinds !== undefined) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return params?.cursor === 'next'
+        ? { data: [{ id: 'second', cwd: '/workspace/project', updatedAt: 20 }], nextCursor: null }
+        : { data: [{ id: 'first', cwd: '/workspace/project', updatedAt: 10 }], nextCursor: 'next' }
+    })
+    const catalog = await loadCodexCatalog({ request } as unknown as CodexRemoteClient)
+    expect(catalog.sessions.map(session => session.sessionId)).toEqual(['codex:second', 'codex:first'])
+    const threadParams = request.mock.calls
+      .filter(([method]) => method === 'thread/list')
+      .map(([, params]) => [params?.useStateDbOnly === true, params?.sourceKinds !== undefined])
+    expect(threadParams).toEqual([[true, true], [false, true], [false, false], [false, false]])
+  })
+
   it('does not retry a later thread page after state-db paging was accepted', async () => {
     const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project/list') return { data: [] }

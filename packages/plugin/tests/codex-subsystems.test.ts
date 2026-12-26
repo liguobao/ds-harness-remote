@@ -6,7 +6,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { DetachedApprovalBudget } from '../src/detached-approval-budget.js'
 import { SafeLogger } from '../src/logging.js'
 import { RpcError } from '../src/safe-error.js'
-import { CODEX_THREAD_UNMATERIALIZED, type CodexAppServerLike } from '../src/codex/app-server.js'
+import { CodexAppServerError, CODEX_THREAD_UNMATERIALIZED, type CodexAppServerLike } from '../src/codex/app-server.js'
 import { CodexApprovalTurnCoordinator } from '../src/codex/approval-turn-coordinator.js'
 import { CodexRemoteDomain } from '../src/codex/domain.js'
 import { CodexFrameBuffer } from '../src/codex/frame-buffer.js'
@@ -240,7 +240,10 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
   })
 
   it('lists writer-locked and exec-lineage threads by requesting the complete state-db catalog', async () => {
-    const cwd = makeTempDir('codex-visibility-')
+    // Distinct cwds per lineage: dropping either default must lose exactly
+    // one root, so neither parameter can regress behind the other.
+    const stateDbCwd = makeTempDir('codex-visibility-state-db-')
+    const execCwd = makeTempDir('codex-visibility-exec-')
     const service = new CodexWorkspaceAuthorityService(async (method, params) => {
       if (method === 'project/list') return { data: [] }
       expect(method).toBe('thread/list')
@@ -249,11 +252,33 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
       const fullLineage = Array.isArray(sourceKinds)
         && ['cli', 'vscode', 'exec', 'appServer', 'unknown'].every(kind => sourceKinds.includes(kind))
       return { data: [
-        ...(stateDb ? [{ id: 'writer-locked', cwd }] : []),
-        ...(fullLineage ? [{ id: 'exec-lineage', cwd }] : []),
+        ...(stateDb ? [{ id: 'writer-locked', cwd: stateDbCwd }] : []),
+        ...(fullLineage ? [{ id: 'exec-lineage', cwd: execCwd }] : []),
       ] }
     })
+    expect([...(await service.readWorkspaceAuthority()).roots].sort())
+      .toEqual([stateDbCwd, execCwd].sort())
+  })
+
+  it('degrades past a rejected sourceKinds default instead of failing the catalog', async () => {
+    const cwd = makeTempDir('codex-source-kind-fallback-')
+    const seen: Record<string, unknown>[] = []
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      expect(method).toBe('thread/list')
+      const record = params as Record<string, unknown>
+      seen.push(record)
+      // Older servers reject the lineage parameter itself with the same
+      // generic upstream code; only withdrawing it may succeed.
+      if (record.sourceKinds !== undefined) throw new RpcError('CODEX_UPSTREAM_ERROR', 'unknown source kind')
+      return { data: [{ id: 'visible', cwd }] }
+    })
     expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+    expect(seen.map(params => [params.useStateDbOnly === true, params.sourceKinds !== undefined])).toEqual([
+      [true, true],
+      [false, true],
+      [false, false],
+    ])
   })
 
   it('retries the first rejected state-db page without re-adding useStateDbOnly', async () => {
@@ -986,6 +1011,36 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       ctx, 'conn-1', { method: 'thread/list', params: { sourceKinds: ['vscode'] } },
       harness.assertCurrent, { authorized: false },
     )).toMatchObject({ data: [] })
+  })
+
+  it('withdraws only its own filled lineage default when an older server rejects it', async () => {
+    const harness = createRpcHarness()
+    const root = makeTempDir('codex-peer-list-degraded-root-')
+    const upstream = vi.fn(async (_method: string, params: unknown) => {
+      if ((params as Record<string, unknown>).sourceKinds !== undefined) {
+        throw new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'unknown source kind')
+      }
+      return { data: [{ id: 'chat', cwd: root }] }
+    })
+    const ctx: CodexRpcContext = {
+      ...harness.ctx,
+      callUpstream: upstream,
+      workspaceAuthority: {
+        ...harness.ctx.workspaceAuthority,
+        readWorkspaceAuthority: async () => ({ projectIds: new Set<string>(), roots: [root] }),
+      } as unknown as CodexWorkspaceAuthorityService,
+    }
+    const dispatch = (params: Record<string, unknown>) => dispatchCodexRpcCall(
+      ctx, 'conn-1', { method: 'thread/list', params }, harness.assertCurrent, { authorized: false },
+    )
+    // Omitted lineage: the handler filled it, so it may withdraw it.
+    expect(await dispatch({})).toMatchObject({ data: [{ id: 'chat', cwd: root }] })
+    expect(upstream.mock.calls.map(([, params]) => (params as Record<string, unknown>).sourceKinds !== undefined))
+      .toEqual([true, false])
+    // Explicit lineage is the caller's choice: rejection propagates untouched.
+    upstream.mockClear()
+    await expect(dispatch({ sourceKinds: ['vscode'] })).rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+    expect(upstream).toHaveBeenCalledTimes(1)
   })
 
   it('rejects thread write RPCs and never submits upstream writes when connection closes right after authorizeThread', async () => {
