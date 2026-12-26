@@ -991,6 +991,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
 }: ChatConversationPaneProps) {
   const reduceMotion = useReduceMotion()
   const session = useAppStore(state => state.selectedSession)
+  const opencodeArchiveSupported = useAppStore(state => state.opencodeArchiveSupported)
   const archivedSessionIds = useAppStore(state => state.archivedSessionIds)
   const pinnedSessionIds = useAppStore(state => state.pinnedSessionIds)
   // Legacy Hosts keep the 8s poll; event-capable Hosts use `$events` + `session/control`.
@@ -2502,7 +2503,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       const supportsNativeArchive = session.backend === undefined
         || session.backend === 'harness'
         || session.backend === 'codex'
-        || session.backend === 'opencode'
+        || (session.backend === 'opencode' && opencodeArchiveSupported)
       if (supportsNativeArchive) {
         await archiveSession(previousId)
       } else {
@@ -2550,7 +2551,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     && (sessionBackend === 'harness' || isAcpManagedBackend(sessionBackend))
   const sessionPinned = canPinCurrentSession && pinnedSessionIds.includes(session.sessionId)
   const canArchiveSession = !isSubagentSession(session)
-    && (sessionBackend === 'harness' || sessionBackend === 'codex' || sessionBackend === 'opencode')
+    && (sessionBackend === 'harness' || sessionBackend === 'codex' || (sessionBackend === 'opencode' && opencodeArchiveSupported))
   const sessionArchived = sessionBackend === 'harness' && archivedSessionIds.includes(session.sessionId)
 
   const runAfterHeaderPopover = (action: () => void) => {

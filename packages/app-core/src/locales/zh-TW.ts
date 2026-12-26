@@ -1343,6 +1343,7 @@ const zhTW = {
     OPENCODE_REQUEST_TIMEOUT: 'OpenCode 回應超時。請確認它在電腦端正常執行後重試。',
     OPENCODE_ACP_EXITED: '電腦端的 OpenCode 意外結束。請重新開啟對話，或重新啟動主機外掛。',
     OPENCODE_CLOSED: '電腦端的 OpenCode 已關閉。請重新連線後重試。',
+    OPENCODE_ARCHIVE_UNAVAILABLE: '目前的 OpenCode 連線方式不支援原生封存。請檢查電腦端 OpenCode 版本與啟動參數。',
     OPENCODE_UNAVAILABLE: '這臺裝置上的 OpenCode 當前不可用。請確認電腦端已啟用並正在執行 OpenCode。',
     OPENCODE_BINARY_UNAVAILABLE: '無法在電腦端啟動 OpenCode CLI。請檢查安裝與環境設定。',
     ACP_HISTORY_TOO_LARGE: '這段對話歷史超出遠端傳輸上限。請重新整理對話列表，或開始新對話。',

@@ -35,6 +35,7 @@ import {
   foldAcpHistory,
   mergeAcpHistoryAndLive,
   readAcpHistory,
+  opencodeImageLimits,
   reconcileAcpCachedPrompts,
 } from '../services/cursor'
 import { forkMessage } from '../services/message-actions'
@@ -316,7 +317,10 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const session = await applyDefaultAcpPermission(
           backend,
           client,
-          createAcpSessionForBackend(backend, created.sessionId, cwd, workspace?.title),
+          {
+            ...createAcpSessionForBackend(backend, created.sessionId, cwd, workspace?.title),
+            ...(backend === 'opencode' && created.mode ? { agentPreset: created.mode } : {}),
+          },
           defaultPermission,
         )
         if (generation !== runtime.connectionGeneration) return { ok: false }
@@ -1032,7 +1036,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               : {}),
           }))
           const acpClient = acpClientForBackend(runtime.connection, acpBackend)
-          const [details, readOnly] = await Promise.all([
+          const [details, readOnly, imageLimits] = await Promise.all([
             (async () => {
               if (typeof acpClient.loadSessionDetails === 'function') {
                 try {
@@ -1052,6 +1056,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               if (!(error instanceof Error) || !('code' in error) || error.code !== 'CURSOR_SESSION_OWNED') throw error
               return true
             }),
+            acpBackend === 'opencode' ? opencodeImageLimits(acpClient, readAbort.signal) : undefined,
           ])
           if (!current()) return
           runtime.flushPendingCursorFrames()
@@ -1067,7 +1072,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             runtime.emptyAcpHistory = undefined
           }
           const models = normalizeAcpModels(details.models, acpBackend)
-          const items = foldAcpHistory(details.events, session.sessionId)
+          const items = foldAcpHistory(details.events, session.sessionId, get().messages[session.sessionId])
           noteFilteredPage(details.compactOldestSeq, items)
           const historyContextPressure = details.contextUsage !== undefined
             ? {
@@ -1086,6 +1091,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               ...session.projections,
               values: {
                 ...session.projections?.values,
+                ...(acpBackend === 'opencode' ? { imageLimits } : {}),
                 ...(historyContextPressure !== undefined ? { contextPressure: historyContextPressure } : {}),
                 permissions: details.permissionPreset
                   ? acpPermissionsValue(details.permissionPreset)
@@ -2467,7 +2473,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               set({ historyTurnIncomplete: false })
               return
             }
-            const items = foldAcpHistory(page.events, id)
+            const items = foldAcpHistory(page.events, id, get().messages[id])
             const validOlderSeq: number | undefined = page.oldestSeq !== undefined && page.oldestSeq < beforeSeq ? page.oldestSeq : undefined
             const nextHasMore = page.hasMore === true && validOlderSeq !== undefined
             set(state => {
