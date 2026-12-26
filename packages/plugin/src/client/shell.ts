@@ -696,11 +696,11 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteLoginTabs>button:only-child { flex:none; padding-inline:0; text-align:start; }
       .dshRemoteLoginContent {
         display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
-        box-sizing:border-box; min-height:360px; padding:12px 0; font-size:13px; text-align:center;
+        box-sizing:border-box; min-height:376px; padding:12px 0; font-size:13px; text-align:center;
       }
       .dshRemoteLoginHeading+.dshRemoteLoginContent,.dshRemoteInlineSignIn>.dshRemoteLoginContent:first-child { min-height:409px; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin) { justify-content:flex-start; align-items:stretch; min-height:0; padding-block:18px 12px; text-align:start; }
-      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; min-height:0; }
+      .dshRemoteLoginContent:has(.dshRemoteQrOpen,.dshRemoteQrPlaceholder,.dshRemotePairingQr) { justify-content:flex-start; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p { justify-content:flex-start; }
       .dshRemoteLoginContent>[role=tabpanel] { width:100%; min-width:0; }
       .dshRemoteLoginContent p { margin:0; line-height:1.5; }
@@ -765,6 +765,7 @@ export function installStyle(clientModuleId: string): () => void {
         display:flex; align-items:center; justify-content:center; gap:6px 12px; flex-wrap:wrap; max-width:100%;
       }
       .dshRemotePairingActions:empty { display:none; }
+      .dshRemotePairing:has(.dshRemotePairingQrActions) { gap:3px; }
       .dshRemotePairingQrActions { min-height:36px; }
       .dshRemotePairingCountdown { font-size:12px; font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-secondary); }
       .dshRemotePairingInstructions,.dshRemotePairingIdentity { display:grid; gap:4px; min-width:0; max-width:100%; }
