@@ -22,6 +22,7 @@
     "markdown-it": "^14.3.3",
     "mathjax-full": "3.2.2",
     "mermaid": "12.2.0",
+    "parse5": "^8.1.1",
     "pdfjs-dist": "6.3.289",
     "qrcode-generator": "2.0.4",
     "zustand": "^5.0.15"

@@ -180,6 +180,8 @@ export function WorkspaceFileViewer({
   const [originalOnly, setOriginalOnly] = useState(false)
   const officeCopy = useRef<OfficeCopy | undefined>(undefined)
   const [selectingText, setSelectingText] = useState(false)
+  const [htmlSource, setHtmlSource] = useState(false)
+  const sourceScrollY = useRef(0)
   const [fileBytes, setFileBytes] = useState<number>()
   const [downloading, setDownloading] = useState(false)
   const [opening, setOpening] = useState<'external' | 'video'>()
@@ -224,6 +226,7 @@ export function WorkspaceFileViewer({
   const openMime = safeOpenMimeType(safeName)
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
   const html = isHtmlPreviewPath(file)
+  const showingSource = html ? htmlSource : selectingText
   const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload, stats.maxUploadBytes))
   const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = !!botFile || isMessageFilePath(file)
@@ -279,6 +282,11 @@ export function WorkspaceFileViewer({
       }
     }
   }, [])
+
+  useEffect(() => {
+    setHtmlSource(false)
+    sourceScrollY.current = 0
+  }, [sessionId, file, scope])
 
   useEffect(() => {
     setMenuOpen(false)
@@ -794,23 +802,35 @@ export function WorkspaceFileViewer({
                 <View style={styles.textActions}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ selected: selectingText }}
-                    onPress={() => setSelectingText(value => !value)}
+                    accessibilityState={{ selected: showingSource }}
+                    onPress={() => {
+                      if (html) setHtmlSource(value => !value)
+                      else setSelectingText(value => !value)
+                    }}
                     style={styles.textAction}
                   >
-                    {html && !selectingText
+                    {html && !showingSource
                       ? <Code size={18} color={colors.ink} />
                       : <TextSelect size={18} color={colors.ink} />}
                     <Text style={{ color: colors.ink }}>
-                      {selectingText ? t.tools.textPreview : html ? t.tools.viewSource : t.messageActions.selectText}
+                      {showingSource ? t.tools.textPreview : html ? t.tools.viewSource : t.messageActions.selectText}
                     </Text>
                   </Pressable>
                   <IconButton label={t.tools.copyContent} icon={Copy} onPress={() => void copyContent()} />
                 </View>
                 <Text style={[styles.caption, { color: colors.muted }]}>
-                  {selectingText ? t.tools.selectionHint : html ? t.tools.htmlPreviewHint : t.tools.readOnly}
+                  {showingSource ? t.tools.selectionHint : html ? t.tools.htmlPreviewHint : t.tools.readOnly}
                 </Text>
-                {selectingText ? (
+                {html && htmlSource ? (
+                  <ScrollView
+                    contentOffset={{ x: 0, y: sourceScrollY.current }}
+                    onScroll={event => { sourceScrollY.current = Math.max(0, event.nativeEvent.contentOffset.y) }}
+                    scrollEventThrottle={16}
+                    contentContainerStyle={{ paddingBottom: insets.bottom }}
+                  >
+                    <Text selectable accessibilityLabel={filename} style={[styles.code, { color: colors.ink }]}>{text}</Text>
+                  </ScrollView>
+                ) : !html && selectingText ? (
                   <TextInput
                     selectionColor={colors.selectionBg}
                     cursorColor={colors.focusRing ?? colors.primary}

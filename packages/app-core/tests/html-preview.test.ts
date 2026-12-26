@@ -1,3 +1,4 @@
+import { parse, serialize } from 'parse5'
 import { describe, expect, it } from 'vitest'
 import {
   allowsHtmlPreviewNavigation,
@@ -83,14 +84,29 @@ describe('HTML static preview', () => {
     expect(inner).not.toContain('download=')
     expect(inner).toContain('<a class="btn">link</a>')
     expect(inner).toContain('<area>')
-    expect(inner).toContain('<a />')
+    expect(inner).toContain('<svg><a></a></svg>')
     expect(inner).toContain('<section>ready</section>')
+  })
+
+  it.each([
+    '<a href=https://example.com x=a">link</a>',
+    '<a href="https://example.com" download x=a">download</a>',
+    "<area/href=/map x=a'>",
+    '<svg><a xlink:href="/map" x=a"><text>link</text></a></svg>',
+    '<meta http-equiv=refresh content=0;url=/go x=a">',
+    '<link rel=preconnect href=https://example.com x=a">',
+    '<a/href=/go ping=/track download>link</a>',
+    '<svg><a><set attributeName="href" to="/go"/></a></svg>',
+  ])('removes navigation before the WebView parses %s', source => {
+    const inner = innerDocument(prepareHtmlPreviewDocument(source))
+    const reparsed = serialize(parse(inner, { scriptingEnabled: false }))
+    expect(reparsed).not.toMatch(/(?:href|ping|download)=|<link\b|http-equiv="refresh"|<set\b/i)
   })
 
   it('escapes the srcdoc attribute so source quotes cannot escape the sandboxed frame', () => {
     const document = prepareHtmlPreviewDocument('<p title="quoted">x & y</p>')
     expect(document).toContain('&quot;quoted&quot;')
-    expect(document).toContain('x &amp; y')
-    expect(innerDocument(document)).toContain('<p title="quoted">x & y</p>')
+    expect(document).toContain('x &amp;amp; y')
+    expect(innerDocument(document)).toContain('<p title="quoted">x &amp; y</p>')
   })
 })
