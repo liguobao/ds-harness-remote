@@ -5,8 +5,8 @@
 | 组件 | 范围 |
 | --- | --- |
 | Remote | 见[源码版本](../package.json)、[Android versionCode](../apps/android/app.json) 与 [iOS buildNumber](../apps/ios/app.json) |
-| Harness 开发基线 | 0.4.0-alpha.2，Node.js `^24.22.3 || >=26.13.1` |
-| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时及 0.3.0-rc.4、0.4.0-alpha.1 的 npm Gateway 契约，已验证 0.3.0-rc.5 与 0.4.0-alpha.2 的桌面端双向连接 |
+| Harness 开发基线 | 0.4.0-rc.1，Node.js `^24.22.3 || >=26.13.1` |
+| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时及 0.3.0-rc.4、0.4.0-alpha.1、0.4.0-rc.1 的 npm Gateway 契约，已验证 0.3.0-rc.5 与 0.4.0-alpha.2 的桌面端双向连接 |
 | 旧 Harness | 保留 0.2.2 RC、0.2.1-rc.5、0.2.0-rc.2 / rc.1 的官方 Typert / Session V3 路径 |
 | peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3、0.3.0-alpha.1 起的 0.3.0 预发布版、0.4.0-alpha.1 起的 0.4.0 预发布版、0.4.1 至 0.4.9 的预发布版及 0.3.0 起的正式版（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
 | TUI | 同版本独立 `ds-harness-remote-tui` 组合包复用 DSH 安装中的官方 Host API；已验证 dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 的 Android 核心 Relay 链路 |
