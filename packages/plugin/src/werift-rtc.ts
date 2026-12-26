@@ -567,7 +567,7 @@ function buildWeriftPeerConnection(
 ): RtcPeerConnection {
   const interfaces = options.interfaces ?? networkInterfaces()
   const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates)
-  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces)
+  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces, options.preferredHostIpv4Candidates)
   const allowedHostAddresses = new Set([...hostIpv4Candidates, ...hostIpv6Candidates])
   const raw = new werift.RTCPeerConnection({
     iceServers: [...orderedIceServers] as RtcIceServer[],
@@ -955,13 +955,15 @@ export function detectHostIpv4Candidates(
 ): string[] {
   const candidates: Array<{ name: string; ip: string; score: number }> = []
   const routePreference = new Map(preferredHostIpv4Candidates.map((ip, index) => [ip, 10_000 - index]))
+  const fallbackCandidates = hypervFallbackCandidates(interfaces, preferredHostIpv4Candidates)
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
     for (const address of addresses) {
       if (address.internal || !isIpv4Family(address.family)) continue
       const ip = address.address
       if (!isUsableIpv4(ip)) continue
-      const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name, routePreference.has(ip))
+      const routed = routePreference.has(ip) || fallbackCandidates.has(hypervCandidateKey(name, ip))
+      const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name, routed)
       if (interfaceScore === undefined) continue
       if (tailscale ? !isCgnat(ip) : isCgnat(ip)) continue
       candidates.push({
@@ -991,10 +993,22 @@ export async function detectRouteHostIpv4Candidates(
   return [...new Set(detected.filter((ip): ip is string => ip !== undefined && isUsableIpv4(ip)))]
 }
 
-function detectHostIpv6Candidates(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): string[] {
+function detectHostIpv6Candidates(
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>,
+  preferredHostIpv4Candidates: readonly string[] = [],
+): string[] {
   const candidates: string[] = []
+  const fallbackCandidates = hypervFallbackCandidates(interfaces, preferredHostIpv4Candidates)
+  const routedInterfaces = new Set<string>()
   for (const [name, addresses = []] of Object.entries(interfaces)) {
-    if (physicalInterfaceScore(name) === undefined) continue
+    if (addresses.some(address => isIpv4Family(address.family)
+      && (preferredHostIpv4Candidates.includes(address.address)
+        || fallbackCandidates.has(hypervCandidateKey(name, address.address))))) {
+      routedInterfaces.add(name)
+    }
+  }
+  for (const [name, addresses = []] of Object.entries(interfaces)) {
+    if (physicalInterfaceScore(name, routedInterfaces.has(name)) === undefined) continue
     for (const { address, internal } of addresses) {
       if (internal) continue
       // Only global unicast candidates. Keep ULA and scoped addresses out of ICE.
@@ -1133,9 +1147,13 @@ export function detectBlockedHostAddresses(
 ): Set<string> {
   const allowed = new Set<string>()
   const blocked = new Set<string>()
+  const fallbackCandidates = hypervFallbackCandidates(interfaces, preferredHostIpv4Candidates)
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
-    for (const { address, internal } of addresses) {
+    const routedInterface = addresses.some(address => isIpv4Family(address.family)
+      && (preferredHostIpv4Candidates.includes(address.address)
+        || fallbackCandidates.has(hypervCandidateKey(name, address.address))))
+    for (const { address, family, internal } of addresses) {
       if (internal) continue
       const normalized = normalizeHostAddress(address)
       if (normalized.length === 0) continue
@@ -1147,7 +1165,10 @@ export function detectBlockedHostAddresses(
         }
         continue
       }
-      if (physicalInterfaceScore(name, preferredHostIpv4Candidates.includes(address)) !== undefined) {
+      const routed = isIpv4Family(family)
+        ? preferredHostIpv4Candidates.includes(address) || fallbackCandidates.has(hypervCandidateKey(name, address))
+        : routedInterface
+      if (physicalInterfaceScore(name, routed) !== undefined) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized)
         continue
       }
@@ -1286,14 +1307,43 @@ const VIRTUAL_INTERFACE_PATTERN = /^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|an
 const HYPERV_SWITCH = /^vEthernet \((.+)\)$/i
 const HYPERV_INTERNAL_SWITCH = /^(?:wsl|default switch|nat|internal|private)\b/i
 
+function isNonInternalHypervSwitch(name: string): boolean {
+  const switchName = HYPERV_SWITCH.exec(name)?.[1]?.trim()
+  return switchName !== undefined && !HYPERV_INTERNAL_SWITCH.test(switchName)
+}
+
+function hypervCandidateKey(name: string, address: string): string {
+  return `${name}\0${address}`
+}
+
+function hypervFallbackCandidates(
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>,
+  preferredHostIpv4Candidates: readonly string[],
+): Set<string> {
+  const entries = Object.entries(interfaces)
+  const hasOtherPhysical = entries.some(([name, addresses = []]) =>
+    !HYPERV_SWITCH.test(name)
+    && addresses.some(address => !address.internal && physicalInterfaceScore(name, false) !== undefined))
+  if (hasOtherPhysical) return new Set()
+  const fallback: string[] = []
+  for (const [name, addresses = []] of entries) {
+    if (!isNonInternalHypervSwitch(name)) continue
+    for (const address of addresses) {
+      if (address.internal || !isIpv4Family(address.family)) continue
+      if (preferredHostIpv4Candidates.includes(address.address)) return new Set()
+      if (!isUsableIpv4(address.address) || !isPrivate(address.address)) continue
+      fallback.push(hypervCandidateKey(name, address.address))
+    }
+  }
+  return new Set(fallback.length === 1 ? fallback : [])
+}
+
 function physicalInterfaceScore(name: string, routed = false): number | undefined {
   const value = name.toLowerCase()
   if (value.startsWith('veth')) {
     // Linux veth pairs and internal switches are never uplinks. A custom
     // Hyper-V name alone cannot tell us which address carries the route.
-    const switchName = HYPERV_SWITCH.exec(value)?.[1]?.trim()
-    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) return undefined
-    if (switchName !== 'external switch' && !routed) return undefined
+    if (!isNonInternalHypervSwitch(name) || !routed) return undefined
   }
   if (VIRTUAL_INTERFACE_PATTERN.test(value)) {
     return undefined

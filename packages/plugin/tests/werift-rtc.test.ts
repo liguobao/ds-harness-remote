@@ -390,6 +390,26 @@ describe('werift RTC backend', () => {
     })).toEqual(['192.168.50.10'])
   })
 
+  it('keeps a sole non-internal Hyper-V switch uplink regardless of its localized name (#1165)', () => {
+    const interfaces = {
+      'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::1')],
+      'vEthernet (WSL)': [ipv4('172.29.48.1')],
+      'vEthernet (Default Switch)': [ipv4('172.20.16.1')],
+      Mihomo: [ipv4('198.18.0.1')],
+    }
+    expect(detectHostIpv4Candidates(interfaces)).toEqual(['192.168.50.21'])
+    expect(detectHostIpv4Candidates(interfaces, ['198.18.0.1'])).toEqual(['192.168.50.21'])
+    const blocked = detectBlockedHostAddresses(interfaces)
+    expect(blocked.has('192.168.50.21')).toBe(false)
+    expect(blocked.has('240e:1234::1')).toBe(false)
+    expect(blocked.has('172.29.48.1')).toBe(true)
+    expect(blocked.has('172.20.16.1')).toBe(true)
+    expect(detectHostIpv4Candidates({
+      ...interfaces,
+      wlan0: [ipv4('192.168.31.238')],
+    })).toEqual(['192.168.31.238'])
+  })
+
   it('requires a matching route for custom Hyper-V names without overriding internal switches', async () => {
     const ip = '192.168.50.21'
     const other = '192.168.50.22'
