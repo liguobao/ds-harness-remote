@@ -398,7 +398,7 @@ Content-Type: application/json
 
 Grant 包含 `grantId, hostDeviceId, hostName, hostIdentityKey, clientDeviceId, clientName, createdAt, expiresAt`，默认有效 30 天。接受时 Server 原子校验并消耗邀请码，按分享账号所有 Host 合计有效授权，普通账号最多 5 个、有效会员最多 20 个。过期、撤销释放名额，降级保留已有授权。超限返回 `AGENT_SHARE_LIMIT`。两种 POST 均不可自动重试，邀请码不得写入 URL、日志或持久缓存。
 
-Client 只使用匹配本机 Client ID 的有效 Grant，通过 `GET /api/v1/routing/hosts/{hostDeviceId}?grantId={grantId}` 发现网关。双方在 hello 中声明 `agent-share-v1`，Client 在 §11 的 `connect.request.payload` 增加非空 `grantId`。网关校验授权、设备、账号和能力，失败拒绝连接。禁止去掉 grantId 重试。网关在 `connect.incoming.payload` 中给出 `authorization: "agent-share"`、`grantId`、`scope: "dsh-agent-share/sshDevice"`、`leaseExpiresAt` 和原有连接、Client ID、公钥、传输字段。未知授权、错误范围、缺字段、恢复票据均拒绝。
+Client 只使用匹配本机 Client ID 的有效 Grant，通过 `GET /api/v1/routing/hosts/{hostDeviceId}?grantId={grantId}` 发现网关。双方在 hello 中声明 `agent-share-v1`。分享 Client 在 `hello.payload.share` 发送 `{grantId,hostDeviceId}`，网关使用已认证的 Client 身份校验并绑定该授权。Pro 仍校验 Host 会员资格，分享接收方无需会员。普通连接省略 share。分享会话禁止恢复票据，禁止换目标或去掉授权。Client 在 §11 的 `connect.request.payload` 增加非空 `grantId`。网关校验授权、设备、账号和能力，失败拒绝连接。禁止去掉 grantId 重试。网关在 `connect.incoming.payload` 中给出 `authorization: "agent-share"`、`grantId`、`scope: "dsh-agent-share/sshDevice"`、`leaseExpiresAt` 和原有连接、Client ID、公钥、传输字段。未知授权、错误范围、缺字段、恢复票据均拒绝。
 
 Host 仅在该 connectionId 内使用网关提供的 Client 公钥，Client 以 Grant 的 hostIdentityKey 验证 Host。两端按原 Noise IK 握手，不把对端加入普通 trusted peers。所有数据通道均只接受 `plugin.stream`，open 必须指定本机 Host、包 `dsh-agent-share` 和端点 `dsh-agent-share/sshDevice`，并满足本地插件授权。后续 data、ack、close 限本连接流，出站限对应响应和 `plugin.stream.frame`。禁止普通广播、能力探测及其他业务 RPC。
 

@@ -241,6 +241,9 @@ export class AdaptiveTransport extends BaseTransport {
           accessToken: this.options.accessToken,
           protocols: [PROTOCOL_VERSION],
           capabilities: this.offered,
+          ...(this.options.grantId === undefined ? {} : {
+            share: { grantId: this.options.grantId, hostDeviceId: this.options.targetDeviceId },
+          }),
         })
       }
       socket.onerror = () => {

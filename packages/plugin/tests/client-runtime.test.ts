@@ -2312,6 +2312,8 @@ it('isolates cross-account Agent streams over Noise Relay, drops both ends on re
     send(raw: string) {
       const { type, payload } = JSON.parse(raw)
       if (type === 'hello') {
+        expect(payload.share).toEqual(payload.role === 'client'
+          ? { grantId: grant.grantId, hostDeviceId: host.deviceId } : undefined)
         this.receive('hello.ack', { protocol: 1, serverVersion: 'test', connectionSessionId: payload.role,
           heartbeatIntervalMs: 25000, maxControlFrameBytes: 65536, maxRelayFrameBytes: 1048576,
           capabilities: ['transport.relay', 'agent-share-v1'] })

@@ -1390,6 +1390,10 @@ const MAX_WORKSPACE_TYPE_ENTRIES = MAX_REMOTE_WORKSPACE_TYPE_ENTRIES
 const MAX_PREFERRED_TRANSPORT_ENTRIES = selectedTransports.length
 
 export const helloPayloadSchema = z.object({
+  share: z.object({
+    grantId: z.string().min(1),
+    hostDeviceId: z.string().min(1),
+  }).strict().optional(),
   recoveryTickets: z.array(z.string().min(1).max(4096)).max(64).optional(),
   role: z.enum(['host', 'client']),
   deviceId: z.string().min(1),
@@ -1402,7 +1406,9 @@ export const helloPayloadSchema = z.object({
   ),
   clientVersion: z.string().optional(),
   harnessVersion: z.string().optional(),
-})
+}).refine(hello => !hello.share || (hello.role === 'client'
+  && hello.capabilities.includes(AGENT_SHARE_CAPABILITY) && !hello.recoveryTickets?.length),
+'Sharing requires a dedicated agent-share client')
 
 export const helloAckPayloadSchema = z.object({
   protocol: z.literal(PROTOCOL_VERSION),

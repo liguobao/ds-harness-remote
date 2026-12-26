@@ -65892,6 +65892,10 @@ var MAX_CAPABILITY_ENTRIES = MAX_REMOTE_CAPABILITY_ENTRIES;
 var MAX_WORKSPACE_TYPE_ENTRIES = MAX_REMOTE_WORKSPACE_TYPE_ENTRIES;
 var MAX_PREFERRED_TRANSPORT_ENTRIES = selectedTransports.length;
 var helloPayloadSchema = external_exports.object({
+  share: external_exports.object({
+    grantId: external_exports.string().min(1),
+    hostDeviceId: external_exports.string().min(1)
+  }).strict().optional(),
   recoveryTickets: external_exports.array(external_exports.string().min(1).max(4096)).max(64).optional(),
   role: external_exports.enum(["host", "client"]),
   deviceId: external_exports.string().min(1),
@@ -65900,7 +65904,7 @@ var helloPayloadSchema = external_exports.object({
   capabilities: external_exports.array(external_exports.unknown()).max(MAX_CAPABILITY_ENTRIES).pipe(external_exports.array(external_exports.string().min(1)).refine(uniqueStrings)),
   clientVersion: external_exports.string().optional(),
   harnessVersion: external_exports.string().optional()
-});
+}).refine((hello) => !hello.share || hello.role === "client" && hello.capabilities.includes(AGENT_SHARE_CAPABILITY) && !hello.recoveryTickets?.length, "Sharing requires a dedicated agent-share client");
 var helloAckPayloadSchema = external_exports.object({
   protocol: external_exports.literal(PROTOCOL_VERSION),
   serverVersion: external_exports.string().min(1),
@@ -80340,7 +80344,10 @@ var AdaptiveTransport = class extends BaseTransport {
           deviceId: this.options.deviceId,
           accessToken: this.options.accessToken,
           protocols: [PROTOCOL_VERSION],
-          capabilities: this.offered
+          capabilities: this.offered,
+          ...this.options.grantId === void 0 ? {} : {
+            share: { grantId: this.options.grantId, hostDeviceId: this.options.targetDeviceId }
+          }
         });
       };
       socket.onerror = () => {
