@@ -539,12 +539,13 @@ describe('HostServerConnection', () => {
       remotePublicKey: hostKeys.publicKey,
       prologue: createNoisePrologue('connection-1', 'host-1', 'client-1'),
     })
-    socket.receive(createControlFrame('secure.handshake', {
+    const firstHandshake = createControlFrame('secure.handshake', {
       connectionId: 'connection-1',
       targetDeviceId: 'host-1',
       step: 1,
       data: toBase64Url(clientNoise.writeHandshake()),
-    }))
+    })
+    socket.receive(firstHandshake)
     await flush()
     const handshakeReply = JSON.parse(socket.sent[2]!)
     expect(handshakeReply).toMatchObject({ type: 'secure.handshake', payload: { step: 2, targetDeviceId: 'client-1' } })
@@ -609,13 +610,34 @@ describe('HostServerConnection', () => {
       counter: 1,
       ciphertext: toBase64Url(clientNoise.encrypt(encodeMessage(request))),
     }))
+    socket.receive(firstHandshake)
+    socket.receive(createControlFrame('ping', { nonce: 'after-disconnect' }))
     await flush()
+    expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: 'pong', payload: { nonce: 'after-disconnect' } })
+    expect(connections.accept).toHaveBeenCalledTimes(1)
     expect(socket.readyState).toBe(1)
 
     await server.stop()
   })
 
-  it('attaches assigned Relay data sockets and keeps ciphertext off control', async () => {
+  it('still rejects a wrong target or handshake step even when the tunnel has disappeared', async () => {
+    const server = new HostServerConnection(
+      config(), { schemaVersion: 1, deviceId: 'host-1', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+      {} as IdentityStore, {} as HostServerApi, {} as ConnectionController, logger(),
+    )
+    const internals = server as unknown as { handleHandshake(payload: unknown): Promise<void> }
+    await runScenarios([
+      { name: 'wrong target', targetDeviceId: 'host-2', step: 1 },
+      { name: 'wrong step', targetDeviceId: 'host-1', step: 2 },
+    ].map(({ name, targetDeviceId, step }) => ({
+      name, run: async () => {
+        await expect(internals.handleHandshake({ connectionId: 'gone', targetDeviceId, step, data: '' }))
+          .rejects.toMatchObject({ code: 'SECURE_CHANNEL_FAILED' })
+      },
+    })))
+  })
+
+  async function openAssignedRelay(handshakeFirst: boolean) {
     const hostKeys = generateKeyPair(new Uint8Array(32).fill(71))
     const clientKeys = generateKeyPair(new Uint8Array(32).fill(72))
     const identity: HostIdentity = {
@@ -674,7 +696,7 @@ describe('HostServerConnection', () => {
     await flush()
     control.open()
     control.receive(createControlFrame('hello.ack', { ...helloAck('control-relay'), capabilities: ['transport.relay', 'transport.relay.attach'] }))
-    control.receive(createControlFrame('connect.incoming', {
+    const incoming = {
       connectionId: 'connection-relay',
       clientDeviceId: peer.deviceId,
       clientIdentityKey: peer.publicKey,
@@ -684,7 +706,8 @@ describe('HostServerConnection', () => {
       relayTicket: 'dshrt.host-ticket',
       relayNodeId: 'relay-1',
       relayEpoch: 4,
-    }))
+    }
+    control.receive(createControlFrame('connect.incoming', incoming))
     await flush()
     expect(JSON.parse(control.sent[1]!)).toMatchObject({ type: 'connect.accepted', payload: { connectionId: 'connection-relay' } })
     control.receive(createControlFrame('transport.selected', {
@@ -705,9 +728,6 @@ describe('HostServerConnection', () => {
         ticket: 'dshrt.host-ticket',
       },
     })
-    data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-relay', epoch: 4 } })
-    await flush()
-
     const clientNoise = new NoiseIkSession({
       role: 'initiator',
       localPrivateKey: clientKeys.privateKey,
@@ -715,16 +735,33 @@ describe('HostServerConnection', () => {
       remotePublicKey: hostKeys.publicKey,
       prologue: createNoisePrologue('connection-relay', identity.deviceId, peer.deviceId),
     })
-    control.receive(createControlFrame('secure.handshake', {
+    const handshake = createControlFrame('secure.handshake', {
       connectionId: 'connection-relay',
       targetDeviceId: identity.deviceId,
       step: 1,
       data: toBase64Url(clientNoise.writeHandshake()),
-    }))
+    })
+    if (handshakeFirst) control.receive(handshake)
+    // The data socket may take seconds to attach. Control heartbeats must
+    // continue, and authentication must wait for both prerequisites.
+    control.receive(createControlFrame('ping', { nonce: 'while-attaching' }))
     await flush()
+    expect(JSON.parse(control.sent.at(-1)!)).toMatchObject({ type: 'pong', payload: { nonce: 'while-attaching' } })
+    expect(accepted).toBeUndefined()
+    data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-relay', epoch: 4 } })
+    await flush()
+    if (!handshakeFirst) {
+      control.receive(handshake)
+      await flush()
+    }
     const handshakeReply = JSON.parse(control.sent.find(frame => JSON.parse(frame).type === 'secure.handshake')!)
     clientNoise.readHandshake(fromBase64UrlForTest(handshakeReply.payload.data))
     expect(accepted).toBeDefined()
+    return { server, connections, accepted: accepted!, identity, peer, clientKeys, hostKeys, incoming, sockets, control, data, clientNoise }
+  }
+
+  it('attaches assigned Relay data sockets and keeps ciphertext off control', async () => {
+    const { server, accepted, identity, peer, control, data, clientNoise } = await openAssignedRelay(false)
     const request = createRpcRequest('harness.api.call', { method: 'host.describe', rpcId: 'relay-1', payload: {} })
     data.receive({
       v: 1,
@@ -739,10 +776,79 @@ describe('HostServerConnection', () => {
       },
     })
     await flush()
-    await accepted!.send(request)
+    await accepted.send(request)
     const outgoing = JSON.parse(data.sent[1]!)
     expect(outgoing).toMatchObject({ type: 'relay', payload: { connectionId: 'connection-relay', targetDeviceId: peer.deviceId, counter: 0 } })
     expect(control.sent.filter(frame => JSON.parse(frame).type === 'relay')).toHaveLength(0)
+    await server.stop()
+  })
+
+  it('keeps the active Relay channel when a second attach is cancelled before relay.ready', async () => {
+    const { server, connections, incoming, identity, control, sockets, accepted, data } = await openAssignedRelay(true)
+    // Delayed duplicates of the original connect must not replace its
+    // live data plane. A new connection ID can proceed independently.
+    control.receive(createControlFrame('connect.incoming', incoming))
+    await flush()
+    expect(control.sent.filter(frame => JSON.parse(frame).type === 'connect.accepted')).toHaveLength(1)
+
+    const cancelledId = 'connection-cancelled'
+    control.receive(createControlFrame('connect.incoming', { ...incoming, connectionId: cancelledId }))
+    control.receive(createControlFrame('transport.selected', { connectionId: cancelledId, targetDeviceId: identity.deviceId, transport: 'relay' }))
+    await flush()
+    const cancelled = sockets[2]!
+    cancelled.open()
+    control.receive(createControlFrame('error', {
+      code: 'CONNECTION_FAILED', message: 'remote disconnected', retryable: true, connectionId: cancelledId,
+    }))
+    await flush()
+    expect(cancelled.readyState).toBe(3)
+    expect(control.sent.filter(frame => JSON.parse(frame).type === 'error')).toHaveLength(0)
+    expect(connections.accept).toHaveBeenCalledTimes(1)
+
+    await accepted.send(createRpcRequest('harness.transport.describe', {}))
+    expect(data.sent).toHaveLength(2)
+    await server.stop()
+  })
+
+  it('does not send a late handshake reply when a second Relay channel closes during registration', async () => {
+    const { server, connections, incoming, identity, control, sockets, accepted, data, clientKeys, hostKeys, peer } = await openAssignedRelay(true)
+    // A second connection for the same client can disappear while its
+    // registration is queued. Its delayed callback must never publish step 2.
+    const connectionId = 'connection-interrupted'
+    let finishAccept!: () => void
+    const stalled = new Promise<void>(resolve => { finishAccept = resolve })
+    vi.mocked(connections.accept).mockImplementationOnce(() => stalled)
+    vi.mocked(connections.closeConnection).mockResolvedValueOnce(false)
+    const secondNoise = new NoiseIkSession({
+      role: 'initiator',
+      localPrivateKey: clientKeys.privateKey,
+      localPublicKey: clientKeys.publicKey,
+      remotePublicKey: hostKeys.publicKey,
+      prologue: createNoisePrologue(connectionId, identity.deviceId, peer.deviceId),
+    })
+    control.receive(createControlFrame('connect.incoming', { ...incoming, connectionId }))
+    control.receive(createControlFrame('transport.selected', { connectionId, targetDeviceId: identity.deviceId, transport: 'relay' }))
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId, targetDeviceId: identity.deviceId, step: 1, data: toBase64Url(secondNoise.writeHandshake()),
+    }))
+    await flush()
+    const interrupted = sockets[2]!
+    interrupted.open()
+    interrupted.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId, epoch: 4 } })
+    await flush()
+    expect(connections.accept).toHaveBeenCalledTimes(2)
+    const interruptedChannel = vi.mocked(connections.accept).mock.calls[1]![0]
+    interrupted.close()
+    await flush()
+    finishAccept()
+    await flush()
+    expect(() => interruptedChannel.onMessage(() => {})).toThrow(/closed/i)
+    expect(control.sent.filter(frame => JSON.parse(frame).type === 'secure.handshake')).toHaveLength(1)
+    expect(connections.closeConnection).toHaveBeenCalledTimes(1)
+    expect(connections.closeConnection).toHaveBeenCalledWith(connectionId, 'CONNECTION_FAILED')
+    expect(control.readyState).toBe(1)
+    await accepted.send(createRpcRequest('harness.transport.describe', {}))
+    expect(data.sent).toHaveLength(2)
     await server.stop()
   })
 
@@ -1340,6 +1446,50 @@ describe('HostServerConnection', () => {
         }
       }),
     )
+  })
+
+  it('detaches a closed channel before RTC cleanup can race a replacement with the same ID', async () => {
+    const connections = {
+      closeConnection: vi.fn(async () => true),
+      close: vi.fn(async () => undefined),
+    }
+    const server = new HostServerConnection(
+      config(), { schemaVersion: 1, deviceId: 'host-1', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+      {} as IdentityStore, {} as HostServerApi, connections as unknown as ConnectionController, logger(),
+    )
+    const internals = server as unknown as {
+      tunnels: Map<string, unknown>
+      dropTunnel(id: string): Promise<void>
+    }
+    const connectionId = 'connection-reused'
+    let completeClose!: () => void
+    const closing = new Promise<void>(resolve => { completeClose = resolve })
+    const rtc = { close: () => closing }
+    internals.tunnels.set(connectionId, { connectionId, rtc, channel: {} })
+    const dropping = internals.dropTunnel(connectionId)
+    expect(connections.closeConnection).toHaveBeenCalledOnce()
+    const dataSocket = { close: vi.fn() }
+    const draining = { close: vi.fn(async () => undefined) }
+    const replacement = {
+      connectionId,
+      channel: { close: vi.fn(async () => undefined) },
+      rtc: { close: vi.fn(async () => { throw new Error('RTC already gone') }) },
+      drainingRtcs: new Set([draining]),
+      dataSocket,
+    }
+    internals.tunnels.set(connectionId, replacement)
+    completeClose()
+    await dropping
+    expect(connections.closeConnection).toHaveBeenCalledOnce()
+    expect(replacement.channel.close).not.toHaveBeenCalled()
+    expect(internals.tunnels.get(connectionId)).toBe(replacement)
+    await server.stop()
+    expect(replacement.channel.close).toHaveBeenCalledOnce()
+    expect(replacement.rtc.close).toHaveBeenCalledOnce()
+    expect(draining.close).toHaveBeenCalledOnce()
+    expect(replacement.drainingRtcs.size).toBe(0)
+    expect(dataSocket.close).toHaveBeenCalledOnce()
+    expect(connections.close).toHaveBeenCalledOnce()
   })
 
   it('notifies the Server and closes the RTC when an authenticated channel is closed directly', async () => {

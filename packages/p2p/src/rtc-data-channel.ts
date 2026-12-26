@@ -675,9 +675,16 @@ export class RtcDataChannelTransport {
   }
 
   private checkConnectionState(): void {
-    if (this.closed || this.opened) return
+    if (this.closed) return
     if (this.pc.connectionState === 'failed' || this.pc.iceConnectionState === 'failed'
       || this.pc.connectionState === 'closed' || this.pc.iceConnectionState === 'closed') {
+      // A terminal PC/ICE transition can leave an apparently open channel
+      // behind. Release blocked sends and listeners even during the stats
+      // probe, but let transient "disconnected" paths recover in place.
+      if (this.opened || this.opening) {
+        void this.close()
+        return
+      }
       void this.failOpenAfterStats(new RtcConnectError('RTC_FAILED', 'WebRTC peer connection failed before the data channel opened.'))
     }
   }
