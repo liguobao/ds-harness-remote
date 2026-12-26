@@ -4670,6 +4670,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/settings.ts
   init_page_globals();
 
+  // packages/plugin/src/plugin-stream-policy.ts
+  init_page_globals();
+  var DEFAULT_AGENT_SHARE_ENDPOINT = "dsh-agent-share/sshDevice";
+  function isAgentShareStream(packageName, key) {
+    return packageName === "dsh-agent-share" && key === "stream " + DEFAULT_AGENT_SHARE_ENDPOINT;
+  }
+
   // packages/plugin/src/client/hive-settings.ts
   init_page_globals();
   function memberName(agent) {
@@ -6174,7 +6181,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         let saved = grants.find((grant) => grant.packageName === item.packageName)?.endpoints ?? [], streams = [...new Set([...item.endpoints, ...saved].filter((key) => key.startsWith("stream ")))], ordinary = (key) => !key.startsWith("stream "), scopes = streams;
         return (item.endpoints.some(ordinary) || saved.some(ordinary)) && scopes.unshift(void 0), scopes.map((stream) => ({ item, stream }));
       }).map(({ item, stream }) => {
-        let selected = (key) => stream === void 0 ? !key.startsWith("stream ") : key === stream, plugin = { packageName: item.packageName, endpoints: item.endpoints.filter(selected) }, { packageName, endpoints } = plugin, saved = grants.find((item2) => item2.packageName === packageName)?.endpoints.filter(selected), grant = saved?.length ? { endpoints: saved } : void 0, label = stream ? packageName + " \xB7 " + stream : packageName, allowed = endpoints.filter((endpoint) => endpoint === BOT_ENDPOINT && packageName === "ds-bot" && settingsView?.config.dsBotEnabled === !0 || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint)), pending = endpoints.filter((endpoint) => !allowed.includes(endpoint)), inactive = grant?.endpoints.filter((endpoint) => !endpoints.includes(endpoint)) ?? [], enabled = grant !== void 0 || allowed.length > 0, visible = enabled ? allowed : endpoints, counts = /* @__PURE__ */ new Map();
+        let selected = (key) => stream === void 0 ? !key.startsWith("stream ") : key === stream, plugin = { packageName: item.packageName, endpoints: item.endpoints.filter(selected) }, { packageName, endpoints } = plugin, saved = grants.find((item2) => item2.packageName === packageName)?.endpoints.filter(selected), grant = saved?.length ? { endpoints: saved } : void 0, label = stream ? packageName + " \xB7 " + stream : packageName, allowed = endpoints.filter((endpoint) => endpoint === BOT_ENDPOINT && packageName === "ds-bot" && settingsView?.config.dsBotEnabled === !0 || isAgentShareStream(packageName, endpoint) && settingsView?.config.agentShareEnabled === !0 || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint)), pending = endpoints.filter((endpoint) => !allowed.includes(endpoint)), inactive = grant?.endpoints.filter((endpoint) => !endpoints.includes(endpoint)) ?? [], enabled = grant !== void 0 || allowed.length > 0, visible = enabled ? allowed : endpoints, counts = /* @__PURE__ */ new Map();
         for (let key of visible) {
           let kind = stream ? "Stream" : key.startsWith("fetch ") ? "Fetch" : key.startsWith("web ") ? "WebServer" : "RPC";
           counts.set(kind, (counts.get(kind) ?? 0) + 1);

@@ -171,7 +171,7 @@ export class HostPluginRuntime {
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
-    this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled)
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled, config.agentShareEnabled)
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController())
     this.readArchivedSessionIds = () => (
       readArchivedSessionIdsSafe(readArchivedSessionIds)
@@ -468,11 +468,12 @@ export class HostPluginRuntime {
     return this.rpcCatalog?.list() ?? []
   }
 
-  setRemoteRpcAllowlist(endpoints: readonly string[], grants: RemoteRpcPlugin[] = [], dsBotEnabled = this.config.dsBotEnabled): void {
+  setRemoteRpcAllowlist(endpoints: readonly string[], grants: RemoteRpcPlugin[] = [], dsBotEnabled = this.config.dsBotEnabled, agentShareEnabled = this.config.agentShareEnabled): void {
     this.config.remoteRpcAllowlist = [...endpoints]
     this.config.remoteRpcPluginGrants = grants
     this.config.dsBotEnabled = dsBotEnabled
-    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog, dsBotEnabled)
+    this.config.agentShareEnabled = agentShareEnabled
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog, dsBotEnabled, agentShareEnabled)
     this.rpcCatalog?.revalidateStreams()
   }
 

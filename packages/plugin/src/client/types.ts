@@ -231,6 +231,7 @@ interface PluginSettings {
   remoteRpcAllowlist?: string[]
   remoteRpcPluginGrants?: import('../remote-rpc-plugins.js').RemoteRpcPlugin[]
   dsBotEnabled?: boolean
+  agentShareEnabled?: boolean
   notifications?: { enabled?: boolean }
   forceRelay?: boolean
   logLevel?: 'debug' | 'info' | 'warn' | 'error'
