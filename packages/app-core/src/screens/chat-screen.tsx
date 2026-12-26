@@ -2880,12 +2880,11 @@ const ChatConversationPane = memo(function ChatConversationPane({
           ListEmptyComponent={approval !== undefined ? null : busy === `session:${session.sessionId}`
             ? <View style={{ padding: spacing.xl }}><ActivityIndicator size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
-          ListFooterComponent={replyActive ? (
+          ListFooterComponent={replyActive && (stopping || modelRetry !== undefined) ? (
             <ReplyStatusBanner
-              label={stopping
+              label={stopping || modelRetry === undefined
                 ? strings.chat.stopping
-                : modelRetry !== undefined ? strings.chat.modelRetry(modelRetry)
-                : strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).generating]}
+                : strings.chat.modelRetry(modelRetry)}
               stopping={stopping}
             />
           ) : undefined}
