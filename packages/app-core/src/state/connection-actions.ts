@@ -179,7 +179,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               const selected = get().selectedSession
               if (generation !== runtime.connectionGeneration || !selected || !matches(selected.sessionId)
                 || selected.backend === 'codex' || isAcpManagedBackend(selected.backend)) return
-              runtime.scheduleSessionRestore(selected, 0, 0)
+              runtime.scheduleSessionRestore(selected, 0, 0, matches)
             },
             onOpencodeArchived: nativeId => {
               if (generation !== runtime.connectionGeneration) return
