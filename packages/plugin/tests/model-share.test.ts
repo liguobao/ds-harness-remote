@@ -1718,80 +1718,22 @@ describe('policy hot reload', () => {
     directories.push(directory)
     const store = new ModelShareStoreFile(directory)
 
+    // Exercise real handle replacement and sharing before the external write.
+    const stopped = vi.fn()
+    store.watch(stopped)()
+    const leave = store.watch(stopped)
     const seen: boolean[] = []
     const stop = store.watch(next => seen.push(next.host.models.length > 0))
+    leave()
     try {
       // Simulate an operator editing the file through another process.
       const other = new ModelShareStoreFile(directory)
       await other.update(current => ({ ...current, host: { ...current.host, models: ['p::m'] } }))
 
-      const deadline = Date.now() + 5_000
-      while (seen.length === 0 && Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 50))
-      }
-      expect(seen).toContain(true)
+      await vi.waitFor(() => expect(seen).toContain(true), { timeout: 4_000 })
+      expect(stopped).not.toHaveBeenCalled()
     } finally {
       stop()
-    }
-  })
-
-  it('returns an idempotent unsubscribe', async () => {
-    const store = await temporaryStore()
-    const stop = store.watch(() => undefined)
-    expect(() => { stop(); stop() }).not.toThrow()
-  })
-
-  it('installs a live watcher again after the previous one was stopped', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-model-share-rewatch-'))
-    directories.push(directory)
-    const store = new ModelShareStoreFile(directory)
-
-    const stopped: boolean[] = []
-    store.watch(next => stopped.push(next.host.models.length > 0))()
-
-    const revoked: boolean[] = []
-    const stopSecond = store.watch(next => revoked.push(next.host.models.length > 0))
-    try {
-      const other = new ModelShareStoreFile(directory)
-      await other.update(current => ({ ...current, host: { ...current.host, models: ['p::m'] } }))
-
-      const deadline = Date.now() + 5_000
-      while (revoked.length === 0 && Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 50))
-      }
-      // A stop function whose handle is gone must not be handed back as the
-      // live watcher, or hot reload dies silently for the rest of the process.
-      expect(revoked).toContain(true)
-      expect(stopped).toEqual([])
-    } finally {
-      stopSecond()
-    }
-  })
-
-  it('serves every subscriber from one handle until the last one unsubscribes', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-model-share-shared-'))
-    directories.push(directory)
-    const store = new ModelShareStoreFile(directory)
-
-    const first: boolean[] = []
-    const second: boolean[] = []
-    const stopFirst = store.watch(next => first.push(next.host.models.length > 0))
-    const stopSecond = store.watch(next => second.push(next.host.models.length > 0))
-    try {
-      // Leaving one subscriber must not close the shared handle for the other.
-      stopFirst()
-      const other = new ModelShareStoreFile(directory)
-      await other.update(current => ({ ...current, host: { ...current.host, models: ['p::m'] } }))
-
-      const deadline = Date.now() + 5_000
-      while (second.length === 0 && Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 50))
-      }
-      expect(second).toContain(true)
-      expect(first).toEqual([])
-    } finally {
-      stopFirst()
-      stopSecond()
     }
   })
 

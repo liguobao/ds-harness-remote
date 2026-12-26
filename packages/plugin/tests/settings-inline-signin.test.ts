@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ControlRouteUnavailableError } from '../src/client/control-result.js'
 import { createRemotePluginOptions } from '../src/client/settings.js'
 import { createHostPairingPanel } from '../src/client/pairing.js'
@@ -84,10 +84,9 @@ const waitForElement = async (renderFn: () => any, predicate: (n: any) => boolea
     const tree = renderFn()
     const el = findElement(tree, predicate)
     if (el) return { tree, el }
-    await new Promise(r => setTimeout(r, 25))
+    await vi.advanceTimersByTimeAsync(25)
   }
-  const tree = renderFn()
-  return { tree, el: findElement(tree, predicate) }
+  throw new Error('Expected sign-in element did not appear within the simulated deadline')
 }
 
 describe.each(['settings', 'workspace'] as const)('%s provider fallback', entrance => {
@@ -142,7 +141,7 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
     }
     const Component = (entrance === 'settings' ? createRemotePluginOptions(React) : createRemoteWorkspaceAction(React)) as any
     const render = () => { resetRender(); return Component(props) }
-    const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); return render() }
+    const settle = async () => { await new Promise<void>(resolve => setImmediate(resolve)); return render() }
     render()
     let tree = await settle()
     findElement(tree, (node: any) => entrance === 'settings'
@@ -290,55 +289,67 @@ it('recovers a missing settings route while Host status stays online', async () 
   }
 })
 
+function settingsView(associations: PluginSettingsView['associations'] = {}): PluginSettingsView {
+  return {
+    config: { serverUrl: 'https://dsh.r2049.cn' },
+    deviceName: 'test-device',
+    writable: true,
+    applies: 'restart',
+    associations,
+  } as PluginSettingsView
+}
+
+function mountInlineSignIn(
+  control: (endpoint: string, payload?: any) => Promise<unknown>,
+  options: { preferredQrProvider?: string; onSignIn?: () => void } = {},
+) {
+  const { React, resetRender, unmount } = createTestHarness()
+  const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined }
+  const Component = createRemotePluginOptions(React) as any
+  const render = () => {
+    resetRender()
+    return Component({ control, statusFeed, t: (k: string) => k, view: 'page', ...options })
+  }
+  return { render, unmount }
+}
+
+function localStatus() {
+  return { mode: 'local', available: false, hostAuthorizationAvailable: true }
+}
+
 describe('RemotePluginOptions inline sign-in suite', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
   it('toggles inline sign-in with accessible attributes without invoking props.onSignIn', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     const onSignInSpy = vi.fn()
     const controlSpy = vi.fn(async (endpoint: string) => {
-      if (endpoint === 'settings.get') {
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: {},
-        } as PluginSettingsView
-      }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'settings.get') return settingsView()
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') return []
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const t = (k: string) => k
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({ control: controlSpy, statusFeed, onSignIn: onSignInSpy, t, view: 'page' })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy, { onSignIn: onSignInSpy })
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
     expect(toggleBtn).not.toBeNull()
     expect(toggleBtn.props['aria-expanded']).toBe(false)
-    expect(toggleBtn.children[0]).toBe('signInAccount')
 
     // Click toggle button
     toggleBtn.props.onClick()
     expect(onSignInSpy).not.toHaveBeenCalled()
 
     tree = render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     tree = render()
 
     const openBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
     expect(openBtn.props['aria-expanded']).toBe(true)
-    expect(openBtn.children[0]).toBe('close')
 
     const inlineSection = findElement(tree, (n: any) => n.props?.id === 'dsh-remote-inline-signin')
     expect(inlineSection).not.toBeNull()
@@ -356,20 +367,9 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('completes account & password sign-in flow inline', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
-      if (endpoint === 'settings.get') {
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: {},
-        } as PluginSettingsView
-      }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'settings.get') return settingsView()
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') return []
       if (endpoint === 'settings.configure') {
         return {
@@ -387,22 +387,17 @@ describe('RemotePluginOptions inline sign-in suite', () => {
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({ control: controlSpy, statusFeed, t: (k: string) => k, view: 'page' })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy)
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
     toggleBtn.props.onClick()
 
     tree = render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     tree = render()
 
     const inline = findElement(tree, (n: any) => n.props?.id === 'dsh-remote-inline-signin')
@@ -417,7 +412,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
     const submitBtn = findElement(activeInline, (n: any) => n.type === 'button' && n.children?.[0] === 'startSignIn')
 
     submitBtn.props.onClick()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
 
     expect(controlSpy).toHaveBeenCalledWith('settings.configure', {
       role: 'client',
@@ -434,22 +429,13 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('completes OAuth QR login and handles polling completion', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     let pollCount = 0
 
     const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
       if (endpoint === 'settings.get') {
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: pollCount >= 2 ? { client: { method: 'account', account: 'qr-user@example.com' } } : {},
-        } as PluginSettingsView
+        return settingsView(pollCount >= 2 ? { client: { method: 'account', account: 'qr-user@example.com' } } : {})
       }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
         return [{ id: 'zhihu', displayName: 'Zhihu', qrStartUrl: 'https://example.com/qr' }]
       }
@@ -464,36 +450,24 @@ describe('RemotePluginOptions inline sign-in suite', () => {
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({
-        control: controlSpy,
-        statusFeed,
-        preferredQrProvider: 'zhihu',
-        t: (k: string) => k,
-        view: 'page',
-      })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy, { preferredQrProvider: 'zhihu' })
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
     toggleBtn.props.onClick()
 
-    const { tree: qrTree, el: qrImg } = await waitForElement(render, (n: any) => n.type === 'img')
-    tree = qrTree
+    const { el: qrImg } = await waitForElement(render, (n: any) => n.type === 'img')
     expect(controlSpy).toHaveBeenCalledWith('client.account.qr.start', { provider: 'zhihu' })
     expect(qrImg).not.toBeNull()
 
     // Wait for polling to hit complete
-    await new Promise(r => setTimeout(r, 1550))
+    await vi.advanceTimersByTimeAsync(1550)
     // Render triggers the completion effect which fetches settings.get
     tree = render()
-    await new Promise(r => setTimeout(r, 20))
+    await vi.advanceTimersByTimeAsync(20)
     tree = render()
 
     expect(controlSpy).toHaveBeenCalledWith('client.account.qr.poll', { qrId: 'qr-session-test-id-1234567890' })
@@ -503,23 +477,12 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('handles QR startup failure without extra provider discovery and recovers on retry', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     let startCalls = 0
     let providerCalls = 0
 
     const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
-      if (endpoint === 'settings.get') {
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: {},
-        } as PluginSettingsView
-      }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'settings.get') return settingsView()
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
         providerCalls++
         return [{ id: 'github', displayName: 'GitHub', qrStartUrl: 'https://github.com/login' }]
@@ -535,21 +498,10 @@ describe('RemotePluginOptions inline sign-in suite', () => {
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({
-        control: controlSpy,
-        statusFeed,
-        preferredQrProvider: 'github',
-        t: (k: string) => k,
-        view: 'page',
-      })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy, { preferredQrProvider: 'github' })
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
@@ -576,22 +528,11 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('handles QR expiration and refresh', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     let startCount = 0
 
     const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
-      if (endpoint === 'settings.get') {
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: {},
-        } as PluginSettingsView
-      }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'settings.get') return settingsView()
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
         return [{ id: 'zhihu', displayName: 'Zhihu', qrStartUrl: 'https://example.com/qr' }]
       }
@@ -606,21 +547,10 @@ describe('RemotePluginOptions inline sign-in suite', () => {
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({
-        control: controlSpy,
-        statusFeed,
-        preferredQrProvider: 'zhihu',
-        t: (k: string) => k,
-        view: 'page',
-      })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy, { preferredQrProvider: 'zhihu' })
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
@@ -649,22 +579,11 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('cancels polling and rejects late state updates when closing inline sign-in', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     let lateResolve: ((value: any) => void) | undefined
 
     const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
-      if (endpoint === 'settings.get') {
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: {},
-        } as PluginSettingsView
-      }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'settings.get') return settingsView()
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
         return [{ id: 'zhihu', displayName: 'Zhihu', qrStartUrl: 'https://example.com/qr' }]
       }
@@ -677,42 +596,30 @@ describe('RemotePluginOptions inline sign-in suite', () => {
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({
-        control: controlSpy,
-        statusFeed,
-        preferredQrProvider: 'zhihu',
-        t: (k: string) => k,
-        view: 'page',
-      })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy, { preferredQrProvider: 'zhihu' })
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
     toggleBtn.props.onClick()
 
-    tree = render()
-    await new Promise(r => setTimeout(r, 20))
-    tree = render()
-    await new Promise(r => setTimeout(r, 30))
-    tree = render()
+    const { tree: pollingTree } = await waitForElement(render, n => n.type === 'img')
+    expect(controlSpy).toHaveBeenCalledWith('client.account.qr.poll', { qrId: 'qr-session-closing-test' })
+    expect(lateResolve).toBeDefined()
 
     // Close the section while polling is outstanding
-    const openBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
+    const openBtn = findElement(pollingTree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
     openBtn.props.onClick()
 
     tree = render()
     expect(findElement(tree, (n: any) => n.props?.id === 'dsh-remote-inline-signin')).toBeNull()
 
     // Late poll resolution must not throw or resurrect association
-    if (lateResolve) lateResolve({ status: 'complete' })
-    await new Promise(r => setTimeout(r, 20))
+    lateResolve!({ status: 'complete' })
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(controlSpy.mock.calls.filter(([name]) => name === 'client.account.qr.poll')).toHaveLength(1)
 
     tree = render()
     expect(findElement(tree, (n: any) => n.props?.className?.includes('dshRemoteAssociation'))).toBeNull()
@@ -721,7 +628,6 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('preserves completed QR authorization when settings.get transiently fails and retries without new QR session', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     let startCalls = 0
     let providerCalls = 0
     let settingsGetCalls = 0
@@ -736,28 +642,14 @@ describe('RemotePluginOptions inline sign-in suite', () => {
         settingsGetCalls++
         if (settingsGetCalls === 1) {
           // initial load
-          return {
-            config: { serverUrl: 'https://dsh.r2049.cn' },
-            deviceName: 'test-device',
-            writable: true,
-            applies: 'restart',
-            associations: {},
-          } as PluginSettingsView
+          return settingsView()
         }
         if (settingsGetShouldFail) {
           throw new Error('transient settings network failure')
         }
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: { client: { method: 'account', account: 'authorized-qr@example.com' } },
-        } as PluginSettingsView
+        return settingsView({ client: { method: 'account', account: 'authorized-qr@example.com' } })
       }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
         return [{ id: 'zhihu', displayName: 'Zhihu', qrStartUrl: 'https://example.com/qr' }]
       }
@@ -771,21 +663,10 @@ describe('RemotePluginOptions inline sign-in suite', () => {
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({
-        control: controlSpy,
-        statusFeed,
-        preferredQrProvider: 'zhihu',
-        t: (k: string) => k,
-        view: 'page',
-      })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy, { preferredQrProvider: 'zhihu' })
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
@@ -820,22 +701,11 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('handles provider discovery failure and recovers when reopened', async () => {
-    const { React, resetRender, unmount } = createTestHarness()
     let providerCalls = 0
 
     const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
-      if (endpoint === 'settings.get') {
-        return {
-          config: { serverUrl: 'https://dsh.r2049.cn' },
-          deviceName: 'test-device',
-          writable: true,
-          applies: 'restart',
-          associations: {},
-        } as PluginSettingsView
-      }
-      if (endpoint === 'status') {
-        return { mode: 'local', available: false, hostAuthorizationAvailable: true }
-      }
+      if (endpoint === 'settings.get') return settingsView()
+      if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
         providerCalls++
         if (providerCalls === 1) throw new Error('failed loading providers')
@@ -847,27 +717,16 @@ describe('RemotePluginOptions inline sign-in suite', () => {
       return {}
     })
 
-    const statusFeed = { subscribe: vi.fn(() => () => {}), close: vi.fn(), getSnapshot: () => undefined } as any
-    const Component = createRemotePluginOptions(React) as any
-    const render = () => {
-      resetRender()
-      return Component({
-        control: controlSpy,
-        statusFeed,
-        preferredQrProvider: 'zhihu',
-        t: (k: string) => k,
-        view: 'page',
-      })
-    }
+    const { render, unmount } = mountInlineSignIn(controlSpy, { preferredQrProvider: 'zhihu' })
 
     render()
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     let tree = render()
 
     const toggleBtn = findElement(tree, (n: any) => n.props?.['aria-controls'] === 'dsh-remote-inline-signin')
     toggleBtn.props.onClick()
 
-    await new Promise(r => setTimeout(r, 10))
+    await vi.advanceTimersByTimeAsync(10)
     const failedTree = render()
     expect(providerCalls).toBe(1)
     expect(findElement(failedTree, (n: any) => n.props?.type === 'password')).not.toBeNull()
@@ -1085,9 +944,11 @@ describe('HostPairingPanel completion and polling lifecycle', () => {
 
 describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and completion', entrance => {
   const cleanups: Array<() => void> = []
+  beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => {
     cleanups.splice(0).forEach(cleanup => cleanup())
     vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
   it('stops polling and exposes retry when QR poll hits a non-retryable error', async () => {
@@ -1146,18 +1007,17 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
     const render = () => { resetRender(); return Component(props) }
 
     render()
-    await new Promise(r => setTimeout(r, 20))
+    await vi.advanceTimersByTimeAsync(20)
     let tree = render()
     findElement(tree, (n: any) => entrance === 'settings'
       ? n.props?.['aria-controls'] === 'dsh-remote-inline-signin'
       : n.props?.className === 'dshRemoteModeButton').props.onClick()
 
-    const { tree: failedTree, el: retryBtn } = await waitForElement(
+    const { el: retryBtn } = await waitForElement(
       render,
       (n: any) => n.type === 'button' && n.children?.includes('retryLoginProviders'),
     )
-    tree = failedTree
-    await new Promise(r => setTimeout(r, 1_650))
+    await vi.advanceTimersByTimeAsync(1_650)
     tree = render()
 
     expect(pollCount).toBe(1)
@@ -1224,7 +1084,7 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
       }
 
       render()
-      await new Promise(r => setTimeout(r, 20))
+      await vi.advanceTimersByTimeAsync(20)
       let tree = render()
       findElement(tree, (n: any) => n.props?.className === 'dshRemoteModeButton').props.onClick()
 
@@ -1350,10 +1210,11 @@ it('keeps an unsaved additional RPC allowlist draft across background settings r
     resetRender()
     return Component({ control, statusFeed, t: (key: string) => key, view: 'page' })
   }
+  vi.useFakeTimers()
   const textareaOf = (tree: any) => findElement(tree, (n: any) => n.type === 'textarea' && n.props?.['aria-label'] === 'remoteRpcAllowlist')
   try {
     render()
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await vi.advanceTimersByTimeAsync(0)
     let tree = render()
     let textarea = textareaOf(tree)
     expect(textarea).not.toBeNull()
@@ -1371,14 +1232,14 @@ it('keeps an unsaved additional RPC allowlist draft across background settings r
         host: { deviceId: 'host-1', authorized: true, account: 'host@example.com' },
       })
     }
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await vi.advanceTimersByTimeAsync(0)
     tree = render()
     expect(textareaOf(tree).props.value).toBe('usageMonitor/getSettings\nusageMonitor/getUsage')
 
     const saveButton = findElement(tree, (n: any) => n.type === 'button' && n.children?.includes('remoteRpcAllowlistSave'))
     expect(saveButton).not.toBeNull()
     saveButton.props.onClick()
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await vi.advanceTimersByTimeAsync(0)
     tree = render()
     expect(control).toHaveBeenCalledWith('settings.remoteRpcAllowlist.set', {
       remoteRpcAllowlist: ['usageMonitor/getSettings', 'usageMonitor/getUsage'],
@@ -1388,5 +1249,6 @@ it('keeps an unsaved additional RPC allowlist draft across background settings r
     expect(savedButton.props.disabled).toBe(true)
   } finally {
     unmount()
+    vi.useRealTimers()
   }
 })

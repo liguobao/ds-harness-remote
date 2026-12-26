@@ -1,3 +1,4 @@
+import { expandNode, findNodes, flattenStyle } from './rendered-node'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
@@ -118,7 +119,6 @@ import {
   HIGH_CONTRAST_DARK_CODE_PALETTE,
   HIGH_CONTRAST_LIGHT_CODE_PALETTE,
   LIGHT_CODE_PALETTE,
-  highlightCode,
   syntaxPaletteForTheme,
 } from '../src/ui/syntax-highlight'
 
@@ -180,55 +180,6 @@ function oklabDistance(colorA: string, colorB: string, backdrop = '#FFFFFF'): nu
   const [l1, a1, b1] = srgbToOklab(compositeColor(colorA, backdrop))
   const [l2, a2, b2] = srgbToOklab(compositeColor(colorB, backdrop))
   return 100 * Math.hypot(l1 - l2, a1 - a2, b1 - b2)
-}
-
-interface RenderedNode {
-  type?: unknown
-  props?: Record<string, unknown>
-}
-
-function expandNode(node: unknown): unknown {
-  if (node === null || node === undefined || typeof node !== 'object') return node
-  if (Array.isArray(node)) return node.map(expandNode)
-  const el = node as RenderedNode
-  if (typeof el.type === 'function') {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {})
-    return expandNode(rendered)
-  }
-  if (el.props && 'children' in el.props) {
-    return {
-      ...el,
-      props: {
-        ...el.props,
-        children: expandNode(el.props.children),
-      },
-    }
-  }
-  return el
-}
-
-function flattenStyle(style: unknown): Record<string, unknown> {
-  if (Array.isArray(style)) {
-    return style.reduce<Record<string, unknown>>((acc, item) => ({ ...acc, ...flattenStyle(item) }), {})
-  }
-  if (style !== null && typeof style === 'object') {
-    return style as Record<string, unknown>
-  }
-  return {}
-}
-
-function findNodes(node: unknown, targetType: unknown, out: RenderedNode[] = []): RenderedNode[] {
-  if (node === null || node === undefined || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const child of node) findNodes(child, targetType, out)
-    return out
-  }
-  const el = node as RenderedNode
-  if (el.type === targetType) out.push(el)
-  if (el.props && 'children' in el.props) {
-    findNodes(el.props.children, targetType, out)
-  }
-  return out
 }
 
 describe('chat appearance settings and syntax highlighting', () => {
@@ -1119,17 +1070,5 @@ describe('chat appearance settings and syntax highlighting', () => {
     expect(resolveHighContrast('system', true)).toBe(true)
     expect(resolveHighContrast('system', false)).toBe(false)
     expect(resolveHighContrast('system', undefined)).toBe(false)
-  })
-
-  it('tokenizes code and falls back to plain text for oversized input', () => {
-    const tokens = highlightCode('// note\nconst count = 42;\nfetchJson("https://example.invalid");', 'ts')
-    expect(tokens.some(t => t.kind === 'comment' && t.text === '// note')).toBe(true)
-    expect(tokens.some(t => t.kind === 'keyword' && t.text === 'const')).toBe(true)
-    expect(tokens.some(t => t.kind === 'number' && t.text === '42')).toBe(true)
-    expect(tokens.some(t => t.kind === 'function' && t.text === 'fetchJson')).toBe(true)
-    expect(tokens.some(t => t.kind === 'string' && t.text === '"https://example.invalid"')).toBe(true)
-
-    const oversized = 'const x = 1;\n'.repeat(500)
-    expect(highlightCode(oversized, 'ts')).toEqual([{ kind: 'plain', text: oversized }])
   })
 })

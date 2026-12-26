@@ -56,25 +56,18 @@ describe('connector/IM brand badge contrast', () => {
       ...DS_BOT_CONNECTOR_CATALOG.map(item => ({ kind: 'connector', id: item.id, color: item.color })),
       ...DS_BOT_IM_PLATFORMS.map(item => ({ kind: 'im', id: item.id, color: item.color })),
     ]
+    expect(THEME_PALETTE_IDS.length).toBeGreaterThan(0)
     expect(entries.length).toBeGreaterThan(0)
 
     for (const scheme of ['light', 'dark'] as const satisfies readonly ColorScheme[]) {
-      let worstRatio = Number.POSITIVE_INFINITY
-      let worstEntry = ''
       for (const paletteId of THEME_PALETTE_IDS) {
         const colors = buildThemeFromPalette(paletteId, scheme)
         for (const entry of entries) {
           const ink = accessibleBrandBadgeTextColor(entry.color, scheme, colors.card)
           const ratio = contrastRatio(ink, badgeBackgroundRgb(entry.color, colors.card))
-          if (ratio < worstRatio) {
-            worstRatio = ratio
-            worstEntry = `${entry.kind}:${entry.id} (${entry.color} -> ${ink})`
-          }
           expect(ratio, `${scheme}/${paletteId} ${entry.kind}:${entry.id} ${entry.color} -> ${ink}`).toBeGreaterThanOrEqual(4.5)
         }
       }
-      // Guard against a vacuously passing loop: the worst real pair must pass too.
-      expect(worstRatio, `worst ${scheme} pair: ${worstEntry}`).toBeGreaterThanOrEqual(4.5)
     }
   })
 
