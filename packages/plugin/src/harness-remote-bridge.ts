@@ -748,11 +748,7 @@ export class HarnessRemoteBridge {
           returnedCount: sessionListLookup?.returnedCount ?? countSessionListRows(filteredResult),
           ok: filteredResult.ok,
         }
-        if (cache === 'miss' || durationMs >= 1_000) {
-          this.logger?.info('harness session/list completed', logFields)
-        } else {
-          this.logger?.debug('harness session/list completed', logFields)
-        }
+        this.logger?.debug('harness session/list completed', logFields)
       }
 
       const wireResult = normalizeWorkspaceBinaryResult(params.endpoint,
