@@ -53,6 +53,37 @@ describe('Remote Server API compatibility', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps the request deadline and cancellation active while reading a response body', async () => {
+    await runScenarios(['timeout', 'cancel'].map(mode => ({ name: mode, run: async () => {
+      vi.useFakeTimers()
+      const controller = new AbortController()
+      let body!: ReadableStreamDefaultController<Uint8Array>
+      const fetcher = vi.fn<typeof fetch>(async (_, init) => new Response(new ReadableStream({
+        start(stream) {
+          body = stream
+          init?.signal?.addEventListener('abort', () => stream.error(new DOMException('Aborted', 'AbortError')), { once: true })
+        },
+      })))
+      try {
+        const api = new RemoteServerApi('https://server.example', 'test', fetcher, 100)
+        let failure: unknown
+        const read = api.deviceDirectory(controller.signal).catch(error => { failure = error })
+        await vi.advanceTimersByTimeAsync(1)
+        if (mode === 'cancel') controller.abort()
+        await vi.advanceTimersByTimeAsync(100)
+        expect(failure).toMatchObject(mode === 'timeout'
+          ? { code: 'CONNECTION_FAILED', retryable: true }
+          : { name: 'AbortError' })
+        await read
+        expect(fetcher).toHaveBeenCalledOnce()
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        body?.error(new Error('test cleanup'))
+        vi.useRealTimers()
+      }
+    } })))
+  })
+
   it('keeps routing failures and slow device reads without filling the log with fast presence reads', async () => {
     vi.useFakeTimers()
     try {
