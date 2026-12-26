@@ -33,7 +33,7 @@ import {
 import { sessionToolsError } from './session-tools-error'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, monoFontFamily } from '../ui/platform-style'
-import { resolveTopInset } from '../ui/responsive'
+import { CONTENT_MAX_WIDTH, resolveTopInset } from '../ui/responsive'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -143,53 +143,57 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
   } else if (bundle !== undefined) {
     body = (
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.group}>
-          <BundleCard bundle={bundle} first busy={busy.includes(`bundle:${bundle.name}`)} onToggle={value => void toggle('bundle', bundle.name, value)} />
+        <View style={styles.contentColumn}>
+          <View style={styles.group}>
+            <BundleCard bundle={bundle} first busy={busy.includes(`bundle:${bundle.name}`)} onToggle={value => void toggle('bundle', bundle.name, value)} />
+          </View>
+          {bundle.category === 'remote' && (!bundle.available || bundle.upgradeFor !== undefined) && <InstallHint bundle={bundle} />}
+          {bundle.rows.length > 1 && <Text style={styles.sectionTitle}>{strings.plugins.components}</Text>}
+          {bundle.rows.map(row => (
+            <RowCard
+              key={row.rowId}
+              row={row}
+              bundleEnabled={bundle.enabled}
+              single={bundle.rows.length === 1}
+              busy={row.entryId !== undefined && busy.includes(`plugin:${row.entryId}`)}
+              writable={inventory.settingsWritable}
+              onToggle={value => row.entryId !== undefined && void toggle('plugin', row.entryId, value)}
+              onSaved={() => void reload()}
+            />
+          ))}
         </View>
-        {bundle.category === 'remote' && (!bundle.available || bundle.upgradeFor !== undefined) && <InstallHint bundle={bundle} />}
-        {bundle.rows.length > 1 && <Text style={styles.sectionTitle}>{strings.plugins.components}</Text>}
-        {bundle.rows.map(row => (
-          <RowCard
-            key={row.rowId}
-            row={row}
-            bundleEnabled={bundle.enabled}
-            single={bundle.rows.length === 1}
-            busy={row.entryId !== undefined && busy.includes(`plugin:${row.entryId}`)}
-            writable={inventory.settingsWritable}
-            onToggle={value => row.entryId !== undefined && void toggle('plugin', row.entryId, value)}
-            onSaved={() => void reload()}
-          />
-        ))}
       </ScrollView>
     )
   } else {
     body = (
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.subtitle}>{strings.plugins.subtitle}</Text>
-        {error !== undefined && <Text style={styles.errorText}>{error}</Text>}
-        {inventory.bundles.length === 0 && <Text style={styles.muted}>{strings.plugins.empty}</Text>}
-        {SECTIONS.map(section => {
-          const items = inventory.bundles.filter(item => item.category === section.category)
-          if (items.length === 0) return null
-          return (
-            <View key={section.category} style={styles.section}>
-              <Text style={styles.sectionTitle}>{section.title()}</Text>
-              {section.hint !== undefined && <Text style={styles.sectionHint}>{section.hint()}</Text>}
-              <View style={styles.group}>
-                {items.map((item, index) => (
-                  <BundleCard
-                    key={item.name}
-                    bundle={item}
-                    first={index === 0}
-                    busy={busy.includes(`bundle:${item.name}`)}
-                    onToggle={value => void toggle('bundle', item.name, value)}
-                    onOpen={() => setSelected(item.name)}
-                  />
-                ))}
+        <View style={styles.contentColumn}>
+          <Text style={styles.subtitle}>{strings.plugins.subtitle}</Text>
+          {error !== undefined && <Text style={styles.errorText}>{error}</Text>}
+          {inventory.bundles.length === 0 && <Text style={styles.muted}>{strings.plugins.empty}</Text>}
+          {SECTIONS.map(section => {
+            const items = inventory.bundles.filter(item => item.category === section.category)
+            if (items.length === 0) return null
+            return (
+              <View key={section.category} style={styles.section}>
+                <Text style={styles.sectionTitle}>{section.title()}</Text>
+                {section.hint !== undefined && <Text style={styles.sectionHint}>{section.hint()}</Text>}
+                <View style={styles.group}>
+                  {items.map((item, index) => (
+                    <BundleCard
+                      key={item.name}
+                      bundle={item}
+                      first={index === 0}
+                      busy={busy.includes(`bundle:${item.name}`)}
+                      onToggle={value => void toggle('bundle', item.name, value)}
+                      onOpen={() => setSelected(item.name)}
+                    />
+                  ))}
+                </View>
               </View>
-            </View>
-          )
-        })}
+            )
+          })}
+        </View>
       </ScrollView>
     )
   }
@@ -595,7 +599,8 @@ function createStyles(colors: ThemeColors) {
     },
     headerBtn: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, ...floatingShadow(colors) },
     headerTitle: { ...type.heading, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.2, flex: 1, color: colors.ink, textAlign: 'center' },
-    content: { padding: spacing.md, paddingBottom: spacing.xxl, gap: spacing.sm },
+    content: { alignItems: 'center', padding: spacing.md, paddingBottom: spacing.xxl, gap: spacing.sm },
+    contentColumn: { width: '100%', maxWidth: CONTENT_MAX_WIDTH, gap: spacing.sm },
     subtitle: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted, marginBottom: spacing.xs, paddingHorizontal: spacing.md },
     sectionTitle: { ...type.small, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.muted, marginTop: spacing.md, paddingHorizontal: spacing.md },
     section: { gap: spacing.xs },

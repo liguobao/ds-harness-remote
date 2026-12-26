@@ -31,6 +31,8 @@ describe('TypertGatewaySwitch', () => {
       expect(remote.invoke).toHaveBeenCalledWith({ namespace: 'session', method: 'modelCatalog', args, signal })
       await local.dispatchRpc('models/initializeDefaultModel', { args }, signal)
       await local.dispatchRpc('desktopFiles/canOpen', { args }, signal)
+      await local.dispatchRpc('session/events', { args }, signal)
+      expect(remote.dispatch).toHaveBeenNthCalledWith(3, 'session/page', { args }, signal)
       expect(remote.dispatch).toHaveBeenNthCalledWith(1, 'session/initializeDefaultModel', { args }, signal)
       expect(remote.dispatch).toHaveBeenNthCalledWith(2, 'session/canOpenWorkspacePath', { args }, signal)
     } finally {

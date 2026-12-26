@@ -12,7 +12,6 @@ export interface ControlResult<T = unknown> {
 export type RemoteTransportPreference = 'lan' | 'p2p' | 'turn' | 'relay'
 
 export interface RemoteStatus {
-  agentScope?: string
   mode: 'local' | 'remote'
   backend?: string
   target?: { deviceId: string; name: string }
@@ -185,7 +184,6 @@ export interface CursorWorkspaceView extends RemoteWorkspaceView {
 export interface RemoteWorkspaceSelection {
   /** Desktop-only receipt carried through workspace reload. Never sent to the Host. */
   notification?: { id: string; updatedAt?: number }
-  exact?: boolean
   targetDeviceId: string
   workspaceId: string
   backend?: string
@@ -195,7 +193,7 @@ export interface RemoteWorkspaceSelection {
 export interface WorkspacesClientServiceLike {
   list: {
     getSnapshot(): {
-      items: ReadonlyArray<{ workspaceId: string; sessionIds?: readonly string[] }>
+      items: ReadonlyArray<{ workspaceId: string }>
       baselinesReady?: boolean
       phase?: string
     }

@@ -48,7 +48,7 @@ vi.mock('expo-secure-store', () => ({
 vi.mock('expo-crypto', () => ({getRandomBytes: (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n))}))
 const load = async () => {vi.resetModules(); const memory = await import('../src/services/browse-memory'); await memory.hydrateBrowseMemory(); return memory}
 const session = (updatedAt: number): RemoteSession => ({sessionId:'codex:s',nativeId:'s',backend:'codex',running:true,blank:false,updatedAt,
-  projections:{values:{permissions:{currentValue:'danger-full-access'},remoteStatusKnown:true}}})
+  projections:{values:{summary:'private preview',permissions:{currentValue:'danger-full-access'},remoteStatusKnown:true}}})
 const resetMocks = () => {
   files.clear()
   keys.clear()
@@ -76,6 +76,7 @@ it('restores encrypted scoped drafts and sanitized message snapshots without raw
   expect(ciphertext).not.toMatch(/private|execution-authority|danger-full-access|do not replay/)
   const b = await load(), data = b.useBrowseMemory.getState(), entry = data.entries[b.browseKey(scope,'codex:s')]!
   expect(entry).toMatchObject({draft:'private draft',starred:true,session:{running:false,projections:{values:{remoteStatusKnown:false}}}})
+  expect(data.catalogs[scope]?.sessions[0]?.projections?.values?.summary).toBe('private preview')
   expect(entry.images).toBeUndefined(); expect(entry.session?.projections?.values?.permissions).toBeUndefined()
   expect(entry.messages).toBeDefined()
   expect(entry.messages).toHaveLength(1)

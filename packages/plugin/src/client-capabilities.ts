@@ -1,4 +1,4 @@
-import { ACP_FORK_MESSAGE_CAPABILITY, ATTENTION_INBOX_CAPABILITY, LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, REMOTE_COMPACTION_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY } from '@ds-harness-remote/protocol'
+import { ACP_FORK_MESSAGE_CAPABILITY, ATTENTION_INBOX_CAPABILITY, LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, parseWorkspaceUploadRelayMaxBytes } from '@ds-harness-remote/protocol'
 import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@ds-harness-remote/client-core'
 import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@ds-harness-remote/protocol'
 import type { RemoteHostFeatures } from './client-runtime-contract.js'
@@ -37,6 +37,7 @@ export async function probeRemoteHostFeatures(
     throw new ClientModeError('INVALID_MESSAGE', 'The remote Host returned invalid transport capabilities.')
   }
   const capabilities = new Set(value.capabilities as string[])
+  const maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(value.capabilities as string[])
   if (capabilities.has(LARGE_SECURE_MESSAGES_CAPABILITY)) await client.negotiateSecureMessageLimit()
   const remoteV1 = capabilities.has('harness.remote.v1')
   const remoteV3 = capabilities.has('harness.remote.v3')
@@ -59,15 +60,17 @@ export async function probeRemoteHostFeatures(
   const remoteGateway = remoteV3 || remoteV1
   const anyCustomAcp = workspaceTypes?.some(type => type.available && type.id !== 'codex' && type.id !== 'harness')
     || value.capabilities.some(cap => cap.startsWith('agent.acp.') && cap.endsWith('.v1') && cap !== 'agent.acp.v1' && cap !== 'agent.acp.transfer.v1' && cap !== 'agent.acp.workspace-files.v1' && cap !== 'agent.acp.terminal.v1' && cap !== 'agent.acp.history.page.v1' && cap !== ACP_FORK_MESSAGE_CAPABILITY && cap !== ACP_SESSION_TOOLS_CAPABILITY)
-  if (!remoteGateway && !codex && !cursor && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !copilot && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY)) {
+  if (!remoteGateway && !codex && !cursor && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !copilot && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY) && !capabilities.has('plugin.stream.v1')) {
     throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The remote Host exposes no supported Harness transport.')
   }
   return {
     ...(capabilities.has(DSH_WEB_SERVICE_CAPABILITY) ? { dshWebService: true } : {}),
     ...(capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {}),
+    ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
     ...(capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {}),
     ...(capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {}),
     ...(capabilities.has(ATTENTION_INBOX_CAPABILITY) ? { attentionInbox: true } : {}),
+    ...(capabilities.has('workspace.upload.v1') ? { workspaceUpload: true } : {}),
     ...(capabilities.has('workspace.upload.v1') && capabilities.has('workspace.upload.binary.v1') ? { binaryUpload: true } : {}),
     commandList: remoteGateway,
     terminal,
@@ -86,9 +89,9 @@ export async function probeRemoteHostFeatures(
     ...(capabilities.has('agent.acp.opencode.archive.v1') ? { acpOpencodeArchive: true } : {}),
     ...(capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {}),
     ...(capabilities.has('agent.acp.history.page.v1') ? { acpHistoryPage: true } : {}),
-    ...(capabilities.has(REMOTE_COMPACTION_CAPABILITY) ? { remoteCompaction: true } : {}),
     ...(workspaceTypes === undefined ? {} : { workspaceTypes: workspaceTypes.map(item =>
       item.available && !capabilities.has(item.capability) ? { ...item, available: false } : item) }),
+    ...(capabilities.has('plugin.stream.v1') ? { pluginStream: true } : {}),
     pluginRoute: capabilities.has('plugin.route.v1'),
   }
 }

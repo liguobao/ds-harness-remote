@@ -342,7 +342,7 @@ describe('workspace file denial reasons', () => {
       await writeFile(tmpFile, 'note')
     }
 
-    const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '1.0.0']
+    const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '0.4.0-alpha.1', '0.4.0-alpha.2', '1.0.0']
     for (const version of versions) {
       const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => ({ ok: true, value: { entries: [] } }))
       const open = vi.fn<LocalTypertGateway['open']>(async () => (async function* () { yield { kind: 'ready' } })())
@@ -388,22 +388,26 @@ describe('workspace file denial reasons', () => {
             expect(native.mock.calls.length, `${version ?? 'undefined'} ${endpoint} ${scenario.name}`).toBe(before)
           }
 
+          const expected = (path: string) => ({ args: {
+            workspaceFileScopeId: 's1',
+            ...(version === '0.4.0-alpha.2' || version === '1.0.0' ? { location: { path: join(root, path) } } : { path }),
+          } })
           await invoke(endpoint, { workspaceFileScopeId: 's1', path: '.' })
-          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: '.' } }, expect.any(AbortSignal))
+          expect(native).toHaveBeenLastCalledWith(endpoint, expected('.'), expect.any(AbortSignal))
 
           await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'sub' })
-          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'sub' } }, expect.any(AbortSignal))
+          expect(native).toHaveBeenLastCalledWith(endpoint, expected('sub'), expect.any(AbortSignal))
 
           await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'internal-link' })
-          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'inside' } }, expect.any(AbortSignal))
+          expect(native).toHaveBeenLastCalledWith(endpoint, expected('inside'), expect.any(AbortSignal))
 
           if (endpoint === 'workspaceFiles/changes') {
             await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'sub/nested.txt' })
-            expect(open).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'sub/nested.txt' } }, expect.any(AbortSignal))
+            expect(open).toHaveBeenLastCalledWith(endpoint, expected('sub/nested.txt'), expect.any(AbortSignal))
 
             if (version !== undefined) {
               await invoke(endpoint, { workspaceFileScopeId: 's1' })
-              expect(open).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: '.' } }, expect.any(AbortSignal))
+              expect(open).toHaveBeenLastCalledWith(endpoint, expected('.'), expect.any(AbortSignal))
             }
           }
         }

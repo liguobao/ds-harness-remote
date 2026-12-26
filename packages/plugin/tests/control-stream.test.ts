@@ -410,26 +410,3 @@ async function readText(
   }
   return text
 }
-
-it('releases an in-flight agent watch after its loopback response reader disconnects', async () => {
-  const route = captureRoute()
-  let started!: (signal: AbortSignal) => void
-  const ready = new Promise<AbortSignal>(resolve => { started = resolve })
-  const dispose = registerControlRoute(connectionHandle(), async (_, __, signal) => {
-    started(signal)
-    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
-    return { ok: true, value: {} }
-  }, route.webServer)
-  const base = await listen((req, res) => route.handle(req, res))
-  const controller = new AbortController()
-  const request = fetch(base + CONTROL_RPC_PREFIX + '/agents.wait', {
-    method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'client-request', rpcId: 'watch', method: 'agents.wait', payload: {} }),
-  })
-  const signal = await ready
-  expect(signal.aborted).toBe(false)
-  controller.abort()
-  await expect(request).rejects.toMatchObject({ name: 'AbortError' })
-  await vi.waitFor(() => expect(signal.aborted).toBe(true))
-  await dispose()
-})

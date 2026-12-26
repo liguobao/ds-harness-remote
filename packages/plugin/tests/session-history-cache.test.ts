@@ -55,6 +55,46 @@ function withThrowingGetter<T extends Record<string, unknown>>(base: T, message 
   })
 }
 
+describe('shared history reads', () => {
+  it('starts a fresh read after the last caller cancels, even while the old read is settling', async () => {
+    const native = new RemoteSessionHistoryCache()
+    const client = {}
+    const codex = new CodexSessionHistoryCache()
+    type Read = (signal: AbortSignal, load: (shared: AbortSignal) => Promise<CodexNativeHistoryPage>) => Promise<CodexNativeHistoryPage>
+    const check = async (read: Read) => {
+      const first = new AbortController()
+      const second = new AbortController()
+      let shared!: AbortSignal
+      let finish!: (page: CodexNativeHistoryPage) => void
+      const pending = read(first.signal, signal => {
+        shared = signal
+        return new Promise(resolve => { finish = resolve })
+      })
+      const joined = read(second.signal, async () => { throw new Error('unexpected duplicate read') })
+      first.abort()
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+      expect(shared.aborted).toBe(false)
+      second.abort()
+      await expect(joined).rejects.toMatchObject({ name: 'AbortError' })
+      expect(shared.aborted).toBe(true)
+
+      const retry = read(new AbortController().signal, async () => makeCodexPage('t', 2))
+      finish(makeCodexPage('t', 1))
+      await expect(retry).resolves.toMatchObject({ cursor: 2 })
+    }
+    await runScenarios([
+      {
+        name: 'native session history',
+        run: () => check((signal, load) => native.runSingleFlightUnary(client, 's', 'history', signal, load)),
+      },
+      {
+        name: 'Codex history page',
+        run: () => check((signal, load) => codex.runSingleFlightPage('t', 'v3', {}, signal, load)),
+      },
+    ])
+  })
+})
+
 describe('session-history-cache fast cloner and slice-first truncation', () => {
   it('enforces deep caller-mutation isolation across read, write, and backfill', async () => {
     await runScenarios([

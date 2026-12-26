@@ -217,6 +217,15 @@ export async function openListedSession(
   throw new Error('Session navigation unavailable')
 }
 
+/** Desktop shells can replace window.Notification with a shim whose close() is missing or fails. */
+function closeNotice(notice: Notification | undefined): void {
+  try {
+    if (typeof notice?.close === 'function') notice.close()
+  } catch {
+    // Dismissal is best effort; local cleanup and navigation must continue.
+  }
+}
+
 function isAttentionItem(value: unknown): value is TaskNotificationItem {
   if (typeof value !== 'object' || value === null) return false
   const item = value as Record<string, unknown>
@@ -264,7 +273,7 @@ export function installTaskNotifications(options: {
 
   const closeNotices = (): void => {
     generation += 1
-    for (const notice of notices.values()) notice.close()
+    for (const notice of notices.values()) closeNotice(notice)
     notices.clear()
     closeBanner()
   }
@@ -324,7 +333,7 @@ export function installTaskNotifications(options: {
         if (await permission !== 'granted') return
       }
       if (disposed || at !== generation || !preference.read() || !seen.has(key)) return
-      notices.get(key)?.close()
+      closeNotice(notices.get(key))
       const notice = new NotificationCtor(item.sessionTitle, { body: taskNotificationBody(item, t), tag: key })
       notices.set(key, notice)
       const forget = () => {
@@ -335,7 +344,7 @@ export function installTaskNotifications(options: {
       notice.onclick = () => {
         if (at !== generation || notices.get(key) !== notice) return
         forget()
-        notice.close()
+        closeNotice(notice)
         closeBanner()
         openItem(item)
       }
@@ -366,7 +375,7 @@ export function installTaskNotifications(options: {
     if (bannerKey && !seen.has(bannerKey)) closeBanner()
     for (const [key, notice] of notices) {
       if (!seen.has(key)) {
-        notice.close()
+        closeNotice(notice)
         notices.delete(key)
       }
     }

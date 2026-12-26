@@ -1,7 +1,100 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
-import { Animated, PanResponder } from 'react-native'
+import { Animated, Easing, PanResponder } from 'react-native'
 import { shouldAllowDrawerClose, type StoreGate } from '../../lib/gated-store'
-import { clampDrawerTranslate, shouldConfirmSwipeLeftClose, shouldStartSwipeLeftToClose } from '../../lib/gesture-swipe-rules'
+import {
+  computeDragProgress,
+  computePreGrantDx,
+  resolveDrawerSettleDuration,
+  resolveSwipeStartX,
+  shouldCommitDrawerClose,
+  shouldStartSwipeLeftToClose,
+} from '../../lib/gesture-swipe-rules'
+import { clamp, easingCurve } from '../../ui/motion'
+import { useReduceMotion } from '../../ui/use-reduce-motion'
+import type { OverlayDrawerMotionController } from './types'
+
+export function useOverlayDrawerMotionController(initialProgress: number): OverlayDrawerMotionController {
+  const initial = clamp(initialProgress, 0, 1)
+  const progress = useRef(new Animated.Value(initial)).current
+  const progressValueRef = useRef(initial)
+  const animSeqRef = useRef(0)
+  const currentAnimRef = useRef<Animated.CompositeAnimation | null>(null)
+  const openTransitionActiveRef = useRef(false)
+
+  useEffect(() => {
+    const listenerId = typeof progress.addListener === 'function'
+      ? progress.addListener(({ value }) => {
+          if (Number.isFinite(value)) progressValueRef.current = clamp(value, 0, 1)
+        })
+      : undefined
+    return () => {
+      if (listenerId !== undefined && typeof progress.removeListener === 'function') {
+        progress.removeListener(listenerId)
+      }
+      animSeqRef.current += 1
+      currentAnimRef.current?.stop()
+      currentAnimRef.current = null
+    }
+  }, [progress])
+
+  return useMemo<OverlayDrawerMotionController>(() => ({
+    progress,
+    getProgress: () => progressValueRef.current,
+    setProgress: (next: number) => {
+      const clamped = clamp(next, 0, 1)
+      progressValueRef.current = clamped
+      progress.setValue(clamped)
+    },
+    stopAnimation: () => {
+      animSeqRef.current += 1
+      currentAnimRef.current?.stop()
+      currentAnimRef.current = null
+      if (typeof progress.stopAnimation === 'function') {
+        progress.stopAnimation(value => {
+          if (Number.isFinite(value)) progressValueRef.current = clamp(value, 0, 1)
+        })
+      }
+    },
+    animateTo: (toValue, options, onComplete) => {
+      const target = clamp(toValue, 0, 1)
+      const seq = ++animSeqRef.current
+      currentAnimRef.current?.stop()
+      currentAnimRef.current = null
+      if (options.duration <= 0) {
+        progressValueRef.current = target
+        progress.setValue(target)
+        onComplete?.(true)
+        return seq
+      }
+      const anim = Animated.timing(progress, {
+        toValue: target,
+        duration: options.duration,
+        easing: options.easing,
+        useNativeDriver: true,
+      })
+      currentAnimRef.current = anim
+      anim.start(({ finished }) => {
+        if (seq !== animSeqRef.current) return
+        currentAnimRef.current = null
+        if (finished) progressValueRef.current = target
+        onComplete?.(finished)
+      })
+      return seq
+    },
+    currentAnimSeq: () => animSeqRef.current,
+    markOpenTransitionActive: () => {
+      openTransitionActiveRef.current = true
+    },
+    claimOpenTransition: () => {
+      if (!openTransitionActiveRef.current) return false
+      openTransitionActiveRef.current = false
+      return true
+    },
+    clearOpenTransitionActive: () => {
+      openTransitionActiveRef.current = false
+    },
+  }), [progress])
+}
 
 export interface UseDrawerOverlayMotionParams {
   inline: boolean
@@ -9,7 +102,6 @@ export interface UseDrawerOverlayMotionParams {
   dismissible: boolean
   immediateMount: boolean
   drawerWidth: number
-  closedTranslateX: number
   gate: StoreGate
   onClose: () => void
   onUnlockDismissible?: () => void
@@ -18,6 +110,8 @@ export interface UseDrawerOverlayMotionParams {
   bodyResetRef: RefObject<(() => void) | undefined>
   bodyBackRef: RefObject<(() => boolean) | undefined>
   dragActiveRef: RefObject<boolean>
+  motionController?: OverlayDrawerMotionController
+  draggingOpen?: boolean
 }
 
 export function useDrawerOverlayMotion({
@@ -26,7 +120,6 @@ export function useDrawerOverlayMotion({
   dismissible,
   immediateMount,
   drawerWidth,
-  closedTranslateX,
   gate,
   onClose,
   onUnlockDismissible,
@@ -35,18 +128,21 @@ export function useDrawerOverlayMotion({
   bodyResetRef,
   bodyBackRef,
   dragActiveRef,
+  motionController,
+  draggingOpen = false,
 }: UseDrawerOverlayMotionParams) {
   const initialOpen = !inline && open
-  const translateX = useRef(new Animated.Value(initialOpen && immediateMount ? 0 : closedTranslateX)).current
-  const overlayOpacity = useRef(new Animated.Value(initialOpen && immediateMount ? 1 : 0)).current
+  const fallbackController = useOverlayDrawerMotionController(initialOpen && immediateMount ? 1 : 0)
+  const controller = motionController ?? fallbackController
+  const reduceMotion = useReduceMotion()
+  const reduceMotionRef = useRef(reduceMotion)
+  reduceMotionRef.current = reduceMotion
   const hasSettledOpenRef = useRef(initialOpen && immediateMount)
-  const dragStartX = useRef(0)
+  const dragStartProgressRef = useRef(1)
+  const touchStartXRef = useRef<number | undefined>(undefined)
+  const preGrantDxRef = useRef(0)
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
-  const animSeq = useRef(0)
-  const currentAnim = useRef<Animated.CompositeAnimation | null>(null)
-  const gestureSeq = useRef(0)
-  const dragReady = useRef(false)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const stableOnClose = useCallback(() => {
@@ -56,8 +152,10 @@ export function useDrawerOverlayMotion({
   dismissibleRef.current = dismissible
   const openRef = useRef(open)
   openRef.current = open
-  const closedTranslateXRef = useRef(closedTranslateX)
-  closedTranslateXRef.current = closedTranslateX
+  const drawerWidthRef = useRef(drawerWidth)
+  drawerWidthRef.current = drawerWidth
+  const draggingOpenRef = useRef(draggingOpen)
+  draggingOpenRef.current = draggingOpen
   const onUnlockDismissibleRef = useRef(onUnlockDismissible)
   onUnlockDismissibleRef.current = onUnlockDismissible
   const pendingUnlockRef = useRef(false)
@@ -86,12 +184,9 @@ export function useDrawerOverlayMotion({
 
   useEffect(() => () => {
     cancelReleaseFreeze()
-    animSeq.current++
-    currentAnim.current?.stop()
-    currentAnim.current = null
   }, [cancelReleaseFreeze])
 
-  const smoothClose = useCallback((force = false, unlockOnComplete = false) => {
+  const smoothClose = useCallback((force = false, unlockOnComplete = false, vx = 0) => {
     if (!shouldAllowDrawerClose({
       inline,
       open: openRef.current,
@@ -105,33 +200,30 @@ export function useDrawerOverlayMotion({
     closingRef.current = true
     setClosing(true)
     if (unlockOnComplete) pendingUnlockRef.current = true
-    gestureSeq.current++
-    dragReady.current = false
-    const seq = ++animSeq.current
-    currentAnim.current?.stop()
-
-    const anim = Animated.parallel([
-      Animated.timing(translateX, { toValue: closedTranslateXRef.current, duration: 200, useNativeDriver: true }),
-      Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
-    ])
-    currentAnim.current = anim
-    anim.start(({ finished }) => {
-      if (seq !== animSeq.current) return
-      if (!finished) {
-        translateX.setValue(closedTranslateXRef.current)
-        overlayOpacity.setValue(0)
-      }
-      currentAnim.current = null
-      hasSettledOpenRef.current = false
-      closingRef.current = false
-      setClosing(false)
-      if (pendingUnlockRef.current) {
-        pendingUnlockRef.current = false
-        onUnlockDismissibleRef.current?.()
-      }
-      onCloseRef.current()
-    })
-  }, [inline, translateX, overlayOpacity, cancelReleaseFreeze])
+    controller.clearOpenTransitionActive()
+    const duration = resolveDrawerSettleDuration(
+      controller.getProgress(),
+      0,
+      vx,
+      drawerWidthRef.current,
+      reduceMotionRef.current,
+    )
+    controller.animateTo(
+      0,
+      { duration, easing: Easing.bezier(...easingCurve('expand')) },
+      finished => {
+        if (!finished) controller.setProgress(0)
+        hasSettledOpenRef.current = false
+        closingRef.current = false
+        setClosing(false)
+        if (pendingUnlockRef.current) {
+          pendingUnlockRef.current = false
+          onUnlockDismissibleRef.current?.()
+        }
+        onCloseRef.current()
+      },
+    )
+  }, [inline, controller, cancelReleaseFreeze])
 
   const handleBackdropPress = useCallback(() => {
     smoothClose()
@@ -144,72 +236,63 @@ export function useDrawerOverlayMotion({
       return
     }
     if (!open) {
+      if (draggingOpenRef.current) {
+        skippedInitialHiddenRef.current = false
+        return
+      }
       if (skippedInitialHiddenRef.current) {
         skippedInitialHiddenRef.current = false
         return
       }
-      animSeq.current++
       cancelReleaseFreeze()
-      currentAnim.current?.stop()
-      currentAnim.current = null
+      controller.clearOpenTransitionActive()
+      controller.stopAnimation()
       closingRef.current = false
       setClosing(false)
       pendingUnlockRef.current = false
       hasSettledOpenRef.current = false
-      gestureSeq.current++
-      dragReady.current = false
       dragActiveRef.current = false
-      translateX.setValue(closedTranslateXRef.current)
-      overlayOpacity.setValue(0)
+      touchStartXRef.current = undefined
+      preGrantDxRef.current = 0
+      controller.setProgress(0)
       bodyResetRef.current?.()
       return
     }
     skippedInitialHiddenRef.current = false
-    const seq = ++animSeq.current
-    currentAnim.current?.stop()
-    currentAnim.current = null
     closingRef.current = false
     setClosing(false)
-    if (immediateMount || hasSettledOpenRef.current) {
-      translateX.setValue(0)
-      overlayOpacity.setValue(1)
+    if (controller.claimOpenTransition()) {
       hasSettledOpenRef.current = true
       return
     }
-    translateX.setValue(closedTranslateXRef.current)
-    overlayOpacity.setValue(0)
-    const anim = Animated.parallel([
-      Animated.timing(translateX, { toValue: 0, duration: 220, useNativeDriver: true }),
-      Animated.timing(overlayOpacity, { toValue: 1, duration: 220, useNativeDriver: true }),
-    ])
-    currentAnim.current = anim
-    let stoppedByCleanup = false
-    anim.start(({ finished }) => {
-      if (stoppedByCleanup || seq !== animSeq.current) return
-      if (!finished) {
-        translateX.setValue(0)
-        overlayOpacity.setValue(1)
-      }
-      currentAnim.current = null
+    controller.stopAnimation()
+    if (immediateMount || hasSettledOpenRef.current) {
+      controller.setProgress(1)
       hasSettledOpenRef.current = true
-    })
+      return
+    }
+    const from = controller.getProgress()
+    const duration = resolveDrawerSettleDuration(
+      from,
+      1,
+      0,
+      drawerWidthRef.current,
+      reduceMotionRef.current,
+    )
+    const seq = controller.animateTo(
+      1,
+      { duration, easing: Easing.bezier(...easingCurve('expand')) },
+      finished => {
+        if (!finished) controller.setProgress(1)
+        hasSettledOpenRef.current = true
+      },
+    )
     return () => {
-      stoppedByCleanup = true
-      if (currentAnim.current === anim) {
-        anim.stop()
-        currentAnim.current = null
+      if (controller.currentAnimSeq() === seq) {
+        controller.stopAnimation()
       }
     }
-  }, [inline, open, immediateMount, translateX, overlayOpacity, cancelReleaseFreeze, bodyResetRef, dragActiveRef])
-
-  const prevClosedTranslateXRef = useRef(closedTranslateX)
-  useEffect(() => {
-    if (prevClosedTranslateXRef.current === closedTranslateX) return
-    prevClosedTranslateXRef.current = closedTranslateX
-    if (!inline && !openRef.current && !closingRef.current) {
-      translateX.setValue(closedTranslateX)
-    }
-  }, [inline, closedTranslateX, translateX])
+  }, [inline, open, immediateMount, controller, cancelReleaseFreeze, bodyResetRef, dragActiveRef])
 
   useEffect(() => {
     if (closeRef === undefined) return
@@ -246,81 +329,134 @@ export function useDrawerOverlayMotion({
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_e, g) => (!inline && openRef.current && dismissibleRef.current && !closingRef.current && !dragActiveRef.current ? shouldStartSwipeLeftToClose(g) : false),
-        onMoveShouldSetPanResponderCapture: (_e, g) => (!inline && openRef.current && dismissibleRef.current && !closingRef.current && !dragActiveRef.current ? shouldStartSwipeLeftToClose(g) : false),
+        onStartShouldSetPanResponderCapture: e => {
+          const pageX = e.nativeEvent?.pageX
+          touchStartXRef.current = Number.isFinite(pageX) ? pageX : undefined
+          preGrantDxRef.current = 0
+          return false
+        },
+        onMoveShouldSetPanResponder: (e, g) => {
+          if (touchStartXRef.current === undefined) {
+            const inferredStart = resolveSwipeStartX(undefined, e.nativeEvent?.pageX, g.dx)
+            if (Number.isFinite(inferredStart)) touchStartXRef.current = inferredStart
+          }
+          return (
+            !inline
+            && openRef.current
+            && dismissibleRef.current
+            && !closingRef.current
+            && !dragActiveRef.current
+              ? shouldStartSwipeLeftToClose(g)
+              : false
+          )
+        },
+        onMoveShouldSetPanResponderCapture: (e, g) => {
+          if (touchStartXRef.current === undefined) {
+            const inferredStart = resolveSwipeStartX(undefined, e.nativeEvent?.pageX, g.dx)
+            if (Number.isFinite(inferredStart)) touchStartXRef.current = inferredStart
+          }
+          return (
+            !inline
+            && openRef.current
+            && dismissibleRef.current
+            && !closingRef.current
+            && !dragActiveRef.current
+              ? shouldStartSwipeLeftToClose(g)
+              : false
+          )
+        },
         onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
+        onPanResponderGrant: (e, g) => {
           if (closingRef.current || !openRef.current) return
-          animSeq.current++
-          currentAnim.current?.stop()
-          const seq = ++gestureSeq.current
-          dragReady.current = false
-          translateX.stopAnimation(value => {
-            if (seq !== gestureSeq.current || closingRef.current || !openRef.current) return
-            dragStartX.current = value
-            dragReady.current = true
-          })
+          controller.clearOpenTransitionActive()
+          controller.stopAnimation()
+          const grantX = Number.isFinite(g.x0) && g.x0 !== 0 ? g.x0 : e.nativeEvent?.pageX
+          const preGrantDx = computePreGrantDx(touchStartXRef.current, grantX, g.dx, 'left')
+          preGrantDxRef.current = preGrantDx
+          dragStartProgressRef.current = controller.getProgress()
+          controller.setProgress(
+            computeDragProgress(dragStartProgressRef.current, preGrantDx, drawerWidthRef.current),
+          )
         },
         onPanResponderMove: (_e, g) => {
-          if (closingRef.current || !openRef.current || !dragReady.current) return
-          const next = clampDrawerTranslate(dragStartX.current + g.dx, drawerWidth)
-          translateX.setValue(next)
-          overlayOpacity.setValue(Math.max(0, 1 + next / drawerWidth))
+          if (closingRef.current || !openRef.current) return
+          controller.setProgress(
+            computeDragProgress(
+              dragStartProgressRef.current,
+              preGrantDxRef.current + g.dx,
+              drawerWidthRef.current,
+            ),
+          )
         },
         onPanResponderRelease: (_e, g) => {
+          const totalDx = preGrantDxRef.current + g.dx
+          touchStartXRef.current = undefined
+          preGrantDxRef.current = 0
           if (closingRef.current || !openRef.current) return
-          if (shouldConfirmSwipeLeftClose({ dx: g.dx, dy: g.dy, x0: g.x0, vx: g.vx })) {
-            smoothClose()
+          const finalProgress = computeDragProgress(
+            dragStartProgressRef.current,
+            totalDx,
+            drawerWidthRef.current,
+          )
+          controller.setProgress(finalProgress)
+          if (shouldCommitDrawerClose(finalProgress, g.vx)) {
+            smoothClose(false, false, g.vx)
           } else {
-            const seq = ++animSeq.current
-            currentAnim.current?.stop()
-            const anim = Animated.parallel([
-              Animated.spring(translateX, { toValue: 0, bounciness: 0, speed: 18, useNativeDriver: true }),
-              Animated.timing(overlayOpacity, { toValue: 1, duration: 160, useNativeDriver: true }),
-            ])
-            currentAnim.current = anim
-            anim.start(({ finished }) => {
-              if (!finished || seq !== animSeq.current) return
-              currentAnim.current = null
-            })
+            const duration = resolveDrawerSettleDuration(
+              finalProgress,
+              1,
+              g.vx,
+              drawerWidthRef.current,
+              reduceMotionRef.current,
+            )
+            controller.animateTo(1, { duration, easing: Easing.bezier(...easingCurve('expand')) })
           }
         },
+        onPanResponderTerminate: () => {
+          touchStartXRef.current = undefined
+          preGrantDxRef.current = 0
+          if (closingRef.current || !openRef.current) return
+          const current = controller.getProgress()
+          const duration = resolveDrawerSettleDuration(
+            current,
+            1,
+            0,
+            drawerWidthRef.current,
+            reduceMotionRef.current,
+          )
+          controller.animateTo(1, { duration, easing: Easing.bezier(...easingCurve('expand')) })
+        },
       }),
-    [inline, drawerWidth, translateX, overlayOpacity, smoothClose, dragActiveRef],
+    [inline, controller, smoothClose, dragActiveRef],
   )
 
-  const touchSwipeStartRef = useRef<{ x0: number; y0: number; t0: number } | undefined>(undefined)
-  const drawerTouchProps = useMemo(() => ({
-    ...panResponder.panHandlers,
-    onTouchStart: (e: { nativeEvent: { pageX: number; pageY: number } }) => {
-      touchSwipeStartRef.current = { x0: e.nativeEvent.pageX, y0: e.nativeEvent.pageY, t0: Date.now() }
-    },
-    onTouchEnd: (e: { nativeEvent: { pageX: number; pageY: number } }) => {
-      const start = touchSwipeStartRef.current
-      touchSwipeStartRef.current = undefined
-      if (start === undefined || inline || !openRef.current || !dismissibleRef.current || closingRef.current || dragActiveRef.current) return
-      const dx = e.nativeEvent.pageX - start.x0
-      const dy = e.nativeEvent.pageY - start.y0
-      const dt = Math.max(16, Date.now() - start.t0)
-      const vx = dx / dt
-      if (
-        shouldStartSwipeLeftToClose({ dx, dy, x0: start.x0 })
-        && shouldConfirmSwipeLeftClose({ dx, dy, x0: start.x0, vx })
-      ) {
-        smoothClose()
-      }
-    },
-  }), [panResponder, inline, smoothClose, dragActiveRef])
+  const translateX = useMemo(
+    () => controller.progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [-drawerWidth, 0],
+      extrapolate: 'clamp',
+    }),
+    [controller.progress, drawerWidth],
+  )
+  const overlayOpacity = controller.progress
+  const hostOpacity = useMemo(
+    () => controller.progress.interpolate({
+      inputRange: [0, 0.001, 1],
+      outputRange: [0, 1, 1],
+      extrapolate: 'clamp',
+    }),
+    [controller.progress],
+  )
 
   return {
     translateX,
     overlayOpacity,
+    hostOpacity,
     closing,
     stableOnClose,
     releaseFreeze,
     smoothClose,
     handleBackdropPress,
-    drawerTouchProps,
+    drawerTouchProps: panResponder.panHandlers,
   }
 }

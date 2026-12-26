@@ -2,6 +2,15 @@
   "name": "capability-negotiation",
   "cases": [
     {
+      "name": "legacy-gateway-keeps-webrtc-without-host-prefetch",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["transport.p2p", "transport.ice.prefetch.v1"],
+        "supported": ["transport.p2p"]
+      },
+      "expect": { "accepted": true, "value": ["transport.p2p"] }
+    },
+    {
       "name": "legacy-harness-client-selects-carrier-without-archive-filter",
       "operation": "selectCapabilities",
       "input": {

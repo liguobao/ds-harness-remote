@@ -66,10 +66,10 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
 
   // Opening the sheet quietly refreshes presence so the status dots are current.
   useEffect(() => {
-    if (!visible) return
+    if (!visible || initialConnectingDevice) return
     if (useAppStore.getState().refreshing) return
-    void refreshDevices()
-  }, [visible, refreshDevices])
+    void refreshDevices('auto')
+  }, [visible, initialConnectingDevice, refreshDevices])
 
   return (
     <SheetModal
@@ -86,14 +86,14 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
             <View style={styles.headerActions}>
               {refreshing
                 ? <ActivityIndicator size='small' color={colors.muted} style={{ marginHorizontal: 8 }} />
-                : <IconButton label={strings.common.refresh} icon={RefreshCw} disabled={busy} onPress={() => void refreshDevices()} />}
+                : <IconButton label={strings.common.refresh} icon={RefreshCw} disabled={busy} onPress={() => void refreshDevices('force')} />}
               <IconButton label={strings.common.close} icon={X} onPress={dismiss} />
             </View>
           </View>
           {error !== undefined && connectingDevice === undefined && (
             <ErrorBanner
               message={error}
-              onRetry={() => void refreshDevices()}
+              onRetry={() => void refreshDevices('force')}
               onDismiss={clearError}
               style={styles.errorBanner}
             />

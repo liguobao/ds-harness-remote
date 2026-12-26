@@ -1,5 +1,22 @@
 import type { Translate } from '../client-locale.js'
+import type { OAuthProviderInfo } from '../server-api.js'
 import type { ClientReact, OAuthQrSession } from './types.js'
+
+export function orderedQrProviders(items: OAuthProviderInfo[], preferred?: string): OAuthProviderInfo[] {
+  const order = preferred === 'zhihu'
+    ? ['zhihu', 'qq', 'github', 'google', 'dsbot']
+    : ['google', 'github', 'zhihu', 'qq', 'dsbot']
+  const rank = (id: string): number => order.includes(id) ? order.indexOf(id) : order.length
+  return items.filter(item => item.qrStartUrl != null).sort((a, b) => rank(a.id) - rank(b.id))
+}
+
+export function qrLoginTabs(providers: OAuthProviderInfo[], pairingAvailable: boolean): (OAuthProviderInfo | 'device_pairing')[] {
+  if (!pairingAvailable) return providers
+  const tabs: (OAuthProviderInfo | 'device_pairing')[] = [...providers]
+  const bot = providers.findIndex(provider => provider.id === 'dsbot')
+  tabs.splice(bot < 0 ? tabs.length : bot, 0, 'device_pairing')
+  return tabs
+}
 
 export interface LoginTabTarget {
   id: string

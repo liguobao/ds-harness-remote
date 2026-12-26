@@ -50,6 +50,18 @@ describe('Android Bot client authority', () => {
     } })))
   })
 
+  it('routes messages from a snapshot without an agent list only to known targets', () => {
+    const state = parseBotState({ ...botState(), btwCards: {} })
+    Reflect.deleteProperty(state, 'agents')
+    expect(botMessageRequest(state, 'bot', '选择选项 A')).toEqual({
+      endpoint: 'send', payload: { sessionId: 'bot', text: '选择选项 A' },
+    })
+    expect(botMessageRequest(state, 'bot', '/btw 这是一个旁注提问')).toEqual({
+      endpoint: 'btw', payload: { sessionId: 'bot', text: '这是一个旁注提问' },
+    })
+    expect(() => botMessageRequest(state, 'unlisted', 'hello')).toThrow()
+  })
+
   it('claims side questions without ever falling back to a queued prompt', async () => {
     await runScenarios([
       { name: 'aside', draft: '/btw progress?', target: 'bot', supported: true, endpoint: 'btw', text: 'progress?' },

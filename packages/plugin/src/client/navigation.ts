@@ -1,4 +1,4 @@
-import type { RemoteStatus, RemoteWorkspaceSelection, WorkspacesClientServiceLike } from './types.js'
+import type { RemoteWorkspaceSelection, WorkspacesClientServiceLike } from './types.js'
 
 export const pendingWorkspaceSelectionKey = 'dsh-remote:pending-workspace-selection'
 
@@ -8,7 +8,7 @@ export function mergePendingWorkspaceSelection(
   stored: RemoteWorkspaceSelection | undefined,
 ): RemoteWorkspaceSelection | undefined {
   if (host === undefined) return stored
-  if (host.exact || stored === undefined) return host
+  if (stored === undefined) return host
   if (host.targetDeviceId !== stored.targetDeviceId || host.workspaceId !== stored.workspaceId) return host
   if (host.backend !== undefined && stored.backend !== undefined && host.backend !== stored.backend) return host
   if (typeof stored.sessionId !== 'string' || stored.sessionId.length === 0) return host
@@ -43,18 +43,4 @@ export function storedWorkspaceSelection(): RemoteWorkspaceSelection | undefined
 
 export function workspacesReady(snapshot: ReturnType<WorkspacesClientServiceLike['list']['getSnapshot']>): boolean {
   return snapshot.baselinesReady === true || snapshot.phase === 'ready'
-}
-
-/** A global Session catalog alone does not establish membership of the selected Workspace. */
-export function exactSessionReady(pending: RemoteWorkspaceSelection, scope: string | undefined,
-  status: RemoteStatus, workspaces: ReturnType<WorkspacesClientServiceLike['list']['getSnapshot']>,
-  sessions: readonly string[]): boolean {
-  const current = status.workspaceSelection
-  return !!scope && status.agentScope === scope && status.mode === 'remote' && status.connected === true
-    && status.target?.deviceId === pending.targetDeviceId && status.backend === pending.backend
-    && current?.exact === true && current.targetDeviceId === pending.targetDeviceId
-    && current.backend === pending.backend && current.workspaceId === pending.workspaceId
-    && !!pending.sessionId && current.sessionId === pending.sessionId && sessions.includes(pending.sessionId)
-    && workspacesReady(workspaces)
-    && workspaces.items.find(w => w.workspaceId === pending.workspaceId)?.sessionIds?.includes(pending.sessionId) === true
 }

@@ -125,11 +125,44 @@ export function filterVisibleAcpCatalog<W extends WorkspaceView, S extends Remot
 }
 
 interface AcpCatalogRpcClient {
+  supportsSessionListPagination?(): boolean
   call(method: string, params?: Record<string, unknown>): Promise<unknown>
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// OpenCode prunes absent sessions on merge. Only publish a complete directory.
+// Each offset can trigger another native scan, so bound the work per directory.
+async function collectOpenCodePages(
+  client: AcpCatalogRpcClient,
+  params: { backend: string; path: string; limit: number },
+  first: unknown,
+  stopped: () => boolean,
+) {
+  if (!isObjectRecord(first)) throw new Error('Invalid OpenCode session catalog.')
+  const items = new Map<string, Record<string, unknown>>()
+  let offset = 0
+  let page: unknown = first
+  const maxPages = 100
+  for (let index = 0; index < maxPages; index++) {
+    if (!isObjectRecord(page) || !Array.isArray(page.items) || page.items.length > params.limit
+      || typeof page.hasMore !== 'boolean') break
+    const previousSize = items.size
+    for (const row of page.items) {
+      if (!isObjectRecord(row) || typeof row.conversationId !== 'string' || !row.conversationId) {
+        throw new Error('Invalid OpenCode session row.')
+      }
+      if (!items.has(row.conversationId)) items.set(row.conversationId, row)
+    }
+    if (items.size === previousSize && (page.hasMore || page.items.length > 0)) break
+    if (!page.hasMore) return { ...first, items: [...items.values()] }
+    if (index + 1 === maxPages || stopped()) break
+    offset += page.items.length
+    page = await client.call('dsh/sessionList', { ...params, offset, prewarm: false })
+  }
+  throw new Error('Incomplete OpenCode session catalog.')
 }
 
 /** Shared ACP workspace+session catalog loader with delete-tombstone suppression and stale-dir resilience. */
@@ -167,16 +200,18 @@ export async function loadAcpDirectoryCatalog(spec: {
       if (index >= entries.length) return
       const [key, workspace] = entries[index]!
       const isWarm = workspace.path === spec.warmPath || key === warmKey
+      let receivedFirstPage = false
       try {
-        results[index] = { value: await spec.client.call('dsh/sessionList', {
-          backend: spec.backend,
-          path: workspace.path,
-          limit: 100,
-          prewarm: isWarm,
-        }) }
+        const paged = spec.backend === 'opencode' && spec.client.supportsSessionListPagination?.() === true
+        const params = { backend: spec.backend, path: workspace.path, limit: 100, prewarm: isWarm }
+        const first = await spec.client.call('dsh/sessionList', paged ? { ...params, offset: 0 } : params)
+        receivedFirstPage = true
+        results[index] = { value: paged
+          ? await collectOpenCodePages(spec.client, params, first, () => failed)
+          : first }
       } catch (error) {
         // Keep stale remembered directories selectable for deletion.
-        if (!isWarm && isMissingHostDirectoryError(error)) {
+        if (!receivedFirstPage && !isWarm && isMissingHostDirectoryError(error)) {
           results[index] = { missing: true }
           continue
         }

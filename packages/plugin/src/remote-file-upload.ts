@@ -1,29 +1,29 @@
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import { z } from 'zod'
 import { BINARY_UPLOAD_CHUNK_BYTES } from '@ds-harness-remote/protocol'
 
-type UploadFeatures = { binaryUpload?: boolean; memberRelayUpload?: boolean }
+type UploadFeatures = { binaryUpload?: boolean; memberRelayUpload?: boolean; maxUploadBytes?: number }
 const CHUNK = 64 * 1024
 
 type UploadClient = Pick<RemoteClientCore, 'rpc'> & Partial<Pick<RemoteClientCore, 'getStats'>>
 type UploadOutcome =
   | { status: 'accepted'; name: string; path: string; bytes: number }
   | { status: 'rejected' | 'unknown' }
-export type WorkspaceUploadOutcome = UploadOutcome
 
 /** Reuses the dedicated connection-owned uploader, never a filesystem RPC. */
 export async function uploadRemoteFile(client: UploadClient, sessionId: string,
-  localPath: string, name: string, signal: AbortSignal, assertCurrent: () => void, features: UploadFeatures = {}): Promise<UploadOutcome> {
+  localPath: string, name: string, signal: AbortSignal, assertCurrent: () => void, features: UploadFeatures = {},
+  expected?: Pick<Stats, 'dev' | 'ino' | 'size'>): Promise<UploadOutcome> {
   let file: FileHandle | undefined
   try {
     file = await open(localPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
     const handle = file
     const before = await handle.stat()
-    if (!before.isFile()) return { status: 'rejected' }
+    if (!before.isFile() || (expected && (before.dev !== expected.dev || before.ino !== expected.ino || before.size !== expected.size))) return { status: 'rejected' }
     return await uploadWorkspaceSource(client, sessionId, name, before.size, signal, assertCurrent, features, async (offset, length) => {
       const buffer = Buffer.alloc(length)
       const read = await handle.read(buffer, 0, length, offset)
@@ -41,21 +41,15 @@ export async function uploadRemoteFile(client: UploadClient, sessionId: string,
   }
 }
 
-/** Structured outcome variant for callers that must distinguish `unknown` from `rejected`. */
-export function uploadRemoteBufferOutcome(client: UploadClient, sessionId: string, name: string,
-  data: Uint8Array, signal: AbortSignal, assertCurrent: () => void, features: UploadFeatures = {}): Promise<WorkspaceUploadOutcome> {
-  return uploadWorkspaceSource(client, sessionId, name, data.byteLength, signal, assertCurrent, features,
-    (offset, size) => data.subarray(offset, offset + size))
-}
-
 /** Desktop browser input already arrives as bytes. */
 export async function uploadRemoteBuffer(client: UploadClient, sessionId: string, name: string,
   data: Uint8Array, signal: AbortSignal, assertCurrent: () => void, features: UploadFeatures = {}) {
-  const result = await uploadRemoteBufferOutcome(client, sessionId, name, data, signal, assertCurrent, features)
+  const result = await uploadWorkspaceSource(client, sessionId, name, data.byteLength, signal, assertCurrent, features,
+    (offset, size) => data.subarray(offset, offset + size))
   if (result.status === 'accepted') return result
   throw new Error(result.status === 'unknown'
     ? 'The upload result is uncertain. Check the remote workspace before retrying.'
-    : 'The file could not be uploaded to the selected CodeX workspace.')
+    : 'The file could not be uploaded to the selected remote workspace.')
 }
 
 async function uploadWorkspaceSource(client: UploadClient, sessionId: string, name: string,
@@ -72,7 +66,7 @@ async function uploadWorkspaceSource(client: UploadClient, sessionId: string, na
   const check = () => {
     signal.throwIfAborted()
     assertCurrent()
-    if (totalBytes > workspaceUploadMaxBytes(client.getStats?.().mode, features.memberRelayUpload)) throw new Error('UPLOAD_TRANSPORT_LIMIT')
+    if (totalBytes > workspaceUploadMaxBytes(client.getStats?.().mode, features.memberRelayUpload, features.maxUploadBytes)) throw new Error('UPLOAD_TRANSPORT_LIMIT')
   }
   const call = async (method: string, params: object) => {
     check()
@@ -115,6 +109,9 @@ async function uploadWorkspaceSource(client: UploadClient, sessionId: string, na
     committing = true
     const result = z.object({ name: z.string().min(1), path: z.string().min(1), bytes: z.literal(totalBytes) })
       .parse(await call('workspace.upload.commit', scope))
+    if (result.path !== './' + result.name || /[/\\\x00-\x1f]/u.test(result.name) || result.name === '.' || result.name === '..') {
+      throw new Error('UPLOAD_INVALID_RECEIPT')
+    }
     return { status: 'accepted', ...result }
   } catch {
     await Promise.all(pending)

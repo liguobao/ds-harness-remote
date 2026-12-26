@@ -18,6 +18,7 @@ import {
   CODEX_IMAGE_ATTACHMENT_PREFIX,
   codexImageLimitsProjection,
   codexPermissionsProjection,
+  isCodexPermissionPreset,
   sessionIdFromAddress,
 } from './virtual-contract.js'
 import type { CodexNativeHistoryPage, NativeEvent, ProjectedNativeEvent, ToolEventView } from './virtual-history.js'
@@ -26,11 +27,13 @@ import {
   appendBoundedText,
   commandText,
   fileChangeSummary,
+  isAssistantItem,
   isSurfaceEvent,
   isToolItemType,
   itemEvents,
   itemText,
   sanitizedFileChanges,
+  shiftHistoryPage,
   toolResultContentReplacement,
   toolResultEvent,
 } from './virtual-history.js'
@@ -63,6 +66,8 @@ export interface CodexLiveProjectionContext {
   readonly pendingApprovals: Map<string, PendingApproval>
   readonly emitApproval: (input: { eventId: string; agentId: string; request: JsonRecord; }) => void
   readonly imageAttachments: Map<string, CodexImageAttachmentEntry>
+  readonly openJournal: (threadId: string, cursor: number) => number
+  readonly advanceJournal: (threadId: string, seq: number) => void
   readonly invalidateThreadHistory?: (threadId: string) => void
 }
 
@@ -98,7 +103,22 @@ export class CodexLiveProjection {
       throw error
     })
     const directoryPromise = this.context.models(signal).catch(() => undefined)
-    const [history, directory] = await Promise.all([historyPromise, directoryPromise])
+    const [page, directory] = await Promise.all([historyPromise, directoryPromise])
+    signal.throwIfAborted()
+    const hint = page.lastConfirmedPermissionPreset
+    if (page.permissionPreset === null && typeof hint === 'string' && isCodexPermissionPreset(hint)
+      && !page.activeTurnId && !page.goalActive && this.context.permissionSelection(sessionId) === undefined) {
+      // Only opening a conversation can restore a released thread. Plain history stays read-only.
+      const result = await this.context.client.request('thread/resume', { threadId, restoreLastConfirmed: true }, signal)
+        .catch(() => undefined)
+      signal.throwIfAborted()
+      const confirmed = codexPermissionPresetFromResponse(result)
+      if (confirmed && !this.context.closed) {
+        this.context.invalidateThreadHistory?.(threadId)
+        this.context.setPermissionSelection(sessionId, confirmed)
+      }
+    }
+    const history = shiftHistoryPage(page, this.context.openJournal(threadId, page.cursor))
     const queue = new AsyncValueQueue(signal)
     const follow: FollowState = {
       sessionId,
@@ -106,6 +126,7 @@ export class CodexLiveProjection {
       queue,
       nextSeq: history.cursor + 1,
       turn: history.nextTurn,
+      step: 1,
       stepOpen: history.activeTurnId !== undefined,
       goalActive: history.goalActive,
       startedItems: new Set(),
@@ -120,6 +141,27 @@ export class CodexLiveProjection {
       pendingToolImages: [],
       requestId: this.context.pendingRequestIds.get(sessionId),
       ...(history.activeTurnId === undefined ? {} : { activeTurnId: history.activeTurnId }),
+    }
+    if (follow.stepOpen) {
+      for (const { event } of history.records) {
+        const data = record(event.data)
+        if (data.turn !== follow.turn) continue
+        follow.step = integer(data.step) ?? follow.step
+        if (event.type === 'tool/result') {
+          const callId = string(record(record(data.message).source).callId)
+          if (callId !== undefined) {
+            follow.startedItems.add(callId)
+            follow.liveToolResultSeq.set(callId, event.seq)
+          }
+        }
+        if (event.type !== 'assistant/message') continue
+        // A completed step's tools may be repeated in turn/completed. Only
+        // the open step can still have a partial result to replace.
+        for (const id of follow.liveToolResultSeq.keys()) follow.completedItems.add(id)
+        follow.liveToolResultSeq.clear()
+        if (follow.stepMessageId !== undefined) follow.completedItems.add(follow.stepMessageId)
+        follow.stepMessageId = string(record(data.message).id)
+      }
     }
     this.context.follows.add(follow)
     queue.push({
@@ -157,7 +199,10 @@ export class CodexLiveProjection {
         signal.throwIfAborted()
         throw new Error(streamClosedBeforeReady ? 'The CodeX remote stream closed before ready.' : 'The CodeX virtual Harness is closed.')
       }
-      follow.close = () => stream.close()
+      follow.close = () => {
+        this.invalidateReleasedPermission(follow)
+        return stream.close()
+      }
       if (follow.goalActive) this.context.emitRemoteEvent('api-session/status', [sessionId, true])
       void this.context.refreshAndPublishWorkspaces().catch(() => undefined)
     } catch (error) {
@@ -184,6 +229,7 @@ export class CodexLiveProjection {
       return
     }
     if (frame.method === 'thread/settings/updated') {
+      this.context.invalidateThreadHistory?.(follow.threadId)
       const preset = codexPermissionPresetFromResponse(params)
       this.context.setPermissionSelection(follow.sessionId, preset)
       return
@@ -209,6 +255,10 @@ export class CodexLiveProjection {
       return
     }
     this.context.invalidateThreadHistory?.(follow.threadId)
+    if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
+      this.context.setPermissionSelection(follow.sessionId, undefined)
+      return
+    }
     if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
       follow.goalActive = params.goalActive
       this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive || follow.stepOpen])
@@ -231,6 +281,7 @@ export class CodexLiveProjection {
           this.context.nextProjectionSeq(),
         )
       }
+      if (follow.stepOpen && follow.activeTurnId !== undefined && turn.id === follow.activeTurnId) return
       this.endAssistantAttempt(follow, { kind: 'abandoned' })
       this.resetLiveTurn(follow)
       follow.turn += 1
@@ -238,7 +289,7 @@ export class CodexLiveProjection {
       follow.requestId = this.context.pendingRequestIds.get(follow.sessionId)
       follow.stepOpen = true
       this.pushEvent(follow, 'turn/start', { turn: follow.turn })
-      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: 1 })
+      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: follow.step })
       this.context.emitRemoteEvent('api-session/status', [follow.sessionId, true])
       for (const item of array(turn.items)) this.acceptCompletedItem(follow, record(item), false)
       return
@@ -406,7 +457,7 @@ export class CodexLiveProjection {
       this.closeAllStreamBlocks(follow)
       if (follow.streamActive) this.finishStream(follow)
       this.endAssistantAttempt(follow, { kind: 'abandoned' })
-      this.pushEvent(follow, 'step/end', { turn: follow.turn, step: 1 })
+      this.pushEvent(follow, 'step/end', { turn: follow.turn, step: follow.step })
       follow.stepOpen = false
     }
     this.pushEvent(follow, 'turn/end', { turn: follow.turn, reason: turnEndReason(turn) })
@@ -423,15 +474,16 @@ export class CodexLiveProjection {
     if (follow.completedItems.has(itemId)) return
     const type = string(item.type)
     if (type === 'agentMessage' && !settleAssistant) return
+    if (isAssistantItem(type)) this.prepareAssistantStep(follow, itemId)
     follow.completedItems.add(itemId)
     this.closeItemStreamBlocks(follow, itemId, itemText(item))
-    if (type === 'agentMessage' && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow)
+    if (isAssistantItem(type) && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow)
     const supplementalImages = type === 'agentMessage' ? follow.pendingToolImages : []
     let assistantMessageSeq: number | undefined
     for (const event of itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
@@ -448,7 +500,8 @@ export class CodexLiveProjection {
         if (event.type === 'assistant/message') assistantMessageSeq = seq
       }
     }
-    if (type === 'agentMessage' && assistantMessageSeq !== undefined) {
+    if (assistantMessageSeq !== undefined) {
+      follow.stepMessageId = itemId
       this.endAssistantAttempt(follow, {
         kind: 'committed',
         eventType: 'assistant/message',
@@ -470,6 +523,7 @@ export class CodexLiveProjection {
     placement?: { replaceSeq: number },
   ): number {
     const seq = follow.nextSeq++
+    this.context.advanceJournal(follow.threadId, seq)
     const event: NativeEvent = {
       type,
       seq,
@@ -511,6 +565,16 @@ export class CodexLiveProjection {
     }
   }
 
+  private prepareAssistantStep(follow: FollowState, itemId: string): void {
+    if (follow.stepMessageId === undefined || follow.stepMessageId === itemId) return
+    follow.completedItems.add(follow.stepMessageId)
+    this.pushEvent(follow, 'step/end', { turn: follow.turn, step: follow.step })
+    follow.step += 1
+    follow.stepMessageId = undefined
+    follow.nextBlockIndex = 0
+    this.pushEvent(follow, 'step/start', { turn: follow.turn, step: follow.step })
+  }
+
   ensureStreamBlock(
     follow: FollowState,
     key: string,
@@ -519,6 +583,7 @@ export class CodexLiveProjection {
   ): StreamedBlock {
     const current = follow.streamedBlocks.get(key)
     if (current !== undefined) return current
+    this.prepareAssistantStep(follow, itemId)
     const block = { itemId, index: follow.nextBlockIndex++, kind, text: '' }
     follow.streamedBlocks.set(key, block)
     follow.streamActive = true
@@ -567,7 +632,7 @@ export class CodexLiveProjection {
 
   pushAssistantChunk(follow: FollowState, chunk: JsonRecord): void {
     if (this.context.sessionGeneration !== 'v3') {
-      this.pushEvent(follow, 'assistant/chunk', { turn: follow.turn, step: 1, chunk })
+      this.pushEvent(follow, 'assistant/chunk', { turn: follow.turn, step: follow.step, chunk })
       return
     }
     let attempt = follow.assistantAttempt
@@ -588,7 +653,7 @@ export class CodexLiveProjection {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
         },
       })
     }
@@ -639,7 +704,7 @@ export class CodexLiveProjection {
     const call = itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
@@ -653,7 +718,7 @@ export class CodexLiveProjection {
   emitToolResult(follow: FollowState, item: JsonRecord, resultText: string): void {
     const itemId = string(item.id)
     if (itemId === undefined) return
-    const result = toolResultEvent(item, follow.turn, 1, itemId, resultText)
+    const result = toolResultEvent(item, follow.turn, follow.step, itemId, resultText)
     this.pushToolResult(follow, itemId, result)
   }
 
@@ -671,6 +736,8 @@ export class CodexLiveProjection {
   }
 
   resetLiveTurn(follow: FollowState): void {
+    follow.step = 1
+    follow.stepMessageId = undefined
     follow.startedItems.clear()
     follow.completedItems.clear()
     follow.streamedBlocks.clear()
@@ -683,7 +750,15 @@ export class CodexLiveProjection {
     follow.pendingToolImages = []
   }
 
+  private invalidateReleasedPermission(follow: FollowState): void {
+    // Unsubscribing can unload the Thread without changing its catalog timestamp.
+    if (this.context.permissionSelection(follow.sessionId) !== undefined) {
+      this.context.invalidateThreadHistory?.(follow.threadId)
+    }
+  }
+
   closeFollowAfterRemoteStreamClosed(follow: FollowState): void {
+    this.invalidateReleasedPermission(follow)
     this.context.follows.delete(follow)
     follow.queue.close()
     this.context.emitRemoteEvent('api-session/status', [follow.sessionId, false])

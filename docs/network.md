@@ -58,6 +58,10 @@ Client 与 Host 通过 HTTPS 完成：
 - 受 membership 保护的 identity key 查询；
 - 按 `connectionId` 获取短期 ICE/TURN 配置。
 
+Android 和 iOS 优先调用 `GET /api/v1/device-directory`。仅当旧 Server 明确返回 HTTP 404 且错误码为 `METHOD_NOT_FOUND` 或 `NOT_FOUND` 时，改用 `GET /api/v1/devices` 和逐台详情，详情缺少在线状态时再查 presence。目录不完整或授权信息不一致时保留原目录和信任记录。同一账号的并发自动刷新共享进行中的请求，成功后 3 秒内打开切换面板或收件箱复用结果。手动刷新跳过复用。切换账号或变更设备时清除复用状态。打开自动连接进度面板不会再次请求目录。
+
+冷启动时，凭据与当前 Server、账号和 Client 匹配后，已在本机信任的目标可与目录请求并行建连。优先恢复范围匹配的会话，其次使用上次 Host，最后使用唯一可信 Host。此时不依据上次保存的在线状态，也不把本地记录发布为实时目录。深链接及无明确目标的启动仍等待目录。网关授权、Host 信任检查和 Noise 身份校验照常进行。目录确认撤销、密钥变化或云授权暂停会中止对应连接，目录超时或在线状态变化不会单独导致断线。
+
 生产 Server 必须使用 HTTPS；只有 localhost 开发环境允许 HTTP。Token 放在认证 header 或请求体中，不能进入 URL、日志或 WebRTC signaling。
 
 自建 Server 如果运行在企业内网的非标准地址段，可以通过 Host 配置 `httpServerAllowlist`
@@ -170,6 +174,16 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 这套自动降级主要覆盖**连接建立阶段**。已建立连接在 Wi-Fi/移动网络切换、休眠唤醒或 DataChannel 关闭后的无缝迁移仍在完善；当前安全行为是关闭受影响的 Remote connection，再新建 transport 与 Noise channel，而不是在结果未知时把同一个 mutation 静默重发到另一条路径。
 
+### Host 并行获取 ICE 配置
+
+首次连接按普通流程选路。最近 30 分钟内成功完成认证的 LAN 连接可为同一 Server、双端设备身份及成员关系提供一次快连提示。桌面 Client 只在当前实例内保留最多 64 条。移动端按账号隔离，在安全存储中仅保存时间戳，自动模式确认 Wi-Fi 或以太网时才使用。时钟回拨或提示过期时忽略提示。
+
+快连仍经过 Server 授权、Host 本地信任校验和 Noise IK。三方都支持且网关明确选中后，两端跳过 ICE 配置请求，直接用本地候选协商。探测期间不并行发起 TURN。诊断中的 `fastLan` 为 `hit` 表示命中，为 `miss` 表示重新按普通流程连接，缺省表示未启用。未命中后即使回退连上 LAN，也要等下一次普通 LAN 成功才恢复提示。800 ms 仅限制探测阶段，回退还需重新鉴权与选路。
+
+Host 与网关协商 `transport.ice.prefetch.v1` 后，Host 在发送 `connect.accepted` 后立即为当前 WebRTC 连接请求 ICE 配置，与 Client 的请求并行。收到 Offer 时复用这一请求。仅当预取返回 `404 CONNECTION_NOT_FOUND`，且 Offer 已到达同一条仍在协商的连接时，重新按原流程读取一次。旧网关继续在 Offer 到达后获取配置。仅 Relay 的连接不预取。关闭或改走 Relay 时取消未完成的请求。
+
+Client 诊断中的 `controlReadyMs`、`acceptedMs`、`rtcReadyMs` 分别记录从当前控制连接开始到 hello.ack、connect.accepted 和 DataChannel 就绪的累计毫秒数。`clientIceMs` 和 Host 侧的 `hostIceMs` 是各自获取配置的耗时，可能重叠。`noiseReadyMs` 从发送第一步握手计至校验完成。`totalMs` 从客户端开始拨号计至安全通道就绪，包含拨号准备和选路。未执行的阶段省略。
+
 ### Node WebRTC 运行时回退
 
 默认配置下，Host 在独立 Node 子进程中运行原生 WebRTC。子进程异常崩溃后，当前连接失败，同一插件实例的后续连接使用 werift，包括已缓存的连接工厂。正常关闭不会触发切换。若仅原生 DataChannel 发送抛错，Host 关闭受影响的连接，不重发数据，也不禁用原生后端。
@@ -258,6 +272,10 @@ Client 可以把当前模式显示为 `LAN`、`P2P`、`TURN`、`Relay` 或 `Disc
 这些诊断不得包含 token、私钥、Noise secret、Prompt、源码、工具输出或解密后的业务 payload。IP、candidate、连接时间和字节数本身仍属于敏感网络元数据，导出或上传日志前应脱敏。
 
 Android 和 iOS 的连接日志保留当前进程最近 500 条事件。排查恢复失败时，先看 `app-state` 与 `recovery` 的计划等待时间和定时器迟到时间，再看 `route` 的选路原因、实际网关 `gatewayHost` 和是否命中网关缓存 `gatewayCached`。`connect` 开始事件关联本次连接代次 `generation` 与拨号编号 `attempt`。这两个数字只在当前进程内有效，重试和健康检查事件中的 `attempt` 则是各自的尝试次数。
+
+冷启动的 `startup` 事件以应用导航器首次挂载为起点。`bootstrapMs` 包含本地设置和启动目录刷新，`autoConnectWaitMs` 记录进入自动连接界面的累计耗时，`startupToReadyMs` 记录连接就绪的累计耗时，不含原生启动和之后的历史消息加载。`devices` 中的 `credentialLoadMs` 包含等待凭据锁的时间，`directoryMs` 包含认证、目录请求和本地核对。`route` 中的 `gatewayResolveMs` 包含认证及网关缓存读取，`hostDescribeMs` 记录 Host 描述查询耗时。各项可能重叠，不能直接相加。
+
+独立 Relay 的 `handshake` 事件中，`relaySocketOpenMs` 记录创建 WebSocket 到打开的时间，`relayAttachMs` 记录从开始发送绑定请求到校验通过的时间。连接未完成时可结合 `relay-path` 判断停在哪一步。
 
 选中 Relay 后，`relay-path` 记录转发方式 `relayPath` 和端点 `relayHost`。独立节点（`node`）开始接入时记录 `starting`，校验 `relay.ready` 成功并完成传输选择后记录 `ready`。控制通道转发（`control`）直接记录 `ready`，端点与网关相同。LAN、P2P 或 TURN 成功时不会记录备用 Relay。传输就绪后，还要看 `connect` 和 `route` 是否就绪。
 

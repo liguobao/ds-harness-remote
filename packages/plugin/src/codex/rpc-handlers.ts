@@ -7,6 +7,7 @@ import {
 } from '../virtual-history-pagination.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import { CODEX_THREAD_LIST_SOURCE_KINDS } from './thread-pages.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
 import { findImageBlock, findProjectedImageAttachment, type CodexHistoryReader } from './history-reader.js'
@@ -248,12 +249,41 @@ async function handleThreadList(
   _connectionId: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', params)) as {
+  const requestedSourceKinds = params.sourceKinds
+  // Never add useStateDbOnly here: callers retry without it on older servers,
+  // and that withdrawn parameter must stay withdrawn. Default only the
+  // lineage filter, while projectless chats keep using the caller's omission.
+  const filledSourceKinds = requestedSourceKinds === undefined
+  const upstreamParams = filledSourceKinds
+    ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] }
+    : params
+  let upstreamResult: unknown
+  try {
+    upstreamResult = await ctx.callUpstream('thread/list', upstreamParams)
+  } catch (error) {
+    // ctx.callUpstream always surfaces plugin RpcErrors (domain maps
+    // App Server errors via mapAppServerError). CODEX_UPSTREAM_ERROR
+    // cannot say which parameter an older App Server rejected. Only
+    // withdraw the lineage default this handler filled; caller-explicit
+    // sourceKinds (and any useStateDbOnly choice, whose withdrawal the
+    // caller owns) is never rewritten here. The withdrawal applies on
+    // every page so a peer paginating an omitted filter sees one
+    // consistent view.
+    if (!filledSourceKinds || !(error instanceof RpcError) || error.code !== 'CODEX_UPSTREAM_ERROR') throw error
+    upstreamResult = await ctx.callUpstream('thread/list', params)
+  }
+  const result = sanitizeThreadList(upstreamResult) as {
     data: Record<string, unknown>[]
   }
+  // Passing the full default lineage set is equivalent to omitting the filter;
+  // only a narrower subset asks to exclude projectless chats.
+  const requestsEveryLineage = requestedSourceKinds === undefined
+    || (Array.isArray(requestedSourceKinds)
+      && CODEX_THREAD_LIST_SOURCE_KINDS.every(kind => requestedSourceKinds.includes(kind)))
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && requestsEveryLineage,
   )
 }
 
@@ -423,6 +453,29 @@ async function handleThreadResume(
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
+  if (params.restoreLastConfirmed === true) {
+    const snapshot = ctx.getPermissionSnapshot(threadId)
+    const preset = snapshot.lastConfirmedPermissionPreset
+    const status = allowedThread.thread.status
+    if (snapshot.permissionPreset !== null || !preset || !isRecord(status) || status.type !== 'notLoaded'
+      || ctx.threadLifecycle.isActive(threadId) || ctx.getThreadGoalActive(threadId)
+      || ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+      return { thread: allowedThread.thread }
+    }
+    // Resume once with the Host's own policy. Never force a settings change on a loaded thread.
+    const result = await ctx.callUpstream('thread/resume', {
+      threadId,
+      ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+      ...codexThreadPermissionParams(codexPermission({ threadId }, preset)),
+      excludeTurns: true,
+    })
+    assertCurrent()
+    if (extractThread(result)?.id !== threadId) throw new RpcError('CODEX_INVALID_RESPONSE', 'Unexpected resumed thread.')
+    await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+    assertCurrent()
+    ctx.rememberPermission(threadId, result)
+    return result
+  }
   if (params.permissionPreset !== undefined) {
     const owner = ctx.approvalsAndTurns.getTurnOwner(threadId)
     if (owner !== undefined && owner.connectionId !== connectionId) {

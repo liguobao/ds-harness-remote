@@ -18,6 +18,10 @@ import { createRemoteId, RemoteGatewayError } from './remote-gateway.js'
 
 export type AgentBackend = 'harness' | 'codex'
 
+// App Server hides non-vscode lineages by default; request every lineage so
+// exec/CLI sessions stay visible.
+export const CODEX_THREAD_LIST_SOURCE_KINDS = ['cli', 'vscode', 'exec', 'appServer', 'unknown'] as const
+
 const codexGoalStatuses = ['active', 'paused', 'blocked', 'usageLimited', 'budgetLimited', 'complete'] as const
 type CodexGoalStatus = typeof codexGoalStatuses[number]
 
@@ -97,6 +101,15 @@ export interface DisplayHistoryItem {
 export interface CodexThreadListPage {
   sessions: DisplaySession[]
   nextCursor?: string
+  /**
+   * Effective paging parameters of the successful attempt. Echo both
+   * fields verbatim (with `nextCursor`) on the next `threads()` call so
+   * degraded scans never mix cursor families or silently regain a
+   * rejected filter. `sourceKinds: []` means the filled lineage default
+   * was withdrawn for this scan.
+   */
+  useStateDbOnly?: boolean
+  sourceKinds?: readonly string[]
 }
 
 export interface CodexHistoryView {
@@ -155,12 +168,80 @@ export class CodexRemoteClient {
     return this.call('model/list', {}, false, signal)
   }
 
+  /**
+   * List Codex threads from the complete state-db catalog across every
+   * lineage by default. Stateless: the caller owns pagination state and
+   * must echo the returned `useStateDbOnly`/`sourceKinds` (with the
+   * cursor) on later pages so a degraded scan never mixes cursor
+   * families or regains a rejected filter.
+   */
   async threads(params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<CodexThreadListPage> {
-    const result = await this.call('thread/list', params, false, signal)
+    const explicitStateDb = params.useStateDbOnly !== undefined
+    const explicitSourceKinds = params.sourceKinds !== undefined
+    const attempt = async (withStateDbDefault: boolean, withSourceKindsDefault: boolean) => {
+      const requestParams: Record<string, unknown> = { ...params }
+      if (!explicitStateDb) {
+        if (withStateDbDefault) requestParams.useStateDbOnly = true
+        else delete requestParams.useStateDbOnly
+      }
+      if (!explicitSourceKinds) {
+        if (withSourceKindsDefault) requestParams.sourceKinds = [...CODEX_THREAD_LIST_SOURCE_KINDS]
+        else delete requestParams.sourceKinds
+      } else if (Array.isArray(params.sourceKinds) && params.sourceKinds.length === 0) {
+        // An empty filter means the upstream default interactive view —
+        // the same sentinel a degraded scan echoes back. Send it as an
+        // omitted filter so the host's fill/withdrawal and projectless
+        // gate see one consistent omission instead of an explicit filter
+        // that flips mid-scan. The effective value returned below stays
+        // [], so callers keep echoing the same sentinel.
+        delete requestParams.sourceKinds
+      }
+      const result = await this.call('thread/list', requestParams, false, signal)
+      return {
+        result,
+        useStateDbOnly: explicitStateDb ? params.useStateDbOnly === true : withStateDbDefault,
+        sourceKinds: (explicitSourceKinds
+          ? params.sourceKinds
+          : withSourceKindsDefault ? [...CODEX_THREAD_LIST_SOURCE_KINDS] : []) as readonly string[],
+      }
+    }
+    const isFirstPage = params.cursor === undefined || params.cursor === null
+    let page: Awaited<ReturnType<typeof attempt>>
+    if (!isFirstPage) {
+      page = await attempt(true, true)
+    } else if (explicitStateDb) {
+      // Caller chose the paging family; only the filled lineage default
+      // may still be withdrawn on rejection.
+      try {
+        page = await attempt(true, true)
+      } catch (error) {
+        if (explicitSourceKinds || !hasCode(error, 'CODEX_UPSTREAM_ERROR')) throw error
+        page = await attempt(true, false)
+      }
+    } else {
+      // First page without a caller-chosen paging mode: degrade in stages.
+      // CODEX_UPSTREAM_ERROR is generic, so an older server rejecting either
+      // new parameter must not fail the whole list. Only filled defaults are
+      // withdrawn, never caller-explicit values.
+      try {
+        page = await attempt(true, true)
+      } catch (error) {
+        if (!hasCode(error, 'CODEX_UPSTREAM_ERROR')) throw error
+        try {
+          page = await attempt(false, true)
+        } catch (secondError) {
+          if (explicitSourceKinds || !hasCode(secondError, 'CODEX_UPSTREAM_ERROR')) throw secondError
+          page = await attempt(false, false)
+        }
+      }
+    }
+    const { result } = page
     if (!isRecord(result) || !Array.isArray(result.data)) throw invalidResponse('thread list')
     return {
       sessions: result.data.map(projectCodexThread).filter((value): value is DisplaySession => value !== undefined),
       ...(typeof result.nextCursor === 'string' ? { nextCursor: result.nextCursor } : {}),
+      useStateDbOnly: page.useStateDbOnly,
+      sourceKinds: page.sourceKinds,
     }
   }
 
@@ -1135,6 +1216,10 @@ function base64ToBytes(value: string): Uint8Array {
 
 function invalidResponse(part: string): RemoteGatewayError {
   return new RemoteGatewayError('INVALID_MESSAGE', `The Host returned an invalid Codex ${part}.`)
+}
+
+function hasCode(error: unknown, code: string): boolean {
+  return error instanceof Error && 'code' in error && error.code === code
 }
 
 function codexStreamCloseReason(value: unknown): CodexAppStreamClosedData['reason'] {

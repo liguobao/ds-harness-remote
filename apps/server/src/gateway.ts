@@ -4,6 +4,8 @@ import type { P2pSignaling } from './p2p.js'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   ATTENTION_SIGNAL_CAPABILITY,
+  ICE_PREFETCH_CAPABILITY,
+  FAST_LAN_CAPABILITY,
   createControlFrame,
   decodeControlFrame,
   hostAttentionSignalPayloadSchema,
@@ -21,7 +23,7 @@ import {
 } from '@ds-harness-remote/protocol'
 import { ApiError, Store } from './store.js'
 import { Logger, type LogLevel } from './logger.js'
-import { normalizeGatewayOptions, normalizeMaxFramesPerSec, parseWebrtcFallbackTimeoutMs, type GatewayTimingOptions } from './config.js'
+import { normalizeGatewayOptions, normalizeMaxFramesPerSec, parseMaxUploadBytes, parseWebrtcFallbackTimeoutMs, type GatewayTimingOptions } from './config.js'
 
 export interface GatewayOptions extends GatewayTimingOptions {
   p2p?: P2pSignaling
@@ -30,7 +32,11 @@ export interface GatewayOptions extends GatewayTimingOptions {
   logger?: Logger
   /** Advertise `transport.turn` (and accept TURN credential requests). */
   turnEnabled?: boolean
+  /** Allow WebRTC transports on the main Control connection. */
+  webrtcEnabled?: boolean
   webrtcFallbackTimeoutMs?: number
+  /** Optional TURN/Relay file-transfer limit handed to the Host per connection. */
+  maxUploadBytes?: number
   /** Called when an online Host updates its accepted `AttentionDigest`. */
   onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
   /** Called when a Host disconnects, is replaced, or is invalidated. */
@@ -46,7 +52,7 @@ export interface GatewayOptions extends GatewayTimingOptions {
 type ConnectionState = 'awaiting_hello' | 'authenticated' | 'closing' | 'closed'
 
 type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; modern: boolean; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
-type Link = { id: string; host: string; client: string; hostPeer: Peer; clientPeer: Peer; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
+type Link = { fastLan: boolean; id: string; host: string; client: string; hostPeer: Peer; clientPeer: Peer; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
 type DroppedLink = { host: string; client: string; expiresAt: number; droppedFrames: number }
 type HostAttentionState = { digest?: AttentionDigest; lastRevision: number; tokens: number; lastRefillAt: number }
 
@@ -155,7 +161,9 @@ export class Gateway {
   private readonly onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
   private readonly onAttentionClear?: (hostId: string) => void
   readonly turnEnabled: boolean
+  readonly webrtcEnabled: boolean
   private readonly webrtcFallbackTimeoutMs?: number
+  private readonly maxUploadBytes?: number
   readonly helloTimeoutMs: number
   readonly heartbeatIntervalMs: number
   readonly heartbeatDisconnectMs: number
@@ -175,7 +183,9 @@ export class Gateway {
     this.maxFramesPerSec = normalizeMaxFramesPerSec(options.maxFramesPerSec)
     this.logger = options.logger ?? new Logger('gateway', options.logLevel ?? 'info')
     this.turnEnabled = options.turnEnabled === true
+    this.webrtcEnabled = options.webrtcEnabled !== false
     this.webrtcFallbackTimeoutMs = parseWebrtcFallbackTimeoutMs(options.webrtcFallbackTimeoutMs)
+    this.maxUploadBytes = parseMaxUploadBytes(options.maxUploadBytes)
     this.onAttentionSignal = options.onAttentionSignal
     this.onAttentionClear = options.onAttentionClear
     const publicUrl = new URL(origin)
@@ -421,6 +431,7 @@ export class Gateway {
    * negotiated at least one WebRTC transport (`lan`/`p2p`/`turn`).
    */
   authorizeIce(deviceId: string, connectionId: string): boolean {
+    if (!this.webrtcEnabled) return false
     const link = this.links.get(connectionId)
     if (link === undefined) return false
     if (link.host !== deviceId && link.client !== deviceId) return false
@@ -437,7 +448,9 @@ export class Gateway {
   }
   private supportedCapabilities(): string[] {
     return [
-      ...SUPPORTED_TRANSPORTS.filter(capability => capability !== 'transport.turn' || this.turnEnabled),
+      ...(this.webrtcEnabled
+        ? SUPPORTED_TRANSPORTS.filter(capability => capability !== 'transport.turn' || this.turnEnabled)
+        : ['transport.relay']),
       ATTENTION_SIGNAL_CAPABILITY,
     ]
   }
@@ -604,6 +617,13 @@ export class Gateway {
           })
           const webrtcEnabled = peer.capabilities.some(capability =>
             capability === 'transport.lan' || capability === 'transport.p2p' || capability === 'transport.turn')
+          // Static ICE configuration is independent of which device asks first.
+          if (peer.role === 'host' && webrtcEnabled && p.capabilities.includes(ICE_PREFETCH_CAPABILITY)) {
+            peer.capabilities.push(ICE_PREFETCH_CAPABILITY)
+          }
+          if (peer.capabilities.includes('transport.lan') && p.capabilities.includes(FAST_LAN_CAPABILITY)) {
+            peer.capabilities.push(FAST_LAN_CAPABILITY)
+          }
           const webrtcFallbackTimeoutMs = this.webrtcFallbackTimeoutMs
             ?? (webrtcEnabled && !this.turnEnabled ? DIRECT_ONLY_WEBRTC_FALLBACK_TIMEOUT_MS : WEBRTC_FALLBACK_TIMEOUT_MS)
           this.send(peer, createControlFrame('hello.ack', {
@@ -730,6 +750,8 @@ export class Gateway {
         }
       }
       const link: Link = {
+        fastLan: preferredTransports.includes('lan') && peer.capabilities.includes(FAST_LAN_CAPABILITY)
+          && host.capabilities.includes(FAST_LAN_CAPABILITY),
         id: randomUUID(),
         host: host.id,
         client: peer.id,
@@ -748,6 +770,8 @@ export class Gateway {
         clientIdentityKey: this.store.get(peer.id).descriptor.identityKey,
         authorization: 'account',
         preferredTransports: link.preferredTransports,
+        ...(this.maxUploadBytes === undefined ? {} : { maxUploadBytes: this.maxUploadBytes }),
+        ...(link.fastLan && { fastLan: true }),
       }))
       return
     }
@@ -764,15 +788,17 @@ export class Gateway {
     if (!this.isPeerActive(other)) throw new ApiError('CONNECTION_FAILED')
     if (frame.type === 'connect.accepted' || frame.type === 'connect.rejected') {
       if (peer !== link.hostPeer || link.stage !== 'pending') throw new ApiError('INVALID_MESSAGE')
+      // Only the gateway can select the probe for this pair.
+      if ('fastLan' in p) throw new ApiError('INVALID_MESSAGE')
       if (frame.type === 'connect.rejected') {
         this.links.delete(link.id)
         this.recordDroppedLink(link)
         this.send(other, frame)
       } else {
         link.stage = 'accepted'
-        this.send(other, peer.modern
-          ? createControlFrame('connect.accepted', { ...(frame.payload as Record<string, unknown>), parallelConnections: true })
-          : frame)
+        this.send(other, createControlFrame('connect.accepted', {
+          ...p, ...(peer.modern && { parallelConnections: true }), ...(link.fastLan && { fastLan: true }),
+        }))
       }
       return
     }

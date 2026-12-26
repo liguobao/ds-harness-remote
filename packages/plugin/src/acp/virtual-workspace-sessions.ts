@@ -71,7 +71,11 @@ export class AcpWorkspaceSessions {
 
   async workspaces(): Promise<AcpVirtualWorkspaceView[]> {
     for (const workspace of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace)
-    return [...this.ctx.workspaceById.values()]
+    const latest = (workspace: AcpVirtualWorkspaceView) => {
+      const first = workspace.sessionIds[0]
+      return first === undefined ? 0 : this.ctx.sessions.get(first)?.updatedAt ?? 0
+    }
+    return [...this.ctx.workspaceById.values()].sort((a, b) => latest(b) - latest(a))
   }
 
   visibleWorkspaces(): AcpVirtualWorkspaceView[] {
@@ -98,25 +102,6 @@ export class AcpWorkspaceSessions {
     const workspace = this.ctx.workspaceById.get(workspaceId) ?? recreateWorkspaceFromId(workspaceId, this.ctx.backend)
     if (workspace === undefined) throw new Error(`The selected ${this.ctx.backendLabel()} workspace is no longer available.`)
     return this.activateWorkspace(workspace)
-  }
-
-  /** Project only the session just verified by the Host's workspace-scoped status call.
-   * It may be older than the initial catalog page. Never bootstrap a blank session here. */
-  selectVerifiedSession(workspaceId: string, sessionId: string): AcpVirtualWorkspaceView {
-    const workspace = recreateWorkspaceFromId(workspaceId, this.ctx.backend)
-    const nativeId = nativeAcpId(sessionId, this.ctx.backend)
-    if (!workspace || workspace.workspaceId !== workspaceId || this.ctx.isClosed()
-      || this.ctx.archivedSessionIds.has(sessionId) || this.ctx.sessions.has(sessionId)) {
-      throw new Error('The selected ACP session is unavailable.')
-    }
-    this.registerSession(nativeId, workspace.path, undefined, 0, 0, false)
-    workspace.sessionIds = [sessionId]
-    workspace.sessionCount = 1
-    this.rememberWorkspace(workspace)
-    this._selectedWorkspaceId = workspaceId
-    this.rememberOpenedSession(sessionId)
-    this.ctx.publishWorkspaceBaseline()
-    return workspace
   }
 
   async selectOrCreateWorkspace(path: string, title?: string): Promise<AcpVirtualWorkspaceView> {

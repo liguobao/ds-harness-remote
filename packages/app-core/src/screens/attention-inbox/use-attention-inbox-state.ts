@@ -64,7 +64,7 @@ export function useAttentionInboxState(visible: boolean) {
       setInspectedHostId(defaultHostIdRef.current)
       setBackendFilter('all')
       if (!useAppStore.getState().refreshing) {
-        void refreshDevices()
+        void refreshDevices('auto')
       }
     }
   }, [visible, refreshDevices])

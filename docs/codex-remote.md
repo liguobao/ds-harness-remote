@@ -63,7 +63,26 @@ Remote 仅给自身 App Server 设置零空闲卸载延迟，不改变桌面端�
 ## Workspace 来源
 
 可见 Workspace 优先来自 Codex App Server 的 `project/list`。当该接口不可用或没有可用根目录时，
-Host 可以使用 `thread/list` 已返回的绝对 `cwd` 精确生成只读后备 Workspace。
+Host 可以使用 `thread/list` 已返回的绝对 `cwd` 精确生成只读后备 Workspace。后备根目录的派生扫描
+使用状态数据库全量列表（包含 `codex exec`/CLI 等非 vscode 血统与写入锁定的会话），因此这些会话的
+`cwd` 在无项目根目录时同样可成为后备 Workspace；受保护路径检查仍先行排除敏感目录。
+
+默认只显示授权工作区内的会话。在 Host 进程启动前设置环境变量
+`DSH_REMOTE_CODEX_INCLUDE_PROJECTLESS=1`，可让已授权的远程设备查看和续聊本机
+Codex 交互会话目录中未归档的非项目对话。仅在愿意与已配对设备共享这些对话时启用。
+每次打开时重新核对会话 ID 和工作目录，保留受保护路径检查。该选项不会将会话目录
+注册为项目。一个例外是无项目根目录时的后备 Workspace 派生：该既有机制以全量扫描
+得到的会话 `cwd` 为根，派生根同时放行其下的目录浏览与新建会话，因此其覆盖范围
+包含全部血统——与本开关无关，是否启用取决于 Host 上是否存在可用项目根。工作目录恰好为用户主目录的
+旧对话仅支持预览，不允许续聊。取消变量并重启 Host 即恢复默认。
+
+Go 默认不列出归档会话。可在 Host 设置 `DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS=1`，将授权工作区内
+的归档对话以只读条目合并到历史列表。归档条目有独立的预览标识，不能用它续聊或取消归档。
+
+Go 在线历史列表会遍历分页并按最后活跃时间倒序排列。优先使用 Codex App Server
+的状态数据库列表并请求全部会话血统；旧版服务拒绝首个请求时先回退普通列表，仍被拒时再撤回
+血统默认过滤。插件与移动端扫描会将降级保持到本次扫描结束（不混用游标家族）；`client-core`
+的 `threads()` 为无状态调用，降级后的生效分页参数随结果返回，续页须原样回声。移动端离线缓存仍由客户端管理。
 
 新增 Workspace 通过固定白名单中的 `project/create` 写入 Codex 项目目录。Host 只接受单个现存绝对
 目录，并在调用 App Server 前执行 `realpath` 和目录类型校验；成功后 Client 重新读取 `project/list`，
@@ -98,9 +117,10 @@ Project create、Thread create、rename、archive、restore、prompt、interrupt
 扩权。
 
 Host 仅将 Codex 已确认的当前权限作为 Thread 的生效设置。显式切换需上游确认，并同步给观察者。
-普通发送和 fork 不重放缓存的 preset，新 Thread 使用 `workspace-write`。纯查看只读取已授权的历史和
-Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，Web 可单独显示上次确认的值。
-这项提示由 Host 在内存中按线程保存，最多 256 项，App Server 重置后清空，不能用于执行或文件授权。
+普通发送和 fork 不重放客户端缓存的 preset，新 Thread 使用 `workspace-write`。仅查看历史或文件不会恢复会话。
+桌面 Remote 和移动端打开对话时，若当前权限未知且有上次确认记录，可以请求 Host 恢复已卸载的 Thread。
+Host 按 Thread 保存最多 256 条内存记录，App Server 重置后清空。恢复完全访问会取消后续命令的逐次审批。
+以 Codex 实际返回的权限为准，未确认时仍显示 Host 设置，不强制改写已加载线程的策略。
 
 文件预览与执行权限分开。Host 对每次读取和下载分块校验连接及 Thread 工作区，允许按绝对路径
 读取 Host 用户主目录中的普通文件，例如 Downloads 中的图片。工作区和 POSIX 临时目录沿用原有读取范围。
@@ -111,6 +131,7 @@ Codex 支持文本 Prompt，以及 Desktop 剪贴板粘贴或 Android 系统图�
 GIF 图片 Prompt。长截图按单张总像素（最多 4000 万）和文件大小校验，图片走受限的加密分块传输。
 Desktop 普通文件通过专用工作区上传通道写入当前
 Codex 会话的工作目录，发送时将同一会话的上传回执转换为相对路径引用。上传不会覆盖已有文件。
+Desktop 的「+」、拖拽或粘贴普通文件可能生成本机绝对路径引用。发送时，Client 会将这些引用和手动输入的绝对路径 `@file` 一并处理，上传本机文件并换成 Host 确认的相对路径。含空格的路径使用 `@"绝对路径"`。升级时需更新发消息的 Client 插件。
 外部图片 URL 和由 Client 指定 Host 上传目录的操作不开放。
 
 权限遵循 Remote 原有 Host 边界：同账号 membership、Host identity 固定、Noise 安全通道、自适应

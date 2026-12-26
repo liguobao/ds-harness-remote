@@ -155,12 +155,12 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       emitApproval: input => owner.events.emitApproval(input),
       modelSelection: sessionId => owner.promptCommands.modelSelection(sessionId),
       permissionsProjection: sessionId => owner.promptCommands.permissionsProjection(sessionId),
-      permissionSelection: sessionId => owner.promptCommands.permissionSelection(sessionId),
       rememberOpenedSession: sessionId => owner.workspaceSessions.rememberOpenedSession(sessionId),
       syncSessionCache: (session, appendedEvent) => owner.history.syncSessionCache(session, appendedEvent),
     })
 
     this.promptCommands = new AcpPromptCommands({
+      isClosed: () => owner.closed,
       client: this.client,
       backend: this.backend,
       sessions: this.sessions,
@@ -231,16 +231,28 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     return this.workspaceSessions.selectWorkspace(workspaceId)
   }
 
-  selectVerifiedSession(workspaceId: string, sessionId: string): AcpVirtualWorkspaceView {
-    return this.workspaceSessions.selectVerifiedSession(workspaceId, sessionId)
-  }
-
   selectOrCreateWorkspace(path: string, title?: string): Promise<AcpVirtualWorkspaceView> {
     return this.workspaceSessions.selectOrCreateWorkspace(path, title)
   }
 
   preferredSessionId(preferredSessionId?: string): Promise<string | undefined> {
     return this.workspaceSessions.preferredSessionId(preferredSessionId)
+  }
+
+  async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<string> {
+    signal.throwIfAborted()
+    nativeAcpId(sessionId, this.backend)
+    const session = this.sessions.get(sessionId)
+    const workspace = [...this.workspaceById.values()].find(item => item.sessionIds.includes(sessionId))
+    if (this.closed || !session || !workspace || this.archivedSessionIds.has(sessionId)
+      || (workspace.workspaceId !== this.workspaceSessions.selectedWorkspaceId && sessionId !== this.openedSessionId)) {
+      throw new Error('The selected ACP session is no longer in this workspace.')
+    }
+    return session.cwd
+  }
+
+  registerDesktopUpload(sessionId: string, receiptId: string, part: Record<string, unknown>): void {
+    this.promptCommands.registerDesktopUpload(sessionId, receiptId, part)
   }
 
   async invoke(request: TypertGatewayRequest): Promise<unknown> {
@@ -289,6 +301,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    this.promptCommands.uploads.clear()
     for (const session of this.sessions.values()) {
       if (session.hydrated || session.events.length > 0) this.history.syncSessionCache(session)
     }

@@ -14,6 +14,7 @@ import {
   MAX_PDF_PREVIEW_BYTES,
   MAX_PREVIEW_BYTES,
   PREVIEW_CHUNK_BYTES,
+  androidViewerMimeType,
   safeOpenMimeType,
   sanitizeOpenFileName,
   workspaceVideoExtension,
@@ -918,6 +919,16 @@ describe('open/save filename sanitization and MIME allowlist', () => {
     expect(sanitized.length).toBeLessThanOrEqual(120)
     expect(sanitized.endsWith('.pdf')).toBe(true)
     expect(safeOpenMimeType(sanitized)).toBe('application/pdf')
+  })
+
+  it('resolves the Android viewer separately from save and preview types', async () => {
+    const lookup = async (ext: string) => ext === 'mp3' ? 'audio/mpeg' : null
+    expect(await androidViewerMimeType('audio.MP3', lookup)).toBe('audio/mpeg')
+    expect(await androidViewerMimeType('app.APK', lookup)).toBe('application/vnd.android.package-archive')
+    expect(await androidViewerMimeType('report.pdf', lookup)).toBe('application/pdf')
+    expect(await androidViewerMimeType('unknown.bin', lookup)).toBe('*/*')
+    expect(await androidViewerMimeType('README')).toBe('*/*')
+    expect(await androidViewerMimeType('page.html', async () => 'text/html')).toBe('application/octet-stream')
   })
 
   it('downgrades unsafe extensions like apk and html to application/octet-stream', () => {

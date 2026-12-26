@@ -451,11 +451,17 @@ export function BotModeScreen({
             />
           )}
           {selectedId === undefined ? (
-            <BotSidebarSection
-              searchQuery={rosterSearch}
-              onSearchChange={setRosterSearch}
-              onSelectBot={id => handleSelect(id)}
-            />
+            splitView ? (
+              <View style={[styles.flex, { alignItems: 'center', justifyContent: 'center' }]}>
+                <EmptyState icon={Bot} title={s.bots.title} body={s.bots.message} />
+              </View>
+            ) : (
+              <BotSidebarSection
+                searchQuery={rosterSearch}
+                onSearchChange={setRosterSearch}
+                onSelectBot={id => handleSelect(id)}
+              />
+            )
           ) : (
             <Animated.View style={[styles.flex, { opacity: fadeOpacity, transform: [{ translateX: slideX }] }]}>
               {visibleError !== undefined && (

@@ -196,7 +196,7 @@ export class AcpRemoteGateway {
   private readonly promptsInProgress = new Map<string, PromptTask>()
   private readonly cancelledSessions = new Set<string>()
   /** Identity fences asynchronous Pi preparation from a later retry of the same session. */
-  private readonly preparingPrompts = new Map<string, { cancelled: boolean; turnId?: string }>()
+  private readonly preparingPrompts = new Map<string, { cancelled: boolean; turnId?: string; waiter?: AbortController }>()
   private readonly turnCatchUp = new Map<string, Array<{ method: string; params: unknown }>>()
 
   private startPromise?: Promise<void>
@@ -229,6 +229,9 @@ export class AcpRemoteGateway {
   private readonly backendDiagnostics = new Map<string, AcpAuthDiagnostic>()
   private readonly backendErrors = new Map<string, string>()
   private readonly sessionTitles = new Map<string, string>()
+  // Only sessions created here can be known empty. A timestamp title alone
+  // is never proof that an existing OpenCode conversation has no history.
+  private readonly emptyOpencodeSessions = new Set<string>()
   private readonly sessionTitleOverrides = new Set<string>()
   private readonly promptFallbackTitles = new Set<string>()
   private readonly pendingCatalogRefresh = new Map<string, {
@@ -394,6 +397,11 @@ export class AcpRemoteGateway {
 
   isAvailable(): boolean {
     return this.config.enabled && this.available && this.availableBackends().length > 0
+  }
+
+  supportsOpencodeArchive(): boolean {
+    return this.availableBackends().includes('opencode')
+      && this.backendInstances.get('opencode')?.client.supportsNativeArchive?.() === true
   }
 
   availableBackends(): string[] {
@@ -789,17 +797,24 @@ export class AcpRemoteGateway {
       const requestedBackend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
       const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend)
       assertCurrent()
+      // Keep activity local to the Host. Older clients consume the same rows.
+      const activity = new Map<string, number>()
+      const byActivity = (a: { path: string }, b: { path: string }) =>
+        (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0)
       const merged = new Map<string, { path: string; title: string; sessionCount?: number }>()
       for (const item of persisted) {
         const canonical = await this.requireExistingDirectory(item.path).catch(() => undefined)
         assertCurrent()
         if (!canonical || deletedPaths.has(canonical)) continue
+        activity.set(canonical, Date.parse(item.updatedAt) || 0)
         merged.set(canonical, { path: canonical, title: item.title ?? (basename(canonical) || 'workspace') })
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend)
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue
+          const updatedAt = Date.parse(item.updatedAt ?? '') || 0
+          if (updatedAt > (activity.get(item.cwd) ?? 0)) activity.set(item.cwd, updatedAt)
           if (!merged.has(item.cwd)) {
             merged.set(item.cwd, { path: item.cwd, title: basename(item.cwd) || 'workspace' })
           }
@@ -814,7 +829,7 @@ export class AcpRemoteGateway {
           }
           return [...defaultCandidates].map(path => ({ path, title: basename(path) || 'workspace' }))
         }
-        return [...merged.values()]
+        return [...merged.values()].sort(byActivity)
       }
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
@@ -845,6 +860,8 @@ export class AcpRemoteGateway {
           try {
             const sessions = await discoverAntigravitySessions(entry.path, 100)
             sessionCount = sessions.length
+            const latest = sessions[0]?.updatedAt
+            if (latest !== undefined && latest > (activity.get(entry.path) ?? 0)) activity.set(entry.path, latest)
           } catch {
             // ignore
           }
@@ -855,7 +872,7 @@ export class AcpRemoteGateway {
           ...(sessionCount > 0 ? { sessionCount } : {}),
         }
       }))
-      return results
+      return results.sort(byActivity)
     }
 
     if (call.method === 'dsh/sessionList') {
@@ -929,13 +946,14 @@ export class AcpRemoteGateway {
           ...(call.params.offset === undefined ? {} : { hasMore: sessions.length > offset + limit }),
           items: sessions.slice(offset, offset + limit).map(item => ({
             conversationId: item.sessionId,
-            title: titles.get(item.sessionId) ?? item.title ?? 'Untitled Session',
+            title: titles.get(item.sessionId) ?? (backend === 'opencode' && this.emptyOpencodeSessions.has(item.sessionId)
+              && !normalizeSessionTitle(item.title, backend) ? '' : item.title ?? 'Untitled Session'),
             ...(titles.has(item.sessionId) ? { titleOverridden: true } : {}),
             createdAt: Date.parse(item.updatedAt ?? '') || 0,
             updatedAt: Date.parse(item.updatedAt ?? '') || 0,
             cwd: item.cwd,
           })),
-          ...(pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}),
+          ...(backend === 'opencode' || pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}),
         }
       }
       return { items: [], ...(call.params.offset === undefined ? {} : { hasMore: false }) }
@@ -987,6 +1005,7 @@ export class AcpRemoteGateway {
             backend, client, client.history.bind(client), conversationId, cwd, assertCurrent, historySignal, replayBefore,
           )
           fullEvents = read.events
+          if (backend === 'opencode' && fullEvents.length) this.emptyOpencodeSessions.delete(conversationId)
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.()
           if (this.isHistoryEpochValid(conversationId, read.readEpoch)) {
             cachedMeta = read.metadata
@@ -1077,6 +1096,12 @@ export class AcpRemoteGateway {
           throw new RpcError('ACP_SESSION_COLLISION', 'The ACP backend returned an existing session identifier.')
         }
         this.sessionOwners.set(sessionId, connectionId)
+        if (requestedBackend === 'opencode') {
+          this.emptyOpencodeSessions.add(sessionId)
+          if (this.emptyOpencodeSessions.size > MAX_SESSION_TITLE_ENTRIES) {
+            this.emptyOpencodeSessions.delete(this.emptyOpencodeSessions.values().next().value!)
+          }
+        }
         this.sessionBackends.set(sessionId, requestedBackend)
         this.sessionCwds.set(sessionId, { backend: requestedBackend, cwd })
         if (isRecord(result)) this.rememberSessionTitle(sessionId, result.title, { backend: requestedBackend })
@@ -1310,6 +1335,8 @@ export class AcpRemoteGateway {
         throw new RpcError('INVALID_MESSAGE', 'Unknown permission preset.')
       }
       const backend = typeof call.params.backend === 'string' ? call.params.backend : this.sessionBackends.get(sessionId!)
+      const boundBackend = this.sessionBackends.get(sessionId!)
+      if (boundBackend !== undefined && boundBackend !== backend) throw new RpcError('INVALID_MESSAGE', 'The ACP session backend does not match.')
       const client = backend === undefined ? undefined : this.backendInstances.get(backend)?.client
       if (backend !== undefined && client?.isSessionLoaded?.(sessionId!) === false) {
         const cwd = await this.catalogSessionCwd(backend, sessionId!)
@@ -1317,21 +1344,22 @@ export class AcpRemoteGateway {
         await client.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
         assertCurrent()
       }
-      this.sessionPermissions.set(sessionId!, preset)
-      await this.workspaceStore.setSessionPermission(sessionId!, preset)
-      assertCurrent()
-      if (backend) {
-        const token = client?.sessionLoadToken?.(sessionId!)
-        if (token) this.appliedPermissionPresets.delete(token)
-        try {
-          await this.syncPermissionModeIfCompatible(backend, sessionId!, preset)
-          assertCurrent()
-          if (token) this.appliedPermissionPresets.set(token, preset)
-        } catch (error) {
-          if (client?.sessionLoadToken) throw error
-        } finally {
-          this.invalidateSessionHistory(sessionId!)
-        }
+      // Revoke automatic decisions immediately. Never grant them before
+      // a compatible native mode switch has succeeded.
+      if (preset === 'workspace-write') this.sessionPermissions.set(sessionId!, preset)
+      const token = client?.sessionLoadToken?.(sessionId!)
+      if (token) this.appliedPermissionPresets.delete(token)
+      try {
+        if (preset === 'workspace-write') await this.workspaceStore.setSessionPermission(sessionId!, preset)
+        assertCurrent()
+        if (backend) await this.syncPermissionModeIfCompatible(backend, sessionId!, preset)
+        assertCurrent()
+        if (preset === 'danger-full-access') await this.workspaceStore.setSessionPermission(sessionId!, preset)
+        assertCurrent()
+        this.sessionPermissions.set(sessionId!, preset)
+        if (token) this.appliedPermissionPresets.set(token, preset)
+      } finally {
+        this.invalidateSessionHistory(sessionId!)
       }
       return { preset }
     }
@@ -1362,14 +1390,16 @@ export class AcpRemoteGateway {
       const supportsRetention = task.client.sessionLoadToken !== undefined
       if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend)
         || task.client.isSessionLoaded?.(sessionId) === false || (supportsRetention && this.sessionPermissions.has(sessionId)))) {
-        const preparation = { cancelled: false, turnId: task.turnId }
+        const waiter = preparationBackend === 'opencode' ? new AbortController() : undefined
+        const preparation = { cancelled: false, turnId: task.turnId, waiter }
         this.preparingPrompts.set(sessionId, preparation)
         try {
-          const cwd = await this.catalogSessionCwd(preparationBackend, sessionId)
+          const cwd = await raceCatalogWithAbort(this.catalogSessionCwd(preparationBackend, sessionId), waiter?.signal)
           if (preparation.cancelled) return { accepted: false, stopReason: 'cancelled' }
           assertCurrent()
           diagnosticScope.authorized = true
-          await task.client.call('session/load', { sessionId, cwd, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+          const load = task.client.call('session/load', { sessionId, cwd, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+          await raceCatalogWithAbort(load, waiter?.signal)
           assertCurrent()
           const preset = this.sessionPermissions.get(sessionId)
           const token = task.client.sessionLoadToken?.(sessionId)
@@ -1424,6 +1454,7 @@ export class AcpRemoteGateway {
         }
         assertCurrent()
         this.turnCatchUp.set(sessionId, [])
+        if (backend === 'opencode') this.emptyOpencodeSessions.delete(sessionId)
         this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId))
         started = true
         void this.runPromptInBackground(sessionId, upstreamPromptParams, task)
@@ -1445,6 +1476,8 @@ export class AcpRemoteGateway {
         // No turn exists upstream yet. Do not send a late cancel into a retry
         // sharing this load: cancel only this preparation identity.
         preparation.cancelled = true
+        // Release the prompt reservation without cancelling another caller's shared load.
+        preparation.waiter?.abort()
         this.preparingPrompts.delete(sessionId)
         this.promptsInProgress.delete(sessionId)
         if (cancelBackend !== undefined) {
@@ -2061,6 +2094,7 @@ export class AcpRemoteGateway {
       this.turnCatchUp.delete(id)
       this.sessionTitles.delete(id)
       this.sessionTitleOverrides.delete(id)
+      this.emptyOpencodeSessions.delete(id)
       this.promptFallbackTitles.delete(id)
     }
     const removedApprovals: Array<[string, PendingApproval]> = []
@@ -2133,6 +2167,7 @@ export class AcpRemoteGateway {
     this.sessionCwds.clear()
     this.sessionTitles.clear()
     this.sessionTitleOverrides.clear()
+    this.emptyOpencodeSessions.clear()
     this.promptFallbackTitles.clear()
     this.pendingCatalogRefresh.clear()
     this.pagedHistoryCache.clear()
@@ -2900,6 +2935,7 @@ export class AcpRemoteGateway {
     if (options.fromPrompt === true && this.sessionTitles.has(sessionId)) return
     this.sessionTitles.delete(sessionId)
     this.sessionTitles.set(sessionId, normalized)
+    this.emptyOpencodeSessions.delete(sessionId)
     if (options.override === true) {
       this.sessionTitleOverrides.add(sessionId)
       this.promptFallbackTitles.delete(sessionId)
@@ -2994,7 +3030,10 @@ export class AcpRemoteGateway {
       ? ['auto', 'bypassPermissions', 'yolo', 'full-auto', 'accept-edits', 'acceptEdits'].find(id => ids.includes(id))
       : ids.find(id => id === 'default')
     if (target && target !== current) {
-      await client.call('session/set_mode', { sessionId, modeId: target })
+      const result = await client.call('session/set_mode', { sessionId, modeId: target })
+      if (isRecord(result) && typeof result.currentModeId === 'string' && result.currentModeId !== target) {
+        throw new RpcError('CURSOR_UPSTREAM_ERROR', 'The ACP backend did not apply the requested mode.')
+      }
     }
   }
 

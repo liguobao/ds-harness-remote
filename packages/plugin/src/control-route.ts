@@ -6,8 +6,6 @@ export const CONTROL_RPC_PREFIX = '/ds-harness-remote'
 
 /** Loopback control endpoint carrying the status event stream. */
 export const STATUS_STREAM_ENDPOINT = 'status.events'
-/** Loopback control endpoint carrying the active remote-agent NDJSON stream. */
-export const AGENT_STREAM_ENDPOINT = 'agents.stream'
 const DOWNLOAD_TICKET_PATH = /^workspace\.download\/([0-9a-f-]{36})$/u
 
 /** Full URL path of the loopback status event stream. */
@@ -60,7 +58,6 @@ export function registerControlRoute(
   webServer?: HostWebServerLike,
   statusStream?: ControlStatusStreamLike,
   serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
-  serveAgentStream?: (payload: unknown, response: ServerResponse, signal: AbortSignal) => Promise<void>,
 ): () => Promise<void> {
   if (webServer !== undefined) {
     // DSH 0.2.3+ authorizes `auth: 'required'` routes inside `webServer` and
@@ -70,7 +67,7 @@ export function registerControlRoute(
       kind: 'prefix',
       path: CONTROL_RPC_PREFIX,
       auth: 'required',
-      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer, serveDownload, serveAgentStream),
+      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer, serveDownload),
     })
     return async () => {
       statusStream?.close()
@@ -102,7 +99,6 @@ async function handleControlRequest(
   statusStream?: ControlStatusStreamLike,
   admittedPeer?: HostAdmittedPeerLike,
   serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
-  serveAgentStream?: (payload: unknown, response: ServerResponse, signal: AbortSignal) => Promise<void>,
 ): Promise<void> {
   const rejection = requestRejectionStatus(connection, req, admittedPeer)
   if (rejection !== undefined) {
@@ -156,25 +152,8 @@ async function handleControlRequest(
     return
   }
 
-  if (endpoint === AGENT_STREAM_ENDPOINT) {
-    if (!serveAgentStream) {
-      writeText(res, 404, 'not found')
-      return
-    }
-    try {
-      await serveAgentStream(message.payload, res, requestSignal(req, res))
-    } catch {
-      if (!res.headersSent) writeText(res, 500, 'stream failure')
-      else if (!res.writableEnded && !res.destroyed) res.end()
-    }
-    return
-  }
-
   try {
-    // A long poll normally finishes reading its POST body before the view can
-    // unsubscribe. The response socket owns the remaining read-only work.
-    const observing = endpoint === 'agents.wait' || endpoint === 'agents.history'
-    const result = await handler(endpoint, message.payload, requestSignal(req, observing ? res : undefined))
+    const result = await handler(endpoint, message.payload, requestSignal(req))
     writeJson(res, 200, fullResponse(message.rpcId, result))
   } catch (error) {
     writeText(res, 500, `handler failure: ${String(error)}`)
@@ -202,12 +181,8 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
-function requestSignal(req: IncomingMessage, response?: ServerResponse): AbortSignal {
+function requestSignal(req: IncomingMessage): AbortSignal {
   const abort = new AbortController()
-  if (response?.destroyed) abort.abort()
-  else response?.once('close', () => {
-    if (!response.writableEnded) abort.abort()
-  })
   req.on('close', () => {
     if (!req.complete) abort.abort()
   })

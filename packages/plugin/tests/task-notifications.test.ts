@@ -341,6 +341,25 @@ describe('installTaskNotifications', () => {
     } })))
   })
 
+  it.each(['missing', 'throws'] as const)('keeps alerting when the desktop notification close() is unusable: %s', async close => {
+    const scene = createNoticeScene({ permission: 'granted', close })
+    const open = vi.fn(async () => undefined)
+    const stop = installTaskNotifications({ ...scene.options, sessions: { ...scene.options.sessions, open } })
+    const emit = (items: TaskNotificationItem[]) => { scene.emit(status(snapshot(items), { mode: 'local' })) }
+    emit([])
+    emit([completed])
+    emit([{ ...completed, updatedAt: 2 }])
+    expect(scene.notices).toHaveLength(2)
+    scene.notices[1]!.onclick!()
+    await vi.waitFor(() => { expect(open).toHaveBeenCalledWith(completed.sessionId) })
+    emit([])
+    emit([completed])
+    emit([])
+    emit([completed])
+    expect(scene.notices).toHaveLength(4)
+    expect(stop).not.toThrow()
+  })
+
   it('discards a pending notification permission result after the remote host disconnects', async () => {
     const scene = createNoticeScene({ permission: 'default' })
     const stop = installTaskNotifications({ ...scene.options, inAppBanners: true })
@@ -434,7 +453,7 @@ function findButton(node: unknown, label: string): { click: () => void } | undef
   return undefined
 }
 
-function createNoticeScene(options: { permission: NotificationPermission }) {
+function createNoticeScene(options: { permission: NotificationPermission; close?: 'missing' | 'throws' }) {
   const banners: Array<{ className: string; open: { click: () => void }; remove: () => void }> = []
   const make = (tag: string) => {
     const listeners = new Map<string, Array<() => void>>()
@@ -469,8 +488,10 @@ function createNoticeScene(options: { permission: NotificationPermission }) {
       permissionRequested = true
       return new Promise<NotificationPermission>(resolve => { resolvePermission = resolve })
     }
+    close = options.close === 'missing' ? undefined : vi.fn(() => {
+      if (options.close === 'throws') throw new Error('close failed')
+    })
     constructor() { notices.push(this) }
-    close = vi.fn()
     onclick: (() => void) | null = null
   }
   const reload = vi.fn()

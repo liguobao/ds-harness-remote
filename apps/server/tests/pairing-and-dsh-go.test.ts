@@ -441,6 +441,7 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     const revoke = await api(`/device-memberships/${hostId}`, 'DELETE', undefined, phoneToken)
     expect(revoke.status).toBe(200)
     expect(await phoneWs.next('error')).toMatchObject({ code: 'MEMBERSHIP_REQUIRED', connectionId: incoming.connectionId })
+    expect((await api('/device-directory', 'GET', undefined, phoneToken)).data).toEqual({ items: [], unavailableDeviceIds: [] })
     expect((await api('/devices', 'GET', undefined, phoneToken)).data.items).toEqual([])
     expect((await api(`/devices/${hostId}`, 'GET', undefined, phoneToken)).status).toBe(403)
     expect((await api(mobileStatusPath.slice('/api/v1'.length), 'POST', '{}', undefined, { 'X-DSH-Pairing-Proof': mobileStatusProof })).status).toBe(409)
@@ -497,6 +498,9 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     const isoHostToken = iso.confirmed.data.credentials.tokens.accessToken as string
     const isoPhoneToken = iso.mobileStatus.data.credentials.tokens.accessToken as string
 
+    expect((await api('/device-directory', 'GET', undefined, isoPhoneToken)).data).toEqual({
+      items: [expect.objectContaining({ deviceId: isoHost.deviceId })], unavailableDeviceIds: [],
+    })
     expect((await api('/devices', 'GET', undefined, isoPhoneToken)).data.items.map((x: any) => x.deviceId)).toEqual([isoHost.deviceId])
     expect((await api(`/devices/${stdHostA.deviceId}`, 'GET', undefined, isoPhoneToken)).status).toBe(403)
     expect((await api(`/account/devices/${stdHostA.deviceId}`, 'PATCH', { name: 'pwned' }, isoPhoneToken)).status).toBe(403)
