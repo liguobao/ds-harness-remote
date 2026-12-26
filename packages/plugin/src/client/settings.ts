@@ -1,3 +1,4 @@
+import { isAgentShareStream } from '../plugin-stream-policy.js'
 import { createHiveRoomList } from './hive-settings.js'
 import { useAccountVerification } from './account-verification.js'
 import { ControlRouteUnavailableError, isNonRetryableControlError } from './control-result.js'
@@ -907,6 +908,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       const label = stream ? packageName + ' · ' + stream : packageName
       const allowed = endpoints.filter(endpoint =>
         (endpoint === BOT_ENDPOINT && packageName === 'ds-bot' && settingsView?.config.dsBotEnabled === true)
+        || (isAgentShareStream(packageName, endpoint) && settingsView?.config.agentShareEnabled === true)
         || grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint))
       const pending = endpoints.filter(endpoint => !allowed.includes(endpoint))
       const inactive = grant?.endpoints.filter(endpoint => !endpoints.includes(endpoint)) ?? []

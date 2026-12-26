@@ -76620,6 +76620,12 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
   }
 }
 
+// packages/plugin/src/plugin-stream-policy.ts
+var DEFAULT_AGENT_SHARE_ENDPOINT = "dsh-agent-share/sshDevice";
+function isAgentShareStream(packageName2, key) {
+  return packageName2 === "dsh-agent-share" && key === "stream " + DEFAULT_AGENT_SHARE_ENDPOINT;
+}
+
 // packages/plugin/src/remote-rpc-plugins.ts
 var packageName = external_exports.string().max(214).regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/).refine((name2) => !name2.startsWith("@deepseek-ai/") && name2 !== "ds-harness-remote" && name2 !== "@dsh-remote/plugin");
 function streamKey(key) {
@@ -76638,7 +76644,7 @@ function storedRemoteRpcPlugins(input4) {
   return result.data.flatMap(additionalPluginGrants);
 }
 function additionalPluginGrants(plugin) {
-  const endpoints = plugin.endpoints.filter((key) => key !== BOT_ENDPOINT);
+  const endpoints = plugin.endpoints.filter((key) => key !== BOT_ENDPOINT && !isAgentShareStream(plugin.packageName, key));
   return endpoints.length ? [{ packageName: plugin.packageName, endpoints }] : [];
 }
 var RemoteRpcCatalog = class {
@@ -76744,9 +76750,10 @@ var RemoteRpcCatalog = class {
   }
 };
 var RemoteRpcPolicy = class {
-  constructor(manual, grants = [], catalog, dsBotEnabled = true) {
+  constructor(manual, grants = [], catalog, dsBotEnabled = true, agentShareEnabled = true) {
     this.catalog = catalog;
     this.dsBotEnabled = dsBotEnabled;
+    this.agentShareEnabled = agentShareEnabled;
     for (const endpoint of manual) if (!streamKey(endpoint)) this.owners.set(endpoint, null);
     for (const grant of grants) {
       for (const endpoint of grant.endpoints) this.owners.set(endpoint, grant.packageName);
@@ -76761,7 +76768,8 @@ var RemoteRpcPolicy = class {
     return allowed && this.catalog?.http(endpoint).get(endpoint) === name2;
   }
   allowsStream(name2, endpoint) {
-    return this.owners.get("stream " + endpoint) === name2 && this.catalog?.streamOwner(endpoint) === name2;
+    const allowed = isAgentShareStream(name2, "stream " + endpoint) ? this.agentShareEnabled : this.owners.get("stream " + endpoint) === name2;
+    return allowed && this.catalog?.streamOwner(endpoint) === name2;
   }
   has(endpoint) {
     if (streamKey(endpoint)) return false;
@@ -76785,6 +76793,7 @@ var entryConfigSchema = Schema.object({
   httpServerAllowlist: Schema.array(Schema.string()),
   remoteRpcPluginGrants: Schema.transform(Schema.any(), storedRemoteRpcPlugins, true),
   dsBotEnabled: Schema.boolean(),
+  agentShareEnabled: Schema.boolean(),
   remoteRpcAllowlist: Schema.transform(Schema.any(), storedRemoteRpcAllowlist, true),
   deviceName: Schema.string(),
   terminal: Schema.object({ enabled: Schema.boolean() }),
@@ -76839,6 +76848,7 @@ var configSchema = external_exports.object({
   httpServerAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
   remoteRpcPluginGrants: external_exports.unknown().transform(storedRemoteRpcPlugins).optional(),
   dsBotEnabled: external_exports.boolean().optional(),
+  agentShareEnabled: external_exports.boolean().optional(),
   remoteRpcAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: external_exports.string().trim().min(1).max(80).optional(),
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
@@ -76897,6 +76907,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     remoteRpcAllowlist,
     remoteRpcPluginGrants,
     dsBotEnabled: parsed.dsBotEnabled ?? true,
+    agentShareEnabled: parsed.agentShareEnabled ?? true,
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname3(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_REMOTE_TERMINAL_ENABLED === "true") },
@@ -131612,6 +131623,7 @@ var PluginControlRuntime = class {
     const effective = resolveConfig({ ...current, remoteRpcAllowlist: storedRemoteRpcAllowlist(current.remoteRpcAllowlist) });
     let grants = effective.remoteRpcPluginGrants ?? [];
     let dsBotEnabled = effective.dsBotEnabled;
+    let agentShareEnabled = effective.agentShareEnabled;
     let allowlist;
     if (toggle) {
       const { packageName: packageName2, enabled, endpoints } = value;
@@ -131628,6 +131640,7 @@ var PluginControlRuntime = class {
       }
       grants = grants.filter((grant) => grant.packageName !== packageName2);
       if (stream === void 0 && packageName2 === "ds-bot") dsBotEnabled = enabled;
+      if (isAgentShareStream(packageName2, stream)) agentShareEnabled = enabled;
       const retained = previous.filter((key) => !selected(key));
       if (live && enabled) retained.push(...listed);
       if (typeof packageName2 === "string") grants.push(...additionalPluginGrants({ packageName: packageName2, endpoints: retained }));
@@ -131642,13 +131655,13 @@ var PluginControlRuntime = class {
         throw new ClientModeError("INVALID_MESSAGE", "Invalid additional RPC endpoint.");
       }
     }
-    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants, dsBotEnabled });
+    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants, dsBotEnabled, agentShareEnabled });
     if (next.remoteRpcPluginGrants?.length !== grants.length) {
       throw new ClientModeError("RPC_PLUGIN_CONFLICT", "Duplicate or excessive RPC permissions.");
     }
     await this.settings.replace(editableConfig(next));
     const saved = resolveConfig(this.settings.get());
-    this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants, saved.dsBotEnabled);
+    this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants, saved.dsBotEnabled, saved.agentShareEnabled);
     return this.refreshSettingsView();
   }
   async setAppearance(payload) {
@@ -132240,6 +132253,7 @@ function editableConfig(config2) {
     remoteRpcAllowlist: config2.remoteRpcAllowlist,
     remoteRpcPluginGrants: config2.remoteRpcPluginGrants,
     dsBotEnabled: config2.dsBotEnabled,
+    agentShareEnabled: config2.agentShareEnabled,
     terminal: config2.terminal,
     hive: config2.hive,
     remoteTools: config2.remoteTools,
@@ -142604,7 +142618,7 @@ var HostPluginRuntime = class {
     this.rpcCatalog = rpcCatalog;
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
-    this.remoteRpcAllowlist = new RemoteRpcPolicy(config2.remoteRpcAllowlist, config2.remoteRpcPluginGrants, rpcCatalog, config2.dsBotEnabled);
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(config2.remoteRpcAllowlist, config2.remoteRpcPluginGrants, rpcCatalog, config2.dsBotEnabled, config2.agentShareEnabled);
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController());
     this.readArchivedSessionIds = () => readArchivedSessionIdsSafe(readArchivedSessionIds) ?? readArchivedSessionIdsSafe(() => transferServices?.().workspaces?.archivedSessionIds);
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway, { readArchivedSessionIds: this.readArchivedSessionIds }) : void 0;
@@ -142942,11 +142956,12 @@ var HostPluginRuntime = class {
   remoteRpcPlugins() {
     return this.rpcCatalog?.list() ?? [];
   }
-  setRemoteRpcAllowlist(endpoints, grants = [], dsBotEnabled = this.config.dsBotEnabled) {
+  setRemoteRpcAllowlist(endpoints, grants = [], dsBotEnabled = this.config.dsBotEnabled, agentShareEnabled = this.config.agentShareEnabled) {
     this.config.remoteRpcAllowlist = [...endpoints];
     this.config.remoteRpcPluginGrants = grants;
     this.config.dsBotEnabled = dsBotEnabled;
-    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog, dsBotEnabled);
+    this.config.agentShareEnabled = agentShareEnabled;
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog, dsBotEnabled, agentShareEnabled);
     this.rpcCatalog?.revalidateStreams();
   }
   setLoopbackPorts(ports) {
@@ -145305,7 +145320,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false;
       liveModelShareEnabled = current.modelShare.enabled;
-      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants, current.dsBotEnabled);
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants, current.dsBotEnabled, current.agentShareEnabled);
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare();
         return;

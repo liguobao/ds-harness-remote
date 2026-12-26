@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { hiveChange } from './hive/settings.js'
 import type { ControlResult } from './control-result.js'
 import { resolveConfig, type Config, type ConfigInput, type ResolvedConfig } from './config.js'
+import { isAgentShareStream } from './plugin-stream-policy.js'
 import { DEFAULT_SIDEBAR_ENTRY } from './sidebar-entry.js'
 import {
   ClientModeError,
@@ -779,6 +780,7 @@ export class PluginControlRuntime {
     const effective = resolveConfig({ ...current, remoteRpcAllowlist: storedRemoteRpcAllowlist(current.remoteRpcAllowlist) })
     let grants = effective.remoteRpcPluginGrants ?? []
     let dsBotEnabled = effective.dsBotEnabled
+    let agentShareEnabled = effective.agentShareEnabled
     let allowlist: string[]
     if (toggle) {
       const { packageName, enabled, endpoints } = value
@@ -797,6 +799,7 @@ export class PluginControlRuntime {
       }
       grants = grants.filter(grant => grant.packageName !== packageName)
       if (stream === undefined && packageName === 'ds-bot') dsBotEnabled = enabled
+      if (isAgentShareStream(packageName, stream)) agentShareEnabled = enabled
       const retained = previous.filter(key => !selected(key))
       if (live && enabled) retained.push(...listed)
       if (typeof packageName === 'string') grants.push(...additionalPluginGrants({ packageName, endpoints: retained }))
@@ -813,14 +816,14 @@ export class PluginControlRuntime {
         throw new ClientModeError('INVALID_MESSAGE', 'Invalid additional RPC endpoint.')
       }
     }
-    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants, dsBotEnabled })
+    const next = resolveConfig({ ...current, remoteRpcAllowlist: allowlist, remoteRpcPluginGrants: grants, dsBotEnabled, agentShareEnabled })
     if (next.remoteRpcPluginGrants?.length !== grants.length) {
       throw new ClientModeError('RPC_PLUGIN_CONFLICT', 'Duplicate or excessive RPC permissions.')
     }
     await this.settings.replace(editableConfig(next))
     // Read back the committed snapshot. Never activate an uncommitted request.
     const saved = resolveConfig(this.settings.get())
-    this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants, saved.dsBotEnabled)
+    this.host?.setRemoteRpcAllowlist?.(saved.remoteRpcAllowlist, saved.remoteRpcPluginGrants, saved.dsBotEnabled, saved.agentShareEnabled)
     return this.refreshSettingsView()
   }
 
@@ -1497,6 +1500,7 @@ function editableConfig(config: ResolvedConfig): Config {
     remoteRpcAllowlist: config.remoteRpcAllowlist,
     remoteRpcPluginGrants: config.remoteRpcPluginGrants,
     dsBotEnabled: config.dsBotEnabled,
+    agentShareEnabled: config.agentShareEnabled,
     terminal: config.terminal,
     hive: config.hive,
     remoteTools: config.remoteTools,

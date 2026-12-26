@@ -14,7 +14,7 @@ const endpoint = 'notes/sync'
 const packageName = 'notes'
 const grants = [{ packageName, endpoints: ['stream ' + endpoint] }]
 
-async function setup() {
+async function setup(packageName = 'notes', endpoint = 'notes/sync') {
   const ctx = new Context()
   let provider!: Context
   const options = { name: packageName }
@@ -31,7 +31,7 @@ async function setup() {
     })
   })
   let trusted = true
-  let policy = new RemoteRpcPolicy([], grants, catalog)
+  let policy = new RemoteRpcPolicy([], packageName === 'notes' ? grants : [], catalog)
   let receive: (data: Uint8Array) => void
   const peer = new PluginStreamPeer(catalog, () => policy, 'host', 'client', async frame => {
     receive(encodeMessage(createEvent('plugin.stream.frame', frame)))
@@ -50,7 +50,7 @@ async function setup() {
     connectPluginStream(client, target, packageName, endpoint, signal, release)
   return { ctx, provider, peer, catalog, client, hosts, release, open, unregister, options,
     revokeDevice() { trusted = false; catalog.revalidateStreams() },
-    revoke() { policy = new RemoteRpcPolicy([], [], catalog); catalog.revalidateStreams() } }
+    revoke() { policy = new RemoteRpcPolicy([], [], catalog, true, false); catalog.revalidateStreams() } }
 }
 
 it('keeps stream permissions distinct from unary grants and rejects wrong targets and changed ownership', async () => {
@@ -138,4 +138,30 @@ it('rejects duplicate data and mismatched sequence numbers', async () => {
   await expect(s.peer.call({ op: 'open', id, endpoint, packageName, deviceId: 'host' })).rejects.toThrow()
   expect(s.hosts[0]!.signal.aborted).toBe(true)
   await s.ctx.fiber.dispose()
+})
+
+it('defaults only the verified Agent Share stream on and closes it immediately on opt-out', async () => {
+  const name = 'dsh-agent-share'
+  const key = 'dsh-agent-share/sshDevice'
+  const s = await setup(name, key)
+  try {
+    const policy = new RemoteRpcPolicy([], [], s.catalog)
+    expect(policy.allowsStream(name, key)).toBe(true)
+    expect(policy.allowsStream(name, 'dsh-agent-share/other')).toBe(false)
+    expect(policy.allowsStream('other', key)).toBe(false)
+    expect(policy.has(key)).toBe(false)
+    expect(new RemoteRpcPolicy([], []).allowsStream(name, key)).toBe(false)
+    const oldGrants = [{ packageName: name, endpoints: ['stream ' + key] }]
+    expect(new RemoteRpcPolicy([], oldGrants, s.catalog, true, false).allowsStream(name, key)).toBe(false)
+    const stream = await s.open()
+    const pending = stream.read()
+    s.revoke()
+    expect(await pending).toBeNull()
+    expect(s.hosts[0]?.signal.aborted).toBe(true)
+    await expect(s.open()).rejects.toThrow()
+    s.options.name = 'other'
+    expect(policy.allowsStream(name, key)).toBe(false)
+  } finally {
+    await s.ctx.fiber.dispose()
+  }
 })

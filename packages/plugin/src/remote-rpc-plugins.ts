@@ -1,6 +1,7 @@
 import type { PluginHttpCall } from '@ds-harness-remote/protocol'
 import { dispatchHttp, httpOwners } from './plugin-http.js'
 import { BOT_ENDPOINT, validHttpEndpoint } from './plugin-http-policy.js'
+import { isAgentShareStream } from './plugin-stream-policy.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { isValidAdditionalRemoteRpcEndpoint, MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, RESERVED_REMOTE_RPC_NAMESPACES } from './remote-rpc-allowlist.js'
@@ -31,13 +32,13 @@ const pluginGrants = z.array(z.object({
 export function storedRemoteRpcPlugins(input: unknown): RemoteRpcPlugin[] {
   const result = pluginGrants.safeParse(input)
   if (!result.success) return []
-  // Older snapshots can include the fixed Bot route. Keep any additional
-  // permissions, but never count the built-in route against the manual limit.
+  // Older snapshots can include fixed default routes. Keep any additional
+  // permissions, but never count built-in routes against the manual limit.
   return result.data.flatMap(additionalPluginGrants)
 }
 
 export function additionalPluginGrants(plugin: RemoteRpcPlugin): RemoteRpcPlugin[] {
-  const endpoints = plugin.endpoints.filter(key => key !== BOT_ENDPOINT)
+  const endpoints = plugin.endpoints.filter(key => key !== BOT_ENDPOINT && !isAgentShareStream(plugin.packageName, key))
   return endpoints.length ? [{ packageName: plugin.packageName, endpoints }] : []
 }
 
@@ -195,6 +196,7 @@ export class RemoteRpcPolicy {
     grants: readonly RemoteRpcPlugin[] = [],
     private readonly catalog?: RemoteRpcCatalog,
     private readonly dsBotEnabled = true,
+    private readonly agentShareEnabled = true,
   ) {
     for (const endpoint of manual) if (!streamKey(endpoint)) this.owners.set(endpoint, null)
     for (const grant of grants) {
@@ -212,7 +214,10 @@ export class RemoteRpcPolicy {
   }
 
   allowsStream(name: string, endpoint: string): boolean {
-    return this.owners.get('stream ' + endpoint) === name && this.catalog?.streamOwner(endpoint) === name
+    const allowed = isAgentShareStream(name, 'stream ' + endpoint)
+      ? this.agentShareEnabled
+      : this.owners.get('stream ' + endpoint) === name
+    return allowed && this.catalog?.streamOwner(endpoint) === name
   }
 
   has(endpoint: string): boolean {
