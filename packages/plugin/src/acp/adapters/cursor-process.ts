@@ -91,6 +91,8 @@ export interface AcpHistoryMetadata {
 
 export interface CursorAcpLike {
   supportsNativeArchive?(): boolean
+  /** Host-local directory discovery; never sent as an ACP wire method. */
+  listWorkspaces?(): Promise<string[]>
   isSessionLoaded?(sessionId: string): boolean
   sessionLoadToken?(sessionId: string): object | undefined
   lastHistoryMetadata?(sessionId: string): AcpHistoryMetadata | undefined
