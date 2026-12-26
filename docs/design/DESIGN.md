@@ -49,7 +49,7 @@ App 跟随系统旋转。同一导航和连接状态适应手机、平板、分�
 
 ## 文件、终端与 Bot
 
-Files 的目录、只读预览、分页和保存动作复用会话 scope。图片/PDF/Office 使用本地受限 renderer；不执行 Host HTML/SVG、PDF 脚本或任意外链。显式保存文件与普通内存预览是两条不同流程，限制见[Android 说明](../../apps/android/README.md)。
+Files 的目录、只读预览、分页和保存动作复用会话 scope。图片/PDF/Office 使用本地受限 renderer；HTML 使用禁脚本、禁表单、禁导航、禁外部资源的只读静态 WebView 预览（仅允许内联 CSS 与 `data:` 图片，并可切回源码），SVG 保持纯文本。不执行 Host 脚本、PDF 脚本或任意外链。显式保存文件与普通内存预览是两条不同流程，限制见[Android 说明](../../apps/android/README.md)。
 
 点击「播放视频」后，应用才读取视频供内置播放器使用。Android 和 iOS 支持尝试播放 MP4、MOV、M4V、3GP，Android 还支持 WebM 和 MKV，实际解码能力取决于设备。内置播放器只接收已完整读取、校验文件头的本地临时文件，不加载播放列表。读取遵守当前连接限额或使用已验证的离线副本。
 

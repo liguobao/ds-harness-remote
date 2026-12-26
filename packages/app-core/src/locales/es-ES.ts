@@ -735,6 +735,8 @@ const esES = {
     copyContent: "Copiar todo el texto",
     textPreview: "Volver a la vista previa",
     selectionHint: "Mantén pulsado y arrastra para seleccionar y copiar. Markdown se muestra como texto fuente.",
+    viewSource: "Ver código fuente",
+    htmlPreviewHint: "Vista estática: scripts, formularios, enlaces y recursos externos desactivados.",
     copyPath: "Copiar ruta",
     pathCopied: "Ruta copiada",
     pdfThumbnails: "Miniaturas de página",

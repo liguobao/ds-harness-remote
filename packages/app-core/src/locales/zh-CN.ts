@@ -733,6 +733,8 @@ const zhCN = {
     copyContent: "复制全文",
     textPreview: "返回预览",
     selectionHint: "长按并拖动选区复制；Markdown 显示原文。",
+    viewSource: "查看源码",
+    htmlPreviewHint: "静态预览：已禁用脚本、表单、外链和外部资源。",
     copyPath: '复制路径',
     pathCopied: '已复制路径',
     pdfThumbnails: '页面缩略图',

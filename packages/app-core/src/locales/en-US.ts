@@ -735,6 +735,8 @@ const enUS = {
     copyContent: "Copy all text",
     textPreview: "Back to preview",
     selectionHint: "Touch and hold, then drag to select and copy. Markdown is shown as source.",
+    viewSource: "View source",
+    htmlPreviewHint: "Static preview: scripts, forms, links and external resources are disabled.",
     copyPath: 'Copy path',
     pathCopied: 'Path copied',
     pdfThumbnails: 'Page thumbnails',

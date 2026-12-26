@@ -735,6 +735,8 @@ const deDE = {
     copyContent: "Gesamten Text kopieren",
     textPreview: "Zurück zur Vorschau",
     selectionHint: "Gedrückt halten und ziehen, um Text auszuwählen und zu kopieren. Markdown wird als Quelltext angezeigt.",
+    viewSource: "Quellcode anzeigen",
+    htmlPreviewHint: "Statische Vorschau: Skripte, Formulare, Links und externe Ressourcen sind deaktiviert.",
     copyPath: "Pfad kopieren",
     pathCopied: "Pfad kopiert",
     pdfThumbnails: "Seitenminiaturen",

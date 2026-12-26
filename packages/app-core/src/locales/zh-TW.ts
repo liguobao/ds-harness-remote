@@ -733,6 +733,8 @@ const zhTW = {
     copyContent: "複製全文",
     textPreview: "返回預覽",
     selectionHint: "長按並拖動選取範圍複製；Markdown 顯示原文。",
+    viewSource: "查看原始碼",
+    htmlPreviewHint: "靜態預覽：已停用腳本、表單、外鏈和外部資源。",
     copyPath: '複製路徑',
     pathCopied: '已複製路徑',
     pdfThumbnails: '頁面縮圖',

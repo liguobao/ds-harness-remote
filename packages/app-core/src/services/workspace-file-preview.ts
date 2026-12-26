@@ -54,7 +54,7 @@ export function workspaceVideoExtension(path: string, platform: string): string 
   if (platform === 'android' || (platform === 'ios' && ext !== 'webm' && ext !== 'mkv')) return ext
 }
 
-/** SVG and HTML are previewed as inert text; no renderer ever executes them. */
+/** SVG stays inert text. HTML stays UTF-8 text here; the viewer applies its own static-only renderer. */
 const TEXT_EXTENSIONS = new Set([
   'bat', 'c', 'cc', 'cfg', 'cmd', 'conf', 'cpp', 'cs', 'css', 'csv', 'cts', 'cxx',
   'fish', 'gql', 'go', 'graphql', 'h', 'hpp', 'htm', 'html', 'ini', 'java',
