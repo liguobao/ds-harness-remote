@@ -26,6 +26,9 @@ patchedDependencies:
   react-native-safe-area-context@5.7.0:
     hash: yz5qgmrgae6ogqrod7qzthn73a
     path: patches/react-native-safe-area-context@5.7.0.patch
+  react-native-svg@15.15.4:
+    hash: 32fvwcplamrkq66fwmb5ie7agq
+    path: patches/react-native-svg@15.15.4.patch
   react-native-webview@13.16.1:
     hash: 2wboy24tkw7epzgscwqynfkx6m
     path: patches/react-native-webview@13.16.1.patch
@@ -230,7 +233,7 @@ importers:
         version: 57.0.2(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       lucide-react-native:
         specifier: ^1.31.0
-        version: 1.31.0(react-native-svg@15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 1.31.0(react-native-svg@15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       markdown-it:
         specifier: ^14.3.3
         version: 14.3.3
@@ -257,7 +260,7 @@ importers:
         version: 5.7.0(patch_hash=yz5qgmrgae6ogqrod7qzthn73a)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-svg:
         specifier: 15.15.4
-        version: 15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-webrtc:
         specifier: ^124.0.8
         version: 124.0.8(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
@@ -385,7 +388,7 @@ importers:
         version: 57.0.2(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       lucide-react-native:
         specifier: ^1.31.0
-        version: 1.31.0(react-native-svg@15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 1.31.0(react-native-svg@15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       markdown-it:
         specifier: ^14.3.3
         version: 14.3.3
@@ -412,7 +415,7 @@ importers:
         version: 5.7.0(patch_hash=yz5qgmrgae6ogqrod7qzthn73a)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-svg:
         specifier: 15.15.4
-        version: 15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-webrtc:
         specifier: ^124.0.8
         version: 124.0.8(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
@@ -561,7 +564,7 @@ importers:
         version: 57.0.2(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       lucide-react-native:
         specifier: ^1.31.0
-        version: 1.31.0(react-native-svg@15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 1.31.0(react-native-svg@15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       markdown-it:
         specifier: ^14.3.3
         version: 14.3.3
@@ -588,7 +591,7 @@ importers:
         version: 5.7.0(patch_hash=yz5qgmrgae6ogqrod7qzthn73a)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-svg:
         specifier: 15.15.4
-        version: 15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-webrtc:
         specifier: ^124.0.8
         version: 124.0.8(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
@@ -9001,11 +9004,11 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react-native@1.31.0(react-native-svg@15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
+  lucide-react-native@1.31.0(react-native-svg@15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
     dependencies:
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
-      react-native-svg: 15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+      react-native-svg: 15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
 
   lucide@0.469.0: {}
 
@@ -9898,7 +9901,7 @@ snapshots:
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
 
-  react-native-svg@15.15.4(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
+  react-native-svg@15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
     dependencies:
       css-select: 5.2.2
       css-tree: 1.1.3
