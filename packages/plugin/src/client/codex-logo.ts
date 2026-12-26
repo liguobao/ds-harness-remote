@@ -3,7 +3,7 @@ import type { ClientReact } from './types.js'
 // Official Codex artwork from the ChatGPT desktop app’s codex.svg asset.
 export function codexWorkspaceIcon(React: ClientReact): unknown {
   return React.createElement('svg', {
-    className: 'dshRemoteWorkspaceIcon isBrand',
+    className: 'dshRemoteWorkspaceIcon isBrand isCodex',
     viewBox: '0 0 20 20', width: 22, height: 22,
     'aria-hidden': true, focusable: false,
   },

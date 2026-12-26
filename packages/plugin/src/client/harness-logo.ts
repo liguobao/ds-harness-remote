@@ -29,7 +29,7 @@ const fishLogoPath = 'M22.9168 1.43018C22.6713 1.31018 22.5658 1.53918 22.4223 1
 
 export function harnessWorkspaceIcon(React: ClientReact): unknown {
   return React.createElement('svg', {
-    className: 'dshRemoteWorkspaceIcon isBrand',
+    className: 'dshRemoteWorkspaceIcon isBrand isHarness',
     viewBox: '0 0 23.16 17.04', width: 22, height: 22,
     'aria-hidden': true, focusable: false,
   }, React.createElement('path', { d: fishLogoPath, fill: 'currentColor' }))

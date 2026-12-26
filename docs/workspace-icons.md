@@ -1,6 +1,6 @@
 # Workspace backend artwork
 
-The Host plugin uses locally bundled official artwork in `packages/plugin/src/client/icons.ts`. All workspace icons occupy a 22 × 22 CSS-pixel box and retain their original aspect ratio. Monochrome artwork follows the current text color; color artwork retains its original colors. Custom ACP adapters use a generic terminal glyph because they do not declare brand artwork.
+The Host plugin uses locally bundled official artwork in `packages/plugin/src/client/icons.ts`. All workspace icons occupy a 22 × 22 CSS-pixel box and retain their original aspect ratio. DSH uses blue and CodeX uses blue-purple in the workspace list. Other monochrome artwork follows the current text color; color artwork retains its original colors. Custom ACP adapters use a generic terminal glyph because they do not declare brand artwork.
 
 | Backend | Official source | Asset |
 | --- | --- | --- |
