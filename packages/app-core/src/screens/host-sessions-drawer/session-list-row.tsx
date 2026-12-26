@@ -44,6 +44,7 @@ export interface SessionListRowProps {
   colors: ThemeColors
   onPress: (item: RemoteSession, isSelected: boolean) => void
   onLongPress: (item: RemoteSession, sectionId: string, accountKey: string, index: number, isPinned: boolean) => void
+  onOpenMenu: (item: RemoteSession) => void
   onTouchStart: (pageY: number) => void
   onTouchMove: (item: RemoteSession, sectionId: string, pageY: number) => void
   onTouchEnd: (item: RemoteSession, sectionId: string, isPinned: boolean) => void
@@ -73,6 +74,7 @@ export const SessionListRow = memo(function SessionListRow({
   colors,
   onPress,
   onLongPress,
+  onOpenMenu,
   onTouchStart,
   onTouchMove,
   onTouchEnd,
@@ -114,6 +116,16 @@ export const SessionListRow = memo(function SessionListRow({
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={strings.sessions.moreActions}
       accessibilityState={{ selected: isSelected }}
+      accessibilityActions={[
+        { name: 'moreActions', label: strings.sessions.moreActions },
+        { name: 'longpress', label: strings.sessions.moreActions },
+      ]}
+      onAccessibilityAction={event => {
+        const action = event.nativeEvent.actionName
+        if (action === 'moreActions' || action === 'longpress') {
+          onOpenMenu(item)
+        }
+      }}
       onPress={() => onPress(item, isSelected)}
       onLongPress={() => onLongPress(item, sectionId, accountKey, index, isPinned)}
       delayLongPress={300}

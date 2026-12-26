@@ -36,12 +36,23 @@ export function useDrawerDragReorder({
   updateManualOrders,
   onOpenMenu,
 }: UseDrawerDragReorderParams) {
-  const [dragState, setDragState] = useState<DragState | null>(null)
+  const [dragState, setDragStateValue] = useState<DragState | null>(null)
+  const activeDragRef = useRef<DragState | null>(null)
+  const touchActiveRef = useRef(false)
   const touchStartY = useRef(0)
   const justDraggedRef = useRef(false)
 
+  const setDragState = useCallback((next: DragState | null | ((curr: DragState | null) => DragState | null)) => {
+    const resolved = typeof next === 'function' ? next(activeDragRef.current) : next
+    activeDragRef.current = resolved
+    if (resolved === null) {
+      dragActiveRef.current = false
+      touchActiveRef.current = false
+    }
+    setDragStateValue(resolved)
+  }, [dragActiveRef])
+
   const ctxRef = useRef({
-    dragState,
     searchQuery,
     sections,
     pinnedSet,
@@ -56,7 +67,6 @@ export function useDrawerDragReorder({
     onOpenMenu,
   })
   ctxRef.current = {
-    dragState,
     searchQuery,
     sections,
     pinnedSet,
@@ -78,7 +88,7 @@ export function useDrawerDragReorder({
     index: number,
     isPinned: boolean,
   ) => {
-    if (ctxRef.current.searchQuery.trim() || sectionId.startsWith('recent:')) {
+    if (!touchActiveRef.current || ctxRef.current.searchQuery.trim() || sectionId.startsWith('recent:')) {
       triggerLightHaptic()
       ctxRef.current.onOpenMenu(item)
       return
@@ -93,15 +103,16 @@ export function useDrawerDragReorder({
       isPinned,
     })
     dragActiveRef.current = true
-  }, [dragActiveRef])
+  }, [dragActiveRef, setDragState])
 
   const handleRowTouchStart = useCallback((pageY: number) => {
+    touchActiveRef.current = true
     touchStartY.current = pageY
   }, [])
 
   const handleRowTouchMove = useCallback((item: RemoteSession, sectionId: string, pageY: number) => {
     const ctx = ctxRef.current
-    const activeDrag = ctx.dragState
+    const activeDrag = activeDragRef.current
     if (!dragActiveRef.current || !activeDrag || activeDrag.sessionId !== item.sessionId) return
     const section = ctx.sections.find(s => s.id === sectionId)
     if (!section) return
@@ -115,51 +126,60 @@ export function useDrawerDragReorder({
     if (newIndex !== activeDrag.overIndex) {
       setDragState(curr => curr ? { ...curr, overIndex: newIndex } : null)
     }
-  }, [dragActiveRef])
+  }, [dragActiveRef, setDragState])
 
   const handleRowTouchEnd = useCallback((item: RemoteSession, sectionId: string, isPinned: boolean) => {
+    touchActiveRef.current = false
     const ctx = ctxRef.current
-    const activeDrag = ctx.dragState
-    if (dragActiveRef.current && activeDrag && activeDrag.sessionId === item.sessionId) {
-      justDraggedRef.current = true
-      setTimeout(() => { justDraggedRef.current = false }, 250)
-      dragActiveRef.current = false
-      setDragState(null)
-      const { fromIndex, overIndex, accountKey: currentAccountKey } = activeDrag
-      if (fromIndex === overIndex) {
-        triggerLightHaptic()
-        ctx.onOpenMenu(item)
-        return
-      }
-      const section = ctx.sections.find(s => s.id === sectionId)
-      if (!section) return
-      const next = computeDragReorderedSessionIds({
-        sessions: ctx.sessions,
-        backend: ctx.backend,
-        groupBy: ctx.groupBy,
-        backendWorkspaces: ctx.backendWorkspaces,
-        orderBy: ctx.orderBy,
-        manualOrders: ctx.manualOrders,
-        accountKey: currentAccountKey,
-        section,
-        draggedSessionId: item.sessionId,
-        fromIndex,
-        overIndex,
-        isPinned,
-        pinnedSet: ctx.pinnedSet,
-        archivedSet: ctx.archivedSet,
-      })
-      if (next !== undefined) {
-        ctx.updateManualOrders(currentAccountKey, next, ctx.orderBy === 'updated')
-        triggerLightHaptic()
-      }
+    const activeDrag = activeDragRef.current
+    if (!dragActiveRef.current || !activeDrag || activeDrag.sessionId !== item.sessionId) return
+    justDraggedRef.current = true
+    setTimeout(() => { justDraggedRef.current = false }, 250)
+    dragActiveRef.current = false
+    setDragState(null)
+    const { fromIndex, overIndex, accountKey: currentAccountKey } = activeDrag
+    if (fromIndex === overIndex) {
+      triggerLightHaptic()
+      ctx.onOpenMenu(item)
+      return
     }
-  }, [dragActiveRef])
+    const section = ctx.sections.find(s => s.id === sectionId)
+    if (!section) return
+    const next = computeDragReorderedSessionIds({
+      sessions: ctx.sessions,
+      backend: ctx.backend,
+      groupBy: ctx.groupBy,
+      backendWorkspaces: ctx.backendWorkspaces,
+      orderBy: ctx.orderBy,
+      manualOrders: ctx.manualOrders,
+      accountKey: currentAccountKey,
+      section,
+      draggedSessionId: item.sessionId,
+      fromIndex,
+      overIndex,
+      isPinned,
+      pinnedSet: ctx.pinnedSet,
+      archivedSet: ctx.archivedSet,
+    })
+    if (next !== undefined) {
+      ctx.updateManualOrders(currentAccountKey, next, ctx.orderBy === 'updated')
+      triggerLightHaptic()
+    }
+  }, [dragActiveRef, setDragState])
 
   const handleRowTouchCancel = useCallback(() => {
+    touchActiveRef.current = false
     dragActiveRef.current = false
-    if (ctxRef.current.dragState !== null) setDragState(null)
-  }, [dragActiveRef])
+    if (activeDragRef.current !== null) setDragState(null)
+  }, [dragActiveRef, setDragState])
+
+  const handleRowOpenMenu = useCallback((item: RemoteSession) => {
+    touchActiveRef.current = false
+    dragActiveRef.current = false
+    if (activeDragRef.current !== null) setDragState(null)
+    triggerLightHaptic()
+    ctxRef.current.onOpenMenu(item)
+  }, [dragActiveRef, setDragState])
 
   return {
     dragState,
@@ -170,5 +190,6 @@ export function useDrawerDragReorder({
     handleRowTouchMove,
     handleRowTouchEnd,
     handleRowTouchCancel,
+    handleRowOpenMenu,
   }
 }
