@@ -73,6 +73,7 @@ Client 先调用 `harness.transport.describe`；Host 向 `session/list` 发 `{ a
 ## 4. 原生文件与终端
 
 Harness 复用官方 `workspaceFiles` / `officeKit`（兼容旧 `officeToPdf`）固定 allowlist。
+Windows Host 的 WSL 工作区允许目录列表、变更订阅、预览、Office 和下载使用工作区内的 Linux 绝对路径。别名仅映射到同一发行版的 UNC 路径，拒绝含反斜杠或 `..` 路径段的别名，仍执行原有的真实路径和符号链接校验。
 CodeX `codex:<threadId>` 由 Host 解析成独立 Thread cwd scope，不当作 Harness agent ID。
 共享工作区桥对路径、realpath、符号链接、读取大小与终端操作执行有界校验。
 

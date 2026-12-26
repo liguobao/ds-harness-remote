@@ -39,9 +39,9 @@ export function userFileReadRoot(path: string, workspaceRoot: string, cwd = work
  * and symlink checks on the result.
  */
 export function wslWorkspacePathAlias(path: string, workspaceRoot: string): string | undefined {
-  if (!/^\/(?!\/)/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path) || path.split('/').includes('..')) return undefined
+  if (!/^\/(?!\/)/u.test(path) || /[\\\u0000-\u001f\u007f]/u.test(path) || path.split('/').includes('..')) return undefined
   let root = win32.normalize(workspaceRoot)
-  if (root.startsWith('\\\\?\\UNC\\')) root = `\\\\${root.slice(8)}`
+  if (root.slice(0, 8).toUpperCase() === '\\\\?\\UNC\\') root = `\\\\${root.slice(8)}`
   const match = WSL_UNC_ROOT.exec(root)
   if (match === null) return undefined
   const rest = (match[3] ?? '').replace(/\\+$/u, '')

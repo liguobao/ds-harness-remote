@@ -122161,9 +122161,9 @@ function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   if (isAbsolute8(home) && home !== parsePath(home).root) return home;
 }
 function wslWorkspacePathAlias(path, workspaceRoot) {
-  if (!/^\/(?!\/)/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path) || path.split("/").includes("..")) return void 0;
+  if (!/^\/(?!\/)/u.test(path) || /[\\\u0000-\u001f\u007f]/u.test(path) || path.split("/").includes("..")) return void 0;
   let root2 = win326.normalize(workspaceRoot);
-  if (root2.startsWith("\\\\?\\UNC\\")) root2 = `\\\\${root2.slice(8)}`;
+  if (root2.slice(0, 8).toUpperCase() === "\\\\?\\UNC\\") root2 = `\\\\${root2.slice(8)}`;
   const match = WSL_UNC_ROOT.exec(root2);
   if (match === null) return void 0;
   const rest = (match[3] ?? "").replace(/\\+$/u, "");

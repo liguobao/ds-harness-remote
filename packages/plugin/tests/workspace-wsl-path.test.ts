@@ -16,6 +16,8 @@ describe('wslWorkspacePathAlias', () => {
   it('supports the legacy wsl$ share and a root with a trailing separator', () => {
     expect(wslWorkspacePathAlias('/home/me/project/docs/样张.png', '\\\\wsl$\\Ubuntu\\home\\me\\project\\'))
       .toBe('\\\\wsl$\\Ubuntu\\home\\me\\project\\docs\\样张.png')
+    expect(wslWorkspacePathAlias('/home/me/project/docs/样张.png', '\\\\?\\unc\\wsl.localhost\\Ubuntu\\home\\me\\project'))
+      .toBe('\\\\wsl.localhost\\Ubuntu\\home\\me\\project\\docs\\样张.png')
     expect(wslWorkspacePathAlias('/home/me/project/docs/样张.png', '\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\me\\project'))
       .toBe('\\\\wsl.localhost\\Ubuntu\\home\\me\\project\\docs\\样张.png')
   })
@@ -24,6 +26,8 @@ describe('wslWorkspacePathAlias', () => {
     expect(wslWorkspacePathAlias('/home/me/project-other/a.png', root)).toBeUndefined()
     expect(wslWorkspacePathAlias('/home/me/project/../outside/a.png', root)).toBeUndefined()
     expect(wslWorkspacePathAlias('/home/me/a.png', root)).toBeUndefined()
+    expect(wslWorkspacePathAlias('/home/me/project/..\\outside.png', root)).toBeUndefined()
+    expect(wslWorkspacePathAlias('/home/me/project/docs\\a.png', root)).toBeUndefined()
     expect(wslWorkspacePathAlias('/etc/passwd', root)).toBeUndefined()
     expect(wslWorkspacePathAlias('/home/me/project/a\nb.png', root)).toBeUndefined()
   })
