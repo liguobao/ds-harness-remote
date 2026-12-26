@@ -4836,6 +4836,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
 
   // packages/plugin/src/client/login.ts
   init_page_globals();
+  function orderedQrProviders(items, preferred) {
+    let order = preferred === "zhihu" ? ["zhihu", "qq", "github", "google", "dsbot"] : ["google", "github", "zhihu", "qq", "dsbot"], rank = (id) => order.includes(id) ? order.indexOf(id) : order.length;
+    return items.filter((item) => item.qrStartUrl != null).sort((a, b) => rank(a.id) - rank(b.id));
+  }
+  function qrLoginTabs(providers, pairingAvailable) {
+    if (!pairingAvailable) return providers;
+    let tabs = [...providers], bot = providers.findIndex((provider) => provider.id === "dsbot");
+    return tabs.splice(bot < 0 ? tabs.length : bot, 0, "device_pairing"), tabs;
+  }
   function handleLoginTabKeyDown(event, tabs, activeId) {
     if (tabs.length === 0) return;
     let current = Math.max(0, tabs.findIndex((tab) => tab.id === activeId)), enabled = tabs.filter((tab) => tab.disabled !== !0);
@@ -5801,10 +5810,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           if (!active || run !== providerRequestRun.current) return;
           let pairingSupported = items.some((item) => item.devicePairing === !0);
           setPairingServerUrl(pairingSupported ? savedServerUrl : void 0);
-          let available = items.filter((item) => item.qrStartUrl != null);
+          let available = orderedQrProviders(items, props.preferredQrProvider);
           setOAuthProviders(available), setLoginMethod((current) => {
             if (loginMethodManuallySelected.current && (current === "password" || current === "device_pairing" && pairingSupported || available.some((item) => `oauth:${item.id}` === current))) return current;
-            let preferred = available.find((item) => item.id === props.preferredQrProvider) ?? available[0];
+            let preferred = available[0];
             return preferred === void 0 ? "password" : `oauth:${preferred.id}`;
           });
         }).catch(() => {
@@ -6774,13 +6783,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         }, `+ ${t("addCustomAcp")}`) : null
       );
       if (props.view === "summary") return React.createElement("span", null, t("pluginDescription"));
-      let orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), singlePasswordOnly = !providersLoading && !pairingAvailable && oauthProviders.length === 0, loginTabs = [
-        ...pairingAvailable ? [{ id: "dsh-remote-settings-device-pairing-tab", disabled: busy, select: () => selectLoginMethod("device_pairing") }] : [],
-        ...orderedQrProviders.map((provider) => ({
+      let selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), singlePasswordOnly = !providersLoading && !pairingAvailable && oauthProviders.length === 0, qrTabs = qrLoginTabs(oauthProviders, pairingAvailable), loginTabs = [
+        ...qrTabs.map((provider) => provider === "device_pairing" ? { id: "dsh-remote-settings-device-pairing-tab", disabled: busy, select: () => selectLoginMethod("device_pairing") } : {
           id: `dsh-remote-settings-oauth:${provider.id}-tab`,
           disabled: busy,
           select: () => selectLoginMethod(`oauth:${provider.id}`)
-        })),
+        }),
         ...providersLoading ? [] : [{
           id: "dsh-remote-settings-password-tab",
           disabled: busy,
@@ -6807,7 +6815,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         providersLoading && !pairingAvailable || singlePasswordOnly ? null : React.createElement(
           "div",
           { className: "dshRemoteLoginTabs", role: "tablist", "aria-label": t("signInAccount") },
-          pairingAvailable ? React.createElement("button", {
+          ...qrTabs.map((provider) => provider === "device_pairing" ? React.createElement("button", {
+            key: "device_pairing",
             type: "button",
             role: "tab",
             id: "dsh-remote-settings-device-pairing-tab",
@@ -6818,8 +6827,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             disabled: busy,
             onKeyDown: onLoginTabKeyDown,
             onClick: () => selectLoginMethod("device_pairing")
-          }, t("pairingLoginTab")) : null,
-          ...orderedQrProviders.map(qrLoginTab),
+          }, t("pairingLoginTab")) : qrLoginTab(provider)),
           providersLoading ? null : React.createElement("button", {
             type: "button",
             role: "tab",
@@ -8846,10 +8854,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           if (!active || run !== providerRequestRun.current) return;
           let pairingSupported = items.some((item) => item.devicePairing === !0);
           setPairingServerUrl(pairingSupported ? status?.serverUrl : void 0);
-          let available = items.filter((item) => item.qrStartUrl != null);
+          let available = orderedQrProviders(items, props.preferredQrProvider);
           setOAuthProviders(available), setLoginMethod((current) => {
             if (loginMethodManuallySelected.current && (current === "password" || current === "device_pairing" && pairingSupported || available.some((item) => `oauth:${item.id}` === current))) return current;
-            let preferred = available.find((item) => item.id === props.preferredQrProvider) ?? available[0];
+            let preferred = available[0];
             return preferred === void 0 ? "password" : `oauth:${preferred.id}`;
           });
         }).catch(() => {
@@ -8896,13 +8904,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, [open, loginMethod, qrSession, savingServer, serverDirty]);
       let selectLoginMethod = (method) => {
         loginMethodManuallySelected.current = !0, method !== loginMethod && (qrFlowRun.current += 1, setLoginMethod(method), setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setError(void 0));
-      }, orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === props.preferredQrProvider) - +(a.id === props.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), pairingTabAvailable = pairingAvailable && status?.hostAuthorizationAvailable === !0, singlePasswordOnly = !providersLoading && !pairingTabAvailable && oauthProviders.length === 0, loginTabs = [
-        ...pairingTabAvailable ? [{ id: "dsh-remote-pairing-tab", disabled: busy || savingServer, select: () => selectLoginMethod("device_pairing") }] : [],
-        ...orderedQrProviders.map((provider) => ({
+      }, selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), scanLabel = t("scanWithProvider", { provider: selectedProvider?.displayName ?? "" }), passwordVisible = !savingServer && !serverDirty && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0), pairingTabAvailable = pairingAvailable && status?.hostAuthorizationAvailable === !0, singlePasswordOnly = !providersLoading && !pairingTabAvailable && oauthProviders.length === 0, qrTabs = qrLoginTabs(oauthProviders, pairingTabAvailable), loginTabs = [
+        ...qrTabs.map((provider) => provider === "device_pairing" ? { id: "dsh-remote-pairing-tab", disabled: busy || savingServer, select: () => selectLoginMethod("device_pairing") } : {
           id: `dsh-remote-oauth:${provider.id}-tab`,
           disabled: busy,
           select: () => selectLoginMethod(`oauth:${provider.id}`)
-        })),
+        }),
         ...providersLoading ? [] : [{
           id: "dsh-remote-password-tab",
           disabled: busy || savingServer || serverDirty,
@@ -9487,7 +9494,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 providersLoading && !pairingTabAvailable || singlePasswordOnly ? null : React.createElement(
                   "div",
                   { className: "dshRemoteLoginTabs", role: "tablist" },
-                  pairingTabAvailable ? React.createElement("button", {
+                  ...qrTabs.map((provider) => provider === "device_pairing" ? React.createElement("button", {
+                    key: "device_pairing",
                     type: "button",
                     role: "tab",
                     id: "dsh-remote-pairing-tab",
@@ -9498,8 +9506,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     disabled: busy || savingServer,
                     onKeyDown: onLoginTabKeyDown,
                     onClick: () => selectLoginMethod("device_pairing")
-                  }, t("pairingLoginTab")) : null,
-                  ...orderedQrProviders.map(qrLoginTab),
+                  }, t("pairingLoginTab")) : qrLoginTab(provider)),
                   providersLoading ? null : React.createElement("button", {
                     type: "button",
                     role: "tab",
@@ -11525,7 +11532,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 pluginNavigationListeners.delete(listener);
               })
             },
-            preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "github",
+            preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "google",
             sidebarEntry,
             portal
           })
@@ -11537,7 +11544,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             control,
             statusFeed,
             onSignIn: openRemote,
-            preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "github",
+            preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "google",
             sidebarEntry,
             remoteTools,
             taskNotifications
@@ -11550,7 +11557,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             control,
             statusFeed,
             onSignIn: openRemote,
-            preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "github",
+            preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "google",
             sidebarEntry,
             remoteTools,
             taskNotifications
