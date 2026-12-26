@@ -12,7 +12,7 @@ import type { OAuthProviderInfo } from '../server-api.js'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from '../sidebar-entry.js'
 import type { StatusFeed } from '../status-stream.js'
 import { compareVersions } from '../version-compare.js'
-import { deepSeekWorkspaceIcon } from './icons.js'
+import { backendWorkspaceIcon, customWorkspaceIcon } from './icons.js'
 import { harnessWorkspaceIcon } from './harness-logo.js'
 import { codexWorkspaceIcon } from './codex-logo.js'
 import { pendingWorkspaceSelectionKey } from './navigation.js'
@@ -2113,7 +2113,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'cursor'),
                             workspaceLabel(workspace))),
                           cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : showMoreWorkspaces(
                             cursorWorkspaceListId, t('showAllCursorWorkspaces'),
@@ -2165,7 +2165,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'antigravity'),
                             workspaceLabel(workspace))),
                           antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : showMoreWorkspaces(
                             antigravityWorkspaceListId, t('showAllAntigravityWorkspaces'),
@@ -2212,7 +2212,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'pi'),
                             workspaceLabel(workspace))),
                           piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : showMoreWorkspaces(
                             piWorkspaceListId, t('showAllPiWorkspaces'),
@@ -2264,7 +2264,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'opencode'),
                             workspaceLabel(workspace))),
                           opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : showMoreWorkspaces(
                             opencodeWorkspaceListId, t('showAllOpencodeWorkspaces'),
@@ -2316,7 +2316,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'hermes'),
                             workspaceLabel(workspace))),
                           hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : showMoreWorkspaces(
                             hermesWorkspaceListId, t('showAllHermesWorkspaces'),
@@ -2368,7 +2368,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'kimi'),
                             workspaceLabel(workspace))),
                           kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : showMoreWorkspaces(
                             kimiWorkspaceListId, t('showAllKimiWorkspaces'),
@@ -2420,7 +2420,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'copilot'),
                             workspaceLabel(workspace))),
                           copilotWorkspaces.length <= 3 || showAllCopilotWorkspaces ? null : showMoreWorkspaces(
                             copilotWorkspaceListId, t('showAllCopilotWorkspaces'),
@@ -2472,7 +2472,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, backendWorkspaceIcon(React, 'claude'),
                             workspaceLabel(workspace))),
                           claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : showMoreWorkspaces(
                             claudeWorkspaceListId, t('showAllClaudeWorkspaces'),
@@ -2529,7 +2529,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                                 path: workspace.path,
                                 workspaceId: workspace.workspaceId,
                               }),
-                            }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                            }, customWorkspaceIcon(React),
                               workspaceLabel(workspace))),
                             list.length <= 3 || showAll ? null : showMoreWorkspaces(
                               listId, t('showAllCustomAcpWorkspaces', { name: customBackend.name }),
