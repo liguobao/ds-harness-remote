@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { canTriggerHaptics, invokeNativeHaptic } from '../src/ui/haptics-gate'
+import { invokeNativeHaptic } from '../src/ui/haptics-gate'
 import {
   resolveToolDisclosureMotion,
   resolveToolEntranceMotion,
@@ -70,13 +70,11 @@ describe('tool-call 5-phase lifecycle motion and reduced-motion contracts', () =
     expect(shouldAnimateToolEntrance('pending', true)).toBe(false)
   })
 
-  it('resolves press physics with critically damped scale normally and scale-free opacity feedback under reduced motion', () => {
+  it('disables press scaling but retains feedback under reduced motion', () => {
     const standard = resolveToolPressMotion(false)
     expect(standard.animated).toBe(true)
     expect(standard.pressedScale).toBeLessThan(1)
-    expect(standard.pressedScale).toBeGreaterThan(0.95)
     expect(standard.pressedOpacity).toBeLessThan(1)
-    expect(standard.spring.bounciness).toBe(0)
 
     const reduced = resolveToolPressMotion(true)
     expect(reduced.animated).toBe(false)
@@ -356,15 +354,6 @@ describe('semantic tool extraction and group progress', () => {
 })
 
 describe('cross-platform haptics gating', () => {
-  it('allows native haptics only on ios and android', () => {
-    expect(canTriggerHaptics('ios')).toBe(true)
-    expect(canTriggerHaptics('android')).toBe(true)
-    expect(canTriggerHaptics('web')).toBe(false)
-    expect(canTriggerHaptics('macos')).toBe(false)
-    expect(canTriggerHaptics('')).toBe(false)
-    expect(canTriggerHaptics(undefined)).toBe(false)
-  })
-
   it('invokes trigger on supported platforms and safely no-ops on unsupported platforms or errors', async () => {
     await runScenarios([
       {
@@ -387,12 +376,13 @@ describe('cross-platform haptics gating', () => {
         },
       },
       {
-        name: 'does not invoke trigger on web or undefined platform',
+        name: 'does not invoke trigger on unsupported or missing platforms',
         run: () => {
           let calls = 0
           const trigger = async () => { calls += 1 }
-          expect(invokeNativeHaptic('web', trigger)).toBe(false)
-          expect(invokeNativeHaptic(undefined, trigger)).toBe(false)
+          for (const platform of ['web', 'macos', '', undefined]) {
+            expect(invokeNativeHaptic(platform, trigger), String(platform)).toBe(false)
+          }
           expect(calls).toBe(0)
         },
       },

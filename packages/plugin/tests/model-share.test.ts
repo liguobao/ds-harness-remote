@@ -647,21 +647,27 @@ describe('image attachment registration', () => {
     expect(bound[0]).toMatch(/^ms-[0-9a-f-]+\|sha256:local$/)
   })
 
-  it('cites the stream-qualified id the Host will resolve', async () => {
+  it('registers fresh and reused messages per stream without mutating the caller', async () => {
     const { adapter, opened, registered } = adapterWith(async (ref, streamId) => ({
       attachmentId: `${streamId}:${ref.attachmentId}`,
       bytes: 10,
     }))
-    for await (const _chunk of adapter.stream({
-      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
-    } as never)) { /* drain */ }
+    // The Host forgets the bytes when a stream ends, even for retained history.
+    const history = [imageMessage('sha256:local')]
+    for (const messages of [history, history, [imageMessage('sha256:local')]]) {
+      const index = opened.length
+      for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as never)) { /* drain */ }
 
-    expect(registered).toHaveLength(1)
-    const sent = opened[0]!.messages as Array<{ content: Array<{ attachment: { attachmentId: string } }> }>
-    // The id now carries its stream, so two borrowed calls cannot collide.
-    expect(sent[0]!.content[0]!.attachment.attachmentId).toBe(`${registered[0]!.streamId}:sha256:local`)
-    // The caller's own messages are not mutated.
-    expect((imageMessage('sha256:local').content[0] as { attachment: { attachmentId: string } }).attachment.attachmentId).toBe('sha256:local')
+      expect(opened).toHaveLength(index + 1)
+      expect(registered).toHaveLength(index + 1)
+      const request = opened[index]!
+      expect(registered[index]).toEqual({ streamId: request.streamId, attachmentId: 'sha256:local' })
+      expect(request.messages).toMatchObject([{
+        content: [{ attachment: { attachmentId: `${request.streamId}:sha256:local` } }],
+      }])
+      expect(messages).toEqual([imageMessage('sha256:local')])
+    }
+    expect(new Set(opened.map(request => request.streamId)).size).toBe(3)
   })
 
   it('sends one attachment once even when it appears in several turns', async () => {
@@ -673,22 +679,6 @@ describe('image attachment registration', () => {
     for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as never)) { /* drain */ }
     // Per-call dedupe: the same picture in this request travels once.
     expect(registered).toHaveLength(1)
-  })
-
-  it('registers the same attachment again on a later call', async () => {
-    // Nothing is cached across calls: the Host forgets a stream's bytes when it
-    // ends, so the next call must send its pictures again.
-    const { adapter, registered } = adapterWith(async (ref, streamId) => ({
-      attachmentId: `${streamId}:${ref.attachmentId}`,
-      bytes: 10,
-    }))
-    for (const _round of [0, 1]) {
-      for await (const _chunk of adapter.stream({
-        provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
-      } as never)) { /* drain */ }
-    }
-    expect(registered).toHaveLength(2)
-    expect(registered[0]!.streamId).not.toBe(registered[1]!.streamId)
   })
 
   it('skips blocks upstream already offloaded', async () => {
@@ -738,26 +728,6 @@ describe('image attachment registration', () => {
     } as never)) { /* drain */ }
 
     expect(registered).toEqual([])
-  })
-
-  it('re-sends a picture the next turn still needs', async () => {
-    // Nothing is cached across calls: the Host forgets a stream's bytes when it
-    // ends, so a picture retained in history is registered again next turn. A
-    // stream-scoped store makes that unavoidable, and the alternative — keeping
-    // it on the Host — is exactly what this design forbids.
-    const { adapter, registered } = adapterWith(async (ref, streamId) => ({
-      attachmentId: `${streamId}:${ref.attachmentId}`,
-      bytes: 10,
-    }))
-    const turn = [imageMessage('sha256:kept')]
-    for (const _round of [0, 1]) {
-      for await (const _chunk of adapter.stream({
-        provider: 'remote', model: 'p::m', messages: turn,
-      } as never)) { /* drain */ }
-    }
-    expect(registered).toHaveLength(2)
-    // Distinct streams, so the Host never resolves one call's bytes in another.
-    expect(registered[0]!.streamId).not.toBe(registered[1]!.streamId)
   })
 
   it('bounds the bytes of one call', async () => {

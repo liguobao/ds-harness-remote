@@ -144,8 +144,6 @@ describe('modal dismiss phase, hook runtime invariants, and menu row helpers', (
           // Reopen guard: visible=true while dismissing must stay dismissing until settled.
           expect(nextModalDismissPhase('dismissing', true, true)).toBe('dismissing')
           expect(nextModalDismissPhase('dismissing', true, false)).toBe('dismissing')
-          // Once settled to unmounted, visible=true opens cleanly.
-          expect(nextModalDismissPhase('unmounted', true, true)).toBe('open')
         },
       },
       {

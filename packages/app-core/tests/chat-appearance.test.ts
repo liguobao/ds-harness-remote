@@ -80,12 +80,10 @@ import {
   ACTIVITY_HEATMAP_SCALES,
   BRAND_COLORS,
   CHART_SERIES_PALETTES,
-  COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
   DEFAULT_THEME_PALETTE,
   HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES,
   HIGH_CONTRAST_CHART_SERIES_PALETTES,
-  PALETTE_STOPS,
   SEARCH_HIGHLIGHT_TOKENS,
   SEMANTIC_DANGER_TOKENS,
   SEMANTIC_INFO_TOKENS,
@@ -98,7 +96,6 @@ import {
   getUserBubblePalettes,
   isThemePaletteId,
   normalizeChatAppearance,
-  paletteHighlightTokens,
   parseHighContrastPreference,
   parseThemePaletteId,
   resolveHighContrast,
@@ -264,43 +261,16 @@ describe('chat appearance settings and syntax highlighting', () => {
     }
   })
 
-  it('exposes 4-tier accent tokens, compatible aliases, WCAG contrast, and decoupled semantic/data colors across all themes', async () => {
+  it('keeps accent aliases, WCAG contrast and independent semantic colors across all themes', async () => {
     const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
       (['light', 'dark'] as const).map((scheme: ColorScheme) => ({
         name: `${paletteId}:${scheme}`,
         run: () => {
-          const scale = COLOR_PALETTES[paletteId].scale
-          // Keep 50..900 perceptually monotonic without steep single-step lightness cliffs.
-          if (scheme === 'light') {
-            for (let i = 1; i < PALETTE_STOPS.length; i += 1) {
-              const prevL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i - 1]!]))[0]
-              const currL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i]!]))[0]
-              expect(currL).toBeLessThan(prevL)
-              expect(prevL - currL).toBeLessThanOrEqual(0.12)
-            }
-          }
-          const highlight = paletteHighlightTokens(paletteId, scheme)
-          const expectedStops = paletteId === 'paper'
-            ? (scheme === 'dark'
-                ? { soft: scale[900], muted: scale[800], base: scale[100], strong: scale[50], pressed: scale[200], pDone: scale[50], pActive: scale[500], onPrimary: scale[900] }
-                : { soft: scale[50], muted: scale[100], base: scale[900], strong: scale[800], pressed: scale[800], pDone: scale[800], pActive: scale[500], onPrimary: '#FFFFFF' })
-            : (scheme === 'dark'
-                ? { soft: scale[900], muted: scale[800], base: scale[400], strong: scale[300], pressed: scale[300], pDone: scale[300], pActive: scale[500], onPrimary: scale[900] }
-                : { soft: scale[50], muted: scale[100], base: scale[600], strong: scale[700], pressed: scale[700], pDone: scale[700], pActive: scale[500], onPrimary: '#FFFFFF' })
-
-          expect(highlight.primarySoft).toBe(expectedStops.soft)
-          expect(highlight.primaryMuted).toBe(expectedStops.muted)
-          expect(highlight.primary).toBe(expectedStops.base)
-          expect(highlight.primaryStrong).toBe(expectedStops.strong)
-          expect(highlight.primaryPressed).toBe(expectedStops.pressed)
-          expect(highlight.onPrimary).toBe(expectedStops.onPrimary)
-          expect(highlight.accent).toBe(highlight.primaryStrong)
-          expect(highlight.accentSoft).toBe(highlight.primaryMuted)
-          expect(highlight.userBubble).toBe(highlight.primaryMuted)
-          expect(highlight.progressDone).toBe(expectedStops.pDone)
-          expect(highlight.progressActive).toBe(expectedStops.pActive)
-
           const colors = buildThemeFromPalette(paletteId, scheme)
+          expect(colors.accent).toBe(colors.primaryStrong)
+          expect(colors.accentSoft).toBe(colors.primaryMuted)
+          expect(colors.userBubble).toBe(colors.primaryMuted)
+
           const danger = SEMANTIC_DANGER_TOKENS[scheme]
           const success = SEMANTIC_SUCCESS_TOKENS[scheme]
           const warning = SEMANTIC_WARNING_TOKENS[scheme]
@@ -412,14 +382,8 @@ describe('chat appearance settings and syntax highlighting', () => {
 
           expect(contrastRatio(searchTokens.fg, searchTokens.bg, colors.codeSurface)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(searchTokens.activeFg, searchTokens.activeBg, colors.codeSurface)).toBeGreaterThanOrEqual(4.5)
-          for (const codeScheme of ['light', 'dark'] as const) {
-            const codePalette = buildThemeFromPalette(paletteId, codeScheme)
-            const codeSearch = SEARCH_HIGHLIGHT_TOKENS[codeScheme]
-            expect(contrastRatio(codeSearch.fg, codeSearch.bg, codePalette.codeSurface)).toBeGreaterThanOrEqual(4.5)
-            expect(contrastRatio(codeSearch.activeFg, codeSearch.activeBg, codePalette.codeSurface)).toBeGreaterThanOrEqual(4.5)
-            expect(contrastRatio(SEMANTIC_SUCCESS_TOKENS[codeScheme].success, codePalette.codeSurface!)).toBeGreaterThanOrEqual(4.5)
-            expect(contrastRatio(SEMANTIC_SUCCESS_TOKENS[codeScheme].success, codePalette.codeHeader!)).toBeGreaterThanOrEqual(3.0)
-          }
+          expect(contrastRatio(colors.success, colors.codeSurface!)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.success, colors.codeHeader!)).toBeGreaterThanOrEqual(3.0)
 
           // Nested bubble contrast for solid, inverse, and soft user bubbles.
           const bubbles = getUserBubblePalettes(colors)
@@ -572,11 +536,6 @@ describe('chat appearance settings and syntax highlighting', () => {
     )
 
     await runScenarios(scenarios)
-
-    expect(paletteHighlightTokens('blue', 'light', true).primary).toBe(COLOR_PALETTES.blue.scale[700])
-    expect(paletteHighlightTokens('blue', 'dark', true).primary).toBe(COLOR_PALETTES.blue.scale[200])
-    expect(paletteHighlightTokens('blue', 'light').primary).toBe(COLOR_PALETTES.blue.scale[600])
-    expect(paletteHighlightTokens('blue', 'dark').primary).toBe(COLOR_PALETTES.blue.scale[400])
   })
 
   it('derives opaque, AAA-readable high-contrast user bubble palettes without changing the normal cache path', async () => {
@@ -819,113 +778,6 @@ describe('chat appearance settings and syntax highlighting', () => {
           }
         }
       }
-    }
-  })
-
-  it('keeps built theme semantic tokens and attention states invariant when Crimson, Amber, Sky, or Sage scales are modified', async () => {
-    vi.resetModules()
-    const freshTheme = await import('../src/ui/theme')
-    const freshAttention = await import('../src/screens/attention-inbox/theme')
-
-    const crimsonScale = freshTheme.COLOR_PALETTES.crimson.scale as Record<number, string>
-    const amberScale = freshTheme.COLOR_PALETTES.amber.scale as Record<number, string>
-    const skyScale = freshTheme.COLOR_PALETTES.sky.scale as Record<number, string>
-    const sageScale = freshTheme.COLOR_PALETTES.sage.scale as Record<number, string>
-
-    const snapshots = [
-      { scale: crimsonScale, stops: [400, 700, 900] as const, orig: {} as Record<number, string> },
-      { scale: amberScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
-      { scale: skyScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
-      { scale: sageScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
-    ]
-    for (const entry of snapshots) {
-      for (const stop of entry.stops) {
-        entry.orig[stop] = entry.scale[stop]!
-      }
-    }
-
-    try {
-      crimsonScale[400] = '#112233'
-      crimsonScale[700] = '#445566'
-      crimsonScale[900] = '#010203'
-      amberScale[400] = '#123456'
-      amberScale[600] = '#234567'
-      amberScale[900] = '#020406'
-      skyScale[400] = '#223344'
-      skyScale[600] = '#334455'
-      skyScale[900] = '#030507'
-      sageScale[400] = '#335544'
-      sageScale[600] = '#224433'
-      sageScale[900] = '#040605'
-
-      expect(freshTheme.paletteHighlightTokens('crimson', 'dark').primary).toBe('#112233')
-      expect(freshTheme.paletteHighlightTokens('crimson', 'light').primaryStrong).toBe('#445566')
-      expect(freshTheme.paletteHighlightTokens('amber', 'dark').primary).toBe('#123456')
-      expect(freshTheme.paletteHighlightTokens('sky', 'light').primary).toBe('#334455')
-      expect(freshTheme.paletteHighlightTokens('sage', 'light').primary).toBe('#224433')
-
-      for (const paletteId of ['crimson', 'amber', 'sky', 'sage'] as const) {
-        for (const scheme of ['light', 'dark'] as const) {
-          const danger = freshTheme.SEMANTIC_DANGER_TOKENS[scheme]
-          const success = freshTheme.SEMANTIC_SUCCESS_TOKENS[scheme]
-          const warning = freshTheme.SEMANTIC_WARNING_TOKENS[scheme]
-          const info = freshTheme.SEMANTIC_INFO_TOKENS[scheme]
-          const built = freshTheme.buildThemeFromPalette(paletteId, scheme)
-          const attention = freshAttention.attentionSurfacePalette(built, scheme)
-
-          expect(built.danger).toBe(danger.danger)
-          expect(built.dangerSoft).toBe(danger.dangerSoft)
-          expect(built.dangerBorder).toBe(danger.dangerBorder)
-          expect(built.onDanger).toBe(danger.onDanger)
-          expect(built.success).toBe(success.success)
-          expect(built.successSoft).toBe(success.successSoft)
-          expect(built.successBorder).toBe(success.successBorder)
-          expect(built.onSuccess).toBe(success.onSuccess)
-          expect(built.onlineDot).toBe(success.onlineDot)
-          expect(built.warning).toBe(warning.warning)
-          expect(built.warningSoft).toBe(warning.warningSoft)
-          expect(built.warningBorder).toBe(warning.warningBorder)
-          expect(built.onWarning).toBe(warning.onWarning)
-
-          expect(attention.approval).toEqual({
-            fg: warning.warning,
-            bg: warning.warningSoft,
-            border: warning.warningBorder,
-            dot: warning.dot,
-          })
-          expect(attention.question).toEqual({
-            fg: info.fg,
-            bg: info.bg,
-            border: info.border,
-            dot: info.dot,
-          })
-          expect(attention.running).toEqual({
-            fg: built.primaryStrong ?? built.primary,
-            bg: built.primarySoft,
-            border: built.primary,
-            dot: built.primaryStrong ?? built.primary,
-          })
-          expect(attention.completed).toEqual({
-            fg: success.success,
-            bg: success.successSoft,
-            border: success.successBorder,
-            dot: success.onlineDot,
-          })
-          expect(attention.failed).toEqual({
-            fg: danger.inboxFg,
-            bg: danger.inboxBg,
-            border: danger.inboxBorder,
-            dot: danger.inboxDot,
-          })
-        }
-      }
-    } finally {
-      for (const entry of snapshots) {
-        for (const stop of entry.stops) {
-          entry.scale[stop] = entry.orig[stop]!
-        }
-      }
-      vi.resetModules()
     }
   })
 

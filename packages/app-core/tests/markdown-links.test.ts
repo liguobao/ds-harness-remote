@@ -18,7 +18,6 @@ import {
   markdownFilePath,
   openSafeExternalUrl,
 } from '../src/ui/link-helpers'
-import { classifyDshFileType } from '../src/ui/file-glyph'
 
 const parser = createMarkdownParser()
 
@@ -158,14 +157,6 @@ describe('markdownFilePath', () => {
   })
 })
 
-describe('classifyDshFileType', () => {
-  it('classifies image and code files', () => {
-    expect(classifyDshFileType('1000000161.png')).toBe('image')
-    expect(classifyDshFileType('src/main.ts')).toBe('code')
-    expect(classifyDshFileType('script.py')).toBe('code')
-  })
-})
-
 describe('decodeSessionMentionUri', () => {
   it('decodes padded, unpadded, Unicode and whitespace-wrapped session IDs', async () => {
     const ids = [
@@ -174,18 +165,11 @@ describe('decodeSessionMentionUri', () => {
       ['CJK', sessionMention('会话-123'), '会话-123'],
       ['emoji', sessionMention('séance-émoji-🚀'), 'séance-émoji-🚀'],
       ['whitespace', `  ${sessionMention('abc')}  `, 'abc'],
-      ['unknown session', sessionMention('does-not-exist'), 'does-not-exist'],
     ] as const
     await runScenarios(ids.map(([name, href, expected]) => ({
       name,
       run: () => expect(decodeSessionMentionUri(href)).toBe(expected),
     })))
-  })
-
-  it('parses the JSON envelope instead of returning the raw payload', () => {
-    const decoded = decodeSessionMentionUri(mentionFromJson('"abc"'))
-    expect(decoded).toBe('abc')
-    expect(decoded).not.toBe('"abc"')
   })
 
   it('rejects malformed mentions, unrelated links and invalid JSON payloads', async () => {

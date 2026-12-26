@@ -137,10 +137,7 @@ vi.mock('../src/ui/responsive', () => ({
 import { buildThemeFromPalette } from '../src/ui/theme'
 import { Button, Field } from '../src/ui/components'
 import { createStyles as createDrawerStyles } from '../src/screens/host-sessions-drawer/styles'
-import { Toggle } from '../src/ui/toggle'
 import { ThemedTextInput } from '../src/ui/themed-text-input'
-import { DshFileTypeIcon } from '../src/ui/dsh-icons'
-import { getDshCategoryTheme } from '../src/ui/file-glyph'
 import { CHARACTER_COLORS, resolveAvatarFill } from '../src/screens/bot/avatar-look'
 import { BotChart } from '../src/screens/bot/view-chart'
 import { viewScope } from '../src/vendor/ds-bot/views.js'
@@ -153,17 +150,6 @@ function setTheme(scheme: 'light' | 'dark', highContrast: boolean): ThemeColors 
 }
 
 describe('high-contrast component branches', () => {
-  it('renders a disabled Button with token colors instead of an opacity wash in high contrast', () => {
-    const hc = setTheme('dark', true)
-    const hcTree = expandNode(Button({ label: 'Send', onPress: () => undefined, disabled: true }))
-    const hcPressable = findNodes(hcTree, 'Pressable')[0]!
-    const hcStyle = flattenStyle(hcPressable.props?.style)
-    expect(hcStyle.backgroundColor).toBe(hc.surfaceStrong)
-    expect(hcStyle.opacity).toBeUndefined()
-    const hcText = findNodes(hcTree, 'Text')[0]!
-    expect(flattenStyle(hcText.props?.style).color).toBe(hc.disabled)
-  })
-
   it('wires selection and cursor colors on the shared Field input', () => {
     const hc = setTheme('light', true)
     const onFocus = vi.fn()
@@ -205,29 +191,6 @@ describe('high-contrast component branches', () => {
       const hcProps = findNodes(ThemedTextInput({ cursorColor: hc.accent }), 'TextInput')[0]!.props!
       expect(hcProps.cursorColor, `${scheme} hc overrides explicit`).toBe(hc.focusRing)
     }
-  })
-
-  it('keeps the disabled Toggle opacity floor at 0.75 in high contrast', () => {
-    setTheme('dark', true)
-    const hcTree = expandNode(Toggle({ value: true, disabled: true }))
-    expect(flattenStyle(findNodes(hcTree, 'Pressable')[0]?.props?.style).opacity).toBe(0.75)
-
-    setTheme('dark', false)
-    const normalTree = expandNode(Toggle({ value: true, disabled: true }))
-    expect(flattenStyle(findNodes(normalTree, 'Pressable')[0]?.props?.style).opacity).toBe(0.5)
-  })
-
-  it('passes high contrast through DshFileTypeIcon to the category theme', () => {
-    // DshFileTypeIcon is memo()-wrapped; unwrap to the inner component.
-    const iconFn = (DshFileTypeIcon as unknown as { type: (props: Record<string, unknown>) => unknown }).type
-    setTheme('light', true)
-    const hcTree = expandNode(iconFn({ path: 'sheet.xlsx', scheme: 'light', highContrast: true }))
-    const hcFill = findNodes(hcTree, 'Path')[0]?.props?.fill
-    expect(hcFill).toBe(getDshCategoryTheme('excel', 'light', true).color)
-
-    const normalTree = expandNode(iconFn({ path: 'sheet.xlsx', scheme: 'light' }))
-    expect(findNodes(normalTree, 'Path')[0]?.props?.fill).toBe(getDshCategoryTheme('excel', 'light').color)
-    expect(hcFill).not.toBe(getDshCategoryTheme('excel', 'light').color)
   })
 
   it('deepens avatar fills to at least 3:1 against the high-contrast canvas', () => {

@@ -1,207 +1,77 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
   return {
     ...actual,
-    useRef: (v: any) => ({ current: v }),
     useEffect: () => {},
-    useState: (v: any) => [typeof v === 'function' ? v() : v, vi.fn()],
-    useMemo: (fn: any) => fn(),
-    useCallback: (fn: any) => fn,
+    useState: (initial: unknown) => [initial, vi.fn()],
+    useMemo: <T,>(fn: () => T) => fn(),
   }
 })
 
-vi.mock('react-native', () => {
-  const React = require('react')
-  return {
-    Platform: { OS: 'android' },
-    StyleSheet: {
-      create: (styles: any) => styles,
-      hairlineWidth: 1,
-    },
-    View: (props: any) => React.createElement('View', props, props.children),
-    Text: (props: any) => React.createElement('Text', props, props.children),
-    Pressable: (props: any) => React.createElement('Pressable', props, props.children),
-    ScrollView: (props: any) => React.createElement('ScrollView', props, props.children),
-    ActivityIndicator: (props: any) => React.createElement('ActivityIndicator', props),
-    Animated: {
-      Value: class {
-        interpolate = vi.fn().mockReturnValue('0deg')
-      },
-      timing: () => ({ start: vi.fn(), stop: vi.fn() }),
-      loop: (anim: any) => ({ start: vi.fn(), stop: vi.fn() }),
-      View: (props: any) => React.createElement('AnimatedView', props, props.children),
-    },
-    Easing: { linear: (x: any) => x },
-    useWindowDimensions: () => ({ width: 400, height: 800 }),
-  }
-})
-
-vi.mock('react-native-svg', () => {
-  const React = require('react')
-  return {
-    default: (props: any) => React.createElement('Svg', props, props.children),
-    Svg: (props: any) => React.createElement('Svg', props, props.children),
-    Circle: (props: any) => React.createElement('Circle', props, props.children),
-    Path: (props: any) => React.createElement('Path', props, props.children),
-    Rect: (props: any) => React.createElement('Rect', props, props.children),
-    G: (props: any) => React.createElement('G', props, props.children),
-  }
-})
-
-vi.mock('lucide-react-native', () => {
-  const React = require('react')
-  return {
-    ChevronDown: (props: any) => React.createElement('ChevronDown', props),
-    ChevronUp: (props: any) => React.createElement('ChevronUp', props),
-    RefreshCw: (props: any) => React.createElement('RefreshCw', props),
-    Square: (props: any) => React.createElement('Square', props),
-    Terminal: (props: any) => React.createElement('Terminal', props),
-  }
-})
-
-;(globalThis as any).__DEV__ = true
-
-const mockKillJob = vi.fn(async () => ({ outcome: 'requested' as const }))
-const mockFollowJob = vi.fn(async () => (async function* () {
-  yield { type: 'opened', from: 0 }
-  yield { type: 'output', chunks: [{ text: 'build finished\n' }], next: 15 }
-})())
-
-vi.mock('../src/state/store', () => ({
-  requireSessionTools: () => ({
-    killJob: mockKillJob,
-    followJob: mockFollowJob,
-  }),
+vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+  View: 'View',
+  Text: 'Text',
+  Pressable: 'Pressable',
+  ActivityIndicator: 'ActivityIndicator',
 }))
 
-import React from 'react'
-import {
-  BackgroundJobItem,
-} from '../src/screens/chat/background-jobs-card'
-import type { BackgroundJob } from '../src/services/session-tools'
-
-const MOCK_THEME_COLORS = {
-  background: '#F8F8F8',
-  surface: '#FFFFFF',
-  card: '#FFFFFF',
-  cardOpaque: '#FFFFFF',
-  surfaceStrong: '#F3F4F6',
-  grouped: '#F9FAFB',
-  elevated: '#FFFFFF',
-  ink: '#111827',
-  muted: '#6B7280',
-  subtle: '#9CA3AF',
-  primary: '#2563EB',
-  primaryPressed: '#1D4ED8',
-  primarySoft: '#EFF6FF',
-  accent: '#3B82F6',
-  accentSoft: '#DBEAFE',
-  inverse: '#000000',
-  onInverse: '#FFFFFF',
-  border: '#E5E7EB',
-  separator: '#F3F4F6',
-  success: '#10B981',
-  successSoft: '#D1FAE5',
-  warning: '#F59E0B',
-  warningSoft: '#FEF3C7',
-  danger: '#EF4444',
-  dangerSoft: '#FEE2E2',
-}
-
+vi.mock('react-native-svg', () => ({ default: 'Svg' }))
+vi.mock('lucide-react-native', () => ({ Square: 'Square' }))
+vi.mock('../src/state/store', () => ({ requireSessionTools: vi.fn() }))
 vi.mock('../src/ui/theme-context', () => ({
   useTheme: () => ({
-    colors: MOCK_THEME_COLORS,
+    colors: buildThemeFromPalette('blue', 'light'),
     density: 'default',
     isDark: false,
   }),
 }))
 
-const renderItem = (props: any) => ((BackgroundJobItem as any).type ?? BackgroundJobItem)(props)
+import { BackgroundJobItem } from '../src/screens/chat/background-jobs-card'
+import type { BackgroundJob } from '../src/services/session-tools'
+import { buildThemeFromPalette } from '../src/ui/theme'
+import { findNodes } from './rendered-node'
 
-describe('BackgroundJobsCard and utilities', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+function jobActions(job: BackgroundJob, killing = false) {
+  const onKill = vi.fn(async () => {})
+  const render = (BackgroundJobItem as unknown as { type: typeof BackgroundJobItem }).type
+  const item = render({ job, sessionId: 'session-123', onKill, killing, testID: 'job' })
+  const buttons = findNodes(item, 'Pressable')
+  const action = (id: string) => buttons.find(button => button.props?.testID === id)?.props
+  return { buttons, onKill, kill: action('job-kill-btn'), logs: action('job-logs-btn') }
+}
+
+describe('BackgroundJobItem', () => {
+  const running = {
+    id: 'job-run-1',
+    label: 'Building release bundle',
+    status: 'running',
+    progress: '45% [2/5 modules]',
+    detail: 'Compiling native artifacts',
+    startedAt: Date.now() - 30000,
+  } satisfies BackgroundJob
+
+  it('stops the selected running job and offers its logs', () => {
+    const { kill, onKill, logs } = jobActions(running)
+    expect(kill?.disabled).toBe(false)
+    ;(kill!.onPress as () => void)()
+    expect(onKill.mock.calls).toEqual([[running.id]])
+    expect(logs?.onPress).toBeTypeOf('function')
   })
 
-  describe('BackgroundJobItem', () => {
-    it('renders job details and action buttons for a running job', () => {
-      const job: BackgroundJob = {
-        id: 'job-run-1',
-        label: 'Building release bundle',
-        status: 'running',
-        progress: '45% [2/5 modules]',
-        detail: 'Compiling native artifacts',
-        startedAt: Date.now() - 30000,
-      }
-      const onKill = vi.fn(async () => {})
-      const item = renderItem({
-        job,
-        sessionId: 'session-123',
-        onKill,
-        killing: false,
-        testID: 'job-item-0',
-      })
-
-      expect(item.props.testID).toBe('job-item-0')
-      const mainRow = item.props.children[0]
-      expect(mainRow).toBeDefined()
-
-      // Kill button must be present for running job
-      const actions = mainRow.props.children[2]
-      const killBtn = actions.props.children[0]
-      expect(killBtn.props.testID).toBe('job-item-0-kill-btn')
-      expect(killBtn.props.disabled).toBe(false)
-
-      // Trigger kill button
-      killBtn.props.onPress()
-      expect(onKill).toHaveBeenCalledWith('job-run-1')
-
-      // Logs toggle button
-      const logsBtn = actions.props.children[1]
-      expect(logsBtn.props.testID).toBe('job-item-0-logs-btn')
-    })
-
-    it('disables kill button and shows stopping label when killing is in progress', () => {
-      const job: BackgroundJob = {
-        id: 'job-run-2',
-        label: 'Running daemon',
-        status: 'running',
-      }
-      const onKill = vi.fn(async () => {})
-      const item = renderItem({
-        job,
-        sessionId: 'session-123',
-        onKill,
-        killing: true,
-        testID: 'job-item-1',
-      })
-
-      const actions = item.props.children[0].props.children[2]
-      const killBtn = actions.props.children[0]
-      expect(killBtn.props.disabled).toBe(true)
-    })
-
-    it('omits kill button for completed jobs', () => {
-      const job: BackgroundJob = {
-        id: 'job-done-1',
-        label: 'Finished benchmark',
-        status: 'completed',
-      }
-      const onKill = vi.fn(async () => {})
-      const item = renderItem({
-        job,
-        sessionId: 'session-123',
-        onKill,
-        testID: 'job-item-2',
-      })
-
-      const actions = item.props.children[0].props.children[2]
-      expect(actions.props.children[0]).toBe(false)
-      const logsBtn = actions.props.children[1]
-      expect(logsBtn.props.testID).toBe('job-item-2-logs-btn')
-    })
+  it('disables the stop action while a stop is pending', () => {
+    const { kill } = jobActions({ id: 'job-run-2', label: 'Running daemon', status: 'running' }, true)
+    expect(kill?.disabled).toBe(true)
+    expect(jobActions({ ...running, status: 'stopping' }).kill?.disabled).toBe(true)
   })
 
+  it('keeps logs available without a stop action for completed jobs', () => {
+    const { buttons, kill, logs } = jobActions({ id: 'job-done-1', label: 'Finished benchmark', status: 'completed' })
+    expect(buttons).toHaveLength(1)
+    expect(kill).toBeUndefined()
+    expect(logs?.onPress).toBeTypeOf('function')
+  })
 })

@@ -101,27 +101,16 @@ describe('workspace-tree utilities', () => {
       blank: false,
     })
 
-    it('reorders sessions according to saved manual positions', () => {
-      const sessions = [
-        makeSession('s1', 100),
-        makeSession('s2', 200),
-        makeSession('s3', 300),
-      ]
-      const savedOrder = ['s3', 's1', 's2']
-      const reordered = applyManualOrder(sessions, savedOrder)
-      expect(reordered.map(s => s.sessionId)).toEqual(['s3', 's1', 's2'])
-    })
-
-    it('preserves existing saved positions and appends newly created sessions at the end', () => {
+    it('ignores stale and duplicate positions, preserves saved order and appends new sessions', () => {
       const sessions = [
         makeSession('s1', 100),
         makeSession('s2', 200),
         makeSession('s3', 300),
         makeSession('s4_new', 400),
       ]
-      const savedOrder = ['s2', 's1', 's3']
+      const savedOrder = ['s3', 'deleted', 's1', 's3', 's2']
       const reordered = applyManualOrder(sessions, savedOrder)
-      expect(reordered.map(s => s.sessionId)).toEqual(['s2', 's1', 's3', 's4_new'])
+      expect(reordered.map(s => s.sessionId)).toEqual(['s3', 's1', 's2', 's4_new'])
     })
 
     it('returns original list if saved order is empty or undefined', () => {
