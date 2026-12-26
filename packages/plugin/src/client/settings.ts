@@ -1481,7 +1481,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           onKeyDown: onLoginTabKeyDown,
           onClick: () => selectLoginMethod('password'),
         }, t('accountPasswordLogin'))),
-      React.createElement('div', { className: 'dshRemoteLoginContent' },
+      React.createElement('div', { key: loginMethod, className: 'dshRemoteLoginContent' },
       savingServer ? loginLoading(React, t('saving'))
         : serverDirty && loginMethod !== 'device_pairing' ? React.createElement('p', { role: 'status' }, t('saveServerBeforeLogin'))
         : providersLoading && loginMethod !== 'device_pairing' ? loginLoading(React, t('loadingLoginProviders')) : null,
@@ -1563,7 +1563,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                     onSubmit: (event: Event) => { event.preventDefault(); void saveLoginServer() },
                   },
                     React.createElement('input', {
-                      id: 'dsh-remote-settings-server', type: 'url', required: true,
+                      id: 'dsh-remote-settings-server', type: 'url', required: true, autoFocus: true,
                       'aria-label': t('serverUrl'), value: serverUrl,
                       disabled: busy || savingServer || !writable, autoComplete: 'url',
                       placeholder: t('serverUrl'), onChange: (event: Event) => {
@@ -1571,21 +1571,22 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                         setServerUrl((event.target as HTMLInputElement).value)
                       },
                     }),
-                    React.createElement('button', {
-                      type: 'submit', disabled: busy || savingServer || !writable || !serverDirty || serverUrl.trim() === '',
-                    }, t(savingServer ? 'saving' : 'save')),
-                    React.createElement('button', {
-                      type: 'button', disabled: busy || savingServer || !writable,
-                      onClick: () => { serverDraftEdited.current = true; setServerUrl('https://dsh.r2049.cn'); void saveLoginServer('https://dsh.r2049.cn') },
-                    }, t('restoreDefaultServiceAddress')),
-                    React.createElement('button', {
-                      type: 'button', disabled: busy || savingServer || !writable,
-                      onClick: () => {
-                        serverDraftEdited.current = false
-                        setServerUrl(savedServerUrl ?? 'https://dsh.r2049.cn')
-                        setEditingServer(false)
-                      },
-                    }, t('cancelServiceAddressEdit')))
+                    React.createElement('div', { className: 'dshRemoteLoginServerActions' },
+                      React.createElement('button', {
+                        type: 'submit', disabled: busy || savingServer || !writable || !serverDirty || serverUrl.trim() === '',
+                      }, t(savingServer ? 'saving' : 'save')),
+                      React.createElement('button', {
+                        type: 'button', disabled: busy || savingServer || !writable,
+                        onClick: () => {
+                          serverDraftEdited.current = false
+                          setServerUrl(savedServerUrl ?? 'https://dsh.r2049.cn')
+                          setEditingServer(false)
+                        },
+                      }, t('cancelServiceAddressEdit')),
+                      React.createElement('button', {
+                        type: 'button', disabled: busy || savingServer || !writable,
+                        onClick: () => { serverDraftEdited.current = true; setServerUrl('https://dsh.r2049.cn'); void saveLoginServer('https://dsh.r2049.cn') },
+                      }, t('restoreDefaultServiceAddress'))))
                   : React.createElement(React.Fragment, null,
                     React.createElement('a', {
                       href: savedServerUrl ?? serverUrl, title: savedServerUrl ?? serverUrl, target: '_blank', rel: 'noreferrer',
