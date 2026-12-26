@@ -97,6 +97,7 @@ interface PendingTunnel {
   connectionId: string
   membershipId?: string
   share?: AgentShareLease
+  shareCloseTimer?: ReturnType<typeof setTimeout>
   peer: TrustedPeer | Pick<TrustedPeer, 'deviceId' | 'publicKey'>
   preferredTransports: ConnectIncomingPayload['preferredTransports']
   noise: NoiseIkSession
@@ -1069,6 +1070,7 @@ export class HostServerConnection {
       if (this.tunnels.get(tunnel.connectionId) !== tunnel) return
       this.notifyTunnelClosed(tunnel)
       this.tunnels.delete(tunnel.connectionId)
+      clearTimeout(tunnel.shareCloseTimer)
       tunnel.share?.stop()
       tunnel.lease?.stop()
       try {
@@ -1353,9 +1355,7 @@ export class HostServerConnection {
     })
     tunnel.rtc = rtc
     rtc.onMessage(data => tunnel.channel?.receive(undefined, data))
-    rtc.onClose(() => {
-      void this.handleRtcFailed(tunnel, rtc, new RtcConnectError('RTC_CLOSED', 'WebRTC data channel closed.'))
-    })
+    rtc.onClose(() => this.handleRtcClosed(tunnel, rtc))
     rtc.onError(error => {
       void this.handleRtcFailed(tunnel, rtc, error)
     })
@@ -1569,6 +1569,18 @@ export class HostServerConnection {
       })
       void this.dropTunnel(tunnel.connectionId, 'SECURE_CHANNEL_FAILED')
     })
+  }
+
+  private handleRtcClosed(tunnel: PendingTunnel, rtc: RtcDataChannelTransport): void {
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return
+    const failed = () => {
+      void this.handleRtcFailed(tunnel, rtc, new RtcConnectError('RTC_CLOSED', 'WebRTC data channel closed.'))
+    }
+    // Direct SCTP shutdown can beat the gateway's close notification. Only
+    // defer a bare close, never an explicit RTC error or grant revocation.
+    if (tunnel.share && this.negotiatedCapabilities.includes(AGENT_SHARE_CLOSE_CAPABILITY)) {
+      tunnel.shareCloseTimer ??= setTimeout(failed, 1_000)
+    } else failed()
   }
 
   private async handleRtcFailed(
@@ -1853,6 +1865,7 @@ export class HostServerConnection {
     this.tunnels.clear()
     await Promise.all(tunnels.map(async tunnel => {
       tunnel.iceRequest?.controller.abort()
+      clearTimeout(tunnel.shareCloseTimer)
       tunnel.share?.stop()
       tunnel.lease?.stop()
       tunnel.abortDataSocketOpen?.()
@@ -1877,6 +1890,7 @@ export class HostServerConnection {
     if (tunnel === undefined) return
     this.notifyTunnelClosed(tunnel)
     this.tunnels.delete(connectionId)
+    clearTimeout(tunnel.shareCloseTimer)
     tunnel.iceRequest?.controller.abort()
     tunnel.share?.stop()
     tunnel.lease?.stop()

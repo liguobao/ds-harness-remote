@@ -135610,6 +135610,7 @@ var HostServerConnection = class {
       if (this.tunnels.get(tunnel.connectionId) !== tunnel) return;
       this.notifyTunnelClosed(tunnel);
       this.tunnels.delete(tunnel.connectionId);
+      clearTimeout(tunnel.shareCloseTimer);
       tunnel.share?.stop();
       tunnel.lease?.stop();
       try {
@@ -135862,9 +135863,7 @@ var HostServerConnection = class {
     });
     tunnel.rtc = rtc;
     rtc.onMessage((data2) => tunnel.channel?.receive(void 0, data2));
-    rtc.onClose(() => {
-      void this.handleRtcFailed(tunnel, rtc, new RtcConnectError("RTC_CLOSED", "WebRTC data channel closed."));
-    });
+    rtc.onClose(() => this.handleRtcClosed(tunnel, rtc));
     rtc.onError((error62) => {
       void this.handleRtcFailed(tunnel, rtc, error62);
     });
@@ -136050,6 +136049,15 @@ var HostServerConnection = class {
       });
       void this.dropTunnel(tunnel.connectionId, "SECURE_CHANNEL_FAILED");
     });
+  }
+  handleRtcClosed(tunnel, rtc) {
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return;
+    const failed = () => {
+      void this.handleRtcFailed(tunnel, rtc, new RtcConnectError("RTC_CLOSED", "WebRTC data channel closed."));
+    };
+    if (tunnel.share && this.negotiatedCapabilities.includes(AGENT_SHARE_CLOSE_CAPABILITY)) {
+      tunnel.shareCloseTimer ??= setTimeout(failed, 1e3);
+    } else failed();
   }
   async handleRtcFailed(tunnel, rtc, error62) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return;
@@ -136315,6 +136323,7 @@ var HostServerConnection = class {
     this.tunnels.clear();
     await Promise.all(tunnels.map(async (tunnel) => {
       tunnel.iceRequest?.controller.abort();
+      clearTimeout(tunnel.shareCloseTimer);
       tunnel.share?.stop();
       tunnel.lease?.stop();
       tunnel.abortDataSocketOpen?.();
@@ -136334,6 +136343,7 @@ var HostServerConnection = class {
     if (tunnel === void 0) return;
     this.notifyTunnelClosed(tunnel);
     this.tunnels.delete(connectionId);
+    clearTimeout(tunnel.shareCloseTimer);
     tunnel.iceRequest?.controller.abort();
     tunnel.share?.stop();
     tunnel.lease?.stop();
