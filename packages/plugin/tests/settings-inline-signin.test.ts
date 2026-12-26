@@ -767,7 +767,19 @@ describe('HostPairingPanel completion and polling lifecycle', () => {
     vi.unstubAllGlobals()
   })
 
-  it('hydrates once when idle, stops polling in completed state, keeps pairingDone across disabled toggles, and retries failed onComplete', async () => {
+  it('does not start pairing when leaving the tab before status resolves', async () => {
+    const { React, unmount } = createTestHarness()
+    let resolveStatus!: () => void
+    const control = vi.fn((_endpoint: string) => new Promise<void>(resolve => { resolveStatus = resolve }))
+    const Panel = createHostPairingPanel(React) as any
+    Panel({ control, serverUrl: 'https://example.com', disabled: false, t: (k: string) => k, onComplete: vi.fn() })
+    unmount()
+    resolveStatus()
+    await Promise.resolve()
+    expect(control.mock.calls.map(([endpoint]) => endpoint)).toEqual(['host.pairing.status'])
+  })
+
+  it('starts pairing once when idle, stops polling in completed state, keeps pairingDone across disabled toggles, and retries failed onComplete', async () => {
     vi.useFakeTimers()
     const { React, resetRender, unmount } = createTestHarness()
     let statusCalls = 0
@@ -826,16 +838,15 @@ describe('HostPairingPanel completion and polling lifecycle', () => {
       await vi.advanceTimersByTimeAsync(0)
       tree = render()
       expect(statusCalls).toBe(1)
-      expect(findElement(tree, (n: any) => n.props?.className === 'dshRemotePairingInstructionPrimary')?.children).toContain('pairingHint')
-      const startBtn = findElement(tree, (n: any) => n.type === 'button' && n.children?.includes('pairingStart'))
-      expect(startBtn).not.toBeNull()
-
+      expect(control.mock.calls.map(([endpoint]) => endpoint)).toEqual(['host.pairing.status', 'host.pairing.start'])
+      disabled = true
+      render()
       await vi.advanceTimersByTimeAsync(6000)
       expect(statusCalls).toBe(1)
-
-      startBtn.props.onClick()
+      disabled = false
+      render()
       await vi.advanceTimersByTimeAsync(0)
-      tree = render()
+      expect(control).toHaveBeenCalledTimes(2)
       state = 'claimed'
       await vi.advanceTimersByTimeAsync(2500)
       tree = render()

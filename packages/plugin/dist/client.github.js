@@ -4938,7 +4938,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/pairing.ts
   function createHostPairingPanel(React) {
     return function(props) {
-      let { t } = props, [view, setView] = React.useState(void 0), [image, setImage] = React.useState(void 0), [now, setNow] = React.useState(Date.now()), [code, setCode] = React.useState(""), [busy, setBusy] = React.useState(!1), [locked, setLocked] = React.useState(!1), [error, setError] = React.useState(void 0), mounted = React.useRef(!1), flight = React.useRef(!1), epoch = React.useRef(0), hydratedServer = React.useRef(void 0), prevServerUrl = React.useRef(props.serverUrl), attempts = React.useRef(/* @__PURE__ */ new Set()), completed = React.useRef(void 0), completing = React.useRef(void 0), completion = React.useRef(props.onComplete);
+      let { t } = props, [view, setView] = React.useState(void 0), [image, setImage] = React.useState(void 0), [now, setNow] = React.useState(Date.now()), [code, setCode] = React.useState(""), [busy, setBusy] = React.useState(!props.disabled && !!props.serverUrl), [locked, setLocked] = React.useState(!1), [error, setError] = React.useState(void 0), mounted = React.useRef(!1), flight = React.useRef(!1), epoch = React.useRef(0), hydratedServer = React.useRef(void 0), prevServerUrl = React.useRef(props.serverUrl), attempts = React.useRef(/* @__PURE__ */ new Set()), completed = React.useRef(void 0), completing = React.useRef(void 0), completion = React.useRef(props.onComplete);
       completion.current = props.onComplete;
       let runComplete = async () => {
         let pending = completing.current ?? (async () => completion.current())();
@@ -4968,13 +4968,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (props.disabled || !props.serverUrl || hydratedServer.current === props.serverUrl) return;
         let cancelled = !1, currentEpoch = epoch.current;
         return (async () => {
-          if (!flight.current)
+          if (!flight.current) {
+            setBusy(!0);
             try {
               let next = await props.control("host.pairing.status");
               if (cancelled || !mounted.current || currentEpoch !== epoch.current) return;
-              hydratedServer.current = props.serverUrl, apply(next);
-            } catch {
+              if (hydratedServer.current = props.serverUrl, !next || ["cancelled", "expired", "failed"].includes(next.state)) {
+                await run("start");
+                return;
+              }
+              apply(next), setBusy(!1);
+            } catch (reason) {
+              if (cancelled || !mounted.current || currentEpoch !== epoch.current) return;
+              setBusy(!1), setError(pairingFailureMessage(reason, t));
             }
+          }
         })(), () => {
           cancelled = !0;
         };

@@ -41,6 +41,15 @@ async function setup(compactQr = false) {
 }
 it('matches independent C#/Python X25519/HKDF/HMAC fixtures', () => { for (const v of vectors.vectors)
     expect(pairingProof(vectors.devicePrivateKey, vectors.serverPublicKey, vectors.sessionId, v.path, v.body, v.side as 'host' | 'mobile')).toBe(v.proof); });
+it('reuses a pairing claimed by the phone when two login panels start concurrently', async () => {
+    const f = await setup();
+    const pairing = f.create();
+    const [first, second] = await Promise.all([pairing.start(), pairing.start()]);
+    expect(second).toMatchObject({ state: 'claimed', sessionId: first.sessionId });
+    const paths = f.fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname);
+    expect(paths.filter(path => path.endsWith('/sessions'))).toHaveLength(1);
+    expect(paths.some(path => path.endsWith('/cancel'))).toBe(false);
+});
 it('freezes one encrypted submission across response loss/restart and adopts credentials only once', async () => {
     const f = await setup();
     const first = f.create();

@@ -133514,12 +133514,9 @@ var HostPairing = class {
   start() {
     return this.serial(async () => {
       const old = await this.load();
-      let previousId = old?.session.sessionId;
       if (old) {
         const status2 = await this.poll(old);
-        if (status2.localSaved) previousId = void 0;
-        if (active.has(status2.state))
-          await this.send(old, "host/cancel", "{}");
+        if (status2.localSaved || active.has(status2.state)) return status2;
       }
       const generation = await this.store.authorizationGeneration();
       const discovery = await this.request("/api/v1/auth/oauth/providers", void 0, void 0, "GET");
@@ -133529,7 +133526,7 @@ var HostPairing = class {
       if (session2.expiresAt <= Date.now() || session2.expiresAt > Date.now() + 24e4)
         throw new ServerApiError("INVALID_MESSAGE", "Invalid pairing expiry.", false);
       const saved = { serverUrl: this.serverUrl, deviceId: this.identity.deviceId, session: session2, generation, state: "created", localSaved: false, ...compactQr ? { qrFormat: "fragment-ticket-v1" } : {} };
-      await this.save(saved, previousId);
+      await this.save(saved, old?.session.sessionId);
       return this.view(saved);
     });
   }

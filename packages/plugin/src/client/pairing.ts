@@ -16,7 +16,7 @@ export function createHostPairingPanel(React: ClientReact) {
     const [image, setImage] = React.useState<string | undefined>(undefined)
     const [now, setNow] = React.useState(Date.now())
     const [code, setCode] = React.useState('')
-    const [busy, setBusy] = React.useState(false)
+    const [busy, setBusy] = React.useState(!props.disabled && !!props.serverUrl)
     const [locked, setLocked] = React.useState(false)
     const [error, setError] = React.useState<string | undefined>(undefined)
     const mounted = React.useRef(false)
@@ -78,12 +78,22 @@ export function createHostPairingPanel(React: ClientReact) {
       const currentEpoch = epoch.current
       const hydrate = async (): Promise<void> => {
         if (flight.current) return
+        setBusy(true)
         try {
           const next = await props.control<HostPairingView | undefined>('host.pairing.status')
           if (cancelled || !mounted.current || currentEpoch !== epoch.current) return
           hydratedServer.current = props.serverUrl
+          if (!next || ['cancelled', 'expired', 'failed'].includes(next.state)) {
+            await run('start')
+            return
+          }
           apply(next)
-        } catch { /* foreground actions own errors */ }
+          setBusy(false)
+        } catch (reason) {
+          if (cancelled || !mounted.current || currentEpoch !== epoch.current) return
+          setBusy(false)
+          setError(pairingFailureMessage(reason, t))
+        }
       }
       void hydrate()
       return () => { cancelled = true }
