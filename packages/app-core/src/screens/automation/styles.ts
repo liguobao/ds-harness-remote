@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native'
+import { CONTENT_MAX_WIDTH } from '../../ui/responsive'
 import { floatingShadow, hexToRgba, radius, spacing, type } from '../../ui/theme'
 import { continuousRadius } from '../../ui/platform-style'
 import type { ThemeColors } from '../../ui/theme-context'
@@ -88,7 +89,8 @@ export function createStyles(colors: ThemeColors) {
     },
     searchIcon: { marginRight: spacing.xs },
     searchInput: { flex: 1, ...type.body, color: colors.ink, paddingVertical: 0 },
-    listContainer: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
+    listContainer: { alignItems: 'center', paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
+    contentColumn: { width: '100%', maxWidth: CONTENT_MAX_WIDTH },
     listCard: {
       backgroundColor: colors.card,
       borderRadius: radius.xl,
@@ -186,7 +188,7 @@ export function createStyles(colors: ThemeColors) {
     tabItemActive: { borderBottomColor: colors.primary },
     tabText: { ...type.body, color: colors.muted },
     tabTextActive: { ...type.bodyStrong, color: colors.primary },
-    detailContent: { padding: spacing.md, paddingBottom: spacing.xxl },
+    detailContent: { alignItems: 'center', padding: spacing.md, paddingBottom: spacing.xxl },
     card: {
       backgroundColor: colors.card,
       borderRadius: radius.xl,
@@ -284,6 +286,7 @@ export function createStyles(colors: ThemeColors) {
     },
     errorRetryBtnText: { ...type.caption, color: colors.onDanger ?? colors.white, fontWeight: '600' },
     formContainer: {
+      alignItems: 'center',
       padding: spacing.md,
       paddingBottom: 120,
     },

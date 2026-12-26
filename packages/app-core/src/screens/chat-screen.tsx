@@ -2833,6 +2833,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
       )}
     </>
   const showSyncBanner = connected && busy === `session:${session.sessionId}`
+  const expandedComposerInput = {
+    selection: mentionInput.selection,
+    onChangeText: (value: string) => {
+      mentionInput.onChangeText(value)
+      mentionInput.closeMention()
+    },
+    onSelectionChange: (event: Parameters<typeof mentionInput.onSelectionChange>[0]) => {
+      mentionInput.onSelectionChange(event)
+      mentionInput.closeMention()
+    },
+  }
   return (
     <ChatImageProvider value={imageLoader}>
       <MarkdownLinkProvider onLinkPress={onOpenLink} onFilePress={openWorkspaceFile} canStatFiles={connected}>
@@ -2987,7 +2998,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               hasComposerContent={hasComposerContent} connected={connected} editable={inputEditable}
               composerDisabled={composerDisabled} sendDisabled={sendDisabled} sending={sendGraceActive}
               compactComposer={compactComposer} composerInputMaxHeight={composerInputMaxHeight}
-              onOpenExpand={() => setComposerExpanded(true)}
+              onOpenExpand={() => { closeMentionRef.current?.(); setComposerExpanded(true) }}
               onOpenActions={openPlusMenu}
               onOpenPrompts={openPromptsPicker}
               onSubmit={() => void submit()} onStop={() => void stopSession()}
@@ -3005,7 +3016,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         quotes={quotes}
         onRemoveQuote={uploadingFiles ? undefined : removeQuote}
         hasAttachments={images.length > 0 || stagedFiles.length > 0 || stagedReferences.length > 0 || pendingHandoff !== undefined}
-        input={mentionInput}
+        input={expandedComposerInput}
         replyActive={replyActive && !acpReadOnly}
         stopping={stopping}
         sending={sendGraceActive}

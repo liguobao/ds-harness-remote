@@ -38,7 +38,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
   const { colors, paletteId, highContrast } = useTheme()
   const terminalPalette = buildThemeFromPalette(paletteId, 'dark', highContrast)
   const styles = useThemedStyles(createStyles)
-  const { contentMaxWidth, landscape } = useResponsiveLayout()
+  const { contentMaxWidth } = useResponsiveLayout()
   const appVersion = Application.nativeApplicationVersion ?? appPackage.version
 
   const [lines, setLines] = useState<readonly string[]>(() => connectionLogEntries())
@@ -83,7 +83,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
     <View style={styles.flex}>
       <BlurHeaderFrame inset={embedded} header={<TopBar title={embedded ? zhCN.settings.connectionLog : zhCN.settings.diagnostics} onBack={embedded ? undefined : onBack} />}>
         <Screen>
-          <View style={[styles.contentColumn, embedded ? styles.settingsDetailColumn : landscape && { maxWidth: contentMaxWidth }]}>
+          <View style={[styles.contentColumn, embedded ? styles.settingsDetailColumn : { maxWidth: contentMaxWidth }]}>
             <SectionTitle>{zhCN.devices.secureConnection}</SectionTitle>
             <GroupCard>
               <GroupRow
