@@ -259,6 +259,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     handleRowTouchMove,
     handleRowTouchEnd,
     handleRowTouchCancel,
+    handleRowOpenMenu,
   } = useDrawerDragReorder({
     dragActiveRef,
     searchQuery: overlays.searchQuery,
@@ -726,6 +727,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           colors={colors}
           onPress={handleRowPress}
           onLongPress={handleRowLongPress}
+          onOpenMenu={handleRowOpenMenu}
           onTouchStart={handleRowTouchStart}
           onTouchMove={handleRowTouchMove}
           onTouchEnd={handleRowTouchEnd}
@@ -750,6 +752,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       colors,
       handleRowPress,
       handleRowLongPress,
+      handleRowOpenMenu,
       handleRowTouchStart,
       handleRowTouchMove,
       handleRowTouchEnd,
