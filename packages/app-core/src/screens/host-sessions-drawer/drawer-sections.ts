@@ -14,11 +14,11 @@ export function formatRelativeTime(timestamp?: number | string, now: number = Da
   const diff = Math.max(0, now - time)
   const mins = Math.floor(diff / 60000)
   if (mins < 1) return strings.time.now
-  if (mins < 60) return `${mins}m`
+  if (mins < 60) return strings.time.shortMinutes(mins)
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h`
+  if (hours < 24) return strings.time.shortHours(hours)
   const days = Math.floor(hours / 24)
-  return `${days}d`
+  return strings.time.shortDays(days)
 }
 
 export function isSessionRowPinned(

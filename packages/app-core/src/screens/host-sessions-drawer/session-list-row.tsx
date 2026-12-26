@@ -10,6 +10,17 @@ import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
 import type { DrawerStyles } from './types'
 
+function RunningDotsGlyph({ color, styles }: { color: string; styles: DrawerStyles }) {
+  return (
+    <View style={styles.runningGlyphGrid} accessible={false}>
+      <View style={[styles.runningGlyphDot, { backgroundColor: color }]} />
+      <View style={[styles.runningGlyphDot, { backgroundColor: color }]} />
+      <View style={[styles.runningGlyphDot, { backgroundColor: color }]} />
+      <View style={[styles.runningGlyphDot, { backgroundColor: color }]} />
+    </View>
+  )
+}
+
 export interface SessionListRowProps {
   item: RemoteSession
   displayTitle: string
@@ -18,9 +29,7 @@ export interface SessionListRowProps {
   accountKey: string
   index: number
   isSelected: boolean
-  outlinedGroup: boolean
-  isFirstInCard: boolean
-  isLastInCard: boolean
+  indented: boolean
   attentionStatus?: AttentionStatus
   scheme: Parameters<typeof attentionStatusVisual>[2]
   isPinned: boolean
@@ -39,7 +48,6 @@ export interface SessionListRowProps {
   onTouchMove: (item: RemoteSession, sectionId: string, pageY: number) => void
   onTouchEnd: (item: RemoteSession, sectionId: string, isPinned: boolean) => void
   onTouchCancel: () => void
-  onMorePress: (item: RemoteSession) => void
 }
 
 export const SessionListRow = memo(function SessionListRow({
@@ -50,9 +58,7 @@ export const SessionListRow = memo(function SessionListRow({
   accountKey,
   index,
   isSelected,
-  outlinedGroup,
-  isFirstInCard,
-  isLastInCard,
+  indented,
   attentionStatus,
   scheme,
   isPinned,
@@ -71,24 +77,42 @@ export const SessionListRow = memo(function SessionListRow({
   onTouchMove,
   onTouchEnd,
   onTouchCancel,
-  onMorePress,
 }: SessionListRowProps) {
   const { highContrast } = useTheme()
   const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
+  const isUnreadCompleted = attentionStatus === 'completed_unread'
   const titleStyle = StyleSheet.flatten([
     styles.sessionText,
+    (isSelected || isUnreadCompleted) && styles.sessionTextEmphasis,
     isSelected && styles.sessionTextSelected,
     isArchived && styles.archivedText,
   ])
   const handoffLabel = handoffSourceLabel !== undefined
     ? (handoffSourceLabel.length > 0 ? strings.handoff.badgeFrom(handoffSourceLabel) : strings.handoff.title)
     : undefined
-  const accessibilityLabel = [displayTitle, handoffLabel, status?.label, isPinned ? strings.sessions.pinned : undefined].filter(Boolean).join(', ')
+  const accessibilityLabel = [
+    displayTitle,
+    handoffLabel,
+    status?.label,
+    isPinned ? strings.sessions.pinned : undefined,
+    !status && timeStr ? timeStr : undefined,
+  ].filter(Boolean).join(', ')
+
+  const trailingMeta = attentionStatus === 'running' && status
+    ? <RunningDotsGlyph color={status.fg} styles={styles} />
+    : isUnreadCompleted
+      ? <View style={[styles.unreadDot, { backgroundColor: colors.primary }]} />
+      : status
+        ? <status.Icon size={15} color={status.fg} strokeWidth={2.2} />
+        : timeStr
+          ? <Text style={styles.timeText}>{timeStr}</Text>
+          : null
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={strings.sessions.moreActions}
       accessibilityState={{ selected: isSelected }}
       onPress={() => onPress(item, isSelected)}
       onLongPress={() => onLongPress(item, sectionId, accountKey, index, isPinned)}
@@ -99,12 +123,8 @@ export const SessionListRow = memo(function SessionListRow({
       onTouchCancel={onTouchCancel}
       style={({ pressed }) => [
         styles.sessionRow,
-        outlinedGroup && styles.groupedSessionRow,
-        isFirstInCard && styles.sessionRowCardTop,
-        outlinedGroup && isFirstInCard && styles.groupedSessionTop,
-        outlinedGroup && isLastInCard && styles.groupedSessionBottom,
-        isLastInCard && styles.sessionRowCardBottom,
-        depth > 0 && { paddingLeft: spacing.lg + spacing.xs + depth * 14 },
+        indented && styles.sessionRowIndented,
+        depth > 0 && { paddingLeft: (indented ? spacing.lg + spacing.xs : spacing.md) + depth * 14 },
         isSelected && styles.sessionRowSelected,
         pressed && styles.pressedBg,
         isDragging && styles.sessionRowDragging,
@@ -112,9 +132,6 @@ export const SessionListRow = memo(function SessionListRow({
         dropBelow && styles.dropTargetBelow,
       ]}
     >
-      <View style={styles.statusIndicatorSlot}>
-        {status && <status.Icon size={13} color={status.fg} strokeWidth={2.2} />}
-      </View>
       <Text style={titleStyle} numberOfLines={1}>
         {displayTitle}
       </Text>
@@ -123,24 +140,16 @@ export const SessionListRow = memo(function SessionListRow({
           <HandoffOriginBadge sourceLabel={handoffSourceLabel} selected={isSelected} compact />
         </View>
       )}
-      {timeStr ? <Text style={styles.timeText}>{timeStr}</Text> : null}
       {isPinned && (
         <View style={styles.pinIndicator} accessibilityLabel={strings.sessions.pinned}>
-          <OfficialMenuIcons.pinFill size={13} color={colors.ink} />
+          <OfficialMenuIcons.pinFill size={12} color={colors.muted} />
         </View>
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={strings.sessions.moreActions}
-        hitSlop={8}
-        onPress={e => {
-          e.stopPropagation()
-          onMorePress(item)
-        }}
-        style={styles.moreActionBtn}
-      >
-        <OfficialMenuIcons.ellipsis size={16} color={colors.muted} />
-      </Pressable>
+      {trailingMeta !== null && (
+        <View style={styles.trailingMetaSlot}>
+          {trailingMeta}
+        </View>
+      )}
     </Pressable>
   )
 })

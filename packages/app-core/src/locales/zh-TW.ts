@@ -884,6 +884,7 @@ const zhTW = {
     untitled: '新對話',
     child: '子任務對話',
     newSession: '新增對話',
+    newOnHost: (name: string) => `在 ${name} 上新增`,
     workspaces: '工作區',
     viewOptions: '檢視選項',
     addWorkspace: '新增工作區',
@@ -1060,7 +1061,7 @@ const zhTW = {
     minuteUnit: '分鐘',
     hourUnit: '小時',
   },
-  time: { unavailable: '更新時間不可用',  lastActive: (value: string) => `${value}活躍`, now: '剛剛', justNow: '剛剛更新', minutesAgo: (n: number) => `${n} 分鐘前`, hoursAgo: (n: number) => `${n} 小時前`,  locale: 'zh-TW' },
+  time: { unavailable: '更新時間不可用',  lastActive: (value: string) => `${value}活躍`, now: '剛剛', justNow: '剛剛更新', minutesAgo: (n: number) => `${n} 分鐘前`, hoursAgo: (n: number) => `${n} 小時前`, shortMinutes: (n: number) => `${n}分鐘`, shortHours: (n: number) => `${n}小時`, shortDays: (n: number) => `${n}天`,  locale: 'zh-TW' },
   transport: { auto: "自動（推薦）", autoDescription: "LAN / P2P 優先，逐級回退。", turn: "TURN 中轉", turnDescription: "略過直連，TURN 優先，Relay 回退。", relay: "伺服器轉發", relayDescription: "僅透過伺服器 Relay 連線。" },
   workspaces: {
     loadFailed: '工作區載入失敗',

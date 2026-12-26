@@ -884,6 +884,7 @@ const zhCN = {
     untitled: '新对话',
     child: '子任务对话',
     newSession: '新建对话',
+    newOnHost: (name: string) => `在 ${name} 上新建`,
     workspaces: '工作区',
     viewOptions: '视图选项',
     addWorkspace: '添加工作区',
@@ -1060,7 +1061,7 @@ const zhCN = {
     minuteUnit: '分钟',
     hourUnit: '小时',
   },
-  time: { unavailable: '更新时间不可用',  lastActive: (value: string) => `${value}活跃`, now: '刚刚', justNow: '刚刚更新', minutesAgo: (n: number) => `${n} 分钟前`, hoursAgo: (n: number) => `${n} 小时前`,  locale: 'zh-CN' },
+  time: { unavailable: '更新时间不可用',  lastActive: (value: string) => `${value}活跃`, now: '刚刚', justNow: '刚刚更新', minutesAgo: (n: number) => `${n} 分钟前`, hoursAgo: (n: number) => `${n} 小时前`, shortMinutes: (n: number) => `${n}分钟`, shortHours: (n: number) => `${n}小时`, shortDays: (n: number) => `${n}天`,  locale: 'zh-CN' },
   transport: { auto: "自动（推荐）", autoDescription: "LAN / P2P 优先，逐级回退。", turn: "TURN 中转", turnDescription: "跳过直连，TURN 优先，Relay 回退。", relay: "服务器转发", relayDescription: "仅通过服务器 Relay 连接。" },
   workspaces: {
     loadFailed: '工作区加载失败',

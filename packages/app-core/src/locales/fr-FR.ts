@@ -886,6 +886,7 @@ const frFR = {
     untitled: "Nouvelle conversation",
     child: "Conversation de sous-tâche",
     newSession: 'Nouvelle session',
+    newOnHost: (name: string) => `Nouveau sur ${name}`,
     workspaces: 'Espaces de travail',
     viewOptions: "Options d'affichage",
     addWorkspace: 'Ajouter un espace',
@@ -1062,7 +1063,7 @@ const frFR = {
     minuteUnit: 'min',
     hourUnit: 'heures',
   },
-  time: { unavailable: "Heure de mise à jour indisponible",  lastActive: (value: string) => `Actif ${value}`, now: "tout à l' heure", justNow: "Mis à jour tout à l'heure", minutesAgo: (n: number) => `Il y a ${n} minutes`, hoursAgo: (n: number) => `Il y a ${n} heures`,  locale: "fr-FR" },
+  time: { unavailable: "Heure de mise à jour indisponible",  lastActive: (value: string) => `Actif ${value}`, now: "tout à l' heure", justNow: "Mis à jour tout à l'heure", minutesAgo: (n: number) => `Il y a ${n} minutes`, hoursAgo: (n: number) => `Il y a ${n} heures`, shortMinutes: (n: number) => `${n} min`, shortHours: (n: number) => `${n} h`, shortDays: (n: number) => `${n} j`,  locale: "fr-FR" },
   transport: { auto: "Automatique (recommandé)", autoDescription: "LAN / P2P en priorité, puis repli par étapes.", turn: "Relais TURN", turnDescription: "TURN seul, sinon relais serveur.", relay: "Relais serveur", relayDescription: "Tout via le serveur, sans direct ni TURN." },
   workspaces: {
     loadFailed: "Impossible de charger les espaces de travail",

@@ -886,6 +886,7 @@ const esES = {
     untitled: "Nueva conversación",
     child: "Conversación de subtarea",
     newSession: 'Nueva sesión',
+    newOnHost: (name: string) => `Nuevo en ${name}`,
     workspaces: 'Espacios de trabajo',
     viewOptions: 'Opciones de vista',
     addWorkspace: 'Añadir espacio de trabajo',
@@ -1062,7 +1063,7 @@ const esES = {
     minuteUnit: 'min',
     hourUnit: 'horas',
   },
-  time: { unavailable: "Hora de actualización no disponible",  lastActive: (value: string) => `Activo ${value}`, now: "En este momento", justNow: "Actualizado hace un momento", minutesAgo: (n: number) => `Hace ${n} minutos`, hoursAgo: (n: number) => `Hace ${n} hora`,  locale: "es-ES" },
+  time: { unavailable: "Hora de actualización no disponible",  lastActive: (value: string) => `Activo ${value}`, now: "En este momento", justNow: "Actualizado hace un momento", minutesAgo: (n: number) => `Hace ${n} minutos`, hoursAgo: (n: number) => `Hace ${n} hora`, shortMinutes: (n: number) => `${n} min`, shortHours: (n: number) => `${n} h`, shortDays: (n: number) => `${n} d`,  locale: "es-ES" },
   transport: { auto: "Automático (recomendado)", autoDescription: "LAN / P2P primero, con alternativas en orden.", turn: "Retransmisión TURN", turnDescription: "Solo TURN; servidor si falla.", relay: "Retransmisión del servidor", relayDescription: "Todo por servidor, sin directa ni TURN." },
   workspaces: {
     loadFailed: "No se pudieron cargar los espacios de trabajo",

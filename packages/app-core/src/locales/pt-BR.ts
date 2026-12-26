@@ -886,6 +886,7 @@ const ptBR = {
     untitled: "Nova conversa",
     child: "Conversa de subtarefa",
     newSession: "Nova sessão",
+    newOnHost: (name: string) => `Novo em ${name}`,
     workspaces: "Espaços de trabalho",
     viewOptions: "Ver opções",
     addWorkspace: "Adicionar espaço de trabalho",
@@ -1062,7 +1063,7 @@ const ptBR = {
     minuteUnit: 'min',
     hourUnit: "horas",
   },
-  time: { unavailable: "Tempo de atualização indisponível",  lastActive: (value: string) => `Ativo ${value}`, now: "agora", justNow: "Atualizado agora", minutesAgo: (n: number) => `há ${n} min`, hoursAgo: (n: number) => `há ${n} h`,  locale: 'pt-BR' },
+  time: { unavailable: "Tempo de atualização indisponível",  lastActive: (value: string) => `Ativo ${value}`, now: "agora", justNow: "Atualizado agora", minutesAgo: (n: number) => `há ${n} min`, hoursAgo: (n: number) => `há ${n} h`, shortMinutes: (n: number) => `${n} min`, shortHours: (n: number) => `${n} h`, shortDays: (n: number) => `${n} d`,  locale: 'pt-BR' },
   transport: { auto: "Automático (recomendado)", autoDescription: "LAN / P2P primeiro, com fallback em ordem.", turn: "Retransmissão TURN", turnDescription: "apenas TURN; retransmissão do servidor em caso de falha.", relay: "Retransmissão de servidor", relayDescription: "Sem direto ou TURN; todos os dados via servidor." },
   workspaces: {
     loadFailed: "Não foi possível carregar espaços de trabalho",

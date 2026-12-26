@@ -6,7 +6,7 @@ import type { StoreGate } from '../../lib/gated-store'
 import { spacing } from '../../ui/theme'
 import type { createStyles } from './styles'
 
-export const SESSION_PAGE_SIZE = 3
+export const SESSION_PAGE_SIZE = 10
 export const EMPTY_SECTIONS: DrawerSection[] = []
 
 /** 浮窗相对工具栏底部的间距 */
@@ -133,6 +133,7 @@ export interface HostSessionsDrawerBodyProps {
   onClose: () => void
   onOpenDeviceInfo?: () => void
   onHandoffSession?: HostSessionsDrawerProps['onHandoffSession']
+  onNewSession?: HostSessionsDrawerProps['onNewSession']
   onSelect: HostSessionsDrawerProps['onSelect']
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
