@@ -8170,11 +8170,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteHostList>button {
         position:relative; width:100%; min-height:var(--host-row-height); flex:0 0 auto; box-sizing:border-box;
         display:flex; align-items:center; justify-content:space-between; gap:12px;
-        padding:11px 8px; border:0; border-inline:8px solid transparent; border-radius:0;
-        background:transparent padding-box; text-align:left; cursor:pointer; overflow-wrap:anywhere;
+        padding:11px 16px; border:0; border-radius:0;
+        background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
+      .dshRemoteHostList>button:first-child { border-start-start-radius:13px; border-start-end-radius:13px; }
+      .dshRemoteHostList>button:last-child { border-end-start-radius:13px; border-end-end-radius:13px; }
       .dshRemoteHostList>button+button::before {
-        content:''; position:absolute; inset-inline:0; top:0; height:1px; background:var(--dsw-alias-border-l2);
+        content:''; position:absolute; inset-inline:8px; top:0; height:1px; background:var(--dsw-alias-border-l2);
       }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
       .dshRemoteHostList>button[aria-current=true] { background-color:var(--dsw-alias-interactive-bg-hover); }
@@ -9815,7 +9817,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                         "small",
                         { className: "dshRemoteHostMetadata" },
                         React.createElement("span", null, formatPlatform(device.platform)),
-                        React.createElement("span", null, device.harnessVersion === void 0 ? null : t("harnessVersion", { version: device.harnessVersion })),
+                        React.createElement("span", {
+                          title: device.harnessVersion === void 0 ? void 0 : t("harnessVersion", { version: device.harnessVersion })
+                        }, device.harnessVersion),
                         React.createElement(
                           "span",
                           { className: "dshRemoteHostPluginVersion" },

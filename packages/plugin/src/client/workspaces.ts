@@ -1846,7 +1846,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     React.createElement('strong', { title: device.name.trim() === '' ? t('unknownDevice') : device.name }, device.name.trim() === '' ? t('unknownDevice') : device.name),
                     React.createElement('small', { className: 'dshRemoteHostMetadata' },
                       React.createElement('span', null, formatPlatform(device.platform)),
-                      React.createElement('span', null, device.harnessVersion === undefined ? null : t('harnessVersion', { version: device.harnessVersion })),
+                      React.createElement('span', {
+                        title: device.harnessVersion === undefined ? undefined : t('harnessVersion', { version: device.harnessVersion }),
+                      }, device.harnessVersion),
                       React.createElement('span', { className: 'dshRemoteHostPluginVersion' },
                         device.clientVersion === undefined ? null : t('pluginVersion', { version: device.clientVersion }),
                         deviceUpdateAvailable(device) ? React.createElement('span', {
