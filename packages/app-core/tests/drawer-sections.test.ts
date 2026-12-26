@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { RemoteSession, WorkspaceView } from '../src/types'
-import { strings } from '../src/locales/i18n'
 import {
   buildDrawerSections,
   computeDragReorderedSessionIds,
   filterDrawerSessions,
-  formatRelativeTime,
   isSessionRowPinned,
   partitionPinnedSessions,
 } from '../src/screens/host-sessions-drawer/drawer-sections'
@@ -35,35 +33,6 @@ function makeWorkspace(overrides: Partial<WorkspaceView> & { workspaceId: string
 }
 
 describe('host-sessions-drawer pure section and filtering helpers', () => {
-  it('formats relative timestamps across units and edge cases', async () => {
-    const now = 1_700_000_000_000
-    await runScenarios([
-      {
-        name: 'returns empty string for undefined or zero',
-        run: () => {
-          expect(formatRelativeTime(undefined, now)).toBe('')
-          expect(formatRelativeTime(0, now)).toBe('')
-        },
-      },
-      {
-        name: 'returns localized now for sub-minute and future timestamps',
-        run: () => {
-          expect(formatRelativeTime(now - 30_000, now)).toBe(strings.time.now)
-          expect(formatRelativeTime(now + 60_000, now)).toBe(strings.time.now)
-        },
-      },
-      {
-        name: 'formats minutes, hours, days, and ISO strings',
-        run: () => {
-          expect(formatRelativeTime(now - 5 * 60_000, now)).toBe('5m')
-          expect(formatRelativeTime(now - 3 * 3600_000, now)).toBe('3h')
-          expect(formatRelativeTime(now - 2 * 86_400_000, now)).toBe('2d')
-          expect(formatRelativeTime(new Date(now - 12 * 60_000).toISOString(), now)).toBe('12m')
-        },
-      },
-    ])
-  })
-
   it('evaluates pin eligibility and partitions pinned rows ahead of ordinary rows', () => {
     const harnessPinned = makeSession({ sessionId: 's-h-pin', backend: 'harness' })
     const harnessArchived = makeSession({ sessionId: 's-h-arch', backend: 'harness' })

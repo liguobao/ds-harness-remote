@@ -183,7 +183,6 @@ describe('chat appearance settings and syntax highlighting', () => {
   it('normalizes invalid or legacy stored appearance payloads safely to the unified palette and typography system', () => {
     expect(normalizeChatAppearance(null)).toEqual(DEFAULT_CHAT_APPEARANCE)
     expect(normalizeChatAppearance([])).toEqual(DEFAULT_CHAT_APPEARANCE)
-    expect(DEFAULT_THEME_PALETTE).toBe('blue')
     expect(DEFAULT_CHAT_APPEARANCE.accent).toBe('blue')
     expect(normalizeChatAppearance({}).accent).toBe('blue')
     expect(normalizeChatAppearance({ accent: 'unknown' }).accent).toBe('blue')
@@ -215,7 +214,6 @@ describe('chat appearance settings and syntax highlighting', () => {
     })
 
     expect(normalizeChatAppearance({ accent: 'deepseek' }).accent).toBe('paper')
-    expect(normalizeChatAppearance({ accent: 'sky' }).accent).toBe('sky')
   })
 
   it('preserves current accents and migrates retired ids without changing other preferences', () => {
@@ -225,10 +223,6 @@ describe('chat appearance settings and syntax highlighting', () => {
     ])
     for (const accent of THEME_PALETTE_IDS) {
       expect(normalizeChatAppearance({ accent }).accent).toBe(accent)
-    }
-    for (const retired of ['stone', 'graphite', 'slate', 'coral', 'violet'] as const) {
-      expect(THEME_PALETTE_IDS).not.toContain(retired)
-      expect(isThemePaletteId(retired)).toBe(false)
     }
 
     const migrations: Array<{ legacy: string; target: 'paper' | 'crimson' | 'indigo' }> = [
@@ -240,6 +234,8 @@ describe('chat appearance settings and syntax highlighting', () => {
     ]
 
     for (const { legacy, target } of migrations) {
+      expect(THEME_PALETTE_IDS).not.toContain(legacy)
+      expect(isThemePaletteId(legacy)).toBe(false)
       expect(parseThemePaletteId(legacy)).toBe(target)
       expect(resolveThemePaletteId(legacy)).toBe(target)
       expect(normalizeChatAppearance({

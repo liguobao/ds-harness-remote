@@ -5,8 +5,6 @@ import type { DiffReviewComment, ParsedDiffHunk, ParsedDiffLine } from '../src/l
 import {
   buildHunkRenderSegments,
   defaultTurnIdFromResult,
-  fileBasename,
-  fileDirname,
   hunkRangeLabel,
   isAbortError,
   mapCommentsToHunks,
@@ -60,13 +58,6 @@ function makeComment(
 }
 
 describe('workspace-changes model helpers', () => {
-  it('extracts file basename and dirname across nested and root paths', () => {
-    expect(fileBasename('packages/app-core/src/index.ts')).toBe('index.ts')
-    expect(fileDirname('packages/app-core/src/index.ts')).toBe('packages/app-core/src')
-    expect(fileBasename('README.md')).toBe('README.md')
-    expect(fileDirname('README.md')).toBe('')
-  })
-
   it('distinguishes AbortError from other errors and values', () => {
     const abortErr = new Error('aborted')
     abortErr.name = 'AbortError'
