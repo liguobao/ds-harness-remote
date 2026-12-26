@@ -13,6 +13,7 @@ import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from '../sidebar-entry.
 import type { StatusFeed } from '../status-stream.js'
 import { compareVersions } from '../version-compare.js'
 import { deepSeekWorkspaceIcon, gptWorkspaceIcon } from './icons.js'
+import { harnessWorkspaceIcon } from './harness-logo.js'
 import { pendingWorkspaceSelectionKey } from './navigation.js'
 import { connectedClientModeLabel, connectedProgress, isRemoteWebDefaultBrowserName, connectionErrorMessage, displayRemoteAccount, formatPlatform, messageOf, startupErrorMessage } from './presentation.js'
 import { settleLostUpgrade } from './plugin-upgrade.js'
@@ -2014,7 +2015,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             'aria-pressed': workspaceBackend === 'harness' && path === workspace.path,
                             onClick: () => { setWorkspaceBackend('harness'); setCodexWorkspaceId(undefined); setCursorWorkspaceId(undefined); setPath(workspace.path) },
                             onDoubleClick: () => void openWorkspace({ backend: 'harness', path: workspace.path }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, harnessWorkspaceIcon(React),
                             workspaceLabel(workspace))),
                           workspaces.length <= 3 || showAllWorkspaces ? null : showMoreWorkspaces(
                             workspaceListId, t('showAllWorkspaces'),
