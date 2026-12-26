@@ -1,6 +1,7 @@
 import { ControlLease } from './control-lease.js'
 import { waitForRelayCapacity } from './websocket-backpressure.js'
 import {
+  AGENT_SHARE_CAPABILITY,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   FAST_LAN_CAPABILITY,
   FAST_LAN_TIMEOUT_MS,
@@ -57,6 +58,7 @@ export interface AdaptiveTransportOptions {
   accessToken: string
   refreshAccessToken?: () => Promise<string>
   targetDeviceId: string
+  grantId?: string
   capabilities?: string[]
   preferredTransports?: Array<'lan' | 'p2p' | 'turn' | 'relay'>
   /** Caller has a recent authenticated LAN path on a local-capable network. */
@@ -410,7 +412,11 @@ export class AdaptiveTransport extends BaseTransport {
           return
         }
         this.timings.controlReadyMs = Math.round(performance.now() - this.dialStarted)
+        if (this.options.grantId !== undefined && !this.negotiatedCapabilities.includes(AGENT_SHARE_CAPABILITY)) {
+          throw new Error('Agent sharing unavailable')
+        }
         this.sendControl('connect.request', {
+          ...(this.options.grantId === undefined ? {} : { grantId: this.options.grantId }),
           hostDeviceId: this.options.targetDeviceId,
           preferredTransports,
         })
@@ -421,6 +427,9 @@ export class AdaptiveTransport extends BaseTransport {
         const payload = frame.payload as Partial<ConnectAcceptedPayload>
         if (typeof payload.connectionId !== 'string' || payload.connectionId.length === 0) {
           throw new Error('connect.accepted did not include a connectionId')
+        }
+        if (this.options.grantId !== undefined && (payload.recoveryTicket || payload.relayRecoveryTicket)) {
+          throw new Error('Unexpected share recovery ticket')
         }
         this.timings.acceptedMs = Math.round(performance.now() - this.dialStarted)
         this.connectionId = payload.connectionId

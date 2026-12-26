@@ -616,3 +616,29 @@ async function exchange(ctx: Context, client: PluginStreamClient, deviceId: stri
 在 Host 本机「第三方插件授权」中单独开启 `notes · stream notes/sync`。注册返回注销函数，插件卸载时也会注销。Client 必须指定目标 Host 的设备 ID。旧版本缺少服务方法或能力时提示升级，不得改用当前选中设备、通用 RPC 或其他传输。
 
 每个方向同时只允许一次读和一次写，写入按读取进度推进。一次大写入可拆成多块，业务消息边界由插件定义。持续双向传输时独立运行读写循环，避免双方同时等待大写入完成。读到 `null` 表示关闭，未完成的写入可能失败。处理函数退出、取消、注销、撤权或连接关闭都会终止流。监听 `stream.signal` 释放插件自有资源，禁止自动重发未确认数据。
+
+## 跨账号 Agent 分享
+
+Server 端要求见[协议 §9.1](protocol.md#91-跨账号-agent-分享可选)。先在 Host 安装并启用提供端插件，在「第三方插件授权」中允许 `dsh-agent-share · stream dsh-agent-share/sshDevice`。分享者用 Host 服务，接收者用另一账号下已登录的 Client 服务。类型从 `ds-harness-remote` 导入。
+
+| Cordis 服务方法 | 本机控制方法 | 结果 |
+| --- | --- | --- |
+| `dsHarnessRemote.createAgentShareInvite()` | `agentShare.invite` | 一次性码和过期时间 |
+| `dsHarnessRemoteClient.acceptAgentShareInvite(code)` | `agentShare.accept`，payload 为 `{code}` | 绑定本机 Client 的 Grant |
+| `dsHarnessRemote.createdAgentShares()` | `agentShare.created` | 本 Host 的有效授权数组 |
+| `dsHarnessRemoteClient.receivedAgentShares()` | `agentShare.received` | 本 Client 的有效授权数组 |
+
+本机控制使用现有 loopback `POST /ds-harness-remote/{方法}` 和 client-request 信封。请仅向预期接收者传递邀请码，超时先查授权列表。撤销在 Server 管理页操作。
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type { AgentShareClient } from 'ds-harness-remote'
+
+async function openSharedAgent(ctx: Context, client: AgentShareClient, hostId: string, signal: AbortSignal) {
+  const host = (await client.devices(signal)).find(d => d.deviceId === hostId && d.authorization === 'agent-share')
+  if (!host?.online) throw new Error('Shared Host unavailable')
+  return client.openPluginStream(ctx, host.deviceId, 'dsh-agent-share', 'dsh-agent-share/sshDevice', signal)
+}
+```
+
+`devices()` 兼容同账号设备，分享条目有 `grantId`、`expiresAt`，无 membershipId。普通工作区、模型借用和 Remote Tools 不使用分享条目。流关闭后释放本机资源，禁止自动重放 SSH 输入。

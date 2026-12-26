@@ -1,3 +1,4 @@
+import { AgentShareLease } from './agent-share.js'
 import { createHash } from 'node:crypto'
 import { RelaySendPacer, waitForRelayCapacity, SerialSend, ControlLease } from '@ds-harness-remote/webrtc'
 import {
@@ -7,6 +8,9 @@ import {
   toBase64Url,
 } from '@ds-harness-remote/crypto'
 import {
+  AGENT_SHARE_CAPABILITY,
+  AGENT_SHARE_SCOPE,
+  agentShareLeaseSchema,
   ATTENTION_SIGNAL_CAPABILITY,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_PREVIOUS_LEG_DRAIN_MS,
@@ -89,8 +93,9 @@ interface PendingTunnel {
   relayRecoveryTicket?: string
   lease?: ControlLease
   connectionId: string
-  membershipId: string
-  peer: TrustedPeer
+  membershipId?: string
+  share?: AgentShareLease
+  peer: TrustedPeer | Pick<TrustedPeer, 'deviceId' | 'publicKey'>
   preferredTransports: ConnectIncomingPayload['preferredTransports']
   noise: NoiseIkSession
   transport: 'negotiating' | SelectedTransport
@@ -337,6 +342,7 @@ export class HostServerConnection {
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
       : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
+    offeredCapabilities.push(AGENT_SHARE_CAPABILITY)
     const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
     let socket: WebSocketLike
     try { socket = this.createWebSocket(websocketUrl(gatewayBaseUrl)) }
@@ -423,6 +429,8 @@ export class HostServerConnection {
           return
         }
         closing = true
+        // Revoke data-plane access before waiting for queued control frames.
+        for (const tunnel of this.tunnels.values()) tunnel.share?.stop()
         reroute = event.code === 1013 && event.reason === 'rediscover gateway'
         clearLiveness()
         const closeSemantics = classifyControlClose(event.code, event.reason)
@@ -637,6 +645,9 @@ export class HostServerConnection {
           const preview = decodeControl(event.data, this.controlFrameLimits)
           if (preview.type === 'error') {
             const payload = requireControlError(preview.payload)
+            if (payload.code === 'AGENT_SHARE_REVOKED' && payload.connectionId !== undefined) {
+              this.tunnels.get(payload.connectionId)?.share?.stop()
+            }
             if (payload.code === 'DEVICE_REVOKED' || payload.connectionId === undefined) {
               socketError = payload.code
               if (payload.code !== 'AUTH_INVALID' && payload.code !== 'TOKEN_EXPIRED') {
@@ -702,6 +713,7 @@ export class HostServerConnection {
           if (!acknowledged && (frame.type !== 'error' || requireControlError(frame.payload).connectionId !== undefined)) {
             throw new ControlConnectionError('INVALID_MESSAGE', 'Server sent a frame before hello.ack.')
           }
+          if (closing && frame.type === 'connect.incoming') return
           await this.handleFrame(frame)
           if (!acknowledged && !closing) closeSocket(4001, socketError ?? 'hello rejected')
         }).catch(error => {
@@ -752,6 +764,11 @@ export class HostServerConnection {
       const nonce = objectValue(frame.payload, 'nonce')
       if (typeof nonce !== 'string') throw new ControlConnectionError('INVALID_MESSAGE', 'Control ping has no nonce.')
       this.sendControl('pong', { nonce })
+      return
+    }
+    if (frame.type === 'agent-share.lease') {
+      const lease = agentShareLeaseSchema.parse(frame.payload)
+      this.tunnels.get(lease.connectionId)?.share?.renew(lease.grantId, lease.leaseExpiresAt)
       return
     }
     if (frame.type === 'connection.lease.ack') {
@@ -848,67 +865,89 @@ export class HostServerConnection {
       this.sendControl('connect.rejected', { connectionId: payload.connectionId })
       return
     }
-    let descriptor: AuthorizedPeerDevice
-    try {
-      descriptor = await this.api.deviceFor(payload.clientDeviceId)
-    } catch (error) {
-      if (this.socket !== sourceSocket) return
+    let peer: Pick<TrustedPeer, 'deviceId' | 'publicKey'>
+    let membershipId: string | undefined
+    let share: AgentShareLease | undefined
+    if (this.tunnels.has(payload.connectionId)) {
       this.sendControl('connect.rejected', { connectionId: payload.connectionId })
-      this.logger.warn('connection rejected by account authorization', {
-        clientDeviceId: shortId(payload.clientDeviceId),
-        code: errorCode(error),
-        ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
-        ...(error instanceof ServerApiError && error.reason !== undefined ? { reason: error.reason } : {}),
-        ...(error instanceof ServerApiError && error.status !== undefined ? { status: error.status } : {}),
-      })
       return
     }
-    if (this.socket !== sourceSocket) return
-    if (descriptor.role !== 'client' || descriptor.deviceId !== payload.clientDeviceId
-      || descriptor.identityKey !== payload.clientIdentityKey) {
-      this.sendControl('connect.rejected', { connectionId: payload.connectionId })
-      this.logger.warn('connection rejected by peer identity validation', {
-        clientDeviceId: shortId(payload.clientDeviceId),
+    if (payload.authorization === 'agent-share') {
+      if (!this.negotiatedCapabilities.includes(AGENT_SHARE_CAPABILITY)
+        || payload.scope !== AGENT_SHARE_SCOPE || !payload.grantId || !payload.leaseExpiresAt) {
+        this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+        return
+      }
+      share = new AgentShareLease(payload, payload.grantId, payload.leaseExpiresAt, () => {
+        if (this.tunnels.get(payload.connectionId)?.share === share) void this.dropTunnel(payload.connectionId, 'AGENT_SHARE_REVOKED')
       })
-      return
-    }
-    const existing = this.identities.trustedPeer(descriptor.deviceId)
-    const stalePin = existing !== undefined && existing.publicKey !== descriptor.identityKey
-    // A stale pin means the peer re-authorized with the account and obtained a new
-    // identity key. descriptor.identityKey has already been validated against the
-    // account directory above, so rotating the pin for the same membership is safe
-    // when the operator opts in via config.rotatePinnedPeerKey.
-    const rotateStalePin = stalePin
-      && this.config.rotatePinnedPeerKey
-      && existing.membershipId === descriptor.membershipId
-    if (stalePin && !rotateStalePin) {
-      this.sendControl('connect.rejected', { connectionId: payload.connectionId })
-      this.logger.warn('connection rejected by pinned peer identity', {
-        clientDeviceId: shortId(payload.clientDeviceId),
-      })
-      return
-    }
-    if (rotateStalePin) {
-      this.logger.warn('rotating pinned peer identity for same-membership device', {
-        clientDeviceId: shortId(payload.clientDeviceId),
-      })
-    }
-    const peer = existing !== undefined && !stalePin
-      && existing.membershipId === descriptor.membershipId
-      && existing.name === descriptor.name
-      && existing.platform === descriptor.platform
-      ? existing
-      : await this.identities.trustPeer({
-          deviceId: descriptor.deviceId,
-          name: descriptor.name,
-          platform: descriptor.platform,
-          publicKey: descriptor.identityKey,
-          membershipId: descriptor.membershipId,
+      if (!share.valid()) {
+        share.stop()
+        this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+        return
+      }
+      peer = { deviceId: payload.clientDeviceId, publicKey: payload.clientIdentityKey }
+    } else {
+      let descriptor: AuthorizedPeerDevice
+      try {
+        descriptor = await this.api.deviceFor(payload.clientDeviceId)
+      } catch (error) {
+        if (this.socket !== sourceSocket) return
+        this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+        this.logger.warn('connection rejected by account authorization', {
+          clientDeviceId: shortId(payload.clientDeviceId),
+          code: errorCode(error),
+          ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
+          ...(error instanceof ServerApiError && error.reason !== undefined ? { reason: error.reason } : {}),
+          ...(error instanceof ServerApiError && error.status !== undefined ? { status: error.status } : {}),
         })
+        return
+      }
+      if (this.socket !== sourceSocket) return
+      if (descriptor.role !== 'client' || descriptor.deviceId !== payload.clientDeviceId
+        || descriptor.identityKey !== payload.clientIdentityKey) {
+        this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+        this.logger.warn('connection rejected by peer identity validation', {
+          clientDeviceId: shortId(payload.clientDeviceId),
+        })
+        return
+      }
+      membershipId = descriptor.membershipId
+      const existing = this.identities.trustedPeer(descriptor.deviceId)
+      const stalePin = existing !== undefined && existing.publicKey !== descriptor.identityKey
+      // A stale pin means the peer re-authorized with the account and obtained a new
+      // identity key. descriptor.identityKey has already been validated against the
+      // account directory above, so rotating the pin for the same membership is safe
+      // when the operator opts in via config.rotatePinnedPeerKey.
+      const rotateStalePin = stalePin
+        && this.config.rotatePinnedPeerKey
+        && existing.membershipId === descriptor.membershipId
+      if (stalePin && !rotateStalePin) {
+        this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+        this.logger.warn('connection rejected by pinned peer identity', {
+          clientDeviceId: shortId(payload.clientDeviceId),
+        })
+        return
+      }
+      if (rotateStalePin) {
+        this.logger.warn('rotating pinned peer identity for same-membership device', {
+          clientDeviceId: shortId(payload.clientDeviceId),
+        })
+      }
+      peer = existing !== undefined && !stalePin
+        && existing.membershipId === descriptor.membershipId
+        && existing.name === descriptor.name
+        && existing.platform === descriptor.platform
+        ? existing
+        : await this.identities.trustPeer({
+            deviceId: descriptor.deviceId,
+            name: descriptor.name,
+            platform: descriptor.platform,
+            publicKey: descriptor.identityKey,
+            membershipId: descriptor.membershipId,
+          })
+    }
     if (this.socket !== sourceSocket) return
-    const previous = this.tunnels.get(payload.connectionId)
-    previous?.iceRequest?.controller.abort()
-    previous?.noise.destroy()
     const noise = new NoiseIkSession({
       role: 'responder',
       localPrivateKey: this.identity.privateKey,
@@ -921,7 +960,8 @@ export class HostServerConnection {
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : undefined,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : undefined,
       connectionId: payload.connectionId,
-      membershipId: descriptor.membershipId,
+      membershipId,
+      share,
       peer,
       preferredTransports: payload.preferredTransports,
       fastLan: payload.fastLan,
@@ -1014,6 +1054,7 @@ export class HostServerConnection {
       if (this.tunnels.get(tunnel.connectionId) !== tunnel) return
       this.notifyTunnelClosed(tunnel)
       this.tunnels.delete(tunnel.connectionId)
+      tunnel.share?.stop()
       tunnel.lease?.stop()
       try {
         await tunnel.rtc?.close()
@@ -1120,7 +1161,9 @@ export class HostServerConnection {
       logger: this.logger,
     }))
     tunnel.channel = channel
-    await this.connections.accept(channel)
+    if (tunnel.share) await this.connections.accept(channel, tunnel.share)
+    else await this.connections.accept(channel)
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || (tunnel.share && !tunnel.share.valid())) return
     // Publish the responder handshake only after the channel is registered.
     // The Client starts its first RPC as soon as step 2 arrives; sending the
     // reply earlier lets WebRTC deliver that RPC while tunnel.channel is still
@@ -1761,6 +1804,7 @@ export class HostServerConnection {
     this.tunnels.clear()
     await Promise.all(tunnels.map(async tunnel => {
       tunnel.iceRequest?.controller.abort()
+      tunnel.share?.stop()
       tunnel.lease?.stop()
       tunnel.abortDataSocketOpen?.()
       tunnel.relayPacer?.close()
@@ -1785,6 +1829,7 @@ export class HostServerConnection {
     this.notifyTunnelClosed(tunnel)
     this.tunnels.delete(connectionId)
     tunnel.iceRequest?.controller.abort()
+    tunnel.share?.stop()
     tunnel.lease?.stop()
     tunnel.abortDataSocketOpen?.()
     tunnel.relayPacer?.close()
@@ -2129,6 +2174,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
         if (this.closed) throw new Error('secure channel is closed')
         if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error('Control lease expired')
         for (const plaintext of this.outgoing.encode(encoded)) {
+          if (this.tunnel.share && !this.tunnel.share.valid()) throw new Error('Share lease expired')
           if (this.closed) throw new Error('Secure channel closed')
           const ciphertext = this.tunnel.noise.encrypt(plaintext)
           const frameCounter = Number(this.tunnel.noise.sendingCounter() - 1n)
@@ -2167,6 +2213,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   }
 
   receive(counter: number | undefined, ciphertext: Uint8Array, _source?: RtcDataChannelTransport): void {
+    if (this.tunnel.share && !this.tunnel.share.valid()) return
     if (this.tunnel.lease && !this.tunnel.lease.valid()) return
     if (this.closed) return
     if (counter !== undefined) {
@@ -2358,7 +2405,7 @@ function requireHelloAck(value: unknown): HelloAckPayload {
 function requireConnectIncoming(value: unknown): ConnectIncomingPayload {
   const payload = requireObject(value)
   if (typeof payload.connectionId !== 'string' || typeof payload.clientDeviceId !== 'string'
-    || typeof payload.clientIdentityKey !== 'string' || payload.authorization !== 'account'
+    || typeof payload.clientIdentityKey !== 'string' || (payload.authorization !== 'account' && payload.authorization !== 'agent-share')
     || !Array.isArray(payload.preferredTransports)) {
     throw new ControlConnectionError('INVALID_MESSAGE', 'connect.incoming payload is invalid.')
   }

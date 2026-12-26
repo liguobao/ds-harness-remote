@@ -365,7 +365,7 @@ Content-Type: application/json
 未撤销的异角色设备建立 membership；后注册的 Host 或 Client 必须得到相同结果。
 已撤销授权边在同账号设备重新注册时恢复，因为账号状态是权威来源。
 
-规范要求：
+以下要求适用于普通账号连接。跨账号 Agent 分享由 §9.1 单独规定。
 
 - Host 与 Client 的 `owner_account` 必须非空且完全一致。
 - 普通账号注册不接受匿名 Client。独立扫码设备配对使用另一组受密钥证明保护的接口及显式关系，见[配对协议](device-pairing-v1.md)，不绕过本节连接授权。
@@ -384,6 +384,25 @@ Content-Type: application/json
 - Host 只接受 `authorization: "account"` 的连接事件，并使用自己的 device token
   调用 `GET /api/v1/devices/{clientDeviceId}`；Host 校验详情中的 membership、Client 角色，以及设备 ID 和公钥与事件的一致性，再按 §11 的本机信任规则绑定该连接。
 - 注销账号会清除 Client 设备 token；重新登录同账号可重新注册设备并恢复访问。
+
+### 9.1 跨账号 Agent 分享（可选）
+
+仅支持多账号且实现 `agent-share-v1` 的 Server 提供此功能。自部署单账号 Server 保持原有边界。授权只绑定分享账号的一台 Host 和另一个账号的一台 Client，不创建 membership，不开放普通设备详情、presence 或工作区。双方以各自的设备 bearer 调用以下接口，时间为 Unix 毫秒。
+
+| HTTP | 请求 | 成功响应 |
+| --- | --- | --- |
+| POST `/api/v1/agent-shares/invites` | `{hostDeviceId}` | `{code,expiresAt}`，不透明一次性码有效 10 分钟 |
+| POST `/api/v1/agent-shares/invites/accept` | `{code,clientDeviceId}` | Grant |
+| GET `/api/v1/agent-shares/received`、`/created` | 接收方、分享方分别查询 | `{items: Grant[]}`，仅有效授权 |
+| DELETE `/api/v1/agent-shares/{grantId}` | 仅分享者在 Server 管理页使用 Web token | `{ok:true}` |
+
+Grant 包含 `grantId, hostDeviceId, hostName, hostIdentityKey, clientDeviceId, clientName, createdAt, expiresAt`，默认有效 30 天。接受时 Server 原子校验并消耗邀请码，按分享账号所有 Host 合计有效授权，普通账号最多 5 个、有效会员最多 20 个。过期、撤销释放名额，降级保留已有授权。超限返回 `AGENT_SHARE_LIMIT`。两种 POST 均不可自动重试，邀请码不得写入 URL、日志或持久缓存。
+
+Client 只使用匹配本机 Client ID 的有效 Grant，通过 `GET /api/v1/routing/hosts/{hostDeviceId}?grantId={grantId}` 发现网关。双方在 hello 中声明 `agent-share-v1`，Client 在 §11 的 `connect.request.payload` 增加非空 `grantId`。网关校验授权、设备、账号和能力，失败拒绝连接。禁止去掉 grantId 重试。网关在 `connect.incoming.payload` 中给出 `authorization: "agent-share"`、`grantId`、`scope: "dsh-agent-share/sshDevice"`、`leaseExpiresAt` 和原有连接、Client ID、公钥、传输字段。未知授权、错误范围、缺字段、恢复票据均拒绝。
+
+Host 仅在该 connectionId 内使用网关提供的 Client 公钥，Client 以 Grant 的 hostIdentityKey 验证 Host。两端按原 Noise IK 握手，不把对端加入普通 trusted peers。所有数据通道均只接受 `plugin.stream`，open 必须指定本机 Host、包 `dsh-agent-share` 和端点 `dsh-agent-share/sshDevice`，并满足本地插件授权。后续 data、ack、close 限本连接流，出站限对应响应和 `plugin.stream.frame`。禁止普通广播、能力探测及其他业务 RPC。
+
+网关持续重验，向 Host 发送 `agent-share.lease`，载荷为 `{connectionId,grantId,leaseExpiresAt}`。仅匹配的未到期连接可续租，每次最长 30 秒。控制连接断开、租期届满或收到指向该连接的 `error`（`AGENT_SHARE_REVOKED`、`retryable:false`）立即关闭流和底层传输。禁止恢复票据、离线保活和重放，新连接必须重新授权，失效授权返回 `AGENT_SHARE_FORBIDDEN`。
 
 ## 10. Control Channel
 
@@ -571,7 +590,7 @@ Responder 在自己的数据通道打开后也会上报一条 `transport.selecte
 的上报按通知忽略，不得据此关闭连接或丢弃链路。Initiator（Client）的选择仍是绑定的权威
 来源，不在协商集合内时按协议拒绝。
 
-Host 必须要求 `authorization` 为 `account`，校验 identityKey 格式，并通过受 membership
+除 §9.1 的受限连接外，Host 必须要求 `authorization` 为 `account`，校验 identityKey 格式，并通过受 membership
 保护的设备详情接口确认 Client descriptor。同一设备与本机固定的公钥不符时默认拒绝。仅当 Host 管理员显式启用 `rotatePinnedPeerKey`、新公钥与受保护的设备详情一致、且 membership 与旧记录相同时，才可在新连接认证前更新本机记录。
 验证通过后写入/更新本机 pinned peer，并把该 key 与 `connectionId` 绑定，才可返回
 `connect.accepted`。安全握手期间不允许替换远端 key。Host 拒绝待处理请求时发送 `connect.rejected`，携带原 `connectionId`，可附 `code` 和 `message`。自部署 Server 只接受该连接的 Host 作此响应，转发给发起方并删除待处理连接。
