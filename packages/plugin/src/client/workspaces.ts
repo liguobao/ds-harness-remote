@@ -12,8 +12,9 @@ import type { OAuthProviderInfo } from '../server-api.js'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from '../sidebar-entry.js'
 import type { StatusFeed } from '../status-stream.js'
 import { compareVersions } from '../version-compare.js'
-import { deepSeekWorkspaceIcon, gptWorkspaceIcon } from './icons.js'
+import { deepSeekWorkspaceIcon } from './icons.js'
 import { harnessWorkspaceIcon } from './harness-logo.js'
+import { codexWorkspaceIcon } from './codex-logo.js'
 import { pendingWorkspaceSelectionKey } from './navigation.js'
 import { connectedClientModeLabel, connectedProgress, isRemoteWebDefaultBrowserName, connectionErrorMessage, displayRemoteAccount, formatPlatform, messageOf, startupErrorMessage } from './presentation.js'
 import { settleLostUpgrade } from './plugin-upgrade.js'
@@ -2060,7 +2061,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               path: workspace.path,
                               workspaceId: workspace.workspaceId,
                             }),
-                          }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon isGpt', src: gptWorkspaceIcon, alt: '', 'aria-hidden': true }),
+                          }, codexWorkspaceIcon(React),
                             workspaceLabel(workspace))),
                           codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : showMoreWorkspaces(
                             codexWorkspaceListId, t('showAllCodexWorkspaces'),
