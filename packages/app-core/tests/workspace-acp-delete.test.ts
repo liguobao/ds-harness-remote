@@ -192,6 +192,31 @@ afterEach(() => {
 })
 
 describe('Issue #447 ACP workspace management and persistence', () => {
+  it('keeps each session’s confirmed permissions when refreshing ACP summaries', async () => {
+    const modules = await loadModules()
+    const path = '/host/project'
+    await runScenarios(['manual', 'background'].map(name => ({ name, run: async () => {
+      const harness = createStoreHarness(modules, { rootPath: path, hostRoots: [{ path }] })
+      const session = modules.cursor.createAcpSession({ backend: 'claude', acpSessionId: 'active', cwd: path })
+      const permissions = modules.cursor.acpPermissionsValue('danger-full-access')
+      const active = { ...session, projections: { values: { permissions } } }
+      harness.set({ sessions: [active], selectedSession: active })
+      harness.setHostSessions('claude', path, [
+        { conversationId: 'active', title: 'Updated', updatedAt: 2 },
+        { conversationId: 'other', title: 'Other', updatedAt: 1 },
+      ])
+
+      if (name === 'manual') await harness.actions.refreshWorkspaces('claude')
+      else await harness.runtime.refreshClaudeCatalog()
+
+      const { selectedSession, sessions } = harness.get()
+      expect(selectedSession).toMatchObject({ title: 'Updated', projections: { values: { permissions } } })
+      expect(sessions.find(item => item.sessionId === active.sessionId)?.projections?.values?.permissions).toEqual(permissions)
+      expect(sessions.find(item => item.sessionId === 'claude:other')?.projections?.values?.permissions)
+        .toEqual(modules.cursor.acpPermissionsValue('workspace-write'))
+    } })))
+  })
+
   it('keeps the newest OpenCode snapshot across manual and background refreshes', async () => {
     const modules = await loadModules()
     await runScenarios(['manual', 'background'].map(name => ({ name, run: async () => {

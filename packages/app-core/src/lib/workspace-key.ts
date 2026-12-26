@@ -284,6 +284,10 @@ export function mergeAcpDirectoryCatalog(spec: {
         ...previous.projections?.values,
         ...session.projections?.values,
       }
+      // dsh/sessionList omits the preset. Its local default must not replace
+      // permissions confirmed by session history or a permission change.
+      const permissions = previous.projections.values?.permissions
+      if (permissions !== undefined) values.permissions = permissions
       // A persisted catalog row is the Host's signal that a pending OpenCode
       // session is durable; the marker is client-local and never echoed back.
       if ('pendingCatalog' in values) values.pendingCatalog = undefined
