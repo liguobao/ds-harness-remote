@@ -187,6 +187,14 @@ export class CodexRemoteClient {
       if (!explicitSourceKinds) {
         if (withSourceKindsDefault) requestParams.sourceKinds = [...CODEX_THREAD_LIST_SOURCE_KINDS]
         else delete requestParams.sourceKinds
+      } else if (Array.isArray(params.sourceKinds) && params.sourceKinds.length === 0) {
+        // An empty filter means the upstream default interactive view —
+        // the same sentinel a degraded scan echoes back. Send it as an
+        // omitted filter so the host's fill/withdrawal and projectless
+        // gate see one consistent omission instead of an explicit filter
+        // that flips mid-scan. The effective value returned below stays
+        // [], so callers keep echoing the same sentinel.
+        delete requestParams.sourceKinds
       }
       const result = await this.call('thread/list', requestParams, false, signal)
       return {

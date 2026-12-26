@@ -82347,6 +82347,8 @@ var CodexRemoteClient = class {
           requestParams.sourceKinds = [...CODEX_THREAD_LIST_SOURCE_KINDS];
         else
           delete requestParams.sourceKinds;
+      } else if (Array.isArray(params.sourceKinds) && params.sourceKinds.length === 0) {
+        delete requestParams.sourceKinds;
       }
       const result2 = await this.call("thread/list", requestParams, false, signal);
       return {

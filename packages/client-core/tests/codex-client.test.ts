@@ -159,11 +159,21 @@ describe('Codex display projection', () => {
       limit: 20, cursor: first.nextCursor, useStateDbOnly: first.useStateDbOnly, sourceKinds: first.sourceKinds,
     })
     expect(second.sessions.map(session => session.id)).toEqual(['codex:thr_2'])
-    // The continuation is a single attempt carrying the echoed family.
+    // The continuation is a single attempt carrying the echoed family;
+    // the empty-kind sentinel goes on the wire as an omitted filter so
+    // the host treats every page as the same omission.
     expect(rpc.mock.calls.at(-1)?.[1].params).toEqual({
-      limit: 20, cursor: 'page-2', useStateDbOnly: false, sourceKinds: [],
+      limit: 20, cursor: 'page-2', useStateDbOnly: false,
     })
     expect(rpc).toHaveBeenCalledTimes(4)
+  })
+
+  it('sends an explicit empty sourceKinds filter as an omission', async () => {
+    const rpc = vi.fn(async () => ({ data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: null }))
+    const client = new CodexRemoteClient({ rpc } as never)
+    const page = await client.threads({ limit: 20, sourceKinds: [] })
+    expect(page.sourceKinds).toEqual([])
+    expect(rpc.mock.calls[0]?.[1].params).toEqual({ limit: 20, useStateDbOnly: true })
   })
 
   it('treats a null cursor as a first page for fallback purposes', async () => {
