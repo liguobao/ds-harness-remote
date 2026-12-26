@@ -288,6 +288,37 @@ describe('AcpRemoteGateway', () => {
     } finally { await gateway.close() }
   })
 
+  it('allows archive immediately after cancelling a cold OpenCode preparation without forwarding the prompt', async () => {
+    const cwd = await realpath(process.cwd())
+    const backend = 'opencode'
+    const params = { backend, sessionId: 'saved' }
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    const archiveSession = vi.fn(async () => undefined)
+    const acp = Object.assign(readyAcp(), { isSessionLoaded: () => false, archiveSession })
+    acp.call = vi.fn(async method => {
+      if (method === 'session/list') return { sessions: [{ ...params, cwd }] }
+      if (method === 'session/load') await blocked
+      return {}
+    })
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => acp)
+    await gateway.start()
+    try {
+      const prompt = gateway.call('phone', { method: 'session/prompt', params: { ...params, prompt: [{ type: 'text', text: 'test' }] } })
+      await vi.waitFor(() => expect(vi.mocked(acp.call).mock.calls.some(([method]) => method === 'session/load')).toBe(true))
+      const archive = () => gateway.call('phone', { method: 'dsh/sessionArchive', params })
+      await expect(archive()).rejects.toMatchObject({ code: 'ACP_SESSION_BUSY' })
+      await gateway.call('phone', { method: 'session/cancel', params: { sessionId: 'saved' } })
+      await expect(archive()).resolves.toMatchObject({ archived: true })
+      expect(archiveSession).toHaveBeenCalledTimes(1)
+      await expect(prompt).resolves.toMatchObject({ accepted: false, stopReason: 'cancelled' })
+      release()
+      await new Promise(resolve => setImmediate(resolve))
+      expect(vi.mocked(acp.call).mock.calls.some(([method]) => method === 'session/prompt' || method === 'session/cancel')).toBe(false)
+    } finally { release(); await gateway.close() }
+  })
+
   it('archives OpenCode natively with trusted authority and fences active turns, concurrent writes and backend replacement', async () => {
     const cwd = await realpath(process.cwd())
     let release!: () => void

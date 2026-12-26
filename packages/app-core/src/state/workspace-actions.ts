@@ -1,6 +1,6 @@
 import { triggerSelectionHaptic } from '../ui/haptics'
 import { friendlyError } from '../lib/errors'
-import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
+import { beginCatalogRefresh, catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import {
   filterVisibleAcpCatalog,
   isAcpManagedBackend,
@@ -115,7 +115,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       }
       const scope = captureConnection()
       const refresh = ++refreshGeneration
-      const metadataVersion = catalogMutationVersion(connection, backend)
+      const metadataVersion = beginCatalogRefresh(connection, backend)
       const mutation = mutationGeneration
       // Cold start restores the last Codex thread concurrently with the drawer
       // refresh. Starting or finishing that read must not discard the catalog.
@@ -126,6 +126,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       const busyAction = blockingAction()
       const current = () => scope.current() && refresh === refreshGeneration
         && mutation === mutationGeneration && blockingAction() === busyAction
+        && (backend !== 'opencode' || metadataVersion === catalogMutationVersion(connection, backend))
       set({ workspaceCatalog: { backend, loading: true } })
       try {
         await connection.refreshBackends()

@@ -259,6 +259,37 @@ describe('OpencodeAcpClient', () => {
     } })))
   })
 
+  it('keeps a late read-only load from reactivating an archived OpenCode session', async () => {
+    const fake = fakeProcess()
+    const cwd = await realpath(process.cwd())
+    let finish: (() => void) | undefined
+    fake.child.stdin.on('data', chunk => {
+      const message = JSON.parse(String(chunk))
+      const reply = () => fake.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1 } }) + '\n')
+      if (message.method === 'session/load') finish = reply
+      else reply()
+    })
+    const client = new OpencodeAcpClient('opencode', logger(), () => fake.child)
+    Object.assign(client, { nativeApi: { archive: vi.fn(async () => undefined), close: vi.fn() } })
+    try {
+      await client.start()
+      const load = client.call('session/load', { sessionId: 'saved', cwd, mcpServers: [] })
+      await vi.waitFor(() => expect(finish).toBeDefined())
+      await client.archiveSession('saved', cwd)
+      const update = () => fake.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: {
+        sessionId: 'saved', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review' }] },
+      } }) + '\n')
+      update()
+      finish!()
+      await load
+      update()
+      await new Promise(resolve => setImmediate(resolve))
+      expect(client.isSessionLoaded('saved')).toBe(false)
+      await expect(client.call('dsh/sessionCommands', { sessionId: 'saved' })).resolves.toEqual({ commands: [] })
+      await expect(client.call('session/prompt', { sessionId: 'saved', prompt: [] })).rejects.toMatchObject({ code: 'ACP_SESSION_ARCHIVED' })
+    } finally { await client.close() }
+  })
+
   it('rechecks persisted native archive state without relying on a loaded-session cache', async () => {
     const fake = fakeProcess()
     const cwd = await realpath(process.cwd())

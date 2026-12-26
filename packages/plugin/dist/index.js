@@ -125541,11 +125541,13 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
   }
   async archiveSession(sessionId, cwd2) {
     if (!this.ready || !this.nativeApi) throw new OpencodeAcpError("OPENCODE_ARCHIVE_UNAVAILABLE", "The Host OpenCode native API is unavailable.");
-    if (this.busy.has(sessionId) || this.loads.has(sessionId) || this.archivingSessions.has(sessionId)) throw new OpencodeAcpError("PROMPT_IN_PROGRESS", "Stop the OpenCode reply before archiving.");
+    if (this.busy.has(sessionId) || this.archivingSessions.has(sessionId)) throw new OpencodeAcpError("PROMPT_IN_PROGRESS", "Stop the OpenCode reply before archiving.");
     this.archivingSessions.add(sessionId);
     try {
       await this.nativeApi.archive(sessionId, cwd2);
       this.archivedSessions.add(sessionId);
+      this.models.delete(sessionId);
+      this.sessionCommands.delete(sessionId);
     } finally {
       this.archivingSessions.delete(sessionId);
     }
@@ -125877,6 +125879,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     if (!this.ready || !id7 || sessionId && returnedId && returnedId !== sessionId) {
       throw new OpencodeAcpError("ACP_INVALID_SESSION", "OpenCode returned an invalid session.");
     }
+    if (sessionId && this.archivedSessions.has(sessionId)) return result;
     const models = new AcpSessionModelState("opencode");
     models.update(result);
     this.models.set(id7, models);
@@ -126070,6 +126073,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       return;
     }
     if (inbound.kind === "notification" && inbound.method === "session/update" && isRecord24(params) && typeof params.sessionId === "string") {
+      if (this.archivedSessions.has(params.sessionId) && !this.busy.has(params.sessionId)) return;
       if (this.activeOutputs.has(params.sessionId) && isRecord24(params.update)) {
         const key = acpOutputKey(params.update);
         if (key) this.activeOutputs.set(params.sessionId, key);
@@ -128531,14 +128535,16 @@ var AcpRemoteGateway = class {
       const preparationBackend = this.sessionBackends.get(sessionId);
       const supportsRetention = task.client.sessionLoadToken !== void 0;
       if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend) || task.client.isSessionLoaded?.(sessionId) === false || supportsRetention && this.sessionPermissions.has(sessionId))) {
-        const preparation = { cancelled: false, turnId: task.turnId };
+        const waiter = preparationBackend === "opencode" ? new AbortController() : void 0;
+        const preparation = { cancelled: false, turnId: task.turnId, waiter };
         this.preparingPrompts.set(sessionId, preparation);
         try {
-          const cwd2 = await this.catalogSessionCwd(preparationBackend, sessionId);
+          const cwd2 = await raceCatalogWithAbort(this.catalogSessionCwd(preparationBackend, sessionId), waiter?.signal);
           if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
           assertCurrent();
           diagnosticScope.authorized = true;
-          await task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+          const load = task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+          await raceCatalogWithAbort(load, waiter?.signal);
           assertCurrent();
           const preset = this.sessionPermissions.get(sessionId);
           const token = task.client.sessionLoadToken?.(sessionId);
@@ -128611,6 +128617,7 @@ var AcpRemoteGateway = class {
       const preparation = this.preparingPrompts.get(sessionId);
       if (preparation) {
         preparation.cancelled = true;
+        preparation.waiter?.abort();
         this.preparingPrompts.delete(sessionId);
         this.promptsInProgress.delete(sessionId);
         if (cancelBackend !== void 0) {

@@ -156,11 +156,15 @@ export class OpencodeAcpClient implements CursorAcpLike {
 
   async archiveSession(sessionId: string, cwd: string): Promise<void> {
     if (!this.ready || !this.nativeApi) throw new OpencodeAcpError('OPENCODE_ARCHIVE_UNAVAILABLE', 'The Host OpenCode native API is unavailable.')
-    if (this.busy.has(sessionId) || this.loads.has(sessionId) || this.archivingSessions.has(sessionId)) throw new OpencodeAcpError('PROMPT_IN_PROGRESS', 'Stop the OpenCode reply before archiving.')
+    // The gateway fences active operations. A cancelled preparation may still
+    // have a read-only replay draining, which must stay isolated from live updates.
+    if (this.busy.has(sessionId) || this.archivingSessions.has(sessionId)) throw new OpencodeAcpError('PROMPT_IN_PROGRESS', 'Stop the OpenCode reply before archiving.')
     this.archivingSessions.add(sessionId)
     try {
       await this.nativeApi.archive(sessionId, cwd)
       this.archivedSessions.add(sessionId)
+      this.models.delete(sessionId)
+      this.sessionCommands.delete(sessionId)
     } finally { this.archivingSessions.delete(sessionId) }
   }
 
@@ -501,6 +505,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
     if (!this.ready || !id || (sessionId && returnedId && returnedId !== sessionId)) {
       throw new OpencodeAcpError('ACP_INVALID_SESSION', 'OpenCode returned an invalid session.')
     }
+    if (sessionId && this.archivedSessions.has(sessionId)) return result
     const models = new AcpSessionModelState('opencode')
     models.update(result)
     this.models.set(id, models)
@@ -692,6 +697,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
       return
     }
     if (inbound.kind === 'notification' && inbound.method === 'session/update' && isRecord(params) && typeof params.sessionId === 'string') {
+      if (this.archivedSessions.has(params.sessionId) && !this.busy.has(params.sessionId)) return
       if (this.activeOutputs.has(params.sessionId) && isRecord(params.update)) {
         const key = acpOutputKey(params.update)
         if (key) this.activeOutputs.set(params.sessionId, key)

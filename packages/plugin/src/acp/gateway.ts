@@ -196,7 +196,7 @@ export class AcpRemoteGateway {
   private readonly promptsInProgress = new Map<string, PromptTask>()
   private readonly cancelledSessions = new Set<string>()
   /** Identity fences asynchronous Pi preparation from a later retry of the same session. */
-  private readonly preparingPrompts = new Map<string, { cancelled: boolean; turnId?: string }>()
+  private readonly preparingPrompts = new Map<string, { cancelled: boolean; turnId?: string; waiter?: AbortController }>()
   private readonly turnCatchUp = new Map<string, Array<{ method: string; params: unknown }>>()
 
   private startPromise?: Promise<void>
@@ -1390,14 +1390,16 @@ export class AcpRemoteGateway {
       const supportsRetention = task.client.sessionLoadToken !== undefined
       if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend)
         || task.client.isSessionLoaded?.(sessionId) === false || (supportsRetention && this.sessionPermissions.has(sessionId)))) {
-        const preparation = { cancelled: false, turnId: task.turnId }
+        const waiter = preparationBackend === 'opencode' ? new AbortController() : undefined
+        const preparation = { cancelled: false, turnId: task.turnId, waiter }
         this.preparingPrompts.set(sessionId, preparation)
         try {
-          const cwd = await this.catalogSessionCwd(preparationBackend, sessionId)
+          const cwd = await raceCatalogWithAbort(this.catalogSessionCwd(preparationBackend, sessionId), waiter?.signal)
           if (preparation.cancelled) return { accepted: false, stopReason: 'cancelled' }
           assertCurrent()
           diagnosticScope.authorized = true
-          await task.client.call('session/load', { sessionId, cwd, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+          const load = task.client.call('session/load', { sessionId, cwd, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+          await raceCatalogWithAbort(load, waiter?.signal)
           assertCurrent()
           const preset = this.sessionPermissions.get(sessionId)
           const token = task.client.sessionLoadToken?.(sessionId)
@@ -1474,6 +1476,8 @@ export class AcpRemoteGateway {
         // No turn exists upstream yet. Do not send a late cancel into a retry
         // sharing this load: cancel only this preparation identity.
         preparation.cancelled = true
+        // Release the prompt reservation without cancelling another caller's shared load.
+        preparation.waiter?.abort()
         this.preparingPrompts.delete(sessionId)
         this.promptsInProgress.delete(sessionId)
         if (cancelBackend !== undefined) {
