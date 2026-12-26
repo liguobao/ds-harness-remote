@@ -31,7 +31,7 @@ import {
   shouldCommitDrawerOpen,
   shouldStartSwipeRightToOpen,
 } from '../lib/gesture-swipe-rules'
-import { isAnySheetVisible } from '../ui/sheet'
+import { isAndroidModalVisible, useAndroidModalBack } from '../ui/android-modal-back'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { codexParentSession } from '../services/codex-subagents'
 import { isSubagentSession } from '../lib/session-kind'
@@ -217,18 +217,18 @@ function useEdgeSwipeOpen(
           return false
         },
         onMoveShouldSetPanResponder: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return false
+          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
           const startX = resolveSwipeStartX(touchStartXRef.current, evt.nativeEvent?.pageX, g.dx)
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: startX }, trajectoryRef.current)
         },
         onMoveShouldSetPanResponderCapture: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return false
+          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
           const startX = resolveSwipeStartX(touchStartXRef.current, evt.nativeEvent?.pageX, g.dx)
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: startX }, trajectoryRef.current)
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return
+          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return
           draggingRef.current = true
           const grantX = Number.isFinite(g.x0) && g.x0 !== 0 ? g.x0 : evt.nativeEvent?.pageX
           const preGrantDx = computePreGrantDx(touchStartXRef.current, grantX, g.dx)
@@ -2009,6 +2009,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [acpReadOnly, beginSendScroll, connected, currentSessionId, sendMessage, sendReady])
 
   const sessionIsBot = session !== undefined && isKnownBotSessionId(session.sessionId, botTeamState, memoryScope)
+  useAndroidModalBack(session !== undefined && !sessionIsBot && previewImageUri !== undefined, () => setPreviewImageUri(undefined))
   if (session === undefined || sessionIsBot) {
     const emptyHeader = (
       <>
