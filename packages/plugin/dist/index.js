@@ -132622,6 +132622,7 @@ var DshWebLanPeer = class {
             fromRawHeaders(response.rawHeaders),
             ["cache-control"]
           )), origin.origin, target3);
+          if (address2 === "127.0.0.1") headers2.push(["server-timing", "dsh-lan"]);
           res.writeHead(response.statusCode ?? 502, [...headers2.flat(), "cache-control", "no-store"]);
           response.on("error", () => res.destroy()).pipe(res);
         });
