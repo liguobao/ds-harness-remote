@@ -140286,8 +140286,9 @@ var advertisement = external_exports.object({
   agents: external_exports.array(external_exports.object({ id: external_exports.string().max(64), label: external_exports.string().max(128).optional() })).max(128)
 });
 var HiveNeighbours = class {
-  constructor(self, invited, receive, index, disconnected) {
+  constructor(self, peer, invited, receive, index, disconnected) {
     this.self = self;
+    this.peer = peer;
     this.invited = invited;
     this.receive = receive;
     this.index = index;
@@ -140297,6 +140298,8 @@ var HiveNeighbours = class {
   hosts = /* @__PURE__ */ new Map();
   next = 0;
   sequence = -1;
+  // The connected node answered that it has no Hive of its own.
+  relayOnly = false;
   outgoing = [];
   close() {
     for (const host of this.hosts.values()) this.disconnected?.(host.id);
@@ -140328,10 +140331,12 @@ var HiveNeighbours = class {
       if (this.outgoing.length < 256) this.queue(["close", ch]);
     }
   }
+  // The card lists only the peer's neighbours. The peer can own rooms too.
   update(seq, nodes) {
     if (seq <= this.sequence) return;
     this.sequence = seq;
-    const current = new Set(nodes.filter((n) => n !== this.self).slice(0, 16));
+    const others = nodes.filter((n) => n !== this.self && n !== this.peer).slice(0, 16);
+    const current = new Set(this.relayOnly ? others : [this.peer, ...others]);
     for (const [ch, source] of this.sources) {
       if (current.has(source.node)) continue;
       this.forget(source.node);
@@ -140356,7 +140361,10 @@ var HiveNeighbours = class {
     const { node: node2, room } = source;
     if (entries === null) {
       this.sources.delete(ch);
-      if (!room) this.forget(node2);
+      if (!room) {
+        if (node2 === this.peer && !source.epoch) this.relayOnly = true;
+        this.forget(node2);
+      }
       return;
     }
     if (first2?.epoch) {
@@ -140533,7 +140541,7 @@ var HiveFeeds = class {
       denied: [],
       signal,
       readers: /* @__PURE__ */ new Map(),
-      peers: new HiveNeighbours(this.id, this.invited, this.result, this.index, this.disconnected)
+      peers: new HiveNeighbours(this.id, node2, this.invited, this.result, this.index, this.disconnected)
     };
     this.links.set(node2, link3);
     const close = () => {
