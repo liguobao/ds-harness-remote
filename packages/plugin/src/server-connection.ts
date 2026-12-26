@@ -768,7 +768,7 @@ export class HostServerConnection {
     }
     if (frame.type === 'agent-share.lease') {
       const lease = agentShareLeaseSchema.parse(frame.payload)
-      this.tunnels.get(lease.connectionId)?.share?.renew(lease.grantId, lease.leaseExpiresAt)
+      this.tunnels.get(lease.connectionId)?.share?.renew(lease.grantId, lease.leaseExpiresAt, frame.timestamp)
       return
     }
     if (frame.type === 'connection.lease.ack') {
@@ -778,7 +778,7 @@ export class HostServerConnection {
     }
     if (frame.type === 'pong') return
     if (frame.type === 'connect.incoming') {
-      await this.handleConnectIncoming(requireConnectIncoming(frame.payload))
+      await this.handleConnectIncoming(requireConnectIncoming(frame.payload), frame.timestamp)
       return
     }
     if (frame.type === 'secure.handshake') {
@@ -857,7 +857,7 @@ export class HostServerConnection {
     throw new ControlConnectionError('INVALID_MESSAGE', `Unexpected Server control frame: ${frame.type}`)
   }
 
-  private async handleConnectIncoming(payload: ConnectIncomingPayload): Promise<void> {
+  private async handleConnectIncoming(payload: ConnectIncomingPayload, issuedAt: number): Promise<void> {
     const sourceSocket = this.socket
     if (payload.fastLan && (!this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY)
       || !this.negotiatedCapabilities.includes('transport.lan') || !payload.preferredTransports.includes('lan')
@@ -880,7 +880,7 @@ export class HostServerConnection {
       }
       share = new AgentShareLease(payload, payload.grantId, payload.leaseExpiresAt, () => {
         if (this.tunnels.get(payload.connectionId)?.share === share) void this.dropTunnel(payload.connectionId, 'AGENT_SHARE_REVOKED')
-      })
+      }, issuedAt)
       if (!share.valid()) {
         share.stop()
         this.sendControl('connect.rejected', { connectionId: payload.connectionId })

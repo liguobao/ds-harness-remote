@@ -10,6 +10,7 @@ export class AgentShareLease {
   private timer?: ReturnType<typeof setTimeout>
   private deadline = 0
   private expiresAt = 0
+  private issuedAt = 0
   private readonly lifetime = new AbortController()
   readonly signal = this.lifetime.signal
 
@@ -18,8 +19,9 @@ export class AgentShareLease {
     readonly grantId: string,
     expiresAt: number,
     private readonly expire: () => void,
+    issuedAt = Date.now(),
   ) {
-    this.arm(expiresAt)
+    this.arm(expiresAt, issuedAt)
   }
 
   valid = () => !this.signal.aborted && Date.now() < this.expiresAt && performance.now() < this.deadline
@@ -29,13 +31,16 @@ export class AgentShareLease {
       && this.binding.clientDeviceId === clientDeviceId && this.binding.clientIdentityKey === clientIdentityKey
   }
 
-  renew(grantId: string, expiresAt: number) {
-    if (grantId === this.grantId && this.valid() && expiresAt > this.expiresAt) this.arm(expiresAt)
+  renew(grantId: string, expiresAt: number, issuedAt = Date.now()) {
+    // Newer policy may shorten the grant. A replay must not undo that change.
+    if (grantId === this.grantId && this.valid() && issuedAt > this.issuedAt) this.arm(expiresAt, issuedAt)
   }
 
-  private arm(expiresAt: number) {
-    const remaining = expiresAt - Date.now()
-    if (remaining <= 0 || remaining > 30_000) return
+  private arm(expiresAt: number, issuedAt: number) {
+    // A slow Host clock must neither reject a full-length lease nor extend it.
+    const remaining = expiresAt - Math.max(Date.now(), issuedAt)
+    if (!Number.isSafeInteger(remaining) || remaining <= 0 || expiresAt - issuedAt > 180_000) return
+    this.issuedAt = issuedAt
     this.expiresAt = expiresAt
     this.deadline = performance.now() + remaining
     clearTimeout(this.timer)

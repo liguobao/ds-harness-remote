@@ -402,7 +402,7 @@ Client 只使用匹配本机 Client ID 的有效 Grant，通过 `GET /api/v1/rou
 
 Host 仅在该 connectionId 内使用网关提供的 Client 公钥，Client 以 Grant 的 hostIdentityKey 验证 Host。两端按原 Noise IK 握手，不把对端加入普通 trusted peers。所有数据通道均只接受 `plugin.stream`，open 必须指定本机 Host、包 `dsh-agent-share` 和端点 `dsh-agent-share/sshDevice`，并满足本地插件授权。后续 data、ack、close 限本连接流，出站限对应响应和 `plugin.stream.frame`。禁止普通广播、能力探测及其他业务 RPC。
 
-网关持续重验，向 Host 发送 `agent-share.lease`，载荷为 `{connectionId,grantId,leaseExpiresAt}`。仅匹配的未到期连接可续租，每次最长 30 秒。控制连接断开、租期届满或收到指向该连接的 `error`（`AGENT_SHARE_REVOKED`、`retryable:false`）立即关闭流和底层传输。禁止恢复票据、离线保活和重放，新连接必须重新授权，失效授权返回 `AGENT_SHARE_FORBIDDEN`。
+网关持续重验，向 Host 发送 `agent-share.lease`，载荷为 `{connectionId,grantId,leaseExpiresAt}`。仅匹配的未到期连接可续租，网关约每 60 秒续租，单次最长 180 秒，且不超过授权到期时间。Host 同时检查网关帧时间、绝对到期时间和本地单调时钟。普通同账号连接的恢复租约及心跳不变。控制连接断开、租期届满或收到指向该连接的 `error`（`AGENT_SHARE_REVOKED`、`retryable:false`）立即关闭流和底层传输。禁止恢复票据、离线保活和重放，新连接必须重新授权，失效授权返回 `AGENT_SHARE_FORBIDDEN`。
 
 ## 10. Control Channel
 

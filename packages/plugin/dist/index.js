@@ -132183,27 +132183,29 @@ function redact(value, key = "") {
 
 // packages/plugin/src/agent-share.ts
 var AgentShareLease = class {
-  constructor(binding2, grantId, expiresAt, expire) {
+  constructor(binding2, grantId, expiresAt, expire, issuedAt = Date.now()) {
     this.binding = binding2;
     this.grantId = grantId;
     this.expire = expire;
-    this.arm(expiresAt);
+    this.arm(expiresAt, issuedAt);
   }
   timer;
   deadline = 0;
   expiresAt = 0;
+  issuedAt = 0;
   lifetime = new AbortController();
   signal = this.lifetime.signal;
   valid = () => !this.signal.aborted && Date.now() < this.expiresAt && performance.now() < this.deadline;
   matches(connectionId, clientDeviceId, clientIdentityKey) {
     return this.valid() && this.binding.connectionId === connectionId && this.binding.clientDeviceId === clientDeviceId && this.binding.clientIdentityKey === clientIdentityKey;
   }
-  renew(grantId, expiresAt) {
-    if (grantId === this.grantId && this.valid() && expiresAt > this.expiresAt) this.arm(expiresAt);
+  renew(grantId, expiresAt, issuedAt = Date.now()) {
+    if (grantId === this.grantId && this.valid() && issuedAt > this.issuedAt) this.arm(expiresAt, issuedAt);
   }
-  arm(expiresAt) {
-    const remaining = expiresAt - Date.now();
-    if (remaining <= 0 || remaining > 3e4) return;
+  arm(expiresAt, issuedAt) {
+    const remaining = expiresAt - Math.max(Date.now(), issuedAt);
+    if (!Number.isSafeInteger(remaining) || remaining <= 0 || expiresAt - issuedAt > 18e4) return;
+    this.issuedAt = issuedAt;
     this.expiresAt = expiresAt;
     this.deadline = performance.now() + remaining;
     clearTimeout(this.timer);
@@ -135263,7 +135265,7 @@ var HostServerConnection = class {
     }
     if (frame.type === "agent-share.lease") {
       const lease = agentShareLeaseSchema.parse(frame.payload);
-      this.tunnels.get(lease.connectionId)?.share?.renew(lease.grantId, lease.leaseExpiresAt);
+      this.tunnels.get(lease.connectionId)?.share?.renew(lease.grantId, lease.leaseExpiresAt, frame.timestamp);
       return;
     }
     if (frame.type === "connection.lease.ack") {
@@ -135273,7 +135275,7 @@ var HostServerConnection = class {
     }
     if (frame.type === "pong") return;
     if (frame.type === "connect.incoming") {
-      await this.handleConnectIncoming(requireConnectIncoming(frame.payload));
+      await this.handleConnectIncoming(requireConnectIncoming(frame.payload), frame.timestamp);
       return;
     }
     if (frame.type === "secure.handshake") {
@@ -135345,7 +135347,7 @@ var HostServerConnection = class {
     }
     throw new ControlConnectionError("INVALID_MESSAGE", `Unexpected Server control frame: ${frame.type}`);
   }
-  async handleConnectIncoming(payload) {
+  async handleConnectIncoming(payload, issuedAt) {
     const sourceSocket = this.socket;
     if (payload.fastLan && (!this.negotiatedCapabilities.includes(FAST_LAN_CAPABILITY) || !this.negotiatedCapabilities.includes("transport.lan") || !payload.preferredTransports.includes("lan") || this.config.forceRelay)) {
       this.sendControl("connect.rejected", { connectionId: payload.connectionId });
@@ -135365,7 +135367,7 @@ var HostServerConnection = class {
       }
       share = new AgentShareLease(payload, payload.grantId, payload.leaseExpiresAt, () => {
         if (this.tunnels.get(payload.connectionId)?.share === share) void this.dropTunnel(payload.connectionId, "AGENT_SHARE_REVOKED");
-      });
+      }, issuedAt);
       if (!share.valid()) {
         share.stop();
         this.sendControl("connect.rejected", { connectionId: payload.connectionId });

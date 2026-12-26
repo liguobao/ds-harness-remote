@@ -2265,7 +2265,7 @@ it('isolates cross-account Agent streams over Noise Relay, drops both ends on re
   const host = await hostStore.loadOrCreate('Host')
   const client = await clientStore.loadOrCreate('Client')
   const grant = { grantId: 'grant', clientDeviceId: client.deviceId, hostDeviceId: host.deviceId,
-    hostIdentityKey: host.publicKey, hostName: host.name, expiresAt: Date.now() + 60000 }
+    hostIdentityKey: host.publicKey, hostName: host.name, expiresAt: Date.now() + 600000 }
   const ctx = new Context()
   const catalog = new RemoteRpcCatalog(ctx)
   const packageName = 'dsh-agent-share'
@@ -2318,7 +2318,7 @@ it('isolates cross-account Agent streams over Noise Relay, drops both ends on re
       } else if (type === 'connect.request') {
         requests.push(payload)
         sockets[0]!.receive('connect.incoming', {
-          authorization: 'agent-share', scope: endpoint, grantId: payload.grantId, leaseExpiresAt: Date.now() + 25000,
+          authorization: 'agent-share', scope: endpoint, grantId: payload.grantId, leaseExpiresAt: Date.now() + 180000,
           connectionId, clientDeviceId: client.deviceId, clientIdentityKey: client.publicKey, preferredTransports: ['relay'],
         })
       } else if (['connect.accepted', 'secure.handshake', 'transport.selected', 'relay'].includes(type)) {

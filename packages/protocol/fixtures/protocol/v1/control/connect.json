@@ -31,7 +31,7 @@
         "timestamp": 1786000000000,
         "payload": {
           "grantId": "g1",
-          "leaseExpiresAt": 1786000030000,
+          "leaseExpiresAt": 1786000180000,
           "connectionId": "c1",
           "authorization": "agent-share",
           "clientDeviceId": "client",
@@ -57,7 +57,7 @@
         "timestamp": 1786000000000,
         "payload": {
           "grantId": "g1",
-          "leaseExpiresAt": 1786000030000,
+          "leaseExpiresAt": 1786000180000,
           "connectionId": "c1",
           "authorization": "agent-share",
           "clientDeviceId": "client",
@@ -83,7 +83,7 @@
         "timestamp": 1786000000000,
         "payload": {
           "grantId": "g1",
-          "leaseExpiresAt": 1786000030000,
+          "leaseExpiresAt": 1786000180000,
           "connectionId": "c1",
           "authorization": "agent-share",
           "clientDeviceId": "client",
@@ -107,10 +107,10 @@
         "v": 1,
         "id": "share-lease",
         "type": "agent-share.lease",
-        "timestamp": 1786000000000,
+        "timestamp": 1786000060000,
         "payload": {
           "grantId": "g1",
-          "leaseExpiresAt": 1786000030000,
+          "leaseExpiresAt": 1786000240000,
           "connectionId": "c1"
         }
       },
