@@ -8176,7 +8176,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteHostList>button:first-child { border-start-start-radius:13px; border-start-end-radius:13px; }
       .dshRemoteHostList>button:last-child { border-end-start-radius:13px; border-end-end-radius:13px; }
       .dshRemoteHostList>button+button::before {
-        content:''; position:absolute; inset-inline:8px; top:0; height:1px; background:var(--dsw-alias-border-l2);
+        content:''; position:absolute; inset-inline:0; top:0; height:1px; background:var(--dsw-alias-border-l2);
       }
       .dshRemoteHostList>button:is(:hover,:focus-visible):enabled,
       .dshRemoteHostList>button[aria-current=true] { background-color:var(--dsw-alias-interactive-bg-hover); }
