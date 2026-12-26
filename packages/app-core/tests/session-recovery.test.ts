@@ -866,18 +866,21 @@ describe('session restore state machine', () => {
     }))
 
   it('resumes a delayed read once the app is idle without reviving a stale selection', async () => {
-    await runScenarios(['idle', 'changed', 'follow'].map(outcome => ({ name: outcome, run: () => withRecoveryClock(async () => {
+    await runScenarios(['idle', 'changed', 'follow', 'settled'].map(outcome => ({ name: outcome, run: () => withRecoveryClock(async () => {
       useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
-      if (outcome !== 'follow') proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
+      const follow = outcome === 'follow' || outcome === 'settled'
+      if (!follow) proxy.sessionHistory.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
       await useAppStore.getState().reconnect()
       useAppStore.setState({ busyAction: 'send-message' })
-      if (outcome === 'follow') transport.connect.mock.calls[0]![5].onFollowInterrupted((id: string) => id === 's1')
+      let active = true
+      if (follow) transport.connect.mock.calls[0]![5].onFollowInterrupted((id: string) => active && id === 's1')
       await vi.advanceTimersByTimeAsync(10_000)
       expect(proxy.sessionHistory).toHaveBeenCalledOnce()
       if (outcome === 'changed') useAppStore.setState({ selectedSession: { ...session, sessionId: 's2' } })
+      if (outcome === 'settled') active = false
       useAppStore.setState({ busyAction: undefined })
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(proxy.sessionHistory).toHaveBeenCalledTimes(outcome === 'changed' ? 1 : 2)
+      expect(proxy.sessionHistory).toHaveBeenCalledTimes(outcome === 'changed' || outcome === 'settled' ? 1 : 2)
       expect(proxy.sessionPrompt).not.toHaveBeenCalled()
       expect(transport.connect).toHaveBeenCalledOnce()
     }) })), prepareScenario1)

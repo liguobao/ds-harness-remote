@@ -793,6 +793,86 @@ afterEach(async () => {
     })), prepareScenario1)
   })
 
+  it('repairs a live assistant gap from a fresh snapshot without replaying input or retiring the carrier', async () => {
+    vi.useFakeTimers()
+    testState.capabilities = ['harness.remote.v3']
+    const connection = new AndroidRemoteConnection()
+    const closed = vi.fn()
+    const restore = vi.fn<(matches: (id: string) => boolean) => void>()
+    const received = vi.fn()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', received, {
+      onClose: closed, onFollowInterrupted: restore,
+    })
+    const core = testState.cores[0]!
+    const follow = async (id: string, texts: string[]) => {
+      const reading = connection.requireProxy().sessionHistory(id)
+      await vi.advanceTimersByTimeAsync(0)
+      const opening = core.rpcCalls.filter(call => call.method === 'harness.remote.stream.open').at(-1)!
+      expect(opening.params).toMatchObject({ endpoint: 'session/follow', payload: { args: { request: { assistantStream: true } } } })
+      const { streamId } = opening.params as { streamId: string }
+      const emit = (value: unknown) => core.emit({ event: 'harness.remote.frame', data: { streamId, hasValue: true, value } })
+      emit({ type: 'snapshot', cursor: 4, records: [], assistantStream: {
+        revision: texts.length + 1, activeAttempt: {
+          attemptId: 'a', startedAfterSeq: 4, turn: 1, step: 1, nextIndex: texts.length,
+          stream: [{ type: 'text-chunks', time0: 10, index: 0, texts, dt: texts.slice(1).map(() => 1) }],
+        },
+      } })
+      const page = await reading
+      const chunk = (index: number, attemptId = 'a') => emit({ type: 'assistant-stream', frame: {
+        type: 'chunk', attemptId, revision: index + 2, index, time: 10 + index, chunk: { type: 'text-delta', text: String(index) },
+      } })
+      return { chunk, page, emit }
+    }
+    const first = await follow('s1', ['0'])
+    first.chunk(0)
+    first.chunk(2, 'stale')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(restore).not.toHaveBeenCalled()
+    first.chunk(2)
+    first.chunk(3)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(restore).toHaveBeenCalledOnce()
+    const matches = restore.mock.calls[0]![0]
+    expect(matches('s1')).toBe(true)
+    expect(matches('other')).toBe(false)
+    const repaired = await follow('s1', ['0', '1', '2', '3'])
+    expect(matches('s1')).toBe(false)
+    expect(repaired.page.events.map(({ event }) => event.data.chunk)).toEqual(
+      ['0', '1', '2', '3'].map(text => ({ type: 'text-delta', index: 0, text })))
+    repaired.chunk(4)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(received).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({
+      event: expect.objectContaining({ data: expect.objectContaining({ chunk: { type: 'text-delta', text: '4' } }) }),
+    }) }))
+    repaired.chunk(6)
+    repaired.chunk(5)
+    repaired.chunk(6)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(restore).toHaveBeenCalledOnce()
+    repaired.chunk(8)
+    repaired.emit({ type: 'event', event: {
+      type: 'assistant/message', seq: 5, time: 20, data: { turn: 1, step: 1, message: { id: 'final', content: [] } },
+    } })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(restore).toHaveBeenCalledOnce()
+    const pending = await follow('s1', ['0'])
+    pending.chunk(2)
+    await vi.advanceTimersByTimeAsync(0)
+    const switched = await follow('s2', ['0'])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(restore).toHaveBeenCalledOnce()
+    switched.chunk(2)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(restore).toHaveBeenCalledTimes(2)
+    const limited = await follow('s2', ['0'])
+    limited.chunk(2)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(restore).toHaveBeenCalledTimes(2)
+    expect(closed).not.toHaveBeenCalled()
+    expect(core.rpcCalls.some(call => call.method === 'harness.remote.call')).toBe(false)
+    await connection.close()
+  })
+
   it('restores a failed follow only for the original selection and never retries a prompt', async () => {
     vi.useFakeTimers()
     const connection = new AndroidRemoteConnection()

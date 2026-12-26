@@ -445,6 +445,21 @@ export class AndroidRemoteConnection {
         )
         const retries = new Map<string, number[]>()
         const timers = new Set<ReturnType<typeof setTimeout>>()
+        // Let an imminent settlement win. A presentation gap alone must never
+        // retire a healthy carrier or consume the transport recovery budget.
+        let repairs: number[] = []
+        alpha.onAssistantGap = (sessionId, matches) => {
+          const timer = setTimeout(() => {
+            timers.delete(timer)
+            if (this.core !== core || !matches(sessionId) || !options.onFollowInterrupted) return
+            const now = Date.now()
+            repairs = repairs.filter(time => now - time < 60_000)
+            if (repairs.length >= 2) return
+            repairs.push(now)
+            options.onFollowInterrupted(matches)
+          }, 100)
+          timers.add(timer)
+        }
         const retire = (retryable: boolean) => {
           if (this.core !== core) return
           void this.close().catch(() => undefined)
