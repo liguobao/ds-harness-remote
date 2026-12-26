@@ -353,6 +353,32 @@ describe('OpenCode native archive confirmation', () => {
 })
 
 describe('ordered history recovery', () => {
+  it('replaces stale assistant output before live frames arrive while feedback is pending', async () => {
+    const delta = (seq: number, text: string) => entry('assistant/chunk', seq, {
+      turn: 1, step: 1, chunk: { type: 'text-delta', text },
+    })
+    const running = { ...session, running: true }
+    const get = useAppStore.getState
+    await runScenarios([
+      { name: 'suffix', before: [delta(4.5, 'A')], next: delta(4.8, 'D'), text: 'ABCD' },
+      { name: 'settled', before: [delta(4.5, 'A')], next: entry('assistant/message', 5, {
+        turn: 1, step: 1, message: { id: 'answer', content: [{ type: 'text', text: 'done' }] },
+      }), text: 'done' },
+      { name: 'shorter retry', before: [delta(4.5, 'old'), delta(4.9, ' attempt')], text: 'ABC' },
+    ].map(({ name, before, next, text }) => ({ name, run: async () => {
+      useAppStore.setState({ sessions: [running], selectedSession: running, messages: { s1: foldHistory(before, 's1') } })
+      proxy.sessionHistory.mockResolvedValueOnce(page([delta(4.5, 'A'), delta(4.66, 'B'), delta(4.75, 'C')], 4))
+      let finish!: () => void
+      proxy.messageFeedbackList.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve([]) }))
+      const opening = get().openSession(running, { recoveryAttempt: 0 })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      if (next) get().handleMuxFrame(frame(next))
+      finish()
+      expect(await opening).toBe(true)
+      expect(get().messages.s1).toMatchObject([{ text }])
+    } })), prepareScenario1)
+  })
+
   it('recovers retries when the running turn started before the first history page', async () => {
     const retry = (seq: number, attempt: number) => entry('llm/retry', seq, { turn: 7, retry: attempt, maxRetries: 5 })
     const get = useAppStore.getState
