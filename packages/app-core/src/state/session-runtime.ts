@@ -10,11 +10,11 @@ import { codexModelSelectionFromSession, loadCodexModels } from '../services/cod
 import { cursorNativeId } from '../services/cursor'
 import { connectionLog } from '../services/connection-log'
 import { AndroidRemoteRuntime } from '../services/remote-runtime'
-import { saveRecentWorkspaces } from '../services/storage'
 import type { ModelSelection, MuxStreamFrame, RemoteSession, SessionModels, WorkspaceShortcut, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
 import { reconcileAcpStream } from './acp-reconcile'
 import type { StoreAccess } from './store-state'
+import { AccountEffects } from './account-effects'
 
 export interface SessionAccess extends StoreAccess {
   runtime: SessionRuntime
@@ -140,7 +140,7 @@ export class SessionRuntime {
   private catalogSyncInFlight = false
   private catalogSyncQueued = false
 
-  constructor(private readonly store: StoreAccess, private readonly subscribe?: (listener: () => void) => () => void) {}
+  constructor(private readonly store: StoreAccess, private readonly subscribe?: (listener: () => void) => () => void, readonly accountEffects = new AccountEffects()) {}
 
   /** Wait for the current operation without spending another read or replacing a new session. */
   scheduleSessionRestore(session: RemoteSession, attempt: number, delayMs: number, matches?: (id: string) => boolean): void {
@@ -780,17 +780,21 @@ export class SessionRuntime {
       path: workspace.path,
       addedAt: Date.now(),
     }
-    const next = [
-      entry,
-      ...state.recentWorkspaces.filter(item => !(item.deviceId === device.deviceId && item.key === key)),
-    ].slice(0, RECENT_WORKSPACE_LIMIT)
-    try {
-      await saveRecentWorkspaces(next)
-    } catch {
-      // The shortcut list is a convenience; a storage failure must not fail the visit.
-      return
-    }
-    this.store.set({ recentWorkspaces: next })
+    const valid = this.accountEffects.capture()
+    await this.accountEffects.run(async () => {
+      if (!valid() || !this.accountEffects.allowsHost(device.deviceId)) return
+      const next = [
+        { ...entry, deviceName: this.store.get().devices?.find(item => item.deviceId === device.deviceId)?.name ?? entry.deviceName },
+        ...this.store.get().recentWorkspaces.filter(item =>
+          this.accountEffects.allowsHost(item.deviceId) && !(item.deviceId === device.deviceId && item.key === key)),
+      ].slice(0, RECENT_WORKSPACE_LIMIT)
+      try {
+        await this.accountEffects.writeShortcuts('recent', next, this.store.set)
+      } catch {
+        // The shortcut list is a convenience; a storage failure must not fail the visit.
+        return
+      }
+    })
   }
 
   async refreshSessionModels(sessionId: string): Promise<void> {

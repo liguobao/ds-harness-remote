@@ -19,8 +19,9 @@ import { reconcileActiveCodexSession } from './codex-reconcile'
 import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
 import { disconnected } from './store-state'
+import { AccountEffects } from './account-effects'
 
-export function createConnectionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
+export function createConnectionActions({ get, set, runtime }: SessionAccess, effects = new AccountEffects()): Pick<AppState,
   'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'> {
   // A close can invalidate a route while the successful connection is still saving it.
   let resumeSequence = 0
@@ -41,6 +42,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     async connectDevice(device, options = {}) {
       const { config, identity } = get()
       if (config === undefined || identity === undefined) return false
+      const validAccount = effects.capture()
       const routeKey = JSON.stringify([config.baseUrl, config.account, identity.deviceId, device.deviceId])
       const generation = ++runtime.connectionGeneration
       const startedAt = Date.now()
@@ -279,7 +281,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           customAcpBackends: runtime.connection.customAcpBackends?.() ?? [],
           connectionStage: 'ready',
           connectionNetworkDetails,
-          lastConnectedDeviceId: device.deviceId,
           pendingAutoConnectDeviceId: undefined,
           connection: { phase: 'connected', stats: connectedStats },
         })
@@ -300,8 +301,14 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           await saveLanSuccess(lanScope, localNetwork && connectedStats.mode === 'LAN' && confirmed)
         } catch { /* Optional hint only. */ }
         if (generation !== runtime.connectionGeneration) return false
+        // Preference persistence is serialized with account cleanup, but must
+        // not delay session recovery behind unrelated account network requests.
         // A storage failure must not retire an authenticated, usable carrier.
-        try { await saveLastConnectedDeviceId(device.deviceId) } catch { /* best-effort preference */ }
+        void effects.run(async () => {
+          if (!validAccount() || generation !== runtime.connectionGeneration || !effects.allowsHost(device.deviceId)) return
+          try { await saveLastConnectedDeviceId(device.deviceId) } catch { /* best-effort preference */ }
+          set({ lastConnectedDeviceId: device.deviceId })
+        })
         if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') return false
         if (!recovering) {
           const selected = get().selectedSession

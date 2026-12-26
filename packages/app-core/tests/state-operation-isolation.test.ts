@@ -8,7 +8,7 @@ import type { DeviceIdentity, RemoteSession, WorkspaceView } from '../src/types'
 const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(), reconcile: vi.fn(), createContext: vi.fn(), signInWith: vi.fn(), completeRedirect: vi.fn(),
   storage: Object.fromEntries([
-    'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
+    'loadTrustedHosts', 'loadCodexPermissionPresetHostIds', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity', 'saveLanguagePreference',
     'saveCompactHistory', 'saveThemePreference', 'saveChatAppearance', 'loadChatAppearance', 'saveActivityDockMode', 'loadActivityDockMode', 'saveQuickPromptActionMode', 'loadQuickPromptActionMode', 'saveBusySendMode', 'loadBusySendMode', 'saveStatusBarVisible', 'saveDefaultPermissionPreset', 'saveFavoriteWorkspaces',
     'saveHighContrast', 'loadHighContrast', 'saveHapticsEnabled',
@@ -83,10 +83,11 @@ function accountFixture() {
 function prepare() {
   vi.resetAllMocks()
   mocks.storage.loadTrustedHosts!.mockResolvedValue([])
+  mocks.storage.loadCodexPermissionPresetHostIds!.mockResolvedValue([])
   mocks.storage.loadCodexPermissionPresets!.mockResolvedValue({})
   mocks.storage.loadOrCreateIdentity!.mockResolvedValue({ deviceId: 'new-phone' })
   mocks.authenticate.mockResolvedValue({ api: { removeSelf: vi.fn() } })
-  mocks.reconcile.mockResolvedValue({ devices: [], missingTrustedDeviceIds: [] })
+  mocks.reconcile.mockResolvedValue({ devices: [], memberDeviceIds: [], missingTrustedDeviceIds: [] })
   mocks.createContext.mockResolvedValue({ baseUrl: 'https://example.invalid' })
   mocks.signInWith.mockResolvedValue({ account: 'B', loginMethod: 'password' })
 }
@@ -189,7 +190,7 @@ describe('account directory operation isolation', () => {
         store.set({ [change]: change === 'config' ? { baseUrl: 'https://new.invalid', account: 'B' } : { deviceId: 'replacement' } } as Partial<AppState>)
         store.set({ devices: [{ deviceId: 'B' }] as AppState['devices'], error: 'new error', refreshing: true, busyAction: 'new action' })
         const expected = store.get()
-        if (outcome === 'success') response.resolve({ devices: [{ deviceId: 'A' }], missingTrustedDeviceIds: ['B'] })
+        if (outcome === 'success') response.resolve({ devices: [{ deviceId: 'A' }], memberDeviceIds: ['A'], missingTrustedDeviceIds: ['B'] })
         else response.reject(outcome === 'auth-error' ? authError() : new Error('old network failure'))
         await pending
         expect(store.get()).toEqual(expected)
@@ -217,6 +218,7 @@ describe('account directory operation isolation', () => {
       if (outcome !== 'wrong-account') store.set({ selectedDevice: host })
       if (outcome === 'timeout') gate.reject(new Error('timeout'))
       else gate.resolve({ devices: outcome === 'offline' ? [host] : [],
+        memberDeviceIds: outcome === 'revoked' ? [] : ['last'],
         missingTrustedDeviceIds: outcome === 'revoked' ? ['last'] : [],
         keyMismatchDeviceIds: outcome === 'changed' ? ['last'] : [],
         unavailableDeviceIds: outcome === 'expired' ? ['last'] : [] })
@@ -253,9 +255,9 @@ describe('account directory operation isolation', () => {
       mocks.reconcile.mockReturnValueOnce(old.promise)
       const pending = store.get().refreshDevices()
       await vi.waitFor(() => expect(mocks.reconcile).toHaveBeenCalledOnce())
-      mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'latest' }], missingTrustedDeviceIds: [] })
+      mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'latest' }], memberDeviceIds: ['latest'], missingTrustedDeviceIds: [] })
       await store.get().refreshDevices('force')
-      if (outcome === 'success') old.resolve({ devices: [], missingTrustedDeviceIds: ['latest'] })
+      if (outcome === 'success') old.resolve({ devices: [], memberDeviceIds: [], missingTrustedDeviceIds: ['latest'] })
       else old.reject(authError())
       await pending
       expect(store.get().devices).toEqual([{ deviceId: 'latest' }])
@@ -274,7 +276,7 @@ describe('account directory operation isolation', () => {
         const gate = deferred<any>()
         if (stage === 'authenticate') mocks.authenticate.mockReturnValueOnce(gate.promise)
         else {
-          mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'old' }], missingTrustedDeviceIds: ['removed-1', 'removed-2'] })
+          mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'old' }], memberDeviceIds: ['old'], missingTrustedDeviceIds: ['removed-1', 'removed-2'] })
           mocks.storage.forgetHost!.mockReturnValueOnce(gate.promise)
         }
         const refreshing = store.get().refreshDevices()
@@ -307,20 +309,41 @@ describe('account directory operation isolation', () => {
     }))), prepare)
   })
 
+  it('drains started shortcut cleanup before sign-out without publishing or starting further stale writes', async () => {
+    const store = accountFixture()
+    const shortcut = {
+      deviceId: 'removed', deviceName: 'Host', key: 'workspace', workspaceId: 'workspace',
+      backend: 'harness', title: 'Workspace', path: '/workspace', addedAt: 1,
+    }
+    store.set({ favoriteWorkspaces: [shortcut], recentWorkspaces: [shortcut], lastConnectedDeviceId: 'removed' })
+    const gate = deferred<void>()
+    mocks.storage.saveFavoriteWorkspaces!.mockReturnValueOnce(gate.promise)
+    const refreshing = store.get().refreshDevices()
+    await vi.waitFor(() => expect(mocks.storage.saveFavoriteWorkspaces).toHaveBeenCalledWith([]))
+    const signingOut = store.get().signOut()
+    expect(mocks.storage.clearLocalData).not.toHaveBeenCalled()
+    gate.resolve(undefined)
+    await Promise.all([refreshing, signingOut])
+    expect(mocks.storage.saveRecentWorkspaces).not.toHaveBeenCalled()
+    expect(mocks.storage.clearLastConnectedDeviceId).not.toHaveBeenCalled()
+    expect(mocks.storage.clearLocalData).toHaveBeenCalledOnce()
+    expect(store.get()).toMatchObject({ favoriteWorkspaces: [], recentWorkspaces: [], lastConnectedDeviceId: undefined })
+  })
+
   it('still removes every revoked pin sequentially and handles current authorization failures', async () => {
     await runScenarios(['cleanup', 'auth-error', 'key-mismatch', 'directory-failed', 'preserve-unrelated-error'].map(name => ({ name, run: async () => {
       const store = accountFixture()
       if (name === 'auth-error') mocks.reconcile.mockRejectedValueOnce(authError())
-      else if (name === 'key-mismatch') mocks.reconcile.mockResolvedValueOnce({ devices: [], missingTrustedDeviceIds: [], keyMismatchDeviceIds: ['host-1'] })
+      else if (name === 'key-mismatch') mocks.reconcile.mockResolvedValueOnce({ devices: [], memberDeviceIds: ['host-1'], missingTrustedDeviceIds: [], keyMismatchDeviceIds: ['host-1'] })
       else if (name === 'directory-failed') {
         store.set({ devices: [{ deviceId: 'host-1' }] as AppState['devices'] })
         mocks.reconcile.mockRejectedValueOnce(new Error('directory unavailable'))
       }
       else if (name === 'preserve-unrelated-error') {
         store.set({ error: 'unrelated session error' })
-        mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'valid' }], missingTrustedDeviceIds: [] })
+        mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'valid' }], memberDeviceIds: ['valid'], missingTrustedDeviceIds: [] })
       }
-      else mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'valid' }], missingTrustedDeviceIds: ['one', 'two'] })
+      else mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'valid' }], memberDeviceIds: ['valid'], missingTrustedDeviceIds: ['one', 'two'] })
       await store.get().refreshDevices()
       expect(store.get().refreshing).toBe(false)
       if (name === 'auth-error') {
@@ -330,7 +353,7 @@ describe('account directory operation isolation', () => {
       } else if (name === 'key-mismatch') {
         expect(store.get().devices).toEqual([])
         expect(store.get().error).toBeTruthy()
-        mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'host-1' }], missingTrustedDeviceIds: [] })
+        mocks.reconcile.mockResolvedValueOnce({ devices: [{ deviceId: 'host-1' }], memberDeviceIds: ['host-1'], missingTrustedDeviceIds: [] })
         await store.get().refreshDevices()
         expect(store.get().error).toBeUndefined()
       } else if (name === 'directory-failed') {
