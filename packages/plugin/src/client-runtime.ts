@@ -48,7 +48,8 @@ import { codexImageDimensions } from './codex/codex-image-codec.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostWebServerLike } from './control-route.js'
 import { registerControlRoute } from './control-route.js'
-import { harnessSessionGeneration } from './harness-version.js'
+import { legacyDesktopTarget } from './harness-carrier-compat.js'
+import { harnessSessionGeneration, hasWorkspaceLocation } from './harness-version.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import { uuidV7 } from './ids.js'
 import type { SafeLogger } from './logging.js'
@@ -1461,7 +1462,7 @@ export class ClientModeRuntime {
     this.clientAuthRequired = false
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
     const gateway = this.remoteTypertGateway(remote)
-    this.gatewaySwitch.selectRemote(withLocalMentions(gateway), undefined, target)
+    this.gatewaySwitch.selectRemote(withLocalMentions(hasWorkspaceLocation(remote.harnessVersion) ? gateway : legacyDesktopTarget(gateway)), undefined, target)
     this.recoverable = remote
   }
 
@@ -1540,7 +1541,7 @@ export class ClientModeRuntime {
   private selectVirtualTarget(virtual: CodexVirtualHarness | AcpVirtualHarness, remote: ConnectedRemote): void {
     this.recoverable = undefined
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    const selected = withLocalMentions(virtual, {
+    const selected = withLocalMentions(legacyDesktopTarget(virtual), {
       remote,
       resolveRoot: (sessionId, signal) => virtual.assertDesktopUploadSession(sessionId, signal),
       assertCurrent: () => {

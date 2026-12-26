@@ -94725,6 +94725,110 @@ function writeText(res, status2, body) {
   res.end(body);
 }
 
+// packages/plugin/src/harness-carrier-compat.ts
+var localLocation = external_exports.object({ path: external_exports.string().min(1), hostId: external_exports.undefined().optional() }).strict();
+function localFileArgs(endpoint, args) {
+  if (!endpoint.startsWith("workspaceFiles/") || !Object.hasOwn(args, "location")) return args;
+  const { location, ...rest } = args;
+  const { path } = localLocation.parse(location);
+  if (Object.hasOwn(rest, "path")) throw new Error("Ambiguous workspace file location.");
+  return endpoint === "workspaceFiles/search" ? rest : { ...rest, path };
+}
+var FIRST_PAGE_LIMIT = 20;
+var legacySearch = external_exports.object({ args: external_exports.object({ request: external_exports.object({ query: external_exports.string() }).strict() }).strict() }).strict();
+async function collectSessionSearch(gateway, payload, signal) {
+  const { query } = legacySearch.parse(payload).args.request;
+  const frames = await gateway.open("session/searchStream", { args: { request: { query, archived: "include" } } }, signal);
+  const items = [];
+  for await (const frame of frames) {
+    signal.throwIfAborted();
+    if (!isRecord6(frame)) break;
+    if (frame.type === "done" && typeof frame.hasMore === "boolean") {
+      return { ok: true, value: { items, hasMore: frame.hasMore } };
+    }
+    if (frame.type !== "matches" || !Array.isArray(frame.items) || items.length + frame.items.length > FIRST_PAGE_LIMIT) break;
+    for (const item of frame.items) {
+      if (!isRecord6(item) || typeof item.sessionId !== "string" || typeof item.snippet !== "string") {
+        throw new Error("Invalid session search match.");
+      }
+      items.push({ sessionId: item.sessionId, snippet: item.snippet });
+    }
+  }
+  throw new Error("Incomplete session search stream.");
+}
+async function archivedIds(target3, signal) {
+  const source = await target3.open("workspace/follow", { args: {} }, signal);
+  for await (const frame of source) {
+    if (!isRecord6(frame) || frame.type !== "baseline") break;
+    const ids = record5(frame.value).archivedSessionIds;
+    if (Array.isArray(ids)) return new Set(ids);
+    break;
+  }
+  throw new Error("Missing workspace archive state.");
+}
+async function* streamLegacySearch(target3, payload, signal) {
+  signal.throwIfAborted();
+  const request2 = record5(carrierArgs(payload).request);
+  const result = await target3.dispatch("session/search", { args: { request: { query: request2.query } } }, signal);
+  if (!result.ok) {
+    if (result.error.code === "gateway/internal" && result.error.message.startsWith("session search failed: SessionQueryError: session search is disabled:")) {
+      yield { type: "done", available: false, complete: true, hasMore: false };
+      return;
+    }
+    throw Object.assign(new Error(result.error.message), result.error, { isDSHRemoteError: true });
+  }
+  const value = record5(result.value);
+  if (!Array.isArray(value.items)) throw new Error("Invalid session search response.");
+  const archived = request2.archived === "include" || !value.items.length ? void 0 : await archivedIds(target3, signal);
+  const seen = new Set(Array.isArray(request2.seen) ? request2.seen : []);
+  const items = value.items.flatMap((row) => {
+    const item = record5(row);
+    const sessionId = item.sessionId ?? item.id;
+    if (typeof sessionId !== "string" || seen.has(sessionId) || archived && archived.has(sessionId) !== (request2.archived === "only")) return [];
+    const projectedTitle = item.title ?? record5(record5(item.projections).values).title;
+    const title = typeof projectedTitle === "string" ? projectedTitle : void 0;
+    const snippet = typeof item.snippet === "string" ? item.snippet : title ?? "";
+    return [{ sessionId, title, snippet, field: snippet === title ? "title" : "prompt", highlights: [] }];
+  });
+  signal.throwIfAborted();
+  if (items.length) yield { type: "matches", items };
+  yield { type: "done", available: true, complete: value.hasMore !== true, hasMore: false };
+}
+function legacyDesktopTarget(target3) {
+  async function adapt(endpoint, args, signal) {
+    const converted = localFileArgs(endpoint, args);
+    if (endpoint === "workspaceFiles/search" && converted !== args) {
+      const result = await target3.dispatch("session/list", { args: { _request: {} } }, signal);
+      const rows = result.ok ? record5(result.value).items : void 0;
+      const path = record5(args.location).path;
+      if (!Array.isArray(rows) || !rows.some((row) => isRecord6(row) && row.sessionId === args.workspaceFileScopeId && row.cwd === path)) {
+        throw new Error("Legacy workspace search requires the session root.");
+      }
+    }
+    return converted;
+  }
+  return {
+    async invoke(request2) {
+      if (request2.namespace !== "workspaceFiles") return target3.invoke(request2);
+      const args = await adapt("workspaceFiles/" + request2.method, request2.args, request2.signal ?? new AbortController().signal);
+      return target3.invoke({ ...request2, args });
+    },
+    async dispatch(endpoint, payload, signal) {
+      if (endpoint.startsWith("workspaceFiles/") && isRecord6(payload) && isRecord6(payload.args)) {
+        return target3.dispatch(endpoint, { ...payload, args: await adapt(endpoint, payload.args, signal) }, signal);
+      }
+      return target3.dispatch(endpoint, payload, signal);
+    },
+    async open(endpoint, payload, signal) {
+      if (endpoint === "session/searchStream") return streamLegacySearch(target3, payload, signal);
+      if (endpoint === "workspaceFiles/changes" && isRecord6(payload) && isRecord6(payload.args)) {
+        return target3.open(endpoint, { ...payload, args: localFileArgs(endpoint, payload.args) }, signal);
+      }
+      return target3.open(endpoint, payload, signal);
+    }
+  };
+}
+
 // packages/plugin/src/harness-version.ts
 import { readFile as readFile3, realpath as realpathEntrypoint } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -94907,6 +95011,14 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
     if (version3 !== void 0) return version3;
   }
   return void 0;
+}
+function hasWorkspaceLocation(version3) {
+  const parsed = parseHarnessVersion(version3);
+  if (!parsed || !version3) return false;
+  if (parsed.major !== 0 || parsed.minor !== 4) return parsed.major > 0 || parsed.minor > 4;
+  if (parsed.patch > 0) return true;
+  const tag = /0\.4\.0-([^+]+)/u.exec(version3.trim())?.[1];
+  return tag === void 0 || /^(?:beta|rc)(?:\.|$)/u.test(tag) || Number(/^alpha\.(\d+)(?:\.|$)/u.exec(tag)?.[1]) >= 2;
 }
 
 // packages/plugin/src/session-format-compat.ts
@@ -100872,6 +100984,7 @@ var Fiber = class {
   _disposables = new DisposableList();
   context;
   _error;
+  _execution;
   _revision = 0;
   _configRevision = 0;
   _effectiveConfig;
@@ -100975,6 +101088,33 @@ var Fiber = class {
   assertActive() {
     if (this.uid !== null) return;
     throw new CordisError("INACTIVE_EFFECT");
+  }
+  get _isRunning() {
+    return this.uid !== null && (this.state === 1 || this.state === 2);
+  }
+  /**
+  * Abort signal for this fiber, aborted when the fiber starts unloading.
+  */
+  get signal() {
+    const fiber = this.ctx.fiber;
+    if (!fiber._isRunning) return AbortSignal.abort();
+    const execution = fiber._execution ??= { tasks: /* @__PURE__ */ new Set() };
+    return (execution.controller ??= new AbortController()).signal;
+  }
+  /**
+  * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
+  *
+  * @param callback — the task body, invoked immediately.
+  * @returns a promise for the task's result.
+  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not running.
+  */
+  task(callback) {
+    const fiber = this.ctx.fiber;
+    if (!fiber._isRunning) throw new CordisError("INACTIVE_EFFECT");
+    const execution = fiber._execution ??= { tasks: /* @__PURE__ */ new Set() };
+    const promise2 = Promise.resolve(callback()).finally(() => execution.tasks.delete(promise2));
+    execution.tasks.add(promise2);
+    return promise2;
   }
   _execute(runner) {
     const oldEpoch = runner.epoch;
@@ -101242,8 +101382,13 @@ var Fiber = class {
     });
   }
   async _unload() {
+    if (this._execution) await Promise.resolve();
+    const execution = this._execution;
+    this._execution = void 0;
+    execution?.controller?.abort();
     while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve13) => this._release = resolve13);
     this._release = void 0;
+    if (execution) await Promise.allSettled(execution.tasks);
     await Promise.all(this._disposables.clear().map(async (dispose) => {
       try {
         await composeError(async (info) => {
@@ -101576,6 +101721,27 @@ var RESERVED_WORDS = ["prototype", "then"];
 function isSpecialProperty(prop) {
   return typeof prop === "symbol" || RESERVED_WORDS.includes(prop) || parseInt(prop).toString() === prop || prop.startsWith("_");
 }
+var NamespaceHandler = class {
+  ctx;
+  prefix;
+  constructor(ctx, prefix) {
+    this.ctx = ctx;
+    this.prefix = prefix;
+  }
+  get(target3, prop) {
+    if (prop === symbols.original) return target3;
+    if (isSpecialProperty(prop)) return Reflect.get(target3, prop);
+    return Reflect.get(this.ctx, this.prefix + prop);
+  }
+  set(target3, prop, value) {
+    if (isSpecialProperty(prop)) return false;
+    return Reflect.set(this.ctx, this.prefix + prop, value);
+  }
+  has(target3, prop) {
+    if (isSpecialProperty(prop)) return Reflect.has(target3, prop);
+    return Reflect.has(this.ctx, this.prefix + prop);
+  }
+};
 function locate(ctx, name2) {
   name2 = normalizeServiceName(name2);
   const key = ctx[symbols.isolate][name2];
@@ -101802,6 +101968,19 @@ var ReflectService = class {
       };
       return () => delete this.props[name2];
     }, `ctx.accessor(${JSON.stringify(name2)})`);
+  }
+  /**
+  * Expose `name:key` as `ctx[name][key]` in the accessing context.
+  *
+  * @param name — the namespace prefix.
+  * @returns a disposer removing the namespace accessor.
+  */
+  namespace(name2) {
+    const target3 = Object.freeze(/* @__PURE__ */ Object.create(null));
+    const prefix = name2 + ":";
+    return this.accessor(name2, { get() {
+      return new Proxy(target3, new NamespaceHandler(this, prefix));
+    } });
   }
   /**
   * Expose selected members of a service directly on `ctx`.
@@ -102407,6 +102586,7 @@ var Context2 = class Context3 {
     this.registry = new RegistryService(self);
     this.events = new EventsService(self);
     this.logger = new LoggerService(self);
+    this.reflect.namespace("std");
     this.fiber._disposables.clear();
     return self;
   }
@@ -107793,7 +107973,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.clientAuthRequired = false;
     const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
     const gateway = this.remoteTypertGateway(remote);
-    this.gatewaySwitch.selectRemote(withLocalMentions(gateway), void 0, target3);
+    this.gatewaySwitch.selectRemote(withLocalMentions(hasWorkspaceLocation(remote.harnessVersion) ? gateway : legacyDesktopTarget(gateway)), void 0, target3);
     this.recoverable = remote;
   }
   remoteTypertGateway(remote) {
@@ -107866,7 +108046,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   selectVirtualTarget(virtual, remote) {
     this.recoverable = void 0;
     const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
-    const selected = withLocalMentions(virtual, {
+    const selected = withLocalMentions(legacyDesktopTarget(virtual), {
       remote,
       resolveRoot: (sessionId, signal) => virtual.assertDesktopUploadSession(sessionId, signal),
       assertCurrent: () => {
@@ -137776,6 +137956,7 @@ var directoryListSchema = external_exports.object({
   path: external_exports.string().min(1).max(4096).optional()
 }).strict();
 var workspaceSearchPayloadSchema = external_exports.object({ args: external_exports.object({
+  location: localLocation.optional(),
   workspaceFileScopeId: external_exports.string().min(1),
   request: external_exports.object({
     query: external_exports.string(),
@@ -137816,6 +137997,7 @@ var SESSION_LIST_INVALIDATING_EVENTS = /* @__PURE__ */ new Set([
   "api-session/updated"
 ]);
 var unaryOnlyCalls = [
+  "session/search",
   "actionCards/act",
   "cuaAccess/animationsAvailable",
   "cuaAccess/previewAvailable",
@@ -137831,7 +138013,8 @@ var unaryOnlyCalls = [
   "subagents/interruptByUser",
   "subagents/selectModelByUser"
 ];
-var core03Streams = [
+var streamOnlyCalls = [
+  "session/searchStream",
   "cuaAccess/sessionApps",
   "mcpManager/watch",
   "sessionAutoResume/watch",
@@ -137845,7 +138028,7 @@ function requiresLocalCuaConsent(frame) {
 }
 var HARNESS_REMOTE_ALLOWLIST = [
   ...unaryOnlyCalls,
-  ...core03Streams,
+  ...streamOnlyCalls,
   "$events",
   "$events/result",
   "agentPresets/list",
@@ -137923,7 +138106,6 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "session/initializeDefaultModel",
   "session/workspacePathApplications",
   "session/rename",
-  "session/search",
   "session/selectModel",
   "session/updateQueue",
   "sessionReferenceResolver/candidates",
@@ -138103,7 +138285,7 @@ var HarnessRemoteBridge = class {
       return this.gateway.dispatch(params.endpoint, { args }, signal2);
     }
     this.assertAllowed(params.endpoint);
-    if (core03Streams.includes(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
+    if (streamOnlyCalls.includes(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
     if (params.endpoint === "actionCards/act") await this.checkCardAction(params.payload);
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this terminal endpoint.");
     if (params.endpoint === "speech/follow") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this speech endpoint.");
@@ -138147,6 +138329,9 @@ var HarnessRemoteBridge = class {
         throw new RpcError("PERMISSION_DENIED", "Remote access settings can only be changed locally on the Host.");
       }
       params = { ...params, payload: { args } };
+    }
+    if (params.endpoint.startsWith("workspaceFiles/") && params.endpoint !== "workspaceFiles/search") {
+      params = { ...params, payload: localFilePayload(params.endpoint, params.payload) };
     }
     await this.checkPluginManagement(params.endpoint, params.payload);
     const reservation = params.endpoint.startsWith("terminal/") ? this.terminal.check(params.endpoint, params.payload) : void 0;
@@ -138213,10 +138398,24 @@ var HarnessRemoteBridge = class {
       nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal);
       if (params.endpoint === "workspaceFiles/search") {
         const search = workspaceSearchPayloadSchema.parse(nativePayload);
-        if (!await this.resolveWorkspaceRootForSession(search.args.workspaceFileScopeId, signal)) {
+        const workspace2 = await this.resolveWorkspaceRootForSession(search.args.workspaceFileScopeId, signal);
+        if (!workspace2) {
           throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
         }
-        nativePayload = search;
+        const { location, ...args } = search.args;
+        const directory = location === void 0 ? "." : await this.verifyWorkspacePathContainment(
+          workspace2.root,
+          location.path,
+          params.endpoint,
+          workspace2.cwd,
+          false,
+          false
+        );
+        const located = hasWorkspaceLocation(this.harnessVersion);
+        if (!located && directory !== ".") {
+          throw new RpcError("FEATURE_NOT_SUPPORTED", "Directory-scoped search requires WorkspaceLocation.");
+        }
+        nativePayload = { args: located ? { ...args, path: resolve12(workspace2.root, directory) } : args };
       } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(typertArgsEnvelope(record14(nativePayload)).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal);
       } else if (this.resolveWorkspaceRoot !== void 0 && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list")) {
@@ -138336,6 +138535,10 @@ var HarnessRemoteBridge = class {
     }
   }
   async dispatchWithEndpointFallback(endpoint, nativePayload, signal) {
+    if (hasWorkspaceLocation(this.harnessVersion)) {
+      if (endpoint === "session/search") return collectSessionSearch(this.gateway, nativePayload, signal);
+      if (endpoint.startsWith("workspaceFiles/")) nativePayload = locatedFilePayload(nativePayload);
+    }
     if (endpoint === "session/initializeDefaultModel" || endpoint === "models/initializeDefaultModel") {
       const nativeEndpoint = hasModelsNamespace(this.harnessVersion) ? "models/initializeDefaultModel" : "session/initializeDefaultModel";
       return this.gateway.dispatch(nativeEndpoint, nativePayload, signal);
@@ -138522,16 +138725,20 @@ var HarnessRemoteBridge = class {
     this.streams.set(params.streamId, { controller, hive: hive !== void 0 });
     let source;
     try {
-      let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion);
+      const localPayload = localFilePayload(params.endpoint, params.payload);
+      let payload = normalizeWorkspaceChangesPayload(params.endpoint, localPayload, this.harnessVersion);
       const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(typertArgsEnvelope(record14(payload)).path);
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
       }
-      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
+      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, localPayload, signal);
       if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.resolveWorkspaceRoot !== void 0) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal);
       }
       signal.throwIfAborted();
+      if (!virtualSource && params.endpoint === "workspaceFiles/changes" && hasWorkspaceLocation(this.harnessVersion)) {
+        payload = locatedFilePayload(payload);
+      }
       source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal) : this.gateway.open(params.endpoint, payload, signal));
       signal.throwIfAborted();
     } catch (error62) {
@@ -138945,7 +139152,7 @@ var HarnessRemoteBridge = class {
       safeRel = await verify(external?.path ?? path, completeByteRead);
     }
     signal.throwIfAborted();
-    const verifiedPath = external ? resolve12(root2, safeRel) : safeRel;
+    const verifiedPath = external || hasWorkspaceLocation(this.harnessVersion) ? resolve12(root2, safeRel) : safeRel;
     let finalArgs = isRecord32(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
     if (isRecord32(finalArgs.options)) {
       const { baseFile: _baseFile, ...restOptions } = finalArgs.options;
@@ -139024,7 +139231,7 @@ var HarnessRemoteBridge = class {
       if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
       }
-      if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
+      if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes" || endpoint === "workspaceFiles/search") {
         return await resolveCanonicalWorkspaceTreePath(root2, candidate);
       }
       const rel = relative8(root2, candidate);
@@ -139442,6 +139649,17 @@ function mapHarnessTurnEndOutcome(reason) {
     return "stopped";
   }
   return "completed";
+}
+function localFilePayload(endpoint, payload) {
+  if (!endpoint.startsWith("workspaceFiles/") || !isRecord32(payload) || !isRecord32(payload.args)) return payload;
+  return { ...payload, args: localFileArgs(endpoint, payload.args) };
+}
+function locatedFilePayload(payload) {
+  const { path, ...args } = typertArgsEnvelope(record14(payload));
+  if (typeof path !== "string" || !isAbsolute16(path)) {
+    throw new RpcError("WORKSPACE_UNAVAILABLE", "A verified absolute workspace path is required.");
+  }
+  return { args: { ...args, location: { path } } };
 }
 
 // packages/plugin/src/remote-compaction-operations.ts
