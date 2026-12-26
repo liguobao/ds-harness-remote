@@ -3197,10 +3197,10 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     )
 
     try {
-      // First default session/list -> miss + info log without sensitive values
+      // First default session/list -> miss + debug log without sensitive values
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(1)
-      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+      expect(debug).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
         cache: 'miss',
         scannedCount: 1,
         returnedCount: 1,
@@ -3211,8 +3211,8 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       const serializedLogs = JSON.stringify([...info.mock.calls, ...debug.mock.calls])
       expect(serializedLogs).not.toMatch(/Secret Session Title|secret-workspace|secret-session-id|Secret prompt/)
 
-      // Second default session/list -> hit + debug log (no duplicate info log)
-      info.mockClear()
+      // Second default session/list -> hit + debug log (no info log)
+      expect(info).not.toHaveBeenCalled()
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(1)
       expect(info).not.toHaveBeenCalled()
@@ -3342,7 +3342,8 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
 
   it('defaults omitted archivedFilter to all across Relay and LAN for legacy compatibility while enforcing explicit archivedFilter, stripping archived projections, rejecting archivedFilter on non-list endpoints, and leaving session/search unfiltered', async () => {
     const info = vi.fn()
-    const logger = { debug: vi.fn(), info, warn: vi.fn(), error: vi.fn() } as never
+    const debug = vi.fn()
+    const logger = { debug, info, warn: vi.fn(), error: vi.fn() } as never
     const dispatch = vi.fn(async () => ({
       ok: true as const,
       value: {
@@ -3418,7 +3419,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
         },
       })
       expect(dispatch).toHaveBeenCalledWith('session/list', { args: { _request: {} } }, expect.any(AbortSignal))
-      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+      expect(debug).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
         scannedCount: 2,
         returnedCount: 2,
         cache: 'miss',

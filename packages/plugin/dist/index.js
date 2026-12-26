@@ -105272,7 +105272,7 @@ var ModelShareHost = class {
           bytes: data2.byteLength
         });
         this.renewStagedLease(created);
-        this.logger?.info("model-share: image registered for stream", { bytes: data2.byteLength, total: created.bytes });
+        this.logger?.debug("model-share: image registered for stream", { bytes: data2.byteLength, total: created.bytes });
         return { attachmentId: request2.attachmentId };
       }
       this.recordImage(staged, request2.attachmentId, {
@@ -105281,7 +105281,7 @@ var ModelShareHost = class {
         bytes: data2.byteLength
       });
       this.renewStagedLease(staged);
-      this.logger?.info("model-share: image registered for stream", { bytes: data2.byteLength, total: staged.bytes });
+      this.logger?.debug("model-share: image registered for stream", { bytes: data2.byteLength, total: staged.bytes });
       return { attachmentId: request2.attachmentId };
     } finally {
       if (this.attachIntents.get(request2.streamId) === intent) this.attachIntents.delete(request2.streamId);
@@ -105440,7 +105440,7 @@ var ModelShareHost = class {
       this.renewLease(active2);
       const projectedRequest = projectedMessages === request2.messages ? request2 : { ...request2, messages: projectedMessages };
       void this.pump(active2, route.provider, route.model, projectedRequest);
-      this.logger?.info("model-share: stream opened", {
+      this.logger?.debug("model-share: stream opened", {
         deviceId,
         provider: route.provider,
         model: route.model
@@ -105511,7 +105511,7 @@ var ModelShareHost = class {
       this.concurrency.stagedBytes = Math.max(0, (this.concurrency.stagedBytes ?? 0) - bytes);
     }
     if (count > 0 || bytes > 0) {
-      this.logger?.info("model-share: released borrowed images", {
+      this.logger?.debug("model-share: released borrowed images", {
         streamId: active2.streamId,
         count,
         bytes
@@ -105662,7 +105662,7 @@ var ModelShareHost = class {
     }
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
     if (count > 0 || bytes > 0) {
-      this.logger?.info("model-share: released staged images", { streamId: streamId2, count, bytes });
+      this.logger?.debug("model-share: released staged images", { streamId: streamId2, count, bytes });
     }
   }
   release(streamId2, reason = "cancelled") {
@@ -105674,7 +105674,7 @@ var ModelShareHost = class {
     this.releaseStreamImages(active2);
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
     this.wake(active2);
-    this.logger?.info("model-share: stream released", {
+    this.logger?.debug("model-share: stream released", {
       streamId: streamId2,
       durationMs: Date.now() - active2.startedAt
     });
@@ -113689,7 +113689,7 @@ var CodexFrameBuffer = class {
       }
     }
     if (count > 0 || truncated) {
-      this.logger.info("Replaying buffered Codex frames", {
+      this.logger.debug("Replaying buffered Codex frames", {
         threadId: maskId(threadId),
         count,
         ...truncated ? { truncated: true } : {}
@@ -128322,7 +128322,7 @@ var AcpRemoteGateway = class {
   }
   async callInternal(connectionId, call2, assertCurrent, diagnosticScope, historySignal, hostMcpServers = []) {
     assertCurrent();
-    this.logger.info("ACP call received", {
+    this.logger.debug("ACP call received", {
       method: call2.method,
       sessionId: typeof call2.params?.sessionId === "string" ? shortSessionId(call2.params.sessionId) : void 0
     });
@@ -128615,7 +128615,7 @@ var AcpRemoteGateway = class {
             this.rememberSessionTitle(item.conversationId, item.title, { backend });
           }
         }
-        this.logger.info("ACP session list fetched", { count: items.length });
+        this.logger.debug("ACP session list fetched", { count: items.length });
         return {
           ...paged ? { hasMore: found.length > offset2 + limit } : {},
           items: items.map((item) => ({
@@ -128746,7 +128746,7 @@ var AcpRemoteGateway = class {
         });
         historySignal?.throwIfAborted();
         assertCurrent();
-        this.logger.info("ACP session history fetched", {
+        this.logger.debug("ACP session history fetched", {
           sessionId: shortSessionId(rawSessionId),
           eventCount: page.events.length
         });
@@ -128762,7 +128762,7 @@ var AcpRemoteGateway = class {
       const events = await loadTranscriptEvents(conversationId, rawSessionId, void 0, { signal: historySignal });
       historySignal?.throwIfAborted();
       assertCurrent();
-      this.logger.info("ACP session history fetched", {
+      this.logger.debug("ACP session history fetched", {
         sessionId: shortSessionId(rawSessionId),
         eventCount: events.length
       });
@@ -129183,7 +129183,7 @@ var AcpRemoteGateway = class {
       const turnUsage = isRecord28(result) && isRecord28(result._meta) && isRecord28(result._meta.antigravity) ? sanitizeUsage(result._meta.antigravity.turnUsage) : void 0;
       const usage = primaryUsage !== void 0 || turnUsage !== void 0 ? { ...turnUsage, ...primaryUsage } : void 0;
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
-      this.logger.info("ACP prompt finished", {
+      this.logger.debug("ACP prompt finished", {
         sessionId: shortSessionId(sessionId),
         stopReason,
         catchUp: catchUp.length
@@ -129579,7 +129579,7 @@ var AcpRemoteGateway = class {
     this.pruneFrameBuffer(sessionId);
     const buffered = [...this.recentFrames.get(sessionId) ?? []];
     if (buffered.length === 0) return;
-    this.logger.info("Replaying buffered ACP frames", {
+    this.logger.debug("Replaying buffered ACP frames", {
       sessionId: shortSessionId(sessionId),
       count: buffered.length
     });
@@ -135048,7 +135048,7 @@ var RpcRouter = class {
       const result = await this.invoke(request2.payload.method, request2.payload.params);
       const subMethod = !request2.payload.method.startsWith("session.transfer.") && typeof request2.payload.params?.method === "string" ? String(request2.payload.params.method) : void 0;
       const endpoint = safeLogEndpoint(request2.payload.method, request2.payload.params);
-      this.deps.logger?.info("host rpc ok", {
+      this.deps.logger?.debug("host rpc ok", {
         method: request2.payload.method,
         ...subMethod ? { subMethod } : {},
         ...endpoint ? { endpoint } : {},
@@ -138678,11 +138678,7 @@ var HarnessRemoteBridge = class {
           returnedCount: sessionListLookup?.returnedCount ?? countSessionListRows(filteredResult),
           ok: filteredResult.ok
         };
-        if (cache === "miss" || durationMs >= 1e3) {
-          this.logger?.info("harness session/list completed", logFields);
-        } else {
-          this.logger?.debug("harness session/list completed", logFields);
-        }
+        this.logger?.debug("harness session/list completed", logFields);
       }
       const wireResult = normalizeWorkspaceBinaryResult2(
         params.endpoint,

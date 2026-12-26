@@ -143,7 +143,7 @@ export class CodexFrameBuffer {
       }
     }
     if (count > 0 || truncated) {
-      this.logger.info('Replaying buffered Codex frames', {
+      this.logger.debug('Replaying buffered Codex frames', {
         threadId: maskId(threadId),
         count,
         ...(truncated ? { truncated: true } : {}),

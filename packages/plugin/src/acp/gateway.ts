@@ -594,7 +594,7 @@ export class AcpRemoteGateway {
     hostMcpServers: readonly unknown[] = [],
   ): Promise<unknown> {
     assertCurrent()
-    this.logger.info('ACP call received', {
+    this.logger.debug('ACP call received', {
       method: call.method,
       sessionId: typeof call.params?.sessionId === 'string' ? shortSessionId(call.params.sessionId) : undefined,
     })
@@ -913,7 +913,7 @@ export class AcpRemoteGateway {
             this.rememberSessionTitle(item.conversationId, item.title, { backend })
           }
         }
-        this.logger.info('ACP session list fetched', { count: items.length })
+        this.logger.debug('ACP session list fetched', { count: items.length })
         return {
           ...(paged ? { hasMore: found.length > offset + limit } : {}),
           items: items.map(item => ({
@@ -1048,7 +1048,7 @@ export class AcpRemoteGateway {
         })
         historySignal?.throwIfAborted()
         assertCurrent()
-        this.logger.info('ACP session history fetched', {
+        this.logger.debug('ACP session history fetched', {
           sessionId: shortSessionId(rawSessionId),
           eventCount: page.events.length,
         })
@@ -1064,7 +1064,7 @@ export class AcpRemoteGateway {
       const events = await loadTranscriptEvents(conversationId, rawSessionId, undefined, { signal: historySignal })
       historySignal?.throwIfAborted()
       assertCurrent()
-      this.logger.info('ACP session history fetched', {
+      this.logger.debug('ACP session history fetched', {
         sessionId: shortSessionId(rawSessionId),
         eventCount: events.length,
       })
@@ -1542,7 +1542,7 @@ export class AcpRemoteGateway {
         ? { ...turnUsage, ...primaryUsage }
         : undefined
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId)
-      this.logger.info('ACP prompt finished', {
+      this.logger.debug('ACP prompt finished', {
         sessionId: shortSessionId(sessionId),
         stopReason,
         catchUp: catchUp.length,
@@ -2001,7 +2001,7 @@ export class AcpRemoteGateway {
     this.pruneFrameBuffer(sessionId)
     const buffered = [...(this.recentFrames.get(sessionId) ?? [])]
     if (buffered.length === 0) return
-    this.logger.info('Replaying buffered ACP frames', {
+    this.logger.debug('Replaying buffered ACP frames', {
       sessionId: shortSessionId(sessionId),
       count: buffered.length,
     })

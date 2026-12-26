@@ -73,7 +73,7 @@ export class RpcRouter {
         ? String((request.payload.params as Record<string, unknown>).method)
         : undefined
       const endpoint = safeLogEndpoint(request.payload.method, request.payload.params)
-      this.deps.logger?.info('host rpc ok', {
+      this.deps.logger?.debug('host rpc ok', {
         method: request.payload.method,
         ...(subMethod ? { subMethod } : {}),
         ...(endpoint ? { endpoint } : {}),

@@ -346,7 +346,7 @@ export class ModelShareHost {
           bytes: data.byteLength,
         })
         this.renewStagedLease(created)
-        this.logger?.info('model-share: image registered for stream', { bytes: data.byteLength, total: created.bytes })
+        this.logger?.debug('model-share: image registered for stream', { bytes: data.byteLength, total: created.bytes })
         return { attachmentId: request.attachmentId }
       }
 
@@ -356,7 +356,7 @@ export class ModelShareHost {
         bytes: data.byteLength,
       })
       this.renewStagedLease(staged)
-      this.logger?.info('model-share: image registered for stream', { bytes: data.byteLength, total: staged.bytes })
+      this.logger?.debug('model-share: image registered for stream', { bytes: data.byteLength, total: staged.bytes })
       return { attachmentId: request.attachmentId }
     } finally {
       if (this.attachIntents.get(request.streamId) === intent) this.attachIntents.delete(request.streamId)
@@ -540,7 +540,7 @@ export class ModelShareHost {
         ? request
         : { ...request, messages: projectedMessages }
       void this.pump(active, route.provider, route.model, projectedRequest)
-      this.logger?.info('model-share: stream opened', {
+      this.logger?.debug('model-share: stream opened', {
         deviceId,
         provider: route.provider,
         model: route.model,
@@ -619,7 +619,7 @@ export class ModelShareHost {
       this.concurrency.stagedBytes = Math.max(0, (this.concurrency.stagedBytes ?? 0) - bytes)
     }
     if (count > 0 || bytes > 0) {
-      this.logger?.info('model-share: released borrowed images', {
+      this.logger?.debug('model-share: released borrowed images', {
         streamId: active.streamId,
         count,
         bytes,
@@ -784,7 +784,7 @@ export class ModelShareHost {
     }
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1)
     if (count > 0 || bytes > 0) {
-      this.logger?.info('model-share: released staged images', { streamId, count, bytes })
+      this.logger?.debug('model-share: released staged images', { streamId, count, bytes })
     }
   }
 
@@ -797,7 +797,7 @@ export class ModelShareHost {
     this.releaseStreamImages(active)
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1)
     this.wake(active)
-    this.logger?.info('model-share: stream released', {
+    this.logger?.debug('model-share: stream released', {
       streamId,
       durationMs: Date.now() - active.startedAt,
     })
