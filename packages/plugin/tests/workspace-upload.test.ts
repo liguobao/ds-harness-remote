@@ -25,6 +25,64 @@ async function setup(resolve?: (id: string, signal: AbortSignal) => Promise<stri
 function request(name = 'report.bin', totalBytes = 3) { return { sessionId: 'session-a', uploadId: randomUUID(), name, totalBytes } }
 const scope = (p: ReturnType<typeof request>) => ({ sessionId: p.sessionId, uploadId: p.uploadId })
 
+it('applies a Server-provided relay upload limit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-upload-server-limit-'))
+  directories.push(root)
+  const host = new WorkspaceUploadHost(async () => root, undefined, () => 'Relay', Date.now, undefined, undefined, () => 100 * 1024 * 1024)
+  hosts.push(host)
+  const limit = 100 * 1024 * 1024
+  const allowed = request('allowed.bin', 25 * 1024 * 1024)
+  await host.call('workspace.upload.open', allowed)
+  await host.call('workspace.upload.abort', scope(allowed))
+  // Exactly at the Server limit is accepted; one byte over is rejected.
+  const atLimit = request('at-limit.bin', limit)
+  await host.call('workspace.upload.open', atLimit)
+  await host.call('workspace.upload.abort', scope(atLimit))
+  await expect(host.call('workspace.upload.open', request('blocked.bin', limit + 1))).rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
+  // A smaller Server limit caps even the member Relay allowance (migrated from the removed Agent workbench test).
+  const memberHost = new WorkspaceUploadHost(async () => root, undefined, () => 'Relay', Date.now, undefined, () => true, () => 1024)
+  hosts.push(memberHost)
+  const memberAtLimit = request('member-at-limit.bin', 1024)
+  await memberHost.call('workspace.upload.open', memberAtLimit)
+  await memberHost.call('workspace.upload.abort', scope(memberAtLimit))
+  await expect(memberHost.call('workspace.upload.open', request('member-blocked.bin', 1025)))
+    .rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
+})
+
+it('keeps the legacy Relay tiers when no Server limit is provided', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-upload-legacy-limit-'))
+  directories.push(root)
+  const host = new WorkspaceUploadHost(async () => root, undefined, () => 'Relay')
+  hosts.push(host)
+  const standard = request('standard.bin', 20 * 1024 * 1024)
+  await host.call('workspace.upload.open', standard)
+  await host.call('workspace.upload.abort', scope(standard))
+  await expect(host.call('workspace.upload.open', request('blocked.bin', 20 * 1024 * 1024 + 1)))
+    .rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
+})
+
+it('rechecks a Server-provided limit after switching from P2P to Relay', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-upload-server-switch-'))
+  directories.push(root)
+  const limit = 100 * 1024 * 1024
+  let mode = 'P2P'
+  const host = new WorkspaceUploadHost(async () => root, undefined, () => mode, Date.now, undefined, undefined, () => limit)
+  hosts.push(host)
+  // Exactly at the Server limit: opened on P2P, still accepted after falling back to Relay.
+  const atLimit = request('at-limit.bin', limit)
+  await host.call('workspace.upload.open', atLimit)
+  mode = 'Relay'
+  await host.call('workspace.upload.chunk', { ...scope(atLimit), offset: 0, data: 'YQ==' })
+  await host.call('workspace.upload.abort', scope(atLimit))
+  // Above the Server limit but under the P2P 1 GiB tier: rejected once the path is Relay.
+  mode = 'P2P'
+  const overLimit = request('over-limit.bin', limit + 1)
+  await host.call('workspace.upload.open', overLimit)
+  mode = 'Relay'
+  await expect(host.call('workspace.upload.chunk', { ...scope(overLimit), offset: 0, data: 'YQ==' }))
+    .rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
+})
+
 it('limits active uploads across connections and releases slots on abort', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-upload-shared-'))
   directories.push(root)

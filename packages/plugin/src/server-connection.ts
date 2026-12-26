@@ -14,6 +14,7 @@ import {
   AGENT_SHARE_SCOPE,
   agentShareLeaseSchema,
   ATTENTION_SIGNAL_CAPABILITY,
+  MAX_WORKSPACE_UPLOAD_BYTES,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_PREVIOUS_LEG_DRAIN_MS,
   PROTOCOL_VERSION,
@@ -91,6 +92,7 @@ export type WebSocketFactory = (url: string) => WebSocketLike
 
 interface PendingTunnel {
   memberUploadExpiresAt?: number
+  maxUploadBytes?: number
   recoveryTicket?: string
   relayRecoveryTicket?: string
   lease?: ControlLease
@@ -971,6 +973,7 @@ export class HostServerConnection {
     })
     const tunnel: PendingTunnel = {
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
+      maxUploadBytes: payload.maxUploadBytes,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : undefined,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : undefined,
       connectionId: payload.connectionId,
@@ -2078,6 +2081,7 @@ const LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024
 
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   get memberRelayUpload(): boolean { return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now() }
+  get maxUploadBytes(): number | undefined { return this.tunnel.maxUploadBytes }
   private readonly sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes)
   readonly security
   readonly peerDeviceId: string
@@ -2488,7 +2492,12 @@ function requireConnectIncoming(value: unknown): ConnectIncomingPayload {
   const payload = requireObject(value)
   if (typeof payload.connectionId !== 'string' || typeof payload.clientDeviceId !== 'string'
     || typeof payload.clientIdentityKey !== 'string' || (payload.authorization !== 'account' && payload.authorization !== 'agent-share')
-    || !Array.isArray(payload.preferredTransports)) {
+    || !Array.isArray(payload.preferredTransports)
+    || (payload.maxUploadBytes !== undefined
+      && (typeof payload.maxUploadBytes !== 'number'
+        || !Number.isSafeInteger(payload.maxUploadBytes)
+        || payload.maxUploadBytes <= 0
+        || payload.maxUploadBytes > MAX_WORKSPACE_UPLOAD_BYTES))) {
     throw new ControlConnectionError('INVALID_MESSAGE', 'connect.incoming payload is invalid.')
   }
   return payload as unknown as ConnectIncomingPayload

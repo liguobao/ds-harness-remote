@@ -553,6 +553,7 @@ Server 校验 membership、双方账号归属一致且 Host online 后创建 `co
     "clientIdentityKey": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8",
     "authorization": "account",
     "preferredTransports": ["lan", "p2p", "turn", "relay"],
+    "maxUploadBytes": 104857600,
     "relayEndpoint": "wss://relay.example/ws",
     "relayTicket": "dshrt.<payload>.<signature>",
     "relayNodeId": "relay-bj-1",
@@ -560,6 +561,12 @@ Server 校验 membership、双方账号归属一致且 Host online 后创建 `co
   }
 }
 ```
+
+`maxUploadBytes` 是可选实现扩展：正安全整数，最大 1 GiB。Server 配置了 TURN/Relay
+文件传输上限时在 `connect.incoming` 中下发；Host 必须把生效值（不超过 1 GiB）以
+`workspace.upload.relay.max.<bytes>.v1` 能力声明给当前 Client，并在上传 open、chunk、
+commit 以及下载/读取额度检查中重新校验。缺少该字段时保持原有的
+`memberUploadExpiresAt` / 默认分档。LAN/P2P 流量不经过 Server，仍按插件的 1 GiB 上限处理。
 
 当双方声明 `transport.relay.attach` 且 Server 选择独立 Relay 时，`connect.accepted` 同样
 携带 `relayEndpoint`、节点绑定的短期 `relayTicket`、`relayNodeId` 和 `relayEpoch`。Host 和
@@ -1452,8 +1459,10 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
 
 - `workspace.read.binary.open` 接收 `{payload:{args}}`，通过相同的已认证
   `workspaceFiles/readBytes` 入口验证会话和路径。桌面整文件读取沿用当前连接的上传额度，
-  同时受 Harness 整文件能力约束。普通 Relay/TURN 与未知路径最多 20 MiB，会员 Relay/TURN
-  与 LAN/P2P 直连最多 32 MiB。原有 Base64 整文件读取同样校验额度。成功返回
+  同时受 Harness 整文件能力约束。普通 Relay/TURN 与未知路径默认最多 20 MiB，会员 Relay/TURN
+  与 LAN/P2P 直连最多 32 MiB；Server 下发 `maxUploadBytes` 时，Relay/TURN 与未知路径的读取额度
+  以该值为准，但 `workspace.read.binary.open` 的整文件读取仍不超过
+  `MAX_COMPLETE_WORKSPACE_READ_BYTES`（32 MiB）。原有 Base64 整文件读取同样校验额度。成功返回
   `{kind:"chunked",transferId,totalBytes,totalChunks,metadata}`，元数据保留原响应值的其他字段。
   空文件和 Gateway 业务错误返回 `{kind:"inline",response}`。
 - `workspace.read.binary.chunk` 接收 `{transferId,index}`，索引从 0 开始。响应携带
@@ -1471,8 +1480,9 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
 
 支持该能力的桌面端和移动端可分块下载原文件，移动端也用它读取预览内容。它沿用
 `workspaceFiles/stat` 和显式范围的 `workspaceFiles/readBytes` 权限，绕过整文件预览的
-32 MiB 缓冲。普通 Relay/TURN 与未知路径最多 20 MiB，有效会员 Relay/TURN 最多 100 MiB。
-LAN/P2P 直连每个文件最多 1 GiB。Host 不写入文件。
+32 MiB 缓冲。普通 Relay/TURN 与未知路径默认最多 20 MiB，有效会员 Relay/TURN 默认最多 100 MiB；
+Server 下发 `maxUploadBytes` 时以该值为准（不超过 1 GiB）。LAN/P2P 直连每个文件最多 1 GiB。
+Host 不写入文件。
 
 - `workspace.download.open` 接收 `{sessionId,path}`，绑定当前加密连接和当时的文件标识，
   返回 `{transferId,totalBytes}`。Host 声明 `workspace.download.chunk.1m.v1` 时，Client 可传入
@@ -1906,7 +1916,7 @@ ACP 同时要求调用连接的 peer 仍有效、backend 可用、session owner 
 | `workspace.upload.commit` | `{sessionId, uploadId}` | `{name, path, bytes}` |
 | `workspace.upload.abort` | `{sessionId, uploadId}` | `{aborted:true}` |
 
-- `open`：`totalBytes` 是非负整数：Host 验证当前连接为 LAN 或直接 P2P 时最大 1 GiB（1,073,741,824 bytes）；TURN、Relay 普通用户最大 20 MiB，有效会员最大 100 MiB；未知路径最大 20 MiB。Gateway 可在发给 Host 的 `connect.incoming` 中给出 `memberUploadExpiresAt`（Unix 毫秒）。Host 在该时间之前可向当前客户端声明 `workspace.upload.relay.100m.v1`，缺少该字段或已到期时按普通额度处理。Host 在 open、chunk 和 commit 重新检查实际路径；回退至中继或会员到期后超过当前额度时拒绝并清理未提交数据。旧 Host 可保留 20 MiB 限额，Client 不得自动重传。`name` 是单个文件名，UTF-8 编码最多
+- `open`：`totalBytes` 是非负整数：Host 验证当前连接为 LAN 或直接 P2P 时最大 1 GiB（1,073,741,824 bytes）；TURN、Relay 默认普通用户最大 20 MiB，有效会员最大 100 MiB；未知路径默认最大 20 MiB。Gateway 可在发给 Host 的 `connect.incoming` 中给出 `memberUploadExpiresAt`（Unix 毫秒）或 `maxUploadBytes`（字节，最大 1 GiB）。`maxUploadBytes` 存在时，Host 以该值覆盖 TURN/Relay/未知路径的默认分档，并通过 `workspace.upload.relay.max.<bytes>.v1` 声明给 Client；`memberUploadExpiresAt` 在该时间之前可声明 `workspace.upload.relay.100m.v1`，缺少该字段或已到期时按普通额度处理。两者同时存在时以 `maxUploadBytes` 为准。Host 在 open、chunk 和 commit 重新检查实际路径；回退至中继或会员到期后超过当前额度时拒绝并清理未提交数据。旧 Host 可保留 20 MiB 限额，Client 不得自动重传。`name` 是单个文件名，UTF-8 编码最多
   220 bytes；禁止 `/`、`\`、ASCII 控制字符、DEL、`<>:"|?*`、`.`、`..`、尾部点/空格、
   Windows 保留名，以及 Host 临时文件前缀 `.dsh-upload-`。不能传 `cwd`、目标目录或目标路径。
   未协商二进制扩展时，Host 返回 `chunkBytes: 65536`，表示后续每块**解码后**最多 64 KiB。
@@ -2270,7 +2280,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 | Codex App Server / Agent ACP transfer | 512 KiB chunk；288 MiB；每连接输入/输出各 2 个；2 min idle |
 | 工作区二进制下载 | 默认每块 512 KiB，协商后可用 1 MiB；每连接最多同时下载 2 个文件 |
 | RPC text input | 64 KiB |
-| Workspace upload file | LAN / direct P2P：1 GiB；TURN / Relay：普通 20 MiB、会员 100 MiB；未知：20 MiB；允许零字节 |
+| Workspace upload file | LAN / direct P2P：1 GiB；TURN / Relay：Server 下发 `maxUploadBytes` 时以该值为准（≤1 GiB），否则普通 20 MiB、会员 100 MiB；未知：同上；允许零字节 |
 | Workspace upload chunk（解码后） | JSON 为 64 KiB，协商 binary-v1 后为 256 KiB，以 open 返回的 chunkBytes 为准 |
 | Workspace active uploads / connection | 2；2 min idle 后回收 |
 | Workspace active uploads / Host | 4 |

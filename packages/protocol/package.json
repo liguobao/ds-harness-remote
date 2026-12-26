@@ -15,6 +15,10 @@
     "./base64url": {
       "types": "./dist/base64url.d.ts",
       "import": "./dist/base64url.js"
+    },
+    "./format": {
+      "types": "./dist/format.d.ts",
+      "import": "./dist/format.js"
     }
   },
   "scripts": {

@@ -1258,6 +1258,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           stagedFiles: baselineFiles,
           transportMode: transport.mode,
           memberRelayUpload: transport.memberRelayUpload,
+          maxUploadBytes: transport.maxUploadBytes,
           canAttachImages,
         })
         const latest = useAppStore.getState()
@@ -2117,8 +2118,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
     const targetSessionId = session.sessionId
     const sendSessionGen = sessionGenerationRef.current
     if (submittedFiles.length > 0) {
-      const { mode: transportModeAtStart, memberRelayUpload } = useAppStore.getState().connection.stats
-      const maxBytesAtStart = workspaceUploadMaxBytes(transportModeAtStart, memberRelayUpload)
+      const { mode: transportModeAtStart, memberRelayUpload, maxUploadBytes: serverMaxUploadBytes } = useAppStore.getState().connection.stats
+      const maxBytesAtStart = workspaceUploadMaxBytes(transportModeAtStart, memberRelayUpload, serverMaxUploadBytes)
       const oversizedFile = submittedFiles.find(
         file => !(typeof file.remotePath === 'string' && file.remotePath.trim().length > 0)
           && typeof file.content !== 'string'
@@ -2131,6 +2132,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             oversizedFile.name,
             formatUploadLimit(maxBytesAtStart),
             isDirectTransportMode(transportModeAtStart),
+            serverMaxUploadBytes === undefined,
           ),
         )
         return
@@ -2180,8 +2182,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
         const code = (uploadError as { code?: string })?.code
         const activeFile = failingFile ?? submittedFiles[0]
         const activeName = activeFile?.name ?? ''
-        const { mode: transportMode, memberRelayUpload } = useAppStore.getState().connection.stats
-        const maxTransportBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload)
+        const { mode: transportMode, memberRelayUpload, maxUploadBytes: serverMaxUploadBytes } = useAppStore.getState().connection.stats
+        const maxTransportBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload, serverMaxUploadBytes)
         let errorMsg: string
         if (code === 'FEATURE_NOT_SUPPORTED' || code === 'UPLOAD_WORKSPACE_UNAVAILABLE') {
           errorMsg = strings.chat.uploadUnavailable
@@ -2190,6 +2192,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             activeName,
             formatUploadLimit(maxTransportBytes),
             isDirectTransportMode(transportMode),
+            serverMaxUploadBytes === undefined,
           )
         } else {
           errorMsg = strings.chat.uploadFileFailed(activeName, (uploadError as Error).message)

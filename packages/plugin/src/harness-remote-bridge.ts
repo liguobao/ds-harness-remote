@@ -435,7 +435,7 @@ export class HarnessRemoteBridge {
   private readonly lifetime = new AbortController()
   readonly workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true, { additional: false }),
-    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
+    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.(), this.workspaceReadTransport?.maxUploadBytes?.()),
     (office, args) => this.call({ endpoint: office + '/render', payload: { args: { ...args, priority: 'foreground' } } }, true, { additional: false }),
   )
   private readonly streams = new Map<string, ActiveRemoteStream>()
@@ -466,7 +466,7 @@ export class HarnessRemoteBridge {
     private readonly forwardedEventsObserver?: HarnessForwardedEventsObserver,
     private readonly sessionListCache?: HostSessionListCache,
     private readonly turnDiff?: TurnDiffLifecycleObserver,
-    private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
+    private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean; maxUploadBytes?: () => number | undefined },
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
     private hive?: HiveHost,
     private readonly additionalAllowedEndpoints?: () => Pick<ReadonlySet<string>, 'has'>,
@@ -568,6 +568,7 @@ export class HarnessRemoteBridge {
     if (this.codexWorkspace !== undefined) {
       try {
         codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(60_000))
+        if (codexResult !== undefined) this.completeWorkspaceResponseGuard(params, codexResult)?.()
       } catch (error) {
         // Release failed allocations only after their process cleanup succeeds.
         if (reservation !== undefined) {
@@ -757,7 +758,7 @@ export class HarnessRemoteBridge {
       const wireResult = normalizeWorkspaceBinaryResult(params.endpoint,
         this.compactHistoryEnabled && ['session/page', 'session/events', 'session/history', 'subagent/history'].includes(params.endpoint)
           ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== 'session/events') : filteredResult, binaryWorkspaceRead)
-      this.completeWorkspaceResponseGuard(params, wireResult)?.()
+      this.completeWorkspaceResponseGuard({ ...params, payload: nativePayload }, wireResult)?.()
       return reservation === undefined ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation)
     } catch (error) {
       if (promptSessionId !== undefined) {
@@ -916,18 +917,27 @@ export class HarnessRemoteBridge {
 
   private completeWorkspaceResponseGuard(request: HarnessRemoteCallParams, response: TypertRpcResult): (() => void) | undefined {
     const office = OFFICE_RENDER_ENDPOINTS.has(request.endpoint)
-    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(typertArgsEnvelope(record(request.payload))))) return
+    const args = typertArgsEnvelope(record(request.payload))
+    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(args))) return
+    // Before Harness 0.2.2, a path-based readBytes call without an explicit
+    // range is rewritten into a bounded 4 MiB window, so its total file size
+    // must not be treated as a complete-read quota check.
+    if (request.endpoint === 'workspaceFiles/readBytes' && !isDshV022OrNewer(this.harnessVersion)
+      && this.resolveWorkspaceRoot !== undefined && !this.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return
     if (!response.ok || !isJsonRecord(response.value)) return
     const { data } = response.value
     if (typeof data !== 'string' && !isBinary(data)) return
-    const bytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    const dataBytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    const reportedBytes = typeof response.value.bytes === 'number' && Number.isSafeInteger(response.value.bytes) && response.value.bytes >= 0
+      ? response.value.bytes : 0
+    const bytes = Math.max(dataBytes, reportedBytes)
     return () => this.assertCompleteWorkspaceReadSize(bytes, office)
   }
 
   private assertCompleteWorkspaceReadSize(bytes: number, office = false): void {
     const mode = this.workspaceReadTransport?.mode?.()
     const member = this.workspaceReadTransport?.member?.()
-    const networkLimit = workspaceUploadMaxBytes(mode, member)
+    const networkLimit = workspaceUploadMaxBytes(mode, member, this.workspaceReadTransport?.maxUploadBytes?.())
     const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit)
     if (bytes > limit) {
       throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
@@ -1699,7 +1709,8 @@ function isPathOutside(rel: string): boolean {
 
 function isCompleteWorkspaceRead(args: Record<string, unknown>): boolean {
   const options = isRecord(args.options) ? args.options : undefined
-  return !('range' in args || 'offset' in args || 'length' in args || (options !== undefined && 'range' in options))
+  return !('range' in args || 'offset' in args || 'length' in args || 'limit' in args
+    || (options !== undefined && 'range' in options))
 }
 
 function byteOrLineRange(args: Record<string, unknown>): Record<string, unknown> {
