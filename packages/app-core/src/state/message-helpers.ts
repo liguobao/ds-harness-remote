@@ -1,3 +1,4 @@
+import { reconcileMatchedItem } from './session-ledger'
 import type {
   ApprovalOutcome,
   AskUserQuestionItem,
@@ -287,9 +288,7 @@ export function mergeHistoryAndLive(
           ? liveByRpcId.get(item.requestRpcId)
           : undefined)
       if (cached === undefined) return item
-      const historySeq = item.nativeRevisionSeq ?? item.nativeSeq ?? item.nativeOrderSeq ?? -1
-      const liveSeq = cached.nativeRevisionSeq ?? cached.nativeSeq ?? cached.nativeOrderSeq ?? -1
-      const authoritative = liveSeq > historySeq ? cached : item
+      const authoritative = reconcileMatchedItem(item, cached)
       return authoritative.kind === 'message' && cached.kind === 'message'
         ? { ...authoritative, ...(authoritative.feedback === undefined && cached.feedback !== undefined ? { feedback: cached.feedback } : {}),
             ...(authoritative.role === 'user' && authoritative.images === undefined && cached.images !== undefined ? { images: cached.images } : {}),
