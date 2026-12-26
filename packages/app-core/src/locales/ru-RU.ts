@@ -894,6 +894,7 @@ const ruRU = {
     untitled: 'Новый диалог',
     child: 'Диалог подзадачи',
     newSession: 'Новая сессия',
+    newOnHost: (name: string) => `Новый на ${name}`,
     workspaces: 'Рабочие области',
     viewOptions: 'Параметры вида',
     addWorkspace: 'Добавить рабочую область',
@@ -1070,7 +1071,7 @@ const ruRU = {
     minuteUnit: 'мин',
     hourUnit: 'ч',
   },
-  time: { unavailable: 'Время обновления неизвестно',  lastActive: (value: string) => `Активность: ${value}`, now: 'только что', justNow: 'Обновлено только что', minutesAgo: (n: number) => `${n} мин назад`, hoursAgo: (n: number) => `${n} ч назад`,  locale: 'ru-RU' },
+  time: { unavailable: 'Время обновления неизвестно',  lastActive: (value: string) => `Активность: ${value}`, now: 'только что', justNow: 'Обновлено только что', minutesAgo: (n: number) => `${n} мин назад`, hoursAgo: (n: number) => `${n} ч назад`, shortMinutes: (n: number) => `${n} мин`, shortHours: (n: number) => `${n} ч`, shortDays: (n: number) => `${n} дн`,  locale: 'ru-RU' },
   transport: { auto: "Автоматически (рекомендуется)", autoDescription: "Сначала LAN / P2P, затем резервные варианты по порядку.", turn: "Ретрансляция TURN", turnDescription: "Только TURN; при сбое — ретрансляция через сервер.", relay: "Ретрансляция через сервер", relayDescription: "Без прямого подключения и TURN; все данные идут через сервер." },
   workspaces: {
     loadFailed: 'Не удалось загрузить рабочие области',

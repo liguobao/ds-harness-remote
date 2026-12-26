@@ -897,6 +897,7 @@ const ukUA = {
     untitled: 'Новий діалог',
     child: 'Діалог підзавдання',
     newSession: 'Нова сесія',
+    newOnHost: (name: string) => `Новий на ${name}`,
     workspaces: 'Робочі простори',
     viewOptions: 'Параметри перегляду',
     addWorkspace: 'Додати робочий простір',
@@ -1073,7 +1074,7 @@ const ukUA = {
     minuteUnit: 'хв',
     hourUnit: 'год',
   },
-  time: { unavailable: 'Час оновлення недоступний',  lastActive: (value: string) => `Активність: ${value}`, now: 'щойно', justNow: 'Щойно оновлено', minutesAgo: (n: number) => `${n} хв тому`, hoursAgo: (n: number) => `${n} год тому`,  locale: 'uk-UA' },
+  time: { unavailable: 'Час оновлення недоступний',  lastActive: (value: string) => `Активність: ${value}`, now: 'щойно', justNow: 'Щойно оновлено', minutesAgo: (n: number) => `${n} хв тому`, hoursAgo: (n: number) => `${n} год тому`, shortMinutes: (n: number) => `${n} хв`, shortHours: (n: number) => `${n} год`, shortDays: (n: number) => `${n} дн`,  locale: 'uk-UA' },
   transport: { auto: "Автоматично (рекомендовано)", autoDescription: "Спочатку LAN / P2P, далі резервні варіанти за порядком.", turn: "Ретрансляція TURN", turnDescription: "Лише TURN; у разі збою — ретрансляція через сервер.", relay: "Ретрансляція через сервер", relayDescription: "Без прямого зʼєднання й TURN; усі дані йдуть через сервер." },
   workspaces: {
     loadFailed: 'Не вдалося завантажити робочі простори',

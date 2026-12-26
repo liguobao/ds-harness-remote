@@ -10,6 +10,7 @@ import { Alert } from '../../ui/alert'
 import { resolveSessionDisplayTitle } from '../session-title'
 import { SessionContextMenuModal } from '../session-context-menu-modal'
 import { CreateWorkspaceModal, RenameWorkspaceModal, WorkspaceActionsModal } from '../workspace-modals'
+import type { HomeActionsMenuAnchor } from '../../ui/home-menu-geometry'
 import { HomeActionsMenu } from '../setup-screens'
 import type { createModalActionQueue } from '../chat/modal-action-queue'
 import { HarnessPickerModal } from './harness-picker-modal'
@@ -95,7 +96,7 @@ export interface DrawerModalsProps {
   actionTargetIndex: number
   actionTargetFavorited: boolean
   appMenuOpen: boolean
-  appMenuAnchor?: { left: number; top: number; width: number }
+  appMenuAnchor?: HomeActionsMenuAnchor
   colors: ThemeColors
   styles: DrawerStyles
   onCloseMenu: () => void

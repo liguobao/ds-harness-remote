@@ -43,8 +43,10 @@ function createPillStyles(colors: ThemeColors) {
  */
 export function AttentionInboxPill({
   onPress,
+  hideWhenEmpty = false,
 }: {
   onPress: () => void
+  hideWhenEmpty?: boolean
 }) {
   useAppStore(state => state.language)
   const devices = useAppStore(state => state.devices)
@@ -65,6 +67,7 @@ export function AttentionInboxPill({
   )
 
   const { severity, displayCount, hasAny } = resolvePillPriority(counts)
+  if (hideWhenEmpty && !hasAny) return null
 
   // 'active' covers both running and completed-unread; when only completed
   // items remain, show the green completed tone instead of the grey bell.

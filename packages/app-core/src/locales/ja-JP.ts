@@ -886,6 +886,7 @@ const jaJP = {
     untitled: "新しい会話",
     child: "サブタスクの会話",
     newSession: '新規セッション',
+    newOnHost: (name: string) => `${name} で新規作成`,
     workspaces: 'ワークスペース',
     viewOptions: '表示オプション',
     addWorkspace: 'ワークスペースを追加',
@@ -1062,7 +1063,7 @@ const jaJP = {
     minuteUnit: '分',
     hourUnit: '時間',
   },
-  time: { unavailable: "更新時間が利用できません",  lastActive: (value: string) => `最終アクティブ: ${value}`, now: "たった今", justNow: "たった今更新", minutesAgo: (n: number) => `${n} 分前`, hoursAgo: (n: number) => `${n} 時間前`,  locale: "ja-JP" },
+  time: { unavailable: "更新時間が利用できません",  lastActive: (value: string) => `最終アクティブ: ${value}`, now: "たった今", justNow: "たった今更新", minutesAgo: (n: number) => `${n} 分前`, hoursAgo: (n: number) => `${n} 時間前`, shortMinutes: (n: number) => `${n}分`, shortHours: (n: number) => `${n}時間`, shortDays: (n: number) => `${n}日`,  locale: "ja-JP" },
   transport: { auto: "自動（推奨）", autoDescription: "LAN / P2P を優先し、順次フォールバック。", turn: "TURN 中継", turnDescription: "直接接続せず、TURN 失敗時はサーバー経由。", relay: "サーバー中継", relayDescription: "直接接続・TURN を使わず、常にサーバー経由。" },
   workspaces: {
     loadFailed: "ワークスペースを読み込めませんでした",

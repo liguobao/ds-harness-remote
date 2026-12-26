@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { ChevronDown, ChevronRight, Folder, FolderOpen, Plus } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react-native'
 import type { WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { spacing } from '../../ui/theme'
@@ -28,7 +28,7 @@ export const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
   title,
   total,
   expanded,
-  hasItems,
+  hasItems: _hasItems,
   depth,
   workspace,
   language: _language,
@@ -36,11 +36,12 @@ export const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
   colors,
   onToggle,
   onLongPress,
-  onCreateSession,
+  onCreateSession: _onCreateSession,
 }: WorkspaceSectionHeaderProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ expanded }}
       accessibilityHint={workspace ? strings.workspaces.options : undefined}
       onPress={() => onToggle(sectionId)}
       onLongPress={() => {
@@ -48,38 +49,25 @@ export const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
       }}
       style={({ pressed }) => [
         styles.workspaceRow,
-        hasItems ? styles.workspaceRowCardTop : styles.workspaceRowCardSingle,
         pressed && styles.pressedBg,
         depth > 0 && { paddingLeft: spacing.md + depth * 14 },
       ]}
     >
       <View style={styles.workspaceRowLeft}>
         {expanded
-          ? <FolderOpen size={18} color={colors.muted} strokeWidth={1.8} />
-          : <Folder size={18} color={colors.muted} strokeWidth={1.8} />}
+          ? <FolderOpen size={15} color={colors.muted} strokeWidth={1.7} />
+          : <Folder size={15} color={colors.muted} strokeWidth={1.7} />}
         <Text style={styles.workspaceRowTitle} numberOfLines={1}>
           {title}
         </Text>
-        {total > 0 && (
+        {!expanded && total > 0 && (
           <Text style={styles.workspaceCountText}>{total}</Text>
         )}
       </View>
       <View style={styles.workspaceRowRight}>
-        {workspace !== undefined && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={strings.workspaces.newSessionIn(title)}
-            hitSlop={8}
-            onPress={e => {
-              e.stopPropagation()
-              onCreateSession(workspace)
-            }}
-            style={({ pressed }) => [styles.workspaceSmallBtn, pressed && styles.pressedBg]}
-          >
-            <Plus size={16} color={colors.muted} strokeWidth={2} />
-          </Pressable>
-        )}
-        {expanded ? <ChevronDown size={16} color={colors.subtle} /> : <ChevronRight size={16} color={colors.subtle} />}
+        {expanded
+          ? <ChevronDown size={15} color={colors.subtle} strokeWidth={1.8} />
+          : <ChevronRight size={15} color={colors.subtle} strokeWidth={1.8} />}
       </View>
     </Pressable>
   )
@@ -106,8 +94,9 @@ export const WorkspaceSectionFooter = memo(function WorkspaceSectionFooter({
     <Pressable
       accessibilityRole="button"
       onPress={() => onShowMore(countKey)}
-      style={[
+      style={({ pressed }) => [
         styles.showMoreRow,
+        pressed && styles.pressedBg,
         depth > 0 && { paddingLeft: spacing.lg + spacing.md + depth * 14 },
       ]}
     >

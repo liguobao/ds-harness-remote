@@ -886,6 +886,7 @@ const deDE = {
     untitled: "Neue Konversation",
     child: "Unteraufgaben-Konversation",
     newSession: 'Neue Sitzung',
+    newOnHost: (name: string) => `Neu auf ${name}`,
     workspaces: 'Arbeitsbereiche',
     viewOptions: 'Ansichtsoptionen',
     addWorkspace: 'Arbeitsbereich hinzufügen',
@@ -1062,7 +1063,7 @@ const deDE = {
     minuteUnit: 'Min',
     hourUnit: 'Std',
   },
-  time: { unavailable: "Aktualisierungszeit nicht verfügbar",  lastActive: (value: string) => `Aktiv ${value}`, now: "soeben", justNow: "Gerade erst aktualisiert", minutesAgo: (n: number) => `Vor ${n} Min`, hoursAgo: (n: number) => `Vor ${n} Stunden`,  locale: "de-DE" },
+  time: { unavailable: "Aktualisierungszeit nicht verfügbar",  lastActive: (value: string) => `Aktiv ${value}`, now: "soeben", justNow: "Gerade erst aktualisiert", minutesAgo: (n: number) => `Vor ${n} Min`, hoursAgo: (n: number) => `Vor ${n} Stunden`, shortMinutes: (n: number) => `${n} Min.`, shortHours: (n: number) => `${n} Std.`, shortDays: (n: number) => `${n} T.`,  locale: "de-DE" },
   transport: { auto: "Automatisch (empfohlen)", autoDescription: "LAN / P2P zuerst, danach stufenweise ausweichen.", turn: "TURN-Relay", turnDescription: "Nur TURN, sonst Server-Relay.", relay: "Server-Relay", relayDescription: "Alle Daten per Server, kein Direkt/TURN." },
   workspaces: {
     loadFailed: "Arbeitsbereiche konnten nicht geladen werden",

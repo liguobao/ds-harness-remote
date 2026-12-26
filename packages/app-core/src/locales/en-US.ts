@@ -886,6 +886,7 @@ const enUS = {
     untitled: 'New conversation',
     child: 'Subtask conversation',
     newSession: 'New Session',
+    newOnHost: (name: string) => `New on ${name}`,
     workspaces: 'Workspaces',
     viewOptions: 'View options',
     addWorkspace: 'Add workspace',
@@ -1062,7 +1063,7 @@ const enUS = {
     minuteUnit: 'min',
     hourUnit: 'hours',
   },
-  time: { unavailable: 'Update time unavailable',  lastActive: (value: string) => `Active ${value}`, now: 'just now', justNow: 'Updated just now', minutesAgo: (n: number) => `${n} min ago`, hoursAgo: (n: number) => `${n} hr ago`,  locale: 'en-US' },
+  time: { unavailable: 'Update time unavailable',  lastActive: (value: string) => `Active ${value}`, now: 'just now', justNow: 'Updated just now', minutesAgo: (n: number) => `${n} min ago`, hoursAgo: (n: number) => `${n} hr ago`, shortMinutes: (n: number) => `${n}m`, shortHours: (n: number) => `${n}h`, shortDays: (n: number) => `${n}d`,  locale: 'en-US' },
   transport: { auto: "Automatic (recommended)", autoDescription: "LAN / P2P first, with fallback in order.", turn: "TURN relay", turnDescription: "TURN only; server relay on failure.", relay: "Server relay", relayDescription: "No direct or TURN; all data via server." },
   workspaces: {
     loadFailed: 'Could not load workspaces',
