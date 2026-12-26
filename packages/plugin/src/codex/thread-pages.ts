@@ -15,13 +15,22 @@ const MAX_THREAD_PAGES = 256
 // instead of failing the whole catalog. Only defaults added here are ever
 // withdrawn. Never mix cursor families: fallbacks apply to the first page
 // only and stay in effect for the rest of this scan.
+// Callers reach this helper both in-process (errors are plugin RpcErrors)
+// and over the wire (virtual catalog via CodexRemoteClient, where errors
+// are reconstructed as plain Errors carrying a code). Match the code,
+// not the class, so degradation fires on every path.
+function isUpstreamRejection(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'CODEX_UPSTREAM_ERROR'
+}
+
 export function codexHistoryPages(request: (params: JsonRecord) => Promise<unknown>) {
   let useStateDbOnly = true
   let includeSourceKinds = true
   return codexThreadPages(async params => {
     const withoutSourceKinds = (value: JsonRecord): JsonRecord => {
       if (includeSourceKinds) return value
-      const { sourceKinds: _withdrawn, ...rest } = value
+      const rest = { ...value }
+      delete rest.sourceKinds
       return rest
     }
     const attempt = () => request(withoutSourceKinds(
@@ -30,12 +39,12 @@ export function codexHistoryPages(request: (params: JsonRecord) => Promise<unkno
     try {
       return await attempt()
     } catch (error) {
-      if (params.cursor !== undefined || !(error instanceof RpcError) || error.code !== 'CODEX_UPSTREAM_ERROR') throw error
+      if (params.cursor !== undefined || !isUpstreamRejection(error)) throw error
       useStateDbOnly = false
       try {
         return await attempt()
       } catch (secondError) {
-        if (!(secondError instanceof RpcError) || secondError.code !== 'CODEX_UPSTREAM_ERROR') throw secondError
+        if (!isUpstreamRejection(secondError)) throw secondError
         includeSourceKinds = false
         return attempt()
       }

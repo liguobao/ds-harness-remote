@@ -6,7 +6,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { DetachedApprovalBudget } from '../src/detached-approval-budget.js'
 import { SafeLogger } from '../src/logging.js'
 import { RpcError } from '../src/safe-error.js'
-import { CodexAppServerError, CODEX_THREAD_UNMATERIALIZED, type CodexAppServerLike } from '../src/codex/app-server.js'
+import { CODEX_THREAD_UNMATERIALIZED, type CodexAppServerLike } from '../src/codex/app-server.js'
 import { CodexApprovalTurnCoordinator } from '../src/codex/approval-turn-coordinator.js'
 import { CodexRemoteDomain } from '../src/codex/domain.js'
 import { CodexFrameBuffer } from '../src/codex/frame-buffer.js'
@@ -299,6 +299,45 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
     expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
     expect(seen.map(params => params.useStateDbOnly)).toEqual([true, undefined])
     expect(seen.every(params => Array.isArray(params.sourceKinds) && params.sourceKinds.length === 5)).toBe(true)
+  })
+
+  it('degrades on wire-shaped plain errors and keeps the degraded scan shape for later pages', async () => {
+    const cwd = makeTempDir('codex-wire-fallback-')
+    const secondCwd = makeTempDir('codex-wire-fallback-second-')
+    const seen: Record<string, unknown>[] = []
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      expect(method).toBe('thread/list')
+      const record = params as Record<string, unknown>
+      seen.push(record)
+      // Over the wire (virtual catalog) rejections arrive as plain Errors
+      // carrying a code, never as plugin RpcErrors.
+      const wire = (message: string) => Object.assign(new Error(message), { code: 'CODEX_UPSTREAM_ERROR' })
+      if (record.useStateDbOnly === true) throw wire('no state db')
+      if (record.sourceKinds !== undefined && record.cursor === undefined) throw wire('unknown source kind')
+      return record.cursor === undefined
+        ? { data: [{ id: 'first', cwd }], nextCursor: 'page-2' }
+        : { data: [{ id: 'second', cwd: secondCwd }], nextCursor: null }
+    })
+    expect([...(await service.readWorkspaceAuthority()).roots].sort()).toEqual([cwd, secondCwd].sort())
+    expect(seen.map(params => [params.useStateDbOnly === true, params.sourceKinds !== undefined, params.cursor !== undefined]))
+      .toEqual([[true, true, false], [false, true, false], [false, false, false], [false, false, true]])
+  })
+
+  it('never retries a later rejected page by mixing cursor families', async () => {
+    const cwd = makeTempDir('codex-later-page-')
+    let laterAttempts = 0
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      expect(method).toBe('thread/list')
+      if (params && typeof params === 'object' && (params as Record<string, unknown>).cursor !== undefined) {
+        laterAttempts += 1
+        throw new RpcError('CODEX_UPSTREAM_ERROR', 'page rejected')
+      }
+      return { data: [{ id: 'first', cwd }], nextCursor: 'page-2' }
+    })
+    await expect(service.readWorkspaceAuthority()).rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+    expect(laterAttempts).toBe(1)
   })
 
   it('rejects cyclic or incomplete thread scans without granting partial workspace authority', async () => {
@@ -1016,9 +1055,11 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
   it('withdraws only its own filled lineage default when an older server rejects it', async () => {
     const harness = createRpcHarness()
     const root = makeTempDir('codex-peer-list-degraded-root-')
+    // Production ctx.callUpstream surfaces plugin RpcErrors (domain maps
+    // App Server errors via mapAppServerError); mock that exact shape.
     const upstream = vi.fn(async (_method: string, params: unknown) => {
       if ((params as Record<string, unknown>).sourceKinds !== undefined) {
-        throw new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'unknown source kind')
+        throw new RpcError('CODEX_UPSTREAM_ERROR', 'unknown source kind')
       }
       return { data: [{ id: 'chat', cwd: root }] }
     })
@@ -1033,13 +1074,20 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
     const dispatch = (params: Record<string, unknown>) => dispatchCodexRpcCall(
       ctx, 'conn-1', { method: 'thread/list', params }, harness.assertCurrent, { authorized: false },
     )
-    // Omitted lineage: the handler filled it, so it may withdraw it.
+    // Omitted lineage: the handler filled it, so it may withdraw it —
+    // retrying with exactly the caller's original params.
     expect(await dispatch({})).toMatchObject({ data: [{ id: 'chat', cwd: root }] })
     expect(upstream.mock.calls.map(([, params]) => (params as Record<string, unknown>).sourceKinds !== undefined))
       .toEqual([true, false])
+    expect(upstream.mock.calls[1]?.[1]).toEqual({})
     // Explicit lineage is the caller's choice: rejection propagates untouched.
     upstream.mockClear()
     await expect(dispatch({ sourceKinds: ['vscode'] })).rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+    expect(upstream).toHaveBeenCalledTimes(1)
+    // Non-upstream rejections never trigger withdrawal.
+    upstream.mockClear()
+    upstream.mockImplementation(async () => { throw new RpcError('CODEX_REQUEST_TIMEOUT', 'slow') })
+    await expect(dispatch({})).rejects.toMatchObject({ code: 'CODEX_REQUEST_TIMEOUT' })
     expect(upstream).toHaveBeenCalledTimes(1)
   })
 

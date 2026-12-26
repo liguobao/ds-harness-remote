@@ -101,6 +101,15 @@ export interface DisplayHistoryItem {
 export interface CodexThreadListPage {
   sessions: DisplaySession[]
   nextCursor?: string
+  /**
+   * Effective paging parameters of the successful attempt. Echo both
+   * fields verbatim (with `nextCursor`) on the next `threads()` call so
+   * degraded scans never mix cursor families or silently regain a
+   * rejected filter. `sourceKinds: []` means the filled lineage default
+   * was withdrawn for this scan.
+   */
+  useStateDbOnly?: boolean
+  sourceKinds?: readonly string[]
 }
 
 export interface CodexHistoryView {
@@ -162,14 +171,14 @@ export class CodexRemoteClient {
   /**
    * List Codex threads from the complete state-db catalog across every
    * lineage by default. Stateless: the caller owns pagination state and
-   * must pass `useStateDbOnly` matching the cursor family it received —
-   * after a first-page fallback withdraws state-db paging, later pages
-   * must pass `useStateDbOnly: false` explicitly. Never mix families.
+   * must echo the returned `useStateDbOnly`/`sourceKinds` (with the
+   * cursor) on later pages so a degraded scan never mixes cursor
+   * families or regains a rejected filter.
    */
   async threads(params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<CodexThreadListPage> {
     const explicitStateDb = params.useStateDbOnly !== undefined
     const explicitSourceKinds = params.sourceKinds !== undefined
-    const attempt = (withStateDbDefault: boolean, withSourceKindsDefault: boolean) => {
+    const attempt = async (withStateDbDefault: boolean, withSourceKindsDefault: boolean) => {
       const requestParams: Record<string, unknown> = { ...params }
       if (!explicitStateDb) {
         if (withStateDbDefault) requestParams.useStateDbOnly = true
@@ -179,32 +188,52 @@ export class CodexRemoteClient {
         if (withSourceKindsDefault) requestParams.sourceKinds = [...CODEX_THREAD_LIST_SOURCE_KINDS]
         else delete requestParams.sourceKinds
       }
-      return this.call('thread/list', requestParams, false, signal)
+      const result = await this.call('thread/list', requestParams, false, signal)
+      return {
+        result,
+        useStateDbOnly: explicitStateDb ? params.useStateDbOnly === true : withStateDbDefault,
+        sourceKinds: (explicitSourceKinds
+          ? params.sourceKinds
+          : withSourceKindsDefault ? [...CODEX_THREAD_LIST_SOURCE_KINDS] : []) as readonly string[],
+      }
     }
-    let result: unknown
-    if (explicitStateDb || params.cursor !== undefined) {
-      result = await attempt(true, true)
+    const isFirstPage = params.cursor === undefined || params.cursor === null
+    let page: Awaited<ReturnType<typeof attempt>>
+    if (!isFirstPage) {
+      page = await attempt(true, true)
+    } else if (explicitStateDb) {
+      // Caller chose the paging family; only the filled lineage default
+      // may still be withdrawn on rejection.
+      try {
+        page = await attempt(true, true)
+      } catch (error) {
+        if (explicitSourceKinds || !hasCode(error, 'CODEX_UPSTREAM_ERROR')) throw error
+        page = await attempt(true, false)
+      }
     } else {
       // First page without a caller-chosen paging mode: degrade in stages.
       // CODEX_UPSTREAM_ERROR is generic, so an older server rejecting either
       // new parameter must not fail the whole list. Only filled defaults are
       // withdrawn, never caller-explicit values.
       try {
-        result = await attempt(true, true)
+        page = await attempt(true, true)
       } catch (error) {
         if (!hasCode(error, 'CODEX_UPSTREAM_ERROR')) throw error
         try {
-          result = await attempt(false, true)
+          page = await attempt(false, true)
         } catch (secondError) {
           if (explicitSourceKinds || !hasCode(secondError, 'CODEX_UPSTREAM_ERROR')) throw secondError
-          result = await attempt(false, false)
+          page = await attempt(false, false)
         }
       }
     }
+    const { result } = page
     if (!isRecord(result) || !Array.isArray(result.data)) throw invalidResponse('thread list')
     return {
       sessions: result.data.map(projectCodexThread).filter((value): value is DisplaySession => value !== undefined),
       ...(typeof result.nextCursor === 'string' ? { nextCursor: result.nextCursor } : {}),
+      useStateDbOnly: page.useStateDbOnly,
+      sourceKinds: page.sourceKinds,
     }
   }
 

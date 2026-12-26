@@ -82327,14 +82327,14 @@ var CodexRemoteClient = class {
   /**
    * List Codex threads from the complete state-db catalog across every
    * lineage by default. Stateless: the caller owns pagination state and
-   * must pass `useStateDbOnly` matching the cursor family it received —
-   * after a first-page fallback withdraws state-db paging, later pages
-   * must pass `useStateDbOnly: false` explicitly. Never mix families.
+   * must echo the returned `useStateDbOnly`/`sourceKinds` (with the
+   * cursor) on later pages so a degraded scan never mixes cursor
+   * families or regains a rejected filter.
    */
   async threads(params = {}, signal) {
     const explicitStateDb = params.useStateDbOnly !== void 0;
     const explicitSourceKinds = params.sourceKinds !== void 0;
-    const attempt = (withStateDbDefault, withSourceKindsDefault) => {
+    const attempt = async (withStateDbDefault, withSourceKindsDefault) => {
       const requestParams = { ...params };
       if (!explicitStateDb) {
         if (withStateDbDefault)
@@ -82348,31 +82348,48 @@ var CodexRemoteClient = class {
         else
           delete requestParams.sourceKinds;
       }
-      return this.call("thread/list", requestParams, false, signal);
+      const result2 = await this.call("thread/list", requestParams, false, signal);
+      return {
+        result: result2,
+        useStateDbOnly: explicitStateDb ? params.useStateDbOnly === true : withStateDbDefault,
+        sourceKinds: explicitSourceKinds ? params.sourceKinds : withSourceKindsDefault ? [...CODEX_THREAD_LIST_SOURCE_KINDS] : []
+      };
     };
-    let result;
-    if (explicitStateDb || params.cursor !== void 0) {
-      result = await attempt(true, true);
+    const isFirstPage = params.cursor === void 0 || params.cursor === null;
+    let page;
+    if (!isFirstPage) {
+      page = await attempt(true, true);
+    } else if (explicitStateDb) {
+      try {
+        page = await attempt(true, true);
+      } catch (error62) {
+        if (explicitSourceKinds || !hasCode(error62, "CODEX_UPSTREAM_ERROR"))
+          throw error62;
+        page = await attempt(true, false);
+      }
     } else {
       try {
-        result = await attempt(true, true);
+        page = await attempt(true, true);
       } catch (error62) {
         if (!hasCode(error62, "CODEX_UPSTREAM_ERROR"))
           throw error62;
         try {
-          result = await attempt(false, true);
+          page = await attempt(false, true);
         } catch (secondError) {
           if (explicitSourceKinds || !hasCode(secondError, "CODEX_UPSTREAM_ERROR"))
             throw secondError;
-          result = await attempt(false, false);
+          page = await attempt(false, false);
         }
       }
     }
+    const { result } = page;
     if (!isRecord2(result) || !Array.isArray(result.data))
       throw invalidResponse("thread list");
     return {
       sessions: result.data.map(projectCodexThread).filter((value) => value !== void 0),
-      ...typeof result.nextCursor === "string" ? { nextCursor: result.nextCursor } : {}
+      ...typeof result.nextCursor === "string" ? { nextCursor: result.nextCursor } : {},
+      useStateDbOnly: page.useStateDbOnly,
+      sourceKinds: page.sourceKinds
     };
   }
   async history(threadId, signal) {
@@ -91662,13 +91679,17 @@ function record7(value) {
 
 // packages/plugin/src/codex/thread-pages.ts
 var MAX_THREAD_PAGES = 256;
+function isUpstreamRejection(error62) {
+  return error62 instanceof Error && "code" in error62 && error62.code === "CODEX_UPSTREAM_ERROR";
+}
 function codexHistoryPages(request2) {
   let useStateDbOnly = true;
   let includeSourceKinds = true;
   return codexThreadPages(async (params) => {
     const withoutSourceKinds = (value) => {
       if (includeSourceKinds) return value;
-      const { sourceKinds: _withdrawn, ...rest } = value;
+      const rest = { ...value };
+      delete rest.sourceKinds;
       return rest;
     };
     const attempt = () => request2(withoutSourceKinds(
@@ -91677,12 +91698,12 @@ function codexHistoryPages(request2) {
     try {
       return await attempt();
     } catch (error62) {
-      if (params.cursor !== void 0 || !(error62 instanceof RpcError) || error62.code !== "CODEX_UPSTREAM_ERROR") throw error62;
+      if (params.cursor !== void 0 || !isUpstreamRejection(error62)) throw error62;
       useStateDbOnly = false;
       try {
         return await attempt();
       } catch (secondError) {
-        if (!(secondError instanceof RpcError) || secondError.code !== "CODEX_UPSTREAM_ERROR") throw secondError;
+        if (!isUpstreamRejection(secondError)) throw secondError;
         includeSourceKinds = false;
         return attempt();
       }
@@ -119017,7 +119038,7 @@ async function handleThreadList(ctx, _connectionId, params) {
   try {
     upstreamResult = await ctx.callUpstream("thread/list", upstreamParams);
   } catch (error62) {
-    if (!filledSourceKinds || !(error62 instanceof CodexAppServerError) || error62.code !== "CODEX_UPSTREAM_ERROR") throw error62;
+    if (!filledSourceKinds || !(error62 instanceof RpcError) || error62.code !== "CODEX_UPSTREAM_ERROR") throw error62;
     upstreamResult = await ctx.callUpstream("thread/list", params);
   }
   const result = sanitizeThreadList(upstreamResult);

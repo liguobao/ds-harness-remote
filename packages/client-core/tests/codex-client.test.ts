@@ -142,12 +142,69 @@ describe('Codex display projection', () => {
     ])
   })
 
+  it('returns the effective paging parameters so degraded scans can continue', async () => {
+    const rpc = vi.fn(async (_method: string, envelope: { params: Record<string, unknown> }) => {
+      const kinds = envelope.params.sourceKinds as string[] | undefined
+      if (kinds !== undefined && kinds.length > 0) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return envelope.params.cursor === 'page-2'
+        ? { data: [{ id: 'thr_2', cwd: '/repo' }], nextCursor: null }
+        : { data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: 'page-2' }
+    })
+    const client = new CodexRemoteClient({ rpc } as never)
+    const first = await client.threads({ limit: 20 })
+    expect(first).toMatchObject({ nextCursor: 'page-2', useStateDbOnly: false, sourceKinds: [] })
+    const second = await client.threads({
+      limit: 20, cursor: first.nextCursor, useStateDbOnly: first.useStateDbOnly, sourceKinds: first.sourceKinds,
+    })
+    expect(second.sessions.map(session => session.id)).toEqual(['codex:thr_2'])
+    // The continuation is a single attempt carrying the echoed family.
+    expect(rpc.mock.calls.at(-1)?.[1].params).toEqual({
+      limit: 20, cursor: 'page-2', useStateDbOnly: false, sourceKinds: [],
+    })
+    expect(rpc).toHaveBeenCalledTimes(4)
+  })
+
+  it('treats a null cursor as a first page for fallback purposes', async () => {
+    const rpc = vi.fn(async (_method: string, envelope: { params: Record<string, unknown> }) => {
+      if (envelope.params.useStateDbOnly === true) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return { data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: null }
+    })
+    const client = new CodexRemoteClient({ rpc } as never)
+    await expect(client.threads({ limit: 20, cursor: null })).resolves.toMatchObject({ useStateDbOnly: false })
+    expect(rpc.mock.calls.map(([, envelope]) => envelope.params.useStateDbOnly === true)).toEqual([true, false])
+  })
+
+  it('still withdraws the filled lineage default when paging family is explicit', async () => {
+    const rpc = vi.fn(async (_method: string, envelope: { params: Record<string, unknown> }) => {
+      if (envelope.params.sourceKinds !== undefined) {
+        throw Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
+      }
+      return { data: [{ id: 'thr_1', cwd: '/repo' }], nextCursor: null }
+    })
+    const client = new CodexRemoteClient({ rpc } as never)
+    const page = await client.threads({ limit: 20, useStateDbOnly: false })
+    expect(page).toMatchObject({ useStateDbOnly: false, sourceKinds: [] })
+    expect(rpc.mock.calls.map(([, envelope]) => envelope.params)).toEqual([
+      { limit: 20, useStateDbOnly: false, sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'] },
+      { limit: 20, useStateDbOnly: false },
+    ])
+  })
+
   it('keeps an explicit state-db request and never retries later pages', async () => {
     const rejected = Object.assign(new Error('rejected'), { code: 'CODEX_UPSTREAM_ERROR' })
     const rpc = vi.fn(async () => { throw rejected })
     const client = new CodexRemoteClient({ rpc } as never)
+    // Explicit state-db paging is preserved verbatim; only the filled
+    // lineage default may be withdrawn, then the rejection propagates.
     await expect(client.threads({ useStateDbOnly: true })).rejects.toBe(rejected)
-    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(rpc.mock.calls.map(([, envelope]) => envelope.params)).toEqual([
+      { useStateDbOnly: true, sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'] },
+      { useStateDbOnly: true },
+    ])
 
     const rpcLater = vi.fn(async () => { throw rejected })
     const later = new CodexRemoteClient({ rpc: rpcLater } as never)
