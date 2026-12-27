@@ -238,6 +238,9 @@ export class AndroidRemoteConnection {
         connectionLog('relay-path', { ...dial, phase, transport: 'Relay', durationMs: Date.now() - startedAt },
           { gateway: baseUrl, relay })
       },
+      onRelayClose: closeCode => connectionLog('relay-path', {
+        ...dial, phase: 'closed', transport: 'Relay', closeCode, durationMs: Date.now() - startedAt,
+      }, endpoints),
       onDisconnect: event => {
         rediscoverGateway = event.rediscoverGateway === true
         // Refused/replaced credentials, protocol errors and malformed frames
@@ -251,7 +254,7 @@ export class AndroidRemoteConnection {
         // Keep the recovery hint separate from the transport displayed in diagnostics.
         lastTransport = event.reason === 'webrtc-closed' ? event.transport : undefined
         connectionLog('disconnect', {
-          ...dial, reason: event.reason, closeCode: event.closeCode, transport: event.transport ?? (endpoints.relay && 'Relay'),
+          ...dial, ...event.rtcClose, reason: event.reason, closeCode: event.closeCode, transport: event.transport ?? (endpoints.relay && 'Relay'),
           code: event.errorCode, retryable: retryableClose, durationMs: Date.now() - startedAt,
           ...(classification && { heartbeatTimeout: classification.heartbeatTimeout, serverShutdown: classification.serverShutdown }),
         }, endpoints)
@@ -267,6 +270,11 @@ export class AndroidRemoteConnection {
         }, { gateway: baseUrl })
       },
       onWebRtcDiagnostic: event => {
+        if (event.type === 'state-change') {
+          connectionLog('rtc-state', { ...dial, connectionState: event.connectionState,
+            iceConnectionState: event.iceConnectionState, durationMs: Date.now() - startedAt })
+          return
+        }
         if (event.type !== 'selected-path') return
         // Selected-path telemetry contains candidate types and address scopes,
         // never the candidate IPs, SDP, credentials, or tunnel payloads.

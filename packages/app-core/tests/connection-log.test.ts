@@ -3,6 +3,14 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { connectionFailure, connectionLog, connectionLogEntries, connectionLogText, subscribeConnectionLog } from '../src/services/connection-log'
 
 describe('connection diagnostics', () => {
+  it('exports pre-close state and queue size without native reason text', () => {
+    const fields = { closeSource: 'ice-terminal', connectionState: 'connected', iceConnectionState: 'failed',
+      channelState: 'open', bufferedBytes: 4096 }
+    connectionLog('disconnect', { ...fields, closeReason: 'private detail', candidate: 'private address' })
+    const line = connectionLogEntries().at(-1)!
+    expect(JSON.parse(line.slice(line.indexOf('{')))).toEqual(fields)
+  })
+
   it('exports numeric startup and relay durations without device or account fields', () => {
     const timing = { bootstrapMs: 10, directoryMs: 8, credentialLoadMs: 2, autoConnectWaitMs: 12,
       gatewayResolveMs: 4, relaySocketOpenMs: 5, relayAttachMs: 6, hostDescribeMs: 3, startupToReadyMs: 30 }

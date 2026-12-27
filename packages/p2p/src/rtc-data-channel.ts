@@ -192,6 +192,14 @@ const DEFAULT_SEND_POLL_INTERVAL_MS = 10
 const SELECTED_PATH_RETRY_COUNT = 5
 const SELECTED_PATH_RETRY_DELAY_MS = 50
 
+export interface RtcCloseDiagnostic {
+  closeSource: 'local' | 'partial-send' | 'receive-error' | 'data-channel-close' | 'pc-terminal' | 'ice-terminal' | 'send-stall' | 'send-watchdog'
+  connectionState?: string
+  iceConnectionState?: string
+  channelState?: string
+  bufferedBytes?: number
+}
+
 /**
  * Complete WebRTC DataChannel transport state machine.
  *
@@ -225,7 +233,7 @@ export class RtcDataChannelTransport {
   private closed = false
 
   private readonly messageHandlers = new Set<(data: Uint8Array) => void>()
-  private readonly closeHandlers = new Set<() => void>()
+  private readonly closeHandlers = new Set<(detail: RtcCloseDiagnostic) => void>()
   private readonly errorHandlers = new Set<(error: Error) => void>()
 
   private connectPromise?: Promise<void>
@@ -290,11 +298,11 @@ export class RtcDataChannelTransport {
     }
     this.pc.onconnectionstatechange = () => {
       this.emitStateChange()
-      this.checkConnectionState()
+      this.checkConnectionState('pc-terminal')
     }
     this.pc.oniceconnectionstatechange = () => {
       this.emitStateChange()
-      this.checkConnectionState()
+      this.checkConnectionState('ice-terminal')
     }
     this.pc.onicegatheringstatechange = () => this.emitStateChange()
   }
@@ -358,7 +366,7 @@ export class RtcDataChannelTransport {
       if (sentFrames > 0) {
         // Partial chunked message was already written to the ordered channel;
         // fail closed so peers cannot observe torn frames or desynced Noise nonces.
-        void this.close()
+        void this.closeWithSource('partial-send')
       } else if (!this.closed && this.channel?.readyState === 'open') {
         this.armWatchdog(this.channel)
       }
@@ -373,7 +381,7 @@ export class RtcDataChannelTransport {
     return () => this.messageHandlers.delete(handler)
   }
 
-  onClose(handler: () => void): () => void {
+  onClose(handler: (detail: RtcCloseDiagnostic) => void): () => void {
     this.closeHandlers.add(handler)
     return () => this.closeHandlers.delete(handler)
   }
@@ -454,9 +462,23 @@ export class RtcDataChannelTransport {
   }
 
   /** Idempotent close: releases PeerConnection, DataChannel, timers and listeners. */
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    return this.closeWithSource('local')
+  }
+
+  private async closeWithSource(closeSource: RtcCloseDiagnostic['closeSource']): Promise<void> {
     if (this.closed) return
     this.closed = true
+    // Native close mutates these states before subscribers run.
+    const detail: RtcCloseDiagnostic = { closeSource }
+    if (this.opened) {
+      try {
+        detail.connectionState = this.pc.connectionState
+        detail.iceConnectionState = this.pc.iceConnectionState
+        detail.channelState = this.channel?.readyState
+        detail.bufferedBytes = this.channel && bufferedBytes(this.channel)
+      } catch { /* Native getters may already be unavailable. */ }
+    }
     this.opening = false
     this.clearNegotiation()
     this.openReject?.(new RtcConnectError('RTC_CLOSED', 'WebRTC transport closed during negotiation.'))
@@ -485,7 +507,7 @@ export class RtcDataChannelTransport {
     try { this.pc.close() } catch { /* already closed */ }
     if (this.opened) {
       this.opened = false
-      for (const handler of this.closeHandlers) handler()
+      for (const handler of this.closeHandlers) handler(detail)
     }
   }
 
@@ -617,14 +639,14 @@ export class RtcDataChannelTransport {
         if (message === undefined) return
         for (const handler of this.messageHandlers) handler(message)
       } catch {
-        void this.close()
+        void this.closeWithSource('receive-error')
       }
     }
     channel.onclose = () => {
       if (this.closed) return
       // A remote close ends the entire single-channel transport, including
       // native ICE resources and any outstanding negotiation or watchdog.
-      void this.close()
+      void this.closeWithSource('data-channel-close')
     }
     channel.onerror = () => {
       const error = new RtcConnectError('RTC_FAILED', 'WebRTC data channel reported an error.')
@@ -674,7 +696,7 @@ export class RtcDataChannelTransport {
       || selected.remoteCandidateType === undefined
   }
 
-  private checkConnectionState(): void {
+  private checkConnectionState(source: 'pc-terminal' | 'ice-terminal'): void {
     if (this.closed) return
     if (this.pc.connectionState === 'failed' || this.pc.iceConnectionState === 'failed'
       || this.pc.connectionState === 'closed' || this.pc.iceConnectionState === 'closed') {
@@ -682,7 +704,7 @@ export class RtcDataChannelTransport {
       // behind. Release blocked sends and listeners even during the stats
       // probe, but let transient "disconnected" paths recover in place.
       if (this.opened || this.opening) {
-        void this.close()
+        void this.closeWithSource(source)
         return
       }
       void this.failOpenAfterStats(new RtcConnectError('RTC_FAILED', 'WebRTC peer connection failed before the data channel opened.'))
@@ -797,7 +819,7 @@ export class RtcDataChannelTransport {
         const error = new RtcConnectError('RTC_SEND_TIMEOUT', 'WebRTC data channel send backpressure timed out.')
         finish(error)
         for (const handler of this.errorHandlers) handler(error)
-        void this.close()
+        void this.closeWithSource('send-stall')
       }
 
       const check = () => {
@@ -857,7 +879,7 @@ export class RtcDataChannelTransport {
         // back instead of leaving the RPC sender queue blocked forever.
         const error = new RtcConnectError('RTC_SEND_TIMEOUT', 'DataChannel send stalled.')
         for (const handler of this.errorHandlers) handler(error)
-        void this.close()
+        void this.closeWithSource('send-watchdog')
         return
       }
       this.lastBufferedAmount = current

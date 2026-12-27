@@ -714,7 +714,9 @@ describe('AdaptiveTransport capability negotiation', () => {
         else expect(diagnostic.mock.calls).toEqual([[{
           reason: reason === 'retryable-control-error' ? 'control-error' : reason,
           ...(reason === 'control-closed' ? { closeCode: 4003, closeReason: 'private upstream detail' } : {}),
-          ...(reason === 'webrtc-closed' ? { transport: 'p2p' } : {}),
+          ...(reason === 'webrtc-closed' ? {
+            transport: 'p2p', rtcClose: expect.objectContaining({ closeSource: 'data-channel-close' }),
+          } : {}),
           ...(reason === 'retryable-control-error' ? { errorCode: 'CONNECTION_FAILED' } : {}),
           ...(reason === 'invalid-control-frame' ? { errorCode: 'INVALID_MESSAGE' } : {}),
         }]])
@@ -1176,7 +1178,8 @@ describe('AdaptiveTransport capability negotiation', () => {
       name: row.name,
       run: async () => {
         vi.stubGlobal('WebSocket', FakeWebSocket)
-        const transport = createAdaptiveTransport({ forceRelay: true })
+        const onRelayClose = vi.fn()
+        const transport = createAdaptiveTransport({ forceRelay: true, onRelayClose })
         const closed = vi.fn()
         const received: Uint8Array[] = []
         transport.onClose(closed)
@@ -1227,6 +1230,8 @@ describe('AdaptiveTransport capability negotiation', () => {
             data.onclose?.({ code: 1000, reason: 'transport upgraded' })
           }
 
+          if (row.event === 'close' && row.expectClosed) expect(onRelayClose.mock.calls).toEqual([[1000]])
+          else expect(onRelayClose).not.toHaveBeenCalled()
           if (row.expectClosed) {
             expect(closed).toHaveBeenCalledOnce()
           } else {

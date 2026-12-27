@@ -79245,11 +79245,11 @@ var RtcDataChannelTransport = class {
     };
     this.pc.onconnectionstatechange = () => {
       this.emitStateChange();
-      this.checkConnectionState();
+      this.checkConnectionState("pc-terminal");
     };
     this.pc.oniceconnectionstatechange = () => {
       this.emitStateChange();
-      this.checkConnectionState();
+      this.checkConnectionState("ice-terminal");
     };
     this.pc.onicegatheringstatechange = () => this.emitStateChange();
   }
@@ -79319,7 +79319,7 @@ var RtcDataChannelTransport = class {
       this.armWatchdog(current);
     } catch (error62) {
       if (sentFrames > 0) {
-        void this.close();
+        void this.closeWithSource("partial-send");
       } else if (!this.closed && this.channel?.readyState === "open") {
         this.armWatchdog(this.channel);
       }
@@ -79402,10 +79402,23 @@ var RtcDataChannelTransport = class {
     };
   }
   /** Idempotent close: releases PeerConnection, DataChannel, timers and listeners. */
-  async close() {
+  close() {
+    return this.closeWithSource("local");
+  }
+  async closeWithSource(closeSource) {
     if (this.closed)
       return;
     this.closed = true;
+    const detail = { closeSource };
+    if (this.opened) {
+      try {
+        detail.connectionState = this.pc.connectionState;
+        detail.iceConnectionState = this.pc.iceConnectionState;
+        detail.channelState = this.channel?.readyState;
+        detail.bufferedBytes = this.channel && bufferedBytes(this.channel);
+      } catch {
+      }
+    }
     this.opening = false;
     this.clearNegotiation();
     this.openReject?.(new RtcConnectError("RTC_CLOSED", "WebRTC transport closed during negotiation."));
@@ -79441,7 +79454,7 @@ var RtcDataChannelTransport = class {
     if (this.opened) {
       this.opened = false;
       for (const handler of this.closeHandlers)
-        handler();
+        handler(detail);
     }
   }
   armAbort(signal) {
@@ -79582,13 +79595,13 @@ var RtcDataChannelTransport = class {
         for (const handler of this.messageHandlers)
           handler(message);
       } catch {
-        void this.close();
+        void this.closeWithSource("receive-error");
       }
     };
     channel.onclose = () => {
       if (this.closed)
         return;
-      void this.close();
+      void this.closeWithSource("data-channel-close");
     };
     channel.onerror = () => {
       const error62 = new RtcConnectError("RTC_FAILED", "WebRTC data channel reported an error.");
@@ -79628,12 +79641,12 @@ var RtcDataChannelTransport = class {
       return false;
     return selected.explicitlySelected !== true || selected.localCandidateType === void 0 || selected.remoteCandidateType === void 0;
   }
-  checkConnectionState() {
+  checkConnectionState(source) {
     if (this.closed)
       return;
     if (this.pc.connectionState === "failed" || this.pc.iceConnectionState === "failed" || this.pc.connectionState === "closed" || this.pc.iceConnectionState === "closed") {
       if (this.opened || this.opening) {
-        void this.close();
+        void this.closeWithSource(source);
         return;
       }
       void this.failOpenAfterStats(new RtcConnectError("RTC_FAILED", "WebRTC peer connection failed before the data channel opened."));
@@ -79741,7 +79754,7 @@ var RtcDataChannelTransport = class {
         finish(error62);
         for (const handler of this.errorHandlers)
           handler(error62);
-        void this.close();
+        void this.closeWithSource("send-stall");
       };
       const check2 = () => {
         if (settled)
@@ -79801,7 +79814,7 @@ var RtcDataChannelTransport = class {
         const error62 = new RtcConnectError("RTC_SEND_TIMEOUT", "DataChannel send stalled.");
         for (const handler of this.errorHandlers)
           handler(error62);
-        void this.close();
+        void this.closeWithSource("send-watchdog");
         return;
       }
       this.lastBufferedAmount = current;
@@ -81005,11 +81018,12 @@ var AdaptiveTransport = class extends BaseTransport {
         handler(void 0, data2);
       this.emit(data2);
     });
-    rtc.onClose(() => {
+    rtc.onClose((rtcClose) => {
       if (this.rtc === rtc && this.dataMode === "webrtc") {
         const transport = this.selected;
         this.endConnection(new Error("Active WebRTC channel closed"), {
           reason: "webrtc-closed",
+          ...rtcClose && { rtcClose },
           ...transport === "lan" || transport === "p2p" || transport === "turn" ? { transport } : {}
         });
       }
@@ -81286,7 +81300,7 @@ var AdaptiveTransport = class extends BaseTransport {
         clearTimer();
         reject(new Error("Relay data socket failed"));
       };
-      socket.onclose = () => {
+      socket.onclose = (event2) => {
         if (this.dataSocket !== socket)
           return;
         clearTimer();
@@ -81294,6 +81308,10 @@ var AdaptiveTransport = class extends BaseTransport {
           this.dataSocket = void 0;
           reject(new Error("Relay data socket closed before attach"));
         } else if (this.isRelayPrimaryDataPlane()) {
+          try {
+            this.options.onRelayClose?.(event2.code);
+          } catch {
+          }
           this.endConnection(new Error("Relay data socket closed"));
         } else {
           this.retireDataSocket(socket);

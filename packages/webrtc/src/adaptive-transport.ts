@@ -37,6 +37,7 @@ import {
   type RtcPeerConnectionFactory,
   RtcConnectError,
   RtcDataChannelTransport,
+  type RtcCloseDiagnostic,
   type RtcConnectionDiagnostics,
   type RtcConnectionDetails,
   type RtcDiagnosticEvent,
@@ -66,6 +67,8 @@ export interface AdaptiveTransportOptions {
   failOnWebRtcFallback?: boolean
   onParallelConnections?: () => void
   onConnectAccepted?: (info: { parallelConnections: boolean; turnAvailable: boolean }) => void
+  /** Primary data socket only. Never classify its code as a control close. */
+  onRelayClose?: (code: number) => void
   /** Report only a selected Relay path, never a spare assignment or its attach ticket. */
   onRelayPath?: (phase: 'starting' | 'ready', relay: NonNullable<AdaptiveConnectionDetails['relay']>) => void
   onWebRtcStarted?: (timeoutMs: number) => void
@@ -88,6 +91,7 @@ export interface AdaptiveTransportOptions {
 }
 
 export interface AdaptiveDisconnectDiagnostic {
+  rtcClose?: RtcCloseDiagnostic
   rediscoverGateway?: boolean
   reason: 'control-closed' | 'control-error' | 'invalid-control-frame' | 'webrtc-closed'
   closeCode?: number
@@ -678,7 +682,7 @@ export class AdaptiveTransport extends BaseTransport {
       for (const handler of this.sequencedHandlers) handler(undefined, data)
       this.emit(data)
     })
-    rtc.onClose(() => {
+    rtc.onClose(rtcClose => {
       // A negotiation failure closes the provisional data channel before this
       // transport switches to Relay. That is not a loss of the established
       // Adaptive transport, so only surface closes from an active WebRTC path.
@@ -686,6 +690,7 @@ export class AdaptiveTransport extends BaseTransport {
         const transport = this.selected
         this.endConnection(new Error('Active WebRTC channel closed'), {
           reason: 'webrtc-closed',
+          ...(rtcClose && { rtcClose }),
           ...(transport === 'lan' || transport === 'p2p' || transport === 'turn' ? { transport } : {}),
         })
       }
@@ -951,13 +956,14 @@ export class AdaptiveTransport extends BaseTransport {
         clearTimer()
         reject(new Error('Relay data socket failed'))
       }
-      socket.onclose = () => {
+      socket.onclose = event => {
         if (this.dataSocket !== socket) return
         clearTimer()
         if (!this.dataReady) {
           this.dataSocket = undefined
           reject(new Error('Relay data socket closed before attach'))
         } else if (this.isRelayPrimaryDataPlane()) {
+          try { this.options.onRelayClose?.(event.code) } catch { /* Diagnostics cannot block cleanup. */ }
           this.endConnection(new Error('Relay data socket closed'))
         } else {
           this.retireDataSocket(socket)

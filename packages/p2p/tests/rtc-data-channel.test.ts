@@ -1073,6 +1073,10 @@ describe('RtcDataChannelTransport path loss', () => {
           notify()
           await Promise.all([active, queued])
           expect(closed).toHaveBeenCalledOnce()
+          expect(closed).toHaveBeenCalledWith(expect.objectContaining({
+            closeSource: source + '-terminal', channelState: 'open', bufferedBytes: 32 * 1024,
+            [source === 'ice' ? 'iceConnectionState' : 'connectionState']: state,
+          }))
           expect(channel.readyState).toBe('closed')
           expect(pc.connectionState).toBe('closed')
           expect(channel.sent).toHaveLength(0)
