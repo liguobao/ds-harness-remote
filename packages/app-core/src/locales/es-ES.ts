@@ -617,9 +617,9 @@ const esES = {
   },
   tools: {
     download: "guardar en el teléfono",
-    downloadToInbox: 'Descargar a la bandeja de entrada',
+    downloadFile: 'Descargar',
     savedToInbox: 'Descargado en la bandeja de entrada',
-    inboxSaveFailed: 'No se pudo guardar en la bandeja de entrada. Prueba Guardar en Archivos.',
+    inboxSaveFailed: 'No se pudo guardar en la bandeja de entrada. Prueba Compartir → Guardar en Archivos.',
     backgroundDownloadHint: 'Descargando en segundo plano. Consulta el progreso en la bandeja de entrada.',
     downloading: "Guardando…",
     openDownload: 'Abrir archivo',

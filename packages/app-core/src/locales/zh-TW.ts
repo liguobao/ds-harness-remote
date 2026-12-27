@@ -615,9 +615,9 @@ const zhTW = {
   },
   tools: {
     download: '儲存到手機',
-    downloadToInbox: '下載到收件匣',
+    downloadFile: '下載',
     savedToInbox: '已下載到收件匣',
-    inboxSaveFailed: '無法儲存至收件匣，請嘗試儲存至「檔案」。',
+    inboxSaveFailed: '無法儲存至收件匣，請嘗試透過「分享」儲存至「檔案」。',
     backgroundDownloadHint: '正在背景下載，可在收件匣查看進度。',
     downloading: '儲存中…',
     openDownload: '開啟檔案',

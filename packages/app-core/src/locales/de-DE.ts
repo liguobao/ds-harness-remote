@@ -617,9 +617,9 @@ const deDE = {
   },
   tools: {
     download: "Auf Telefon speichern",
-    downloadToInbox: 'In den Posteingang laden',
+    downloadFile: 'Herunterladen',
     savedToInbox: 'Im Posteingang gespeichert',
-    inboxSaveFailed: 'Speichern im Posteingang fehlgeschlagen. Versuche „In Dateien sichern“.',
+    inboxSaveFailed: 'Speichern im Posteingang fehlgeschlagen. Versuche „Teilen“ → „In Dateien sichern“.',
     backgroundDownloadHint: 'Download läuft im Hintergrund. Den Fortschritt siehst du im Posteingang.',
     downloading: "Speichern…",
     openDownload: 'Datei öffnen',

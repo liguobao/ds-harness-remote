@@ -615,9 +615,9 @@ const zhCN = {
   },
   tools: {
     download: '保存到手机',
-    downloadToInbox: '下载到收件箱',
+    downloadFile: '下载',
     savedToInbox: '已下载到收件箱',
-    inboxSaveFailed: '无法保存到收件箱，请尝试存储到“文件”。',
+    inboxSaveFailed: '无法保存到收件箱，请尝试通过“分享”存储到“文件”。',
     backgroundDownloadHint: '正在后台下载，可在收件箱查看进度。',
     downloading: '保存中…',
     openDownload: '打开文件',
