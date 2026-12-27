@@ -87,6 +87,7 @@ import {
   SEARCH_HIGHLIGHT_TOKENS,
   SEMANTIC_DANGER_TOKENS,
   SEMANTIC_INFO_TOKENS,
+  SEMANTIC_RUNNING_TOKENS,
   SEMANTIC_SUCCESS_TOKENS,
   SEMANTIC_WARNING_TOKENS,
   THEME_PALETTE_IDS,
@@ -271,6 +272,7 @@ describe('chat appearance settings and syntax highlighting', () => {
           const success = SEMANTIC_SUCCESS_TOKENS[scheme]
           const warning = SEMANTIC_WARNING_TOKENS[scheme]
           const info = SEMANTIC_INFO_TOKENS[scheme]
+          const running = SEMANTIC_RUNNING_TOKENS[scheme]
           const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
           const brandTokens = BRAND_COLORS[scheme]
           const attention = attentionSurfacePalette(colors, scheme)
@@ -309,10 +311,10 @@ describe('chat appearance settings and syntax highlighting', () => {
             dot: info.dot,
           })
           expect(attention.running).toEqual({
-            fg: colors.primaryStrong ?? colors.primary,
-            bg: colors.primarySoft,
-            border: colors.primary,
-            dot: colors.primaryStrong ?? colors.primary,
+            fg: running.fg,
+            bg: running.bg,
+            border: running.border,
+            dot: running.dot,
           })
           expect(attention.completed).toEqual({
             fg: success.success,
@@ -774,6 +776,114 @@ describe('chat appearance settings and syntax highlighting', () => {
           }
         }
       }
+    }
+  })
+
+  it('keeps built theme semantic tokens and attention states invariant when Crimson, Amber, Sky, or Sage scales are modified', async () => {
+    vi.resetModules()
+    const freshTheme = await import('../src/ui/theme')
+    const freshAttention = await import('../src/screens/attention-inbox/theme')
+
+    const crimsonScale = freshTheme.COLOR_PALETTES.crimson.scale as Record<number, string>
+    const amberScale = freshTheme.COLOR_PALETTES.amber.scale as Record<number, string>
+    const skyScale = freshTheme.COLOR_PALETTES.sky.scale as Record<number, string>
+    const sageScale = freshTheme.COLOR_PALETTES.sage.scale as Record<number, string>
+
+    const snapshots = [
+      { scale: crimsonScale, stops: [400, 700, 900] as const, orig: {} as Record<number, string> },
+      { scale: amberScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
+      { scale: skyScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
+      { scale: sageScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
+    ]
+    for (const entry of snapshots) {
+      for (const stop of entry.stops) {
+        entry.orig[stop] = entry.scale[stop]!
+      }
+    }
+
+    try {
+      crimsonScale[400] = '#112233'
+      crimsonScale[700] = '#445566'
+      crimsonScale[900] = '#010203'
+      amberScale[400] = '#123456'
+      amberScale[600] = '#234567'
+      amberScale[900] = '#020406'
+      skyScale[400] = '#223344'
+      skyScale[600] = '#334455'
+      skyScale[900] = '#030507'
+      sageScale[400] = '#335544'
+      sageScale[600] = '#224433'
+      sageScale[900] = '#040605'
+
+      expect(freshTheme.paletteHighlightTokens('crimson', 'dark').primary).toBe('#112233')
+      expect(freshTheme.paletteHighlightTokens('crimson', 'light').primaryStrong).toBe('#445566')
+      expect(freshTheme.paletteHighlightTokens('amber', 'dark').primary).toBe('#123456')
+      expect(freshTheme.paletteHighlightTokens('sky', 'light').primary).toBe('#334455')
+      expect(freshTheme.paletteHighlightTokens('sage', 'light').primary).toBe('#224433')
+
+      for (const paletteId of ['crimson', 'amber', 'sky', 'sage'] as const) {
+        for (const scheme of ['light', 'dark'] as const) {
+          const danger = freshTheme.SEMANTIC_DANGER_TOKENS[scheme]
+          const success = freshTheme.SEMANTIC_SUCCESS_TOKENS[scheme]
+          const warning = freshTheme.SEMANTIC_WARNING_TOKENS[scheme]
+          const info = freshTheme.SEMANTIC_INFO_TOKENS[scheme]
+          const running = freshTheme.SEMANTIC_RUNNING_TOKENS[scheme]
+          const built = freshTheme.buildThemeFromPalette(paletteId, scheme)
+          const attention = freshAttention.attentionSurfacePalette(built, scheme)
+
+          expect(built.danger).toBe(danger.danger)
+          expect(built.dangerSoft).toBe(danger.dangerSoft)
+          expect(built.dangerBorder).toBe(danger.dangerBorder)
+          expect(built.onDanger).toBe(danger.onDanger)
+          expect(built.success).toBe(success.success)
+          expect(built.successSoft).toBe(success.successSoft)
+          expect(built.successBorder).toBe(success.successBorder)
+          expect(built.onSuccess).toBe(success.onSuccess)
+          expect(built.onlineDot).toBe(success.onlineDot)
+          expect(built.warning).toBe(warning.warning)
+          expect(built.warningSoft).toBe(warning.warningSoft)
+          expect(built.warningBorder).toBe(warning.warningBorder)
+          expect(built.onWarning).toBe(warning.onWarning)
+
+          expect(attention.approval).toEqual({
+            fg: warning.warning,
+            bg: warning.warningSoft,
+            border: warning.warningBorder,
+            dot: warning.dot,
+          })
+          expect(attention.question).toEqual({
+            fg: info.fg,
+            bg: info.bg,
+            border: info.border,
+            dot: info.dot,
+          })
+          expect(attention.running).toEqual({
+            fg: running.fg,
+            bg: running.bg,
+            border: running.border,
+            dot: running.dot,
+          })
+          expect(attention.completed).toEqual({
+            fg: success.success,
+            bg: success.successSoft,
+            border: success.successBorder,
+            dot: success.onlineDot,
+          })
+          expect(attention.failed).toEqual({
+            fg: danger.inboxFg,
+            bg: danger.inboxBg,
+            border: danger.inboxBorder,
+            dot: danger.inboxDot,
+          })
+        }
+      }
+    } finally {
+      for (const entry of snapshots) {
+        for (const stop of entry.stops) {
+          entry.scale[stop] = entry.orig[stop]!
+        }
+      }
+      vi.resetModules()
     }
   })
 

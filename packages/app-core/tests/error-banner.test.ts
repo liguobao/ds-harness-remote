@@ -123,6 +123,10 @@ vi.mock('react-native', () => {
   })
   return {
     ActivityIndicator: 'ActivityIndicator',
+    AppState: {
+      currentState: 'active',
+      addEventListener: () => ({ remove: () => undefined }),
+    },
     Animated: {
       Value: MockAnimatedValue,
       View: 'Animated.View',
