@@ -65870,6 +65870,8 @@ var controlCapabilities = [
 ];
 var WORKSPACE_DOWNLOAD_CAPABILITY = "workspace.download.binary.v1";
 var WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = "workspace.download.office.v1";
+var WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY = "workspace.download.window.4.v1";
+var WORKSPACE_DOWNLOAD_WINDOW = 4;
 var WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = "workspace.download.chunk.1m.v1";
 var WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024;
 var workspaceDownloadFileSchema = external_exports.object({
@@ -65878,6 +65880,7 @@ var workspaceDownloadFileSchema = external_exports.object({
 }).strict();
 var workspaceDownloadOpenSchema = workspaceDownloadFileSchema.extend({
   chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  window: external_exports.literal(WORKSPACE_DOWNLOAD_WINDOW).optional(),
   office: external_exports.enum(["officeKit", "officeToPdf"]).optional()
 });
 var workspaceOfficeMetadataSchema = external_exports.object({
@@ -65890,6 +65893,7 @@ var workspaceDownloadDescriptorSchema = external_exports.object({
   transferId: external_exports.string().uuid(),
   totalBytes: external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  window: external_exports.literal(WORKSPACE_DOWNLOAD_WINDOW).optional(),
   office: workspaceOfficeMetadataSchema.strict().optional()
 }).strict();
 function compactPageBoundary(value, beforeSeq, events) {
@@ -81803,7 +81807,7 @@ var WorkspaceDownloadPeer = class {
   closed = false;
   async open(input4) {
     if (this.closed) throw new RpcError("TRANSPORT_CLOSED", "The download connection is closed.");
-    const { sessionId, path, chunkBytes: chunkBytes2, office } = workspaceDownloadOpenSchema.parse(input4);
+    const { sessionId, path, chunkBytes: chunkBytes2, window: window2, office } = workspaceDownloadOpenSchema.parse(input4);
     this.prune();
     if (this.opening + this.active.size >= MAX_ACTIVE_TRANSFERS_PER_DIRECTION) {
       throw new RpcError("RATE_LIMITED", "Too many workspace downloads are active.");
@@ -81837,12 +81841,14 @@ var WorkspaceDownloadPeer = class {
           index: 0,
           chunkBytes: chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES,
           touchedAt: Date.now(),
-          reading: false
+          window: window2 ?? 1,
+          pending: 0,
+          tail: Promise.resolve()
         };
         this.active.set(transferId2, download);
         if (pdf) download.timer = setTimeout(() => this.release(transferId2), TRANSFER_IDLE_MS).unref();
       }
-      return { transferId: transferId2, totalBytes, ...chunkBytes2 === void 0 ? {} : { chunkBytes: chunkBytes2 }, ...metadata && { office: metadata } };
+      return { transferId: transferId2, totalBytes, ...window2 && { window: window2 }, ...chunkBytes2 === void 0 ? {} : { chunkBytes: chunkBytes2 }, ...metadata && { office: metadata } };
     } finally {
       this.opening -= 1;
     }
@@ -81852,12 +81858,22 @@ var WorkspaceDownloadPeer = class {
     this.prune();
     const download = this.active.get(transferId2);
     if (!download) throw new RpcError("TRANSFER_NOT_FOUND", "The workspace download is no longer active.");
-    if (download.reading) throw new RpcError("RATE_LIMITED", "A workspace download chunk is already pending.");
-    download.reading = true;
+    if (download.pending >= download.window) throw new RpcError("RATE_LIMITED", "Workspace download window is full.");
+    if (index !== download.index + download.pending) {
+      this.release(transferId2);
+      throw new RpcError("INVALID_MESSAGE", "Unexpected workspace download chunk index.");
+    }
+    download.pending += 1;
+    const previous = download.tail;
+    let finish;
+    download.tail = new Promise((resolve13) => {
+      finish = resolve13;
+    });
     try {
+      await previous;
+      if (this.active.get(transferId2) !== download) throw new RpcError("TRANSFER_NOT_FOUND", "The workspace download was closed.");
       const total = download.pdf?.byteLength ?? download.file.bytes;
       this.checkSize(total);
-      if (index !== download.index) throw new RpcError("INVALID_MESSAGE", "Unexpected workspace download chunk index.");
       const offset2 = index * download.chunkBytes;
       const length = Math.min(download.chunkBytes, total - offset2);
       const last = offset2 + length === total;
@@ -81885,7 +81901,8 @@ var WorkspaceDownloadPeer = class {
       this.release(transferId2);
       throw error62;
     } finally {
-      download.reading = false;
+      download.pending -= 1;
+      finish();
     }
   }
   close(input4) {
@@ -81907,7 +81924,7 @@ var WorkspaceDownloadPeer = class {
   prune() {
     const now = Date.now();
     for (const [id7, download] of this.active) {
-      if (!download.reading && now - download.touchedAt >= TRANSFER_IDLE_MS) this.release(id7);
+      if (!download.pending && now - download.touchedAt >= TRANSFER_IDLE_MS) this.release(id7);
     }
   }
 };
@@ -83891,11 +83908,13 @@ var WorkspaceDownloads = class {
   client;
   binary;
   office;
+  windowed;
   member;
   maxUploadBytes;
   chunkBytes;
   constructor(client, capabilities) {
     this.client = client;
+    this.windowed = capabilities.includes(WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY);
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY);
     this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities);
     this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY);
@@ -83932,9 +83951,15 @@ var WorkspaceDownloads = class {
         throw new RemoteGatewayError("WORKSPACE_CHANGED", "File size changed.");
     };
     check2(expectedBytes ?? 0);
+    const direct = () => {
+      const mode2 = this.client.getStats().mode;
+      return mode2 === "LAN" || mode2 === "P2P";
+    };
+    const window2 = this.windowed && direct() ? WORKSPACE_DOWNLOAD_WINDOW : void 0;
     const opened = await this.client.rpc("workspace.download.open", {
       sessionId,
       path,
+      ...window2 && { window: window2 },
       ...this.chunkBytes && { chunkBytes: this.chunkBytes },
       ...render && { office: render.office }
     }, signal, render && { timeoutMs: render.timeoutMs });
@@ -83942,18 +83967,30 @@ var WorkspaceDownloads = class {
     if (!id7.success)
       throw invalid();
     const transferId2 = id7.data;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
     try {
       const parsed = workspaceDownloadDescriptorSchema.safeParse(opened);
       if (!parsed.success)
         throw invalid();
       const { totalBytes, chunkBytes: chunkBytes2, office } = parsed.data;
-      if (chunkBytes2 !== this.chunkBytes || Boolean(office) !== Boolean(render) || office && !totalBytes)
+      if (parsed.data.window !== window2 || chunkBytes2 !== this.chunkBytes || Boolean(office) !== Boolean(render) || office && !totalBytes)
         throw invalid();
       const step = chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES;
       check2(totalBytes);
+      const fetchChunk = (index) => this.client.rpc("workspace.download.chunk", { transferId: transferId2, index }, controller.signal).then((chunk) => ({ chunk }), (error62) => ({ error: error62 }));
+      const pending = [];
+      let next = 0;
       for (let offset2 = 0, index = 0; offset2 < totalBytes; index += 1) {
         check2(totalBytes);
-        const chunk = await this.client.rpc("workspace.download.chunk", { transferId: transferId2, index }, signal);
+        const capacity = window2 && direct() ? window2 : 1;
+        while (pending.length < capacity && next * step < totalBytes)
+          pending.push(fetchChunk(next++));
+        const result = await pending.shift();
+        if ("error" in result)
+          throw result.error;
+        const { chunk } = result;
         check2(totalBytes);
         if (chunk?.kind !== "workspace.binary.chunk" || chunk.transferId !== transferId2 || chunk.index !== index || !(chunk.data instanceof Uint8Array) || chunk.data.byteLength !== Math.min(step, totalBytes - offset2))
           throw invalid();
@@ -83963,6 +84000,8 @@ var WorkspaceDownloads = class {
       check2(totalBytes);
       return office;
     } finally {
+      signal?.removeEventListener("abort", cancel);
+      cancel();
       await this.client.rpc("workspace.download.close", { transferId: transferId2 }, void 0, { timeoutMs: 5e3 }).catch(() => void 0);
     }
   }
@@ -135679,6 +135718,7 @@ var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
   WORKSPACE_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
+  WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY
 ]);
 function collectUploadCapabilities(deps, hostCapabilities) {
@@ -135693,7 +135733,7 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
-    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
+    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
   }
   if (deps.compaction !== void 0) extras.push(REMOTE_COMPACTION_CAPABILITY);
   extras.push(...collectUploadCapabilities(deps, hostCapabilities));
