@@ -3,7 +3,7 @@ import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 /** Payload-free diagnostics for the current app process, bounded to 500 events. */
 const entries: string[] = []
 const limit = 500
-const allowed = new Set(['delayMs', 'timeoutMs', 'preferLan', 'attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
+const allowed = new Set(['delayMs', 'timeoutMs', 'networkType', 'preferLan', 'attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
   'bootstrapMs', 'credentialLoadMs', 'directoryMs', 'autoConnectWaitMs', 'gatewayResolveMs',
   'relaySocketOpenMs', 'relayAttachMs', 'hostDescribeMs', 'startupToReadyMs',
   'fastLan', 'controlReadyMs', 'acceptedMs', 'clientIceMs', 'rtcReadyMs', 'noiseReadyMs', 'totalMs',
@@ -11,7 +11,7 @@ const allowed = new Set(['delayMs', 'timeoutMs', 'preferLan', 'attempt', 'forceR
   'connectionState', 'iceConnectionState', 'localCandidates', 'remoteCandidates', 'localScope', 'remoteScope', 'rttMs',
   'protocol', 'localCandidateType', 'remoteCandidateType', 'status', 'durationMs', 'method', 'request', 'stage', 'errorName', 'lane',
   'listed', 'resolved', 'unpinned', 'keyMismatch', 'lookupFailed', 'missingTrusted', 'from', 'to', 'outcome', 'relaySentBytes', 'relayReceivedBytes'])
-const safeWords = new Set(['hit', 'miss', 'local', 'remote', 'route-change', 'network-restored', 'foreground', 'periodic',
+const safeWords = new Set(['wifi', 'ethernet', 'cellular', 'vpn', 'hit', 'miss', 'local', 'remote', 'route-change', 'network-restored', 'foreground', 'periodic',
   'cleanup', 'control', 'negotiation', 'path', 'capabilities', 'subscriptions', 'busy', 'events', 'follow',
   'scheduled', 'exhausted', 'delayed', 'background', 'preference', 'recovery', 'transport', 'loading', 'authenticating',
   'private', 'public', 'loopback', 'link-local', 'cgnat', 'reserved', 'start', 'stop',

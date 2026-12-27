@@ -1,5 +1,6 @@
 import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { HandoffPacket } from '../lib/handoff-context'
+import type { ProbeNetwork } from '../lib/network-route'
 import type { AppLanguage, LanguagePreference } from '../locales/i18n'
 import type { AccountMembership, OAuthProviderInfo, OAuthQrPollResult, OAuthQrSession } from '../services/api'
 import type {
@@ -206,7 +207,7 @@ export interface AppState {
   syncHarnessCatalog(): Promise<void>
   loadArchivedSessions(): Promise<void>
   refreshConnectionNetworkDetails(): Promise<void>
-  resumeConnection(reason?: 'route-change' | 'network-restored' | 'foreground'): Promise<void>
+  resumeConnection(reason?: 'route-change' | 'network-restored' | 'foreground', networkType?: ProbeNetwork): Promise<void>
   trustDevice(device: RemoteDevice): Promise<boolean>
   forgetDevice(deviceId: string): Promise<boolean>
   renameDevice(deviceId: string, name: string): Promise<boolean>
