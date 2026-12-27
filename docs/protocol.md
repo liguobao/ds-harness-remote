@@ -1488,6 +1488,11 @@ Host 不写入文件。
   返回 `{transferId,totalBytes}`。Host 声明 `workspace.download.chunk.1m.v1` 时，Client 可传入
   `chunkBytes:1048576` 并验证 Host 在描述符中确认该值。未请求时使用 512 KiB，描述符维持原格式。
   每连接最多两个下载。空文件无需读块。
+- Host 声明 `workspace.download.window.4.v1` 时，LAN/P2P 客户端可在 open 请求中增加
+  `window:4`，描述符必须原样确认。未协商时保持单块串行。协商后客户端按递增索引
+  连续请求最多四块（含等待写入的块，最多 4 MiB 原始数据），按序写完一块再补一块。
+  离开直连时停止预取，排空后串行读取。Host 每个下载最多接受四个未完成读取，
+  超窗拒绝，按序逐块访问网关，关闭或失败后丢弃排队请求。失败不重开下载。
 - `workspace.download.chunk` 接收 `{transferId,index}`，顺序读取不超过已协商块大小的原始
   字节，使用同一二进制响应格式。Host 每块复核路径、文件版本、范围和当前传输额度，
   最后一块发出前再次查询文件版本。变更、额度不足或乱序时终止。完成、断线或
