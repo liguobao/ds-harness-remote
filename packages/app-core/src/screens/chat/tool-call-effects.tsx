@@ -868,60 +868,6 @@ export const ReasoningPulseIcon = memo(function ReasoningPulseIcon({
   )
 })
 
-/**
- * Restrained luminance cadence for active tool-use and thinking labels.
- * Remains static at full opacity when inactive or when reduced motion is enabled.
- */
-export const ToolLiveLabel = memo(function ToolLiveLabel({
-  active,
-  reduceMotion,
-  children,
-  style,
-  accessibilityLiveRegion,
-}: {
-  active: boolean
-  reduceMotion: boolean
-  children: ReactNode
-  style?: StyleProp<ViewStyle>
-  accessibilityLiveRegion?: 'none' | 'polite' | 'assertive'
-}) {
-  const opacity = useRef(new Animated.Value(1)).current
-  const effect = resolveToolLiveEffect(active ? 'running' : 'finished', reduceMotion)
-
-  useEffect(() => {
-    if (!effect.labelPulse) {
-      opacity.setValue(1)
-      return
-    }
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: toolMotionTokens.labelPulse.minOpacity,
-          duration: toolMotionTokens.labelPulse.duration,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: toolMotionTokens.labelPulse.duration,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ]),
-    )
-    anim.start()
-    return () => anim.stop()
-  }, [effect.labelPulse, opacity])
-
-  return (
-    <Animated.View accessibilityLiveRegion={accessibilityLiveRegion} style={[style, effect.labelPulse ? { opacity } : undefined]}>
-      {children}
-    </Animated.View>
-  )
-})
-
 const localStyles = StyleSheet.create({
   chevronBox: {
     width: 16,

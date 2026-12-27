@@ -347,6 +347,7 @@ export function createStyles(
     processDetailText: { ...toolInlineText, fontSize: 12, color: colors.muted, flex: 1 },
     processDetailTextActive: { color: colors.ink },
     processLabelWrap: { flex: 1, minWidth: 0 },
+    processLabelMeasure: { opacity: 0 },
     processLabelCapped: { maxWidth: '45%', flexShrink: 1, minWidth: 0 },
     processChevronSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     toolGlyphSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
