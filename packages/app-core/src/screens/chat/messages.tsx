@@ -1117,7 +1117,7 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         ]}
         pressedStyle={styles.reasoningHeaderPressed}
       >
-        <View style={styles.toolTile}>
+        <View style={styles.toolGlyphSlot}>
           <ToolLeadingGlyph
             state={groupState}
             archetype={focusSemantic?.archetype}
@@ -1781,7 +1781,7 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
         style={styles.toolRow}
         pressedStyle={hasDetail ? styles.toolRowPressed : undefined}
       >
-        <View style={styles.toolTile}>
+        <View style={styles.toolGlyphSlot}>
           <ToolLeadingGlyph
             state={item.state}
             archetype={semantic.archetype}
