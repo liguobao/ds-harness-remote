@@ -29,7 +29,7 @@ import { exportIosFile, isPhotosPermissionDenied, type IosFileDestination } from
 import { orphanedVideo, playWorkspaceVideo, resolveStagedVideo, VideoUnavailable, type StagedVideo } from '../services/workspace-video'
 import {
   cacheDownload, downloadScope, DownloadUnavailable, recordAndroidExport, resolveDownload, workspaceDownloadRef,
-  type DownloadRef, type OfficeCopy,
+  type DownloadRef, type LocalDownload, type OfficeCopy,
 } from '../services/download-cache'
 import type { WorkspaceFileStat } from '../services/session-tools'
 import { PdfPreview } from './pdf-preview'
@@ -132,6 +132,7 @@ async function sweepStaleOpenTempFiles(maxAgeMs = STALE_OPEN_CACHE_MS): Promise<
 
 type FileSourceProps = {
   offline?: boolean
+  savedFile?: { local: LocalDownload; uri: string }
   botFile?: { ref: DownloadRef; onRefresh?: () => void }
 }
 
@@ -139,6 +140,7 @@ export function WorkspaceFileViewer({
   sessionId,
   file,
   offline,
+  savedFile,
   botFile,
   leadingMode,
   onLeadingPress,
@@ -232,7 +234,7 @@ export function WorkspaceFileViewer({
   const botRef = botFile?.ref
   const forceRefresh = useRef(false)
   const source = useCallback(async (signal: AbortSignal, refresh = false) => {
-    const remote = offline || botRef ? undefined : requireSessionTools(sessionId)
+    const remote = savedFile || offline || botRef ? undefined : requireSessionTools(sessionId)
     const ref = botRef ?? workspaceDownloadRef(scope, sessionId, file)
     // Only structured, content-addressed journal attachments are immutable.
     // A matching path in Markdown alone is not an attachment reference.
@@ -255,13 +257,14 @@ export function WorkspaceFileViewer({
         }
       }
     }
-    const { local: cached, changed } = refresh && remote ? {} : await resolveDownload(ref, remoteStat)
+    const { local: cached, changed } = savedFile ? { local: savedFile.local, changed: false }
+      : refresh && remote ? {} : await resolveDownload(ref, remoteStat)
     // After a disconnect, the last explicit save may predate the video we just played.
     const local = video && cached && !sameFileIdentity(video.stat, cached.stat) ? undefined : cached
     if (signal.aborted || scope !== downloadScope(useAppStore.getState()) || (botRef && botRef.scope !== scope)) throw new DownloadUnavailable()
     if (!local && !remote && !video) throw new DownloadUnavailable()
     return { ref, local, changed, remote, video }
-  }, [scope, sessionId, file, offline, botRef])
+  }, [scope, sessionId, file, offline, botRef, savedFile])
 
   const showNotice = useCallback((message: string) => {
     setNotice(message)
@@ -610,6 +613,10 @@ export function WorkspaceFileViewer({
         if (!controller.signal.aborted) setVideoFailed(false)
         return
       }
+      if (savedFile) {
+        await openAndroidDownload(savedFile.uri, safeName, controller.signal)
+        return
+      }
       await sweepStaleOpenTempFiles()
       const selection = await androidSource(controller.signal, false)
       if (!selection || controller.signal.aborted) return
@@ -652,6 +659,13 @@ export function WorkspaceFileViewer({
       }
     }
   }
+
+  const autoPlayed = useRef(false)
+  useEffect(() => {
+    if (!savedFile || !canPlay || loading || error || autoPlayed.current) return
+    autoPlayed.current = true
+    void openFile('video')
+  }, [savedFile, canPlay, loading, error, openFile])
 
   const copyPath = async () => {
     setMenuOpen(false)
@@ -731,7 +745,7 @@ export function WorkspaceFileViewer({
                   {error.message}
                 </Text>
                 {error.retryable && <Button label={t.tools.retry} disabled={refreshDisabled} onPress={() => setRevision(v => v + 1)} />}
-                {error.previewUnavailable && externalAction}
+                {(savedFile || error.previewUnavailable) && externalAction}
               </View>
             )}
 
@@ -763,7 +777,7 @@ export function WorkspaceFileViewer({
                         onPress={() => void openFile('video')} />
                     )}
                     {(!canPlay || videoFailed) && externalAction}
-                    {Platform.OS === 'android' && (
+                    {Platform.OS === 'android' && !savedFile && (
                       <Button
                         label={t.tools.download}
                         loadingLabel={t.tools.downloading}
@@ -984,7 +998,7 @@ export function WorkspaceFileViewer({
               </Pressable>
             )}
 
-            {!ios && (
+            {!ios && !savedFile && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={downloading ? t.tools.downloading : t.tools.download}
@@ -1098,6 +1112,7 @@ export function FileViewerModal({
   sessionId,
   file,
   offline,
+  savedFile,
   botFile,
   onClose,
   onDismiss,
@@ -1158,6 +1173,7 @@ export function FileViewerModal({
           <WorkspaceFileViewer
             sessionId={sessionId}
             offline={offline}
+            savedFile={savedFile}
             botFile={botFile}
             file={file}
             leadingMode="close"

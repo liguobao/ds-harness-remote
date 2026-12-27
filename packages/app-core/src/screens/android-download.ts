@@ -81,11 +81,13 @@ export async function saveAndroidDownload(
     const tools = requireSessionTools(sessionId)
     const local = (await source?.(signal))?.local
     if (signal.aborted) return
-    const exported = await checkExport(ref, async () => local?.stat ?? tools.statFile(sessionId, path, signal), filename, signal, true)
+    let verified = local?.stat
+    const currentStat = async () => verified ??= await tools.statFile(sessionId, path, signal)
+    const exported = await checkExport(ref, currentStat, filename, signal, true)
     if (signal.aborted) return
     if (exported === false) return job.cancel()
     if (exported) {
-      job.complete(exported)
+      job.complete(exported, verified)
       ToastAndroid.show(t.tools.alreadySaved, ToastAndroid.SHORT)
       return
     }
@@ -111,7 +113,7 @@ export async function saveAndroidDownload(
     job.publishing()
     await downloads.finish(uri, !signal.aborted)
     if (signal.aborted) return
-    job.complete(uri)
+    job.complete(uri, stat)
     ToastAndroid.show(t.tools.savedToDownloads, ToastAndroid.SHORT)
     if (!cached) {
       try {

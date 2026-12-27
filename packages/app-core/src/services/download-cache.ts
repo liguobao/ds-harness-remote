@@ -6,7 +6,7 @@ import type { BotFileDownloadTarget } from './bot-media'
 import type { WorkspaceFileStat } from './session-tools'
 import {
   MAX_PDF_PREVIEW_BYTES, PREVIEW_CHUNK_BYTES,
-  sameFileIdentity, type WorkspacePreview, type WorkspaceReader,
+  classifyWorkspaceFile, sameFileIdentity, type WorkspacePreview, type WorkspaceReader,
 } from './workspace-file-preview'
 
 const LIMIT = 500 * 1024 * 1024
@@ -301,6 +301,16 @@ export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | u
     }
     return { reader, stat, office: !!office }
   }).catch(() => undefined)
+}
+
+// An inbox entry refers to the saved revision, even if the workspace path
+// has since been reused. Never feed a mutable public export to a renderer.
+export async function findSavedPreview(ref: DownloadRef | undefined, path: string, saved?: WorkspaceFileStat) {
+  const kind = classifyWorkspaceFile(path)
+  if (kind === 'unsupported' || !saved) return
+  const local = await findDownload(ref)
+  if (!local || !sameFileIdentity(saved, local.stat) || (kind === 'office' && !local.office)) return
+  return local
 }
 
 export class DownloadUnavailable extends Error {}

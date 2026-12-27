@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { CheckCircle2, Download, ExternalLink, MoreHorizontal, RefreshCw, Share2, Trash2, X } from 'lucide-react-native'
 import { strings as t } from '../../locales/i18n'
 import { sanitizeOpenFileName } from '../../services/workspace-file-preview'
 import { dismissDownload, markDownloadsRead, type DownloadTask } from '../../state/download-tasks'
 import { Alert } from '../../ui/alert'
-import { useAppStore } from '../../state/store'
+import { findSavedPreview, type LocalDownload } from '../../services/download-cache'
 import { MenuActionRow } from '../../ui/menu-row'
 import { SheetModal } from '../../ui/sheet'
 import { FileViewerModal } from '../workspace-file-viewer'
@@ -22,18 +22,29 @@ export function DownloadRow({ task, first, styles }: {
   const { colors } = useTheme()
   const running = task.state === 'running'
   const Status = task.uri ? CheckCircle2 : Download
-  const [panel, setPanel] = useState<'preview' | 'menu' | null>(null)
-  const connected = useAppStore(state => state.connection.phase === 'connected')
+  const [panel, setPanel] = useState<{ local: LocalDownload; uri: string } | 'menu' | null>(null)
+  const opening = useRef(false)
   const close = () => setPanel(null)
   const open = async (action: 'open' | 'choose' | 'share') => {
     close()
-    if (!task.uri) return
+    if (!task.uri || opening.current) return
+    opening.current = true
     markDownloadsRead(task)
     try {
+      if (action === 'open') {
+        const local = await findSavedPreview(task.ref, task.path, task.stat)
+        if (task.controller.signal.aborted) return
+        if (local) {
+          setPanel({ local, uri: task.uri })
+          return
+        }
+      }
       await openAndroidDownload(task.uri, sanitizeOpenFileName(task.filename), task.controller.signal, action)
     } catch {
       if (action === 'share') Alert.alert(t.tools.shareFile, t.tools.shareDownloadFailed)
       else Alert.alert(t.tools.openDownload, t.tools.openExternalUnavailable)
+    } finally {
+      opening.current = false
     }
   }
   return (
@@ -42,10 +53,8 @@ export function DownloadRow({ task, first, styles }: {
         style={({ pressed }) => [styles.downloadBody, pressed && styles.pressed]}
         accessibilityRole={task.uri ? 'button' : undefined}
         disabled={!task.uri}
-        onPress={() => {
-          markDownloadsRead(task)
-          setPanel('preview')
-        }}
+        accessibilityLabel={task.uri ? t.tools.openDownload + ' ' + task.filename : undefined}
+        onPress={() => void open('open')}
       >
         <Status size={20} color={task.read ? colors.muted : colors.primary} />
         <View style={styles.rowBody}>
@@ -57,10 +66,10 @@ export function DownloadRow({ task, first, styles }: {
       </Pressable>
       {task.uri && (
         <>
-          <IconButton label={t.tools.openDownload} icon={ExternalLink} onPress={() => void open('open')} />
           <IconButton label={t.settings.more} icon={MoreHorizontal} onPress={() => setPanel('menu')} />
-          {panel === 'preview' && (
-            <FileViewerModal visible sessionId={task.sessionId} file={task.path} offline={!connected} onClose={close} />
+          {panel && panel !== 'menu' && (
+            <FileViewerModal visible sessionId={task.sessionId} file={task.path} offline
+              savedFile={panel} onClose={close} />
           )}
           <SheetModal visible={panel === 'menu'} onClose={close}>
             <Text style={styles.rowTitle} numberOfLines={1} ellipsizeMode="middle">{task.filename}</Text>

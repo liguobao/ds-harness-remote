@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { WorkspaceFileStat } from '../services/session-tools'
 import type { DownloadRef } from '../services/download-cache'
 import type { WorkspaceDownloadProgress } from '../services/workspace-file-preview'
 
@@ -18,6 +19,7 @@ export type DownloadTask = DownloadRequest & WorkspaceDownloadProgress & {
   speed?: number
   publishing?: boolean
   uri?: string
+  stat?: WorkspaceFileStat
   error?: string
 }
 
@@ -73,7 +75,7 @@ export function beginDownload(request: DownloadRequest) {
       update({ ...value, speed })
     },
     publishing: () => update({ publishing: true }),
-    complete: (uri: string) => update({ state: 'finished', uri, publishing: false }),
+    complete: (uri: string, stat?: WorkspaceFileStat) => update({ state: 'finished', uri, stat, publishing: false }),
     fail: (error: string) => update({ state: 'attention', error, publishing: false }),
   }
 }
