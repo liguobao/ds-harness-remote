@@ -466,6 +466,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       const generation = ++runtime.connectionGeneration
       ++runtime.sessionLoadGeneration
       runtime.reconnectFlight = undefined
+      runtime.acpOlderHistory.clear()
       // Cancel pending recovery synchronously, before waiting on old streams.
       set({ connection: disconnected, selectedDevice: undefined })
       runtime.clearPendingMuxFrames()

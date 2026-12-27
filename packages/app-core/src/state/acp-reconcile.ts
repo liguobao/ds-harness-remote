@@ -17,6 +17,7 @@ export async function reconcileAcpStream(
   const generation = runtime.connectionGeneration
   runtime.flushPendingCursorFrames()
   const stream = runtime.activeCursorStream
+  const requestGeneration = ++runtime.acpReconcileGeneration
   const frameRevision = runtime.acpFrameRevision
   const sessionGeneration = runtime.sessionLoadGeneration
   const messagesAtRead = get().messages[selected.sessionId]
@@ -25,7 +26,8 @@ export async function reconcileAcpStream(
   return readAcpHistory(acpClient, cursorNativeId(selected), selected.backend, quietRead, readOptions).then(details => {
     // Settle only if Host explicitly ended the turn, nothing streamed or mutated
     // messages while reading, and the stream/connection/session generation is unchanged.
-    if (quietRead?.aborted || details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
+    if (requestGeneration !== runtime.acpReconcileGeneration || quietRead?.aborted
+      || details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
       || stream !== runtime.activeCursorStream || frameRevision !== runtime.acpFrameRevision
       || get().busyAction?.startsWith('session:') || get().busyAction === 'send-message'
       || get().messages[selected.sessionId] !== messagesAtRead
@@ -81,7 +83,7 @@ export async function reconcileAcpStream(
         const preserved = existing.filter(item =>
           isTerminalLocalMessage(item) || isPendingInteraction(item))
         const merged = settleTurnItems(mergeAcpHistoryAndLive(folded, preserved))
-        const paged = resolveAcpHistoryPage(selected.sessionId, merged, details, existing.length)
+        const paged = resolveAcpHistoryPage(runtime.acpOlderHistory, selected.sessionId, merged, details, existing.length)
         const boundary = details.oldestSeq
         const older = details.hasMore && boundary !== undefined
           ? existing.filter(item => item.nativeSeq !== undefined && item.nativeSeq < boundary)

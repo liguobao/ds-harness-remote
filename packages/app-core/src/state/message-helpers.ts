@@ -287,7 +287,12 @@ export function mergeHistoryAndLive(
         ?? (item.kind === 'message' && item.role === 'user' && item.requestRpcId !== undefined
           ? liveByRpcId.get(item.requestRpcId)
           : undefined)
-      if (cached === undefined) return item
+      if (cached === undefined || cached.sessionId !== item.sessionId) return item
+      if (item.kind === 'message' && item.role === 'user' && item.requestRpcId === undefined
+        && cached.kind === 'message' && cached.role === 'user' && cached.requestRpcId !== undefined) {
+        requests.add(cached.requestRpcId)
+        item = { ...item, requestRpcId: cached.requestRpcId }
+      }
       const authoritative = reconcileMatchedItem(item, cached)
       return authoritative.kind === 'message' && cached.kind === 'message'
         ? { ...authoritative, ...(authoritative.feedback === undefined && cached.feedback !== undefined ? { feedback: cached.feedback } : {}),

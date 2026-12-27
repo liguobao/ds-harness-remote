@@ -15,6 +15,7 @@ import type {
   ToolActivity,
   WorkspaceView,
 } from '../types'
+import { reconcileAssistantOutcome } from '../state/session-ledger'
 import { foldHistory, imageDataUri } from '../state/event-reducer'
 import { commandDescription, isCommandTool } from '../lib/command-description'
 import { strings } from '../locales/i18n'
@@ -650,16 +651,16 @@ export function foldAcpHistory(events: unknown[], sessionId: string, cached?: re
   const rows = foldHistory(entries, sessionId, true)
   if (!sessionId.startsWith('opencode:') || !cached?.length) return rows
   // A restarted Host no longer knows the outcome. Never match on text or position.
-  const outcomes = new Map<string, NonNullable<ChatMessage['turnEnd']>>()
+  const outcomes = new Map<string, ChatMessage>()
   for (const item of cached) {
     if (item.kind === 'message' && item.role === 'assistant' && item.sessionId === sessionId
-      && item.acpMessageId && item.turnEnd) outcomes.set(item.acpMessageId, item.turnEnd)
+      && item.acpMessageId && item.turnEnd) outcomes.set(item.acpMessageId, item)
   }
   if (!outcomes.size) return rows
   return rows.map(row => {
-    if (row.kind !== 'message' || row.role !== 'assistant' || row.turnEnd || !row.acpMessageId) return row
-    const turnEnd = outcomes.get(row.acpMessageId)
-    return turnEnd ? { ...row, turnEnd } : row
+    if (row.kind !== 'message' || row.role !== 'assistant' || !row.acpMessageId) return row
+    const live = outcomes.get(row.acpMessageId)
+    return live ? reconcileAssistantOutcome(row, live) : row
   })
 }
 

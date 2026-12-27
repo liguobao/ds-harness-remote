@@ -38,3 +38,13 @@ it('keeps a shorter authoritative retry and does not transfer outcomes across tu
     },
   })))
 })
+
+it('uses the durable echo ID to join an optimistic prompt even when history omits its RPC ID', () => {
+  const prompt: ChatMessage = {
+    sessionId: 's', kind: 'message', role: 'user', id: 'local:1', requestRpcId: 'r', text: 'same', createdAt: 1,
+  }
+  const echo = { ...prompt, id: 'u', nativeSeq: 2 }
+  const history = { ...echo, requestRpcId: undefined }
+  const repeated = { ...prompt, id: 'local:2', requestRpcId: 'r2' }
+  expect(mergeHistoryAndLive([history], [prompt, echo, repeated])).toEqual([echo, repeated])
+})

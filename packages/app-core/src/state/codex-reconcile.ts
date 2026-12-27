@@ -110,6 +110,7 @@ export async function reconcileActiveCodexSession(
   runtime.flushPendingCodexFrames()
   const stream = runtime.activeCodexStream
   if (stream === undefined) return
+  const requestGeneration = ++runtime.codexReconcileGeneration
   const timelineAtRead = runtime.activeCodexTimeline
   const sessionGeneration = runtime.sessionLoadGeneration
   const messagesAtRead = get().messages[target.sessionId]
@@ -122,7 +123,8 @@ export async function reconcileActiveCodexSession(
   }
   runtime.flushPendingCodexFrames()
   if (
-    expectedGeneration !== runtime.connectionGeneration
+    requestGeneration !== runtime.codexReconcileGeneration
+    || expectedGeneration !== runtime.connectionGeneration
     || sessionGeneration !== runtime.sessionLoadGeneration
     || stream !== runtime.activeCodexStream
     || timelineAtRead !== runtime.activeCodexTimeline
@@ -184,12 +186,13 @@ export async function reconcileActiveCodexSession(
       const foldedSeqs = new Map(folded.map(item => [item.id, item.nativeSeq]))
       const firstOverlapIdx = existing.findIndex(item =>
         item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq)
-      const olderPrefix = firstOverlapIdx > 0
-        ? existing.slice(0, firstOverlapIdx).filter(item => !(item.kind === 'message' && item.streaming))
+      const olderPrefix = history.hasMore && firstOverlapIdx > 0
+        ? existing.slice(0, firstOverlapIdx).filter(item => !isTerminalLocalMessage(item) && !(item.kind === 'message' && item.streaming))
         : []
       retainedOlderPrefix = olderPrefix.length > 0
-      const tailExisting = firstOverlapIdx >= 0 ? existing.slice(firstOverlapIdx) : existing
-      const preserved = tailExisting.filter(item => isTerminalLocalMessage(item))
+      const preserved = existing.filter(item => isTerminalLocalMessage(item)
+        || (item.kind === 'message' && item.role === 'assistant' && item.turnEnd !== undefined
+          && item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq))
       nextCandidate = settleTurnItems([...olderPrefix, ...mergeHistoryAndLive(folded, preserved)])
     } else {
       nextCandidate = settleTurnItems(existing.map(item =>
