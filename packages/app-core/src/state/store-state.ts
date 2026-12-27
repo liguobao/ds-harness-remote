@@ -230,7 +230,7 @@ export interface AppState {
   loadSessionHandoffItems(session: RemoteSession): Promise<ChatItem[]>
   handoffSession(params: HandoffSessionParams): Promise<HandoffSessionResult>
   forkSession(sessionId: string, backend?: RemoteSession['backend'], lastTurnId?: string, messageId?: string): Promise<RemoteSession | undefined>
-  archiveSession(sessionId: string): Promise<boolean>
+  archiveSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   unarchiveSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   pinSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   unpinSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>

@@ -323,16 +323,32 @@ describe('Host-confirmed Harness archive recovery', () => {
   })
 })
 
+it('routes drawer archives to the confirmed native backend and rejects stale targets', async () => {
+  const thread = { ...session, backend: 'codex' as const, sessionId: 'codex:thread-1', nativeId: 'thread-1' }
+  const open = { ...session, backend: 'opencode' as const, sessionId: 'opencode:ses_1', acpSessionId: 'ses_1' }
+  useAppStore.setState({ sessions: [session, thread, open], opencodeArchiveSupported: false })
+  const { archiveSession } = useAppStore.getState()
+  expect(await archiveSession('missing', 'codex')).toBe(false)
+  expect(await archiveSession(session.sessionId, 'codex')).toBe(false)
+  expect(await archiveSession(open.sessionId, 'opencode')).toBe(false)
+  expect(acp.archiveSession).not.toHaveBeenCalled()
+  expect(proxy.workspaceArchiveSession).not.toHaveBeenCalled()
+  codex.request.mockResolvedValueOnce({})
+  expect(await archiveSession(thread.sessionId, 'codex')).toBe(true)
+  expect(codex.request).toHaveBeenCalledWith('thread/archive', { threadId: 'thread-1' })
+  expect(useAppStore.getState().sessions).toEqual([session, open])
+})
+
 describe('OpenCode native archive confirmation', () => {
   it('updates only after native success and preserves state on rejection or retired connections', async () => {
     await runScenarios(['success', 'rejected', 'late-success', 'late-error'].map(name => ({ name, run: async () => {
       const current = { ...session, backend: 'opencode' as const, sessionId: 'opencode:ses_1', acpSessionId: 'ses_1' }
       const workspace = { workspaceId: 'opencode:cwd:fixture', title: 'Project', path: '/project', backend: 'opencode' as const,
         sessionIds: [current.sessionId], createdAt: '', updatedAt: '' }
-      useAppStore.setState({ sessions: [current], selectedSession: current, workspaces: [workspace], messages: { [current.sessionId]: [] } })
+      useAppStore.setState({ sessions: [current], selectedSession: current, workspaces: [workspace], opencodeArchiveSupported: true, messages: { [current.sessionId]: [] } })
       let resolve!: () => void, reject!: (error: Error) => void
       acp.archiveSession.mockImplementation(() => new Promise<void>((yes, no) => { resolve = yes; reject = no }))
-      const pending = useAppStore.getState().archiveSession(current.sessionId)
+      const pending = useAppStore.getState().archiveSession(current.sessionId, 'opencode')
       expect(acp.archiveSession).toHaveBeenCalledWith('ses_1', 'opencode')
       expect(useAppStore.getState().sessions).toEqual([current])
       if (name.startsWith('late')) {
