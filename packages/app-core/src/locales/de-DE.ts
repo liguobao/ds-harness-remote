@@ -618,6 +618,7 @@ const deDE = {
   tools: {
     download: "Auf Telefon speichern",
     downloading: "Speichern…",
+    downloadInInbox: 'Der Download läuft weiter. Fortschritt im Posteingang ansehen.',
     savedToDownloads: 'In Downloads gespeichert',
     confirmRedownload: "In Downloads liegt eine gleichnamige Datei gleicher Größe. Die Version ist unbekannt. Eine weitere Kopie herunterladen?",
     redownload: "Erneut herunterladen",

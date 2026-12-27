@@ -616,6 +616,7 @@ const zhTW = {
   tools: {
     download: '儲存到手機',
     downloading: '儲存中…',
+    downloadInInbox: '下載仍在進行，可在收件匣查看進度',
     savedToDownloads: '已儲存至下載資料夾',
     confirmRedownload: "下載資料夾已有同名、同大小的檔案，無法確認版本。要再下載一份嗎？",
     redownload: "重新下載",

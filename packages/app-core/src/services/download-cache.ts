@@ -1,3 +1,4 @@
+import { clearDownloadTasks } from '../state/download-tasks'
 import { decryptFrame, encryptFrame, fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
 import { base64ToBytes } from '@ds-harness-remote/protocol'
 import type { RemoteDevice, ServerConfig } from '../types'
@@ -116,6 +117,7 @@ async function publish(s: Store, entries: Entry[]) {
 }
 
 export function clearDownloads(): Promise<void> {
+  clearDownloadTasks()
   ++epoch
   return exclusive(async () => {
     store = undefined

@@ -618,6 +618,7 @@ const frFR = {
   tools: {
     download: "Enregistrer sur le téléphone",
     downloading: "Enregistrement…",
+    downloadInInbox: 'Le téléchargement continue. Suivez sa progression dans la boîte de réception.',
     savedToDownloads: 'Enregistré dans Téléchargements',
     confirmRedownload: "Un fichier de même nom et de même taille existe dans Téléchargements. Sa version est inconnue. Télécharger une autre copie ?",
     redownload: "Télécharger à nouveau",

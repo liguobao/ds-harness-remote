@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text } from 'react-native'
 import { Bell, CheckCircle2, HelpCircle, ShieldAlert } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
 import { selectCrossHostAttentionCounts, useAttentionStore } from '../../state/attention-store'
+import { useDownloadTasks } from '../../state/download-tasks'
 import { useAppStore } from '../../state/store'
 import { radius, type, type ThemeColors } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
@@ -59,11 +60,21 @@ export function AttentionInboxPill({
   const styles = useThemedStyles(createPillStyles)
 
   const connectedHostId = connectionPhase === 'connected' ? selectedDeviceId : undefined
-  const counts = useMemo(
+  const activeDownloads = useDownloadTasks(state => state.tasks.filter(task => !task.read).length)
+  const running = useDownloadTasks(state => state.tasks.filter(task => task.state === 'running').length)
+  const failed = useDownloadTasks(state => state.tasks.filter(task => !task.read && task.state === 'attention').length)
+  const sessions = useMemo(
     () => selectCrossHostAttentionCounts({ devices, connectedHostId, activeItems: items }),
     [devices, connectedHostId, items],
   )
 
+  const counts = {
+    ...sessions,
+    totalActive: sessions.totalActive + activeDownloads,
+    runningSessions: sessions.runningSessions + running,
+    failedUnread: sessions.failedUnread + failed,
+    completedUnread: sessions.completedUnread + activeDownloads - running - failed,
+  }
   const { severity, displayCount, hasAny } = resolvePillPriority(counts)
 
   // 'active' covers both running and completed-unread; when only completed

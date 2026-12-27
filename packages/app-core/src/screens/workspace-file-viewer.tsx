@@ -4,7 +4,7 @@ import {
   FlatList,
   Image,
   Modal,
-  NativeModules,
+  ToastAndroid,
   Platform,
   Pressable,
   ScrollView,
@@ -14,6 +14,8 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
+import { checkExport, downloads, openAndroidDownload, saveAndroidDownload } from './android-download'
+import { useDownloadTasks } from '../state/download-tasks'
 import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
 import { File as LocalFile, FileMode, Paths } from 'expo-file-system'
@@ -27,7 +29,7 @@ import { chatImageErrorKey } from '../services/chat-image-error'
 import { exportIosFile, isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
 import { orphanedVideo, playWorkspaceVideo, resolveStagedVideo, VideoUnavailable, type StagedVideo } from '../services/workspace-video'
 import {
-  cacheDownload, downloadScope, DownloadUnavailable, currentAndroidExport, recordAndroidExport, resolveDownload, workspaceDownloadRef,
+  cacheDownload, downloadScope, DownloadUnavailable, recordAndroidExport, resolveDownload, workspaceDownloadRef,
   type DownloadRef, type OfficeCopy,
 } from '../services/download-cache'
 import type { WorkspaceFileStat } from '../services/session-tools'
@@ -40,7 +42,6 @@ import {
   loadWorkspacePreview,
   loadWorkspaceTextPreview,
   PREVIEW_CHUNK_BYTES,
-  androidViewerMimeType,
   safeOpenMimeType,
   sameFileIdentity,
   sanitizeOpenFileName,
@@ -65,15 +66,6 @@ import { IosFileActions, iosFileActionLabel } from '../ui/ios-file-actions'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
-
-const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
-  supported: boolean
-  mimeForExtension?(extension: string): Promise<string | null>
-  chooseFileViewer?(uri: string, mimeType: string, title: string): Promise<void>
-  hasPriorExport?(name: string, bytes: number): Promise<boolean>
-  prepare(source: string, name: string): Promise<string>
-  finish(uri: string, publish: boolean): Promise<void>
-} | undefined
 
 const NOTICE_DISMISS_MS = 2500
 const OPEN_CACHE_PREFIX = 'workspace-open-'
@@ -184,13 +176,17 @@ export function WorkspaceFileViewer({
   const [htmlSource, setHtmlSource] = useState(false)
   const sourceScrollY = useRef(0)
   const [fileBytes, setFileBytes] = useState<number>()
-  const [downloading, setDownloading] = useState(false)
+  const [preparing, setDownloading] = useState(false)
+  const downloadKey = workspaceDownloadRef(scope, sessionId, file)?.key
+  const activeDownload = useDownloadTasks(state => state.tasks.find(item => item.ref.key === downloadKey && item.state === 'running'))
+  const downloading = preparing || !!activeDownload
   const [opening, setOpening] = useState<'external' | 'video'>()
   const [videoFailed, setVideoFailed] = useState(false)
   const stagedVideo = useRef<StagedVideo | undefined>(undefined)
   const sharing = opening !== undefined
   const [iosDestination, setIosDestination] = useState<IosFileDestination>()
-  const [transferProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
+  const [localProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
+  const transferProgress = activeDownload ?? localProgress
   const [uncontrolledMenuOpen, setUncontrolledMenuOpen] = useState(false)
   const [uncontrolledRailOpen, setUncontrolledRailOpen] = useState(false)
   const downloadController = useRef<AbortController | undefined>(undefined)
@@ -303,6 +299,10 @@ export function WorkspaceFileViewer({
     setNotice(undefined)
     setSelectingText(false)
     return () => {
+      if (Platform.OS === 'android' && useDownloadTasks.getState().tasks.some(item =>
+        item.ref.key === downloadKey && item.state === 'running')) {
+        ToastAndroid.show(t.tools.downloadInInbox, ToastAndroid.SHORT)
+      }
       downloadController.current?.abort()
       downloadController.current = undefined
       shareController.current?.abort()
@@ -312,7 +312,7 @@ export function WorkspaceFileViewer({
       // A confirmed save can finish caching after navigation. Ignore its UI updates.
       pendingCopy.current = undefined
     }
-  }, [sessionId, file, scope, botRef, revision, setMenuOpen, setRailOpen])
+  }, [sessionId, file, scope, botRef, downloadKey, revision, setMenuOpen, setRailOpen])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -496,27 +496,24 @@ export function WorkspaceFileViewer({
       stat = await remote.statFile(sessionId, file, signal)
       return stat
     }
-    const exported = await currentAndroidExport(ref, currentStat, signal)
-    if (signal.aborted) return
-    // External previews create no public copy. Only warn before saving a possible duplicate.
-    if (saving && !exported && downloads?.supported && downloads.hasPriorExport) {
-      const size = (await currentStat()).bytes
-      if (size !== undefined && await downloads.hasPriorExport(filename, size)) {
-        if (signal.aborted) return
-        const repeat = await new Promise<boolean>(resolve => Alert.alert(t.tools.download, t.tools.confirmRedownload, [
-          { text: t.common.cancel, style: 'cancel', onPress: () => resolve(false) },
-          { text: t.tools.redownload, onPress: () => resolve(true) },
-        ], { onDismiss: () => resolve(false) }))
-        if (!repeat || signal.aborted) return
-      }
-    }
+    const exported = await checkExport(ref, currentStat, filename, signal, saving)
+    if (exported === false) return
     return { resolved, exported }
   }
 
   const download = async () => {
-    if (Platform.OS !== 'android' || tooLargeToSave || downloadController.current || shareController.current) return
+    if (Platform.OS !== 'android' || tooLargeToSave || downloading || downloadController.current || shareController.current) return
     if (pendingCopy.current) {
       showNotice(t.tools.downloaded)
+      return
+    }
+    const ref = workspaceDownloadRef(scope, sessionId, file)
+    if (downloads?.supported && ref && !offline && !botRef && !stagedVideo.current) {
+      const session = useAppStore.getState().sessions.find(item => item.sessionId === sessionId)
+      void saveAndroidDownload({
+        ref, sessionId, path: file, filename, totalBytes: fileBytes,
+        backend: session?.backend ?? (sessionId.startsWith('codex:') ? 'codex' : 'harness'),
+      }, source, officeCopy.current)
       return
     }
     const controller = new AbortController()
@@ -632,20 +629,7 @@ export function WorkspaceFileViewer({
       if (controller.signal.aborted) return
       setTransferProgress(undefined)
       try {
-        const viewerMime = await androidViewerMimeType(safeName, downloads?.mimeForExtension)
-        if (controller.signal.aborted) return
-        if (downloads?.chooseFileViewer) {
-          await downloads.chooseFileViewer(contentUri, viewerMime, t.tools.openExternal)
-        } else {
-          const IntentLauncher = await import('expo-intent-launcher')
-          if (controller.signal.aborted) return
-          await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-            data: contentUri,
-            // Read-only grant (`FLAG_GRANT_READ_URI_PERMISSION`); never pass write flags.
-            flags: 1,
-            type: viewerMime,
-          })
-        }
+        await openAndroidDownload(contentUri, safeName, controller.signal)
         // External Android apps read `content://` asynchronously; leave cleanup to stale sweep.
         temporary = undefined
       } catch {
