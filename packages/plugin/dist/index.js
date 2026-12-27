@@ -90180,6 +90180,12 @@ var ClientConnection = class {
   }
 };
 
+// packages/plugin/src/reconnect-delay.ts
+function reconnectDelay(config2, attempt) {
+  const cap = Math.min(config2.maxDelayMs, config2.initialDelayMs * 2 ** Math.min(attempt, 30));
+  return Math.max(1, Math.round(cap * (0.5 + Math.random() * 0.5)));
+}
+
 // packages/plugin/src/client-reconnect.ts
 var ClientReconnect = class {
   constructor(config2) {
@@ -90200,8 +90206,10 @@ var ClientReconnect = class {
     });
   }
   async run(connect4, pending) {
+    let attempt = 0;
     while (!pending.signal.aborted) {
-      const delay2 = Math.random() * this.config.maxDelayMs;
+      const delay2 = reconnectDelay(this.config, attempt);
+      attempt = Math.min(attempt + 1, 30);
       await new Promise((resolve13) => {
         const finish = () => {
           clearTimeout(timer2);
@@ -135660,6 +135668,8 @@ var HostServerConnection = class {
   running;
   stopped = true;
   online = false;
+  onlineSince;
+  retryAttempt = 0;
   retryWake;
   tunnels = /* @__PURE__ */ new Map();
   terminalError;
@@ -135872,6 +135882,8 @@ var HostServerConnection = class {
         if (helloTimer !== void 0) clearTimeout(helloTimer);
         if (refreshTimer !== void 0) clearTimeout(refreshTimer);
         clearLiveness();
+        if (this.onlineSince !== void 0 && Date.now() - this.onlineSince >= 5e3) this.retryAttempt = 0;
+        this.onlineSince = void 0;
         this.online = false;
         socket.onopen = socket.readyState === 0 ? () => {
           socket.onopen = null;
@@ -136147,6 +136159,7 @@ var HostServerConnection = class {
               const required2 = tunnel.transport === "relay" ? RELAY_RESUME_CAPABILITY : WEBRTC_RESUME_CAPABILITY;
               if (tunnel.lease && !this.negotiatedCapabilities.includes(required2)) await this.dropTunnel(tunnel.connectionId);
             }
+            this.onlineSince = Date.now();
             this.online = true;
             this.terminalError = void 0;
             this.logger.info("server control connection online", {
@@ -137321,7 +137334,8 @@ var HostServerConnection = class {
     }
   }
   waitBeforeRetry() {
-    const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
+    const delay2 = reconnectDelay(this.config.reconnect, this.retryAttempt);
+    this.retryAttempt = Math.min(this.retryAttempt + 1, 30);
     this.logger.debug("server control reconnect scheduled", { delayMs: delay2 });
     return new Promise((resolve13) => {
       const timer2 = setTimeout(() => {

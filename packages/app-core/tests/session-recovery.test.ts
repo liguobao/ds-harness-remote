@@ -1844,7 +1844,7 @@ describe('session restore state machine', () => {
           expect(useAppStore.getState().connection.phase).toBe('offline')
           finish(false)
           await checking
-          await vi.advanceTimersByTimeAsync(4_999)
+          await vi.advanceTimersByTimeAsync(2_999)
           expect(transport.connect).toHaveBeenCalledOnce()
           await vi.advanceTimersByTimeAsync(1)
           expect(transport.connect).toHaveBeenCalledTimes(2)
