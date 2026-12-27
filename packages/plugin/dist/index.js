@@ -91567,10 +91567,10 @@ function buildWorkspaceHandlers(context) {
     }],
     ["workspace.open", (payload, signal) => {
       const value = record4(payload);
-      if (typeof value.targetDeviceId !== "string" || typeof value.path !== "string") {
-        throw new ClientModeError("INVALID_MESSAGE", "A Host and working directory are required.");
+      if (typeof value.targetDeviceId !== "string" || value.workspaceId !== void 0 && (typeof value.workspaceId !== "string" || value.workspaceId.trim() === "") || value.workspaceId === void 0 && typeof value.path !== "string") {
+        throw new ClientModeError("INVALID_MESSAGE", "A Host and Workspace or working directory are required.");
       }
-      return context.openRemoteWorkspace(value.targetDeviceId, value.path, signal);
+      return context.openRemoteWorkspace(value.targetDeviceId, typeof value.path === "string" ? value.path : "", signal, value.workspaceId);
     }],
     ["acp.workspaces.list", (payload, signal) => {
       const value = record4(payload);
@@ -108016,16 +108016,25 @@ var ClientModeRuntime = class {
       this.releaseToolLease(remote);
     }
   }
-  async openRemoteWorkspace(targetDeviceId, path, signal) {
-    if (path.trim() === "") throw new ClientModeError("INVALID_MESSAGE", "A remote working directory is required.");
+  async openRemoteWorkspace(targetDeviceId, path, signal, existingWorkspaceId) {
+    if (existingWorkspaceId === void 0 && path.trim() === "") throw new ClientModeError("INVALID_MESSAGE", "A remote working directory is required.");
     const remote = await this.ensureConnected(targetDeviceId, signal);
     this.assertRemoteCompatible(remote);
-    const workspace2 = await new RemoteTypertGateway2(remote.client).invoke({
-      namespace: "workspace",
-      method: "create",
-      args: { request: { path } },
-      ...signal === void 0 ? {} : { signal }
-    });
+    const gateway = new RemoteTypertGateway2(remote.client);
+    let workspace2;
+    if (existingWorkspaceId !== void 0) {
+      const rows = await readRemoteWorkspaceBaseline(gateway, signal);
+      const existing = rows.find((row) => row.workspaceId === existingWorkspaceId);
+      if (existing === void 0) throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected remote Workspace is no longer available.");
+      workspace2 = { workspace: existing, created: false };
+    } else {
+      workspace2 = await gateway.invoke({
+        namespace: "workspace",
+        method: "create",
+        args: { request: { path } },
+        ...signal === void 0 ? {} : { signal }
+      });
+    }
     this.assertRemoteCurrent(remote, signal);
     await this.closeCodexVirtual();
     this.assertRemoteCurrent(remote, signal);

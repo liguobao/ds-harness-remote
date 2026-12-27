@@ -1084,15 +1084,26 @@ export class ClientModeRuntime {
     }
   }
 
-  async openRemoteWorkspace(targetDeviceId: string, path: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    if (path.trim() === '') throw new ClientModeError('INVALID_MESSAGE', 'A remote working directory is required.')
+  async openRemoteWorkspace(targetDeviceId: string, path: string, signal?: AbortSignal, existingWorkspaceId?: string): Promise<Record<string, unknown>> {
+    if (existingWorkspaceId === undefined && path.trim() === '') throw new ClientModeError('INVALID_MESSAGE', 'A remote working directory is required.')
     const remote = await this.ensureConnected(targetDeviceId, signal)
     this.assertRemoteCompatible(remote)
-    const workspace = await new RemoteTypertGateway(remote.client).invoke({
-      namespace: 'workspace', method: 'create',
-      args: { request: { path } },
-      ...(signal === undefined ? {} : { signal }),
-    }) as { workspace: unknown; created: boolean }
+    const gateway = new RemoteTypertGateway(remote.client)
+    let workspace: { workspace: unknown; created: boolean }
+    if (existingWorkspaceId !== undefined) {
+      const rows = await readRemoteWorkspaceBaseline(gateway, signal)
+      const existing = rows.find(row => row.workspaceId === existingWorkspaceId)
+      if (existing === undefined) throw new ClientModeError('WORKSPACE_NOT_FOUND', 'The selected remote Workspace is no longer available.')
+      // The Host already owns this Workspace. Opening it is a read-only
+      // selection, not workspace/create with a client-provided directory.
+      workspace = { workspace: existing, created: false }
+    } else {
+      workspace = await gateway.invoke({
+        namespace: 'workspace', method: 'create',
+        args: { request: { path } },
+        ...(signal === undefined ? {} : { signal }),
+      }) as { workspace: unknown; created: boolean }
+    }
     this.assertRemoteCurrent(remote, signal)
     await this.closeCodexVirtual()
     this.assertRemoteCurrent(remote, signal)
