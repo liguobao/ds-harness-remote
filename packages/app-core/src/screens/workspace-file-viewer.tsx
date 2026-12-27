@@ -70,6 +70,7 @@ const NOTICE_DISMISS_MS = 2500
 const OPEN_CACHE_PREFIX = 'workspace-open-'
 const STALE_OPEN_CACHE_MS = 10 * 60_000
 const PROGRESS_TRACK_HEIGHT = 6
+const progressFont = Platform.OS === 'android' ? 'monospace' : monoFontFamily
 
 async function copyLocalFile(
   source: LocalFile, target: LocalFile, signal: AbortSignal,
@@ -1094,10 +1095,12 @@ function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDow
   const size = totalBytes ?? receivedBytes
   const unit = size >= 1024 ** 3 ? 'GB' : size >= 1024 ** 2 ? 'MB' : size >= 1024 ? 'KB' : 'B'
   const divisor = { GB: 1024 ** 3, MB: 1024 ** 2, KB: 1024, B: 1 }[unit]
-  const formatProgress = (bytes: number) => (bytes / divisor).toFixed(unit === 'B' ? 0 : 2) + unit
+  const formatProgress = (bytes: number) => (bytes / divisor).toFixed(unit === 'B' ? 0 : 2)
   const received = formatProgress(receivedBytes)
   const total = totalBytes === undefined ? undefined : formatProgress(totalBytes)
-  const value = total === undefined ? received : `${received} / ${total}`
+  // Reserve the final digit count so the whole line scales consistently on narrow screens.
+  const value = total === undefined ? `${received} ${unit}`
+    : `${received.padStart(total.length, '\u2007')} / ${total} ${unit}`
   return (
     <View
       style={styles.progress}
@@ -1109,14 +1112,12 @@ function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDow
         <View style={{ width: `${percent ?? 0}%`, height: '100%', backgroundColor: colors.progressDone ?? colors.primaryStrong ?? colors.primary }} />
       </View>
       <View style={styles.progressValues}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted, textAlign: 'right' }]}>
-          {received}
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted }]}>
+          {value}
         </Text>
-        {total !== undefined && <>
-          <Text style={[type.small, { color: colors.muted }]}> / </Text>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted }]}>{total}</Text>
+        {percent !== undefined && (
           <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressPercent, { color: colors.muted }]}>{percent}%</Text>
-        </>}
+        )}
       </View>
     </View>
   )
@@ -1239,8 +1240,8 @@ const styles = StyleSheet.create({
   progress: { width: '100%', gap: spacing.xs },
   progressTrack: { height: PROGRESS_TRACK_HEIGHT, borderRadius: PROGRESS_TRACK_HEIGHT / 2, overflow: 'hidden' },
   progressValues: { flexDirection: 'row', alignItems: 'center' },
-  progressNumber: { ...type.small, flex: 2, fontFamily: monoFontFamily },
-  progressPercent: { ...type.small, flex: 1, textAlign: 'right', fontFamily: monoFontFamily },
+  progressNumber: { ...type.small, flex: 4, fontFamily: progressFont },
+  progressPercent: { ...type.small, flex: 1, textAlign: 'right', fontFamily: progressFont },
   textContainer: { flex: 1 },
   textActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
   textAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },
