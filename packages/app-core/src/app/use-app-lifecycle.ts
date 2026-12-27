@@ -58,6 +58,7 @@ export function useAppLifecycle({
   const bootstrap = useAppStore(state => state.bootstrap)
   const setOffline = useAppStore(state => state.setOffline)
 
+  const startupAt = useRef(Date.now())
   const [bootstrapComplete, setBootstrapComplete] = useState(false)
   const [initialRouteChosen, setInitialRouteChosen] = useState(false)
   const didChooseInitialRoute = useRef(false)
@@ -70,10 +71,13 @@ export function useAppLifecycle({
   useEffect(() => {
     let active = true
     void hydrateBrowseMemory()
-    // bootPhase becomes ready before bootstrap's account wrapper finishes
-    // refreshing the device directory. Restore only after that refresh settles.
+    // An authenticated local pin can start a dial before bootstrap completes.
+    // Ambiguous targets and deep links wait for the full directory.
     void bootstrap().then(() => {
-      if (active) setBootstrapComplete(true)
+      if (active) {
+        connectionLog('startup', { bootstrapMs: Date.now() - startupAt.current })
+        setBootstrapComplete(true)
+      }
     })
     return () => {
       active = false
@@ -324,6 +328,7 @@ export function useAppLifecycle({
     bootPhase,
     browseReady,
     bootstrapComplete,
+    startupAt: startupAt.current,
     initialRouteChosen,
     didChooseInitialRoute,
   }

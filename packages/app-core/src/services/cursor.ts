@@ -67,6 +67,28 @@ export function normalizeAcpNativeTitle(backend: AgentBackend | undefined, title
   return next
 }
 
+function acpImageLimits() {
+  return {
+    maxImageBytes: 8 * 1024 * 1024,
+    maxImagesPerMessage: 4,
+    maxMessageImageBytes: 32 * 1024 * 1024,
+    maxImagePixels: 40_000_000,
+    maxImageDimension: 8192,
+    mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
+  }
+}
+
+export async function opencodeImageLimits(client: AgentAcpClient, signal: AbortSignal) {
+  if (typeof client.initialize !== 'function') return undefined
+  const result = await client.initialize({ backend: 'opencode' }, signal).catch(() => undefined)
+  if (!isRecord(result) || result.backend !== 'opencode' || !isRecord(result.capabilities)) return undefined
+  const types = result.capabilities.promptTypes
+  // Leave room for base64 expansion and the reply within OpenCode's 16 MiB history ceiling.
+  return Array.isArray(types) && types.includes('image')
+    ? { ...acpImageLimits(), maxMessageImageBytes: 8 * 1024 * 1024 }
+    : undefined
+}
+
 export function createAcpSession(input: {
   backend: AcpManagedBackend
   acpSessionId: string
@@ -90,14 +112,7 @@ export function createAcpSession(input: {
         backend: input.backend,
         permissions: acpPermissionsValue(),
         ...(supportsImages ? {
-          imageLimits: {
-            maxImageBytes: 8 * 1024 * 1024,
-            maxImagesPerMessage: 4,
-            maxMessageImageBytes: 32 * 1024 * 1024,
-            maxImagePixels: 40_000_000,
-            maxImageDimension: 8192,
-            mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
-          },
+          imageLimits: acpImageLimits(),
         } : {}),
       },
     },
@@ -618,7 +633,7 @@ export function mergeAcpHistoryAndLive(history: ChatItem[], live: ChatItem[]): C
 }
 
 /** Fold Host ACP transcript events into the Android chat projection. */
-export function foldAcpHistory(events: unknown[], sessionId: string): ChatItem[] {
+export function foldAcpHistory(events: unknown[], sessionId: string, cached?: readonly ChatItem[]): ChatItem[] {
   const entries: HistoryEntry[] = []
   for (const [index, value] of events.entries()) {
     if (!isRecord(value) || !isRecord(value.event)) continue
@@ -632,7 +647,20 @@ export function foldAcpHistory(events: unknown[], sessionId: string): ChatItem[]
     }
     entries.push({ event })
   }
-  return foldHistory(entries, sessionId, true)
+  const rows = foldHistory(entries, sessionId, true)
+  if (!sessionId.startsWith('opencode:') || !cached?.length) return rows
+  // A restarted Host no longer knows the outcome. Never match on text or position.
+  const outcomes = new Map<string, NonNullable<ChatMessage['turnEnd']>>()
+  for (const item of cached) {
+    if (item.kind === 'message' && item.role === 'assistant' && item.sessionId === sessionId
+      && item.acpMessageId && item.turnEnd) outcomes.set(item.acpMessageId, item.turnEnd)
+  }
+  if (!outcomes.size) return rows
+  return rows.map(row => {
+    if (row.kind !== 'message' || row.role !== 'assistant' || row.turnEnd || !row.acpMessageId) return row
+    const turnEnd = outcomes.get(row.acpMessageId)
+    return turnEnd ? { ...row, turnEnd } : row
+  })
 }
 
 function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Record<string, unknown>): ChatItem[] {

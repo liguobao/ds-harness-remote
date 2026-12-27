@@ -1,4 +1,4 @@
-import { BINARY_UPLOAD_CHUNK_BYTES, bytesToBase64, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
+import { BINARY_UPLOAD_CHUNK_BYTES, bytesToBase64, formatWorkspaceUploadBytes, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
 import type { ImageAttachmentLimits } from '../types'
 
 /**
@@ -564,7 +564,7 @@ export function isValidUtf8Text(text: string): boolean {
 }
 
 export function formatUploadLimit(bytes: number): string {
-  return bytes === 1024 ** 3 ? '1 GiB' : `${bytes / 1024 ** 2} MiB`
+  return formatWorkspaceUploadBytes(bytes)
 }
 
 export function formatFileBytes(bytes: number): string {

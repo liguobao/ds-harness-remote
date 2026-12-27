@@ -6,7 +6,7 @@ import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import { z } from 'zod'
 import { BINARY_UPLOAD_CHUNK_BYTES } from '@ds-harness-remote/protocol'
 
-type UploadFeatures = { binaryUpload?: boolean; memberRelayUpload?: boolean }
+type UploadFeatures = { binaryUpload?: boolean; memberRelayUpload?: boolean; maxUploadBytes?: number }
 const CHUNK = 64 * 1024
 
 type UploadClient = Pick<RemoteClientCore, 'rpc'> & Partial<Pick<RemoteClientCore, 'getStats'>>
@@ -66,7 +66,7 @@ async function uploadWorkspaceSource(client: UploadClient, sessionId: string, na
   const check = () => {
     signal.throwIfAborted()
     assertCurrent()
-    if (totalBytes > workspaceUploadMaxBytes(client.getStats?.().mode, features.memberRelayUpload)) throw new Error('UPLOAD_TRANSPORT_LIMIT')
+    if (totalBytes > workspaceUploadMaxBytes(client.getStats?.().mode, features.memberRelayUpload, features.maxUploadBytes)) throw new Error('UPLOAD_TRANSPORT_LIMIT')
   }
   const call = async (method: string, params: object) => {
     check()

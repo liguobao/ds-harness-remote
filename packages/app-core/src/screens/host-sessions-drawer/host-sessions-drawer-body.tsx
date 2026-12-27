@@ -311,7 +311,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const handleRefresh = useCallback(async () => {
     if (refreshing || store.busy !== undefined) return
     if (!store.connected) {
-      if (!store.devicesRefreshing) await refreshDevices()
+      if (!store.devicesRefreshing) await refreshDevices('force')
       return
     }
     setRefreshing(true)
@@ -786,7 +786,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   if (store.deviceId !== undefined && store.connectionError === store.error) {
                     void store.reconnect()
                   } else {
-                    void store.refreshDevices()
+                    void store.refreshDevices('force')
                   }
                 }
               : undefined}

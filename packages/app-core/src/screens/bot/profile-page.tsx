@@ -36,6 +36,7 @@ import {
   type BotState,
 } from '../../services/bot-catalog'
 import { useAppStore } from '../../state/store'
+import { CONTENT_MAX_WIDTH } from '../../ui/responsive'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { BotFloatingPopover, type BotPopoverAction } from './popover-menu'
@@ -306,6 +307,7 @@ export function BotProfilePage({
             { backgroundColor: canvasBg, transform: [{ translateX: slideAnim }] },
           ]}
         >
+          <View style={styles.pageColumn}>
           {/* Top Action Bar (`<` on left, `⚙` Settings + `•••` More on right, matching Figure 1) */}
           <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
             <Pressable
@@ -380,6 +382,7 @@ export function BotProfilePage({
               contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 36 }]}
               showsVerticalScrollIndicator={false}
             >
+              <View style={styles.scrollColumn}>
               {bot ? (
                 <BotDetailSections
                   bot={bot}
@@ -421,8 +424,10 @@ export function BotProfilePage({
                   perform={perform}
                 />
               ) : null}
+              </View>
             </ScrollView>
           )}
+          </View>
 
           {mountedSubPage !== null && (
             <BotProfileSubPageOverlay
@@ -501,6 +506,12 @@ const createProfileStyles = (colors: ThemeColors) =>
     page: {
       flex: 1,
     },
+    pageColumn: {
+      flex: 1,
+      width: '100%',
+      maxWidth: CONTENT_MAX_WIDTH,
+      alignSelf: 'center',
+    },
     subPage: {
       zIndex: 10,
     },
@@ -547,9 +558,11 @@ const createProfileStyles = (colors: ThemeColors) =>
       flex: 1,
     },
     scrollContent: {
+      alignItems: 'center',
       paddingHorizontal: 16,
       paddingTop: 6,
     },
+    scrollColumn: { width: '100%', maxWidth: CONTENT_MAX_WIDTH },
     heroCompactSection: {
       alignItems: 'center',
       paddingTop: 4,

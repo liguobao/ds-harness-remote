@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import ukUA from '../src/locales/uk-UA'
 import {
   applyLanguagePreference,
   getActiveLanguage,
@@ -25,4 +26,15 @@ it('resolves Portuguese system locales and keeps both catalogs in sync across pr
   expect(applyLanguagePreference('system')).toBe('fr-FR')
   expect(strings).toBe(messageCatalogs['fr-FR'])
   expect(remoteHostVisibilityStrings).toBe(remoteHostVisibilityCatalogs['fr-FR'])
+})
+
+it('selects Ukrainian one, few and many forms including teen exceptions', () => {
+  for (const format of [ukUA.chatProcess.toolCallCount, ukUA.chatProcess.failedCount]) {
+    const form = (count: number) => format(count).replace(/^\d+\s+/, '')
+    expect(new Set([form(1), form(2), form(5)]).size).toBe(3)
+    expect(form(21)).toBe(form(1))
+    expect(form(3)).toBe(form(2))
+    expect(form(22)).toBe(form(2))
+    expect(form(12)).toBe(form(5))
+  }
 })

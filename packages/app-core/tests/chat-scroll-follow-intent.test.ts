@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 // Regression guard for the chat list follow-intent state machine: drag/fling
 // direction, settle retries and `maintainVisibleContentPosition` at the end.
 // These are behavioural transitions, not presentation snapshots.
@@ -182,7 +183,7 @@ describe('chat scroll follow intent', () => {
   const originalRaf = globalThis.requestAnimationFrame
   const originalCaf = globalThis.cancelAnimationFrame
 
-  beforeEach(() => {
+  function prepareScroll() {
     vi.useFakeTimers()
     hookHarness.reset()
     nextRafId = 1
@@ -195,15 +196,32 @@ describe('chat scroll follow intent', () => {
     globalThis.cancelAnimationFrame = (id: number | null | undefined) => {
       if (typeof id === 'number') rafQueue.delete(id)
     }
-  })
+  }
 
-  afterEach(() => {
+  function restoreScroll() {
     ;(Platform as { OS: string }).OS = 'android'
     hookHarness.reset()
     vi.useRealTimers()
     globalThis.requestAnimationFrame = originalRaf
     globalThis.cancelAnimationFrame = originalCaf
-  })
+  }
+
+  beforeEach(prepareScroll)
+  afterEach(restoreScroll)
+
+  function scrollCases<T extends number | string | { platform: string; velocity: number }>(
+    rows: readonly T[], check: (row: T) => void,
+  ) {
+    return () => runScenarios(rows.map(row => ({
+      name: typeof row === 'object' ? `${row.platform} velocity ${row.velocity}` : String(row),
+      run: () => check(row),
+    })), () => {
+      restoreScroll()
+      prepareScroll()
+    })
+  }
+
+  const platforms = ['android', 'ios'] as const
 
   const flushRafs = () => {
     const callbacks = [...rafQueue.values()]
@@ -357,7 +375,7 @@ describe('chat scroll follow intent', () => {
     }
   })
 
-  it.each([2, 12])('keeps refreshes above a pinned Android window hidden until requested (%i rows)', count => {
+  it('keeps refreshes above a pinned Android window hidden until requested', scrollCases([2, 12], count => {
     const test = setup('refresh', 'android', count)
     const previous = test.state.displaySections
     test.prependPage(9)
@@ -370,7 +388,7 @@ describe('chat scroll follow intent', () => {
     test.read()
     flushRafs()
     expect(test.read().displaySections).toHaveLength(previous.length + 8)
-  })
+  }))
 
   it('restores the final Android drag offset against the same measured window during a switch', () => {
     const test = setup('reader')
@@ -409,7 +427,7 @@ describe('chat scroll follow intent', () => {
     }
   })
 
-  it.each(['android', 'ios'] as const)('falls back to the visible anchor for a changed or unsupported window on %s', platform => {
+  it('falls back to the visible anchor for a changed or unsupported window', scrollCases(platforms, platform => {
     const test = setup('other', platform)
     const entries = useBrowseMemory.getState().entries
     const sections = chatSections(makeMessages('changed', 20))
@@ -426,7 +444,7 @@ describe('chat scroll follow intent', () => {
     } finally {
       delete entries['scope:changed']
     }
-  })
+  }))
 
   it('keeps the measured short tail mounted on Android when its native anchor is released', () => {
     const test = setup('short')
@@ -443,7 +461,7 @@ describe('chat scroll follow intent', () => {
     expect(test.switchSession('next').initialNumToRender).toBe(2)
   })
 
-  it.each(['android', 'ios'] as const)('loads one page per user gesture including momentum on %s', platform => {
+  it('loads one page per user gesture including momentum', scrollCases(platforms, platform => {
     const test = setup('page', platform, 2)
     test.state.onListScroll(scrollEvent(0))
     test.state.onScrollBeginDrag(scrollEvent(0))
@@ -466,7 +484,7 @@ describe('chat scroll follow intent', () => {
     test.state.onScrollBeginDrag(scrollEvent(200))
     test.state.onListDragEnd(scrollEvent(0))
     expect(test.loadOlder).toHaveBeenCalledTimes(2)
-  })
+  }))
 
   it('expands hidden local sections before requesting another history page', () => {
     const test = setup('local-first', 'android', 6)
@@ -669,7 +687,7 @@ describe('chat scroll follow intent', () => {
     expect(test.switchSession('other').windowSize).toBe(3)
   })
 
-  it.each([10, 18])('keeps a measured Android tail after repeated bottom jumps with %i rows', count => {
+  it('keeps a measured Android tail after repeated bottom jumps', scrollCases([10, 18], count => {
     const test = setup('bottom-loop', 'android', count)
     test.state.showOlder(test.loadOlder)
     test.read()
@@ -705,9 +723,9 @@ describe('chat scroll follow intent', () => {
       expect(test.loadOlder).not.toHaveBeenCalled()
     }
     expect(test.switchSession('next').initialNumToRender).toBe(2)
-  })
+  }))
 
-  it.each(['android', 'ios'] as const)('does not retain an extra batch for isolated height drops on %s', platform => {
+  it('does not retain an extra batch for isolated height drops', scrollCases(platforms, platform => {
     const test = setup('isolated', platform, 2)
     const list = test.appendMessage()
     for (let i = 0; i < 2; i++) {
@@ -717,7 +735,7 @@ describe('chat scroll follow intent', () => {
       if (platform === 'android') vi.advanceTimersByTime(1500)
     }
     expect(test.read().initialNumToRender).toBe(2)
-  })
+  }))
 
   it('does not widen the render window or scroll during an Android drag', () => {
     const test = setup('drag-shrink')
@@ -731,7 +749,7 @@ describe('chat scroll follow intent', () => {
     expect(test.scrollCalls()).toBe(0)
   })
 
-  it.each(['android', 'ios'] as const)('bounds repeated pinned remeasurements on %s', platform => {
+  it('bounds repeated pinned remeasurements', scrollCases(platforms, platform => {
     const test = setup('repeated-shrink', platform)
     const list = test.appendMessage()
     for (let i = 0; i < 6; i++) {
@@ -741,7 +759,7 @@ describe('chat scroll follow intent', () => {
     }
     expect(test.read().windowSize).toBe(platform === 'android' ? 9 : 3)
     expect(test.read().awayFromLatest).toBe(false)
-  })
+  }))
 
   it('bounds bottom-settle retries and only the real end refills the budget', () => {
     const test = setup('sess-retry-budget')
@@ -938,7 +956,7 @@ describe('chat scroll follow intent', () => {
     { platform: 'ios' as const, velocity: 1 },
   ]
 
-  it.each(graceCases)('keeps streaming and layout updates from scrolling during drag-to-momentum grace on $platform at velocity $velocity', ({ platform, velocity }) => {
+  it('suppresses streaming and layout scrolls during drag-to-momentum grace', scrollCases(graceCases, ({ platform, velocity }) => {
     const test = setup('grace-updates', platform)
     test.clearScrollCalls()
     test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET - 200))
@@ -969,9 +987,9 @@ describe('chat scroll follow intent', () => {
     test.state.onListContentSizeChange(400, CONTENT_HEIGHT + 500)
     flushScroll(test.render)
     expect(test.scrollCalls()).toBeGreaterThan(0)
-  })
+  }))
 
-  it.each(graceCases)('settles at 120ms when edge release has no momentum on $platform at velocity $velocity', ({ platform, velocity }) => {
+  it('settles at 120ms when edge release has no momentum', scrollCases(graceCases, ({ platform, velocity }) => {
     const test = setup('grace-no-momentum', platform)
     test.state.onListScroll(scrollEvent(MAX_OFFSET - 260))
     test.clearScrollCalls()
@@ -990,9 +1008,9 @@ describe('chat scroll follow intent', () => {
     test.appendMessage()
     flushScroll(test.render)
     expect(test.scrollCalls()).toBeGreaterThan(0)
-  })
+  }))
 
-  it.each(graceCases)('lets send supersede drag grace and keeps following past its old deadline on $platform at velocity $velocity', ({ platform, velocity }) => {
+  it('keeps following after send supersedes the drag grace deadline', scrollCases(graceCases, ({ platform, velocity }) => {
     const test = setup('grace-send', platform)
     test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
     test.state.onListScroll(scrollEvent(MAX_OFFSET - 300))
@@ -1014,7 +1032,7 @@ describe('chat scroll follow intent', () => {
     test.appendMessage()
     flushScroll(test.render)
     expect(test.scrollCalls()).toBeGreaterThan(0)
-  })
+  }))
 
   it('ignores an already queued drag fallback after send changes the scroll intent', () => {
     const test = setup('grace-stale-intent')

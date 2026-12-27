@@ -449,9 +449,9 @@ describe('compact sidebar entry rendering', () => {
 
         expect(portal).toHaveBeenCalledTimes(1)
         expect(portal.mock.calls[0]![1]).toBe(row.children[0])
-        expect(portal.mock.calls[0]![0]).toMatchObject({ props: { className: 'dshRemoteAccountEntry' } })
+        expect(findElement(portal.mock.calls[0]![0], node => node.type === 'button')?.props.onClick).toBeTypeOf('function')
         expect(rendered).toEqual({ children: portal.mock.calls[0]![0], container: row.children[0] })
-        expect(findElement(tree, node => String(node?.props?.className ?? '').includes('dshRemoteSidebarEntry'))).toBeNull()
+        expect(findElement(tree, node => node === entry.props.fallback)).toBeNull()
         unmount()
       },
     }])
@@ -602,13 +602,13 @@ describe('compact sidebar entry rendering', () => {
         entry.type(entryProps)
 
         expect(portal).toHaveBeenCalledTimes(1)
-        const portalled = portal.mock.calls[0]![0] as { props: { ref?: unknown; className: string }; children?: unknown[] }
+        const portalled = portal.mock.calls[0]![0] as { props: { ref?: unknown } }
         expect(portalled.props.ref).toBeUndefined()
-        expect(portalled.props.className).toContain('isWide')
-        expect(portalled.props.className).toContain('isActive')
-        expect(portalled.props.className).toContain('isAccountRow')
-        expect(findElement(portalled, node => node?.props?.className === 'dshRemoteSidebarLabel')).toBeTruthy()
-        expect(findElement(portalled, node => node?.props?.className === 'dshRemoteExitLink')).toBeTruthy()
+        expect(findElement(portalled, node => node.type === 'span' && node.children.includes('activeRemote'))).toBeTruthy()
+        const exit = findElement(portalled, node => node.type === 'button' && node.children.includes('exitRemote'))
+        expect(exit.props.disabled).toBe(false)
+        exit.props.onClick()
+        expect(props.control).toHaveBeenCalledWith('mode.set', { mode: 'local' })
         unmount()
       },
     }])

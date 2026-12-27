@@ -814,7 +814,7 @@ export function SettingsScreen({
       {splitNav ? wideSettings : (
       <BlurHeaderFrame header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : onBack} />}>
         <Screen>
-          <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
+          <View style={[styles.contentColumn, { maxWidth: contentMaxWidth }]}>
             <SectionTitle>{zhCN.settings.general}</SectionTitle>
             <GroupCard>
               <GroupRow
@@ -962,8 +962,6 @@ function languageOptions(): Array<{ value: LanguagePreference; name: string }> {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     flex: { flex: 1, backgroundColor: colors.background },
-    // Reading cap for wide landscape tablets; the live width style is applied by
-    // the screens that opt in (portrait phones never exceed the cap).
     contentColumn: { width: '100%', alignSelf: 'center' },
     settingsSplit: { flex: 1, flexDirection: 'row' },
     settingsSidebar: { width: 300, borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },

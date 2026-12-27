@@ -270,9 +270,11 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteModelShareSetting .dshRemoteAcpRowInfo>.dshRemoteAcpName { max-width: 100%; }
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
+    .dshRemoteBorrowRow .dshRemoteAcpRowMain { min-height: 28px; }
+    .dshRemoteBorrowRow .dshRemoteAcpActionBtn.isPlaceholder { visibility: hidden; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
-      grid-template-columns: 140px minmax(64px, max-content) minmax(0, 1fr);
+      grid-template-columns: 240px minmax(64px, max-content) minmax(0, 1fr);
       gap: 12px;
     }
     .dshRemoteBorrowRow + .dshRemoteBorrowRow,
@@ -637,7 +639,9 @@ export function installStyle(clientModuleId: string): () => void {
       background:var(--dsw-alias-interactive-bg-hover); box-shadow:inset 3px 0 0 var(--dsw-alias-label-primary);
     }
     .dshRemoteWorkspaceIcon { grid-row:1/3; align-self:center; width:22px; height:22px; object-fit:contain; border-radius:6px }
-    .dshRemoteWorkspaceIcon:not(.isGpt) { box-sizing:border-box; padding:2px; background:color-mix(in srgb,var(--dsw-alias-label-secondary) 65%,var(--dsw-alias-bg-base)) }
+    .dshRemoteWorkspaceIcon.isBrand { border-radius:0; color:var(--dsw-alias-label-primary) }
+    .dshRemoteWorkspaceIcon.isHarness { color:#7188ff }
+    .dshRemoteWorkspaceIcon.isCodex { color:#a391ed }
     .dshRemoteDirectoryList>button>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500 }
     .dshRemoteDirectoryList>button>small { display:flex; gap:4px; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:13px }
     .dshRemotePathTail { overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left }
@@ -674,33 +678,34 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteOpenBar>button,.dshRemoteEnable>button{min-height:40px;flex:0 0 auto;border:0;border-radius:8px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);padding:8px 16px;cursor:pointer}.dshRemoteOpenBar>button:disabled,.dshRemoteEnable>button:disabled{opacity:.5;cursor:default}',
     `
       .dshRemoteEnable,.dshRemoteInlineSignIn {
-        box-sizing:border-box; width:min(440px,calc(100% - 32px)); min-width:0; margin:0 auto;
+        box-sizing:border-box; width:min(760px,calc(100% - 32px)); min-width:0; margin:0 auto; container-type:inline-size;
         display:flex; flex-direction:column; flex:none; gap:10px; line-height:1.5; overflow-wrap:anywhere;
       }
       .dshRemoteInlineSignIn { margin-bottom:24px; }
-      .dshRemoteLoginHeading { text-align:center; font-size:14px; }
-      .dshRemoteLoginHeading>a { display:inline-flex; flex-wrap:wrap; justify-content:center; gap:2px 6px; color:inherit; text-decoration:none; }
-      .dshRemoteLoginHeading>a>span { color:var(--dsw-alias-label-secondary); }
+      .dshRemoteLoginHeading { max-width:480px; margin-inline:auto; color:var(--dsw-alias-label-primary); font-weight:700; text-align:center; font-size:14px; }
+      .dshRemoteLoginHeading>a { color:inherit; font-weight:inherit; text-decoration:none; }
       .dshRemoteLoginHeading>a:hover { text-decoration:underline; text-underline-offset:3px; }
       .dshRemoteLoginTabs,.dshRemoteLoginContent { width:min(400px,calc(100% - 32px)); margin-inline:auto; }
       .dshRemoteEnable>.dshRemoteLoginTabs,.dshRemoteEnable>.dshRemoteLoginContent,
-      .dshRemoteInlineSignIn>.dshRemoteLoginTabs,.dshRemoteInlineSignIn>.dshRemoteLoginContent { width:100%; }
+      .dshRemoteInlineSignIn>.dshRemoteLoginTabs,.dshRemoteInlineSignIn>.dshRemoteLoginContent { width:min(480px,100%); }
       .dshRemoteLoginTabs { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--dsw-alias-border-l2); }
       .dshRemoteLoginTabs>button {
         min-width:0; flex:1 0 auto; max-width:100%; min-height:38px; padding:6px 10px; border:0; border-radius:6px 6px 0 0;
-        background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:13px; cursor:pointer;
+        background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:13px; font-weight:600; cursor:pointer;
       }
       .dshRemoteLoginTabs>button:hover:not(:disabled) { color:var(--dsw-alias-label-primary); background-color:var(--dsw-alias-interactive-bg-hover); }
       .dshRemoteLoginTabs>button.isActive { color:var(--dsw-alias-label-primary); font-weight:600; background-image:linear-gradient(var(--dsw-alias-brand-primary) 0 0); background-size:100% 2px; background-position:bottom; background-repeat:no-repeat; }
       .dshRemoteLoginTabs>button:disabled { cursor:default; }
       .dshRemoteLoginTabs>button:only-child { flex:none; padding-inline:0; text-align:start; }
       .dshRemoteLoginContent {
-        display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
-        box-sizing:border-box; min-height:360px; padding:12px 0; font-size:13px; text-align:center;
+        display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:14px;
+        overflow:auto; scrollbar-gutter:stable both-edges; overscroll-behavior:contain;
+        box-sizing:border-box; height:338px; min-height:338px; padding:12px 0 0; font-size:13px; text-align:center;
       }
-      .dshRemoteLoginHeading+.dshRemoteLoginContent,.dshRemoteInlineSignIn>.dshRemoteLoginContent:first-child { min-height:409px; }
-      .dshRemoteLoginContent:has(.dshRemoteClientLogin) { justify-content:flex-start; align-items:stretch; min-height:0; padding-block:18px 12px; text-align:start; }
-      .dshRemoteLoginContent:has(.dshRemotePairing) { justify-content:flex-start; align-items:stretch; min-height:0; }
+      .dshRemoteLoginContent>* { flex-shrink:0; }
+      .dshRemoteLoginHeading+.dshRemoteLoginContent,.dshRemoteInlineSignIn>.dshRemoteLoginContent:first-child { height:387px; min-height:387px; }
+      .dshRemoteLoginContent:has(.dshRemoteClientLogin) { justify-content:flex-start; align-items:stretch; text-align:start; }
+      .dshRemoteLoginContent:has(.dshRemoteQrOpen,.dshRemoteQrPlaceholder,.dshRemotePairingQr) { justify-content:flex-start; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p { justify-content:flex-start; }
       .dshRemoteLoginContent>[role=tabpanel] { width:100%; min-width:0; }
       .dshRemoteLoginContent p { margin:0; line-height:1.5; }
@@ -746,25 +751,43 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteQrLogin p,.dshRemotePairingCodeWarning,.dshRemotePairingInstructions>span+span { color:var(--dsw-alias-label-secondary); }
       .dshRemoteQrLogin p.dshRemoteError { color:var(--dsw-alias-state-error-primary); }
       .dshRemoteLoginContent .dshRemoteLoginProgress { font-size:13px; }
-      .dshRemoteServiceAddress { display:flex; align-items:center; justify-content:center; gap:6px; min-height:36px; font-size:13px; color:var(--dsw-alias-label-secondary); }
-      .dshRemoteServiceAddress>span { flex-shrink:0; max-width:65%; }
-      .dshRemoteServiceAddress>a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:inherit; text-decoration:none; }
-      .dshRemoteServiceAddress>a:hover { color:var(--dsw-alias-label-primary); text-decoration:underline; }
-      .dshRemoteServiceAddressEdit { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; border:0; border-radius:6px; background:transparent; color:inherit; cursor:pointer; }
-      .dshRemoteServiceAddress:has(form) { flex-direction:column; align-items:stretch; }
-      .dshRemoteServiceAddress:has(form)>span { max-width:none; }
-      .dshRemoteLoginServer { margin:0; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
-      .dshRemoteLoginServer>input { flex:1 1 180px; min-height:36px; }
-      @media(max-width:480px) {
-        .dshRemoteLoginServer>input { flex-basis:100%; }
-        .dshRemoteLoginServer button { flex:1 1 auto; }
+      .dshRemoteServiceAddress {
+        display:grid; grid-template-columns:minmax(0,1fr) auto 146px 32px minmax(0,1fr); align-items:center; column-gap:6px; min-height:36px;
+        font-size:13px; font-weight:400; line-height:20px; color:var(--dsw-alias-label-secondary);
       }
-      .dshRemoteLoginServer button { padding:6px 10px; min-height:36px; border:1px solid var(--dsw-alias-border-l2); border-radius:8px; color:var(--dsw-alias-label-primary); background:transparent; font:inherit; cursor:pointer; }
+      .dshRemoteServiceAddress>span { grid-column:2; text-align:end; }
+      .dshRemoteServiceAddress>a,.dshRemoteLoginServer>input {
+        box-sizing:border-box; width:100%; min-width:0; padding:0 6px; border:1px solid transparent;
+      }
+      .dshRemoteServiceAddress>a { overflow-wrap:anywhere; color:inherit; text-decoration:none; }
+      .dshRemoteServiceAddress>a:hover { color:var(--dsw-alias-label-primary); text-decoration:underline; }
+      .dshRemoteLoginServer { display:contents; font:inherit; }
+      .dshRemoteLoginServer>input { height:30px; min-height:30px; font:inherit; border-color:var(--dsw-alias-border-l2); border-radius:6px; }
+      .dshRemoteServiceAddress .dshRemoteLoginServer>input:focus-visible {
+        outline:1px solid var(--dsw-alias-label-secondary); outline-offset:-1px;
+      }
+      .dshRemoteLoginServerActions { grid-column:4/-1; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+      .dshRemoteServiceAddress button {
+        display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:30px;
+        padding:4px 6px; border:1px solid var(--dsw-alias-border-l2); border-radius:7px;
+        color:inherit; background:transparent; font:inherit; cursor:pointer;
+      }
+      .dshRemoteServiceAddress .dshRemoteServiceAddressEdit { width:32px; height:30px; padding:0; border:0; background:transparent; }
       .dshRemoteServiceAddress button:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); }
+      .dshRemoteLoginServer button[type=submit]:enabled { color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-3); }
+      @container (min-width:480px) and (max-width:550px) {
+        .dshRemoteLoginServerActions { gap:4px; }
+        .dshRemoteLoginServer button { padding-inline:3px; font-size:12px; }
+      }
+      @container (max-width:479px) {
+        .dshRemoteServiceAddress { grid-template-columns:1fr fit-content(35%) minmax(0,146px) 32px 1fr; row-gap:6px; }
+        .dshRemoteLoginServerActions { grid-column:1/-1; justify-content:center; }
+      }
       .dshRemotePairingHeading,.dshRemotePairingQrActions,.dshRemotePairingActions,.dshRemotePairingCodeActions {
         display:flex; align-items:center; justify-content:center; gap:6px 12px; flex-wrap:wrap; max-width:100%;
       }
       .dshRemotePairingActions:empty { display:none; }
+      .dshRemotePairing:has(.dshRemotePairingQrActions) { gap:3px; }
       .dshRemotePairingQrActions { min-height:36px; }
       .dshRemotePairingCountdown { font-size:12px; font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-secondary); }
       .dshRemotePairingInstructions,.dshRemotePairingIdentity { display:grid; gap:4px; min-width:0; max-width:100%; }
@@ -817,7 +840,7 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteHostToolbar .dshRemoteConnectedMenu>button { color:var(--dsh-remote-status-ok); font-size:12px; }
       .dshRemoteHostToolbar .dshRemoteConnectedMenu>button:disabled { color:var(--dsw-alias-label-secondary); text-decoration:none; }
       .dshRemoteHostList {
-        --host-row-height:64px;
+        --host-row-height:52px; container:host-list / inline-size;
         display:flex; flex-direction:column; box-sizing:border-box; max-height:calc(5 * var(--host-row-height) + 2px); padding-block:0;
         border:1px solid var(--dsw-alias-border-l2); border-radius:14px; background:var(--dsw-alias-bg-layer-1);
         overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:auto;
@@ -830,9 +853,11 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteHostList>button {
         position:relative; width:100%; min-height:var(--host-row-height); flex:0 0 auto; box-sizing:border-box;
         display:flex; align-items:center; justify-content:space-between; gap:12px;
-        padding:11px 8px; border:0; border-inline:8px solid transparent; border-radius:0;
-        background:transparent padding-box; text-align:left; cursor:pointer; overflow-wrap:anywhere;
+        padding:11px 16px; border:0; border-radius:0;
+        background:transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere;
       }
+      .dshRemoteHostList>button:first-child { border-start-start-radius:13px; border-start-end-radius:13px; }
+      .dshRemoteHostList>button:last-child { border-end-start-radius:13px; border-end-end-radius:13px; }
       .dshRemoteHostList>button+button::before {
         content:''; position:absolute; inset-inline:0; top:0; height:1px; background:var(--dsw-alias-border-l2);
       }
@@ -846,6 +871,23 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteHostList>button>span { min-width:0; display:flex; flex-direction:column; gap:1px; }
       .dshRemoteHostList>button strong { font-size:14px; font-weight:500; line-height:22px; }
       .dshRemoteHostList>button small { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:18px; }
+      .dshRemoteHostList>button>.dshRemoteHostDetails {
+        flex:1; display:grid; grid-template-columns:minmax(0,1fr) 8ch 20ch 15ch; align-items:center; gap:12px;
+        container:host-details / inline-size;
+      }
+      .dshRemoteHostDetails>strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .dshRemoteHostMetadata { display:contents; font-variant-numeric:tabular-nums; }
+      .dshRemoteHostMetadata>span { min-width:0; }
+      .dshRemoteHostPluginVersion { display:flex; align-items:center; gap:5px; }
+      .dshRemoteHostUpdate { flex:none; font-weight:600; }
+      @container host-list (max-width:680px) {
+        .dshRemoteHostList>button>.dshRemoteHostDetails { display:flex; align-items:stretch; gap:2px; }
+        .dshRemoteHostMetadata { display:grid; grid-template-columns:8ch minmax(0,21ch) minmax(0,1fr); gap:2px 12px; }
+      }
+      @container host-details (max-width:360px) {
+        .dshRemoteHostMetadata { grid-template-columns:minmax(0,1fr); }
+        .dshRemoteHostMetadata>span:empty { display:none; }
+      }
       .dshRemoteHostList>button>small {
         flex:0 0 auto; min-width:52px; max-width:45%; display:inline-flex; align-items:center; justify-content:flex-end;
         gap:6px; text-align:end; white-space:nowrap;
@@ -873,22 +915,14 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteClientRow .dshRemoteClientOnline { color:var(--dsh-remote-status-ok); }
       .dshRemoteClientOnline::before { background:var(--dsw-alias-state-success-primary); }
 
-      .dshRemoteEnable,.dshRemoteInlineSignIn { width:min(480px,calc(100% - 32px)); }
-      .dshRemoteLoginHeading { color:var(--dsw-alias-label-primary); font-weight:700; text-align:center; font-size:14px; }
-      .dshRemoteLoginHeading>a { color:inherit; font-weight:inherit; }
-      .dshRemoteLoginHeading>a>strong { font-weight:700; }
-      .dshRemoteLoginHeading>a>span { color:inherit; font-weight:inherit; font-size:inherit; }
       .dshRemoteLoginTabs:has(>button:only-child) { justify-content:center; border-bottom-color:transparent; }
       .dshRemoteLoginTabs>button:only-child { flex:none; padding-inline:10px; justify-content:center; text-align:center; }
       .dshRemoteLoginTabs>button:only-child.isActive { background-image:none; }
       .dshRemoteLoginContent>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
       .dshRemoteLoginContent>p.dshRemoteLoginFailure { flex-direction:column; gap:10px; }
       .dshRemoteLoginContent:has(.dshRemoteClientLogin)>p.dshRemoteLoginNote { justify-content:center; text-align:center; }
-      .dshRemoteLoginContent:has(.dshRemoteClientLogin) {
-        justify-content:flex-start; align-items:stretch; min-height:360px; padding-block:18px 12px; text-align:start;
-      }
       .dshRemoteEnable.isSinglePassword>.dshRemoteLoginContent,
-      .dshRemoteInlineSignIn.isSinglePassword>.dshRemoteLoginContent { min-height:0; padding-block:10px 6px; }
+      .dshRemoteInlineSignIn.isSinglePassword>.dshRemoteLoginContent { height:auto; min-height:0; padding-block:10px 6px; }
       .dshRemoteClientLogin>input[autocomplete=one-time-code]+button {
         background:var(--dsw-alias-label-primary); border:0; color:var(--dsw-alias-bg-layer-1);
       }
@@ -907,13 +941,6 @@ export function installStyle(clientModuleId: string): () => void {
       }
       .dshRemoteQrReload { display:flex; flex-direction:column; align-items:center; gap:12px; width:100%; }
       .dshRemoteQrReload>p { margin:0; color:var(--dsw-alias-state-error-primary); font-size:13px; line-height:1.5; text-align:center; }
-
-      .dshRemoteServiceAddress { flex-wrap:wrap; row-gap:2px; min-height:36px; height:auto; }
-      .dshRemoteServiceAddress>span { flex:0 1 auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-      .dshRemoteServiceAddress>a {
-        flex:0 1 auto; min-width:0; max-width:100%; overflow:visible; text-overflow:clip; white-space:normal;
-        overflow-wrap:anywhere; word-break:break-word;
-      }
 
       .dshRemotePairing:has(.dshRemotePairingIdentity) .dshRemotePairingActions,
       .dshRemotePairingCodeActions {

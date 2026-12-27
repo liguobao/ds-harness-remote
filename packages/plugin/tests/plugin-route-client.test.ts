@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, onTestFinished, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { registerControlRoute, type HostWebServerLike } from '../src/control-route.js'
 import { createLanWebProbe } from '../src/client/lan-web.js'
@@ -19,14 +19,17 @@ describe('browser plugin route authority', () => {
   it('skips LAN detection on desktop or non-LAN locations without throwing', async () => {
     const fetchStub = vi.fn<typeof fetch>()
     await runScenarios([
-      { name: 'desktop query string URL', location: 'http://127.0.0.1:3080/?dshDesktop=1' },
-      { name: 'desktop query partial Location', location: { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:3080', search: '?dshDesktop=1' } },
-      { name: 'desktop shell bridge without query', location: 'http://127.0.0.1:3080/session/1', desktop: true },
+      { name: 'IPv4 loopback', location: 'http://127.0.0.1:3080/' },
+      { name: 'IPv4 loopback alias', location: 'http://127.0.0.2:3080/' },
+      { name: 'IPv6 loopback', location: 'http://[::1]:3080/' },
+      { name: 'desktop query string URL', location: 'http://192.168.1.20:3080/?dshDesktop=1' },
+      { name: 'desktop query partial Location', location: { protocol: 'http:', hostname: '192.168.1.20', origin: 'http://192.168.1.20:3080', search: '?dshDesktop=1' } },
+      { name: 'desktop shell bridge without query', location: 'http://192.168.1.20:3080/session/1', desktop: true },
       { name: 'partial Location without href on hostname', location: { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:3000' } },
-      { name: 'HTTPS IP origin', location: 'https://127.0.0.1:3080/' },
+      { name: 'HTTPS IP origin', location: 'https://192.168.1.20:3080/' },
       { name: 'undefined location', location: undefined },
       { name: 'malformed URL string', location: 'not-a-url' },
-      { name: 'partial Location with empty origin', location: { protocol: 'http:', hostname: '127.0.0.1', origin: '' } },
+      { name: 'partial Location with empty origin', location: { protocol: 'http:', hostname: '192.168.1.20', origin: '' } },
     ].map(row => ({
       name: row.name,
       run: async () => {
@@ -73,7 +76,7 @@ describe('browser plugin route authority', () => {
             ? status()
             : fetch(input instanceof Request ? input : new URL(String(input), host.baseUrl), init)
         const browser = createPluginRouteFetch(original, host.baseUrl, {
-          isLanWeb: createLanWebProbe(original, host.baseUrl),
+          isLanWeb: createLanWebProbe(original, 'http://192.168.1.20:3080/'),
         })
         const request = () => browser('api/bot', { method: 'POST', body: '{}' })
 
@@ -110,7 +113,7 @@ describe('browser plugin route authority', () => {
             ? status()
             : fetch(input instanceof Request ? input : new URL(String(input), host.baseUrl), init))
         const wrapped = createPluginRouteFetch(original, host.baseUrl, {
-          isLanWeb: createLanWebProbe(original, host.baseUrl),
+          isLanWeb: createLanWebProbe(original, 'http://192.168.1.20:3080/'),
         })
         const request = () => wrapped('api/bot', { method: 'POST', body: '{}' })
 
@@ -148,7 +151,11 @@ describe('browser plugin route authority', () => {
     expect(original).toHaveBeenCalledTimes(3)
   })
 
-  it('shares a successful LAN probe and sends Bot requests through the original fetch', async () => {
+  it('verifies a loopback LAN lease before sending Bot requests through the original fetch', async () => {
+    const navigation = vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      Object.assign(new PerformanceMark('navigation'), { serverTiming: [{ name: 'dsh-lan' }] }),
+    ])
+    onTestFinished(() => navigation.mockRestore())
     let release!: (response: Response) => void
     const pending = new Promise<Response>(resolve => { release = resolve })
     const status = vi.fn(async () => pending)

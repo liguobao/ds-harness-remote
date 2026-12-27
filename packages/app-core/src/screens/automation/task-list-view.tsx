@@ -200,6 +200,7 @@ export function TaskListView({
             />
           }
         >
+          <View style={styles.contentColumn}>
           <View style={styles.listCard}>
             {rows.map((task, index) => {
               const nextRun = formatNextRun(task.scheduledAt, language)
@@ -241,6 +242,7 @@ export function TaskListView({
                 </Pressable>
               )
             })}
+          </View>
           </View>
         </ScrollView>
       )}

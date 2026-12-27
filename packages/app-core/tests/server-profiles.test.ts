@@ -399,7 +399,7 @@ describe('multi-server profiles', () => {
     }
     const legacyUrl = 'https://legacy-delete.example.com'
     const legacyCreds = makeCreds(legacyUrl, legacyIdentity.deviceId, 'legacy-user')
-    const listDevices = vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    const deviceDirectory = vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({ items: [], unavailableDeviceIds: [] })
 
     mem.secure.set('dshremote.server.v1', JSON.stringify({ baseUrl: legacyUrl, account: 'legacy-user', loginMethod: 'password' }))
     mem.secure.set('dshremote.identity.v1', JSON.stringify(legacyIdentity))
@@ -409,7 +409,7 @@ describe('multi-server profiles', () => {
     await firstStore.get().bootstrap()
     expect(firstStore.get().serverProfiles).toHaveLength(1)
     const migratedId = firstStore.get().serverProfiles[0]!.id
-    listDevices.mockClear()
+    deviceDirectory.mockClear()
 
     expect(await firstStore.get().deleteServerProfile(migratedId)).toBe(true)
     expect(firstStore.get().serverProfiles).toEqual([])
@@ -423,7 +423,7 @@ describe('multi-server profiles', () => {
     expect(restartedStore.get().config).toBeUndefined()
     expect(restartedStore.get().account).toBeUndefined()
     expect(await loadDeviceCredentials(legacyUrl, legacyIdentity.deviceId)).toBeUndefined()
-    expect(listDevices).not.toHaveBeenCalled()
+    expect(deviceDirectory).not.toHaveBeenCalled()
   })
 
   it('clears all account-private profile data on signOut so a subsequent account never inherits it', async () => {
@@ -514,21 +514,9 @@ describe('multi-server profiles', () => {
   it('refreshes devices after deleting the active server and falling back to an authenticated profile', async () => {
     vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
     const hostB = makeHost('host-b', 'Mac B')
-    const listDevices = vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([
-      { ...hostB, trusted: false },
-    ])
-    vi.spyOn(RemoteServerApi.prototype, 'deviceFor').mockResolvedValue({
-      deviceId: hostB.deviceId,
-      name: hostB.name,
-      platform: hostB.platform,
-      role: 'host',
-      identityKey: hostB.identityKey,
-      membershipId: hostB.membershipId,
-      online: true,
-    } as never)
-    vi.spyOn(RemoteServerApi.prototype, 'getPresence').mockResolvedValue({
-      deviceId: hostB.deviceId,
-      online: true,
+    const deviceDirectory = vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({
+      items: [{ ...hostB, trusted: false }],
+      unavailableDeviceIds: [],
     })
     const { store } = createStore()
     await store.get().bootstrap()
@@ -541,17 +529,17 @@ describe('multi-server profiles', () => {
     await saveProfileCredentials(pB.id, makeCreds(pB.baseUrl, idB.deviceId, 'bob'))
 
     expect(await store.get().switchServerProfile(pA.id)).toBe('switched')
-    listDevices.mockClear()
+    deviceDirectory.mockClear()
 
     expect(await store.get().deleteServerProfile(pA.id)).toBe(true)
     expect(store.get().activeServerProfileId).toBe(pB.id)
-    expect(listDevices).toHaveBeenCalledTimes(1)
+    expect(deviceDirectory).toHaveBeenCalledTimes(1)
     expect(store.get().devices.map(d => d.deviceId)).toEqual(['host-b'])
   })
 
   it('returns reauth from switchServerProfile when target credentials are revoked by the server', async () => {
     vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
-    const listDevices = vi.spyOn(RemoteServerApi.prototype, 'listDevices')
+    const deviceDirectory = vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory')
     const { store } = createStore()
     await store.get().bootstrap()
 
@@ -562,10 +550,10 @@ describe('multi-server profiles', () => {
     await saveProfileCredentials(pA.id, makeCreds(pA.baseUrl, idA.deviceId, 'alice'))
     await saveProfileCredentials(pB.id, makeCreds(pB.baseUrl, idB.deviceId, 'bob'))
 
-    listDevices.mockResolvedValueOnce([])
+    deviceDirectory.mockResolvedValueOnce({ items: [], unavailableDeviceIds: [] })
     expect(await store.get().switchServerProfile(pA.id)).toBe('switched')
 
-    listDevices.mockRejectedValueOnce(Object.assign(new Error('revoked'), { code: 'AUTH_INVALID' }))
+    deviceDirectory.mockRejectedValueOnce(Object.assign(new Error('revoked'), { code: 'AUTH_INVALID' }))
     expect(await store.get().switchServerProfile(pB.id)).toBe('reauth')
     expect(store.get().reauthRequired).toBe(true)
     expect(store.get().activeServerProfileId).toBe(pB.id)
@@ -622,7 +610,7 @@ describe('multi-server profiles', () => {
       isAdmin: false,
     })
     vi.spyOn(RemoteServerApi.prototype, 'registerDevice').mockImplementation(async () => tokenPair())
-    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({ items: [], unavailableDeviceIds: [] })
 
     const { store } = createStore()
     await store.get().bootstrap()
@@ -647,19 +635,9 @@ describe('multi-server profiles', () => {
   it('keeps memory and persisted state consistent when cleanup fails after deleting active profile', async () => {
     vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
     const hostB = makeHost('host-b', 'Mac B')
-    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([{ ...hostB, trusted: false }])
-    vi.spyOn(RemoteServerApi.prototype, 'deviceFor').mockResolvedValue({
-      deviceId: hostB.deviceId,
-      name: hostB.name,
-      platform: hostB.platform,
-      role: 'host',
-      identityKey: hostB.identityKey,
-      membershipId: hostB.membershipId,
-      online: true,
-    } as never)
-    vi.spyOn(RemoteServerApi.prototype, 'getPresence').mockResolvedValue({
-      deviceId: hostB.deviceId,
-      online: true,
+    vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({
+      items: [{ ...hostB, trusted: false }],
+      unavailableDeviceIds: [],
     })
 
     const { store } = createStore()
@@ -687,7 +665,7 @@ describe('multi-server profiles', () => {
 
   it('retains failed deleted profile IDs so clearLocalData and restart retry clean up leftover credentials', async () => {
     vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
-    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({ items: [], unavailableDeviceIds: [] })
 
     const { store } = createStore()
     await store.get().bootstrap()
@@ -754,7 +732,7 @@ describe('multi-server profiles', () => {
       isAdmin: false,
     })
     vi.spyOn(RemoteServerApi.prototype, 'registerDevice').mockImplementation(async () => tokenPair())
-    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({ items: [], unavailableDeviceIds: [] })
 
     const { store } = createStore()
     await store.get().bootstrap()
@@ -832,7 +810,7 @@ describe('multi-server profiles', () => {
     }
     const health = vi.spyOn(RemoteServerApi.prototype, 'health')
     vi.spyOn(RemoteServerApi.prototype, 'removeSelf').mockResolvedValue(undefined)
-    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({ items: [], unavailableDeviceIds: [] })
 
     const { store } = createStore()
     await store.get().bootstrap()
@@ -882,7 +860,7 @@ describe('multi-server profiles', () => {
     const { store, disconnect } = createStore()
     vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
     vi.spyOn(RemoteServerApi.prototype, 'removeSelf').mockResolvedValue(undefined)
-    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({ items: [], unavailableDeviceIds: [] })
     await store.get().bootstrap()
 
     const pA = (await store.get().addServerProfile({ name: 'Alpha', baseUrl: 'https://alpha-chg.example.com' }))!
@@ -908,7 +886,7 @@ describe('multi-server profiles', () => {
   it('completes local signOut on partial cleanup failure and retries the old profile key on restart', async () => {
     vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
     vi.spyOn(RemoteServerApi.prototype, 'removeSelf').mockResolvedValue(undefined)
-    vi.spyOn(RemoteServerApi.prototype, 'listDevices').mockResolvedValue([])
+    vi.spyOn(RemoteServerApi.prototype, 'deviceDirectory').mockResolvedValue({ items: [], unavailableDeviceIds: [] })
 
     const { store } = createStore()
     await store.get().bootstrap()

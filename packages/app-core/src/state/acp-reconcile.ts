@@ -30,7 +30,7 @@ export async function reconcileAcpStream(
       || get().busyAction?.startsWith('session:') || get().busyAction === 'send-message'
       || get().messages[selected.sessionId] !== messagesAtRead
       || get().selectedSession?.sessionId !== selected.sessionId || get().connection.phase !== 'connected') return
-    const folded = foldAcpHistory(details.events, selected.sessionId)
+    const folded = foldAcpHistory(details.events, selected.sessionId, messagesAtRead)
     const canPersistSnapshot = Boolean(get().config?.baseUrl && get().selectedDevice?.identityKey)
     const memoryScope = browseScope(get())
     set(state => {

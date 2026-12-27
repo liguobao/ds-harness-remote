@@ -1,0 +1,120 @@
+{
+  "name": "plugin-stream",
+  "cases": [
+    {
+      "name": "stream-open",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.stream",
+        "params": {
+          "id": "12345678-1234-4123-8123-123456789abc",
+          "op": "open",
+          "deviceId": "host",
+          "packageName": "notes",
+          "endpoint": "notes/sync"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "stream-data",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.stream",
+        "params": {
+          "id": "12345678-1234-4123-8123-123456789abc",
+          "op": "data",
+          "seq": 0,
+          "bytes": "AP8="
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "stream-ack",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.stream",
+        "params": {
+          "id": "12345678-1234-4123-8123-123456789abc",
+          "op": "ack",
+          "seq": 0
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "stream-close",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.stream",
+        "params": {
+          "id": "12345678-1234-4123-8123-123456789abc",
+          "op": "close"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "no-address",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.stream",
+        "params": {
+          "id": "12345678-1234-4123-8123-123456789abc",
+          "op": "open",
+          "deviceId": "host",
+          "packageName": "notes",
+          "endpoint": "notes/sync",
+          "address": "localhost",
+          "port": 443
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "no-wildcard",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.stream",
+        "params": {
+          "id": "12345678-1234-4123-8123-123456789abc",
+          "op": "open",
+          "deviceId": "host",
+          "packageName": "notes",
+          "endpoint": "notes/*"
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "no-target",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.stream",
+        "params": {
+          "id": "12345678-1234-4123-8123-123456789abc",
+          "op": "open",
+          "deviceId": "",
+          "packageName": "notes",
+          "endpoint": "notes/sync"
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    }
+  ]
+}

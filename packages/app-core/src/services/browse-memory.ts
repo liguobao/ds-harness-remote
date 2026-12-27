@@ -496,15 +496,16 @@ export async function hydrateBrowseMemory(): Promise<void> {
 }
 async function readBrowseMemory(): Promise<void> {
   try {
-    const SecureStore = await import('expo-secure-store')
-    const Crypto = await import('expo-crypto')
-    const FileSystem = await filesystem()
-    const savedKey = await SecureStore.getItemAsync(keyName)
+    const [SecureStore, Crypto, FileSystem] = await Promise.all([
+      import('expo-secure-store'), import('expo-crypto'), filesystem(),
+    ])
+    const [savedKey, info] = await Promise.all([
+      SecureStore.getItemAsync(keyName), FileSystem.getInfoAsync(file(FileSystem)),
+    ])
     if (savedKey === null) {
       key = Crypto.getRandomBytes(32)
       await SecureStore.setItemAsync(keyName, toBase64Url(key), {keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY})
     } else key = fromBase64Url(savedKey)
-    const info = await FileSystem.getInfoAsync(file(FileSystem))
     if (info.exists) {
       const encrypted = JSON.parse(await FileSystem.readAsStringAsync(file(FileSystem)))
       const data = JSON.parse(new TextDecoder().decode(decryptFrame(key, encrypted, aad))) as Snapshot

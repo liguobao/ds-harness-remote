@@ -45,7 +45,7 @@ describe('renderBodyPortal', () => {
   it('renders inline instead of throwing when createPortal rejects the container', () => {
     vi.stubGlobal('document', { body })
     const portal = vi.fn(() => { throw new Error('Target container is not a DOM element.') })
-    expect(() => renderBodyPortal(portal, child)).not.toThrow()
     expect(renderBodyPortal(portal, child)).toBe(child)
+    expect(portal).toHaveBeenCalledOnce()
   })
 })

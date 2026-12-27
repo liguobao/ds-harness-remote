@@ -26,6 +26,7 @@ import {
   parseHeartbeatInterval,
   parseHeartbeatDisconnect,
   parseMaxFramesPerSec,
+  parseMaxUploadBytes,
   type Config,
 } from '../src/server.js'
 import {
@@ -190,6 +191,30 @@ const cleanupScenario2 = async () => {
 afterEach(cleanupScenario2)
 
 describe('account and device authorization', () => {
+  it('returns complete authorized Host descriptors only to device clients and keeps the legacy list keyless', async () => {
+    const client = await device()
+    const directory = (token?: string) => request('/device-directory', 'GET', undefined, token)
+    expect((await directory()).status).toBe(401)
+    expect((await directory(client.accessToken)).data).toEqual({ items: [], unavailableDeviceIds: [] })
+    const hosts = [await device('host'), await device('host')]
+    const details = []
+    for (const host of hosts) {
+      expect((await directory(host.accessToken)).status).toBe(403)
+      const detail = await request(`/devices/${host.deviceId}`, 'GET', undefined, client.accessToken)
+      expect(detail.data).toMatchObject({ identityKey: host.identityKey, online: false, membershipId: expect.any(String) })
+      details.push(detail.data)
+    }
+    const result = await directory(client.accessToken)
+    expect(result.status).toBe(200)
+    expect(result.data.items).toHaveLength(hosts.length)
+    expect(result.data).toEqual({ items: expect.arrayContaining(details), unavailableDeviceIds: [] })
+    const mobile = await new RemoteServerApi(base, client.accessToken).deviceDirectory()
+    expect(mobile.items.map(item => item.identityKey).sort()).toEqual(hosts.map(host => host.identityKey).sort())
+    expect(mobile.items.every(item => !item.trusted && !item.online)).toBe(true)
+    const legacy = await request('/devices', 'GET', undefined, client.accessToken)
+    for (const item of legacy.data.items) expect(item).not.toHaveProperty('identityKey')
+  })
+
   it('authorizes mobile and account Host renames and rejects other device roles', async () => {
     const host = await device('host')
     const client = await device('client')
@@ -1170,6 +1195,74 @@ describe('webrtc signaling and TURN credentials', () => {
     })
   })
 
+  it('keeps the main connection on Relay when WebRTC is disabled', async () => {
+    await app.close()
+    await start(password, [], {
+      webrtcEnabled: false,
+      p2p: { enabled: true, history: { async record() {}, async close() {} } },
+      ice: {
+        stunUrls: ['stun:stun.example.test:3478'],
+        turnUrls: ['turn:turn.example.test:3478'],
+        turnSecret: 'test-turn-secret',
+        turnTtlSeconds: 120,
+      },
+    })
+    accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.transport).toBe('relay')
+    const p2pWs = new WebSocket(`${base.replace('http', 'ws')}/ws/v1/p2p`, { origin: 'http://localhost:8080' })
+    sockets.push(p2pWs)
+    await once(p2pWs, 'open')
+    const p2pReply = once(p2pWs, 'message')
+    p2pWs.send(JSON.stringify({ type: 'join', roomId: Buffer.alloc(32, 7).toString('base64url') }))
+    expect(JSON.parse((await p2pReply)[0].toString())).toEqual({ type: 'waiting' })
+    p2pWs.close()
+
+    const h = await device('host')
+    const c = await device()
+    const host = await socket(h, { capabilities: [...fullCapabilities, 'attention.signal.v1', 'transport.lan.fast.v1', 'transport.ice.prefetch.v1'] })
+    const client = await socket(c, { capabilities: fullCapabilities })
+    expect(await host.next('hello.ack')).toMatchObject({ capabilities: ['transport.relay', 'attention.signal.v1'], webrtcEnabled: false })
+    expect(await client.next('hello.ack')).toMatchObject({ capabilities: ['transport.relay'], webrtcEnabled: false })
+
+    client.send('connect.request', { hostDeviceId: h.deviceId, preferredTransports: fullPreferredTransports })
+    const incoming = await host.next('connect.incoming')
+    expect(incoming.preferredTransports).toEqual(['relay'])
+    host.send('connect.accepted', { connectionId: incoming.connectionId })
+    const accepted = await client.next('connect.accepted')
+    expect((await request(`/turn/credentials?connection_id=${incoming.connectionId}`, 'GET', undefined, c.accessToken)).status).toBe(404)
+    expect((await request(`/turn/credentials?connection_id=${incoming.connectionId}`, 'GET', undefined, h.accessToken)).status).toBe(404)
+
+    client.send('signal.offer', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, sdp: 'v=0 offer' })
+    client.send('signal.ice', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, candidate: candidate(0) })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(host.messages.filter(message => message.type.startsWith('signal.') || message.type === 'transport.selected')).toHaveLength(0)
+    client.send('ping', { nonce: 'relay-only' })
+    expect(await client.next('pong')).toEqual({ nonce: 'relay-only' })
+    client.send('transport.selected', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, transport: 'relay' })
+    expect(await host.next('transport.selected')).toMatchObject({ connectionId: incoming.connectionId, transport: 'relay' })
+    await handshake({ h, c, host, client, connectionId: incoming.connectionId, incoming, accepted })
+    client.send('relay', { connectionId: incoming.connectionId, targetDeviceId: h.deviceId, counter: 0, ciphertext: 'AQIDBA' })
+    expect(await host.next('relay')).toMatchObject({ connectionId: incoming.connectionId })
+
+    client.send('connect.request', { hostDeviceId: h.deviceId, preferredTransports: fullPreferredTransports })
+    const selectedLink = await host.next('connect.incoming')
+    expect((await client.next('error')).code).toBe('CONNECTION_REPLACED')
+    host.send('connect.accepted', { connectionId: selectedLink.connectionId })
+    await client.next('connect.accepted')
+    let connectionId = selectedLink.connectionId
+    for (const transport of ['lan', 'p2p', 'turn']) {
+      client.send('transport.selected', { connectionId, targetDeviceId: h.deviceId, transport })
+      expect((await client.next('error')).code).toBe('CAPABILITY_NOT_SUPPORTED')
+      if (transport === 'turn') break
+      client.send('connect.request', { hostDeviceId: h.deviceId, preferredTransports: fullPreferredTransports })
+      const next = await host.next('connect.incoming')
+      expect(next.preferredTransports).toEqual(['relay'])
+      host.send('connect.accepted', { connectionId: next.connectionId })
+      await client.next('connect.accepted')
+      connectionId = next.connectionId
+    }
+  })
+
   it('advertises the configured WebRTC fallback timeout', async () => {
     await app.close()
     await start(password, [], { webrtcFallbackTimeoutMs: 8_000 })
@@ -1712,6 +1805,29 @@ describe('gateway handshake state machine', () => {
     live.send('ping', { nonce: 'still-authenticated' })
     expect(await live.next('pong')).toEqual({ nonce: 'still-authenticated' })
   }, 15000)
+})
+
+describe('configured upload limit', () => {
+  it('advertises maxUploadBytes to the Host when configured', async () => {
+    await app.close()
+    await start(password, [], { maxUploadBytes: 100 * 1024 * 1024 })
+    accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    const ctx = await connection()
+    expect(ctx.incoming.maxUploadBytes).toBe(100 * 1024 * 1024)
+  })
+
+  it('keeps the field absent when not configured', async () => {
+    const ctx = await connection()
+    expect(ctx.incoming).not.toHaveProperty('maxUploadBytes')
+  })
+
+  it('validates the environment parser range', () => {
+    expect(parseMaxUploadBytes(undefined)).toBeUndefined()
+    expect(parseMaxUploadBytes('')).toBeUndefined()
+    expect(parseMaxUploadBytes('104857600')).toBe(100 * 1024 * 1024)
+    expect(() => parseMaxUploadBytes('0')).toThrow()
+    expect(() => parseMaxUploadBytes(String(1024 ** 3 + 1))).toThrow()
+  })
 })
 
 describe('gateway timing configuration normalization', () => {

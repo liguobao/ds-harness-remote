@@ -35,6 +35,58 @@ describe('Remote upload tool transfer and receipts', () => {
       } finally { await rm(root, { recursive: true, force: true }) }
     } })))
   })
+  it('honors a Server-provided relay upload limit before opening', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'remote-upload-server-limit-'))
+    const local = join(root, 'large.bin')
+    await writeFile(local, '')
+    const limit = 100 * 1024 * 1024
+    const run = async (size: number) => {
+      await truncate(local, size)
+      const controller = new AbortController()
+      const rpc = vi.fn(async (method: string, params: { uploadId: string }) => {
+        if (method === 'workspace.upload.open') {
+          controller.abort()
+          return { uploadId: params.uploadId, chunkBytes: 65536 }
+        }
+        return { aborted: true }
+      })
+      const result = await uploadRemoteFile({ rpc, getStats: () => ({ mode: 'Relay' }) } as unknown as RemoteClientCore,
+        'session', local, 'large.bin', controller.signal, () => {}, { maxUploadBytes: limit })
+      return { result, opened: rpc.mock.calls.some(([method]) => method === 'workspace.upload.open') }
+    }
+    try {
+      // Exactly at the Server limit still opens the transfer; one byte over is rejected before opening.
+      const atLimit = await run(limit)
+      expect(atLimit.opened).toBe(true)
+      const overLimit = await run(limit + 1)
+      expect(overLimit.opened).toBe(false)
+      expect(overLimit.result.status).toBe('rejected')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('rechecks the Server-provided relay limit after switching from P2P to Relay', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'remote-upload-server-switch-'))
+    const local = join(root, 'large.bin')
+    await writeFile(local, '')
+    const limit = 100 * 1024 * 1024
+    await truncate(local, limit + 1)
+    let mode = 'P2P'
+    const rpc = vi.fn(async (method: string, params: { uploadId: string }) => {
+      if (method === 'workspace.upload.open') {
+        mode = 'Relay'
+        return { uploadId: params.uploadId, chunkBytes: 65536 }
+      }
+      return { aborted: true }
+    })
+    try {
+      const result = await uploadRemoteFile({ rpc, getStats: () => ({ mode }) } as unknown as RemoteClientCore,
+        'session', local, 'large.bin', new AbortController().signal, () => {}, { maxUploadBytes: limit })
+      expect(result.status).toBe('rejected')
+      expect(rpc.mock.calls.filter(([method]) => method === 'workspace.upload.open')).toHaveLength(1)
+      expect(rpc.mock.calls.some(([method]) => method === 'workspace.upload.chunk' || method === 'workspace.upload.commit')).toBe(false)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   it('uses the real uploader without overwrites and cleans partial data on cancellation or source change', async () => {
     await runScenarios(['success', 'cancel', 'changed', 'unknown'].map(kind => ({ name: kind, run: async () => {
       const root = await mkdtemp(join(tmpdir(), 'remote-upload-tool-'))

@@ -1,9 +1,12 @@
+import { createManualStream } from './manual-stream.js'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
+import { legacyDesktopTarget } from '../src/harness-carrier-compat.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { PeerTransferStore } from '../src/virtual-peer-transfer.js'
 import { HostSessionListCache } from '../src/session-list-cache.js'
 import { CodexWorkspaceBridge, type RemoteTerminalProcess, type RemoteTerminalSpawner } from '../src/codex-workspace-bridge.js'
 import { TerminalPolicy } from '../src/terminal-policy.js'
@@ -15,6 +18,80 @@ import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CH
 import { createWorkspaceFixture } from './workspace-fixture.js'
 
 describe('HarnessRemoteBridge', () => {
+  it('selects one native search contract and requires the terminal frame before returning legacy results', async () => {
+    const request = { query: 'needle' }
+    const call = { endpoint: 'session/search', payload: { args: { request } } }
+    const items = [{ sessionId: 'a', snippet: 'one' }, { sessionId: 'b', snippet: 'two' }]
+    const result = { ok: true as const, value: { items, hasMore: true } }
+    await runScenarios(['0.3.0-rc.5', '0.4.0-alpha.1', 'dsh-v0.4.0-alpha.2', 'dsh-v0.4.0-rc.1', '0.4.0'].map(version => ({
+      name: version,
+      run: async () => {
+        const dispatch = vi.fn(async () => result)
+        const open = vi.fn(async () => (async function* () {
+          for (const item of items) yield { type: 'matches', items: [{ ...item, highlights: [], field: 'prompt' }] }
+          yield { type: 'done', hasMore: true, available: true, complete: true }
+        })())
+        const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), vi.fn(), undefined, version)
+        await expect(bridge.call(call)).resolves.toEqual(result)
+        if (version === '0.3.0-rc.5' || version === '0.4.0-alpha.1') {
+          expect(dispatch).toHaveBeenCalledWith(call.endpoint, call.payload, expect.any(AbortSignal))
+          expect(open).not.toHaveBeenCalled()
+        } else {
+          expect(open).toHaveBeenCalledWith('session/searchStream', { args: { request: { ...request, archived: 'include' } } }, expect.any(AbortSignal))
+          expect(dispatch).not.toHaveBeenCalled()
+        }
+      },
+    })))
+    const dispatch = vi.fn(async () => result)
+    const open = async () => (async function* () { yield { type: 'matches', items } })()
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), vi.fn(), undefined, '0.4.0-alpha.2')
+    await expect(bridge.call(call)).rejects.toThrow('Incomplete session search stream')
+    await expect(bridge.call({ ...call, endpoint: 'session/searchStream' })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('adapts legacy search rows to Desktop streams with archive and seen filters and closes the baseline', async () => {
+    const items = ['archived', 'seen', 'active'].map(sessionId => ({ sessionId, snippet: sessionId }))
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { items, hasMore: false } }))
+    const closed = vi.fn()
+    const open = vi.fn(async () => (async function* () {
+      try { yield { type: 'baseline', value: { archivedSessionIds: ['archived'] } } } finally { closed() }
+    })())
+    const target = legacyDesktopTarget(gateway({ dispatch, open }))
+    await runScenarios(['exclude', 'only', 'include'].map(archived => ({
+      name: archived,
+      run: async () => {
+        const request = { query: 'one', seen: ['seen'], archived }
+        const source = await target.open('session/searchStream', { args: { request } }, new AbortController().signal)
+        const frames = []
+        for await (const frame of source) frames.push(frame)
+        const ids = archived === 'only' ? ['archived'] : archived === 'exclude' ? ['active'] : ['archived', 'active']
+        expect(frames).toMatchObject([{ type: 'matches', items: ids.map(sessionId => ({ sessionId })) }, { type: 'done', available: true }])
+        expect(dispatch).toHaveBeenLastCalledWith('session/search', { args: { request: { query: 'one' } } }, expect.any(AbortSignal))
+      },
+    })))
+    expect(closed).toHaveBeenCalledTimes(2)
+  })
+
+  it('converts only verified local WorkspaceLocations and keeps Office on absolute path arguments', async () => {
+    const root = await createWorkspaceFixture('.dsh-located-files-')
+    const path = join(root, 'note.txt')
+    await writeFile(path, 'hello')
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: {} }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, '0.4.0-alpha.2',
+      undefined, undefined, async () => root)
+    const scope = { workspaceFileScopeId: 's1' }
+    const endpoint = 'workspaceFiles/stat'
+    const call = (args: unknown) => bridge.call({ endpoint, payload: { args } })
+    await expect(call({ ...scope, location: { path, hostId: 'other' } })).rejects.toThrow()
+    await expect(call({ ...scope, location: { path }, path: 'note.txt' })).rejects.toThrow()
+    expect(dispatch).not.toHaveBeenCalled()
+    await call({ ...scope, location: { path } })
+    expect(dispatch).toHaveBeenLastCalledWith(endpoint, { args: { ...scope, location: { path } } }, expect.any(AbortSignal))
+    await bridge.call({ endpoint: 'officeKit/render', payload: { args: { ...scope, path: 'note.txt' } } })
+    expect(dispatch).toHaveBeenLastCalledWith('officeKit/render', { args: { ...scope, path } }, expect.any(AbortSignal))
+  })
+
   it('uses the logged official proposal and returns Core receipts without a second mutation', async () => {
     const name = '@deepseek-ai/dsh-cua-bundle'
     const card = { cardId: 'msg', action: 'enable_official_plugin', details: { name } }
@@ -3120,10 +3197,10 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     )
 
     try {
-      // First default session/list -> miss + info log without sensitive values
+      // First default session/list -> miss + debug log without sensitive values
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(1)
-      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+      expect(debug).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
         cache: 'miss',
         scannedCount: 1,
         returnedCount: 1,
@@ -3134,8 +3211,8 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       const serializedLogs = JSON.stringify([...info.mock.calls, ...debug.mock.calls])
       expect(serializedLogs).not.toMatch(/Secret Session Title|secret-workspace|secret-session-id|Secret prompt/)
 
-      // Second default session/list -> hit + debug log (no duplicate info log)
-      info.mockClear()
+      // Second default session/list -> hit + debug log (no info log)
+      expect(info).not.toHaveBeenCalled()
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(1)
       expect(info).not.toHaveBeenCalled()
@@ -3265,7 +3342,8 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
 
   it('defaults omitted archivedFilter to all across Relay and LAN for legacy compatibility while enforcing explicit archivedFilter, stripping archived projections, rejecting archivedFilter on non-list endpoints, and leaving session/search unfiltered', async () => {
     const info = vi.fn()
-    const logger = { debug: vi.fn(), info, warn: vi.fn(), error: vi.fn() } as never
+    const debug = vi.fn()
+    const logger = { debug, info, warn: vi.fn(), error: vi.fn() } as never
     const dispatch = vi.fn(async () => ({
       ok: true as const,
       value: {
@@ -3341,7 +3419,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
         },
       })
       expect(dispatch).toHaveBeenCalledWith('session/list', { args: { _request: {} } }, expect.any(AbortSignal))
-      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+      expect(debug).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
         scannedCount: 2,
         returnedCount: 2,
         cache: 'miss',
@@ -3628,6 +3706,89 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     })))
   })
 
+  it('enforces complete read limits for CodeX workspace reads and inline transfer responses', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-codex-read-limit-'))
+    try {
+      const file = join(root, 'file.bin')
+      for (const limit of [1024 * 1024, 5 * 1024 * 1024]) {
+        await writeFile(file, Buffer.alloc(limit))
+        const codexWorkspace = new CodexWorkspaceBridge(async () => root, () => false)
+        const bridge = new HarnessRemoteBridge(
+          gateway({ dispatch: vi.fn() }),
+          vi.fn(async () => undefined),
+          undefined,
+          undefined,
+          undefined,
+          codexWorkspace,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          { mode: () => 'Relay', member: () => false, maxUploadBytes: () => limit },
+        )
+        const payload = { args: { workspaceFileScopeId: 'codex:one', path: 'file.bin' } }
+        await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
+          .resolves.toMatchObject({ ok: true, value: { bytes: limit } })
+        await writeFile(file, Buffer.alloc(limit + 1))
+        await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
+          .rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+        await expect(bridge.call({
+          endpoint: 'workspaceFiles/readBytes',
+          payload: { args: { workspaceFileScopeId: 'codex:one', path: 'file.bin', limit: 1024 } },
+        })).resolves.toMatchObject({ ok: true, value: { bytes: limit + 1, eof: false } })
+        await bridge.closeAll()
+      }
+
+      const store = new PeerTransferStore({
+        label: 'test', chunkBytes: 1024, maxBytes: 1024 * 1024, maxActiveTransfers: 4,
+      })
+      expect(() => store.encodeResponse('00000000-0000-4000-8000-000000000021', { ok: true }, () => {
+        throw new RpcError('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.')
+      })).toThrow(expect.objectContaining({ code: 'WORKSPACE_TOO_LARGE' }))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('uses the actual gateway payload to decide complete read limits', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-read-window-'))
+    try {
+      const totalBytes = 30 * 1024 * 1024
+      await writeFile(join(root, 'large.bin'), Buffer.alloc(0))
+      await open(join(root, 'large.bin'), 'r+').then(async file => {
+        try { await file.truncate(totalBytes) } finally { await file.close() }
+      })
+      const window = Buffer.alloc(4 * 1024 * 1024)
+      const dispatch = vi.fn(async () => ({
+        ok: true as const,
+        value: { absolutePath: join(root, 'large.bin'), version: 'v1', bytes: totalBytes, offset: 0,
+          data: window.toString('base64'), eof: false },
+      }))
+      const build = (harnessVersion: string) => new HarnessRemoteBridge(
+        gateway({ dispatch }),
+        vi.fn(async () => undefined),
+        undefined,
+        harnessVersion,
+        undefined, undefined, async () => root,
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        { mode: () => 'Relay', member: () => false },
+      )
+      const payload = { args: { workspaceFileScopeId: 'session-1', path: 'large.bin' } }
+      const oldBridge = build('0.2.1')
+      await expect(oldBridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
+        .resolves.toMatchObject({ ok: true, value: { bytes: totalBytes, eof: false } })
+      expect(dispatch).toHaveBeenLastCalledWith(
+        'workspaceFiles/readBytes',
+        { args: { workspaceFileScopeId: 'session-1', path: 'large.bin', options: { range: { offset: 0, length: 4 * 1024 * 1024 } } } },
+        expect.any(AbortSignal),
+      )
+      const newBridge = build('0.2.2-rc.5')
+      await expect(newBridge.call({ endpoint: 'workspaceFiles/readBytes', payload }))
+        .rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+      await oldBridge.closeAll()
+      await newBridge.closeAll()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('routes message-file detection using top-level args.path and ignores shadowed journalSessionId', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-msgfile-strict-'))
     const workspaceRoot = join(root, 'workspace')
@@ -3884,88 +4045,3 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
   })
 })
-
-function createManualStream(initialFrames: readonly unknown[] = []) {
-  const queue: unknown[] = [...initialFrames]
-  const waiters = new Set<(result: IteratorResult<unknown>) => void>()
-  let ended = false
-  let opened = false
-
-  const finishWaiters = () => {
-    for (const resolve of waiters) {
-      resolve({ done: true, value: undefined })
-    }
-    waiters.clear()
-  }
-
-  return {
-    isOpened: () => opened,
-    push(frame: unknown) {
-      if (ended) return
-      const next = waiters.values().next()
-      if (!next.done) {
-        const resolve = next.value
-        waiters.delete(resolve)
-        resolve({ done: false, value: frame })
-        return
-      }
-      queue.push(frame)
-    },
-    end() {
-      if (ended) return
-      ended = true
-      finishWaiters()
-    },
-    open(signal?: AbortSignal): AsyncIterable<unknown> {
-      opened = true
-      return {
-        [Symbol.asyncIterator](): AsyncIterator<unknown> {
-          let iteratorClosed = false
-          let activeResolve: ((result: IteratorResult<unknown>) => void) | undefined
-          const closeIterator = () => {
-            if (iteratorClosed) return
-            iteratorClosed = true
-            signal?.removeEventListener('abort', closeIterator)
-            if (activeResolve !== undefined) {
-              const resolve = activeResolve
-              activeResolve = undefined
-              waiters.delete(resolve)
-              resolve({ done: true, value: undefined })
-            }
-          }
-          if (signal?.aborted) {
-            iteratorClosed = true
-          } else {
-            signal?.addEventListener('abort', closeIterator, { once: true })
-          }
-          return {
-            next() {
-              if (iteratorClosed || signal?.aborted) {
-                closeIterator()
-                return Promise.resolve({ done: true, value: undefined })
-              }
-              if (queue.length > 0) {
-                return Promise.resolve({ done: false, value: queue.shift() })
-              }
-              if (ended) {
-                closeIterator()
-                return Promise.resolve({ done: true, value: undefined })
-              }
-              return new Promise<IteratorResult<unknown>>(resolve => {
-                activeResolve = result => {
-                  if (activeResolve === resolve) activeResolve = undefined
-                  resolve(result)
-                }
-                waiters.add(activeResolve)
-              })
-            },
-            return() {
-              closeIterator()
-              return Promise.resolve({ done: true, value: undefined })
-            },
-          }
-        },
-      }
-    },
-  }
-}

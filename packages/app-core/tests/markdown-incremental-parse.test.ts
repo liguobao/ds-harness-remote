@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { buildChatSearchIndex, createChatSearchIndexer } from '../src/screens/chat/chat-search'
 import type { DisplayChatSection } from '../src/screens/chat/transcript-chunks'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -548,25 +549,23 @@ describe('no-blank-line block interruption streaming AST equivalence', () => {
     },
   ]
 
-  it.each(interruptionCases)('matches full parse on $name (standalone and after a blank-line-separated prefix)', ({ chunks: [first, append] }) => {
-    for (const prefix of ['', 'Leading closed paragraph.\n\n']) {
-      const streamCache: { current: BlockParseCache | undefined } = { current: undefined }
-      const tick1 = `${prefix}${first}`
-      const nodes1 = parseMarkdownBlocks(tick1, streamCache)
-      const full1 = parseMarkdownBlocks(tick1, { current: undefined })
-      expect(serializeAst(nodes1)).toEqual(serializeAst(full1))
-
-      const tick2 = `${tick1}${append}`
-      const nodes2 = parseMarkdownBlocks(tick2, streamCache)
-      const full2 = parseMarkdownBlocks(tick2, { current: undefined })
-      expect(serializeAst(nodes2)).toEqual(serializeAst(full2))
-
-      // Follow up with a trailing block to verify subsequent block keys stay aligned.
-      const tick3 = `${tick2}\n\nTrailing paragraph.`
-      const nodes3 = parseMarkdownBlocks(tick3, streamCache)
-      const full3 = parseMarkdownBlocks(tick3, { current: undefined })
-      expect(serializeAst(nodes3)).toEqual(serializeAst(full3))
-    }
+  it('matches a fresh parse at every streaming interruption and subsequent block', async () => {
+    const prefixes = ['', 'Leading closed paragraph.\n\n']
+    await runScenarios(interruptionCases.flatMap(({ name, chunks: [first, append] }) =>
+      prefixes.map(prefix => ({
+        name: `${name} (${prefix ? 'after prefix' : 'standalone'})`,
+        run() {
+          const cache = { current: undefined }
+          let source = prefix
+          for (const chunk of [first, append, '\n\nTrailing paragraph.']) {
+            source += chunk
+            const incremental = parseMarkdownBlocks(source, cache)
+            const full = parseMarkdownBlocks(source, { current: undefined })
+            expect(serializeAst(incremental)).toEqual(serializeAst(full))
+          }
+        },
+      })),
+    ))
   })
 
   it('reuses blank-line-separated prefix blocks while keeping unseparated tail blocks mutable', () => {

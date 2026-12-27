@@ -2,6 +2,7 @@ import type { AgentAcpClient } from '@ds-harness-remote/client-core'
 import {
   createAcpSession,
   createAcpWorkspace,
+  normalizeAcpNativeTitle,
 } from './cursor'
 import {
   loadAcpDirectoryCatalog,
@@ -52,6 +53,18 @@ export function mergeAcpBackendCatalog(
   sessions: RemoteSession[],
   options?: AcpCatalogFilterOptions,
 ): { workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] } {
+  if (backend === 'opencode') {
+    const previous = new Map(sessions.filter(item => item.backend === backend).map(item => [item.sessionId, item]))
+    catalog = { ...catalog, sessions: catalog.sessions.map(row => {
+      if (row.titleOverridden || normalizeAcpNativeTitle(backend, row.title)) return row
+      const old = previous.get(row.sessionId)
+      if (!old) return row
+      if (old.titleOverridden || normalizeAcpNativeTitle(backend, old.title)) {
+        return { ...row, title: old.title, titleOverridden: old.titleOverridden, blank: false }
+      }
+      return old.blank ? { ...row, title: undefined, blank: true } : { ...row, blank: false }
+    }) }
+  }
   return mergeAcpDirectoryCatalog({
     backend,
     catalog,

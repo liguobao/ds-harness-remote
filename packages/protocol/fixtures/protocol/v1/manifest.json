@@ -60,6 +60,10 @@
       "path": "account/authorization.json"
     },
     {
+      "name": "plugin-stream",
+      "path": "negotiation/plugin-stream.json"
+    },
+    {
       "name": "plugin-http",
       "path": "negotiation/plugin-http.json"
     },

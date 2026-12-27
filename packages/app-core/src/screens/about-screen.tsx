@@ -17,7 +17,7 @@ const twitterUrl = 'https://x.com/liguobao2077'
 export function AboutScreen({ onBack, embedded = false }: { onBack: () => void; embedded?: boolean }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const { contentMaxWidth, landscape } = useResponsiveLayout()
+  const { contentMaxWidth } = useResponsiveLayout()
   const { phase, progress, latestVersion, checkForUpdates } = useUpdateCheck()
   const appVersion = Application.nativeApplicationVersion ?? zhCN.common.unavailable
   const buildVersion = Application.nativeBuildVersion
@@ -36,7 +36,7 @@ export function AboutScreen({ onBack, embedded = false }: { onBack: () => void; 
     <View style={styles.flex}>
       <BlurHeaderFrame inset={embedded} header={<TopBar title={zhCN.settings.about} onBack={embedded ? undefined : onBack} />}>
         <Screen>
-          <View style={[styles.contentColumn, embedded ? styles.settingsDetailColumn : landscape && { maxWidth: contentMaxWidth }]}>
+          <View style={[styles.contentColumn, embedded ? styles.settingsDetailColumn : { maxWidth: contentMaxWidth }]}>
             <View style={styles.aboutHero}>
               <Image source={require('../../assets/icon.png')} style={styles.aboutLogo} resizeMode="contain" />
               <Text style={styles.aboutProductName}>DS Harness Remote</Text>

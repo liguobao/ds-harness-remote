@@ -16,7 +16,6 @@ export type ConnectionStage =
   | 'authenticating'
   | 'transport'
   | 'secure'
-  | 'loading'
   | 'ready'
 
 export type ConnectionProbeTransport = 'lan' | 'p2p' | 'turn' | 'relay'

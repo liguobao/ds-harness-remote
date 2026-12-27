@@ -35,6 +35,7 @@ import {
   foldAcpHistory,
   mergeAcpHistoryAndLive,
   readAcpHistory,
+  opencodeImageLimits,
   reconcileAcpCachedPrompts,
 } from '../services/cursor'
 import { forkMessage } from '../services/message-actions'
@@ -316,7 +317,10 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const session = await applyDefaultAcpPermission(
           backend,
           client,
-          createAcpSessionForBackend(backend, created.sessionId, cwd, workspace?.title),
+          {
+            ...createAcpSessionForBackend(backend, created.sessionId, cwd, workspace?.title),
+            ...(backend === 'opencode' && created.mode ? { agentPreset: created.mode } : {}),
+          },
           defaultPermission,
         )
         if (generation !== runtime.connectionGeneration) return { ok: false }
@@ -1032,7 +1036,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               : {}),
           }))
           const acpClient = acpClientForBackend(runtime.connection, acpBackend)
-          const [details, readOnly] = await Promise.all([
+          const [details, readOnly, imageLimits] = await Promise.all([
             (async () => {
               if (typeof acpClient.loadSessionDetails === 'function') {
                 try {
@@ -1052,6 +1056,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               if (!(error instanceof Error) || !('code' in error) || error.code !== 'CURSOR_SESSION_OWNED') throw error
               return true
             }),
+            acpBackend === 'opencode' ? opencodeImageLimits(acpClient, readAbort.signal) : undefined,
           ])
           if (!current()) return
           runtime.flushPendingCursorFrames()
@@ -1067,7 +1072,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             runtime.emptyAcpHistory = undefined
           }
           const models = normalizeAcpModels(details.models, acpBackend)
-          const items = foldAcpHistory(details.events, session.sessionId)
+          const items = foldAcpHistory(details.events, session.sessionId, get().messages[session.sessionId])
           noteFilteredPage(details.compactOldestSeq, items)
           const historyContextPressure = details.contextUsage !== undefined
             ? {
@@ -1086,6 +1091,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               ...session.projections,
               values: {
                 ...session.projections?.values,
+                ...(acpBackend === 'opencode' ? { imageLimits } : {}),
                 ...(historyContextPressure !== undefined ? { contextPressure: historyContextPressure } : {}),
                 permissions: details.permissionPreset
                   ? acpPermissionsValue(details.permissionPreset)
@@ -1229,17 +1235,20 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         }
         void runtime.closeActiveCodexStream()
         void runtime.closeActiveCursorStream()
-        const [history, feedback] = await Promise.all([
-          runtime.connection.requireProxy().sessionHistory(session.sessionId, undefined, 16, isSubagentSession(session) ? session.parentSessionId : undefined),
-          // Older carriers may not expose feedback; history must remain usable.
-          runtime.connection.requireProxy().messageFeedbackList(session.sessionId).catch(() => undefined),
-        ])
+        const proxy = runtime.connection.requireProxy()
+        const id = session.sessionId
+        // Install the baseline synchronously on return from sessionHistory.
+        // Waiting for feedback here lets live deltas append to the old attempt.
+        let ratings: AppState['feedbackBySession'][string] | undefined
+        const feedback = proxy.messageFeedbackList(id).then(rows => {
+          ratings = new Map(rows.map(row => [row.messageId, row.rating]))
+        }).catch(() => undefined)
+        const history = await proxy.sessionHistory(id, undefined, 16, isSubagentSession(session) ? session.parentSessionId : undefined)
         if (!current()) return
         // The follow snapshot's projections were emitted synchronously inside
         // sessionHistory — apply queued frames before reading them below, or the
         // delivery reconcile judges against a stale inbox.
         runtime.flushPendingMuxFrames()
-        const ratings = feedback === undefined ? undefined : new Map(feedback.map(row => [row.messageId, row.rating]))
         const items = foldHistory(history.events, session.sessionId, true)
         noteFilteredPage(history.compactOldestSeq, items)
         set(state => {
@@ -1259,7 +1268,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const inboxSnapshot = latest.projections?.values?.inbox
           const userQuestionsSnapshot = latest.projections?.values?.userQuestions
           const prevList = state.messages[session.sessionId]
-          const liveItems = browseLive(items, prevList ?? [])
+          // Fractional chunk positions belong to one follow. A retry can
+          // reuse the same turn/step with a shorter, authoritative prefix.
+          const liveItems = browseLive(items, prevList ?? []).filter(item => item.kind !== 'message' || !item.streaming)
           const historyRpcIds = new Set(items.flatMap(item => item.kind === 'message' && item.requestRpcId !== undefined ? [item.requestRpcId] : []))
           const queuedRpcIds = inboxSnapshot === undefined ? undefined : inboxRpcIds(inboxSnapshot)
           const reconciledLive = queuedRpcIds === undefined ? liveItems : reconcileDeliveryStates(
@@ -1281,7 +1292,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               ? { ...item, sendState: 'unconfirmed' as const }
               : item,
           )
-          const merged = applyFeedback(mergeHistoryAndLive(items, settledLive, history.throughSeq), ratings)
+          const merged = applyFeedback(mergeHistoryAndLive(items, settledLive, history.throughSeq), ratings ?? state.feedbackBySession[id])
           const withQuestions = userQuestionsSnapshot === undefined
             ? merged
             : reconcileUserQuestionsProjection(merged, session.sessionId, userQuestionsSnapshot, inboxSnapshot)
@@ -1306,9 +1317,24 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               ? state.messages
               : { ...state.messages, [session.sessionId]: nextList },
             ...pageState(history.hasMore, history.compactOldestSeq ?? oldestSeq(history.events), items),
-            busyAction: undefined,
+            busyAction: ratings === undefined ? state.busyAction : undefined,
           }
         })
+        if (ratings === undefined) {
+          await feedback
+          if (!current()) return
+          set(state => {
+            const busyAction = state.busyAction === `session:${id}` ? undefined : state.busyAction
+            if (!ratings) return { busyAction }
+            const list = state.messages[id] ?? []
+            const rated = reuseUnchangedChatItems(list, applyFeedback(list, ratings))
+            return {
+              busyAction,
+              feedbackBySession: { ...state.feedbackBySession, [id]: ratings },
+              messages: rated === list ? state.messages : { ...state.messages, [id]: rated },
+            }
+          })
+        }
         void runtime.refreshSessionModels(session.sessionId)
       }
       const restoreStartedAt = Date.now()
@@ -2467,7 +2493,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               set({ historyTurnIncomplete: false })
               return
             }
-            const items = foldAcpHistory(page.events, id)
+            const items = foldAcpHistory(page.events, id, get().messages[id])
             const validOlderSeq: number | undefined = page.oldestSeq !== undefined && page.oldestSeq < beforeSeq ? page.oldestSeq : undefined
             const nextHasMore = page.hasMore === true && validOlderSeq !== undefined
             set(state => {

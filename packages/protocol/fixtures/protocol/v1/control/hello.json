@@ -2,6 +2,48 @@
   "name": "control-hello",
   "cases": [
     {
+      "name": "accept-share-client-hello",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "fixture-frame-hello-share",
+        "type": "hello",
+        "timestamp": 1700000000000,
+        "payload": {
+          "role": "client",
+          "deviceId": "fixture-client-1",
+          "accessToken": "fixture-access-token",
+          "protocols": [1],
+          "capabilities": ["transport.relay", "agent-share-v1"],
+          "share": { "grantId": "fixture-grant", "hostDeviceId": "fixture-host-1" }
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "reject-share-host-hello",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1,
+        "id": "fixture-frame-hello-share-host",
+        "type": "hello",
+        "timestamp": 1700000000000,
+        "payload": {
+          "role": "host",
+          "deviceId": "fixture-client-1",
+          "accessToken": "fixture-access-token",
+          "protocols": [1],
+          "capabilities": ["transport.relay", "agent-share-v1"],
+          "share": { "grantId": "fixture-grant", "hostDeviceId": "fixture-host-1" }
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
       "name": "accept-valid-client-hello",
       "operation": "parseControlFrame",
       "input": {
