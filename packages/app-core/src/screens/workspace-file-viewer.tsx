@@ -182,7 +182,7 @@ export function WorkspaceFileViewer({
   const downloadKey = workspaceDownloadRef(scope, sessionId, file)?.key
   const activeDownload = useDownloadTasks(state => state.tasks.find(item => item.ref.key === downloadKey && item.state === 'running'))
   const downloading = preparing || !!activeDownload
-  const [opening, setOpening] = useState<'external' | 'video'>()
+  const [opening, setOpening] = useState<'open' | 'choose' | 'video'>()
   const [videoFailed, setVideoFailed] = useState(false)
   const stagedVideo = useRef<StagedVideo | undefined>(undefined)
   const sharing = opening !== undefined
@@ -588,8 +588,9 @@ export function WorkspaceFileViewer({
     }
   }
 
-  const openFile = async (action: 'video' | 'external') => {
-    if ((action === 'external' && Platform.OS !== 'android') || tooLargeToSave || shareController.current || downloadController.current) return
+  const openLabels = { open: t.tools.openDownload, choose: t.tools.openExternal, video: t.tools.playVideo }
+  const openFile = async (action: keyof typeof openLabels) => {
+    if ((action !== 'video' && Platform.OS !== 'android') || tooLargeToSave || shareController.current || downloadController.current) return
     setMenuOpen(false)
     const controller = new AbortController()
     shareController.current = controller
@@ -615,7 +616,7 @@ export function WorkspaceFileViewer({
         return
       }
       if (savedFile) {
-        await openAndroidDownload(savedFile.uri, safeName, controller.signal)
+        await openAndroidDownload(savedFile.uri, safeName, controller.signal, action)
         return
       }
       await sweepStaleOpenTempFiles()
@@ -632,17 +633,17 @@ export function WorkspaceFileViewer({
       if (controller.signal.aborted) return
       setTransferProgress(undefined)
       try {
-        await openAndroidDownload(contentUri, safeName, controller.signal)
+        await openAndroidDownload(contentUri, safeName, controller.signal, action)
         // External Android apps read `content://` asynchronously; leave cleanup to stale sweep.
         temporary = undefined
       } catch {
-        if (!controller.signal.aborted) Alert.alert(t.tools.openExternal, t.tools.openExternalUnavailable)
+        if (!controller.signal.aborted) Alert.alert(openLabels[action], t.tools.openExternalUnavailable)
       }
     } catch (e) {
       if (!controller.signal.aborted) {
         if (action === 'video' && e instanceof VideoUnavailable) setVideoFailed(true)
         Alert.alert(
-          action === 'video' ? t.tools.playVideo : t.tools.openExternal,
+          openLabels[action],
           e instanceof VideoUnavailable ? t.tools.videoPlaybackFailed
             : typeof e === 'object' && e !== null && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
             ? t.tools.downloadTooLarge
@@ -689,11 +690,12 @@ export function WorkspaceFileViewer({
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
   const refreshDisabled = loading || downloading || sharing || iosDestination !== undefined || (!!botFile && !botFile.onRefresh)
   const showFileActions = !loading && error === undefined && (kind === 'unsupported' || kind === 'video' || originalOnly)
+  const defaultAction = kind === 'unsupported' ? 'open' : 'choose'
   const externalAction = Platform.OS === 'android' && !tooLargeToSave && (
-    <Button label={t.tools.openExternal} icon={ExternalLink} variant="secondary"
+    <Button label={openLabels[defaultAction]} icon={ExternalLink} variant="secondary"
       disabled={sharing || downloading}
-      loading={opening === 'external'}
-      onPress={() => void openFile('external')} />
+      loading={opening === defaultAction}
+      onPress={() => void openFile(defaultAction)} />
   )
   const copyNotice = copyStatus && copyStatus !== 'staged' && !loading && !error && (
     <Text style={[styles.caption, { color: colors.muted }]}>{t.tools[copyStatus]}</Text>
@@ -704,7 +706,7 @@ export function WorkspaceFileViewer({
       <View style={[styles.progressSlot, { minHeight: PROGRESS_TRACK_HEIGHT + spacing.xs + Math.ceil(type.small.lineHeight * fontScale) }]}>
         {transferProgress ? (
           <FileTransferProgress {...transferProgress}
-            label={opening === 'video' ? t.tools.playVideo : opening === 'external' ? t.tools.openExternal
+            label={opening ? openLabels[opening]
               : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
         ) : showFileActions && copyNotice}
       </View>
@@ -997,7 +999,7 @@ export function WorkspaceFileViewer({
               <Pressable
                 accessibilityRole="button"
                 disabled={tooLargeToSave || downloading || sharing}
-                onPress={() => void openFile('external')}
+                onPress={() => void openFile('choose')}
                 style={({ pressed }) => [
                   styles.menuRow,
                   pressed && { backgroundColor: colors.surfaceStrong },
