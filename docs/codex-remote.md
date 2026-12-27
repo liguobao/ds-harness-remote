@@ -122,6 +122,11 @@ Workspace 文件内容。
 History 优先使用 Host 分页 `dsh/sessionHistory`，旧 App Server 才回退到 `thread/read(includeTurns:true)`；不能把失败当空历史。Host 按 DSH 消息边界分页后再传输。Client 只在当前可见 Thread 的标题、预览、目录和
 标识中做本地搜索。
 
+## 桌面工作区排序
+
+拖动侧栏工作区时，提供项目管理能力的 Host 通过 `project/move` 保存原生项目顺序。由会话目录推导的工作区和不支持项目管理的 Host 只调整本地显示顺序，不会移动文件。工作区内的会话只能在同一工作区内排序。
+本地顺序按 Host 隔离，保存在客户端运行时内存中，刷新列表和切换工作区时保留，重启客户端服务后失效。
+
 ## 桌面工作区指令
 
 在输入框点「+」或输入 `/` 查看可用指令。`/permission`（权限）和 `/model`（模型）复用 DSH 的选择器。

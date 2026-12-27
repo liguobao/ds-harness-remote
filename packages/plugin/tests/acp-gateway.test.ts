@@ -2619,6 +2619,10 @@ describe('AcpRemoteGateway', () => {
           { path: projB, title: 'other-proj' },
           { path: projA, title: 'vue fabric 中文' },
         ])
+        await expect(gw1.call('c1', { method: 'dsh/workspaceReorder', params: { backend: 'antigravity', paths: [projA, projB] } }))
+          .resolves.toEqual({ paths: [projA, projB] })
+        await expect(gw1.call('c1', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } }))
+          .resolves.toMatchObject([{ path: projA }, { path: projB }])
         await expect(gw1.call('c1', { method: 'dsh/sessionList', params: { backend: 'antigravity', path: projA } })).resolves.toMatchObject({
           items: [{ conversationId: 's-uri', title: 'URI Session', cwd: projA }],
         })

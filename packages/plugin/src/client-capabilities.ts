@@ -77,6 +77,7 @@ export async function probeRemoteHostFeatures(
     remoteGateway,
     ...(sessionFormat === undefined ? {} : { sessionFormat }),
     codex,
+    ...(codex && capabilities.has('codex.project.manage.v1') ? { codexProjectManagement: true } : {}),
     ...(codex && capabilities.has('codex.commands.v1') ? { codexCommands: true } : {}),
     ...(codex && capabilities.has(WORKSPACE_GIT_CAPABILITY) ? { workspaceGit: true } : {}),
     cursor,
