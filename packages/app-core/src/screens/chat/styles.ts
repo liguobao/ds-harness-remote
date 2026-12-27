@@ -395,14 +395,6 @@ export function createStyles(
       borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     processTimelineWrap: { flexDirection: 'column' },
-    processTimelineLine: {
-      position: 'absolute',
-      left: 25.5,
-      top: 2,
-      bottom: 2,
-      width: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
-    },
     processBody: { gap: 3, paddingVertical: 1 },
     streamingCursor: { width: 7, height: 14, backgroundColor: colors.ink, borderRadius: 2, marginTop: 3 },
     toolCard: {
