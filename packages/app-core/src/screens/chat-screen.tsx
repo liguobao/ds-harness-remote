@@ -1135,8 +1135,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [pendingHandoff, session?.sessionId, hostId])
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [permissionPickerOpen, setPermissionPickerOpen] = useState(false)
+  const [reconnectingSession, setReconnectingSession] = useState(false)
+  const connectionRetrying = reconnectingSession || connection.phase === 'connecting' || connection.phase === 'reconnecting'
   const loadingSession = session !== undefined && busy === `session:${session.sessionId}`
-  const canOpenModelPicker = sessionModels !== undefined && !loadingSession
+  const canOpenModelPicker = sessionModels !== undefined && !loadingSession && !connectionRetrying
   const canOpenPermissionPicker = session !== undefined && sessionPermissions(session) !== undefined
   const modelPickerVisible = modelPickerOpen && canOpenModelPicker
   const permissionPickerVisible = permissionPickerOpen && canOpenPermissionPicker
@@ -1418,7 +1420,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
     void loadAgentPresets()
   }, [connection.phase, session?.sessionId, session?.backend, hasAgentPresets, isOpeningAcpSession, loadAgentPresets])
   const [composerExpanded, setComposerExpanded] = useState(false)
-  const [reconnectingSession, setReconnectingSession] = useState(false)
   const [newSessionPending, setNewSessionPending] = useState(false)
   const creatingSessionRef = useRef(false)
   const lastNewSessionTimeRef = useRef(0)
@@ -2373,7 +2374,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
       ? builtinPresetName(currentAgentPresetId) ?? currentAgentPresetId
       : agentPresetName(currentPresetRow)
 
-  const connectionRetrying = reconnectingSession || connection.phase === 'connecting' || connection.phase === 'reconnecting'
   const hasComposerContent = draft.trim().length > 0 || quotes.length > 0 || images.length > 0 || stagedFiles.length > 0 || stagedReferences.length > 0 || pendingHandoff !== undefined
   const sendGraceActive = recentSendKey === memoryKey && !hasComposerContent
   const removeQuote = (index: number) => {
@@ -2755,7 +2755,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     </>
   ) : undefined
 
+  const showCenterLoader = !trajectory && approval === undefined && displaySections.length === 0 && loadingSession
   const syncingHistory = !trajectory && connected && !sessionBlank && displaySections.length > 0 && loadingSession
+  const statusLabel = connectionRetrying ? strings.chat.reconnecting : syncingHistory ? strings.chat.syncingHistory : undefined
   const header = <>
       {searchActive ? (
         <ChatSearchBar
@@ -2783,10 +2785,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
-          subtitle={syncingHistory ? strings.chat.syncingHistory
-            : sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined}
-          subtitleLabel={syncingHistory ? undefined : strings.chat.selectModel}
-          subtitleAccessory={syncingHistory || (modelSelecting && !loadingSession)
+          subtitle={statusLabel ?? (sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined)}
+          subtitleLabel={statusLabel ?? strings.chat.selectModel}
+          subtitleAccessory={!showCenterLoader && (statusLabel !== undefined || (modelSelecting && !loadingSession))
             ? <View style={{ width: 13, height: 13, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.65 }] }} /></View>
             : undefined}
           onSubtitlePress={canOpenModelPicker ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
@@ -2825,7 +2826,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           </>}
         />
       )}
-      {!connected && (
+      {!connected && (!connectionRetrying || searchActive) && (
         <Pressable style={styles.connectionBanner} accessibilityRole="button"
           accessibilityLabel={connectionRetrying ? strings.chat.reconnecting : strings.chat.offline}
           accessibilityState={{ disabled: connectionRetrying, busy: connectionRetrying }}
@@ -2902,8 +2903,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onScrollEndDrag={onListDragEnd}
           onMomentumScrollBegin={onMomentumScrollBegin}
           onMomentumScrollEnd={onListMomentumEnd}
-          ListEmptyComponent={approval !== undefined ? null : loadingSession
-            ? <View style={{ padding: spacing.xl }}><ActivityIndicator accessibilityLabel={strings.chat.syncingHistory} size="large" color={colors.muted} /></View>
+          ListEmptyComponent={approval !== undefined ? null : showCenterLoader
+            ? <View style={{ padding: spacing.xl }}><ActivityIndicator accessibilityLabel={statusLabel ?? strings.chat.syncingHistory} size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
           ListFooterComponent={replyActive ? (
             <ReplyStatusBanner
