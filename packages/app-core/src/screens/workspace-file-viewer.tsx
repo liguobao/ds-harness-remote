@@ -1080,8 +1080,13 @@ function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDow
   const { colors } = useTheme()
   const percent = totalBytes === undefined ? undefined
     : totalBytes === 0 ? 100 : Math.floor(receivedBytes / totalBytes * 100)
-  const received = formatSubmittedFileSize(receivedBytes) ?? '0 B'
-  const total = totalBytes === undefined ? undefined : formatSubmittedFileSize(totalBytes) ?? '0 B'
+  // Keep the decimal point and unit aligned as progress advances.
+  const size = totalBytes ?? receivedBytes
+  const unit = size >= 1024 ** 3 ? 'GB' : size >= 1024 ** 2 ? 'MB' : size >= 1024 ? 'KB' : 'B'
+  const divisor = { GB: 1024 ** 3, MB: 1024 ** 2, KB: 1024, B: 1 }[unit]
+  const formatProgress = (bytes: number) => (bytes / divisor).toFixed(unit === 'B' ? 0 : 2) + unit
+  const received = formatProgress(receivedBytes)
+  const total = totalBytes === undefined ? undefined : formatProgress(totalBytes)
   const value = total === undefined ? received : `${received} / ${total}`
   return (
     <View
@@ -1223,8 +1228,8 @@ const styles = StyleSheet.create({
   progress: { width: '100%', gap: spacing.xs },
   progressTrack: { height: PROGRESS_TRACK_HEIGHT, borderRadius: PROGRESS_TRACK_HEIGHT / 2, overflow: 'hidden' },
   progressValues: { flexDirection: 'row', alignItems: 'center' },
-  progressNumber: { ...type.small, flex: 2, fontVariant: ['tabular-nums'] },
-  progressPercent: { ...type.small, flex: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  progressNumber: { ...type.small, flex: 2, fontFamily: monoFontFamily },
+  progressPercent: { ...type.small, flex: 1, textAlign: 'right', fontFamily: monoFontFamily },
   textContainer: { flex: 1 },
   textActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
   textAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },
