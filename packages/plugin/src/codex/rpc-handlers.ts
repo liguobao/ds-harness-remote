@@ -7,6 +7,7 @@ import {
 } from '../virtual-history-pagination.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import type { CodexAutoTitles } from './auto-title.js'
 import { CODEX_THREAD_LIST_SOURCE_KINDS } from './thread-pages.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
@@ -40,6 +41,7 @@ import {
 } from './workspace-authority.js'
 
 export interface CodexRpcContext {
+  titles?: CodexAutoTitles
   hasPeer: (connectionId: string) => boolean
   getPeer: (connectionId: string) => CodexPeerBridge | undefined
   getPeerDeviceId: (connectionId: string) => string
@@ -316,6 +318,7 @@ async function handleThreadStart(
   }
   if (attached) ctx.threadLifecycle.retainDraft(createdId, connectionId)
   ctx.rememberPermission(createdId, result)
+  ctx.titles?.track(connectionId, result)
   return result
 }
 
@@ -563,6 +566,10 @@ async function handleThreadSimpleMutation(
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
+  if (method === 'thread/name/set' || method === 'thread/archive') {
+    await ctx.titles?.cancel(threadId)
+    assertCurrent()
+  }
   // Archive can unload a draft immediately, after which goal/get fails.
   // Check the goal now. use() defers unloading until this RPC settles, and
   // an unsuccessful archive leaves the creator's draft retention intact.
@@ -631,6 +638,7 @@ async function handleTurnStart(
     ctx.approvalsAndTurns.armTurnWatchdog(threadId)
     ctx.attention?.onSessionRunning(ctx.attentionSessionInfo(threadId))
     ctx.turnDiff?.onTurnStarted(`codex:${threadId}`, startedTurnId)
+    ctx.titles?.schedule(connectionId, threadId, params, allowedThread)
     if (params.permissionPreset !== undefined) {
       await ctx.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread.cwd))
     }

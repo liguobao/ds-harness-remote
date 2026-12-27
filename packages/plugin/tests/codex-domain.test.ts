@@ -43,6 +43,70 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('generates a first-turn title on the Host and forwards only the original rename to both clients', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const helper = new FakeAppServer(root)
+    const original = app.call.bind(app)
+    let title: string | null = null
+    vi.spyOn(app, 'call').mockImplementation(async (method, params) => {
+      if (method === 'config/read') return { config: {} }
+      if (method === 'thread/name/set') {
+        title = (params as { name: string }).name
+        app.emit({ kind: 'notification', method: 'thread/name/updated', params: { threadId: 'new-thread', threadName: title } })
+        return {}
+      }
+      const result = await original(method, params)
+      if ((method === 'thread/start' || method === 'thread/read') && isRecord(result) && isRecord(result.thread)) {
+        return { ...result, model: 'selected-model', thread: { ...result.thread, modelProvider: 'openai', name: title } }
+      }
+      return result
+    })
+    vi.spyOn(helper, 'call').mockImplementation(async method => {
+      if (method === 'config/read') return { config: {} }
+      if (method === 'thread/start') return {
+        thread: { id: 'hidden-title', ephemeral: true }, sandbox: { type: 'readOnly', networkAccess: false }, approvalPolicy: 'never',
+      }
+      if (method === 'turn/start') {
+        helper.emit({ kind: 'notification', method: 'item/completed', params: {
+          threadId: 'hidden-title', item: { type: 'agentMessage', text: '{"title":"Restore chat titles"}' },
+        } })
+        helper.emit({ kind: 'notification', method: 'turn/completed', params: { threadId: 'hidden-title', turn: { status: 'completed' } } })
+        return { turn: { id: 'helper-turn' } }
+      }
+      throw new Error('Unexpected helper method')
+    })
+    const helperClose = vi.spyOn(helper, 'close')
+    let first = true
+    const factory = vi.fn(() => { if (first) { first = false; return app } return helper })
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), factory)
+    await domain.start()
+    const firstPublish = vi.fn(async (_event: string, _data: unknown) => undefined)
+    const secondPublish = vi.fn(async (_event: string, _data: unknown) => undefined)
+    const owner = domain.createPeer({ connectionId: 'owner', peerDeviceId: 'phone' }, firstPublish)!
+    const observer = domain.createPeer({ connectionId: 'observer', peerDeviceId: 'desktop' }, secondPublish)!
+    try {
+      await owner.call({ method: 'thread/start', params: { cwd: root } })
+      await owner.openStream({ streamId: 'phone', threadId: 'new-thread' })
+      await observer.openStream({ streamId: 'desktop', threadId: 'new-thread' })
+      app.rejectTurnStartBusy = true
+      await expect(owner.call({ method: 'turn/start', params: { threadId: 'new-thread', input: [{ type: 'text', text: 'Fix chat titles' }] } })).rejects.toThrow()
+      expect(factory).toHaveBeenCalledOnce()
+      app.rejectTurnStartBusy = false
+      await owner.call({ method: 'turn/start', params: { threadId: 'new-thread', input: [{ type: 'text', text: 'Fix chat titles' }] } })
+      await vi.waitFor(() => expect(title).toBe('Restore chat titles'))
+      for (const publish of [firstPublish, secondPublish]) {
+        await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('codex.app.frame', expect.objectContaining({
+          frame: { method: 'thread/name/updated', params: { threadId: 'new-thread', threadName: title } },
+        })))
+        expect(JSON.stringify(publish.mock.calls)).not.toContain('hidden-title')
+      }
+      expect(app.calls.filter(call => call.method === 'turn/start')).toHaveLength(2)
+      expect(factory).toHaveBeenCalledTimes(2)
+      await vi.waitFor(() => expect(helperClose).toHaveBeenCalled())
+    } finally { await domain.close() }
+  })
+
   it('changes only the selected Go Codex thread after opening with workspace defaults', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)
