@@ -344,11 +344,12 @@ export function TopBar({
             </Pressable>
           )}
         {hasSubtitle && (
-          onSubtitlePress === undefined
+          onSubtitlePress === undefined && subtitleAccessory === undefined
             ? <Text style={[styles.topBarSubtitle, compactHeader && styles.topBarSubtitleCompact, leftAligned && styles.topBarSubtitleLeft]} numberOfLines={1} ellipsizeMode="tail">{subtitle}</Text>
             : (
               <Pressable
-                accessibilityRole="button"
+                disabled={onSubtitlePress === undefined}
+                accessibilityRole={onSubtitlePress === undefined ? 'text' : 'button'}
                 accessibilityLabel={subtitleLabel ?? subtitle}
                 onPress={onSubtitlePress}
                 hitSlop={subtitleRowHitSlop}

@@ -1135,7 +1135,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [pendingHandoff, session?.sessionId, hostId])
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [permissionPickerOpen, setPermissionPickerOpen] = useState(false)
-  const canOpenModelPicker = sessionModels !== undefined
+  const loadingSession = session !== undefined && busy === `session:${session.sessionId}`
+  const canOpenModelPicker = sessionModels !== undefined && !loadingSession
   const canOpenPermissionPicker = session !== undefined && sessionPermissions(session) !== undefined
   const modelPickerVisible = modelPickerOpen && canOpenModelPicker
   const permissionPickerVisible = permissionPickerOpen && canOpenPermissionPicker
@@ -2338,6 +2339,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
 
   const pickModel = async (group: ModelProviderGroup, model: ModelCatalogModel, reasoningEffort?: string) => {
     setModelPickerOpen(false)
+    if (!canOpenModelPicker) return
     await selectModel({
       provider: group.id,
       model: model.id,
@@ -2753,7 +2755,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     </>
   ) : undefined
 
-  const syncingHistory = !trajectory && connected && !sessionBlank && displaySections.length > 0 && busy === `session:${session.sessionId}`
+  const syncingHistory = !trajectory && connected && !sessionBlank && displaySections.length > 0 && loadingSession
   const header = <>
       {searchActive ? (
         <ChatSearchBar
@@ -2775,26 +2777,19 @@ const ChatConversationPane = memo(function ChatConversationPane({
       ) : (
         <TopBar
           title={chatSessionTitle}
-          titleAccessory={handoffSourceLabel !== undefined || syncingHistory ? <>
-            {handoffSourceLabel !== undefined && <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact />}
-            {syncingHistory && (
-              <ActivityIndicator
-                accessibilityLabel={strings.chat.syncingHistory}
-                size="small"
-                color={colors.muted}
-                style={{ transform: [{ scale: 0.7 }] }}
-              />
-            )}
-          </> : undefined}
+          titleAccessory={handoffSourceLabel !== undefined
+            ? <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact />
+            : undefined}
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
-          subtitle={sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined}
-          subtitleLabel={strings.chat.selectModel}
-          subtitleAccessory={modelSelecting
+          subtitle={syncingHistory ? strings.chat.syncingHistory
+            : sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined}
+          subtitleLabel={syncingHistory ? strings.chat.syncingHistory : strings.chat.selectModel}
+          subtitleAccessory={syncingHistory || (modelSelecting && !loadingSession)
             ? <View style={{ width: 13, height: 13, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.65 }] }} /></View>
             : undefined}
-          onSubtitlePress={sessionModels !== undefined ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
+          onSubtitlePress={canOpenModelPicker ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
           titleLines={1}
           titleAlign="between"
           onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
@@ -2907,7 +2902,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onScrollEndDrag={onListDragEnd}
           onMomentumScrollBegin={onMomentumScrollBegin}
           onMomentumScrollEnd={onListMomentumEnd}
-          ListEmptyComponent={approval !== undefined ? null : busy === `session:${session.sessionId}`
+          ListEmptyComponent={approval !== undefined ? null : loadingSession
             ? <View style={{ padding: spacing.xl }}><ActivityIndicator accessibilityLabel={strings.chat.syncingHistory} size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
           ListFooterComponent={replyActive ? (
