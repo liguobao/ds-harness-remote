@@ -92,12 +92,12 @@ export function ChatInboxButton({ onPress }: { onPress: () => void }) {
           onPress={onPress}
           style={({ pressed }) => ({
             width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
-            paddingRight: unread > 99 ? 18 : 12, paddingTop: 4, opacity: pressed ? 0.7 : 1,
+            paddingRight: unread > 99 ? 18 : 12, opacity: pressed ? 0.7 : 1,
           })}
         >
           <Bell size={20} color={tint} strokeWidth={2.05} />
           <Text maxFontSizeMultiplier={1.2} style={{
-            position: 'absolute', top: 6, right: 6, minWidth: 16, lineHeight: 16, includeFontPadding: false,
+            position: 'absolute', top: 6, right: 8, minWidth: 16, lineHeight: 16, includeFontPadding: false,
             fontSize: 10, fontWeight: '700', textAlign: 'center', borderRadius: 8,
             overflow: 'hidden', backgroundColor: colors.elevated, color: colors.ink,
           }}>{unread > 99 ? '99+' : unread}</Text>
