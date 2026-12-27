@@ -8,6 +8,7 @@ const mem = vi.hoisted(() => ({
   files: new Map<string, string>(),
   platform: 'ios' as 'ios' | 'android',
   failSetKey: undefined as string | undefined,
+  failSetSuffix: undefined as string | undefined,
   failDeleteKey: undefined as string | undefined,
   failGetSuffix: undefined as string | undefined,
 }))
@@ -34,7 +35,7 @@ vi.mock('expo-secure-store', () => ({
     return mem.secure.get(key) ?? null
   },
   setItemAsync: async (key: string, value: string) => {
-    if (mem.failSetKey === key) throw new Error(`SecureStore write failed for ${key}`)
+    if (mem.failSetKey === key || (mem.failSetSuffix !== undefined && key.endsWith(mem.failSetSuffix))) throw new Error(`SecureStore write failed for ${key}`)
     mem.secure.set(key, value)
   },
   deleteItemAsync: async (key: string) => {
@@ -80,6 +81,7 @@ import {
   loadProfileRecentWorkspaces,
   loadProfileTrustedHosts,
   loadRecentWorkspaces,
+  loadServerConfig,
   loadServerProfileIndex,
   loadTrustedHosts,
   saveDeviceCredentials,
@@ -156,6 +158,7 @@ beforeEach(() => {
   mem.files.clear()
   mem.platform = 'ios'
   mem.failSetKey = undefined
+  mem.failSetSuffix = undefined
   mem.failDeleteKey = undefined
   mem.failGetSuffix = undefined
   setActiveProfileId(undefined)
@@ -852,6 +855,61 @@ describe('multi-server profiles', () => {
     expect(store.get().account).toBe('carol')
     expect(store.get().error).toBeUndefined()
     expect(store.get().busyAction).toBeUndefined()
+  })
+
+  it('keeps the original selection across restart when a new server identity cannot be saved', async () => {
+    vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
+    const { store, disconnect } = createStore()
+    await store.get().bootstrap()
+    const original = 'https://original.example.com'
+    expect(await store.get().selectServer(original)).toBe(original)
+    const { activeServerProfileId, config, identity, serverProfiles } = store.get()
+    const selection = { activeServerProfileId, config, identity: { deviceId: identity!.deviceId } }
+    disconnect.mockClear()
+
+    mem.failSetSuffix = '.identity.v1'
+    expect(await store.get().selectServer('https://new.example.com')).toBeUndefined()
+    mem.failSetSuffix = undefined
+    expect(store.get().error).toBeTruthy()
+    expect(disconnect).not.toHaveBeenCalled()
+    expect(store.get()).toMatchObject(selection)
+    expect(getActiveProfileId()).toBe(activeServerProfileId)
+    expect(await loadServerConfig()).toEqual(config)
+    expect(await loadServerProfileIndex()).toMatchObject({ activeProfileId: activeServerProfileId, profiles: serverProfiles })
+
+    setActiveProfileId(undefined)
+    const restarted = createStore().store
+    await restarted.get().bootstrap()
+    expect(restarted.get()).toMatchObject({ ...selection, bootPhase: 'ready' })
+  })
+
+  it('restores the original selection across restart when the operation superseding a switch also fails', async () => {
+    const health = vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
+    const { store, disconnect } = createStore()
+    await store.get().bootstrap()
+    const original = 'https://original.example.com'
+    expect(await store.get().selectServer(original)).toBe(original)
+    const target = (await store.get().addServerProfile({ name: 'Beta', baseUrl: 'https://beta.example.com' }))!
+    const { activeServerProfileId, config, identity, serverProfiles } = store.get()
+    const selection = { activeServerProfileId, config, identity: { deviceId: identity!.deviceId } }
+
+    let superseding!: ReturnType<AppState['selectServer']>
+    disconnect.mockImplementationOnce(async () => {
+      health.mockRejectedValueOnce(new Error('offline'))
+      superseding = store.get().selectServer('https://offline.example.com')
+    })
+    expect(await store.get().switchServerProfile(target.id)).toBe('failed')
+    expect(await superseding).toBeUndefined()
+    expect(store.get().error).toBe('offline')
+    expect(store.get()).toMatchObject(selection)
+    expect(getActiveProfileId()).toBe(activeServerProfileId)
+    expect(await loadServerConfig()).toEqual(config)
+    expect(await loadServerProfileIndex()).toMatchObject({ activeProfileId: activeServerProfileId, profiles: serverProfiles })
+
+    setActiveProfileId(undefined)
+    const restarted = createStore().store
+    await restarted.get().bootstrap()
+    expect(restarted.get()).toMatchObject({ ...selection, bootPhase: 'ready' })
   })
 
   it('returns failed when switchServerProfile is superseded while waiting in change()', async () => {

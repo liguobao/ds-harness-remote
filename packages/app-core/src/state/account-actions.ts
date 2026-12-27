@@ -245,19 +245,31 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       if (!isCurrent()) return 'failed'
       const hasValidCreds = creds !== undefined && creds.refreshTokenExpiresAt > Date.now() + 30_000
       const nextConfig = toServerConfig(target)
+      const previousConfig = get().config
       await persistProfileIndex(target.id, profiles)
+      let configSaved = false
+      let readyToPublish = false
       try {
+        if (!isCurrent()) return 'failed'
         await saveServerConfig(nextConfig)
-      } catch (error) {
-        await persistProfileIndex(previousActiveProfileId, profiles).catch(() => {})
-        throw error
+        configSaved = true
+        if (!isCurrent()) return 'failed'
+        await get().disconnect()
+        if (!isCurrent()) return 'failed'
+        useAttentionStore.getState().reset()
+        await serverSession.invalidateSession()
+        if (!isCurrent()) return 'failed'
+        readyToPublish = true
+      } finally {
+        // Restore selection before the queued account operation can run.
+        if (!readyToPublish) {
+          await persistProfileIndex(previousActiveProfileId, profiles)
+          if (configSaved) {
+            if (previousConfig === undefined) await clearServerConfig()
+            else await saveServerConfig(previousConfig)
+          }
+        }
       }
-      if (!isCurrent()) return 'failed'
-      await get().disconnect()
-      if (!isCurrent()) return 'failed'
-      useAttentionStore.getState().reset()
-      await serverSession.invalidateSession()
-      if (!isCurrent()) return 'failed'
       setActiveProfileId(target.id)
       set({
         config: nextConfig,
@@ -446,14 +458,20 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           }
           const nextProfiles = [...profiles, newProfile]
           const config = { baseUrl }
-          await persistProfileIndex(newProfile.id, nextProfiles)
+          const nextIdentity = await loadOrCreateProfileIdentity(newProfile.id)
+          try {
+            await persistProfileIndex(newProfile.id, nextProfiles)
+          } catch (error) {
+            await clearProfileStorage(newProfile.id).catch(() => {})
+            throw error
+          }
           try {
             await saveServerConfig(config)
           } catch (error) {
-            await persistProfileIndex(previousActiveProfileId, profiles).catch(() => {})
+            await persistProfileIndex(previousActiveProfileId, profiles)
+            await clearProfileStorage(newProfile.id).catch(() => {})
             throw error
           }
-          const nextIdentity = await loadOrCreateProfileIdentity(newProfile.id)
           await get().disconnect()
           useAttentionStore.getState().reset()
           await serverSession.invalidateSession()
