@@ -219,6 +219,7 @@ export function TopBar({
   onBack,
   backIcon,
   backLabel,
+  backAccessory,
   action,
   titleLines = 1,
   titleAccessory,
@@ -237,6 +238,7 @@ export function TopBar({
   onBack?: () => void
   backIcon?: ComponentType<{ size?: number; color?: string; fill?: string; strokeWidth?: number }>
   backLabel?: string
+  backAccessory?: ReactNode
   action?: ReactNode
   /** Set above 1 when the title carries structured text that may not fit one line. */
   titleLines?: number
@@ -291,7 +293,8 @@ export function TopBar({
           {onBack !== undefined && (
             <View style={styles.floatingChip}>
               <FloatingChipContext.Provider value>
-                <IconButton label={backLabel ?? zhCN.common.back} icon={backIcon ?? (Platform.OS === 'ios' ? ChevronLeft : ArrowLeft)} onPress={onBack} hitSlop={8} />
+                <IconButton label={backLabel ?? zhCN.common.back} icon={backIcon ?? (Platform.OS === 'ios' ? ChevronLeft : ArrowLeft)} onPress={onBack} hitSlop={backAccessory ? 0 : 8} />
+                {backAccessory}
               </FloatingChipContext.Provider>
             </View>
           )}

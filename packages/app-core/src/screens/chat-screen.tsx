@@ -122,6 +122,7 @@ import { createModalActionQueue } from './chat/modal-action-queue'
 import { BACKEND_CHAT_TEXT_KEYS, ChatComposer } from './chat/composer'
 import { applyQuickPromptDraft, composerEditable, remainingDraftQuotes, submitIntent } from './chat/composer-gate'
 import { ExpandedComposer } from './chat/expanded-composer'
+import { ChatInboxButton } from './attention-inbox/attention-inbox-pill'
 import { ChatHeaderMenuPopover, type HeaderPopoverView } from './chat/header-menu-popover'
 import {
   ApprovalCard,
@@ -898,6 +899,7 @@ export function ChatScreen({
                   lastAgentSessionByScopeRef={lastAgentSessionByScopeRef}
                   onOpenLink={openLink}
                   onOpenSessionsDrawer={openSessionsDrawer}
+                  onOpenAttentionInbox={openAttentionInbox}
                   openSwipeHandlers={openSwipeHandlers}
                   onOpenHandoff={handleOpenHandoff}
                   onBack={stableOnBack}
@@ -960,6 +962,7 @@ interface ChatConversationPaneProps {
   lastAgentSessionByScopeRef: MutableRefObject<Record<string, RemoteSession | undefined>>
   onOpenLink: (href: string) => void
   onOpenSessionsDrawer: () => void
+  onOpenAttentionInbox: () => void
   openSwipeHandlers: EdgeSwipeHandlers
   onOpenHandoff: (session: RemoteSession, workspace?: WorkspaceView) => void
   onBack: () => void
@@ -985,6 +988,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   lastAgentSessionByScopeRef,
   onOpenLink,
   onOpenSessionsDrawer,
+  onOpenAttentionInbox,
   openSwipeHandlers,
   onOpenHandoff,
   onBack,
@@ -2025,6 +2029,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           titleAlign="between"
           onBack={splitNav ? undefined : onOpenSessionsDrawer}
           backIcon={Menu}
+          backAccessory={<ChatInboxButton onPress={onOpenAttentionInbox} />}
           backLabel={strings.chat.openHostSessions}
           action={
             <>
@@ -2785,6 +2790,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           titleAlign="between"
           onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
           backIcon={showBackArrow ? ArrowLeft : Menu}
+          backAccessory={showBackArrow ? undefined : <ChatInboxButton onPress={onOpenAttentionInbox} />}
           backLabel={showBackArrow ? strings.common.back : strings.chat.openHostSessions}
           action={<>
             {trajectory
