@@ -202,7 +202,7 @@ describe('Codex permission inheritance', () => {
 
 describe('fast browsing without changing writer ownership', () => {
   it('keeps each Codex send before its reply across late echoes, steering and history recovery', async () => {
-    const scenarios = ['late echo', 'completion', 'steer', 'history only', 'mid-turn history', 'paged history']
+    const scenarios = ['external completion', 'external steer', 'late echo', 'completion', 'steer', 'history only', 'mid-turn history', 'paged history']
     await runScenarios(scenarios.map(name => ({
       name, run: async () => {
         const target = session('a')
@@ -238,6 +238,19 @@ describe('fast browsing without changing writer ownership', () => {
           return { ...page('a'), records: [...prior, ...latest] }
         })
         expect(await state.openSession(target)).toBe(true)
+        if (name.startsWith('external')) {
+          const first = { ...reply, id: 'before-steer' }
+          const prefix = name === 'external steer' ? [first] : []
+          state.handleCodexFrames([...prefix, tool, reply].map(frame))
+          const completed = { method: 'turn/completed', params: {
+            threadId: 'a', turn: { id: turnId, items: [...prefix, input, tool, reply] },
+          } }
+          state.handleCodexFrame(completed)
+          state.handleCodexFrame(completed)
+          expect(state.messages[target.sessionId]?.map(row => row.id))
+            .toEqual(['u1', 'a1', ...prefix.map(item => item.id), 'u2', 'tool', 'a2'])
+          return
+        }
         if (name === 'steer') {
           runtime.enqueueCodexFrame(runtime.sessionLoadGeneration, { method: 'turn/started', params: { turn: { id: turnId } } })
           runtime.enqueueCodexFrame(runtime.sessionLoadGeneration, frame({ ...reply, id: 'before-steer' }))
