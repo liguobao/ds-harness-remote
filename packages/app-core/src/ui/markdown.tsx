@@ -181,6 +181,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
   sourceFile,
   preparsedNodes,
   suppressReferencedFiles = false,
+  trimLastParagraph = false,
   referencedFilesOverride,
   searchHighlight,
   compact = false,
@@ -190,6 +191,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
   sourceFile?: string
   preparsedNodes?: readonly MarkdownNode[]
   suppressReferencedFiles?: boolean
+  trimLastParagraph?: boolean
   referencedFilesOverride?: readonly { path: string; name?: string }[]
   searchHighlight?: SearchHighlightState
   /** Use compact, visually subordinate typography (e.g. inside reasoning or tool cards). */
@@ -221,6 +223,9 @@ export const NativeMarkdown = memo(function NativeMarkdown({
     return extractReferencedFiles(nodes as MarkdownNode[])
   }, [suppressReferencedFiles, referencedFilesOverride, nodes])
 
+  const lastBlock = trimLastParagraph && !referencedFiles.length ? nodes.at(-1) : undefined
+  const trimGap = lastBlock?.token.type === 'paragraph_open'
+    && !lastBlock.children[0]?.token.children?.some(isParagraphImage)
   const normalizedQuery = searchHighlight === undefined ? '' : normalizeSearchQuery(searchHighlight.query)
   const activeSearch: ActiveMarkdownSearch | undefined = normalizedQuery.length > 0
     ? {
@@ -232,7 +237,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
 
   return (
     <markdownFileContext.Provider value={sourceFile}>
-      <View style={styles.container}>
+      <View style={[styles.container, trimGap && { marginBottom: -styles.paragraph.marginBottom }]}>
         {activeSearch === undefined
           ? nodes.map((node, index) => (
               index === 0 && !usePreparsed && node.token.type === 'heading_open'

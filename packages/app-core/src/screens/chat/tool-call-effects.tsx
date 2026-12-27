@@ -10,10 +10,11 @@ import {
   type Insets,
   type LayoutChangeEvent,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native'
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg'
-import { ChevronDown, ChevronRight, Sparkles, X } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, X } from 'lucide-react-native'
 import {
   resolveToolDisclosureMotion,
   resolveToolEntranceMotion,
@@ -800,20 +801,16 @@ export const ToolLeadingGlyph = memo(function ToolLeadingGlyph({
   )
 })
 
-/**
- * Subtle breathing Sparkles icon for active reasoning / thinking rows.
- * Renders statically in muted ink once reasoning completes or under reduced motion.
- */
-export const ReasoningPulseIcon = memo(function ReasoningPulseIcon({
+export const ToolActivityLabel = memo(function ToolActivityLabel({
   active,
-  colors,
   reduceMotion,
-  size = 14.5,
+  style,
+  children,
 }: {
   active: boolean
-  colors: ThemeColors
   reduceMotion: boolean
-  size?: number
+  style: StyleProp<TextStyle>
+  children: string
 }) {
   const pulse = useRef(new Animated.Value(0)).current
   const effect = resolveToolLiveEffect(active ? 'running' : 'finished', reduceMotion)
@@ -845,26 +842,16 @@ export const ReasoningPulseIcon = memo(function ReasoningPulseIcon({
     return () => anim.stop()
   }, [effect.labelPulse, pulse])
 
+  // Use a smaller opacity change for text than for decorative glyphs.
   const opacity = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.56],
-  })
-  const scale = pulse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0.93],
+    outputRange: [1, 0.8],
   })
 
   return (
-    <Animated.View
-      style={[
-        localStyles.iconBox,
-        { width: 16, height: 16 },
-        effect.labelPulse ? { opacity, transform: [{ scale }] } : undefined,
-      ]}
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Sparkles size={size} color={active ? colors.ink : colors.muted} strokeWidth={1.8} />
-    </Animated.View>
+    <Animated.Text numberOfLines={1} style={[style, effect.labelPulse && { opacity }]}>
+      {children}
+    </Animated.Text>
   )
 })
 
