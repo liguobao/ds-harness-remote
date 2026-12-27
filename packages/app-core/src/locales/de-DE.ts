@@ -1159,6 +1159,11 @@ const deDE = {
     feature: "Aufgabenbäume, Fortschritt, regelmäßige Berichte und Diskussionen anzeigen. Ersetzt standardmäßig Todo. Berichte können zusätzliche Tokens verbrauchen.",
   },
   sessionActivity: {
+    editGoal: "Ziel bearbeiten",
+    saveGoal: "Ziel speichern",
+    resumeGoal: "Ziel fortsetzen",
+    pauseGoal: "Ziel pausieren",
+    goalUpdateFailed: "Die Zielaktion wurde nicht abgeschlossen. Prüfe vor einem erneuten Versuch die Verbindung und den aktuellen Zielstatus.",
     relatedFiles: "Zugehörige Dateien",
     todos: "Aufgaben",
     taskChecklist: "Aufgabenfortschritts-Checkliste",

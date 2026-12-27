@@ -1171,6 +1171,11 @@ const enUS = {
     feature: "View task trees, progress, scheduled reports and discussions. Replaces Todo by default. Reports may use additional tokens.",
   },
   sessionActivity: {
+    editGoal: "Edit goal",
+    saveGoal: "Save goal",
+    resumeGoal: "Resume goal",
+    pauseGoal: "Pause goal",
+    goalUpdateFailed: "The goal action did not complete. Check your connection and the current goal status before trying again.",
     relatedFiles: "Related files",
     todos: "To-dos",
     taskChecklist: "Task Progress Checklist",

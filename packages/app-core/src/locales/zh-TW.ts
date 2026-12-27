@@ -1169,6 +1169,11 @@ const zhTW = {
     feature: "查看任務樹、進度、定期報告與討論。啟用後預設取代待辦，產生報告可能額外消耗 Token。",
   },
   sessionActivity: {
+    editGoal: "編輯目標",
+    saveGoal: "儲存目標",
+    resumeGoal: "繼續目標",
+    pauseGoal: "暫停目標",
+    goalUpdateFailed: "目標操作未完成，請檢查連線和目前目標狀態後再試。",
     relatedFiles: "相關檔案",
     todos: "待辦",
     taskChecklist: "任務進度清單",
