@@ -2,7 +2,7 @@
 
 版本条目保留发布时的功能和验证范围；当前使用方式与限制见[文档入口](README.md)和[版本兼容](compatibility.zh.md)。
 
-## 0.6.13 — 待发布
+## 0.6.13 — 2026-12-28
 
 Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionCode **1000232**
 
