@@ -566,8 +566,8 @@ function Disclosure({ title, icon, open, onPress, children, trailing }: { traili
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   dock: { gap: spacing.xxs, marginHorizontal: spacing.xs, marginBottom: spacing.xs },
-  goalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, marginHorizontal: -spacing.xs },
-  goalLabel: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  goalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, marginHorizontal: -spacing.xs, paddingStart: 12 },
+  goalLabel: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   goalStatus: { ...typography.small, color: colors.ink, flexShrink: 1 },
   goalSummary: { ...typography.small, color: colors.muted, flex: 1 },
   pillBarScroll: { flexGrow: 0, flexShrink: 0 },
