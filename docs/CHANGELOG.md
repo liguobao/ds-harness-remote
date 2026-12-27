@@ -8,31 +8,31 @@ Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionC
 
 ### 中文
 
-- **DeepSeek Harness 0.4.0-rc.1** · 适配 0.4 的会话历史、附件读取、队列恢复、工作区文件和流式搜索，保留 0.3 兼容。已在同机桌面 Client 和官方 RC.1 Web Host 间验证 LAN 创建及重命名会话、Relay 读回，以及 Server 重启后自动重连并读回同一会话。
-- **连接与重连** · 手机启动时优先查找最近连接的主机，网络恢复后更快重连。断线后可快速回退到 Relay，下次连接会重新尝试直连。P2P 传输大量历史记录时优先处理交互消息。修复 Windows 开启 Hyper-V 后可能漏识别外部网卡的问题。
-- **Codex** · Android 和 iOS 可在会话中编辑、暂停或继续目标，刷新会话列表时保留目标状态。新会话首次成功发送文字消息后，Host 会为未命名会话生成短标题。修复部分 CLI、exec 和正在写入的会话未显示在列表中的问题。重新打开会话时恢复权限设置，历史回放保留工具调用之间的回复。
-- **工作区与会话导入** · 修复切换 Harness 版本后远程工作区分组缺失、已有目录无法打开和空 ACP 工作区无法进入的问题。适配新版 DSH 会话导入，失败时区分历史读取和目标写入错误。
-- **移动端会话** · Android、iOS 和 HarmonyOS 首次加载和上翻历史时每页最多读取 64 条消息。Android 和 iOS 会合并迟到的历史记录与实时回复，重连后补齐缺失片段，减少丢字和重复显示。连续调用工具时保留上次预览，减少界面跳动。
-- **移动端操作** · 修复平板布局和外接键盘回车发送问题。iOS 打开终端时可正常调出键盘，操作栏保持可见。Android 预览图片时横滑不再误退到会话列表，小米 Android 17 设备改用常驻通知，避免任务文字难以辨认。
-- **附件与文件** · Android 和 iOS 可在工作区 HTML 静态预览与源码之间切换。预览禁用脚本和外部资源。文件打开失败时会区分文件缺失、访问受限和连接异常。聊天附件卡片显示上传进度并支持取消。手机可打开 Host 允许读取的 `/mnt/data` 文件，Android 还可选择其他应用打开。
-- **桌面工作台与蜂巢** · 工作区按最近活动分组排序，侧栏布局变化时仍可切换和退出远程主机。切换到 DSH Go 时自动显示配对二维码。修复 WSL 工作区图片读取和蜂巢跟随会话时选错直连节点的问题。
-- **Codex 与 ACP 文件和权限** · 桌面端发送消息前会先上传引用的文件。手机刷新 ACP 会话列表时保留已确认的权限，并修复 OpenCode 会话目录、续聊和历史状态同步问题。
-- **跨端 Agent 共享（可选）** · Remote 配合 [Agent Share](https://github.com/AkaraChen/agent-share)（`dsh-agent-share`）实现 Agent Runtime 与工作区解耦。Claude Code、Codex 等 Agent 在分享方的电脑上运行，文件读写和命令执行在使用方本机的 DSH 工作区完成，遵循当前会话权限。源码片段和命令输出可能传给分享方及模型服务。Host 默认允许已安装的 Agent Share 使用 `sshDevice` 通道，可在本机关闭（`agentShareEnabled: false`）。跨账号共享仍需通过支持 `agent-share-v1` 的多账号 Server 单独授权，授权可随时撤销。
-- **自部署 Server** · 设置 `DSH_SERVER_WEBRTC_ENABLED=0` 可只用 Relay。用 `DSH_SERVER_MAX_UPLOAD_BYTES` 调整 TURN/Relay 文件传输上限，单位为字节，最高 1 GiB。留空沿用原额度，LAN/P2P 上限仍为 1 GiB。
+- **收件箱与下载** · Android 和 iOS 聊天页顶部新增收件箱入口和未读角标。Android 工作区文件可在后台下载，在收件箱查看进度、删除记录或用其他应用打开文件。
+- **移动端会话** · Android 和 iOS 在模型栏显示历史同步和重连进度，优化会话状态图标及思考、工具调用的折叠样式。修复重连后回复缺字或重复的问题。Android、iOS 和 HarmonyOS 的历史记录每页最多加载 64 条消息。
+- **附件与文件** · Android 和 iOS 可切换 HTML 静态预览与源码，预览禁用脚本和外部资源。附件上传可查看进度或取消，支持打开 Host 允许读取的 `/mnt/data` 文件。加快 LAN/P2P 大文件下载，减少进度数字跳动。
+- **移动端操作** · 修复平板布局和外接键盘回车发送问题。iOS 终端调出键盘后操作栏保持可见。Android 横滑预览图片时不再误退，小米 Android 17 设备改用常驻通知。
+- **Codex** · Android 和 iOS 可编辑、暂停或继续会话目标。未命名会话首次成功发送文字消息后自动生成短标题。修复部分会话缺失、消息错序、图片消息重复和重新打开会话后权限未恢复的问题。
+- **工作区与 ACP** · 修复切换 Harness 版本后工作区分组缺失、已有目录和空 ACP 工作区打不开的问题。移动端刷新列表时保留 ACP 权限，修复 OpenCode 续聊和历史同步问题。
+- **Harness 0.4.0-rc.1** · 适配会话历史、附件、队列恢复、工作区文件、流式搜索和会话导入，保留 0.3 兼容。Android 模拟器在 0.4.0-rc.1 和 0.4.0-alpha.3 下均通过 LAN 会话创建与改名、Relay 读回和 Server 重启自动重连测试。
+- **桌面端与蜂巢** · 工作区按最近活动排序，切换到 DSH Go 时自动显示配对二维码。Codex 和 ACP 发送消息前先上传引用文件。修复 WSL 图片读取和蜂巢跟随会话时选错直连节点的问题。
+- **连接恢复** · 手机优先连接最近使用的主机，断线后可回退到 Relay，下次连接再尝试直连。P2P 加载大量历史时优先处理交互消息。修复 Windows 开启 Hyper-V 后漏识别网卡的问题。
+- **跨端 Agent 共享（可选）** · 配合 [Agent Share](https://github.com/AkaraChen/agent-share)，Claude Code、Codex 等在分享方电脑运行，文件操作和命令按会话权限在使用方本机执行。源码片段和命令输出可能传给分享方及模型服务。Host 默认允许该插件使用 `sshDevice`，可设 `agentShareEnabled: false` 关闭。跨账号共享仍需支持 `agent-share-v1` 的多账号 Server 单独授权，可随时撤销。
+- **自部署 Server** · 设置 `DSH_SERVER_WEBRTC_ENABLED=0` 可只用 Relay。`DSH_SERVER_MAX_UPLOAD_BYTES` 按字节设置 TURN/Relay 文件传输上限，最高 1 GiB，留空沿用原额度。LAN/P2P 上限仍为 1 GiB。
 
 ### English
 
-- **DeepSeek Harness 0.4.0-rc.1** · Remote supports 0.4 history, attachments, queue recovery, workspace files and streaming search while retaining 0.3 compatibility. In a same-machine test, the desktop Client created and renamed a session on the official RC.1 Web Host over LAN, read it over Relay, then reconnected automatically and read the same session after a Server restart.
-- **Connections** · Mobile clients check the most recent Host first and reconnect sooner when the network returns. After a disconnect they can fall back to Relay and retry a direct route on the next connection. P2P prioritizes interactive messages during large history transfers. Fixed detection of external network adapters on Windows with Hyper-V enabled.
-- **Codex** · Edit, pause or resume goals on Android and iOS. Goal status survives session list refreshes. The Host generates a short title for an unnamed new chat after the first text message succeeds. Fixed missing CLI, exec and writer-locked sessions in the list. Reopening a session restores permissions, and history retains replies between tool calls.
-- **Workspaces and session imports** · Fixed missing remote workspace groups across Harness versions and problems opening existing directories and empty ACP workspaces. Session imports now support the newer DSH format and distinguish failures reading history from failures writing to the destination.
-- **Mobile chats** · Android, iOS and HarmonyOS load up to 64 messages per page when opening a chat or scrolling back. Android and iOS merge late history with live replies and recover missing fragments after reconnecting, reducing gaps and duplicates. Tool previews stay visible between calls to reduce layout shifts.
-- **Mobile controls** · Fixed tablet layouts and sending with Enter on a hardware keyboard. The iOS terminal now brings up the keyboard and keeps controls visible. Swiping through images on Android no longer takes you back to the session list. Xiaomi devices running Android 17 use standard ongoing notifications to keep task text legible.
-- **Attachments and files** · On Android and iOS, switch between HTML source and a static workspace preview with scripts and external resources disabled. File errors distinguish missing files, denied access and connection failures. Track and cancel uploads from attachment cards. Mobile clients can open Host-authorized files under `/mnt/data`. Android also offers the system app chooser.
-- **Desktop and Hive** · Workspace groups are ordered by recent activity. Host switching and exit controls stay available as the sidebar changes. Selecting DSH Go automatically displays the pairing QR code. Fixed image loading in WSL workspaces and Hive following the wrong directly connected node.
-- **Codex and ACP files and permissions** · Desktop uploads referenced files before sending a prompt. Mobile clients retain confirmed ACP permissions when refreshing the session list. Fixed OpenCode working directories, session resumption and history synchronization on mobile.
-- **Cross-device Agent sharing (optional)** · Remote works with [Agent Share](https://github.com/AkaraChen/agent-share) (`dsh-agent-share`) to decouple the agent runtime from the workspace. Agents such as Claude Code and Codex run on the provider’s computer. File operations and commands run in the recipient’s local DSH workspace under the current session’s permissions. Code snippets and command output may reach the provider and the model service. The Host allows the installed Agent Share plugin to use the `sshDevice` stream by default. Disable it locally with `agentShareEnabled: false`. Cross-account sharing still requires a separate, revocable grant from a multi-account Server supporting `agent-share-v1`.
-- **Self-hosting** · Set `DSH_SERVER_WEBRTC_ENABLED=0` for Relay-only operation. Set `DSH_SERVER_MAX_UPLOAD_BYTES` in bytes to cap TURN/Relay file transfers at up to 1 GiB. Leave it unset to keep existing limits. LAN/P2P retains its 1 GiB limit.
+- **Inbox and downloads** · Open the Inbox from the chat header on Android and iOS and see the unread count. On Android, download workspace files in the background, track progress, remove download records or open files in another app from the Inbox.
+- **Mobile chats** · Android and iOS show history sync and reconnection progress in the model row. Updated session icons and collapsible reasoning and tool calls. Fixed missing or repeated text after reconnecting. Android, iOS and HarmonyOS load up to 64 messages per page.
+- **Attachments and files** · On Android and iOS, switch between HTML source and a static preview with scripts and external resources disabled. Track or cancel uploads and open Host-approved files under `/mnt/data`. Large LAN/P2P downloads are faster and progress figures stay aligned.
+- **Mobile controls** · Fixed tablet layouts and sending with Enter on external keyboards. The iOS terminal toolbar stays visible above the keyboard. Swiping through images on Android no longer exits the preview. Xiaomi devices on Android 17 use persistent notifications.
+- **Codex** · Edit, pause or resume goals on Android and iOS. Untitled chats get a short title after the first successful text message. Fixed missing sessions, out-of-order messages, duplicate image prompts and lost permissions when reopening chats.
+- **Workspaces and ACP** · Fixed missing workspace groups after switching Harness versions and problems opening existing folders or empty ACP workspaces. Mobile clients retain ACP permissions on refresh. Fixed OpenCode session resumption and history sync.
+- **Harness 0.4.0-rc.1** · Updated history, attachments, queue recovery, workspace files, streaming search and session import while retaining 0.3 support. Android emulator tests passed on 0.4.0-rc.1 and 0.4.0-alpha.3 for creating and renaming a session over LAN, reading it over Relay and reconnecting automatically after a Server restart.
+- **Desktop and Hive** · Workspaces sort by recent activity. Switching to DSH Go shows the pairing QR code. Codex and ACP upload referenced files before sending messages. Fixed WSL image loading and Hive selecting the wrong direct node when following a session.
+- **Connection recovery** · Mobile clients try the last Host first, fall back to Relay after a disconnect and retry direct connections next time. P2P prioritizes interactive messages during large history transfers. Fixed missed network adapters on Windows with Hyper-V enabled.
+- **Cross-device Agent sharing (optional)** · With [Agent Share](https://github.com/AkaraChen/agent-share), Claude Code and Codex run on the provider’s computer. File operations and commands run on the recipient’s computer under session permissions. Code and command output may reach the provider and model service. The Host allows the plugin to use `sshDevice` by default. Set `agentShareEnabled: false` to disable it. Cross-account sharing requires a separate, revocable grant from a multi-account Server supporting `agent-share-v1`.
+- **Self-hosting** · Set `DSH_SERVER_WEBRTC_ENABLED=0` for Relay only. Set `DSH_SERVER_MAX_UPLOAD_BYTES` in bytes to limit TURN/Relay transfers to at most 1 GiB. Leave it unset to keep existing limits. LAN/P2P retains its 1 GiB limit.
 
 ### 升级说明 / Upgrade notes
 
