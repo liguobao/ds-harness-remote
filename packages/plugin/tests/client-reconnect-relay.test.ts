@@ -128,7 +128,7 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
         expect(sockets).toHaveLength(1)
         server.listDevices.mockResolvedValue([host])
       }
-      await vi.advanceTimersByTimeAsync(30000)
+      await vi.advanceTimersByTimeAsync(failover ? 100 : 30000)
       if (failover) {
         expect(server.forgetPeerGateway).toHaveBeenCalledOnce()
         expect(server.forgetPeerGateway).toHaveBeenCalledWith('host', 'https://relay.test')
