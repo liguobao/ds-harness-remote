@@ -965,8 +965,9 @@ export function createStyles(
     },
     composerInputEmpty: {
       height: 36,
-      // The iPad's multiline placeholder starts at the top text inset.
-      ...(Platform.OS === 'ios' && Platform.isPad ? {} : { paddingTop: 0, paddingBottom: 0 }),
+      // Shift the iOS multiline placeholder up 1.5 pt while preserving the total inset.
+      paddingTop: Platform.OS === 'ios' ? 5.5 : 0,
+      paddingBottom: Platform.OS === 'ios' ? 8.5 : 0,
     },
 
     sendButton: {
