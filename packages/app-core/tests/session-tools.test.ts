@@ -73,6 +73,23 @@ describe('native session tools', () => {
     ])
   })
 
+  it('distinguishes file access failures from transport errors without exposing remote messages', async () => {
+    await runScenarios([
+      ['PERMISSION_DENIED', strings.tools.fileAccessDenied],
+      ['TRANSPORT_CLOSED', strings.errors.CONNECTION_FAILED],
+      ['NETWORK_ERROR', strings.errors.CONNECTION_FAILED],
+      ['RPC_TIMEOUT', strings.errors.RPC_TIMEOUT],
+      ['HOST_OFFLINE', strings.errors.HOST_OFFLINE],
+      ['UNKNOWN', strings.tools.fileReadFailed],
+    ].map(([code, expected]) => ({
+      name: String(code),
+      run: () => {
+        const error = Object.assign(new Error('not-found'), { code, details: { reason: 'not-found' } })
+        expect(sessionToolsError(error, 'file')).toBe(expected)
+      },
+    })))
+  })
+
   it('reports Host restrictions separately from missing files for all session providers', async () => {
     await runScenarios(['WORKSPACE_PATH_DENIED', 'CODEX_WORKSPACE_PATH_DENIED', 'ACP_WORKSPACE_PATH_DENIED'].map(code => ({
       name: code,
@@ -81,7 +98,10 @@ describe('native session tools', () => {
         expect(sessionToolsError(denied)).toBe(strings.tools.fileOutsideWorkspace)
         expect(chatImageErrorKey(denied)).toBe('imageOutsideWorkspace')
         const missing = { code, details: { reason: 'not-found' } }
-        expect(sessionToolsError(missing)).toBe(strings.tools.failed)
+        expect(sessionToolsError(missing)).toBe(strings.tools.fileNotFound)
+        expect(sessionToolsError({ ...missing, code: code.replace('PATH_DENIED', 'UNAVAILABLE') }, 'file')).toBe(strings.tools.fileNotFound)
+        expect(sessionToolsError({ code }, 'file')).toBe(strings.tools.fileAccessDenied)
+        expect(sessionToolsError({ code, details: { reason: 'io' } }, 'file')).toBe(strings.tools.fileReadFailed)
         expect(chatImageErrorKey(missing)).toBe('imageNotFound')
       },
     })))

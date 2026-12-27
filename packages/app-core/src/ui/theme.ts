@@ -544,6 +544,34 @@ export const SEMANTIC_INFO_TOKENS: Readonly<Record<ColorScheme, SemanticInfoToke
   },
 }
 
+export interface SemanticRunningTokens {
+  readonly fg: string
+  readonly bg: string
+  readonly border: string
+  readonly dot: string
+}
+
+/**
+ * Semantic running/live palette decoupled from user-selectable theme accents.
+ * Uses electric indigo so active sessions stay distinct from sky
+ * (`waiting_question`), green (`completed_unread`), amber (`waiting_approval`),
+ * red (`failed_unread`), and plum while keeping a crisp live feel.
+ */
+export const SEMANTIC_RUNNING_TOKENS: Readonly<Record<ColorScheme, SemanticRunningTokens>> = {
+  light: {
+    fg: '#4338CA',
+    bg: '#E0E7FF',
+    border: '#4F46E5',
+    dot: '#4F46E5',
+  },
+  dark: {
+    fg: '#7C7FFF',
+    bg: '#191B42',
+    border: '#6E73FF',
+    dot: '#7C7FFF',
+  },
+}
+
 export interface SearchHighlightTokens {
   readonly bg: string
   readonly fg: string
@@ -646,11 +674,27 @@ export const HIGH_CONTRAST_SEMANTIC_INFO_TOKENS: Readonly<Record<ColorScheme, Se
   },
 }
 
+export const HIGH_CONTRAST_SEMANTIC_RUNNING_TOKENS: Readonly<Record<ColorScheme, SemanticRunningTokens>> = {
+  light: {
+    fg: '#312E81',
+    bg: '#E0E7FF',
+    border: '#3730A3',
+    dot: '#3730A3',
+  },
+  dark: {
+    fg: '#9EA4FF',
+    bg: '#11133A',
+    border: '#8187FF',
+    dot: '#9EA4FF',
+  },
+}
+
 export interface SemanticTokenSet {
   readonly danger: SemanticDangerTokens
   readonly success: SemanticSuccessTokens
   readonly warning: SemanticWarningTokens
   readonly info: SemanticInfoTokens
+  readonly running: SemanticRunningTokens
 }
 
 const NORMAL_SEMANTIC_TOKENS: Readonly<Record<ColorScheme, SemanticTokenSet>> = {
@@ -659,12 +703,14 @@ const NORMAL_SEMANTIC_TOKENS: Readonly<Record<ColorScheme, SemanticTokenSet>> = 
     success: SEMANTIC_SUCCESS_TOKENS.light,
     warning: SEMANTIC_WARNING_TOKENS.light,
     info: SEMANTIC_INFO_TOKENS.light,
+    running: SEMANTIC_RUNNING_TOKENS.light,
   },
   dark: {
     danger: SEMANTIC_DANGER_TOKENS.dark,
     success: SEMANTIC_SUCCESS_TOKENS.dark,
     warning: SEMANTIC_WARNING_TOKENS.dark,
     info: SEMANTIC_INFO_TOKENS.dark,
+    running: SEMANTIC_RUNNING_TOKENS.dark,
   },
 }
 
@@ -674,12 +720,14 @@ const HIGH_CONTRAST_SEMANTIC_TOKENS: Readonly<Record<ColorScheme, SemanticTokenS
     success: HIGH_CONTRAST_SEMANTIC_SUCCESS_TOKENS.light,
     warning: HIGH_CONTRAST_SEMANTIC_WARNING_TOKENS.light,
     info: HIGH_CONTRAST_SEMANTIC_INFO_TOKENS.light,
+    running: HIGH_CONTRAST_SEMANTIC_RUNNING_TOKENS.light,
   },
   dark: {
     danger: HIGH_CONTRAST_SEMANTIC_DANGER_TOKENS.dark,
     success: HIGH_CONTRAST_SEMANTIC_SUCCESS_TOKENS.dark,
     warning: HIGH_CONTRAST_SEMANTIC_WARNING_TOKENS.dark,
     info: HIGH_CONTRAST_SEMANTIC_INFO_TOKENS.dark,
+    running: HIGH_CONTRAST_SEMANTIC_RUNNING_TOKENS.dark,
   },
 }
 

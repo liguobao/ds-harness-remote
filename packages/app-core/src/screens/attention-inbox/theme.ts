@@ -31,20 +31,16 @@ export interface AttentionSurfacePalette {
 
 /** Light/dark status tokens for Attention Inbox pills, banners, and drawer badges. */
 export function attentionSurfacePalette(
-  colors: ThemeColors,
+  _colors: ThemeColors,
   scheme: ColorScheme = 'light',
   highContrast = false,
 ): AttentionSurfacePalette {
   const semantic = semanticTokensForScheme(scheme, highContrast)
   const warning = semantic.warning
   const info = semantic.info
+  const running = semantic.running
   const success = semantic.success
   const danger = semantic.danger
-  // Running is the only live state, so it borrows the accent instead of the
-  // neutral muted/surface tokens it previously shared with backend pills and
-  // idle dots. Question keeps the sky-blue semantic info token; the accent
-  // is user-selectable and never carries question copy.
-  const runningFg = colors.primaryStrong ?? colors.primary
 
   return {
     approval: {
@@ -60,10 +56,10 @@ export function attentionSurfacePalette(
       dot: info.dot,
     },
     running: {
-      fg: runningFg,
-      bg: colors.primarySoft,
-      border: colors.primary,
-      dot: runningFg,
+      fg: running.fg,
+      bg: running.bg,
+      border: running.border,
+      dot: running.dot,
     },
     completed: {
       fg: success.success,

@@ -132,7 +132,10 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       permissionsProjection: sessionId => owner.promptCommands.permissionsProjection(sessionId),
       hydrateSession: session => owner.history.hydrateSession(session),
       syncSessionCache: session => owner.history.syncSessionCache(session),
-      deleteCachedSession: sessionId => owner.history.deleteCachedSession(sessionId),
+      deleteCachedSession: sessionId => {
+        owner.promptCommands.uploads.clear(sessionId)
+        owner.history.deleteCachedSession(sessionId)
+      },
     })
 
     this.live = new AcpLiveProjection({

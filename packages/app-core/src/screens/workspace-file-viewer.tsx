@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   Modal,
   NativeModules,
@@ -32,7 +33,7 @@ import {
 import type { WorkspaceFileStat } from '../services/session-tools'
 import { PdfPreview } from './pdf-preview'
 import { HtmlPreview } from './html-preview'
-import { isHtmlPreviewPath } from '../services/html-preview'
+import { htmlSourceChunks, isHtmlPreviewPath, tryHtmlPreview } from '../services/html-preview'
 import {
   classifyWorkspaceFile,
   loadWorkspaceDownload,
@@ -226,7 +227,10 @@ export function WorkspaceFileViewer({
   const openMime = safeOpenMimeType(safeName)
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
   const html = isHtmlPreviewPath(file)
-  const showingSource = html ? htmlSource : selectingText
+  const previewHtml = useMemo(() => html && text !== undefined ? tryHtmlPreview(text) : undefined, [html, text])
+  const sourceChunks = useMemo(() => html && text !== undefined && previewHtml === undefined
+    ? htmlSourceChunks(text) : undefined, [html, text, previewHtml])
+  const showingSource = html ? htmlSource || !!sourceChunks : selectingText
   const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload, stats.maxUploadBytes))
   const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = !!botFile || isMessageFilePath(file)
@@ -382,7 +386,7 @@ export function WorkspaceFileViewer({
         setError({
           message: e instanceof DownloadUnavailable ? t.tools.noLocalCopy
             : imageError === 'imagePreviewBytesTooLarge' ? t.chat.imagePreviewBytesTooLarge
-            : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
+            : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e, 'file'),
           retryable: !isOutsideWorkspaceError(e),
           previewUnavailable: code === WORKSPACE_PREVIEW_TOO_LARGE || code === WORKSPACE_PREVIEW_INVALID
             || code === WORKSPACE_PREVIEW_UNSUPPORTED || (kind === 'office' && isUnsupportedSessionTool(code))
@@ -471,7 +475,7 @@ export function WorkspaceFileViewer({
       if (!signal.aborted) {
         const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
         Alert.alert(iosFileActionLabel[destination], isPhotosPermissionDenied(error) ? t.tools.photosPermissionDenied
-          : code === WORKSPACE_PREVIEW_TOO_LARGE ? t.tools.downloadTooLarge : sessionToolsError(error))
+          : code === WORKSPACE_PREVIEW_TOO_LARGE ? t.tools.downloadTooLarge : sessionToolsError(error, 'file'))
       }
     } finally {
       if (shareController.current === controller) {
@@ -570,14 +574,14 @@ export function WorkspaceFileViewer({
           t.tools.download,
           typeof e === 'object' && e !== null && 'code' in e && e.code === 'workspace-preview/too-large'
             ? t.tools.downloadTooLarge
-            : sessionToolsError(e),
+            : sessionToolsError(e, 'file'),
         )
       }
     } finally {
       try {
         if (temporary?.exists) temporary.delete()
       } catch (e) {
-        if (!controller.signal.aborted) Alert.alert(t.tools.download, sessionToolsError(e))
+        if (!controller.signal.aborted) Alert.alert(t.tools.download, sessionToolsError(e, 'file'))
       }
       if (uri) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {})
       if (downloadController.current === controller) {
@@ -655,7 +659,7 @@ export function WorkspaceFileViewer({
           e instanceof VideoUnavailable ? t.tools.videoPlaybackFailed
             : typeof e === 'object' && e !== null && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
             ? t.tools.downloadTooLarge
-            : sessionToolsError(e),
+            : sessionToolsError(e, 'file'),
         )
       }
     } finally {
@@ -800,7 +804,7 @@ export function WorkspaceFileViewer({
             {!loading && error === undefined && text !== undefined && (
               <View style={[styles.textContainer, { paddingTop: headerHeight + spacing.xs }]}>
                 <View style={styles.textActions}>
-                  <Pressable
+                  {sourceChunks ? <Text style={{ color: colors.ink }}>{t.tools.viewSource}</Text> : <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: showingSource }}
                     onPress={() => {
@@ -815,13 +819,24 @@ export function WorkspaceFileViewer({
                     <Text style={{ color: colors.ink }}>
                       {showingSource ? t.tools.textPreview : html ? t.tools.viewSource : t.messageActions.selectText}
                     </Text>
-                  </Pressable>
+                  </Pressable>}
                   <IconButton label={t.tools.copyContent} icon={Copy} onPress={() => void copyContent()} />
                 </View>
                 <Text style={[styles.caption, { color: colors.muted }]}>
-                  {showingSource ? t.tools.selectionHint : html ? t.tools.htmlPreviewHint : t.tools.readOnly}
+                  {sourceChunks ? t.tools.htmlSourceOnly : showingSource ? t.tools.selectionHint : html ? t.tools.htmlPreviewHint : t.tools.readOnly}
                 </Text>
-                {html && htmlSource ? (
+                {sourceChunks ? (
+                  <FlatList
+                    style={styles.flex}
+                    data={sourceChunks}
+                    keyExtractor={(_, index) => String(index)}
+                    initialNumToRender={2}
+                    maxToRenderPerBatch={2}
+                    windowSize={3}
+                    contentContainerStyle={{ paddingBottom: insets.bottom }}
+                    renderItem={({ item }) => <Text selectable style={[styles.code, { color: colors.ink }]}>{item}</Text>}
+                  />
+                ) : html && htmlSource ? (
                   <ScrollView
                     contentOffset={{ x: 0, y: sourceScrollY.current }}
                     onScroll={event => { sourceScrollY.current = Math.max(0, event.nativeEvent.contentOffset.y) }}
@@ -845,8 +860,8 @@ export function WorkspaceFileViewer({
                     textAlignVertical="top"
                     style={[styles.flex, styles.code, { color: colors.ink, paddingBottom: Math.max(spacing.md, insets.bottom) }]}
                   />
-                ) : html ? (
-                  <HtmlPreview key={`${sessionId}:${file}:${revision}`} source={text} label={filename} />
+                ) : previewHtml !== undefined ? (
+                  <HtmlPreview key={`${sessionId}:${file}:${revision}`} html={previewHtml} label={filename} />
                 ) : <ScrollView
                   style={styles.flex}
                   contentContainerStyle={[

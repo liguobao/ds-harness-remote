@@ -807,6 +807,7 @@ export function ChatScreen({
       inline={inlineMode}
       backdropBlurTarget={inlineMode ? undefined : drawerGlassTarget}
       open={inlineMode ? true : sessionsOpen}
+      active={active}
       motionController={inlineMode ? undefined : drawerMotion}
       draggingOpen={inlineMode ? false : drawerDraggingOpen}
       errorBannerVisible={active}

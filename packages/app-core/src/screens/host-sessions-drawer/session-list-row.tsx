@@ -1,14 +1,63 @@
-import { memo } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { memo, useEffect, useRef } from 'react'
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
-import { spacing } from '../../ui/theme'
+import { hexToRgba, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { OfficialMenuIcons } from '../../ui/official-menu-icons'
 import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
 import type { DrawerStyles } from './types'
+
+const RunningRing = memo(function RunningRing({
+  color,
+  highContrast,
+  scheme,
+  style,
+}: {
+  color: string
+  highContrast: boolean
+  scheme: Parameters<typeof attentionStatusVisual>[2]
+  style: DrawerStyles['statusSpinnerRing']
+}) {
+  const spin = useRef(new Animated.Value(0)).current
+
+  useEffect(() => {
+    spin.setValue(0)
+    const loop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 850,
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    )
+    loop.start()
+    return () => {
+      loop.stop()
+    }
+  }, [spin])
+
+  const rotate = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  })
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          borderColor: hexToRgba(color, highContrast ? 0.36 : scheme === 'dark' ? 0.34 : 0.24),
+          borderTopColor: color,
+          transform: [{ rotate }],
+        },
+      ]}
+    />
+  )
+})
 
 export interface SessionListRowProps {
   item: RemoteSession
@@ -22,6 +71,7 @@ export interface SessionListRowProps {
   isFirstInCard: boolean
   isLastInCard: boolean
   attentionStatus?: AttentionStatus
+  animateRunning: boolean
   scheme: Parameters<typeof attentionStatusVisual>[2]
   isPinned: boolean
   isArchived: boolean
@@ -54,6 +104,7 @@ export const SessionListRow = memo(function SessionListRow({
   isFirstInCard,
   isLastInCard,
   attentionStatus,
+  animateRunning,
   scheme,
   isPinned,
   isArchived,
@@ -77,6 +128,7 @@ export const SessionListRow = memo(function SessionListRow({
   const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
   const titleStyle = StyleSheet.flatten([
     styles.sessionText,
+    status !== undefined && !isSelected && !isArchived && styles.sessionTextActive,
     isSelected && styles.sessionTextSelected,
     isArchived && styles.archivedText,
   ])
@@ -112,8 +164,28 @@ export const SessionListRow = memo(function SessionListRow({
         dropBelow && styles.dropTargetBelow,
       ]}
     >
+      {status && <View pointerEvents="none" style={[styles.statusAccentBar, { backgroundColor: status.border }]} />}
       <View style={styles.statusIndicatorSlot}>
-        {status && <status.Icon size={13} color={status.fg} strokeWidth={2.2} />}
+        {status && (
+          <View
+            style={[
+              styles.statusBadge,
+              {
+                backgroundColor: status.bg,
+                borderColor: highContrast
+                  ? status.border
+                  : scheme === 'dark'
+                    ? hexToRgba(status.border, 0.75)
+                    : hexToRgba(status.border, 0.45),
+                ...(highContrast ? { borderWidth: 1.5 } : scheme === 'dark' ? { borderWidth: 1 } : undefined),
+              },
+            ]}
+          >
+            {animateRunning
+              ? <RunningRing color={status.fg} highContrast={highContrast} scheme={scheme} style={styles.statusSpinnerRing} />
+              : <status.Icon size={12} color={status.fg} strokeWidth={2.4} />}
+          </View>
+        )}
       </View>
       <Text style={titleStyle} numberOfLines={1}>
         {displayTitle}

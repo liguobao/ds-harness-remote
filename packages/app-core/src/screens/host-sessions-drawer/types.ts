@@ -78,6 +78,8 @@ export interface HostSessionsDrawerProps {
   onSelectBot?: (botId: string) => void
   inline?: boolean
   open?: boolean
+  /** 宿主页面是否处于顶层活跃状态（被设置/浮层覆盖时为 false，用于暂停行内循环动画）。 */
+  active?: boolean
   errorBannerVisible?: boolean
   /** 冷启动停留在侧边栏且尚未选择任何页面时，禁止手势/返回键把侧边栏划走。 */
   dismissible?: boolean
@@ -119,6 +121,9 @@ export interface RenameTarget {
 }
 
 export interface HostSessionsDrawerBodyProps {
+  visible: boolean
+  /** 抽屉实际处于前台且未被上层页面或关闭动画遮挡时为 true，用于驱动行内循环动画。 */
+  animateVisible?: boolean
   inline: boolean
   hasBottomInset: boolean
   errorBannerVisible: boolean

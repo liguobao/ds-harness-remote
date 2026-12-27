@@ -712,6 +712,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const threadId = nativeThreadId(sessionId)
     await this.client.request('thread/archive', { threadId }, signal)
+    this.desktopFileReceipts.clear(sessionId)
     this.firstPreviews.delete(sessionId)
     this.pendingThreads.delete(threadId)
     this.blankThreads.delete(threadId)
