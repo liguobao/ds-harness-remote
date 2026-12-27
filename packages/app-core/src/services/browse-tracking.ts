@@ -11,6 +11,24 @@ import { browseKey, browseScope, getHandoffOrigin, useBrowseMemory, updateBrowse
 import { foregroundService } from './foreground-service'
 import { createLiveSurfaceController } from './live-surface'
 
+/**
+ * Whether the conversation detail pane is actually on screen: the chat route
+ * is the active screen and the session-list drawer is not covering it (in
+ * split-nav the detail stays visible beside the list). Reported by
+ * ChatScreen and defaults to false, so a finished turn that lands while the
+ * user is on the session list keeps its unread item — and its green
+ * completed icon in the list — until the detail is opened and the reply
+ * ending is actually seen.
+ */
+let conversationDetailVisible = false
+let detailVisibilityListener: (() => void) | undefined
+
+export function setConversationDetailVisible(visible: boolean): void {
+  if (conversationDetailVisible === visible) return
+  conversationDetailVisible = visible
+  detailVisibilityListener?.()
+}
+
 function isItemWaitingInput(session: { backend?: AgentBackend }, item: any): boolean {
   if (!item || item.outcome !== undefined) return false
   if (item.kind === 'approval') {
@@ -205,6 +223,11 @@ export function startBrowseTracking(): () => void {
     }
   }
 
+  const onDetailVisibilityChange = () => {
+    if (!disposed) observe()
+  }
+  detailVisibilityListener = onDetailVisibilityChange
+
   const observeInner = () => {
     const state = useAppStore.getState()
     const memory = useBrowseMemory.getState()
@@ -320,12 +343,14 @@ export function startBrowseTracking(): () => void {
       ? useBotTeamStore.getState().session?.sessionId ?? selected?.sessionId
       : selected?.sessionId
 
-    // Viewing a session marks its finished turns read: this covers a turn
-    // that completes while the user is watching it, and opening the session
-    // from the drawer or any other entry point (the selected session just
-    // changed). The AppState gate keeps a background restore of the selected
-    // session from clearing unread items the user has not actually seen.
-    if (AppState.currentState === 'active' && activeSessionId !== undefined) {
+    // Watching a reply finish in the detail pane marks its finished turns
+    // read: this covers a turn that completes while the user is looking at
+    // the conversation, and opening the session (the detail becomes visible
+    // with the selected session behind it). While the session list covers
+    // the detail the finished item stays unread so the list row keeps its
+    // completed icon. The AppState gate additionally keeps a background
+    // restore of the selected session from clearing unseen items.
+    if (conversationDetailVisible && AppState.currentState === 'active' && activeSessionId !== undefined) {
       const viewingUnreadIds = selectViewingUnreadItemIds(latestAttention.items, {
         sessionId: activeSessionId,
         mode: activeMode,
@@ -444,6 +469,7 @@ export function startBrowseTracking(): () => void {
   return () => {
     if (heartbeat !== undefined) clearInterval(heartbeat)
     disposed = true
+    if (detailVisibilityListener === onDetailVisibilityChange) detailVisibilityListener = undefined
     unsubscribeApp()
     unsubscribeBot()
     unsubscribePreferences()

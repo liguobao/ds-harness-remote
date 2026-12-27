@@ -176,6 +176,7 @@ import { SessionToolsPanel, type SessionToolsMode } from './session-tools-panel'
 import { FileViewerModal } from './workspace-file-viewer'
 
 import { browseKey, browseScope, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
+import { setConversationDetailVisible } from '../services/browse-tracking'
 import { formatQuoteText, QuotePreview } from '../ui/quote-preview'
 import { hasInlineSelection, TextSelectionAskAgentContext } from '../ui/selectable-text'
 const EMPTY_QUOTES: string[] = []
@@ -502,6 +503,14 @@ export function ChatScreen({
       onDrawerClosedRef.current?.()
     }
   }, [sessionsOpen, splitNav])
+
+  // Report whether the conversation detail is actually on screen so
+  // browse-tracking only marks finished turns read while the reply ending
+  // is visible in the detail, not while the session list covers it.
+  useEffect(() => {
+    setConversationDetailVisible(active === true && (!sessionsOpen || splitNav))
+    return () => setConversationDetailVisible(false)
+  }, [active, sessionsOpen, splitNav])
 
   const openSessionsDrawer = useCallback(() => {
     if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
