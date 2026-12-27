@@ -21,9 +21,10 @@ vi.mock('../src/services/browse-memory', () => ({
   updateBrowseEntry:(s:string,id:string,p:unknown)=>{f.memory.entries[s+id]={...f.memory.entries[s+id],...p as object}},
   saveBrowseCatalog(){},browsePreference(){},flushBrowseMemory:()=>f.flush(),
 }))
-import {pickActiveLiveTask, startBrowseTracking} from '../src/services/browse-tracking'
+import {pickActiveLiveTask, setConversationDetailVisible, startBrowseTracking} from '../src/services/browse-tracking'
 import { strings } from '../src/locales/i18n'
 import { useAttentionStore } from '../src/state/attention-store'
+import { useBotTeamStore } from '../src/state/bot-store'
 afterEach(()=>{vi.clearAllTimers();vi.useRealTimers();vi.clearAllMocks()})
 
 it('updates the Android live task from the matching conversation when the attention title is missing', async () => {
@@ -144,4 +145,134 @@ it('triggers background notification and lock-screen live task for ACP approvals
   expect(f.notify).toHaveBeenCalledTimes(2)
   expect(pickActiveLiveTask({ ...f.state, selectedSession: hermes })).toMatchObject({ sessionId: hermes.sessionId, isWaitingInput: true })
   stop()
+})
+
+it('acks unread finished items for the viewed session while foregrounded, but not in background', async () => {
+  vi.useFakeTimers()
+  f.phase = 'active'
+  f.memory = { ready: true, notifications: true, entries: {}, hostModes: {} }
+  const s1 = { sessionId: 's1', backend: 'harness', title: 'S1', running: false, updatedAt: 1 }
+  const s2 = { sessionId: 's2', backend: 'harness', title: 'S2', running: false, updatedAt: 2 }
+  f.state = {
+    selectedDevice: { deviceId: 'host' },
+    connection: { phase: 'connected' },
+    sessions: [s1, s2],
+    selectedSession: s2,
+    workspaces: [],
+    messages: { s1: [], s2: [] },
+    sessionLifecycles: {},
+  }
+  useAttentionStore.getState().reset()
+  useAttentionStore.setState({
+    supported: true,
+    hostId: 'host',
+    items: [
+      { id: 'done-s1', sessionId: 's1', sessionTitle: 'S1', backend: 'harness', mode: 'agent', status: 'completed_unread', updatedAt: 1 },
+      { id: 'done-s2', sessionId: 's2', sessionTitle: 'S2', backend: 'harness', mode: 'agent', status: 'completed_unread', updatedAt: 2 },
+      { id: 'run-s2', sessionId: 's2', sessionTitle: 'S2', backend: 'harness', mode: 'agent', status: 'running', updatedAt: 3 },
+    ],
+    digest: null,
+  })
+  setConversationDetailVisible(true)
+  const stop = startBrowseTracking()
+  try {
+    // Initial observe while viewing s2: only s2's finished item is acked.
+    expect(useAttentionStore.getState().items.map(i => i.id)).toEqual(['done-s1', 'run-s2'])
+
+    // Switching the selected session in the background must not ack.
+    f.phase = 'background'
+    f.state = { ...f.state, selectedSession: s1 }
+    f.changed()
+    await vi.advanceTimersByTimeAsync(800)
+    expect(useAttentionStore.getState().items.map(i => i.id)).toContain('done-s1')
+
+    // Back in the foreground on s1 (e.g. opened from the drawer): acked.
+    f.phase = 'active'
+    f.changed()
+    await vi.advanceTimersByTimeAsync(800)
+    expect(useAttentionStore.getState().items.map(i => i.id)).toEqual(['run-s2'])
+  } finally {
+    stop()
+    setConversationDetailVisible(false)
+    useAttentionStore.getState().reset()
+  }
+})
+
+it('acks bot-mode unread finished items only for the bot-viewed session', async () => {
+  vi.useFakeTimers()
+  f.phase = 'active'
+  f.memory = { ready: true, notifications: true, entries: {}, hostModes: { scope: 'bot' } }
+  f.state = {
+    selectedDevice: { deviceId: 'host' },
+    connection: { phase: 'connected' },
+    sessions: [],
+    selectedSession: { sessionId: 's-agent', backend: 'harness', title: 'Agent', running: false, updatedAt: 1 },
+    workspaces: [],
+    messages: {},
+    sessionLifecycles: {},
+  }
+  useBotTeamStore.setState({ session: { sessionId: 'bot-underlying' } as any })
+  useAttentionStore.getState().reset()
+  useAttentionStore.setState({
+    supported: true,
+    hostId: 'host',
+    items: [
+      { id: 'bot-done', sessionId: 'bot-underlying', sessionTitle: 'Bot', backend: 'ds-bot', mode: 'bot', status: 'completed_unread', updatedAt: 1 },
+      { id: 'agent-same-id', sessionId: 'bot-underlying', sessionTitle: 'Agent', backend: 'harness', mode: 'agent', status: 'failed_unread', updatedAt: 2 },
+      { id: 'bot-other', sessionId: 'bot-other-session', sessionTitle: 'Bot2', backend: 'ds-bot', mode: 'bot', status: 'completed_unread', updatedAt: 3 },
+    ],
+    digest: null,
+  })
+  setConversationDetailVisible(true)
+  const stop = startBrowseTracking()
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    expect(useAttentionStore.getState().items.map(i => i.id)).toEqual(['agent-same-id', 'bot-other'])
+  } finally {
+    stop()
+    setConversationDetailVisible(false)
+    useAttentionStore.getState().reset()
+    useBotTeamStore.setState({ session: undefined })
+  }
+})
+
+it('keeps the finished item unread while the session list covers the detail, acks once the detail shows', async () => {
+  vi.useFakeTimers()
+  f.phase = 'active'
+  f.memory = { ready: true, notifications: true, entries: {}, hostModes: {} }
+  const s1 = { sessionId: 's1', backend: 'harness', title: 'S1', running: false, updatedAt: 1 }
+  f.state = {
+    selectedDevice: { deviceId: 'host' },
+    connection: { phase: 'connected' },
+    sessions: [s1],
+    selectedSession: s1,
+    workspaces: [],
+    messages: { s1: [] },
+    sessionLifecycles: {},
+  }
+  useAttentionStore.getState().reset()
+  useAttentionStore.setState({
+    supported: true,
+    hostId: 'host',
+    items: [
+      { id: 'done-s1', sessionId: 's1', sessionTitle: 'S1', backend: 'harness', mode: 'agent', status: 'completed_unread', updatedAt: 1 },
+    ],
+    digest: null,
+  })
+  setConversationDetailVisible(false)
+  const stop = startBrowseTracking()
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    // Reply finished while the session list covers the detail: still unread,
+    // so the list row keeps its green completed icon.
+    expect(useAttentionStore.getState().items.map(i => i.id)).toEqual(['done-s1'])
+
+    // Opening the detail over the same selected session marks it read.
+    setConversationDetailVisible(true)
+    expect(useAttentionStore.getState().items.map(i => i.id)).toEqual([])
+  } finally {
+    stop()
+    setConversationDetailVisible(false)
+    useAttentionStore.getState().reset()
+  }
 })

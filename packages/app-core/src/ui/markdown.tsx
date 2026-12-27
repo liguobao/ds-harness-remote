@@ -969,7 +969,7 @@ function renderInline(
     else if (token.type === 'softbreak' || token.type === 'hardbreak') output.push('\n')
     else if (token.type === 'code_inline') {
       const isMention = token.content.startsWith('/') || token.content.startsWith('@')
-      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode, inActionLink && styles.actionLink]}>{renderSearchHighlightedRuns(token.content, search, colors, key)}</Text>)
+      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode, inActionLink && styles.actionLink, inActionLink && styles.actionLinkText]}>{renderSearchHighlightedRuns(token.content, search, colors, key)}</Text>)
     }
     else if (token.type === 'image') {
       const alt = token.content || token.children?.map(child => child.content).join('') || '图片'
@@ -1055,9 +1055,11 @@ function renderInline(
                 </View>
               ))}
               {iconKind ? (Platform.OS === 'android' ? '\u00a0' : ' ') : ''}
-              {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
-                ? renderSearchHighlightedRuns(linkInfo.displayText, search, colors, `${key}:disp`)
-                : renderInline(innerTokens, styles, colors, key, onLinkPress, search, prominentLink)}
+              <Text style={prominentLink ? styles.actionLinkText : actionable ? styles.linkText : undefined}>
+                {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
+                  ? renderSearchHighlightedRuns(linkInfo.displayText, search, colors, `${key}:disp`)
+                  : renderInline(innerTokens, styles, colors, key, onLinkPress, search, prominentLink)}
+              </Text>
             </Text>
           )
         }

@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native'
-import { compactType, DEFAULT_CHAT_APPEARANCE, isDarkHex, radius, resolveChatMetrics, SEMANTIC_INFO_TOKENS } from './theme'
+import { compactType, DEFAULT_CHAT_APPEARANCE, radius, resolveChatMetrics } from './theme'
 import type { ChatAppearance, ThemeColors } from './theme'
 import { monoFontFamily } from './platform-style'
 import type { Token } from 'markdown-it'
@@ -180,9 +180,7 @@ export function createMarkdownStyles(
 ) {
   // Android preserves inline span colors under the selection highlight.
   const highContrast = colors.outlineWidth > 0
-  const link = highContrast
-    ? { color: colors.ink, textDecorationLine: 'underline' as const }
-    : { color: colors.primary }
+  const link = { color: highContrast ? colors.ink : colors.primary }
   const secondaryInk = highContrast ? colors.ink : colors.muted
   const t = compactType
   const m = resolveChatMetrics(appearance)
@@ -213,12 +211,14 @@ export function createMarkdownStyles(
     emphasis: { fontStyle: 'italic' },
     strike: { textDecorationLine: 'line-through' },
     link: { ...link, fontWeight: '500' },
+    // Underline lives on a text-only wrapper (linkText/actionLinkText) so the
+    // leading link icon glyph does not inherit the parent's underline.
+    linkText: highContrast ? { textDecorationLine: 'underline' as const } : {},
     actionLink: {
-      color: highContrast || colors.ink === colors.primary
-        ? colors.ink : SEMANTIC_INFO_TOKENS[isDarkHex(colors.background) ? 'dark' : 'light'].fg,
+      color: link.color,
       fontWeight: '600',
-      textDecorationLine: 'underline',
     },
+    actionLinkText: { textDecorationLine: 'underline' },
     linkExternal: { ...link, fontWeight: '500' },
     linkExternalIcon: { fontSize: 11, color: link.color, fontWeight: '600' },
     citationBadge: { backgroundColor: colors.surfaceStrong, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, marginHorizontal: 2 },
@@ -236,7 +236,7 @@ export function createMarkdownStyles(
       borderRadius: 5,
       includeFontPadding: false,
     },
-    mentionCode: { ...link, backgroundColor: colors.primarySoft, borderRadius: 5, paddingHorizontal: 5 },
+    mentionCode: { ...link, ...(highContrast ? { textDecorationLine: 'underline' as const } : {}), backgroundColor: colors.primarySoft, borderRadius: 5, paddingHorizontal: 5 },
     imageAlt: { color: secondaryInk, fontStyle: 'italic' },
     codeBlock: {
       alignSelf: 'stretch',
