@@ -35,7 +35,7 @@ import {
 import { isAndroidModalVisible, useAndroidModalBack } from '../ui/android-modal-back'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { codexParentSession } from '../services/codex-subagents'
-import { isSubagentSession } from '../lib/session-kind'
+import { isSubagentSession, supportsSessionArchive } from '../lib/session-kind'
 import { applyChangeQuoteDraft, type DiffReviewComment } from '../lib/unified-diff'
 import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { fetchWorkspaceGitTurns } from '../services/workspace-git'
@@ -2574,8 +2574,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const canPinCurrentSession = !isSubagentSession(session)
     && (sessionBackend === 'harness' || isAcpManagedBackend(sessionBackend))
   const sessionPinned = canPinCurrentSession && pinnedSessionIds.includes(session.sessionId)
-  const canArchiveSession = !isSubagentSession(session)
-    && (sessionBackend === 'harness' || sessionBackend === 'codex' || (sessionBackend === 'opencode' && opencodeArchiveSupported))
+  const canArchiveSession = supportsSessionArchive(session, opencodeArchiveSupported)
   const sessionArchived = sessionBackend === 'harness' && archivedSessionIds.includes(session.sessionId)
 
   const runAfterHeaderPopover = (action: () => void) => {
@@ -2622,7 +2621,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     const archive = async () => {
       const state = useAppStore.getState()
       if (state.busyAction !== undefined || browseScope(state) !== memoryScope) return
-      const ok = await archiveSession(targetId)
+      const ok = await archiveSession(targetId, sessionBackend)
       const current = useAppStore.getState()
       if (browseScope(current) !== memoryScope) return
       if (ok) {

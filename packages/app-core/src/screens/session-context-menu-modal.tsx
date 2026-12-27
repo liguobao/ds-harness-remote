@@ -27,6 +27,7 @@ interface RetainedMenuSnapshot {
   sessionTitle: string
   isPinned: boolean
   isArchived: boolean
+  canArchive: boolean
   canHandoff: boolean
 }
 
@@ -35,6 +36,7 @@ export interface SessionContextMenuModalProps {
   sessionTitle: string
   isPinned: boolean
   isArchived: boolean
+  canArchive: boolean
   canHandoff: boolean
   onClose: () => void
   onDismiss?: () => void
@@ -52,6 +54,7 @@ export function SessionContextMenuModal({
   sessionTitle,
   isPinned,
   isArchived,
+  canArchive,
   canHandoff,
   onClose,
   onDismiss,
@@ -67,10 +70,10 @@ export function SessionContextMenuModal({
   const styles = useThemedStyles(createStyles)
   const visible = session !== null
   const retainedRef = useRef<RetainedMenuSnapshot | null>(
-    session !== null ? { session, sessionTitle, isPinned, isArchived, canHandoff } : null,
+    session !== null ? { session, sessionTitle, isPinned, isArchived, canArchive, canHandoff } : null,
   )
   if (session !== null) {
-    retainedRef.current = { session, sessionTitle, isPinned, isArchived, canHandoff }
+    retainedRef.current = { session, sessionTitle, isPinned, isArchived, canArchive, canHandoff }
   }
   const { phase, mounted, interactive, handleModalDismiss } = useNativeModalDismiss({
     visible,
@@ -134,7 +137,7 @@ export function SessionContextMenuModal({
       },
     })
   }
-  if (canUseHarnessActions) {
+  if (snapshot.canArchive) {
     const wasArchived = snapshot.isArchived
     menuActions.push({
       key: 'archive',
