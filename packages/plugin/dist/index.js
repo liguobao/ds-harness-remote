@@ -85025,6 +85025,154 @@ var AcpSessionHistoryCache = class {
   }
 };
 
+// packages/plugin/src/virtual-harness-core.ts
+function virtualWorkspaceEnvironment(workspace2) {
+  return {
+    environmentId: `${workspace2.workspaceId}:environment`,
+    resources: [{ kind: "dir", path: workspace2.path }],
+    createdAt: workspace2.createdAt,
+    updatedAt: workspace2.updatedAt
+  };
+}
+function isRecord6(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function record5(value) {
+  return isRecord6(value) ? value : {};
+}
+function array2(value) {
+  return Array.isArray(value) ? value : [];
+}
+function string4(value) {
+  return typeof value === "string" ? value : void 0;
+}
+function integer2(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : void 0;
+}
+function optionalInteger(value, invalidMessage = "The History cursor is invalid.") {
+  if (value === void 0) return void 0;
+  const parsed = integer2(value);
+  if (parsed === void 0) throw new Error(invalidMessage);
+  return parsed;
+}
+function optionalPositiveInteger(value, invalidMessage = "The History page size is invalid.") {
+  const parsed = optionalInteger(value, invalidMessage);
+  if (parsed !== void 0 && parsed <= 0) throw new Error(invalidMessage);
+  return parsed;
+}
+function requiredString(value, field, prefix = "") {
+  if (typeof value !== "string" || value.length === 0) throw new Error(`The ${prefix}${field} is required.`);
+  return value;
+}
+function carrierArgs(payload) {
+  return record5(record5(payload).args);
+}
+function requestArg(args) {
+  return record5(args.request ?? args._request ?? args);
+}
+function success2(value) {
+  return { ok: true, value };
+}
+function failure3(code, message, details2 = {}) {
+  return { ok: false, error: { code, message, details: details2 } };
+}
+function business(value, defaultErrorMessage = "The virtual Harness request failed.") {
+  if (isRecord6(value) && value.ok === false) {
+    const err5 = record5(value.error);
+    return {
+      ok: false,
+      error: {
+        code: string4(err5.code) ?? "internal",
+        message: string4(err5.message) ?? defaultErrorMessage,
+        details: isRecord6(err5.details) ? err5.details : {}
+      }
+    };
+  }
+  if (isRecord6(value) && value.ok === true) {
+    return value.value === void 0 ? { ok: true } : { ok: true, value: value.value };
+  }
+  return value === void 0 ? { ok: true } : { ok: true, value };
+}
+function fail2(code, message, details2 = {}) {
+  return { ok: false, error: { code, message, details: details2 } };
+}
+var AsyncValueQueue = class {
+  constructor(signal) {
+    this.signal = signal;
+    this.onAbort = () => this.close();
+    signal.addEventListener("abort", this.onAbort, { once: true });
+    if (signal.aborted) this.close();
+  }
+  values = [];
+  waiters = [];
+  closed = false;
+  onAbort;
+  push(value) {
+    if (this.closed) return;
+    const waiter = this.waiters.shift();
+    if (waiter === void 0) this.values.push(value);
+    else waiter({ done: false, value });
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.signal.removeEventListener("abort", this.onAbort);
+    for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: void 0 });
+  }
+  iterate(dispose) {
+    const queue = this;
+    return {
+      async *[Symbol.asyncIterator]() {
+        try {
+          yield* queue;
+        } finally {
+          dispose();
+          queue.close();
+        }
+      }
+    };
+  }
+  async *[Symbol.asyncIterator]() {
+    while (true) {
+      if (this.values.length > 0) {
+        yield this.values.shift();
+        continue;
+      }
+      if (this.closed) return;
+      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      if (next.done) return;
+      yield next.value;
+    }
+  }
+};
+function emptyVirtualJobStream(endpoint, signal) {
+  const queue = new AsyncValueQueue(signal);
+  if (endpoint === "job/list") queue.push({ type: "rows", jobs: [] });
+  return queue.iterate(() => queue.close());
+}
+function emitVirtualRemoteEvent(eventStreams, event2, args) {
+  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
+  for (const queue of queues) queue.push({ type: "emit", event: event2, args });
+}
+function emitVirtualApproval(eventStreams, input4) {
+  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
+  for (const queue of queues) {
+    queue.push({
+      type: "waterfall",
+      event: "approval/request",
+      eventId: input4.eventId,
+      agentId: input4.agentId,
+      request: input4.request
+    });
+  }
+}
+function openVirtualControlStream(controlStreams, baselineValue, signal) {
+  const queue = new AsyncValueQueue(signal);
+  controlStreams.add(queue);
+  queue.push({ type: "baseline", value: baselineValue });
+  return queue.iterate(() => controlStreams.delete(queue));
+}
+
 // packages/plugin/src/acp/virtual-catalog.ts
 var CURSOR_WORKSPACE_PREFIX = "cursor:cwd:";
 var AGY_WORKSPACE_PREFIX = "antigravity:cwd:";
@@ -85122,6 +85270,7 @@ function recreateWorkspaceFromId(workspaceId, backend) {
 function nativeWorkspace(view) {
   return {
     workspaceId: view.workspaceId,
+    defaultEnvironmentId: virtualWorkspaceEnvironment(view).environmentId,
     path: view.path,
     title: view.title,
     sessionIds: view.sessionIds,
@@ -85605,146 +85754,6 @@ function isPlainRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// packages/plugin/src/virtual-harness-core.ts
-function isRecord6(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function record5(value) {
-  return isRecord6(value) ? value : {};
-}
-function array2(value) {
-  return Array.isArray(value) ? value : [];
-}
-function string4(value) {
-  return typeof value === "string" ? value : void 0;
-}
-function integer2(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : void 0;
-}
-function optionalInteger(value, invalidMessage = "The History cursor is invalid.") {
-  if (value === void 0) return void 0;
-  const parsed = integer2(value);
-  if (parsed === void 0) throw new Error(invalidMessage);
-  return parsed;
-}
-function optionalPositiveInteger(value, invalidMessage = "The History page size is invalid.") {
-  const parsed = optionalInteger(value, invalidMessage);
-  if (parsed !== void 0 && parsed <= 0) throw new Error(invalidMessage);
-  return parsed;
-}
-function requiredString(value, field, prefix = "") {
-  if (typeof value !== "string" || value.length === 0) throw new Error(`The ${prefix}${field} is required.`);
-  return value;
-}
-function carrierArgs(payload) {
-  return record5(record5(payload).args);
-}
-function requestArg(args) {
-  return record5(args.request ?? args._request ?? args);
-}
-function success2(value) {
-  return { ok: true, value };
-}
-function failure3(code, message, details2 = {}) {
-  return { ok: false, error: { code, message, details: details2 } };
-}
-function business(value, defaultErrorMessage = "The virtual Harness request failed.") {
-  if (isRecord6(value) && value.ok === false) {
-    const err5 = record5(value.error);
-    return {
-      ok: false,
-      error: {
-        code: string4(err5.code) ?? "internal",
-        message: string4(err5.message) ?? defaultErrorMessage,
-        details: isRecord6(err5.details) ? err5.details : {}
-      }
-    };
-  }
-  if (isRecord6(value) && value.ok === true) {
-    return value.value === void 0 ? { ok: true } : { ok: true, value: value.value };
-  }
-  return value === void 0 ? { ok: true } : { ok: true, value };
-}
-function fail2(code, message, details2 = {}) {
-  return { ok: false, error: { code, message, details: details2 } };
-}
-var AsyncValueQueue = class {
-  constructor(signal) {
-    this.signal = signal;
-    this.onAbort = () => this.close();
-    signal.addEventListener("abort", this.onAbort, { once: true });
-    if (signal.aborted) this.close();
-  }
-  values = [];
-  waiters = [];
-  closed = false;
-  onAbort;
-  push(value) {
-    if (this.closed) return;
-    const waiter = this.waiters.shift();
-    if (waiter === void 0) this.values.push(value);
-    else waiter({ done: false, value });
-  }
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    this.signal.removeEventListener("abort", this.onAbort);
-    for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: void 0 });
-  }
-  iterate(dispose) {
-    const queue = this;
-    return {
-      async *[Symbol.asyncIterator]() {
-        try {
-          yield* queue;
-        } finally {
-          dispose();
-          queue.close();
-        }
-      }
-    };
-  }
-  async *[Symbol.asyncIterator]() {
-    while (true) {
-      if (this.values.length > 0) {
-        yield this.values.shift();
-        continue;
-      }
-      if (this.closed) return;
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
-      if (next.done) return;
-      yield next.value;
-    }
-  }
-};
-function emptyVirtualJobStream(endpoint, signal) {
-  const queue = new AsyncValueQueue(signal);
-  if (endpoint === "job/list") queue.push({ type: "rows", jobs: [] });
-  return queue.iterate(() => queue.close());
-}
-function emitVirtualRemoteEvent(eventStreams, event2, args) {
-  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
-  for (const queue of queues) queue.push({ type: "emit", event: event2, args });
-}
-function emitVirtualApproval(eventStreams, input4) {
-  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
-  for (const queue of queues) {
-    queue.push({
-      type: "waterfall",
-      event: "approval/request",
-      eventId: input4.eventId,
-      agentId: input4.agentId,
-      request: input4.request
-    });
-  }
-}
-function openVirtualControlStream(controlStreams, baselineValue, signal) {
-  const queue = new AsyncValueQueue(signal);
-  controlStreams.add(queue);
-  queue.push({ type: "baseline", value: baselineValue });
-  return queue.iterate(() => controlStreams.delete(queue));
-}
-
 // packages/plugin/src/acp/virtual-contract.ts
 var CURSOR_SESSION_PREFIX = "cursor:";
 var ACP_SESSION_PREFIX = "acp:";
@@ -85877,6 +85886,7 @@ var AcpEventCarrier = class {
       type: "baseline",
       value: {
         items: this.context.visibleWorkspaces().map(nativeWorkspace),
+        environments: this.context.visibleWorkspaces().map(virtualWorkspaceEnvironment),
         archivedSessionIds: [...this.context.archivedSessionIds],
         pinnedSessionIds: [...this.context.pinnedSessionIds]
       }
@@ -88533,6 +88543,7 @@ var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
   // Workspace management
   "workspace/list": (ctx) => success2({
     items: ctx.workspaceSessions.visibleWorkspaces().map(nativeWorkspace),
+    environments: ctx.workspaceSessions.visibleWorkspaces().map(virtualWorkspaceEnvironment),
     archivedSessionIds: [...ctx.archivedSessionIds],
     pinnedSessionIds: [...ctx.pinnedSessionIds]
   }),
@@ -89324,6 +89335,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   publishWorkspaceBaseline() {
     for (const queue of this.workspaceStreams) {
       for (const workspace2 of this.workspaceSessions.visibleWorkspaces()) {
+        queue.push({ type: "environment", environment: virtualWorkspaceEnvironment(workspace2) });
         queue.push({ type: "upsert", workspace: nativeWorkspace(workspace2) });
       }
       queue.push({ type: "archived", archivedSessionIds: [...this.archivedSessionIds] });
@@ -92119,7 +92131,7 @@ async function loadModelDirectory(client, signal) {
 }
 function nativeWorkspace2(view) {
   const { sessionCount: _sessionCount, ...workspace2 } = view;
-  return workspace2;
+  return { ...workspace2, defaultEnvironmentId: virtualWorkspaceEnvironment(view).environmentId };
 }
 function nativeVisibleWorkspaces(catalog, selectedWorkspaceId) {
   return catalog.workspaces.filter((workspace2) => workspace2.sessionIds.length > 0 || workspace2.workspaceId === selectedWorkspaceId);
@@ -92588,6 +92600,7 @@ var CodexEventCarrier = class {
       type: "baseline",
       value: {
         items: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(nativeWorkspace2),
+        environments: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(virtualWorkspaceEnvironment),
         archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
         pinnedSessionIds: []
       }
@@ -94041,6 +94054,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           const catalog = await this.refreshCatalog(signal);
           return business2(success2({
             items: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(nativeWorkspace2),
+            environments: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(virtualWorkspaceEnvironment),
             archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
             pinnedSessionIds: []
           }));
@@ -94825,6 +94839,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   publishWorkspaceBaseline(catalog) {
     for (const queue of this.workspaceStreams) {
       for (const workspace2 of nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId)) {
+        queue.push({ type: "environment", environment: virtualWorkspaceEnvironment(workspace2) });
         queue.push({ type: "upsert", workspace: nativeWorkspace2(workspace2) });
       }
       queue.push({ type: "archived", archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id) });
@@ -95024,6 +95039,70 @@ function writeText(res, status2, body) {
   res.end(body);
 }
 
+// packages/plugin/src/workspace-carrier-compat.ts
+var legacyWorkspace = external_exports.object({
+  workspaceId: external_exports.string().min(1),
+  path: external_exports.string().min(1),
+  title: external_exports.string(),
+  sessionIds: external_exports.array(external_exports.string()),
+  createdAt: external_exports.string(),
+  updatedAt: external_exports.string()
+}).passthrough();
+function projectWorkspace2(value) {
+  if (!isRecord6(value) || Object.hasOwn(value, "defaultEnvironmentId")) return void 0;
+  const workspace2 = legacyWorkspace.parse(value);
+  const environment = virtualWorkspaceEnvironment(workspace2);
+  return { workspace: { ...workspace2, defaultEnvironmentId: environment.environmentId }, environment };
+}
+function workspaceResult(endpoint, value) {
+  if (!endpoint.startsWith("workspace/") || !isRecord6(value)) return value;
+  if (endpoint === "workspace/list") return workspaceBaseline(value);
+  if (!Object.hasOwn(value, "workspace")) return value;
+  const projected = projectWorkspace2(value.workspace);
+  return projected ? { ...value, workspace: projected.workspace } : value;
+}
+function workspaceBaseline(value) {
+  if (Object.hasOwn(value, "environments") || !Array.isArray(value.items)) return value;
+  const projected = value.items.map(projectWorkspace2);
+  if (projected.some((item) => item === void 0)) return value;
+  return {
+    ...value,
+    items: projected.map((item) => item.workspace),
+    environments: projected.map((item) => item.environment)
+  };
+}
+async function* workspaceFrames(source) {
+  const projectedIds = /* @__PURE__ */ new Set();
+  for await (const frame of source) {
+    if (!isRecord6(frame)) {
+      yield frame;
+      continue;
+    }
+    if ((frame.type === "baseline" || frame.type === "replace") && isRecord6(frame.value)) {
+      const value = workspaceBaseline(frame.value);
+      projectedIds.clear();
+      if (value !== frame.value && Array.isArray(value.items)) {
+        for (const item of value.items) projectedIds.add(item.workspaceId);
+      }
+      yield { ...frame, value };
+      continue;
+    }
+    if (frame.type === "upsert") {
+      const projected = projectWorkspace2(frame.workspace);
+      if (projected) {
+        projectedIds.add(projected.workspace.workspaceId);
+        yield { type: "environment", environment: projected.environment };
+        yield { ...frame, workspace: projected.workspace };
+        continue;
+      }
+    }
+    yield frame;
+    if (frame.type === "remove" && typeof frame.workspaceId === "string" && projectedIds.delete(frame.workspaceId)) {
+      yield { type: "environmentRemoved", environmentId: `${frame.workspaceId}:environment` };
+    }
+  }
+}
+
 // packages/plugin/src/harness-carrier-compat.ts
 var localLocation = external_exports.object({ path: external_exports.string().min(1), hostId: external_exports.undefined().optional() }).strict();
 function localFileArgs(endpoint, args) {
@@ -95108,7 +95187,7 @@ function legacyDesktopTarget(target3) {
   }
   return {
     async invoke(request2) {
-      if (request2.namespace !== "workspaceFiles") return target3.invoke(request2);
+      if (request2.namespace !== "workspaceFiles") return workspaceResult(`${request2.namespace}/${request2.method}`, await target3.invoke(request2));
       const args = await adapt("workspaceFiles/" + request2.method, request2.args, request2.signal ?? new AbortController().signal);
       return target3.invoke({ ...request2, args });
     },
@@ -95116,9 +95195,11 @@ function legacyDesktopTarget(target3) {
       if (endpoint.startsWith("workspaceFiles/") && isRecord6(payload) && isRecord6(payload.args)) {
         return target3.dispatch(endpoint, { ...payload, args: await adapt(endpoint, payload.args, signal) }, signal);
       }
-      return target3.dispatch(endpoint, payload, signal);
+      const result = await target3.dispatch(endpoint, payload, signal);
+      return result.ok ? { ...result, value: workspaceResult(endpoint, result.value) } : result;
     },
     async open(endpoint, payload, signal) {
+      if (endpoint === "workspace/follow") return workspaceFrames(await target3.open(endpoint, payload, signal));
       if (endpoint === "session/searchStream") return streamLegacySearch(target3, payload, signal);
       if (endpoint === "workspaceFiles/changes" && isRecord6(payload) && isRecord6(payload.args)) {
         return target3.open(endpoint, { ...payload, args: localFileArgs(endpoint, payload.args) }, signal);

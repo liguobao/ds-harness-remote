@@ -482,17 +482,40 @@ describe('AcpVirtualHarness', () => {
         },
       },
       {
-        name: 'opens the Workspace follow stream with the complete 0.2 baseline',
+        name: 'opens the Workspace follow stream with the native environment baseline',
         run: async () => {
           const client = fakeAcp()
           const target = new AcpVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
           await target.selectOrCreateWorkspace('/workspace/repo')
           const stream = await target.open('workspace/follow', {}, new AbortController().signal)
-          const first = await stream[Symbol.asyncIterator]().next()
+          const iterator = stream[Symbol.asyncIterator]()
+          const first = await iterator.next()
           expect(first.value).toMatchObject({
             type: 'baseline',
-            value: { archivedSessionIds: [], pinnedSessionIds: [] },
+            value: {
+              archivedSessionIds: [], pinnedSessionIds: [],
+              items: [expect.objectContaining({ defaultEnvironmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment' })],
+              environments: [{
+                environmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment',
+                resources: [{ kind: 'dir', path: '/workspace/repo' }],
+                createdAt: expect.any(String), updatedAt: expect.any(String),
+              }],
+            },
           })
+          await target.dispatch('workspace/rename', { args: { request: {
+            workspaceId: 'cursor:cwd:%2Fworkspace%2Frepo', title: 'Renamed',
+          } } }, new AbortController().signal)
+          await expect(iterator.next()).resolves.toMatchObject({ value: {
+            type: 'environment', environment: {
+              environmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment',
+              resources: [{ kind: 'dir', path: '/workspace/repo' }],
+            },
+          } })
+          await expect(iterator.next()).resolves.toMatchObject({ value: {
+            type: 'upsert', workspace: {
+              defaultEnvironmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment', title: 'Renamed',
+            },
+          } })
           await target.close()
         },
       },

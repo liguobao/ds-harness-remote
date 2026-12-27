@@ -1,5 +1,5 @@
 import type { AcpVirtualWorkspaceView } from './virtual-catalog.js'
-import { nativeWorkspace } from './virtual-catalog.js'
+import { nativeWorkspace, nativeEnvironment } from './virtual-catalog.js'
 import type { AcpClientLike, AcpSessionState, JsonRecord, PendingApproval } from './virtual-contract.js'
 import { AsyncValueQueue, isRecord, record, string } from './virtual-contract.js'
 import {
@@ -36,6 +36,7 @@ export class AcpEventCarrier {
       type: 'baseline',
       value: {
         items: this.context.visibleWorkspaces().map(nativeWorkspace),
+        environments: this.context.visibleWorkspaces().map(nativeEnvironment),
         archivedSessionIds: [...this.context.archivedSessionIds],
         pinnedSessionIds: [...this.context.pinnedSessionIds],
       },

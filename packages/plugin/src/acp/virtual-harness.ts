@@ -3,7 +3,7 @@ import { ACP_TOOL_STREAM_ENDPOINTS } from '@ds-harness-remote/protocol'
 import { AcpSessionHistoryCache } from '../session-history-cache.js'
 import type { RemoteTypertGatewayTarget, TypertGatewayRequest, TypertRpcResult } from '../typert-gateway-contract.js'
 import type { AcpCatalogBackend, AcpModelSelection, AcpVirtualWorkspaceView } from './virtual-catalog.js'
-import { acpBackendLabel, nativeWorkspace } from './virtual-catalog.js'
+import { acpBackendLabel, nativeWorkspace, nativeEnvironment } from './virtual-catalog.js'
 import type {
   AcpClientLike,
   AcpPermissionPreset,
@@ -327,6 +327,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
   private publishWorkspaceBaseline(): void {
     for (const queue of this.workspaceStreams) {
       for (const workspace of this.workspaceSessions.visibleWorkspaces()) {
+        queue.push({ type: 'environment', environment: nativeEnvironment(workspace) })
         queue.push({ type: 'upsert', workspace: nativeWorkspace(workspace) })
       }
       queue.push({ type: 'archived', archivedSessionIds: [...this.archivedSessionIds] })
