@@ -1095,12 +1095,12 @@ function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDow
   const size = totalBytes ?? receivedBytes
   const unit = size >= 1024 ** 3 ? 'GB' : size >= 1024 ** 2 ? 'MB' : size >= 1024 ? 'KB' : 'B'
   const divisor = { GB: 1024 ** 3, MB: 1024 ** 2, KB: 1024, B: 1 }[unit]
-  const formatProgress = (bytes: number) => (bytes / divisor).toFixed(unit === 'B' ? 0 : 2)
+  const formatProgress = (bytes: number) => `${(bytes / divisor).toFixed(unit === 'B' ? 0 : 2)} ${unit}`
   const received = formatProgress(receivedBytes)
   const total = totalBytes === undefined ? undefined : formatProgress(totalBytes)
   // Reserve the final digit count so the whole line scales consistently on narrow screens.
-  const value = total === undefined ? `${received} ${unit}`
-    : `${received.padStart(total.length, '\u2007')} / ${total} ${unit}`
+  const value = total === undefined ? received
+    : `${received.padStart(total.length)} / ${total}`
   return (
     <View
       style={styles.progress}
@@ -1116,7 +1116,7 @@ function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDow
           {value}
         </Text>
         {percent !== undefined && (
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressPercent, { color: colors.muted }]}>{percent}%</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressPercent, { color: colors.muted }]}>{String(percent).padStart(3)}%</Text>
         )}
       </View>
     </View>
