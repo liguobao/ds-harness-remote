@@ -119,7 +119,10 @@ export async function saveWorkspaceDownload(
       }
     }
     if (ios) {
-      if (!cached && !await cacheStaging()) throw new DownloadUnavailable()
+      if (!cached && !await cacheStaging()) {
+        if (!signal.aborted) job.fail(t.tools.inboxSaveFailed)
+        return
+      }
       job.complete(undefined, stat)
       return
     }

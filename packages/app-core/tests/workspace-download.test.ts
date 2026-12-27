@@ -47,7 +47,7 @@ vi.mock('../src/services/workspace-file-preview', () => ({
   sanitizeOpenFileName: (name: string) => name,
   loadWorkspaceDownload: mocks.read,
 }))
-vi.mock('../src/locales/i18n', () => ({ strings: { tools: {} } }))
+vi.mock('../src/locales/i18n', () => ({ strings: { tools: { inboxSaveFailed: 'storage' } } }))
 vi.mock('../src/ui/alert', () => ({ Alert: {} }))
 vi.mock('../src/screens/session-tools-error', () => ({ sessionToolsError: () => 'failed' }))
 
@@ -110,7 +110,7 @@ it('finishes iOS downloads only after encrypted storage succeeds and permits exp
   mocks.cache.mockResolvedValueOnce(false)
   await saveWorkspaceDownload(request)
   const failed = useDownloadTasks.getState().tasks[0]!
-  expect(failed.state).toBe('attention')
+  expect(failed).toMatchObject({ state: 'attention', error: 'storage' })
   await saveWorkspaceDownload(failed)
   const task = useDownloadTasks.getState().tasks[0]!
   expect(task).toMatchObject({ state: 'finished', stat: { bytes: 10 } })

@@ -618,6 +618,8 @@ const enUS = {
   tools: {
     download: 'Save to phone',
     downloadToInbox: 'Download to inbox',
+    savedToInbox: 'Downloaded to inbox',
+    inboxSaveFailed: 'Could not save to inbox. Try Save to Files.',
     backgroundDownloadHint: 'Downloading in the background. Check progress in your inbox.',
     downloading: 'Saving…',
     openDownload: 'Open file',

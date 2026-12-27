@@ -112,7 +112,7 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
   return { path: cleanPath, line: startLine }
 }
 
-export function markdownFilePath(href: string): string | undefined {
+export function markdownFilePath(href: string, sourceFile?: string): string | undefined {
   const value = href?.trim() ?? ''
   if (/^sandbox:/iu.test(value)) return parseDshFileLink(value)?.path
   if (/^workspace:/iu.test(value)) return parseWorkspaceTarget(value.slice('workspace:'.length))?.path
@@ -120,6 +120,10 @@ export function markdownFilePath(href: string): string | undefined {
   const fileUrl = value.startsWith('file:///')
   const rawPath = (fileUrl ? value.slice('file://'.length) : value).split(/[?#]/u, 1)[0] ?? ''
   const path = parseDshFileLink(rawPath)?.path
+  if (sourceFile && path && !fileUrl && !/^(?:[A-Za-z]:[\\/]|[\\/])/u.test(path)) {
+    const base = sourceFile.replace(/\\/gu, '/')
+    return base.slice(0, base.lastIndexOf('/') + 1) + path
+  }
   return fileUrl && path && /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path
 }
 

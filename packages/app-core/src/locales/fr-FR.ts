@@ -618,6 +618,8 @@ const frFR = {
   tools: {
     download: "Enregistrer sur le téléphone",
     downloadToInbox: 'Télécharger dans la boîte de réception',
+    savedToInbox: 'Téléchargé dans la boîte de réception',
+    inboxSaveFailed: 'Échec de l’enregistrement dans la boîte de réception. Essayez « Enregistrer dans Fichiers ».',
     backgroundDownloadHint: 'Téléchargement en arrière-plan. Consultez la progression dans la boîte de réception.',
     downloading: "Enregistrement…",
     openDownload: 'Ouvrir le fichier',

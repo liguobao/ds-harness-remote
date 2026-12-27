@@ -137,8 +137,8 @@ export function MarkdownLinkProvider({ onLinkPress, onFilePress, canStatFiles = 
  */
 const referencedFilesCache = new WeakMap<MarkdownNode[], { path: string; name?: string }[]>()
 
-export function extractReferencedFiles(nodes: MarkdownNode[]): { path: string; name?: string }[] {
-  const cached = referencedFilesCache.get(nodes)
+export function extractReferencedFiles(nodes: MarkdownNode[], sourceFile?: string): { path: string; name?: string }[] {
+  const cached = sourceFile === undefined ? referencedFilesCache.get(nodes) : undefined
   if (cached !== undefined) return cached
 
   const files: { path: string; name?: string }[] = []
@@ -153,7 +153,7 @@ export function extractReferencedFiles(nodes: MarkdownNode[]): { path: string; n
           const child = children[i]!
           if (child.type === 'link_open') {
             const href = child.attrGet('href')
-            const path = href ? markdownFilePath(href) : undefined
+            const path = href ? markdownFilePath(href, sourceFile) : undefined
             if (path && !seen.has(path)) {
               seen.add(path)
               let label = ''
@@ -169,7 +169,7 @@ export function extractReferencedFiles(nodes: MarkdownNode[]): { path: string; n
     }
   }
   walk(nodes)
-  referencedFilesCache.set(nodes, files)
+  if (sourceFile === undefined) referencedFilesCache.set(nodes, files)
   return files
 }
 
@@ -217,11 +217,12 @@ export const NativeMarkdown = memo(function NativeMarkdown({
     () => (usePreparsed ? preparsedNodes! : parseMarkdownBlocks(source, cacheRef)),
     [usePreparsed, preparsedNodes, source],
   )
+  const onFilePress = useWorkspaceFilePress()
   const referencedFiles = useMemo(() => {
     if (suppressReferencedFiles) return EMPTY_REFERENCED_FILES
     if (referencedFilesOverride !== undefined) return referencedFilesOverride as { path: string; name?: string }[]
-    return extractReferencedFiles(nodes as MarkdownNode[])
-  }, [suppressReferencedFiles, referencedFilesOverride, nodes])
+    return extractReferencedFiles(nodes as MarkdownNode[], sourceFile)
+  }, [suppressReferencedFiles, referencedFilesOverride, nodes, sourceFile])
 
   const lastBlock = trimLastParagraph && !referencedFiles.length ? nodes.at(-1) : undefined
   const trimGap = lastBlock?.token.type === 'paragraph_open'
@@ -245,7 +246,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
                 : renderBlockCached(node, styles, colors, onLinkPress)
             ))
           : nodes.map((node, index) => renderBlock(node, styles, colors, onLinkPress, activeSearch, index === 0 && !usePreparsed))}
-        {!suppressReferencedFiles && <PresentedFileGroup files={referencedFiles} onFilePress={onLinkPress} />}
+        {!suppressReferencedFiles && <PresentedFileGroup files={referencedFiles} onFilePress={onFilePress} />}
       </View>
     </markdownFileContext.Provider>
   )
@@ -972,7 +973,7 @@ function renderInline(
     else if (token.type === 'image') {
       const alt = token.content || token.children?.map(child => child.content).join('') || '图片'
       const src = token.attrGet('src') ?? ''
-      output.push(src.startsWith('data:') || chatImageWorkspacePath(src) !== undefined
+      output.push(src.startsWith('data:') || (!src.startsWith('file:') && chatImageWorkspacePath(src) !== undefined)
         ? <MarkdownImage key={key} src={src} alt={alt} />
         : <Text key={key} style={styles.imageAlt}>{`[${alt}]`}</Text>)
     } else if (token.nesting === 1) {

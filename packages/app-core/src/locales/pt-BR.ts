@@ -618,6 +618,8 @@ const ptBR = {
   tools: {
     download: "Salvar no telefone",
     downloadToInbox: 'Baixar na caixa de entrada',
+    savedToInbox: 'Salvo na caixa de entrada',
+    inboxSaveFailed: 'Não foi possível salvar na caixa de entrada. Tente Salvar em Arquivos.',
     backgroundDownloadHint: 'Baixando em segundo plano. Veja o progresso na caixa de entrada.',
     downloading: "Salvar…",
     openDownload: 'Abrir arquivo',
