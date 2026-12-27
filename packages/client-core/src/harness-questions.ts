@@ -45,7 +45,7 @@ export class HarnessQuestions {
     }
     this.questions.set(id, question)
     void this.claim(id, question).catch(async () => {
-      if (!this.current(id, question) || question.controller?.signal.aborted) return
+      if (!this.current(id, question) || question.eventId !== eventId || question.controller?.signal.aborted) return
       // Failed claim: reject the foreground request and let the Host settle its lifetime.
       await this.respondEvent(eventId, { kind: 'rejected', error: { name: 'UserQuestionError', code: 'ASK_ABORTED', message: 'The question claim could not be opened.' } }).catch(() => undefined)
       this.release(question)
@@ -142,6 +142,14 @@ export class HarnessQuestions {
       if (question.state === 'continued' || question.controller === undefined || question.deadline !== undefined) {
         this.publish(id, question)
       }
+    }
+  }
+
+  detachEvents(): void {
+    for (const question of this.questions.values()) {
+      if (question.eventId === undefined) continue
+      this.release(question)
+      question.eventId = undefined
     }
   }
 

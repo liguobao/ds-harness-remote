@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GlassBackdrop } from '../ui/components'
 import { useTheme } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
-import { WINDOW_SIZE_MEDIUM, drawerWidthForWindow, resolveTopInset, useResponsiveLayout } from '../ui/responsive'
+import { WINDOW_SIZE_MEDIUM, resolveOverlayDrawerWidth, resolveTopInset, useResponsiveLayout } from '../ui/responsive'
 import { createStoreGate, type StoreGate } from '../lib/gated-store'
 import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate } from './bot-sidebar-section'
@@ -43,8 +43,10 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   closeRef,
   onUnlockDismissible,
   backdropBlurTarget,
+  motionController,
+  draggingOpen = false,
 }: HostSessionsDrawerProps) {
-  const visible = inline || open
+  const visible = inline || open || draggingOpen
   const [appForeground, setAppForeground] = useState(() => (AppState.currentState ?? 'active') === 'active')
   useEffect(() => {
     const subscription = AppState.addEventListener?.('change', nextState => {
@@ -83,11 +85,9 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   // 不可关闭态（冷启动/切 Host）保持全宽背景并用居中列限宽，避免右侧露出
   // 点不动的假遮罩，也不把列表行拉成超长白条。
   const screenWidth = layout.width
-  const drawerWidth = !dismissible ? Math.round(screenWidth) : Math.round(drawerWidthForWindow(screenWidth))
-  const cappedDrawer = !inline && drawerWidth < Math.round(screenWidth)
+  const drawerWidth = resolveOverlayDrawerWidth(screenWidth, dismissible)
+  const cappedDrawer = !inline && drawerWidth < screenWidth
   const fullWidthCentered = !inline && !dismissible && screenWidth >= WINDOW_SIZE_MEDIUM
-  // Extra travel clears the right-edge elevation shadow off-screen during exit.
-  const closedTranslateX = -(drawerWidth + (cappedDrawer ? 24 : 0))
 
   const motion = useDrawerOverlayMotion({
     inline,
@@ -95,7 +95,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
     dismissible,
     immediateMount: entrance === 'immediate',
     drawerWidth,
-    closedTranslateX,
     gate,
     onClose,
     onUnlockDismissible,
@@ -104,9 +103,11 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
     bodyResetRef,
     bodyBackRef,
     dragActiveRef,
+    motionController,
+    draggingOpen,
   })
 
-  const animateVisible = active && appForeground && (inline || (open && !motion.closing))
+  const animateVisible = active && appForeground && (inline || draggingOpen || (open && !motion.closing))
 
   const body = (
     <HostSessionsDrawerBody
@@ -154,41 +155,43 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
     )
   }
 
-  const drawerHidden = isDrawerHostHidden(inline, open, motion.closing)
+  const drawerHidden = isDrawerHostHidden(inline, open, motion.closing, draggingOpen)
   const drawerInteractive = open && !motion.closing
+  const showGlassBackdrop = Boolean(backdropBlurTarget && !drawerHidden)
 
   return (
-    <View
+    <Animated.View
       collapsable={false}
-      style={[StyleSheet.absoluteFill, styles.drawerHost, drawerHidden && styles.drawerHostHidden]}
+      style={[StyleSheet.absoluteFill, styles.drawerHost, { opacity: motion.hostOpacity }]}
       pointerEvents={drawerInteractive ? 'box-none' : 'none'}
       accessibilityElementsHidden={!drawerInteractive}
       importantForAccessibility={drawerInteractive ? 'auto' : 'no-hide-descendants'}
     >
-      <View style={styles.overlayContainer}>
+      <View style={styles.overlayContainer} {...motion.drawerTouchProps}>
         <Animated.View
           pointerEvents={drawerInteractive ? 'auto' : 'none'}
           style={[
             StyleSheet.absoluteFill,
             styles.overlay,
-            backdropBlurTarget && styles.overlayGlass,
+            showGlassBackdrop && styles.overlayGlass,
             cappedDrawer && styles.overlayCapped,
             { opacity: motion.overlayOpacity },
           ]}
         >
-          {backdropBlurTarget && open && <GlassBackdrop blurTarget={backdropBlurTarget} />}
+          {showGlassBackdrop && <GlassBackdrop blurTarget={backdropBlurTarget} />}
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" onPress={motion.handleBackdropPress} />
         </Animated.View>
         <Animated.View
           accessibilityViewIsModal={drawerInteractive}
           pointerEvents={drawerInteractive ? 'auto' : 'none'}
-          {...motion.drawerTouchProps}
           style={[
             styles.overlayDrawerShell,
             {
+              width: drawerWidth,
               maxWidth: drawerWidth,
               transform: [{ translateX: motion.translateX }],
             },
+            !cappedDrawer && styles.drawerEdgeBorder,
             // Capped overlay drawer floats above the dimmed conversation with
             // rounded trailing corners and a soft right-side shadow; keep
             // overflow unclipped on this shell so iOS preserves the shadow.
@@ -196,7 +199,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
             // drawer edge stays distinct against the dark scrim without a border.
             cappedDrawer && styles.drawerCapped,
             cappedDrawer && scheme === 'dark' && styles.drawerCappedDark,
-            cappedDrawer && !open && styles.drawerHiddenShadow,
+            cappedDrawer && drawerHidden && styles.drawerHiddenShadow,
           ]}
         >
           <View
@@ -212,6 +215,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       </View>
       <BotTeamLoadBridge enabled={visible && botTabActive} />
       <BotModalsGate visible={visible} />
-    </View>
+    </Animated.View>
   )
 })

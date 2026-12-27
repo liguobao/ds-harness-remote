@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ForegroundConnectionRecovery } from '../src/services/connection-recovery'
+import { connectionLogEntries } from '../src/services/connection-log'
 
 type RecoveryState = ReturnType<ConstructorParameters<typeof ForegroundConnectionRecovery>[0]>
 
@@ -119,6 +120,12 @@ describe('foreground carrier recovery', () => {
       // Jump wall time without running timers, then deliver the overdue callback.
       vi.setSystemTime(Date.now() + wake - 12_500)
       await vi.advanceTimersByTimeAsync(12_500)
+      if (wake === 180_000) {
+        const logs = connectionLogEntries().slice(-2)
+        expect(logs[0]).toContain('"lateMs":167500')
+        expect(logs[1]).toContain('"delayMs":5500')
+        expect(logs.join()).not.toContain('host-1')
+      }
       expect(reconnect).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(5_499)
       expect(reconnect).not.toHaveBeenCalled()
@@ -135,8 +142,8 @@ describe('foreground carrier recovery', () => {
       vi.mocked(Math.random).mockReturnValue(draw)
       state.connection = { phase: 'offline', stats: { mode: 'Disconnected' }, errorCode: 'CONNECTION_FAILED' }
       recovery.update()
-      const first = Math.round(1_000 + 8_000 * draw)
-      const second = Math.round(4_000 + 10_000 * draw)
+      const first = Math.round(1_000 + 4_000 * draw)
+      const second = Math.round(8_000 * (0.5 + 0.5 * draw))
       await vi.advanceTimersByTimeAsync(first - 1)
       expect(reconnect).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
@@ -148,11 +155,34 @@ describe('foreground carrier recovery', () => {
       recovery.setNetworkAvailable(false)
       await vi.advanceTimersByTimeAsync(60_000)
       recovery.setNetworkAvailable(true)
-      await vi.advanceTimersByTimeAsync(first - 1)
+      const restored = Math.round(500 + 1_000 * draw)
+      await vi.advanceTimersByTimeAsync(restored - 1)
       recovery.setNetworkAvailable(true)
       expect(reconnect).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(1)
       expect(reconnect).toHaveBeenCalledTimes(3)
+    } })), prepare)
+  })
+
+  it('keeps cold connections slow and explicit Host outages on the bounded warm ladder after a network return', async () => {
+    await runScenarios(['cold', 'HOST_OFFLINE', 'DEVICE_OFFLINE'].map(mode => ({ name: mode, run: async () => {
+      if (mode === 'cold') {
+        state.connection.phase = 'disconnected'
+        recovery.update()
+      }
+      recovery.setNetworkAvailable(false)
+      state.connection = {
+        phase: 'offline', stats: { mode: 'Disconnected' },
+        errorCode: mode === 'cold' ? 'CONNECTION_FAILED' : mode,
+      }
+      recovery.update()
+      recovery.setNetworkAvailable(true)
+      const delay = mode === 'cold' ? 5_000 : 3_000
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(reconnect).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledOnce()
+      expect(reconnect).toHaveBeenLastCalledWith(mode === 'cold' ? { forceRelay: true } : {})
     } })), prepare)
   })
 
@@ -239,6 +269,7 @@ describe('foreground carrier recovery', () => {
     recovery.setBackground(false)
     await vi.advanceTimersByTimeAsync(0)
     expect(reconnect).toHaveBeenCalledTimes(4)
+    expect(reconnect.mock.calls.map(([options]) => options)).toEqual([{ forceRelay: true }, {}, {}, {}])
   })
 
   it('bounds retries and preserves explicit transport choices', async () => {
@@ -250,13 +281,13 @@ describe('foreground carrier recovery', () => {
       // relay without a fixed startup delay.
       await vi.advanceTimersByTimeAsync(0)
       expect(reconnect).toHaveBeenCalledTimes(1)
-      await vi.advanceTimersByTimeAsync(9_000)
+      await vi.advanceTimersByTimeAsync(6_000)
       expect(reconnect).toHaveBeenCalledTimes(2)
-      await vi.advanceTimersByTimeAsync(11_000)
+      await vi.advanceTimersByTimeAsync(9_000)
       expect(reconnect).toHaveBeenCalledTimes(3)
-      await vi.advanceTimersByTimeAsync(16_000)
+      await vi.advanceTimersByTimeAsync(12_000)
       expect(reconnect).toHaveBeenCalledTimes(4)
-      await vi.advanceTimersByTimeAsync(15_000 + 30_000 + 30_000 + 60_000)
+      await vi.advanceTimersByTimeAsync(22_500 + 33_750 + 45_000 + 45_000)
       expect(reconnect).toHaveBeenCalledTimes(8)
       expect(exhausted).toHaveBeenCalledOnce()
       recovery.update()
@@ -264,9 +295,53 @@ describe('foreground carrier recovery', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       expect(reconnect).toHaveBeenCalledTimes(8)
       expect(reconnect.mock.calls.map(([options]) => options)).toEqual(
-        Array.from({ length: 8 }, () => preference === 'auto' ? { forceRelay: true } : {}),
+        Array.from({ length: 8 }, (_, i) => preference === 'auto' && i === 0 ? { forceRelay: true } : {}),
       )
     } })), prepare)
+  })
+
+  it('preserves the retry deadline across live route changes and recovers from repeated short connections', async () => {
+    state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+    recovery.update()
+    for (let i = 0; i < 10; i++) {
+      offline()
+      await vi.advanceTimersByTimeAsync(2_000)
+      recovery.setNetworkAvailable(true, true)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(reconnect).toHaveBeenCalledTimes(i)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledTimes(i + 1)
+      state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+      recovery.update()
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+    expect(exhausted).not.toHaveBeenCalled()
+  })
+
+  it('brings a long foreground backoff forward on a new route without repeatedly postponing it', async () => {
+    offline()
+    await vi.advanceTimersByTimeAsync(174_000)
+    expect(reconnect).toHaveBeenCalledTimes(8)
+    recovery.setNetworkAvailable(true, true)
+    await vi.advanceTimersByTimeAsync(4_000)
+    recovery.setNetworkAvailable(true, true)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(reconnect).toHaveBeenCalledTimes(9)
+  })
+
+  it('releases a service reacquired by a failed low-frequency probe and never extends background retries', async () => {
+    offline()
+    await vi.advanceTimersByTimeAsync(174_000)
+    expect(reconnect).toHaveBeenCalledTimes(8)
+    expect(exhausted).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(reconnect).toHaveBeenCalledTimes(9)
+    expect(reconnect).toHaveBeenLastCalledWith({})
+    expect(exhausted).toHaveBeenCalledTimes(2)
+    recovery.setBackground(true)
+    await vi.advanceTimersByTimeAsync(360_000)
+    expect(reconnect).toHaveBeenCalledTimes(9)
+    expect(exhausted).toHaveBeenCalledTimes(2)
   })
 
   it('cancels stale retries on lifecycle, identity and security transitions', async () => {
@@ -318,10 +393,10 @@ describe('foreground carrier recovery', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     offline()
     reconnect.mockImplementationOnce(async () => { throw new Error('unavailable') })
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(3_000)
     expect(reconnect).toHaveBeenLastCalledWith({})
-    await vi.advanceTimersByTimeAsync(9_000)
-    expect(reconnect).toHaveBeenLastCalledWith({ forceRelay: true })
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(reconnect).toHaveBeenLastCalledWith({})
     recovery.setActive(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(reconnect).toHaveBeenCalledTimes(3)
@@ -341,8 +416,8 @@ describe('foreground carrier recovery', () => {
           connection: { phase: 'offline', stats: { mode: 'Disconnected' }, errorCode },
         }
         recovery.update()
-        // 0.5 -> 0.5 + 0.25 = 0.75 * [3000, 6000, 12000, 24000, 30000, 60000, 60000, 60000]
-        const expectedDelays = [2_250, 4_500, 9_000, 18_000, 22_500, 45_000, 45_000, 45_000]
+        // Midpoint draws: first 1–5s, then half-to-full increasing caps.
+        const expectedDelays = [3_000, 6_000, 9_000, 12_000, 22_500, 33_750, 45_000, 45_000]
         for (let i = 0; i < expectedDelays.length; i++) {
           const delay = expectedDelays[i]!
           await vi.advanceTimersByTimeAsync(delay - 1)

@@ -117,16 +117,21 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
     }
   }
 
+  @ReactMethod
+  fun mimeForExtension(extension: String, promise: Promise) {
+    promise.resolve(MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension))
+  }
+
   // The viewer supplies an Expo FileProvider URI or a verified MediaStore/SAF export.
   // Wrap VIEW so a saved default handler cannot bypass the user's choice.
   @ReactMethod
-  fun chooseVideoPlayer(uri: String, mimeType: String, title: String, promise: Promise) {
+  fun chooseFileViewer(uri: String, mimeType: String, title: String, promise: Promise) {
     context.runOnUiQueueThread {
       try {
         val activity = requireNotNull(context.currentActivity)
         check(!closed && context.lifecycleState == LifecycleState.RESUMED && !activity.isFinishing && !activity.isDestroyed)
         val source = Uri.parse(uri)
-        require(source.scheme == "content" && !source.authority.isNullOrEmpty() && mimeType.startsWith("video/"))
+        require(source.scheme == "content" && !source.authority.isNullOrEmpty())
         val view = Intent(Intent.ACTION_VIEW).apply {
           setDataAndType(source, mimeType)
           clipData = ClipData.newRawUri(null, source)
@@ -135,7 +140,7 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
         activity.startActivity(Intent.createChooser(view, title))
         promise.resolve(null)
       } catch (_: Exception) {
-        promise.reject("VIDEO_CHOOSER_FAILED", "Could not open the video player chooser")
+        promise.reject("FILE_CHOOSER_FAILED", "Could not open the file chooser")
       }
     }
   }

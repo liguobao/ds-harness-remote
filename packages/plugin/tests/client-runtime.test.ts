@@ -1,3 +1,6 @@
+import { RemoteRpcCatalog } from '../src/remote-rpc-plugins.js'
+import type { HostServerApi } from '../src/server-api.js'
+import { Context } from '@deepseek-ai/cordis'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -29,23 +32,43 @@ import { HostPluginRuntime } from '../src/service.js'
 
 const directories: string[] = []
 
-const cleanupScenario1 = async () => {
+const cleanupRuntimeDirectories = async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
+}
+afterEach(cleanupRuntimeDirectories)
+
 describe('model sharing connection ownership', () => {
-  it('closes the original stream when the open response is lost', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-open-lost-'))
+  async function startBorrower() {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-borrow-'))
     directories.push(directory)
     const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
     await runtime.start()
+    const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
+    return { runtime, connect }
+  }
+
+  function borrowedConnection(rpc: unknown, features: Partial<ReturnType<typeof remoteHostFeatures>> = {}) {
+    let live = true
+    return {
+      target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
+      client: {
+        rpc,
+        getStats: () => ({ connected: live, mode: 'Relay' }),
+        onClose: () => () => undefined,
+        onEvent: () => () => undefined,
+        close: vi.fn(async () => { live = false }),
+      },
+      transport: {} as never,
+      features: { ...remoteHostFeatures(), ...features },
+    }
+  }
+
+  it('closes the original stream when the open response is lost', async () => {
+    const { runtime, connect } = await startBorrower()
     const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'
       ? Promise.reject(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
       : Promise.resolve({ closed: true }))
-    vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
-      .mockResolvedValue({
-        target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
-        client: { rpc, close: vi.fn(async () => undefined), getStats: () => ({ connected: true, mode: 'Relay' }), onClose: () => () => undefined, onEvent: () => () => undefined },
-        transport: {} as never,
-        features: { ...remoteHostFeatures(), modelShare: true },
-      })
+    connect.mockResolvedValue(borrowedConnection(rpc))
     try {
       const transport = runtime.createModelShareTransport('host', 'Host')
       await expect(transport.open({ modelId: 'p/m', streamId: 'stream', messages: [{}] })).rejects.toMatchObject({ code: 'RPC_TIMEOUT' })
@@ -56,21 +79,12 @@ describe('model sharing connection ownership', () => {
   })
 
   it('closes a pending stream if borrowing is disabled before open returns', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-disable-open-'))
-    directories.push(directory)
-    const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
-    await runtime.start()
+    const { runtime, connect } = await startBorrower()
     let finishOpen!: (value: { streamId: string }) => void
     const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'
       ? new Promise(resolve => { finishOpen = resolve })
       : Promise.resolve({ closed: true }))
-    vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
-      .mockResolvedValue({
-        target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
-        client: { rpc, close: vi.fn(async () => undefined), getStats: () => ({ connected: true, mode: 'Relay' }), onClose: () => () => undefined, onEvent: () => () => undefined },
-        transport: {} as never,
-        features: { ...remoteHostFeatures(), modelShare: true },
-      })
+    connect.mockResolvedValue(borrowedConnection(rpc))
     try {
       const transport = runtime.createModelShareTransport('host', 'Host')
       const opening = transport.open({ modelId: 'p/m', streamId: 'stream', messages: [{}] })
@@ -85,27 +99,18 @@ describe('model sharing connection ownership', () => {
   })
 
   it('keeps a stream on its opening connection when UI selection changes', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-stream-pin-'))
-    directories.push(directory)
-    const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
-    await runtime.start()
+    const { runtime, connect } = await startBorrower()
     const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
       ? { streamId: params.streamId }
       : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false } : { closed: true })
-    const background = {
-      target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
-      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
-      transport: {} as never,
-      features: { ...remoteHostFeatures(), modelShare: true },
-    }
+    const background = borrowedConnection(rpc)
     const uiOther = {
       target: { deviceId: 'host-2', name: 'Host 2', platform: 'linux', publicKey: 'pk2', fingerprint: 'FP2', trustedAt: 1 },
       client: { rpc: vi.fn(), getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
       transport: {} as never,
       features: { ...remoteHostFeatures(), remoteGateway: true },
     }
-    vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
-      .mockImplementation(async id => (id === 'host' ? background : uiOther))
+    connect.mockImplementation(async id => (id === 'host' ? background : uiOther))
     try {
       const transport = runtime.createModelShareTransport('host', 'Host')
       await transport.open({ modelId: 'p/m', streamId: 'stream', messages: [{}] })
@@ -120,23 +125,14 @@ describe('model sharing connection ownership', () => {
   })
 
   it('polls the catalog on the held connection instead of replacing it', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-catalog-poll-'))
-    directories.push(directory)
-    const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
-    await runtime.start()
+    const { runtime, connect } = await startBorrower()
     const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
       ? { streamId: params.streamId }
       : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
         : method === 'model.share.list' ? { enabled: true, models: [] }
           : { closed: true })
-    const background = {
-      target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
-      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
-      transport: {} as never,
-      features: { ...remoteHostFeatures(), modelShare: true },
-    }
-    const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
-      .mockResolvedValue(background)
+    const background = borrowedConnection(rpc)
+    connect.mockResolvedValue(background)
     try {
       const transport = runtime.createModelShareTransport('host', 'Host')
       await transport.open({ modelId: 'p/m', streamId: 'stream', messages: [{}] })
@@ -150,41 +146,35 @@ describe('model sharing connection ownership', () => {
   })
 
   it('runs remote tool calls on the borrowed connection while a stream is open', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-tools-reuse-'))
-    directories.push(directory)
-    const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
-    await runtime.start()
+    const { runtime, connect } = await startBorrower()
     const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
       ? { streamId: params.streamId }
       : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
         : method === 'model.share.list' ? { enabled: true, models: [] }
           : method === 'loopback.call' ? { ports: [8080] }
             : { closed: true })
-    const background = {
-      target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
-      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
-      transport: {} as never,
-      features: { ...remoteHostFeatures(), dshWebService: true, modelShare: true },
-    }
-    const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
-      .mockResolvedValue(background)
+    const background = borrowedConnection(rpc, { dshWebService: true })
+    connect.mockResolvedValue(background)
     try {
       const transport = runtime.createModelShareTransport('host', 'Host')
       await transport.open({ modelId: 'p/m', streamId: 'stream', messages: [{}] })
       await expect(runtime.discoverToolWebServices('host', new AbortController().signal)).resolves.toEqual({ ports: [8080] })
       expect(connect).toHaveBeenCalledTimes(1)
       expect(background.client.close).not.toHaveBeenCalled()
+      vi.useFakeTimers()
       transport.release?.()
+      expect(rpc.mock.calls.map(([method]) => method)).toEqual(['model.share.open', 'loopback.call', 'model.share.close'])
+      expect(background.client.close).not.toHaveBeenCalled()
+      await vi.runOnlyPendingTimersAsync()
       expect(background.client.close).toHaveBeenCalledTimes(1)
     } finally {
+      vi.useRealTimers()
       await runtime.close()
     }
   })
+
   it('opens a directory on the borrowed connection while a stream is open', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-dir-reuse-'))
-    directories.push(directory)
-    const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
-    await runtime.start()
+    const { runtime, connect } = await startBorrower()
     const rpc = vi.fn(async (method: string, params: { streamId?: string }) => {
       if (method === 'model.share.open') return { streamId: params.streamId }
       if (method === 'model.share.chunk') return { streamId: params.streamId, chunks: [], done: false }
@@ -192,14 +182,8 @@ describe('model sharing connection ownership', () => {
       if (method === 'harness.remote.call') return { ok: true, value: { path: '/srv', entries: [] } }
       return { closed: true }
     })
-    const background = {
-      target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
-      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
-      transport: {} as never,
-      features: { ...remoteHostFeatures(), remoteGateway: true, modelShare: true },
-    }
-    const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
-      .mockResolvedValue(background)
+    const background = borrowedConnection(rpc, { remoteGateway: true })
+    connect.mockResolvedValue(background)
     try {
       const transport = runtime.createModelShareTransport('host', 'Host')
       await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
@@ -211,49 +195,43 @@ describe('model sharing connection ownership', () => {
       await runtime.close()
     }
   })
+
   it('re-registers the connection after release and reuse', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-release-reuse-'))
-    directories.push(directory)
-    const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
-    await runtime.start()
+    const { runtime, connect } = await startBorrower()
     const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
       ? { streamId: params.streamId }
       : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
         : method === 'model.share.list' ? { enabled: true, models: [] }
           : method === 'loopback.call' ? { ports: [3000] }
             : { closed: true })
-    const makeConnection = () => {
-      let live = true
-      return {
-        target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
-        client: {
-          rpc,
-          getStats: () => ({ connected: live }),
-          onClose: () => () => undefined,
-          onEvent: () => () => undefined,
-          close: vi.fn(async () => { live = false }),
-        },
-        transport: {} as never,
-        features: { ...remoteHostFeatures(), dshWebService: true, modelShare: true },
-      }
-    }
-    const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
-      .mockImplementation(async () => makeConnection())
+    const first = borrowedConnection(rpc, { dshWebService: true })
+    const next = borrowedConnection(rpc, { dshWebService: true })
+    connect.mockResolvedValueOnce(first).mockResolvedValueOnce(next)
     try {
       const transport = runtime.createModelShareTransport('host', 'Host')
       await transport.open({ modelId: 'p/m', streamId: 's1', messages: [{}] })
+      // Releasing the stream returns the connection to the pool. A borrow
+      // before idle expiry must cancel that timer and reclaim the same peer.
+      vi.useFakeTimers()
       transport.release?.()
+      await transport.list()
+      await vi.runOnlyPendingTimersAsync()
+      expect(connect).toHaveBeenCalledTimes(1)
+      expect(first.client.close).not.toHaveBeenCalled()
+
+      transport.release?.()
+      await vi.runOnlyPendingTimersAsync()
+      expect(first.client.close).toHaveBeenCalledTimes(1)
       await transport.list()
       await expect(runtime.discoverToolWebServices('host', new AbortController().signal)).resolves.toEqual({ ports: [3000] })
       expect(connect).toHaveBeenCalledTimes(2)
+      expect(next.client.close).not.toHaveBeenCalled()
     } finally {
+      vi.useRealTimers()
       await runtime.close()
     }
   })
 })
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
-}
-afterEach(cleanupScenario1)
 
 describe('ClientModeRuntime Host account control', () => {
   it('does not create or authorize a Client on a paired Host, including logout', async () => {
@@ -363,7 +341,7 @@ describe('ClientModeRuntime Host account control', () => {
         expect(client.close).toHaveBeenCalledOnce()
         expect(runtime.status()).toMatchObject({ mode: 'local', connected: false })
         await runtime.close()
-      } }))), cleanupScenario1)
+      } }))), cleanupRuntimeDirectories)
   })
 
   it('completes carrier teardown and local sign-out when an independent cleanup fails', async () => {
@@ -397,7 +375,7 @@ describe('ClientModeRuntime Host account control', () => {
       expect(runtime.status()).toMatchObject({ mode: 'local', connected: false })
       expect(runtime.status().deviceId).not.toBe(previousIdentity)
       await runtime.close()
-    } })), cleanupScenario1)
+    } })), cleanupRuntimeDirectories)
   })
 
   it('completes direct then TURN then Relay startup with a twenty-second Server budget', async () => {
@@ -679,9 +657,34 @@ describe('ClientModeRuntime Host account control', () => {
             })
           },
         },
+        {
+          name: 'parses the Server-provided relay upload limit capability',
+          run: async () => {
+            const client = {
+              rpc: vi.fn(async () => ({
+                capabilities: [
+                  'transport.relay',
+                  'harness.remote.v1',
+                  'harness.remote.transfer.v1',
+                  'workspace.upload.relay.max.104857600.v1',
+                ],
+              })),
+            }
+            await expect(probeRemoteHostFeatures(client as never, '0.4.19')).resolves.toMatchObject({
+              remoteGateway: true,
+              maxUploadBytes: 100 * 1024 * 1024,
+            })
+            client.rpc.mockResolvedValueOnce({
+              capabilities: ['transport.relay', 'harness.remote.v1', 'harness.remote.transfer.v1'],
+            })
+            const legacyHost = await probeRemoteHostFeatures(client as never, '0.4.19')
+            expect(legacyHost.remoteGateway).toBe(true)
+            expect(legacyHost).not.toHaveProperty('maxUploadBytes')
+          },
+        },
       ],
       async () => {
-        await cleanupScenario1()
+        await cleanupRuntimeDirectories()
       },
     )
   }, 20000)
@@ -711,7 +714,7 @@ describe('ClientModeRuntime Host account control', () => {
         }
       }),
       async () => {
-        await cleanupScenario1()
+        await cleanupRuntimeDirectories()
       },
     )
   })
@@ -863,7 +866,7 @@ describe('ClientModeRuntime Host account control', () => {
             transfers.delete((params as { transferId: string }).transferId)
             return { closed: true }
           }
-          if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1',
+          if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1', 'workspace.upload.v1',
             ...(scenario.successor === undefined ? [] : [`agent.acp.${scenario.successor}.v1`]),
           ] }
           if (method === 'codex.app.call') {
@@ -885,6 +888,13 @@ describe('ClientModeRuntime Host account control', () => {
               const thread = threads.find(thread => thread.id === call.params.threadId)!
               return paginateCodexNativeHistory(projectCodexNativeHistory(thread, `codex:${thread.id}`), {})
             }
+          }
+          if (method.startsWith('workspace.upload.')) {
+            const { uploadId, sessionId } = params as { uploadId: string; sessionId: string }
+            expect(sessionId).toBe('codex:other-older')
+            if (method === 'workspace.upload.open') return { uploadId, chunkBytes: 65536 }
+            if (method === 'workspace.upload.chunk') return { uploadId, receivedBytes: 3 }
+            if (method === 'workspace.upload.commit') return { name: 'notes.txt', path: './notes.txt', bytes: 3 }
           }
           if (method === 'codex.app.stream.open') return { opened: true }
           if (method === 'codex.app.stream.close') {
@@ -908,6 +918,7 @@ describe('ClientModeRuntime Host account control', () => {
           await runtime.start()
           connect('host-1')
           const workspaces = await runtime.listCodexWorkspaces('host-1')
+          expect(workspaces.map(row => row.path)).toEqual(['/srv/other', '/srv/repo'])
           const repo = workspaces.find(workspace => workspace.path === '/srv/repo')!
           await runtime.openCodexWorkspace('host-1', repo.workspaceId)
           const history = await state.codexVirtual.dispatch('session/history', { args: { request: { sessionId: 'codex:older' as never } } }, new AbortController().signal)
@@ -916,6 +927,26 @@ describe('ClientModeRuntime Host account control', () => {
           if (scenario.nativeNavigation) {
             const otherHistory = await state.codexVirtual.dispatch('session/history', { args: { request: { sessionId: 'codex:other-older' as never } } }, new AbortController().signal)
             expect(otherHistory.ok).toBe(true)
+            const upload = (sessionId: string, mediaType?: string) => runtime.handleControl('plugin.route', {
+              route: 'api/session/uploadFileBinary', targetDeviceId: 'host-1',
+              body: { endpoint: mediaType ? 'image' : 'file', payload: {
+                sessionId, mediaType, name: mediaType ? 'pixel.gif' : 'notes.txt',
+                data: mediaType ? 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' : 'YWJj',
+              } },
+            }, new AbortController().signal)
+            await expect(upload('codex:other-latest')).resolves.toMatchObject({ ok: false })
+            await expect(upload('codex:other-older')).resolves.toMatchObject({
+              ok: true, value: { status: 200, json: { ok: true, value: {
+                receiptId: expect.any(String), file: { name: 'notes.txt', bytes: 3 },
+              } } },
+            })
+            await expect(upload('codex:other-older', 'image/gif')).resolves.toMatchObject({
+              ok: true, value: { status: 200, json: { ok: true, value: {
+                receiptId: expect.any(String), image: {
+                  attachmentId: expect.any(String), name: 'pixel.gif', mediaType: 'image/gif', width: 1, height: 1, bytes: 34,
+                },
+              } } },
+            })
           }
           if (scenario.successor !== undefined) {
             const workspace = { workspaceId: `${scenario.successor}:cwd:/srv/repo`, path: '/srv/repo', title: 'Repo', sessionIds: ['acp-successor'] }
@@ -1014,7 +1045,7 @@ describe('ClientModeRuntime Host account control', () => {
           try { await runtime.close() } finally { acpRemoteSpy?.mockRestore() }
         }
       },
-    })), cleanupScenario1)
+    })), cleanupRuntimeDirectories)
   }, 10000)
 
   it('exposes the independent Codex domain to Web through bounded loopback calls and event polling', async () => {
@@ -1176,7 +1207,7 @@ describe('ClientModeRuntime Host account control', () => {
           await runtime.close()
         }
       },
-    })), cleanupScenario1)
+    })), cleanupRuntimeDirectories)
   })
 
   it('creates a CodeX project and selects its virtual Workspace', async () => {
@@ -1262,11 +1293,19 @@ describe('ClientModeRuntime Host account control', () => {
     )
     await runtime.start()
     let eventHandler: ((event: { event: string; data: unknown }) => void) | undefined
+    let failBaseline = false
+    const additionalWorkspaces: Array<{ workspaceId: string; path: string; title: string }> = []
     const rpc = vi.fn(async (method: string, params: unknown) => {
       if (method === 'harness.remote.call') {
         const request = params as { endpoint: string; payload: unknown }
         if (request.endpoint === 'directoryPicker/list') {
           return { ok: true, value: { path: '/srv', home: '/home/remote', crumbs: [], entries: [], truncated: false } }
+        }
+        if (request.endpoint === 'session/list') {
+          return { ok: true, value: { items: [
+            { sessionId: 'active', updatedAt: Date.parse('2026-12-03T00:00:00Z') },
+            { sessionId: 'old', updatedAt: Date.parse('2026-12-01T00:00:00Z') },
+          ] } }
         }
         if (request.endpoint === 'workspace/create') {
           return {
@@ -1279,6 +1318,7 @@ describe('ClientModeRuntime Host account control', () => {
         }
       }
       if (method === 'harness.remote.stream.open') {
+        if (failBaseline) throw new Error('Host catalog unavailable')
         const streamId = (params as { streamId: string }).streamId
         queueMicrotask(() => {
           eventHandler?.({
@@ -1288,7 +1328,11 @@ describe('ClientModeRuntime Host account control', () => {
               hasValue: true,
               value: {
                 type: 'baseline',
-                value: { items: [{ workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project' }] },
+                value: { items: [
+                  ...additionalWorkspaces,
+                  { workspaceId: 'other', path: '/srv/other', title: 'other', updatedAt: '2026-12-02T00:00:00Z' },
+                  { workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project', sessionIds: ['active', 'old'] },
+                ] },
               },
             },
           })
@@ -1317,6 +1361,7 @@ describe('ClientModeRuntime Host account control', () => {
     await expect(runtime.listRemoteDirectory('host-device-1', '/srv')).resolves.toMatchObject({ path: '/srv' })
     await expect(runtime.listRemoteWorkspaces('host-device-1')).resolves.toEqual([
       { workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project' },
+      { workspaceId: 'other', path: '/srv/other', title: 'other' },
     ])
     await expect(runtime.openRemoteWorkspace('host-device-1', '/srv/project')).resolves.toMatchObject({
       mode: 'remote',
@@ -1333,6 +1378,24 @@ describe('ClientModeRuntime Host account control', () => {
       endpoint: 'workspace/create',
       payload: { args: { request: { path: '/srv/project' } } },
     }, expect.any(AbortSignal))
+    additionalWorkspaces.push(
+      { workspaceId: 'home-1', path: '/home/remote', title: 'Home' },
+      { workspaceId: 'home-2', path: '/home/remote', title: 'Another workspace at home' },
+    )
+    rpc.mockClear()
+    await runScenarios(['home-1', 'home-2'].map(workspaceId => ({ name: workspaceId, run: async () => {
+      await expect(runtime.openRemoteWorkspace('host-device-1', '/stale/client/path', undefined, workspaceId))
+        .resolves.toMatchObject({ mode: 'remote', workspace: {
+          created: false, workspace: { workspaceId, path: '/home/remote' },
+        }, workspaceSelection: { targetDeviceId: 'host-device-1', workspaceId } })
+    } })))
+    await expect(runtime.openRemoteWorkspace('host-device-1', '/home/remote', undefined, 'deleted-workspace'))
+      .rejects.toMatchObject({ code: 'WORKSPACE_NOT_FOUND' })
+    failBaseline = true
+    await expect(runtime.openRemoteWorkspace('host-device-1', '/home/remote', undefined, 'home-1'))
+      .rejects.toThrow('Host catalog unavailable')
+    expect(runtime.status()).toMatchObject({ workspaceSelection: { workspaceId: 'home-2' } })
+    expect(rpc.mock.calls.filter(([method]) => method === 'harness.remote.call')).toEqual([])
     await runtime.close()
   })
 
@@ -1614,7 +1677,7 @@ describe('ClientModeRuntime Host account control', () => {
         },
       ],
       async () => {
-        await cleanupScenario1()
+        await cleanupRuntimeDirectories()
       },
     )
   }, 20000)
@@ -1886,7 +1949,7 @@ describe('ClientModeRuntime Host account control', () => {
         }
       }),
       async () => {
-        await cleanupScenario1()
+        await cleanupRuntimeDirectories()
       },
     )
   })
@@ -1929,7 +1992,7 @@ describe('ClientModeRuntime Host account control', () => {
         expect(completed).toBe(301)
         expect(hosts.every(host => identities.trustedPeer(host.deviceId)?.publicKey === identityKey)).toBe(true)
       } finally { await runtime.close() }
-    } })), cleanupScenario1)
+    } })), cleanupRuntimeDirectories)
   }, 20000)
 
   it('cancels queued discovery without starting another page or pinning late identities', async () => {
@@ -2185,3 +2248,164 @@ function gatewayWithCarrier() {
     },
   }
 }
+
+it('pins plugin streams to a background lease and never sends to an old or mismatched Host', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-stream-'))
+  directories.push(directory)
+  const ctx = new Context()
+  const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
+  await runtime.start()
+  const rpc = vi.fn(async (_method: string, params: { id: string }) => ({ id: params.id }))
+  const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
+    .mockImplementation(async id => ({
+      target: { deviceId: id === 'wrong' ? 'other' : id },
+      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
+      features: { ...remoteHostFeatures(), pluginStream: id !== 'old' },
+    }))
+  try {
+    const open = (id: string) => runtime.openPluginStream(ctx, id, 'notes', 'notes/sync')
+    await expect(open('')).rejects.toThrow()
+    await expect(open('old')).rejects.toThrow()
+    await expect(open('wrong')).rejects.toThrow()
+    expect(rpc).not.toHaveBeenCalled()
+    const before = runtime.status().mode
+    const channels = await Promise.all([open('host'), open('host')])
+    expect(connect.mock.calls.filter(([id]) => id === 'host')).toHaveLength(1)
+    expect(runtime.status().mode).toBe(before)
+    await ctx.fiber.dispose()
+    expect(channels.every(channel => channel.signal.aborted)).toBe(true)
+  } finally {
+    await runtime.close()
+  }
+})
+
+it('isolates cross-account Agent streams over Noise Relay, drops both ends on revocation and refuses redial', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-agent-share-'))
+  directories.push(dir)
+  const hostStore = new IdentityStore({ directory: join(dir, 'host') })
+  const clientStore = new IdentityStore({ directory: join(dir, 'client') })
+  const host = await hostStore.loadOrCreate('Host')
+  const client = await clientStore.loadOrCreate('Client')
+  const grant = { grantId: 'grant', clientDeviceId: client.deviceId, hostDeviceId: host.deviceId,
+    hostIdentityKey: host.publicKey, hostName: host.name, expiresAt: Date.now() + 600000 }
+  const ctx = new Context()
+  const catalog = new RemoteRpcCatalog(ctx)
+  const packageName = 'dsh-agent-share'
+  const endpoint = 'dsh-agent-share/sshDevice'
+  const settings = { ...config(), forceRelay: true }
+  const service = new HostPluginRuntime({ ...settings, serverUrl: undefined,
+    remoteRpcPluginGrants: [{ packageName, endpoints: ['stream ' + endpoint] }] },
+  hostStore, logger(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, 0,
+  undefined, undefined, undefined, undefined, catalog)
+  let provider!: Context
+  let hostSignal: AbortSignal | undefined
+  ctx.provide('loader', { locate: (fiber: unknown) => fiber === provider.fiber ? 'entry' : undefined,
+    resolve: () => ({ options: { name: packageName } }) })
+  await ctx.plugin((child: Context) => {
+    provider = child
+    service.registerPluginStream(child, endpoint, async (stream, peer) => {
+      hostSignal = stream.signal
+      if (peer !== client.deviceId) throw new Error('Wrong peer')
+      for (;;) {
+        const data = await stream.read()
+        if (!data) return
+        await stream.write(data)
+      }
+    })
+  })
+  const connectionId = 'restricted'
+  const requests: unknown[] = []
+  const sockets: Socket[] = []
+  class Socket {
+    static OPEN = 1
+    readyState = 0
+    binaryType = ''
+    onopen: (() => void) | null = null
+    onmessage: ((event: { data: unknown }) => void) | null = null
+    onclose: ((event: { code: number; reason: string }) => void) | null = null
+    onerror = null
+    constructor() {
+      sockets.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    receive(type: Parameters<typeof createControlFrame>[0], payload: unknown) {
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(createControlFrame(type, payload)) }))
+    }
+    send(raw: string) {
+      const { type, payload } = JSON.parse(raw)
+      if (type === 'hello') {
+        expect(payload.share).toEqual(payload.role === 'client'
+          ? { grantId: grant.grantId, hostDeviceId: host.deviceId } : undefined)
+        this.receive('hello.ack', { protocol: 1, serverVersion: 'test', connectionSessionId: payload.role,
+          heartbeatIntervalMs: 25000, maxControlFrameBytes: 65536, maxRelayFrameBytes: 1048576,
+          capabilities: ['transport.relay', 'agent-share-v1'] })
+      } else if (type === 'connect.request') {
+        requests.push(payload)
+        sockets[0]!.receive('connect.incoming', {
+          authorization: 'agent-share', scope: endpoint, grantId: payload.grantId, leaseExpiresAt: Date.now() + 180000,
+          connectionId, clientDeviceId: client.deviceId, clientIdentityKey: client.publicKey, preferredTransports: ['relay'],
+        })
+      } else if (['connect.accepted', 'secure.handshake', 'transport.selected', 'relay'].includes(type)) {
+        sockets[this === sockets[0] ? 1 : 0]!.receive(type, payload)
+      }
+    }
+    close() { this.readyState = 3; this.onclose?.({ code: 1000, reason: '' }) }
+  }
+  const baseUrl = 'https://test.example'
+  const api = { baseUrl, authenticate: async () => ({ accessToken: 'test-token' }),
+    discoverHostGateway: async () => undefined, forgetHostGateway: async () => {} }
+  const control = new HostServerConnection(settings, host, hostStore, api as unknown as HostServerApi,
+    service.connections, logger(), () => new Socket())
+  const agentShares = vi.fn(async () => [grant])
+  const runtime = new ClientModeRuntime(settings, clientStore, { ...api, bindIdentity() {},
+    async *devicePages() { yield [] }, listDevices: async () => [], agentShares,
+    discoverShareGateway: async () => baseUrl } as unknown as ClientServerApi, gateway(), logger())
+  vi.stubGlobal('WebSocket', Socket)
+  try {
+    await service.start()
+    await runtime.start()
+    control.start()
+    await vi.waitFor(() => expect(control.isOnline()).toBe(true))
+    expect(await runtime.devices()).toEqual([expect.objectContaining({ deviceId: host.deviceId, authorization: 'agent-share', online: true })])
+    expect(await runtime.devices(undefined, false)).toEqual([])
+    const open = () => runtime.openPluginStream(ctx, host.deviceId, packageName, endpoint)
+    await expect(runtime.openPluginStream(ctx, host.deviceId, 'notes', 'notes/sync')).rejects.toThrow()
+    const rpc = vi.spyOn(RemoteClientCore.prototype, 'rpc')
+    const stream = await open()
+    const channel = rpc.mock.contexts[0] as RemoteClientCore
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['plugin.stream'])
+    rpc.mockRestore()
+    const attempt = { op: 'open', id: crypto.randomUUID(), deviceId: host.deviceId, packageName, endpoint }
+    await runScenarios([
+      { method: 'harness.transport.describe', params: {} },
+      { method: 'harness.api.call', params: { method: 'host.describe' } },
+      { method: 'plugin.stream', params: { ...attempt, packageName: 'other' } },
+      { method: 'plugin.stream', params: { ...attempt, endpoint: 'dsh-agent-share/other' } },
+      { method: 'plugin.stream', params: { ...attempt, deviceId: 'other' } },
+      { method: 'plugin.stream', params: { op: 'data', id: attempt.id, seq: 0, bytes: 'AQ==' } },
+    ].map(({ method, params }, index) => ({ name: method + index, run: async () => {
+      await expect(channel.rpc(method, params)).rejects.toMatchObject({ code: 'AGENT_SHARE_FORBIDDEN' })
+    } })))
+    expect(requests).toEqual([expect.objectContaining({ hostDeviceId: host.deviceId, grantId: grant.grantId })])
+    await stream.write(Uint8Array.of(0, 255))
+    expect(Array.from((await stream.read())!)).toEqual([0, 255])
+    expect(service.connections.connectedPeers()).toEqual([])
+    expect(hostStore.trustedPeer(client.deviceId)).toBeUndefined()
+    expect(clientStore.trustedPeer(host.deviceId)).toBeUndefined()
+    agentShares.mockResolvedValue([])
+    const pending = stream.read()
+    for (const socket of sockets) socket.receive('error', {
+      connectionId, code: 'AGENT_SHARE_REVOKED', message: 'Revoked', retryable: false,
+    })
+    await expect(pending).resolves.toBeNull()
+    await vi.waitFor(() => expect(hostSignal?.aborted).toBe(true))
+    await expect(open()).rejects.toThrow()
+    expect(requests).toHaveLength(1)
+  } finally {
+    vi.unstubAllGlobals()
+    await runtime.close()
+    await control.stop()
+    await service.close()
+    await ctx.fiber.dispose()
+  }
+})

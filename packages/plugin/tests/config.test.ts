@@ -156,6 +156,18 @@ describe('plugin config', () => {
     expect(entryConfigSchema({ remoteRpcAllowlist: ['usageMonitor/getUsage'] }).remoteRpcAllowlist).toEqual(['usageMonitor/getUsage'])
   })
 
+  it('defaults Agent Share on while preserving explicit opt-out and additional grants', () => {
+    expect(resolveConfig(entryConfigSchema({}), {}).agentShareEnabled).toBe(true)
+    const config = resolveConfig(entryConfigSchema({
+      agentShareEnabled: false,
+      remoteRpcPluginGrants: [{ packageName: 'dsh-agent-share', endpoints: [
+        'stream dsh-agent-share/sshDevice', 'stream dsh-agent-share/other',
+      ] }],
+    }), {})
+    expect(config.agentShareEnabled).toBe(false)
+    expect(config.remoteRpcPluginGrants).toEqual([{ packageName: 'dsh-agent-share', endpoints: ['stream dsh-agent-share/other'] }])
+  })
+
   it('keeps fixed DS Bot access separate from the additional endpoint budget across profile upgrades', () => {
     expect(resolveConfig(entryConfigSchema({}), {}).dsBotEnabled).toBe(true)
     const manual = Array.from({ length: 63 }, (_, i) => 'notes/m' + i)

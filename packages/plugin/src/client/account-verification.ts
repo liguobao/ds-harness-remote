@@ -14,6 +14,8 @@ export function useAccountVerification(React: ClientReact, scope: unknown) {
     pending: pending !== undefined,
     ready: pending === undefined || code.trim().length > 0,
     verification: pending === undefined ? undefined : { ...pending, code },
+    code,
+    setCode,
     clear,
     handle(error: unknown): boolean {
       const failure = error as { code?: string; details?: { challenge?: unknown; serverUrl?: unknown } } | undefined

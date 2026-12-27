@@ -143,6 +143,12 @@ export function sanitizeAndValidateHref(rawHref: string): SanitizeResult {
 
   const protocol = `${schemeMatch[1]!.toLowerCase()}:`
 
+  if (protocol === 'sandbox:') {
+    return parseDshFileLink(candidate)
+      ? { safeHref: candidate.slice(protocol.length), isBlocked: false }
+      : { safeHref: null, isBlocked: true, reason: 'malformed_uri' }
+  }
+
   if (BLOCKED_PROTOCOLS.has(protocol) || !ALLOWED_ALL_PROTOCOLS.has(protocol)) {
     return { safeHref: null, isBlocked: true, reason: 'unsafe_protocol', protocol }
   }

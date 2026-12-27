@@ -4,6 +4,7 @@ import type { Translate } from '../client-locale.js'
 import type { HostPairingView } from '../pairing-contract.js'
 import { messageOf } from './presentation.js'
 import { pairingFailureMessage } from './pairing-errors.js'
+import { loginQrPlaceholder } from './login.js'
 
 export function createHostPairingPanel(React: ClientReact) {
   return function HostPairingPanel(props: {
@@ -15,7 +16,7 @@ export function createHostPairingPanel(React: ClientReact) {
     const [image, setImage] = React.useState<string | undefined>(undefined)
     const [now, setNow] = React.useState(Date.now())
     const [code, setCode] = React.useState('')
-    const [busy, setBusy] = React.useState(false)
+    const [busy, setBusy] = React.useState(!props.disabled && !!props.serverUrl)
     const [locked, setLocked] = React.useState(false)
     const [error, setError] = React.useState<string | undefined>(undefined)
     const mounted = React.useRef(false)
@@ -77,12 +78,22 @@ export function createHostPairingPanel(React: ClientReact) {
       const currentEpoch = epoch.current
       const hydrate = async (): Promise<void> => {
         if (flight.current) return
+        setBusy(true)
         try {
           const next = await props.control<HostPairingView | undefined>('host.pairing.status')
           if (cancelled || !mounted.current || currentEpoch !== epoch.current) return
           hydratedServer.current = props.serverUrl
+          if (!next || ['cancelled', 'expired', 'failed'].includes(next.state)) {
+            await run('start')
+            return
+          }
           apply(next)
-        } catch { /* foreground actions own errors */ }
+          setBusy(false)
+        } catch (reason) {
+          if (cancelled || !mounted.current || currentEpoch !== epoch.current) return
+          setBusy(false)
+          setError(pairingFailureMessage(reason, t))
+        }
       }
       void hydrate()
       return () => { cancelled = true }
@@ -164,28 +175,45 @@ export function createHostPairingPanel(React: ClientReact) {
     const remaining = view === undefined ? 0 : Math.max(0, Math.ceil((new Date(view.expiresAt).getTime() - now) / 1000))
     const remainingText = `${Math.floor(remaining / 60).toString().padStart(2, '0')}:${(remaining % 60).toString().padStart(2, '0')}`
     const retry = locked || view?.canRetry || view?.state === 'approved'
-    const status = view === undefined ? 'pairingHint' : view.state === 'created' ? 'pairingScan'
+    const generating = busy && !active && view?.state !== 'completed'
+    const scanning = generating || view?.state === 'created'
+    const canStart = !generating && !active && view?.state !== 'completed'
+    const status = scanning ? 'pairingScan' : view === undefined ? 'pairingHint'
       : view.state === 'claimed' ? 'pairingEnter' : view.state === 'completed' ? 'pairingComplete'
         : view.state === 'approved' ? 'pairingPending' : 'pairingClosed'
     const instructionLines = t(status).split('\n')
     const countdown = !active ? null : React.createElement('span', { className: 'dshRemotePairingCountdown', role: 'timer' }, remaining > 0 ? t('pairingExpires', { time: remainingText }) : t('pairingExpired'))
     return React.createElement('section', { className: 'dshRemotePairing', 'aria-label': t('pairingTitle') },
+      !canStart ? null
+        : React.createElement('div', { className: 'dshRemoteQrPlaceholder' },
+          React.createElement('button', { type: 'button', className: 'dshRemoteSave', disabled: props.disabled || !props.serverUrl,
+            onClick: () => void run('start') }, t('pairingStart'))),
+      !scanning ? null : generating || image === undefined
+        ? error === undefined ? loginQrPlaceholder(React, t('pairingBusy')) : null
+        : React.createElement('img', { src: image, width: 200, height: 200, alt: t('pairingQr'), className: 'dshRemotePairingQr' }),
+      !canStart && !scanning ? null : React.createElement('div', { className: 'dshRemotePairingQrActions' },
+        countdown,
+        !scanning || generating ? null : React.createElement('button', { type: 'button', className: 'dshRemoteDiscard', disabled: busy || props.disabled,
+          onClick: () => void run('cancel') }, t(busy ? 'pairingBusy' : 'pairingCancel'))),
       React.createElement('div', { className: 'dshRemotePairingHeading' },
-      React.createElement('p', { role: 'status', 'aria-live': 'polite', className: 'dshRemotePairingInstructions' }, ...instructionLines.flatMap((line, lineIndex) => [React.createElement('span', { key: lineIndex, className: lineIndex === 0 ? 'dshRemotePairingInstructionPrimary' : 'dshRemotePairingInstructionSecondary' }, ...line.split('DSH Go').flatMap((part, index) => index === 0 ? [part] : [React.createElement('a', { key: index, href: 'https://github.com/ccch1mneyyy/dsh-go', target: '_blank', rel: 'noopener noreferrer' }, 'DSH Go'), part])), lineIndex < instructionLines.length - 1 ? React.createElement('br', { key: `break-${lineIndex}` }) : null])),
+        React.createElement('p', { role: 'status', className: 'dshRemotePairingInstructions' },
+          ...instructionLines.map((line, lineIndex) => React.createElement('span', {
+            key: lineIndex, className: lineIndex === 0 ? 'dshRemotePairingInstructionPrimary' : 'dshRemotePairingInstructionSecondary',
+          },
+            ...line.split('DSH Go').flatMap((part, index) => index === 0 ? [part] : [React.createElement('a', {
+              key: index, href: 'https://github.com/ccch1mneyyy/dsh-go', target: '_blank', rel: 'noopener noreferrer',
+            }, 'DSH Go'), part])))),
         active && view?.state !== 'created' ? countdown : null),
       props.disabled ? React.createElement('p', null, t('pairingSaveServer')) : null,
-      image === undefined ? null : React.createElement('img', { src: image, width: 200, height: 200, alt: t('pairingQr'), className: 'dshRemotePairingQr' }),
-      view?.state !== 'created' ? null : React.createElement('div', { className: 'dshRemotePairingQrActions' },
-        countdown,
-        React.createElement('button', { type: 'button', className: 'dshRemoteDiscard', disabled: busy || props.disabled,
-          onClick: () => void run('cancel') }, t(busy ? 'pairingBusy' : 'pairingCancel'))),
-      view?.mobile === undefined ? null : React.createElement('p', { className: 'dshRemotePairingIdentity' }, React.createElement('strong', null, view.mobile.name), React.createElement('br'), React.createElement('code', null, view.mobile.fingerprint)),
+      generating || view?.mobile === undefined ? null : React.createElement('p', { className: 'dshRemotePairingIdentity' },
+        React.createElement('strong', null, view.mobile.name), React.createElement('code', null, view.mobile.fingerprint)),
       view?.state !== 'claimed' || retry ? null : React.createElement('form', { className: 'dshRemotePairingCodeForm', onSubmit: (event: { preventDefault(): void; nativeEvent?: Event }) => {
         event.preventDefault()
         // Reject synthetic dispatch; this is not a claim of protection from OS automation.
         if (event.nativeEvent?.isTrusted && /^[0-9]{8}$/.test(code)) void run('confirm')
-      } }, React.createElement('label', null, t('pairingCode'), React.createElement('input', {
+      } }, React.createElement('label', null, React.createElement('input', {
         type: 'text', inputMode: 'numeric', autoComplete: 'off', pattern: '[0-9]{8}', maxLength: 8, value: code, disabled: busy,
+        placeholder: t('pairingCode'), 'aria-label': t('pairingCode'),
         onChange: (event: Event) => setCode((event.target as HTMLInputElement).value.replace(/[^0-9]/g, '').slice(0, 8)),
       })), React.createElement('p', { className: 'dshRemotePairingCodeWarning' }, t('pairingWarning')),
       React.createElement('div', { className: 'dshRemotePairingCodeActions' }, React.createElement('button', { type: 'submit', className: 'dshRemoteSave', disabled: busy || props.disabled || !/^[0-9]{8}$/.test(code) }, t('pairingConfirm')), React.createElement('button', { type: 'button', className: 'dshRemoteDiscard', disabled: busy || props.disabled, onClick: () => void run('cancel') }, t('pairingCancel')))),
@@ -195,8 +223,6 @@ export function createHostPairingPanel(React: ClientReact) {
           onClick: (event: { nativeEvent?: Event }) => { if (event.nativeEvent?.isTrusted) void run('confirm', true) } }, t('pairingRetry')) : null,
         active && retry ? React.createElement('button', { type: 'button', className: 'dshRemoteDiscard', disabled: busy || props.disabled, onClick: () => void run('cancel') }, t('pairingCancel')) : null,
         view?.state === 'completed' ? React.createElement('button', { type: 'button', className: 'dshRemoteSave', disabled: busy || props.disabled,
-          onClick: () => void finish() }, t(busy ? 'pairingBusy' : 'pairingDone')) : null,
-        active || view?.state === 'completed' ? null : React.createElement('button', { type: 'button', className: 'dshRemoteSave', disabled: busy || props.disabled || !props.serverUrl,
-          onClick: () => void run(active ? 'cancel' : 'start') }, t(busy ? 'pairingBusy' : active ? 'pairingCancel' : 'pairingStart'))))
+          onClick: () => void finish() }, t(busy ? 'pairingBusy' : 'pairingDone')) : null))
   }
 }

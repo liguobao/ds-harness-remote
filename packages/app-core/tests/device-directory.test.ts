@@ -4,6 +4,15 @@ import { reconcileTrustedDevices, type DeviceDirectoryApi } from '../src/service
 import type { RemoteDevice } from '../src/types'
 
 describe('trusted device reconciliation', () => {
+  it('drops superseded snapshots before reconciling pins', async () => {
+    const controller = new AbortController()
+    const deviceDirectory = vi.fn(async () => ({ items: [], unavailableDeviceIds: [] }))
+    const refresh = reconcileTrustedDevices({ deviceDirectory }, [], { signal: controller.signal })
+    controller.abort()
+    await expect(refresh).rejects.toThrow('superseded')
+    expect(deviceDirectory).toHaveBeenCalledWith(controller.signal)
+  })
+
   it('reconciles authorized Host descriptors with pinned identities', async () => {
     await runScenarios([
       {
@@ -31,7 +40,7 @@ describe('trusted device reconciliation', () => {
             },
           ]
           const api: DeviceDirectoryApi = {
-            listDevices: vi.fn(async () => [
+            deviceDirectory: async () => ({ unavailableDeviceIds: [], items: [
               {
                 deviceId: 'host-1',
                 name: 'Current name',
@@ -39,20 +48,12 @@ describe('trusted device reconciliation', () => {
                 role: 'host' as const,
                 membershipId: 'membership-1',
                 harnessVersion: '0.1.0',
-                identityKey: '',
-                online: false,
+                identityKey: 'pinned-key',
+                online: true,
+                lastSeenAt: 1234,
                 trusted: false,
               },
-            ]),
-            deviceFor: vi.fn(async () => ({
-              deviceId: 'host-1',
-              name: 'Current name',
-              role: 'host' as const,
-              platform: 'linux',
-              identityKey: 'pinned-key',
-              membershipId: 'membership-1',
-            })),
-            getPresence: vi.fn(async () => ({ deviceId: 'host-1', online: true, lastSeenAt: 1234 })),
+            ] }),
           }
           const result = await reconcileTrustedDevices(api, trusted)
           expect(result.missingTrustedDeviceIds).toEqual(['revoked-host'])
@@ -85,40 +86,30 @@ describe('trusted device reconciliation', () => {
             },
           ]
           const api: DeviceDirectoryApi = {
-            listDevices: vi.fn(async () => [
+            deviceDirectory: async () => ({ unavailableDeviceIds: [], items: [
               {
                 deviceId: 'host-1',
                 name: 'Host',
                 platform: 'linux',
                 role: 'host' as const,
                 membershipId: 'membership-1',
-                identityKey: '',
+                identityKey: 'different-key',
                 online: false,
                 trusted: false,
               },
-            ]),
-            deviceFor: vi.fn(async () => ({
-              deviceId: 'host-1',
-              name: 'Host',
-              role: 'host' as const,
-              platform: 'linux',
-              identityKey: 'different-key',
-              membershipId: 'membership-1',
-            })),
-            getPresence: vi.fn(async () => ({ deviceId: 'host-1', online: true })),
+            ] }),
           }
           const result = await reconcileTrustedDevices(api, trusted)
           expect(result.devices).toEqual([])
           expect(result.missingTrustedDeviceIds).toEqual([])
           expect(result.keyMismatchDeviceIds).toEqual(['host-1'])
-          expect(result.lookupFailedDeviceIds).toEqual([])
         },
       },
       {
         name: 'pins new Host identity keys from the authorized peer descriptor',
         run: async () => {
           const api: DeviceDirectoryApi = {
-            listDevices: vi.fn(async () => [
+            deviceDirectory: async () => ({ unavailableDeviceIds: [], items: [
               {
                 deviceId: 'host-2',
                 name: 'New host',
@@ -126,20 +117,10 @@ describe('trusted device reconciliation', () => {
                 role: 'host' as const,
                 membershipId: 'membership-2',
                 online: true,
-                identityKey: '',
+                identityKey: 'new-key',
                 trusted: false,
               },
-            ]),
-            deviceFor: vi.fn(async () => ({
-              deviceId: 'host-2',
-              name: 'New host',
-              role: 'host' as const,
-              platform: 'linux',
-              identityKey: 'new-key',
-              membershipId: 'membership-2',
-              online: true,
-            })),
-            getPresence: vi.fn(async () => ({ deviceId: 'host-2', online: true })),
+            ] }),
           }
           const result = await reconcileTrustedDevices(api, [])
           expect(result.unpinnedDeviceIds).toEqual([])
@@ -154,34 +135,12 @@ describe('trusted device reconciliation', () => {
         },
       },
       {
-        name: 'reports hosts whose descriptor cannot be read as unpinned',
+        name: 'rejects unavailable directories without treating the snapshot as empty',
         run: async () => {
-          const api: DeviceDirectoryApi = {
-            listDevices: vi.fn(async () => [
-              {
-                deviceId: 'host-3',
-                name: 'Unreadable',
-                platform: 'linux',
-                role: 'host' as const,
-                membershipId: 'membership-3',
-                identityKey: '',
-                online: false,
-                trusted: false,
-              },
-            ]),
-            deviceFor: vi.fn(async () => {
-              throw new Error('offline')
-            }),
-            getPresence: vi.fn(async () => ({ deviceId: 'host-3', online: false })),
-          }
-          const result = await reconcileTrustedDevices(api, [])
-          expect(result.unpinnedDeviceIds).toEqual(['host-3'])
-          expect(result.lookupFailedDeviceIds).toEqual(['host-3'])
-          expect(result.lookupError).toBeInstanceOf(Error)
-          expect(result.devices).toEqual([])
+          const api = { deviceDirectory: async () => { throw new Error('offline') } }
+          await expect(reconcileTrustedDevices(api, [])).rejects.toThrow('offline')
         },
       },
     ])
   }, 20000)
-
 })

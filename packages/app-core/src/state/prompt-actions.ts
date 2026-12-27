@@ -15,6 +15,7 @@ import {
   prepareOptimisticPrompt,
   rollbackFailedSend,
   tryDispatchSlashCommand,
+  updateCodexGoal,
   validateSendPreconditions,
 } from './prompt-dispatch'
 import type { SessionAccess } from './session-runtime'
@@ -23,7 +24,7 @@ import type { AppState } from './store-state'
 
 /** Prompt actions use the store's single connection/session runtime. */
 export function createPromptActions(access: SessionAccess): Pick<AppState,
-  'sendMessage' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'respondApproval' | 'holdQuestionTimeout' | 'respondQuestion'> {
+  'sendMessage' | 'updateCodexGoal' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'respondApproval' | 'holdQuestionTimeout' | 'respondQuestion'> {
   const { get, set, runtime } = access
   let stopOperation = 0
   let cancelRequested: AppState['pendingHarnessCommand']
@@ -32,6 +33,8 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
     && runtime.sessionLoadGeneration === sessionLoadGeneration
     && get().selectedSession?.sessionId === sessionId
   return {
+    updateCodexGoal: (sessionId, update) => updateCodexGoal(access, sessionId, update),
+
     async sendMessage(input, images = [], reuseRpcId, files = []) {
       const target = validateSendPreconditions(access, input, images, files)
       if (target === undefined) return 'rejected'

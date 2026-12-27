@@ -138,8 +138,9 @@ Web token 不进入二维码、手机回调 URL 或日志，并且只能由发�
 插件仅在列表接口返回 404 时回退查询旧的知乎/GitHub状态接口；网络故障、服务端错误和
 无效列表必须显示错误与重试入口，不能假装可用。
 
-插件 Remote 登录页在进入授权页面和 Server 切换时重新获取列表，按语言偏好优先选择
-已启用的知乎或 GitHub，其余条目保留服务端顺序，未启用的偏好不会阻挡其他提供商。
+插件 Remote 登录页在进入授权页面和 Server 切换时重新获取列表，仅展示可用方式。
+中文依次为知乎、QQ、GitHub、Google、DSH Go、DS Bot、账号密码，其他语言前四项依次为 Google、GitHub、知乎、QQ。
+默认选中首个可用的 OAuth 扫码方式，新增提供商按服务端顺序排在账号密码之前。
 命令行使用 `ds-harness-remote login list` 查看可用条目，
 随后通过 `login <id>` 登录。未指定 ID 时优先选择可用的知乎，否则选择首个扫码提供商。
 
@@ -476,7 +477,7 @@ descriptor 和首次 `hello` 中作为 `harnessVersion` 上报。读取都失败
 
 Server 会发送 `ping`，插件必须及时返回相同 nonce 的 `pong`。同一 deviceId 建立新 WebSocket 时，旧连接会以 `4003 CONNECTION_REPLACED` 关闭，因此插件内部也应保证只有一个连接管理器。
 
-当前 Host 使用 `[0, reconnect.maxDelayMs]` 的 full jitter 重连；默认上限 30 秒，控制恢复循环另见[恢复契约](design/control-recovery.md)。认证失败时先刷新设备 access token；设备被撤销时停止重连。
+当前 Host 从 `reconnect.initialDelayMs` 开始指数扩大重试窗口，每次在窗口的 50%–100% 内随机等待，窗口不超过 `reconnect.maxDelayMs`；默认首次 2–4 秒、上限 30 秒，连续在线 5 秒才重置计数，控制恢复循环另见[恢复契约](design/control-recovery.md)。认证失败时先刷新设备 access token；设备被撤销时停止重连。
 
 ## 8. 账号授权与连接事件
 
@@ -577,8 +578,68 @@ server changed       → NO_SERVER（切换到该 Server 独立的本地状态�
 
 ## 最小自部署 Server
 
-本仓库 `apps/server` 提供上述账号密码、设备注册/自有角色注册、刷新、设备详情、Control、WebRTC signaling/TURN credential 与 Relay API 子集。账号来自 `DSH_SERVER_ACCOUNT`，密码来自 `DSH_SERVER_PASSWORD`；WebRTC 的 STUN/TURN 由 `DSH_SERVER_STUN_URLS` / `DSH_SERVER_TURN_URLS` / `DSH_SERVER_TURN_SECRET` 配置，留空时保持 Relay-only。配置自定义 Server 地址后选择账号密码登录。运行方法见 [README](../apps/server/README.zh.md)。
+本仓库 `apps/server` 提供上述账号密码、设备注册/自有角色注册、刷新、设备详情、Control、WebRTC signaling/TURN credential 与 Relay API 子集。账号来自 `DSH_SERVER_ACCOUNT`，密码来自 `DSH_SERVER_PASSWORD`；WebRTC 的 STUN/TURN 由 `DSH_SERVER_STUN_URLS` / `DSH_SERVER_TURN_URLS` / `DSH_SERVER_TURN_SECRET` 配置，留空时仅使用 host candidate，设置 `DSH_SERVER_WEBRTC_ENABLED=0` 可在 `/ws/v1/connect` 禁用服务端 WebRTC 协调（完整禁止带内 WebRTC 升级还需 Host 插件或客户端配套支持）。配置自定义 Server 地址后选择账号密码登录。运行方法见 [README](../apps/server/README.zh.md)。
 
 ## Device pairing v1
 
 扫码配对是独立的设备授权入口，电脑本机确认和手机接入要求统一维护在[设备配对协议](device-pairing-v1.md)。Host 接入时按 discovery 能力判断是否提供该入口，不复制另一套 API 或状态定义。
+
+## 第三方插件双向二进制流
+
+Host 插件在自己的 Cordis 上下文中注册处理函数。以下示例假定插件包名为 `notes`，两端分别注入 `dsHarnessRemote`、`dsHarnessRemoteClient` 服务。类型从 `ds-harness-remote` 导入，运行时无需再加载一份 Remote。
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type { PluginStreamHost, PluginStreamClient } from 'ds-harness-remote'
+
+function register(ctx: Context, host: PluginStreamHost) {
+  return host.registerPluginStream(ctx, 'notes/sync', async (stream, peerDeviceId) => {
+    // peerDeviceId 来自当前认证连接。需要更细的业务权限时在这里检查。
+    for (;;) {
+      const chunk = await stream.read()
+      if (chunk === null) return
+      await stream.write(chunk)
+    }
+  })
+}
+
+async function exchange(ctx: Context, client: PluginStreamClient, deviceId: string, signal: AbortSignal) {
+  const stream = await client.openPluginStream(ctx, deviceId, 'notes', 'notes/sync', signal)
+  try {
+    await stream.write(Uint8Array.of(0, 255))
+    return await stream.read()
+  } finally {
+    stream.close()
+  }
+}
+```
+
+在 Host 本机「第三方插件授权」中单独开启 `notes · stream notes/sync`。注册返回注销函数，插件卸载时也会注销。Client 必须指定目标 Host 的设备 ID。旧版本缺少服务方法或能力时提示升级，不得改用当前选中设备、通用 RPC 或其他传输。
+
+每个方向同时只允许一次读和一次写，写入按读取进度推进。一次大写入可拆成多块，业务消息边界由插件定义。持续双向传输时独立运行读写循环，避免双方同时等待大写入完成。读到 `null` 表示关闭，未完成的写入可能失败。处理函数退出、取消、注销、撤权或连接关闭都会终止流。监听 `stream.signal` 释放插件自有资源，禁止自动重发未确认数据。
+
+## 跨账号 Agent 分享
+
+Server 端要求见[协议 §9.1](protocol.md#91-跨账号-agent-分享可选)。先在 Host 安装并启用提供端插件，在「第三方插件授权」中允许 `dsh-agent-share · stream dsh-agent-share/sshDevice`。分享者用 Host 服务，接收者用另一账号下已登录的 Client 服务。类型从 `ds-harness-remote` 导入。
+
+| Cordis 服务方法 | 本机控制方法 | 结果 |
+| --- | --- | --- |
+| `dsHarnessRemote.createAgentShareInvite()` | `agentShare.invite` | 一次性码和过期时间 |
+| `dsHarnessRemoteClient.acceptAgentShareInvite(code)` | `agentShare.accept`，payload 为 `{code}` | 绑定本机 Client 的 Grant |
+| `dsHarnessRemote.createdAgentShares()` | `agentShare.created` | 本 Host 的有效授权数组 |
+| `dsHarnessRemoteClient.receivedAgentShares()` | `agentShare.received` | 本 Client 的有效授权数组 |
+
+本机控制使用现有 loopback `POST /ds-harness-remote/{方法}` 和 client-request 信封。请仅向预期接收者传递邀请码，超时先查授权列表。撤销在 Server 管理页操作。
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type { AgentShareClient } from 'ds-harness-remote'
+
+async function openSharedAgent(ctx: Context, client: AgentShareClient, hostId: string, signal: AbortSignal) {
+  const host = (await client.devices(signal)).find(d => d.deviceId === hostId && d.authorization === 'agent-share')
+  if (!host?.online) throw new Error('Shared Host unavailable')
+  return client.openPluginStream(ctx, host.deviceId, 'dsh-agent-share', 'dsh-agent-share/sshDevice', signal)
+}
+```
+
+`devices()` 兼容同账号设备，分享条目有 `grantId`、`expiresAt`，无 membershipId。普通工作区、模型借用和 Remote Tools 不使用分享条目。流关闭后释放本机资源，禁止自动重放 SSH 输入。

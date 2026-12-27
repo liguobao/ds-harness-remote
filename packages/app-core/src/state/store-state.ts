@@ -94,6 +94,7 @@ export interface AppState {
   antigravityAvailable: boolean
   piAvailable: boolean
   opencodeAvailable: boolean
+  opencodeArchiveSupported: boolean
   claudeAvailable: boolean
   hermesAvailable: boolean
   kimiAvailable: boolean
@@ -133,15 +134,6 @@ export interface AppState {
   previewImageUri?: string
   setPreviewImageUri(uri?: string): void
   transportPreference: TransportPreference
-  /**
-   * Relay-only downgrades keyed by route signature (the transport table the
-   * network resolves to, joined with '+'). Until `until`, connections on that
-   * route skip WebRTC and go straight to the relay data plane. Set when an
-   * established LAN/P2P/TURN carrier drops or transport negotiation fails;
-   * expires so 'auto' can retry direct paths. Keying per route keeps a
-   * cellular-learned downgrade from suppressing LAN back on Wi-Fi.
-   */
-  relayDowngrades?: Record<string, { until: number; learnedTransport: string }>
   hapticsEnabled: boolean
   setHapticsEnabled(value: boolean): Promise<void>
   compactHistory: boolean
@@ -165,6 +157,8 @@ export interface AppState {
   scheduleError?: string
   authPhase: AuthPhase
   refreshing: boolean
+  startupHostName?: string
+  startupPins?: RemoteDevice[]
   busyAction?: string
   error?: string
   pendingHarnessCommand?: {
@@ -206,7 +200,7 @@ export interface AppState {
   startQrLogin(input: string, providerId: string): Promise<QrLoginStart | undefined>
   pollQrLogin(baseUrl: string, qrId: string): Promise<OAuthQrPollResult | undefined>
   completeQrLogin(baseUrl: string, token: string, method: RedirectLoginMethod): Promise<boolean>
-  refreshDevices(): Promise<void>
+  refreshDevices(mode?: 'auto' | 'force' | 'startup'): Promise<void>
   refreshWorkspaces(backend?: AgentBackend): Promise<void>
   refreshSessionStatus(): Promise<void>
   syncHarnessCatalog(): Promise<void>
@@ -220,6 +214,7 @@ export interface AppState {
   reconnect(options?: { forceRelay?: boolean; restoreSession?: boolean }): Promise<boolean>
   disconnect(): Promise<void>
   openSession(session: RemoteSession, options?: { fillCompletedTurn?: boolean; recoveryAttempt?: number }): Promise<boolean>
+  updateCodexGoal(sessionId: string, update: { objective: string } | { status: 'active' | 'paused' }): Promise<boolean>
   sendMessage(text: string, images?: PromptImage[], reuseRpcId?: string, files?: import('../types').ChatFile[]): Promise<SendMessageResult>
   retrySendMessage(itemId: string): Promise<boolean>
   updateQueueItem(itemId: string, action: 'remove' | 'steer', rpcId?: string): Promise<boolean>
@@ -293,7 +288,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'opencodeArchiveSupported' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'archivedSessionsLoading' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'pendingHarnessCommand' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
@@ -316,6 +311,7 @@ export function initialData(): Pick<AppState,
     antigravityAvailable: false,
     piAvailable: false,
     opencodeAvailable: false,
+    opencodeArchiveSupported: false,
     claudeAvailable: false,
     hermesAvailable: false,
     kimiAvailable: false,

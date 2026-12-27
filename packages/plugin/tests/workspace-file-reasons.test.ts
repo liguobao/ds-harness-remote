@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
@@ -56,6 +57,30 @@ function bridgeFor(root: string, dispatch: LocalTypertGateway['dispatch']) {
 }
 
 describe('workspace file denial reasons', () => {
+  it.skipIf(process.platform === 'win32')('resolves sandbox downloads only for authorized file reads', async () => {
+    const { root } = await fixture()
+    const bridge = bridgeFor(root, vi.fn())
+    const codex = new CodexWorkspaceBridge(async () => root, () => false, undefined, undefined, id => id === 'one')
+    const signal = AbortSignal.timeout(5_000)
+    const file = randomUUID() + '.png'
+    const path = '/mnt/data/' + file
+    const read = 'workspaceFiles/readBytes'
+    const call = (endpoint: string, path: string, scope = 's1') =>
+      bridge.call({ endpoint, payload: { args: { workspaceFileScopeId: scope, path } } })
+    const missing = { details: { reason: 'not-found' } }
+    const denied = { details: { reason: 'outside-root' } }
+
+    // A nonexistent file reaches the filesystem only after the read scope check.
+    await expect(call(read, path)).rejects.toMatchObject(missing)
+    await expect(codex.call(read, { args: { workspaceFileScopeId: 'codex:one', path } }, signal)).rejects.toMatchObject(missing)
+    await expect(codex.call(read, { args: { workspaceFileScopeId: 'codex:other', path } }, signal)).rejects.toMatchObject(denied)
+    await expect(call(read, path, 'other')).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE' })
+    await expect(call('workspaceFiles/list', '/mnt/data')).rejects.toMatchObject(denied)
+    for (const invalid of ['/mnt/data-other/', '/mnt/data/../', '/mnt/data/.private/']) {
+      await expect(call(read, invalid + file)).rejects.toMatchObject(denied)
+    }
+  })
+
   if (process.platform !== 'win32') it('downloads a regular /tmp file only through an authorized session', async () => {
     const { root, outside } = await fixture()
     const temporary = await mkdtemp('/tmp/dsh-remote-download-')
@@ -317,7 +342,7 @@ describe('workspace file denial reasons', () => {
       await writeFile(tmpFile, 'note')
     }
 
-    const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '1.0.0']
+    const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '1.0.0']
     for (const version of versions) {
       const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => ({ ok: true, value: { entries: [] } }))
       const open = vi.fn<LocalTypertGateway['open']>(async () => (async function* () { yield { kind: 'ready' } })())
@@ -363,22 +388,26 @@ describe('workspace file denial reasons', () => {
             expect(native.mock.calls.length, `${version ?? 'undefined'} ${endpoint} ${scenario.name}`).toBe(before)
           }
 
+          const expected = (path: string) => ({ args: {
+            workspaceFileScopeId: 's1',
+            ...(version === '0.4.0-alpha.2' || version === '0.4.0-rc.1' || version === '1.0.0' ? { location: { path: join(root, path) } } : { path }),
+          } })
           await invoke(endpoint, { workspaceFileScopeId: 's1', path: '.' })
-          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: '.' } }, expect.any(AbortSignal))
+          expect(native).toHaveBeenLastCalledWith(endpoint, expected('.'), expect.any(AbortSignal))
 
           await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'sub' })
-          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'sub' } }, expect.any(AbortSignal))
+          expect(native).toHaveBeenLastCalledWith(endpoint, expected('sub'), expect.any(AbortSignal))
 
           await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'internal-link' })
-          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'inside' } }, expect.any(AbortSignal))
+          expect(native).toHaveBeenLastCalledWith(endpoint, expected('inside'), expect.any(AbortSignal))
 
           if (endpoint === 'workspaceFiles/changes') {
             await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'sub/nested.txt' })
-            expect(open).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'sub/nested.txt' } }, expect.any(AbortSignal))
+            expect(open).toHaveBeenLastCalledWith(endpoint, expected('sub/nested.txt'), expect.any(AbortSignal))
 
             if (version !== undefined) {
               await invoke(endpoint, { workspaceFileScopeId: 's1' })
-              expect(open).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: '.' } }, expect.any(AbortSignal))
+              expect(open).toHaveBeenLastCalledWith(endpoint, expected('.'), expect.any(AbortSignal))
             }
           }
         }

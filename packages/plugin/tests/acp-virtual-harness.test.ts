@@ -6,6 +6,7 @@ import {
   acpCwdWorkspaceId,
   type AcpClientLike,
 } from '../src/acp/virtual-harness.js'
+import { ACP_CATALOG_BACKENDS } from '../src/acp/virtual-catalog.js'
 import { AcpSessionHistoryCache, MAX_ACP_CACHED_EVENTS_PER_SESSION } from '../src/session-history-cache.js'
 import { utf8JsonByteLength, VIRTUAL_HISTORY_MAX_BYTES, VIRTUAL_HISTORY_MAX_MESSAGES } from '../src/virtual-history-pagination.js'
 import {
@@ -266,6 +267,30 @@ describe('AcpVirtualHarness', () => {
     } })))
   })
 
+  it('reloads ACP history after switching workspaces when the catalog has no update time', async () => {
+    const first = { type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: 'Hello' }] } } }
+    const reply = { type: 'event', event: { type: 'assistant/message', seq: 2, time: 2, data: { content: [{ type: 'text', text: 'Hi' }] } } }
+    const client = {
+      ...fakeAcp(),
+      listSessions: vi.fn(async () => [{ conversationId: 's1', cwd: '/repo-a', title: 'Repo A', createdAt: 0, updatedAt: 0 }]),
+      loadSessionHistory: vi.fn().mockResolvedValueOnce([first]).mockResolvedValueOnce([first, reply]),
+    }
+    const cache = new AcpSessionHistoryCache()
+    for (const records of [[first], [first, reply]]) {
+      const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'claude', undefined, cache)
+      try {
+        const workspace = await target.selectWorkspace(acpCwdWorkspaceId('/repo-a', 'claude'))
+        const sessionId = workspace.sessionIds[0]!
+        const request = { sessionId, address: { sessionId } }
+        await expect(target.dispatch('session/history', { args: { request } }, new AbortController().signal))
+          .resolves.toMatchObject({ ok: true, value: { records } })
+      } finally {
+        await target.close()
+      }
+    }
+    expect(client.loadSessionHistory).toHaveBeenCalledTimes(2)
+  })
+
   it('commits ACP model projections only after Host confirmation and fails closed on discovery errors', async () => {
     await runScenarios((['cursor', 'claude', 'pi', 'opencode', 'antigravity'] as const).map(backend => ({ name: backend, run: async () => {
       const current = { provider: backend, model: 'host/a' }
@@ -458,17 +483,40 @@ describe('AcpVirtualHarness', () => {
         },
       },
       {
-        name: 'opens the Workspace follow stream with the complete 0.2 baseline',
+        name: 'opens the Workspace follow stream with the native environment baseline',
         run: async () => {
           const client = fakeAcp()
           const target = new AcpVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
           await target.selectOrCreateWorkspace('/workspace/repo')
           const stream = await target.open('workspace/follow', {}, new AbortController().signal)
-          const first = await stream[Symbol.asyncIterator]().next()
+          const iterator = stream[Symbol.asyncIterator]()
+          const first = await iterator.next()
           expect(first.value).toMatchObject({
             type: 'baseline',
-            value: { archivedSessionIds: [], pinnedSessionIds: [] },
+            value: {
+              archivedSessionIds: [], pinnedSessionIds: [],
+              items: [expect.objectContaining({ defaultEnvironmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment' })],
+              environments: [{
+                environmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment',
+                resources: [{ kind: 'dir', path: '/workspace/repo' }],
+                createdAt: expect.any(String), updatedAt: expect.any(String),
+              }],
+            },
           })
+          await target.dispatch('workspace/rename', { args: { request: {
+            workspaceId: 'cursor:cwd:%2Fworkspace%2Frepo', title: 'Renamed',
+          } } }, new AbortController().signal)
+          await expect(iterator.next()).resolves.toMatchObject({ value: {
+            type: 'environment', environment: {
+              environmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment',
+              resources: [{ kind: 'dir', path: '/workspace/repo' }],
+            },
+          } })
+          await expect(iterator.next()).resolves.toMatchObject({ value: {
+            type: 'upsert', workspace: {
+              defaultEnvironmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment', title: 'Renamed',
+            },
+          } })
           await target.close()
         },
       },
@@ -544,6 +592,30 @@ describe('AcpVirtualHarness', () => {
       },
     ])
   }, 20000)
+
+  it('accepts a workspace upload receipt only in its owning ACP session and only once', async () => {
+    const client = fakeAcp()
+    const target = new AcpVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    try {
+      await target.selectOrCreateWorkspace('/workspace/repo')
+      await target.dispatch('session/create', {
+        args: { request: { workspaceId: acpCwdWorkspaceId('/workspace/repo', 'cursor') } },
+      }, signal)
+      const sessionId = 'cursor:acp_1'
+      await expect(target.assertDesktopUploadSession(sessionId, signal)).resolves.toBe('/workspace/repo')
+      await expect(target.assertDesktopUploadSession('claude:acp_1', signal)).rejects.toThrow()
+      target.registerDesktopUpload(sessionId, 'file-1', { type: 'text', text: './report.pdf' })
+      const send = (id: string) => target.dispatch('session/prompt', {
+        args: { request: { sessionId: id, content: [{ type: 'file', receiptId: 'file-1' }] } },
+      }, signal)
+      expect(await send('cursor:remote-history')).toMatchObject({ ok: false })
+      expect(await send(sessionId)).toMatchObject({ ok: true })
+      expect(await send(sessionId)).toMatchObject({ ok: false })
+      expect(client.prompt).toHaveBeenCalledTimes(1)
+      expect(client.prompt).toHaveBeenCalledWith('acp_1', './report.pdf', signal, [], 'cursor')
+    } finally { await target.close() }
+  })
 
   it('forwards text prompts to Agent ACP', async () => {
     const client = fakeAcp()
@@ -1129,6 +1201,28 @@ describe('AcpVirtualHarness', () => {
     ])
   }, 10000)
 
+  it('keeps existing empty ACP workspaces read-only through selection and refresh until explicit session creation', async () => {
+    await runScenarios([...ACP_CATALOG_BACKENDS, 'custom-example'].map(backend => ({ name: backend, run: async () => {
+      const path = '/home/fixture'
+      const client = { ...fakeAcp(), listSessions: vi.fn(async () => []), listWorkspaces: vi.fn(async () => [{ path }]) }
+      const [row] = await discoverAcpVirtualWorkspaces(client, backend)
+      const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, backend)
+      const signal = new AbortController().signal
+      try {
+        const { workspaceId } = await target.selectWorkspace(row!.workspaceId)
+        expect(await target.preferredSessionId()).toBeUndefined()
+        expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ ok: true, value: { items: [] } })
+        expect(await target.selectWorkspace(workspaceId)).toMatchObject({ path, sessionIds: [], sessionCount: 0 })
+        expect(client.createSession).not.toHaveBeenCalled()
+        const created = await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
+        expect(created).toMatchObject({ ok: true, value: { sessionId: expect.any(String) } })
+        expect(client.createSession).toHaveBeenCalledTimes(1)
+        expect(client.createSession).toHaveBeenCalledWith(path, 'agent', backend, signal)
+        expect(created).toMatchObject({ value: { sessionId: await target.preferredSessionId() } })
+      } finally { await target.close() }
+    } })))
+  })
+
   it('scopes workspace IDs by backend and rejects unscoped or other backend IDs', async () => {
     const cursorId = acpCwdWorkspaceId('/workspace/repo', 'cursor')
     const agyId = acpCwdWorkspaceId('/workspace/repo', 'antigravity')
@@ -1151,13 +1245,13 @@ describe('AcpVirtualHarness', () => {
     } finally { await agy.close(); await cursor.close() }
   })
 
-  it('projects and toggles ACP permission presets and auto-approves requests under danger-full-access', async () => {
+  it('requires Host-confirmed ACP permissions and leaves forwarded approvals to the user', async () => {
     let onFrame!: (frame: AgentAcpFrameData) => void
     const client = {
       ...fakeAcp(),
       openStream: vi.fn(async (_id: string, handler: typeof onFrame) => { onFrame = handler; return { close: async () => undefined } }),
       respond: vi.fn(async () => ({})),
-      selectPermission: vi.fn(async () => ({})),
+      selectPermission: vi.fn(async (_id: string, _backend: string, preset: string): Promise<unknown> => ({ preset })),
     }
     const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'opencode')
     const signal = new AbortController().signal
@@ -1185,9 +1279,24 @@ describe('AcpVirtualHarness', () => {
       const commands = await target.dispatch('commands/list', { args: { request } }, signal)
       expect(commands).toMatchObject({ ok: true, value: [{ name: 'permission' }] })
 
-      const switchResult = await target.dispatch('commands/execute', { args: { agentId: sessionId, line: '/permission danger-full-access', images: [] } }, signal)
-      expect(switchResult).toMatchObject({ ok: true, value: { result: { kind: 'success', text: 'preset danger-full-access' } } })
-      expect(client.selectPermission).toHaveBeenCalledWith('remote-history', 'opencode', 'danger-full-access')
+      client.selectPermission.mockResolvedValueOnce({})
+      expect(await target.dispatch('session/selectPermission', { args: { request: { sessionId, preset: 'danger-full-access' } } }, signal))
+        .toMatchObject({ ok: false })
+      expect(await target.dispatch('session/projections', { args: { request } }, signal))
+        .toMatchObject({ value: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } })
+      const args = { agentId: sessionId, line: '/permission danger-full-access' }
+      expect(await target.dispatch('commands/execute', { args: {
+        ...args, submittedAttachments: [{ type: 'file', receiptId: 'file' }],
+      } }, signal)).toMatchObject({ ok: false })
+      expect(client.selectPermission).toHaveBeenCalledTimes(1)
+      await runScenarios(['submittedAttachments', 'attachments', 'images'].map(field => ({
+        name: field,
+        run: async () => {
+          const switchResult = await target.dispatch('commands/execute', { args: { ...args, [field]: [] } }, signal)
+          expect(switchResult).toMatchObject({ ok: true, value: { result: { kind: 'success', text: 'preset danger-full-access' } } })
+        },
+      })))
+      expect(client.selectPermission).toHaveBeenCalledWith('remote-history', 'opencode', 'danger-full-access', signal)
 
       const updated = await target.dispatch('session/projections', { args: { request } }, signal)
       expect(updated).toMatchObject({
@@ -1216,7 +1325,7 @@ describe('AcpVirtualHarness', () => {
         },
       } as AgentAcpFrameData)
 
-      expect(client.respond).toHaveBeenCalledWith('handle_1', 'allow-once')
+      expect(client.respond).not.toHaveBeenCalled()
 
       await target.dispatch('commands/execute', { args: { agentId: sessionId, line: '/permission workspace-write', images: [] } }, signal)
       const reverted = await target.dispatch('session/projections', { args: { request } }, signal)
@@ -1380,6 +1489,9 @@ describe('AcpVirtualHarness', () => {
         emit({ sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'bash', status: 'in_progress', rawInput: { cmd: 'ls' } })
         emit({ sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed', rawOutput: 'file.txt' })
         emit({ sessionUpdate: 'tool_call', toolCallId: 'call-2', title: 'read', status: 'failed', rawOutput: 'missing' })
+        emit({ sessionUpdate: 'agent_message_chunk', messageId: 'progress', text: 'progress' })
+        emit({ sessionUpdate: 'agent_message', messageId: 'progress', text: 'progress' })
+        emit({ sessionUpdate: 'agent_message_chunk', messageId: 'final', text: 'done' })
         emit(scenario.update)
 
         const history = await target.dispatch('session/history', { args: { request: { sessionId } } }, signal) as {
@@ -1400,7 +1512,13 @@ describe('AcpVirtualHarness', () => {
           { type: 'text', text: 'answer' },
         ])
         expect(assistant.stream.find(c => c.chunk.type === 'block-end')?.chunk.block).toEqual({ type: 'reasoning', text: 'step 1 step 2' })
-        expect(assistant.stream.at(-1)?.chunk).toMatchObject({ type: 'finish', reason: { kind: scenario.finish } })
+        expect(assistant.stream.at(-1)?.chunk).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+        const replies = events.filter(e => e.type === 'assistant/message')
+        expect(replies.map(e => e.data.step)).toEqual([1, 2, 3])
+        expect(events.indexOf(replies[0]!)).toBeLessThan(events.findIndex(e => e.type === 'tool/call'))
+        expect(replies[1]?.data).toMatchObject({ acpMessageId: 'progress', message: { content: [{ text: 'progress' }] } })
+        expect(replies[2]?.data).toMatchObject({ acpMessageId: 'final', message: { content: [{ text: 'done' }] } })
+        expect((replies[2]!.data.stream as typeof assistant.stream).at(-1)?.chunk).toMatchObject({ type: 'finish', reason: { kind: scenario.finish } })
         expect(events.find(e => e.type === 'turn/end')?.data).toMatchObject({ reason: { kind: scenario.end } })
       } finally { await target.close() }
     } })))
@@ -1430,7 +1548,6 @@ describe('AcpVirtualHarness', () => {
 
       for (const allowed of [
         'pluginInventory/list',
-        'permissionPresets/catalog',
         'credentials/list',
         'speech/catalog',
         'speech/transcribe',
@@ -1441,7 +1558,10 @@ describe('AcpVirtualHarness', () => {
         await expect(target.dispatch(allowed, { args: {} }, signal))
           .resolves.toEqual({ ok: true, value: { endpoint: allowed } })
       }
-      expect(hostCarrier.dispatch).toHaveBeenCalledTimes(8)
+      expect(await target.dispatch('permissionPresets/catalog', { args: {} }, signal)).toMatchObject({
+        ok: true, value: { options: [{ value: 'workspace-write' }, { value: 'danger-full-access' }], defaultPreset: 'workspace-write' },
+      })
+      expect(hostCarrier.dispatch).toHaveBeenCalledTimes(7)
 
       for (const blockedOpen of ['schedule/watch', 'speech/transcribe', 'speech/arbitrary']) {
         await expect(target.open(blockedOpen, { args: {} }, signal)).rejects.toMatchObject({ code: 'method-not-found' })

@@ -16,6 +16,7 @@ import {
 } from '@ds-harness-remote/webrtc'
 import { connectionLog } from './connection-log'
 import { strings } from '../locales/i18n'
+import { nativeX25519 } from './native-x25519'
 import { nativeChaChaDecryptor, nativeChaChaEncryptor } from './native-chacha-poly'
 import type { DeviceIdentity, RemoteDevice } from '../types'
 
@@ -36,6 +37,7 @@ interface DrainingLeg {
 export class SecureTransport implements RemoteTransport, UpgradeableSecureChannel {
   private noise?: NoiseIkSession
   private activeOutbound?: RemoteTransport
+  private failedUpgrade?: SequencedOutboundTransport['selectedTransport']
   private relayBytesSent = 0
   private relayBytesReceived = 0
   private unsubscribeInner?: () => void
@@ -77,6 +79,9 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
   /** Only advances after Noise authentication, including across a leg switch. */
   get authenticatedReceiveCount(): bigint { return this.noise?.receivingCounter() ?? 0n }
 
+  /** Set only by the active upgraded DataChannel, never by the control socket or a draining leg. */
+  get failedUpgradeTransport() { return this.failedUpgrade }
+
   get outboundCounter(): number { return this.noise ? Number(this.noise.sendingCounter()) : 0 }
 
   relayTrafficBytes(): { sent: number; received: number } {
@@ -85,6 +90,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
 
   async connect(): Promise<void> {
     this.closed = false
+    this.failedUpgrade = undefined
     this.relayBytesSent = 0
     this.relayBytesReceived = 0
     this.activeOutbound = this.inner
@@ -99,22 +105,24 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     }
     connectionLog('handshake', { phase: 'starting' })
     this.onHandshakeStarting?.()
-    const noise = new NoiseIkSession({
-      role: 'initiator',
-      encryptChaChaPoly: nativeChaChaEncryptor(),
-      decryptChaChaPoly: nativeChaChaDecryptor(),
-      localPrivateKey: this.identity.privateKey,
-      localPublicKey: this.identity.publicKey,
-      remotePublicKey: this.host.identityKey,
-      prologue: createNoisePrologue(info.connectionId, this.host.deviceId, this.identity.deviceId),
-    })
-    this.noise = noise
+    let noise: NoiseIkSession | undefined
     try {
+      noise = new NoiseIkSession({
+        x25519: nativeX25519(),
+        role: 'initiator',
+        encryptChaChaPoly: nativeChaChaEncryptor(),
+        decryptChaChaPoly: nativeChaChaDecryptor(),
+        localPrivateKey: this.identity.privateKey,
+        localPublicKey: this.identity.publicKey,
+        remotePublicKey: this.host.identityKey,
+        prologue: createNoisePrologue(info.connectionId, this.host.deviceId, this.identity.deviceId),
+      })
+      this.noise = noise
       await waitForResponder(this.inner, noise)
       this.inner.markSecureReady?.()
       connectionLog('handshake', { phase: 'ready' })
     } catch (error) {
-      noise.destroy()
+      noise?.destroy()
       this.noise = undefined
       await this.inner.close()
       throw error
@@ -164,6 +172,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     })
     const unsubscribeClose = leg.onClose?.(err => {
       if (this.activeOutbound === leg && !this.closed) {
+        this.failedUpgrade = leg.selectedTransport
         void this.failAndClose(err ?? new Error('Upgraded WebRTC DataChannel closed.'))
       }
     }) ?? (() => undefined)
@@ -404,7 +413,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
 async function waitForResponder(inner: SecureHandshakeTransport, noise: NoiseIkSession): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false
-    const timer = setTimeout(() => finish(new Error(strings.runtime.secureHandshakeTimedOut)), 10_000)
+    const timer = setTimeout(() => finish(Object.assign(new Error(strings.runtime.secureHandshakeTimedOut), { name: 'TimeoutError' })), 10_000)
     const unsubscribe = inner.onHandshake((step, data) => {
       if (settled) return
       try {
@@ -428,8 +437,10 @@ async function waitForResponder(inner: SecureHandshakeTransport, noise: NoiseIkS
       if (error === undefined) resolve()
       else reject(error)
     }
-    void inner.sendHandshake(1, noise.writeHandshake()).catch(error => {
+    try {
+      void inner.sendHandshake(1, noise.writeHandshake()).catch(error => finish(error instanceof Error ? error : new Error(strings.runtime.secureHandshakeFailed)))
+    } catch (error) {
       finish(error instanceof Error ? error : new Error(strings.runtime.secureHandshakeFailed))
-    })
+    }
   })
 }

@@ -44,6 +44,7 @@ export function buildTransportRoutes(deps: NormalizedRpcRouterDeps): RouteEntrie
     ['dsh.web.lan.direct.open', params => requireFeature(deps.lanWeb, 'LAN Web is unavailable.').open(params)],
     ['dsh.web.lan.direct.close', params => requireFeature(deps.lanWeb, 'LAN Web is unavailable.').close(params)],
     ['loopback.call', params => requireFeature(deps.loopback, 'Loopback preview is unavailable on this Host.').call(params)],
+    ['plugin.stream', params => requireFeature(deps.pluginStream, 'Plugin streams unavailable.').call(params)],
     ['plugin.route.call', params => requireFeature(deps.pluginRoute, 'This Host cannot forward local plugin routes.').call(params)],
     ['remote.transport.upgrade.offer', params => requireTransportUpgrade(deps).offer(params)],
     ['remote.transport.upgrade.ice', params => requireTransportUpgrade(deps).addIce(params)],

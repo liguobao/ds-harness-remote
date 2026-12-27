@@ -308,21 +308,77 @@ export class RemoteServerApi {
     return parseTokenPair(body)
   }
 
+  async deviceDirectory(signal?: AbortSignal): Promise<{ items: RemoteDevice[]; unavailableDeviceIds: string[] }> {
+    let body: unknown
+    try {
+      body = await this.request<unknown>('/api/v1/device-directory', { signal })
+    } catch (error) {
+      if (signal?.aborted || !(error instanceof RemoteApiError) || error.status !== 404
+        || !['METHOD_NOT_FOUND', 'NOT_FOUND'].includes(error.code)) throw error
+      return this.legacyDeviceDirectory(signal)
+    }
+    // Never reconcile a partial snapshot: omissions remove local trust records.
+    if (!isRecord(body) || !Array.isArray(body.items) || !Array.isArray(body.unavailableDeviceIds)
+      || body.nextCursor != null) invalidResponse('device directory')
+    const ids = new Set<string>()
+    const unavailableDeviceIds = body.unavailableDeviceIds.map((id: unknown) => {
+      if (typeof id !== 'string' || !id || ids.has(id)) invalidResponse('unavailable host')
+      ids.add(id)
+      return id
+    })
+    const items = body.items.map((value: unknown) => {
+      const peer = parseAuthorizedPeer(value)
+      if (peer.role !== 'host' || typeof peer.online !== 'boolean' || ids.has(peer.deviceId)) invalidResponse('directory host')
+      ids.add(peer.deviceId)
+      return { ...peer, online: peer.online, trusted: false }
+    })
+    return { items, unavailableDeviceIds }
+  }
+
+  private async legacyDeviceDirectory(signal?: AbortSignal) {
+    const hosts = await this.listDevices(signal)
+    const items: RemoteDevice[] = []
+    // Bound fan-out on old servers. Publish only after every membership is verified.
+    for (let start = 0; start < hosts.length; start += 4) {
+      const batch = await Promise.all(hosts.slice(start, start + 4).map(async host => {
+        if (signal?.aborted) throw new Error('Directory refresh was superseded.')
+        const peer = await this.deviceFor(host.deviceId, signal)
+        if (peer.role !== 'host' || peer.deviceId !== host.deviceId || peer.membershipId !== host.membershipId) {
+          invalidResponse('directory membership')
+        }
+        let presence: DevicePresence | undefined
+        if (peer.online === undefined) {
+          if (signal?.aborted) throw new Error('Directory refresh was superseded.')
+          presence = await this.getPresence(host.deviceId, signal)
+          if (presence.deviceId !== host.deviceId) invalidResponse('directory presence')
+        }
+        const online = presence?.online ?? peer.online ?? false
+        return { ...host, ...peer, ...presence, online, trusted: false,
+          attentionDigest: online ? presence?.attentionDigest ?? peer.attentionDigest ?? host.attentionDigest : undefined }
+      }))
+      items.push(...batch)
+    }
+    return { items, unavailableDeviceIds: [] }
+  }
+
   /** Hosts visible through same-account membership. */
-  async listDevices(): Promise<RemoteDevice[]> {
-    const body = await this.request<unknown>('/api/v1/devices')
-    if (!isRecord(body) || !Array.isArray(body.items)) invalidResponse('device list')
-    return body.items.flatMap(parseHostDevice)
+  async listDevices(signal?: AbortSignal): Promise<RemoteDevice[]> {
+    const body = await this.request<unknown>('/api/v1/devices', { signal })
+    if (!isRecord(body) || !Array.isArray(body.items) || body.nextCursor != null) invalidResponse('device list')
+    const hosts = body.items.flatMap(parseHostDevice)
+    if (hosts.length !== body.items.length || hosts.some(host => !host.deviceId)
+      || new Set(hosts.map(host => host.deviceId)).size !== hosts.length) invalidResponse('device list')
+    return hosts
   }
 
   /** Authorized peer descriptor including the identity key used for Noise pinning. */
-  async deviceFor(deviceId: string): Promise<AuthorizedPeerDevice> {
-    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}`)
+  async deviceFor(deviceId: string, signal?: AbortSignal): Promise<AuthorizedPeerDevice> {
+    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, { signal })
     return parseAuthorizedPeer(body)
   }
 
-  async getPresence(deviceId: string): Promise<DevicePresence> {
-    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/presence`)
+  async getPresence(deviceId: string, signal?: AbortSignal): Promise<DevicePresence> {
+    const body = await this.request<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/presence`, { signal })
     if (!isRecord(body)
       || typeof body.deviceId !== 'string'
       || typeof body.online !== 'boolean'
@@ -372,11 +428,15 @@ export class RemoteServerApi {
       throw new RemoteApiError('AUTH_REQUIRED', 'This device is not registered with the server.')
     }
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    const abort = () => controller.abort()
+    if (init.signal?.aborted) abort()
+    else init.signal?.addEventListener('abort', abort, { once: true })
+    const timer = setTimeout(abort, this.timeoutMs)
     const requestGroup = path.split('/')[3]
-    const request = ['auth', 'devices', 'account', 'turn', 'routing'].includes(requestGroup ?? '') ? requestGroup : 'other'
+    const request = ['auth', 'devices', 'device-directory', 'account', 'turn', 'routing'].includes(requestGroup ?? '') ? requestGroup : 'other'
     const startedAt = Date.now()
     let response: Response
+    let text: string
     try {
       response = await this.fetchImplementation(`${origin}${path}`, {
         ...init,
@@ -388,7 +448,11 @@ export class RemoteServerApi {
           ...init.headers,
         },
       })
+      // Fetch can resolve at headers; retain the deadline and caller's abort
+      // until the body finishes so a stalled read cannot block recovery.
+      text = await response.text()
     } catch (error) {
+      if (init.signal?.aborted) throw error
       const timedOut = error instanceof Error && error.name === 'AbortError'
       connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method: init.method ?? 'GET', reason: timedOut ? 'timeout' : 'network', durationMs: Date.now() - startedAt })
       throw new RemoteApiError(
@@ -399,10 +463,17 @@ export class RemoteServerApi {
       )
     } finally {
       clearTimeout(timer)
+      init.signal?.removeEventListener('abort', abort)
     }
 
-    connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method: init.method ?? 'GET', status: response.status, durationMs: Date.now() - startedAt })
-    const text = await response.text()
+    const report = (code?: string, retryable?: boolean) => {
+      const durationMs = Date.now() - startedAt
+      const method = init.method ?? 'GET'
+      // A directory refresh can produce dozens of short GETs. Keep the aggregate,
+      // slow calls, failures and mutations in the bounded diagnostics buffer.
+      if (request === 'devices' && method === 'GET' && response.ok && !code && durationMs < 1_000) return
+      connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method, status: response.status, durationMs, code, retryable })
+    }
     let body: unknown = undefined
     if (text.length > 0) {
       try {
@@ -411,12 +482,15 @@ export class RemoteServerApi {
         // Proxies can return HTML or plain text when throttling. Preserve the
         // HTTP rate limit instead of disguising it as a protocol failure.
         if (response.status === 429) {
+          report('RATE_LIMITED', true)
           throw new RemoteApiError('RATE_LIMITED', 'Too many requests. Please try again later.', 429, true)
         }
         // During gateway replacement the proxy can serve an HTML 503 page.
         if (response.status >= 500) {
+          report('CONNECTION_FAILED', true)
           throw new RemoteApiError('CONNECTION_FAILED', 'Server temporarily unavailable.', response.status, true)
         }
+        report('INVALID_MESSAGE', false)
         throw new RemoteApiError('INVALID_MESSAGE', 'The server returned invalid JSON.', response.status)
       }
     }
@@ -428,8 +502,11 @@ export class RemoteServerApi {
       const serverCode = errorBody.error?.code ?? errorBody.code
       const code = response.status === 404 && requestGroup === 'routing' && !serverCode
         ? 'NOT_FOUND' : mapStatus(response.status, serverCode)
-      throw new RemoteApiError(code, detail, response.status, errorBody.error?.retryable === true || response.status >= 500 || response.status === 429)
+      const retryable = errorBody.error?.retryable === true || response.status >= 500 || response.status === 429
+      report(code, retryable)
+      throw new RemoteApiError(code, detail, response.status, retryable)
     }
+    report()
     return body as TResult
   }
 }

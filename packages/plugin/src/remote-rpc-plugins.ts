@@ -1,6 +1,7 @@
 import type { PluginHttpCall } from '@ds-harness-remote/protocol'
 import { dispatchHttp, httpOwners } from './plugin-http.js'
 import { BOT_ENDPOINT, validHttpEndpoint } from './plugin-http-policy.js'
+import { isAgentShareStream } from './plugin-stream-policy.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { isValidAdditionalRemoteRpcEndpoint, MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, RESERVED_REMOTE_RPC_NAMESPACES } from './remote-rpc-allowlist.js'
@@ -14,9 +15,13 @@ export interface RemoteRpcPlugin {
 const packageName = z.string().max(214).regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/)
   .refine(name => !name.startsWith('@deepseek-ai/') && name !== 'ds-harness-remote' && name !== '@dsh-remote/plugin')
 
+function streamKey(key: string): boolean {
+  return key.startsWith('stream ') && isValidAdditionalRemoteRpcEndpoint(key.slice(7))
+}
+
 const pluginGrants = z.array(z.object({
   packageName,
-  endpoints: z.array(z.string().refine(key => isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key))).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS),
+  endpoints: z.array(z.string().refine(key => isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key) || streamKey(key))).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS),
 }).strict()).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine(grants => {
   const endpoints = grants.flatMap(grant => grant.endpoints)
   return endpoints.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS
@@ -27,13 +32,13 @@ const pluginGrants = z.array(z.object({
 export function storedRemoteRpcPlugins(input: unknown): RemoteRpcPlugin[] {
   const result = pluginGrants.safeParse(input)
   if (!result.success) return []
-  // Older snapshots can include the fixed Bot route. Keep any additional
-  // permissions, but never count the built-in route against the manual limit.
+  // Older snapshots can include fixed default routes. Keep any additional
+  // permissions, but never count built-in routes against the manual limit.
   return result.data.flatMap(additionalPluginGrants)
 }
 
 export function additionalPluginGrants(plugin: RemoteRpcPlugin): RemoteRpcPlugin[] {
-  const endpoints = plugin.endpoints.filter(key => key !== BOT_ENDPOINT)
+  const endpoints = plugin.endpoints.filter(key => key !== BOT_ENDPOINT && !isAgentShareStream(plugin.packageName, key))
   return endpoints.length ? [{ packageName: plugin.packageName, endpoints }] : []
 }
 
@@ -68,6 +73,49 @@ interface Loader {
  */
 export class RemoteRpcCatalog {
   constructor(private readonly ctx: Context) {}
+
+  readonly streams = new Map<string, { fiber: Context['fiber']; name: string; handler: import('../public.js').PluginStreamHandler }>()
+  readonly streamChecks = new Set<() => void>()
+
+  register(ctx: Context, endpoint: string, handler: import('../public.js').PluginStreamHandler) {
+    const fiber = ctx.fiber
+    // Loader.locate walks parent links. Only accept a real Fiber from this
+    // Cordis registry, never a caller-supplied object with an entry id.
+    if (![...this.ctx.registry.values()].some(runtime => [...runtime.fibers].includes(fiber))) {
+      throw new Error('Unknown plugin stream provider')
+    }
+    const name = this.resolveStreamOwner(fiber)
+    if (!name || !isValidAdditionalRemoteRpcEndpoint(endpoint) || typeof handler !== 'function' || this.streams.has(endpoint)) {
+      throw new Error('Invalid plugin stream registration')
+    }
+    return fiber.effect(() => {
+      this.streams.set(endpoint, { fiber, name, handler })
+      return () => {
+        this.streams.delete(endpoint)
+        this.revalidateStreams()
+      }
+    })
+  }
+
+  private resolveStreamOwner(fiber: Context['fiber']) {
+    try {
+      if (fiber.uid === null || (fiber.state !== 1 && fiber.state !== 2)) return
+      const loader = this.ctx.get('loader') as Loader
+      const id = loader.locate(fiber)
+      if (!id) return
+      const { options } = loader.resolve(id)
+      if (!options.disabled && packageName.safeParse(options.name).success) return options.name
+    } catch { return }
+  }
+
+  streamOwner(endpoint: string) {
+    const entry = this.streams.get(endpoint)
+    if (entry && entry.fiber.state === 2 && this.resolveStreamOwner(entry.fiber) === entry.name) return entry.name
+  }
+
+  revalidateStreams() {
+    for (const check of this.streamChecks) check()
+  }
 
   private gatewayContext(): Context {
     const gateway = this.ctx.reflect._getImpl('typertGateway')
@@ -123,6 +171,7 @@ export class RemoteRpcCatalog {
       endpoints.push(endpoint)
       groups.set(name, endpoints)
     }
+    for (const endpoint of this.streams.keys()) add('stream ' + endpoint, this.streamOwner(endpoint))
     for (const [endpoint, name] of this.http()) add(endpoint, name)
     try {
       const registry = this.gatewayContext().get('typert') as Registry
@@ -147,8 +196,9 @@ export class RemoteRpcPolicy {
     grants: readonly RemoteRpcPlugin[] = [],
     private readonly catalog?: RemoteRpcCatalog,
     private readonly dsBotEnabled = true,
+    private readonly agentShareEnabled = true,
   ) {
-    for (const endpoint of manual) this.owners.set(endpoint, null)
+    for (const endpoint of manual) if (!streamKey(endpoint)) this.owners.set(endpoint, null)
     for (const grant of grants) {
       for (const endpoint of grant.endpoints) this.owners.set(endpoint, grant.packageName)
     }
@@ -163,7 +213,15 @@ export class RemoteRpcPolicy {
     return allowed && this.catalog?.http(endpoint).get(endpoint) === name
   }
 
+  allowsStream(name: string, endpoint: string): boolean {
+    const allowed = isAgentShareStream(name, 'stream ' + endpoint)
+      ? this.agentShareEnabled
+      : this.owners.get('stream ' + endpoint) === name
+    return allowed && this.catalog?.streamOwner(endpoint) === name
+  }
+
   has(endpoint: string): boolean {
+    if (streamKey(endpoint)) return false
     const owner = this.owners.get(endpoint)
     return owner === null || (owner !== undefined && this.catalog?.ownerOf(endpoint) === owner)
   }

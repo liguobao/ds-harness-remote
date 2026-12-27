@@ -7,7 +7,7 @@ import { extractText, piPromptOutcome } from '../acp/virtual-contract.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
-import { codexThreadPages } from '../codex/thread-pages.js'
+import { codexHistoryPages } from '../codex/thread-pages.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
 import { goAcpHistory, goCodexHistory } from './history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
@@ -18,6 +18,7 @@ import { GuestRooms, guestWorkspace, type VisitingSeat } from './guest.js'
 import type { HiveChange } from './settings.js'
 
 const maxDirectSessions = 8
+const archivedCodexPrefix = 'archived:'
 const hiveKey = z.string().min(1).max(256)
 // ACP native ids can occupy all 256 characters before Go adds the backend.
 const hiveSessionKey = z.union([hiveKey, z.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)])
@@ -147,7 +148,7 @@ class Session {
     // live incarnation distinct for feed subscriptions and cancellation.
     this.key = hiveSessionKey.parse(agent.id + '/' + sessionId)
     this.instanceId = agent.id === 'dsh' ? this.key : agent.id + '/' + hiveId()
-    this.feed = feeds.id + '/s/' + this.instanceId
+    this.feed = feeds.id + '/s/' + (agent.id === 'dsh' ? this.instanceId : randomUUID())
   }
 
   get canBypass() {
@@ -167,6 +168,11 @@ class Session {
       if (this.syntheticBypass && id === (this.nativeMode ?? 'default')) return true
       return !this.busy && !this.approvals.size
     })
+  }
+
+  attachment() {
+    if (this.agent.id !== 'dsh') this.feeds.allowAttachment(this.feed)
+    return this.view()
   }
 
   view() {
@@ -626,6 +632,10 @@ export class HiveHost {
   }
 
   private async codexHistory(threadId: string, cwd?: string, limit = 100) {
+    if (threadId.startsWith(archivedCodexPrefix)) {
+      if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1') throw new Error('unavailable')
+      threadId = threadId.slice(archivedCodexPrefix.length)
+    }
     const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
     if (this.closed) throw new Error('closed')
     return goCodexHistory(page, threadId, cwd)
@@ -634,6 +644,9 @@ export class HiveHost {
   private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target'],
     mode?: DirectMode, forRoom = false) {
     if (mode && !acceptsMode(agent, mode)) throw new ModeUnavailable()
+    if (agent.id === 'codex' && target.kind === 'resume' && target.sessionId.startsWith(archivedCodexPrefix)) {
+      throw new Error('history-only')
+    }
     if (this.closed || this.opening) throw new Error('busy')
     this.opening = true
     try {
@@ -783,7 +796,8 @@ export class HiveHost {
   private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat): Promise<unknown> {
     if (this.closed) throw new Error('closed')
     if (req.op === 'list') return {
-      backends: this.agents().filter(a => !req.only || req.only.includes(a.id)).map(a => ({ id: a.id, label: a.label, kind: a.id.startsWith('acp:') ? 'acp' : 'native',
+      // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
+      backends: this.agents().filter(a => req.only ? req.only.includes(a.id) : !req.mode || a.id !== 'dsh').map(a => ({ id: a.id, label: a.label, kind: a.id.startsWith('acp:') ? 'acp' : 'native',
         installed: true, resumable: a.id === 'codex' || !!a.acp })),
       live: Array.from(this.sessions.values(), session => session.view()),
     }
@@ -804,23 +818,37 @@ export class HiveHost {
       if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) }
       if (agent.id !== 'codex') return { sessions: [] }
       const filter = req.cwd && req.cwd !== '~' ? { cwd: req.cwd } : {}
-      const threads = new Map<string, JsonRecord>()
-      for await (const page of codexThreadPages(params =>
-        this.peer.call({ method: 'thread/list', params: { ...params, ...filter } }))) {
-        if (this.closed) throw new Error('closed')
-        for (const thread of page) {
-          const id = string(thread.id)
-          if (id && !threads.has(id)) threads.set(id, thread)
-          if (threads.size === 100) break
+      // The Go sessions response has no continuation token. Follow all bounded
+      // App Server pages, including pages emptied by the workspace filter.
+      const sessions = new Map<string, { id: string; cwd: unknown; title: string | undefined; updatedAt: number | undefined }>()
+      const collect = async (archived: boolean) => {
+        for await (const page of codexHistoryPages(params =>
+          this.peer.call({ method: 'thread/list', params: { ...params, ...filter, archived } }))) {
+          if (this.closed) throw new Error('closed')
+          for (const thread of page) {
+            const id = string(thread.id)
+            if (!id) continue
+            const updatedAt = goCodexUpdatedAt(thread.updatedAt)
+            const previous = sessions.get(id)
+            if (previous && (archived || (previous.updatedAt ?? -1) >= (updatedAt ?? -1))) continue
+            const label = string(thread.name) || string(thread.preview)?.slice(0, 256)
+            const prefix = archived ? (req.lang === 'zh' ? '[归档·只读] ' : '[Archived] ')
+              : thread.historyOnly === true ? (req.lang === 'zh' ? '[只读] ' : '[Read only] ') : ''
+            sessions.set(id, {
+              id: archived ? archivedCodexPrefix + id : id,
+              cwd: thread.cwd,
+              title: prefix ? prefix + (label || id) : label,
+              updatedAt,
+            })
+          }
         }
-        if (threads.size === 100) break
       }
-      return { sessions: Array.from(threads, ([id, thread]) => ({
-        id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt),
-      })) }
+      await collect(false)
+      if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS === '1') await collect(true)
+      return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) }
     }
     if (req.op === 'open') {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).view()
+      return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment()
     }
     if (req.op === 'room-open') {
       if (req.agents[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
@@ -922,7 +950,7 @@ export class HiveHost {
       return { mode: session.mode, synthetic: session.syntheticBypass }
     }
     if (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed')) throw new Error('mode-unconfirmed')
-    if (req.op === 'attach') return session.view()
+    if (req.op === 'attach') return session.attachment()
     if (req.op === 'submit') {
       const { clientMessageId, text } = req.input
       if (session.busy || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {

@@ -528,8 +528,14 @@ export function useBotConversationComposer({
       onClose: () => setComposerExpanded(false),
       draft,
       input: {
-        onChangeText: next => draftChangeRef.current(next),
-        onSelectionChange: event => selectionChangeRef.current(event),
+        onChangeText: next => {
+          draftChangeRef.current(next)
+          setAtQuery(null)
+        },
+        onSelectionChange: event => {
+          selectionChangeRef.current(event)
+          setAtQuery(null)
+        },
       },
       accessibilityLabel: composerLabel,
       placeholder,
@@ -556,6 +562,7 @@ export function useBotConversationComposer({
     busy,
     submitting,
     composerSendDisabled,
+    setAtQuery,
   ])
 
   useEffect(() => () => {

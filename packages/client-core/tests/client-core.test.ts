@@ -41,6 +41,21 @@ const cleanupContract1 = () => {
 afterEach(cleanupContract1)
 
 describe('RemoteClientCore', () => {
+  it('preserves the original dial failure if close already removed the transport listeners', async () => {
+    const transport = new LoopbackTransport()
+    const failure = Object.assign(new Error('dial closed'), { code: 'CONNECTION_REPLACED', retryable: false })
+    let rejectDial!: (error: Error) => void
+    const unsubscribe = vi.fn()
+    vi.spyOn(transport, 'onMessage').mockReturnValue(unsubscribe)
+    vi.spyOn(transport, 'connect').mockImplementation(() => new Promise<void>((_, reject) => { rejectDial = reject }))
+    const client = new RemoteClientCore(transport)
+    const dial = client.connect()
+    await client.close()
+    rejectDial(failure)
+    await expect(dial).rejects.toBe(failure)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
   it.each([false, true])('negotiates larger messages only when the Host accepts: %s', async supported => {
     const transport = Object.assign(new LoopbackTransport(), { enableLargeSecureMessages: vi.fn() })
     const client = new RemoteClientCore(transport)
@@ -975,6 +990,37 @@ describe('RemoteTypertGateway', () => {
     )
   }, 20000)
 
+  it('publishes a Host stream failure immediately and bounds local close acknowledgements', async () => {
+    vi.useFakeTimers()
+    const transport = new LoopbackTransport()
+    const client = new RemoteClientCore(transport, 35_000)
+    await client.connect()
+    const gateway = new RemoteTypertGateway(client)
+    const open = async () => {
+      const opening = gateway.open('session/control', { args: {} })
+      const request = JSON.parse(new TextDecoder().decode(transport.sent.at(-1)!))
+      transport.push(encodeMessage(createRpcResponse(request.id, {})))
+      return { stream: await opening, streamId: request.payload.params.streamId }
+    }
+    const { stream, streamId } = await open()
+    const next = stream[Symbol.asyncIterator]().next()
+    transport.push(encodeMessage(createEvent('harness.remote.stream.closed', {
+      streamId, reason: 'failed', failure: { code: 'DISCONNECTED', message: 'closed', details: {} },
+    })))
+    await expect(next).rejects.toMatchObject({ code: 'DISCONNECTED' })
+    expect(transport.sent).toHaveLength(1)
+    const local = await open()
+    const done = vi.fn()
+    const closing = local.stream.close().then(done)
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toHaveBeenCalledOnce()
+    await closing
+    expect(transport.sent).toHaveLength(3)
+    await client.close()
+  })
+
   it('routes Remote stream frames and closes the stream on iterator return', async () => {
     const transport = new LoopbackTransport()
     const client = new RemoteClientCore(transport)
@@ -1530,6 +1576,30 @@ describe('HarnessAlphaClient', () => {
     )
   }, 10000)
 
+  it('invalidates prior approvals before replacing an interrupted event subscription', async () => {
+    const core = new ScriptedCore()
+    const emit = vi.fn()
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, emit)
+    client.start()
+    const streamId = core.streamIdFor('$events')
+    const send = (id: string, value: unknown) => core.emit({ event: 'harness.remote.frame', data: { streamId: id, hasValue: true, value } })
+    send(streamId, { type: 'ready', clientId: 'first' })
+    send(streamId, { type: 'waterfall', event: 'approval/request', eventId: 'one', agentId: 's1', request: {} })
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledOnce())
+    core.emit({ event: 'harness.remote.stream.closed', data: { streamId, reason: 'completed' } })
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ type: 'approval/resolved', outcome: 'cancelled' }),
+    })))
+    client.start('events')
+    send((core.rpcCalls.at(-1)!.params as { streamId: string }).streamId, { type: 'ready', clientId: 'second' })
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ type: 'session/catalog-changed' }),
+    })))
+    await expect(client.respondApproval('one', 's1', 'one', 'allowed-once')).rejects.toMatchObject({ code: 'PERMISSION_NOT_PENDING' })
+    expect(core.rpcCalls.some(call => call.method === 'harness.remote.call')).toBe(false)
+    await client.close()
+  })
+
   it('maps alpha approval waterfalls to legacy client frames and answers through $events/result', async () => {
     const core = new ScriptedCore()
     const frames: Array<{ rpcId: string; payload: Record<string, unknown> }> = []
@@ -1621,6 +1691,26 @@ describe('HarnessAlphaClient', () => {
         { event: { type: 'assistant/chunk', seq: 3, time: 105, data: { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'lo' } } } },
       ],
     })
+    await client.close()
+  })
+
+  it('rejects events covered by a replacement follow without hiding new events after a rollback', async () => {
+    const core = new ScriptedCore()
+    const received: number[] = []
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, { sessionFormat: 3 }, frame => {
+      if (frame.payload.type === 'session/event') received.push((frame.payload.event as { seq: number }).seq)
+    })
+    const opening = client.sessionHistory('s')
+    await vi.waitFor(() => expect(core.streamIdFor('session/follow')).toBeTruthy())
+    const streamId = core.streamIdFor('session/follow')
+    const emit = (value: unknown) => core.emit({ event: 'harness.remote.frame', data: { streamId, hasValue: true, value } })
+    emit({ type: 'snapshot', cursor: 4, records: [], hasMore: false })
+    await opening
+    for (const seq of [3, 4, 5]) {
+      emit({ type: 'event', event: { type: 'user/message', seq, time: seq, data: { id: 'u' + seq } } })
+    }
+    await vi.waitFor(() => expect(received).toContain(5))
+    expect(received).toEqual([5])
     await client.close()
   })
 
@@ -1777,6 +1867,8 @@ describe('HarnessAlphaClient', () => {
             expect(openedIds('session/control')).toHaveLength(1)
           })
 
+          const ended = vi.fn()
+          client.onStreamEnd = ended
           // Complete $events -> should emit stream/closed(completed) and restart $events only.
           core.emit({ event: 'harness.remote.stream.closed', data: { streamId: openedIds('$events')[0], reason: 'completed' } })
           await vi.waitFor(() => expect(openedIds('$events')).toHaveLength(2))
@@ -1790,6 +1882,7 @@ describe('HarnessAlphaClient', () => {
           // client.close() must not emit spurious stream/closed.
           await client.close()
           expect(frames.filter(f => f.payload.type === 'stream/closed')).toHaveLength(2)
+          expect(ended.mock.calls).toEqual([['events', 'completed', undefined], ['control', 'completed', undefined]])
         },
       },
       {
@@ -1818,12 +1911,16 @@ describe('HarnessAlphaClient', () => {
             expect(openedIds('session/control')).toHaveLength(1)
           })
 
+          // Even a broken diagnostics observer must not swallow the failure or prevent restart.
+          const ended = vi.fn(() => { throw new Error('diagnostic observer unavailable') })
+          client.onStreamEnd = ended
           // Fail session/control mid-stream as well.
           core.emit({
             event: 'harness.remote.stream.closed',
             data: { streamId: openedIds('session/control')[0], reason: 'failed', failure: { code: 'DISCONNECTED', message: 'dropped', details: {} } },
           })
           await vi.waitFor(() => expect(frames.filter(f => f.payload.type === 'stream/closed' && f.payload.reason === 'failed')).toHaveLength(2))
+          expect(ended).toHaveBeenCalledWith('control', 'failed', 'DISCONNECTED')
 
           // start() must now reopen both $events and session/control.
           client.start()
@@ -2007,6 +2104,34 @@ describe('HarnessAlphaClient', () => {
     }
 
     await client.close()
+  })
+
+  it('clears a stale pagination cursor on cursorless reopen and close', async () => {
+    await runScenarios(['reopen', 'close'].map(name => ({
+      name, run: async () => {
+        const core = new ScriptedCore()
+        const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, () => undefined)
+        const first = client.sessionHistory('s')
+        await vi.waitFor(() => expect(core.streamIdFor('session/follow')).toBeTruthy())
+        const old = core.streamIdFor('session/follow')
+        core.emit({ event: 'harness.remote.frame', data: { streamId: old, hasValue: true,
+          value: { type: 'snapshot', cursor: 88, records: [], hasMore: true } } })
+        await first
+        if (name === 'close') await client.close()
+        else {
+          const next = client.sessionHistory('s')
+          const opens = () => core.rpcCalls.filter(call => call.method === 'harness.remote.stream.open')
+          await vi.waitFor(() => expect(opens()).toHaveLength(2))
+          const { streamId } = opens()[1]!.params as { streamId: string }
+          core.emit({ event: 'harness.remote.frame', data: { streamId, hasValue: true,
+            value: { type: 'snapshot', records: [], hasMore: true } } })
+          await next
+        }
+        vi.spyOn(core, 'rpc').mockResolvedValueOnce({ ok: true, value: { records: [], hasMore: false } })
+        expect((await client.sessionHistory('s', 12)).throughSeq).toBe(12)
+        await client.close()
+      },
+    })))
   })
 
   it('preserves the compact pagination boundary independently of the live follow cursor', async () => {

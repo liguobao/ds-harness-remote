@@ -22,6 +22,21 @@ it('preserves native ACP thoughts as reasoning before the answer', () => {
   }) }))
 })
 
+it('keeps distinct ACP message IDs in separate steps and merges a final snapshot with its chunks', () => {
+  const events = acpHistoryEvents([
+    update('s', { sessionUpdate: 'agent_message_chunk', messageId: 'a', text: 'one' }),
+    update('s', { sessionUpdate: 'agent_message', messageId: 'a', text: 'one more' }),
+    update('s', { sessionUpdate: 'agent_message', messageId: 'b', text: 'one more' }),
+    update('s', { sessionUpdate: 'tool_call', toolCallId: 'tool', status: 'completed' }),
+    update('s', { sessionUpdate: 'agent_message_chunk', messageId: 'c', text: 'done' }),
+  ], 's', 'claude') as Array<{ event: { type: string; data: unknown } }>
+  expect(events.filter(row => row.event.type === 'assistant/message').map(row => row.event.data)).toMatchObject([
+    { step: 1, acpMessageId: 'a', message: { content: [{ text: 'one more' }] } },
+    { step: 2, acpMessageId: 'b', message: { content: [{ text: 'one more' }] } },
+    { step: 3, acpMessageId: 'c', message: { content: [{ text: 'done' }] } },
+  ])
+})
+
 function calls(events: unknown[]): Array<Record<string, unknown>> {
   return (events as Array<{ event: { type: string; data: Record<string, unknown> } }>)
     .filter(row => row.event.type === 'tool/call')
@@ -146,4 +161,23 @@ it('retains ACP assistant and wrapped tool images across status updates and comp
   const expected = { data: image.data, attachment: { mediaType: 'image/png', width: 1, height: 1 } }
   expect(content('assistant/message')).toMatchObject([expected, { text: 'caption' }])
   expect(content('tool/result')).toMatchObject([{ type: 'tool-result', content: [{ text: 'done' }, expected] }])
+})
+
+it('matches OpenCode replay outcomes only by native output ID and separates adjacent user messages', () => {
+  const history = new AcpHistoryAccumulator('s', 'opencode', {}, undefined,
+    key => key === 'message:partial' ? 'aborted' : key === 'tool:failed' ? 'failed' : undefined)
+  const user = (messageId: string) => history.push(update('s', { sessionUpdate: 'user_message_chunk', messageId, content: 'text' }))
+  user('one')
+  history.push(update('s', { sessionUpdate: 'agent_message_chunk', messageId: 'partial', content: 'partial' }))
+  user('two')
+  history.push(update('s', { sessionUpdate: 'tool_call', toolCallId: 'failed', status: 'failed' }))
+  user('three')
+  user('four')
+  user('four')
+  history.push(update('s', { sessionUpdate: 'agent_message_chunk', messageId: 'unknown', content: 'partial' }))
+  const events = history.finish().events as Array<{ event: { type: string; data: { reason?: { kind: string } } } }>
+  expect(events.filter(row => row.event.type === 'user/message')).toHaveLength(4)
+  expect(events.filter(row => row.event.type === 'step/end')).toHaveLength(4)
+  expect(events.filter(row => row.event.type === 'turn/end').map(row => row.event.data.reason?.kind))
+    .toEqual(['aborted', 'failed'])
 })

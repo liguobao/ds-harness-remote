@@ -65,6 +65,7 @@ export function TaskFormView({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
+        <View style={styles.contentColumn}>
         {/* 1. 任务 */}
         <View style={styles.formCard}>
           <View style={styles.cardBody}>
@@ -280,6 +281,7 @@ export function TaskFormView({
           )}
         </View>
         <Text style={styles.formHint}>{strings.automation.projectHint}</Text>
+        </View>
       </ScrollView>
 
       <View style={styles.formFooter}>

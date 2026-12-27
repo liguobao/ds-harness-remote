@@ -14,6 +14,9 @@ import {
 import type { ThemeColors } from '../../ui/theme-context'
 import { continuousRadius, monoFontFamily } from '../../ui/platform-style'
 
+// Align mixed-size labels and monospace previews to the same line box.
+const toolInlineText = { lineHeight: 17, includeFontPadding: false, textAlignVertical: 'center' } as const
+
 export function createStyles(
   colors: ThemeColors,
   appearance: ChatAppearance = DEFAULT_CHAT_APPEARANCE,
@@ -32,7 +35,7 @@ export function createStyles(
     flex: { flex: 1, backgroundColor: colors.background },
     // Opaque on purpose: the drawer's BlurTargetView records this view, and a
     // transparent capture would leave the frosted backdrop without depth.
-    chatGlassFrame: { flex: 1, backgroundColor: colors.background },
+    chatGlassFrame: { flex: 1, backgroundColor: colors.background, overflow: 'hidden' },
     splitRoot: { flex: 1 },
     splitRootWide: { flexDirection: 'row' },
     splitSidebar: { width: 300, maxWidth: '38%', backgroundColor: colors.surface },
@@ -268,7 +271,7 @@ export function createStyles(
     reasoningLabel: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.muted },
     reasoningLabelActive: { color: colors.ink, fontWeight: '600' },
     reasoningPreview: { fontSize: 11.5, lineHeight: 16, color: colors.subtle, flex: 1 },
-    activitySeparator: { fontSize: 11.5, lineHeight: 16, color: colors.subtle },
+    activitySeparator: { ...toolInlineText, fontSize: 11.5, color: colors.subtle },
     reasoningBody: {
       paddingTop: 4,
       paddingBottom: 10,
@@ -340,12 +343,14 @@ export function createStyles(
         : hexToRgba(colors.warning, dark ? 0.08 : 0.05),
     },
     processHeaderCopy: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-    processDetailSlot: { flex: 1, minWidth: 0, flexShrink: 2 },
-    processDetailText: { fontSize: 12, lineHeight: 17, color: colors.muted, flex: 1 },
+    processDetailSlot: { flex: 1, minWidth: 0, flexShrink: 2, flexDirection: 'row', alignItems: 'center' },
+    processDetailText: { ...toolInlineText, fontSize: 12, color: colors.muted, flex: 1 },
     processDetailTextActive: { color: colors.ink },
     processLabelWrap: { flex: 1, minWidth: 0 },
+    processLabelMeasure: { opacity: 0 },
     processLabelCapped: { maxWidth: '45%', flexShrink: 1, minWidth: 0 },
     processChevronSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+    toolGlyphSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     toolTile: {
       width: 28,
       height: 28,
@@ -357,7 +362,7 @@ export function createStyles(
       justifyContent: 'center',
       flexShrink: 0,
     },
-    processLabel: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
+    processLabel: { ...toolInlineText, fontSize: 12.5, fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
     processLabelActive: { color: colors.ink, fontWeight: '600' },
     processLabelPending: { color: colors.warning, fontWeight: '600' },
     processCountPill: {
@@ -394,14 +399,6 @@ export function createStyles(
       borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     processTimelineWrap: { flexDirection: 'column' },
-    processTimelineLine: {
-      position: 'absolute',
-      left: 25.5,
-      top: 2,
-      bottom: 2,
-      width: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
-    },
     processBody: { gap: 3, paddingVertical: 1 },
     streamingCursor: { width: 7, height: 14, backgroundColor: colors.ink, borderRadius: 2, marginTop: 3 },
     toolCard: {
@@ -444,7 +441,7 @@ export function createStyles(
     },
     toolSemanticPrimary: {
       fontSize: 12.5,
-      lineHeight: 17,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.ink,
       flexShrink: 1,
@@ -455,7 +452,7 @@ export function createStyles(
     },
     toolSemanticSecondary: {
       fontSize: 11.5,
-      lineHeight: 16,
+      ...toolInlineText,
       color: colors.subtle,
       flexShrink: 2,
     },
@@ -469,28 +466,28 @@ export function createStyles(
     toolCommandPrompt: {
       fontFamily: monoFontFamily,
       fontSize: 12,
-      lineHeight: 17,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.subtle,
     },
     toolCommandText: {
       fontFamily: monoFontFamily,
       fontSize: 12,
-      lineHeight: 17,
+      ...toolInlineText,
       color: colors.ink,
       flex: 1,
     },
     toolQueryInline: {
       fontFamily: monoFontFamily,
       fontSize: 11,
-      lineHeight: 15,
+      ...toolInlineText,
       color: colors.ink,
       flexShrink: 1,
     },
     toolMetaInline: {
       fontFamily: monoFontFamily,
       fontSize: 10.5,
-      lineHeight: 14,
+      ...toolInlineText,
       fontWeight: '500',
       color: colors.subtle,
       fontVariant: ['tabular-nums'],
@@ -498,7 +495,7 @@ export function createStyles(
     },
     toolRoleInline: {
       fontSize: 11,
-      lineHeight: 15,
+      ...toolInlineText,
       fontWeight: '500',
       color: colors.muted,
       flexShrink: 0,
@@ -512,7 +509,7 @@ export function createStyles(
     toolDiffAdded: {
       fontFamily: monoFontFamily,
       fontSize: 10.5,
-      lineHeight: 14,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.success,
       fontVariant: ['tabular-nums'],
@@ -520,7 +517,7 @@ export function createStyles(
     toolDiffRemoved: {
       fontFamily: monoFontFamily,
       fontSize: 10.5,
-      lineHeight: 14,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.danger,
       fontVariant: ['tabular-nums'],
@@ -757,31 +754,32 @@ export function createStyles(
       marginBottom: spacing.xs,
       gap: spacing.xs,
     },
-    uploadStatusRow: {
+    fileCardRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 4,
       gap: spacing.sm,
     },
     imageTray: { gap: spacing.xs, paddingTop: 4, paddingRight: 4 },
     imagePreviewWrap: { width: 64, height: 64 },
     imagePreview: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.surfaceStrong },
     removeImageButton: { position: 'absolute', right: -3, top: -3, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
+    fileList: { maxHeight: 196, flexGrow: 0 },
     fileTray: { gap: spacing.xs },
     fileCard: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs,
-      paddingVertical: 6,
+      gap: spacing.sm,
+      paddingVertical: spacing.xs,
       paddingHorizontal: spacing.sm,
       ...continuousRadius(radius.md),
-      backgroundColor: colors.surface,
-      maxWidth: 220,
     },
-    fileCardMeta: { flexShrink: 1 },
-    fileCardName: { ...t.caption, fontWeight: '600', color: colors.ink },
-    fileCardSize: { ...t.caption, color: colors.muted },
+    fileCardMeta: { flex: 1, gap: 3 },
+    fileCardName: { ...t.body, flex: 1, fontWeight: '600', color: colors.ink },
+    fileCardSize: { ...t.caption, flexShrink: 1, color: colors.muted },
+    filePercent: { ...t.caption, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
+    fileTrack: { height: 5, borderRadius: radius.pill, backgroundColor: colors.separator, overflow: 'hidden' },
+    fileFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.focusRing ?? colors.primary },
     removeFileButton: {
       width: 20,
       height: 20,

@@ -106,11 +106,19 @@ export interface BorrowerHostStatus {
   outcome: BorrowerSyncOutcome
   /** Failure reason when `outcome` is `'failed'`. */
   error?: string
+  errorCode?: string
 }
 
 interface HostSyncState {
   outcome: BorrowerSyncOutcome
   error?: string
+  errorCode?: string
+}
+
+function syncErrorCode(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined
 }
 
 export class BorrowerRuntime {
@@ -200,7 +208,7 @@ export class BorrowerRuntime {
         hostId,
         reason: 'unavailable',
       })
-      this.states.set(hostId, { outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
+      this.states.set(hostId, { outcome: 'failed', error: error instanceof Error ? error.message : String(error), errorCode: syncErrorCode(error) })
       dropTransport()
       return
     }
@@ -461,6 +469,7 @@ export class BorrowerRuntime {
       this.states.set(hostId, {
         outcome: 'failed',
         error: error instanceof Error ? error.message : String(error),
+        errorCode: syncErrorCode(error),
       })
     }
   }
@@ -552,6 +561,7 @@ export class BorrowerRuntime {
         models: existing?.models.map(({ id, name }) => ({ id, name })) ?? [],
         outcome,
         ...(state?.error === undefined ? {} : { error: state.error }),
+        ...(state?.errorCode === undefined ? {} : { errorCode: state.errorCode }),
       }
     })
   }

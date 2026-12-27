@@ -68,8 +68,8 @@ export function useBotModalsGate({
   }
 }
 
-export function isDrawerHostHidden(inline: boolean, open: boolean, closing: boolean): boolean {
-  return !inline && !open && !closing
+export function isDrawerHostHidden(inline: boolean, open: boolean, closing: boolean, dragging = false): boolean {
+  return !inline && !open && !closing && !dragging
 }
 
 // `animationType="none"` dismisses on UIKit in 1-2 frames; this caps wait time if

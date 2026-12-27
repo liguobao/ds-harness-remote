@@ -90,6 +90,7 @@ export interface AcpHistoryMetadata {
 }
 
 export interface CursorAcpLike {
+  supportsNativeArchive?(): boolean
   isSessionLoaded?(sessionId: string): boolean
   sessionLoadToken?(sessionId: string): object | undefined
   lastHistoryMetadata?(sessionId: string): AcpHistoryMetadata | undefined

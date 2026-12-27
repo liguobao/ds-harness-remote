@@ -644,13 +644,31 @@ function historyRecords(page: Record<string, unknown>): Record<string, unknown>[
     return row
   })
 }
+function compactRecordForHistory(row: Record<string, unknown>): Record<string, unknown> {
+  const event = record(row.event)
+  if (event.type === 'assistant/message') {
+    const data = record(event.data)
+    if ('stream' in data && Array.isArray(data.stream) && data.stream.length > 0) {
+      const { stream: _stream, ...restData } = data
+      return { ...row, event: { ...event, data: restData } }
+    }
+  } else if (event.type === 'request/header') {
+    const data = record(event.data)
+    const header = record(data.header)
+    if ('system' in header || 'tools' in header) {
+      const { system: _system, tools: _tools, ...restHeader } = header
+      return { ...row, event: { ...event, data: { ...data, header: restHeader } } }
+    }
+  }
+  return row
+}
 function boundedHistory(records: Record<string, unknown>[], hasMore: boolean, throughSeq: unknown) {
   if (!Number.isSafeInteger(throughSeq) || Number(throughSeq) < -1) fail('INVALID_HISTORY_CURSOR')
   if (records.some(row => Number(record(row.event).seq) > Number(throughSeq))) fail('INVALID_HISTORY_CURSOR')
   const selected: Array<{ seq: number; type: string; json: string; truncated: boolean }> = []
   let budget = 48_000
   for (const row of [...records].reverse()) {
-    const event = record(row.event), json = JSON.stringify(row)
+    const event = record(row.event), json = JSON.stringify(compactRecordForHistory(row))
     if (selected.length > 0 && json.length > budget) break
     const text = json.slice(0, Math.min(budget, 16_000))
     selected.unshift({ seq: Number(event.seq), type: String(event.type), json: text, truncated: text.length < json.length })

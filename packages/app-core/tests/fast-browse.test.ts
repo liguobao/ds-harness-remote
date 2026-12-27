@@ -28,6 +28,7 @@ const { client, proxy } = vi.hoisted(() => ({
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Light: 'light' } }))
 vi.mock('../src/services/storage', () => ({ saveRecentWorkspaces: vi.fn() }))
 vi.mock('../src/services/remote-runtime', () => ({ AndroidRemoteRuntime: class {
+  async checkHealth() { return false }
   async configureHistory(value: boolean) { await client.configureHistory(value) }
   requireCodex() { return client }
   requireProxy() { return proxy }
@@ -301,7 +302,7 @@ describe('fast browsing without changing writer ownership', () => {
     expect(await state.sendMessage('do not dispatch')).toBe('rejected')
     expect(proxy.sessionPrompt).not.toHaveBeenCalled()
     await tick()
-    expect(client.request).toHaveBeenCalledWith('dsh/sessionHistory', { threadId: 'a', maxMessages: 32 }, expect.any(AbortSignal))
+    expect(client.request).toHaveBeenCalledWith('dsh/sessionHistory', { threadId: 'a', maxMessages: 64 }, expect.any(AbortSignal))
     fresh.resolve(page('a', [20, 21])); expect(await pending).toBe(true)
     expect(state.messages[a.sessionId]?.length).toBe(2)
     expect(client.request.mock.calls.map(c => c[0])).not.toContain('thread/resume')
@@ -396,7 +397,7 @@ describe('fast browsing without changing writer ownership', () => {
     expect(await state.openSession(target)).toBe(true)
     await vi.waitFor(() => expect(state.oldestLoadedSeq).toBe(20))
     expect(cursors).toEqual([undefined, 50, 40, 30])
-    expect(client.request).toHaveBeenCalledWith('dsh/sessionHistory', { threadId: 'long', beforeSeq: 50, maxMessages: 120 }, expect.any(AbortSignal))
+    expect(client.request).toHaveBeenCalledWith('dsh/sessionHistory', { threadId: 'long', beforeSeq: 50, maxMessages: 64 }, expect.any(AbortSignal))
     await state.loadOlderHistory()
     expect(state.oldestLoadedSeq).toBe(20)
     expect(state.historyHasMore).toBe(true)
@@ -519,8 +520,8 @@ describe('fast browsing without changing writer ownership', () => {
     const reconnect = deferred<boolean>(), timeout = Object.assign(new Error('RPC timed out'), { code: 'RPC_TIMEOUT' })
     client.request.mockRejectedValue(timeout)
     state.reconnect = vi.fn(() => reconnect.promise)
-    const old = state.openSession(session('a')); await tick()
-    expect(state.reconnect).toHaveBeenCalledOnce()
+    const old = state.openSession(session('a'))
+    await vi.waitFor(() => expect(state.reconnect).toHaveBeenCalledOnce())
     client.request.mockImplementation(async (method, args) => method === 'thread/read' ? { thread: thread(args.threadId) } : page(args.threadId))
     expect(await state.openSession(session('b'))).toBe(true)
     reconnect.resolve(true); expect(await old).toBe(false)

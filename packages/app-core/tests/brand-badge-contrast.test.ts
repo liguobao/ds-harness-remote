@@ -56,25 +56,18 @@ describe('connector/IM brand badge contrast', () => {
       ...DS_BOT_CONNECTOR_CATALOG.map(item => ({ kind: 'connector', id: item.id, color: item.color })),
       ...DS_BOT_IM_PLATFORMS.map(item => ({ kind: 'im', id: item.id, color: item.color })),
     ]
+    expect(THEME_PALETTE_IDS.length).toBeGreaterThan(0)
     expect(entries.length).toBeGreaterThan(0)
 
     for (const scheme of ['light', 'dark'] as const satisfies readonly ColorScheme[]) {
-      let worstRatio = Number.POSITIVE_INFINITY
-      let worstEntry = ''
       for (const paletteId of THEME_PALETTE_IDS) {
         const colors = buildThemeFromPalette(paletteId, scheme)
         for (const entry of entries) {
           const ink = accessibleBrandBadgeTextColor(entry.color, scheme, colors.card)
           const ratio = contrastRatio(ink, badgeBackgroundRgb(entry.color, colors.card))
-          if (ratio < worstRatio) {
-            worstRatio = ratio
-            worstEntry = `${entry.kind}:${entry.id} (${entry.color} -> ${ink})`
-          }
           expect(ratio, `${scheme}/${paletteId} ${entry.kind}:${entry.id} ${entry.color} -> ${ink}`).toBeGreaterThanOrEqual(4.5)
         }
       }
-      // Guard against a vacuously passing loop: the worst real pair must pass too.
-      expect(worstRatio, `worst ${scheme} pair: ${worstEntry}`).toBeGreaterThanOrEqual(4.5)
     }
   })
 
@@ -101,11 +94,9 @@ describe('connector/IM brand badge contrast', () => {
     // Previously failing examples are adjusted in the failing scheme.
     const netlifyLight = accessibleBrandBadgeTextColor('#00C7B7', 'light', lightCard)
     expect(netlifyLight).not.toBe('#00C7B7')
-    expect(contrastRatio(netlifyLight, badgeBackgroundRgb('#00C7B7', lightCard))).toBeGreaterThanOrEqual(4.5)
 
     const notionDark = accessibleBrandBadgeTextColor('#191919', 'dark', darkCard)
     expect(notionDark).not.toBe('#191919')
-    expect(contrastRatio(notionDark, badgeBackgroundRgb('#191919', darkCard))).toBeGreaterThanOrEqual(4.5)
 
     // Deterministic across repeated calls.
     expect(accessibleBrandBadgeTextColor('#00C7B7', 'light', lightCard)).toBe(netlifyLight)

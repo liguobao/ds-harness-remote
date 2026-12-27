@@ -66,6 +66,8 @@ export interface FollowState {
   queue: AsyncValueQueue
   nextSeq: number
   turn: number
+  step: number
+  stepMessageId?: string
   stepOpen: boolean
   startedItems: Set<string>
   completedItems: Set<string>
@@ -119,20 +121,34 @@ export function codexPromptInput(content: unknown[]): JsonRecord[] | undefined {
   return input
 }
 
+function permissionOptions() {
+  return [
+    {
+      value: 'workspace-write',
+      name: 'workspace-write',
+      description: 'Write inside the workspace; wider command and file access requires one-time approval.',
+    },
+    {
+      value: 'danger-full-access',
+      name: 'danger-full-access',
+      description: 'Full Host file access without approval prompts for subsequent turns in this virtual Session.',
+    },
+  ]
+}
+
+export function codexPermissionCatalog() {
+  const options = permissionOptions()
+  return {
+    options,
+    defaultOptions: options.filter(option => option.value === CODEX_DEFAULT_PERMISSION),
+    defaultPreset: CODEX_DEFAULT_PERMISSION,
+  }
+}
+
 export function codexPermissionsProjection(preset: CodexPermissionPreset | undefined): unknown {
   return {
-    options: [
-      {
-        value: 'workspace-write',
-        name: 'workspace-write',
-        description: 'Write inside the workspace; wider command and file access requires one-time approval.',
-      },
-      {
-        value: 'danger-full-access',
-        name: 'danger-full-access',
-        description: 'Full Host file access without approval prompts for subsequent turns in this virtual Session.',
-      },
-    ],
+    // Older DSH clients read options from the Session instead of the catalog.
+    options: permissionOptions(),
     currentValue: preset ?? 'Host settings (not reported)',
   }
 }

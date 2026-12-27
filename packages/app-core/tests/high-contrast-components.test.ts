@@ -1,3 +1,4 @@
+import { expandNode, findNodes, flattenStyle } from './rendered-node'
 // Component-level high-contrast behavior: these assert accessibility-relevant
 // state changes (disabled/pressed/focus treatment, chart non-color cues,
 // boundary presence) that token-matrix tests cannot see, not visual snapshots.
@@ -134,65 +135,12 @@ vi.mock('../src/ui/responsive', () => ({
 }))
 
 import { buildThemeFromPalette } from '../src/ui/theme'
-import { Button, Field, GroupCard } from '../src/ui/components'
+import { Button, Field } from '../src/ui/components'
 import { createStyles as createDrawerStyles } from '../src/screens/host-sessions-drawer/styles'
-import { Toggle } from '../src/ui/toggle'
 import { ThemedTextInput } from '../src/ui/themed-text-input'
-import { DshFileTypeIcon } from '../src/ui/dsh-icons'
-import { getDshCategoryTheme } from '../src/ui/file-glyph'
 import { CHARACTER_COLORS, resolveAvatarFill } from '../src/screens/bot/avatar-look'
 import { BotChart } from '../src/screens/bot/view-chart'
 import { viewScope } from '../src/vendor/ds-bot/views.js'
-
-interface RenderedNode {
-  type?: unknown
-  props?: Record<string, unknown>
-}
-
-function expandNode(node: unknown): unknown {
-  if (node === null || node === undefined || typeof node !== 'object') return node
-  if (Array.isArray(node)) return node.map(expandNode)
-  const el = node as RenderedNode
-  if (typeof el.type === 'function') {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {})
-    return expandNode(rendered)
-  }
-  if (el.props && 'children' in el.props) {
-    return {
-      ...el,
-      props: {
-        ...el.props,
-        children: expandNode(el.props.children),
-      },
-    }
-  }
-  return el
-}
-
-function flattenStyle(style: unknown): Record<string, unknown> {
-  if (typeof style === 'function') return flattenStyle((style as (state: { pressed: boolean }) => unknown)({ pressed: false }))
-  if (Array.isArray(style)) {
-    return style.reduce<Record<string, unknown>>((acc, item) => ({ ...acc, ...flattenStyle(item) }), {})
-  }
-  if (style !== null && typeof style === 'object') {
-    return style as Record<string, unknown>
-  }
-  return {}
-}
-
-function findNodes(node: unknown, targetType: unknown, out: RenderedNode[] = []): RenderedNode[] {
-  if (node === null || node === undefined || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const child of node) findNodes(child, targetType, out)
-    return out
-  }
-  const el = node as RenderedNode
-  if (el.type === targetType) out.push(el)
-  if (el.props && 'children' in el.props) {
-    findNodes(el.props.children, targetType, out)
-  }
-  return out
-}
 
 function setTheme(scheme: 'light' | 'dark', highContrast: boolean): ThemeColors {
   harness.scheme = scheme
@@ -202,47 +150,6 @@ function setTheme(scheme: 'light' | 'dark', highContrast: boolean): ThemeColors 
 }
 
 describe('high-contrast component branches', () => {
-  it('draws GroupCard boundaries with the outline token only in high contrast', () => {
-    for (const scheme of ['light', 'dark'] as const) {
-      const normal = setTheme(scheme, false)
-      const normalTree = expandNode(GroupCard({ children: 'x' }))
-      const normalStyle = flattenStyle(findNodes(normalTree, 'View')[0]?.props?.style)
-      expect(normalStyle.borderWidth, `${scheme} normal`).toBe(0.5)
-      expect(normalStyle.borderColor).toBe(normal.separator)
-
-      const hc = setTheme(scheme, true)
-      const hcTree = expandNode(GroupCard({ children: 'x' }))
-      const hcStyle = flattenStyle(findNodes(hcTree, 'View')[0]?.props?.style)
-      // HC outline and separator share a value in the neutral tables, so the
-      // width change is the behavioral signal; color identity is asserted
-      // against precision already covered by the token matrix tests.
-      expect(hcStyle.borderWidth, `${scheme} hc`).toBe(hc.outlineWidth)
-      expect(hcStyle.borderColor).toBe(hc.outline)
-
-      const raisedTree = expandNode(GroupCard({ children: 'x', raised: true }))
-      const raisedStyle = flattenStyle(findNodes(raisedTree, 'View')[0]?.props?.style)
-      expect(raisedStyle.borderWidth, `${scheme} hc raised`).toBe(hc.outlineWidth)
-      expect(raisedStyle.borderColor).toBe(hc.outline)
-    }
-  })
-
-  it('renders a disabled Button with token colors instead of an opacity wash in high contrast', () => {
-    const hc = setTheme('dark', true)
-    const hcTree = expandNode(Button({ label: 'Send', onPress: () => undefined, disabled: true }))
-    const hcPressable = findNodes(hcTree, 'Pressable')[0]!
-    const hcStyle = flattenStyle(hcPressable.props?.style)
-    expect(hcStyle.backgroundColor).toBe(hc.surfaceStrong)
-    expect(hcStyle.opacity).toBeUndefined()
-    const hcText = findNodes(hcTree, 'Text')[0]!
-    expect(flattenStyle(hcText.props?.style).color).toBe(hc.disabled)
-
-    const normal = setTheme('dark', false)
-    const normalTree = expandNode(Button({ label: 'Send', onPress: () => undefined, disabled: true }))
-    const normalStyle = flattenStyle(findNodes(normalTree, 'Pressable')[0]!.props?.style)
-    expect(normalStyle.backgroundColor).toBe(normal.primary)
-    expect(normalStyle.opacity).toBe(0.52)
-  })
-
   it('wires selection and cursor colors on the shared Field input', () => {
     const hc = setTheme('light', true)
     const onFocus = vi.fn()
@@ -272,27 +179,18 @@ describe('high-contrast component branches', () => {
     expect(onBlur).toHaveBeenCalledWith(event)
   })
 
-  it('keeps the disabled Toggle opacity floor at 0.75 in high contrast', () => {
-    setTheme('dark', true)
-    const hcTree = expandNode(Toggle({ value: true, disabled: true }))
-    expect(flattenStyle(findNodes(hcTree, 'Pressable')[0]?.props?.style).opacity).toBe(0.75)
+  it('defaults the cursor to the theme focus color in normal themes and honors an explicit color', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const normal = setTheme(scheme, false)
+      const defaultProps = findNodes(ThemedTextInput({}), 'TextInput')[0]!.props!
+      expect(defaultProps.cursorColor, `${scheme} default`).toBe(normal.focusRing ?? normal.primary)
+      const explicitProps = findNodes(ThemedTextInput({ cursorColor: normal.accent }), 'TextInput')[0]!.props!
+      expect(explicitProps.cursorColor, `${scheme} explicit`).toBe(normal.accent)
 
-    setTheme('dark', false)
-    const normalTree = expandNode(Toggle({ value: true, disabled: true }))
-    expect(flattenStyle(findNodes(normalTree, 'Pressable')[0]?.props?.style).opacity).toBe(0.5)
-  })
-
-  it('passes high contrast through DshFileTypeIcon to the category theme', () => {
-    // DshFileTypeIcon is memo()-wrapped; unwrap to the inner component.
-    const iconFn = (DshFileTypeIcon as unknown as { type: (props: Record<string, unknown>) => unknown }).type
-    setTheme('light', true)
-    const hcTree = expandNode(iconFn({ path: 'sheet.xlsx', scheme: 'light', highContrast: true }))
-    const hcFill = findNodes(hcTree, 'Path')[0]?.props?.fill
-    expect(hcFill).toBe(getDshCategoryTheme('excel', 'light', true).color)
-
-    const normalTree = expandNode(iconFn({ path: 'sheet.xlsx', scheme: 'light' }))
-    expect(findNodes(normalTree, 'Path')[0]?.props?.fill).toBe(getDshCategoryTheme('excel', 'light').color)
-    expect(hcFill).not.toBe(getDshCategoryTheme('excel', 'light').color)
+      const hc = setTheme(scheme, true)
+      const hcProps = findNodes(ThemedTextInput({ cursorColor: hc.accent }), 'TextInput')[0]!.props!
+      expect(hcProps.cursorColor, `${scheme} hc overrides explicit`).toBe(hc.focusRing)
+    }
   })
 
   it('deepens avatar fills to at least 3:1 against the high-contrast canvas', () => {

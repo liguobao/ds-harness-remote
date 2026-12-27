@@ -146,6 +146,22 @@ async function gatewayStorageKey(scope: string): Promise<string> {
   return 'dshremote.gateway.v2.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
 }
 
+// Store only a timestamp. This key is separate from gateway routing and credentials.
+async function lanStorageKey(scope: string): Promise<string> {
+  return 'dshremote.lan.v1.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
+}
+
+export async function readLanSuccess(scope: string): Promise<number> {
+  const key = await lanStorageKey(scope)
+  return Number(await SecureStore.getItemAsync(key, secureOptions))
+}
+
+export async function saveLanSuccess(scope: string, success: boolean): Promise<void> {
+  const key = await lanStorageKey(scope)
+  if (success) await SecureStore.setItemAsync(key, String(Date.now()), secureOptions)
+  else await SecureStore.deleteItemAsync(key, secureOptions)
+}
+
 export async function loadHostGateway(scope: string): Promise<string | null> {
   const raw = await SecureStore.getItemAsync(await gatewayStorageKey(scope), secureOptions)
   if (!raw) return null

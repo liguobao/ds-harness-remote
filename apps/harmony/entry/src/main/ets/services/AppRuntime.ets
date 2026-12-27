@@ -40,7 +40,7 @@ import { LinkLog } from './LinkLog';
 import { KeepAlive } from './KeepAlive';
 
 // 首屏拉多少条历史：条数越多，主机经中继回放越久（更早的仍可 session/page 翻页）
-const INITIAL_HISTORY_COUNT: number = 30;
+const HISTORY_PAGE_SIZE: number = 64;
 // 最近看过的会话历史在内存里留几份，切回去可以立刻显示
 const HISTORY_CACHE_LIMIT: number = 8;
 
@@ -1162,7 +1162,9 @@ export class AppRuntime {
         return;
       }
       // ICE 体检只用于诊断，绝不能挡在连接主链路上（慢链路下单次 HTTP 可能几十秒）
-      this.probeIceConfig(relay, gatewayOrigin, attempt).catch(() => undefined);
+      if (relay.webRtcAllowed()) {
+        this.probeIceConfig(relay, gatewayOrigin, attempt).catch(() => undefined);
+      }
       this.setConnectStage(2, '读取主机能力…');
       const gateway: RemoteGateway = new RemoteGateway(core);
       const features: RemoteHostFeatures = await gateway.probeHostFeatures();
@@ -1174,7 +1176,8 @@ export class AppRuntime {
       // 与主机并行协商 WebRTC 直连；切腿不重建 Noise、不重置订阅，失败就留在中继。
       const upgradeBridge: RtcBridge | undefined = this.rtcBridge;
       const upgradeCapable: boolean = features.capabilities.indexOf(TRANSPORT_UPGRADE_CAPABILITY) >= 0;
-      if (plan.liveUpgrade && relay.transportKind() === 'relay'
+      const serverWebRtcAllowed: boolean = relay.webRtcAllowed();
+      if (plan.liveUpgrade && serverWebRtcAllowed && relay.transportKind() === 'relay'
         && upgradeCapable && upgradeBridge !== undefined) {
         const bearer: string = this.netMonitor !== undefined ? this.netMonitor.type : 'unknown';
         // Wi-Fi/有线/未知链路先按 LAN 思路只吃本地候选；蜂窝网络才去取 TURN 配置。
@@ -1229,6 +1232,8 @@ export class AppRuntime {
           discardStaleAttempt();
           return;
         }
+      } else if (plan.liveUpgrade && !serverWebRtcAllowed) {
+        logInfo('server disabled WebRTC; skipping in-band upgrade');
       } else if (plan.liveUpgrade && !upgradeCapable) {
         // 老 Host 不认升级：relay-first 下没有 pre-auth 直连可回落，保持中继数据面。
         logInfo('host does not advertise ' + TRANSPORT_UPGRADE_CAPABILITY + '; staying on relay');
@@ -2036,7 +2041,7 @@ export class AppRuntime {
       this.oldestHistorySeq = -1;
       this.generating = false;
       this.notify();
-      const page: HistoryPage = await harness.sessionHistory(sessionId, -1, INITIAL_HISTORY_COUNT);
+      const page: HistoryPage = await harness.sessionHistory(sessionId, -1, HISTORY_PAGE_SIZE);
       if (this.currentSessionId === sessionId) {
         this.messages = foldHistory(page.entries);
         this.rememberHistory(sessionId, this.messages);
@@ -2877,7 +2882,7 @@ export class AppRuntime {
     this.notify();
     try {
       for (let index: number = 0; index < 3; index++) {
-        const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
+        const page: HistoryPage = await harness.sessionPage(sessionId, before, HISTORY_PAGE_SIZE);
         if (this.currentSessionId !== sessionId || this.harness !== harness || this.oldestHistorySeq !== before) {
           break;
         }
@@ -4848,7 +4853,7 @@ export class AppRuntime {
     this.generating = false;
     this.messages = cached !== undefined ? cached.slice() : [];
     this.notify();
-    const page: HistoryPage = await harness.sessionHistory(sessionId, -1, INITIAL_HISTORY_COUNT);
+    const page: HistoryPage = await harness.sessionHistory(sessionId, -1, HISTORY_PAGE_SIZE);
     if (this.harness !== harness || this.currentSessionId !== sessionId) {
       return;
     }

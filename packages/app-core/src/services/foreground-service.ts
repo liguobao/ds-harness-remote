@@ -1,3 +1,5 @@
+import { connectionLog } from './connection-log'
+
 interface ForegroundServiceModule {
   notifyTask(hostId: string, sessionId: string, title: string, body: string): void
   notifyAttention?(hostId: string, deepLinkUrl: string, tag: string, title: string, body: string): void
@@ -50,6 +52,16 @@ function nativeModule(rn: typeof import('react-native')): ForegroundServiceModul
   return native
 }
 
+async function requestService(native: ForegroundServiceModule, phase: 'start' | 'stop'): Promise<void> {
+  try {
+    await native[phase]()
+    connectionLog('foreground-service', { phase, outcome: 'completed' })
+  } catch (error) {
+    connectionLog('foreground-service', { phase, outcome: 'failed' })
+    throw error
+  }
+}
+
 /** iOS/web/Node skip this Android-only service; Android requires a rebuilt native module. */
 export const foregroundService = {
   notifyTask(hostId: string, sessionId: string, title: string, body: string): void {
@@ -89,12 +101,12 @@ export const foregroundService = {
       const permission = rn.PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
       if (!await rn.PermissionsAndroid.check(permission)) await rn.PermissionsAndroid.request(permission)
     }
-    await native.start()
+    await requestService(native, 'start')
   },
   async stop(): Promise<void> {
     const rn = reactNative()
     if (rn?.Platform.OS !== 'android') return
-    await nativeModule(rn).stop()
+    await requestService(nativeModule(rn), 'stop')
   },
   async setStatus(status: 'connecting' | 'connected' | 'reconnecting', hostName = '', hostId = ''): Promise<void> {
     const rn = reactNative()

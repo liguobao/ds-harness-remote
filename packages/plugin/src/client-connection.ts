@@ -2,8 +2,9 @@ import { connectPreferredTransport } from './preferred-connection.js'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 import { RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { RtcIceServer, RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
-import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES } from '@ds-harness-remote/webrtc'
-import { probeRemoteHostFeatures } from './client-capabilities.js'
+import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES, recentLanSuccess } from '@ds-harness-remote/webrtc'
+import { AGENT_SHARE_CAPABILITY } from '@ds-harness-remote/protocol'
+import { probeRemoteHostFeatures, remoteHostFeatures } from './client-capabilities.js'
 import type {
   ConnectedRemote,
   ConnectionProgressState,
@@ -25,7 +26,7 @@ import { ClientSecureTransport } from './client-secure-transport.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.js'
 import type { SafeLogger } from './logging.js'
-import type { ServerHostDevice } from './server-api.js'
+import type { AgentShareGrant, ServerHostDevice } from './server-api.js'
 import { ClientServerApi } from './server-api.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
@@ -56,9 +57,11 @@ export interface ClientConnectionContext {
 }
 
 export class ClientConnection {
+  private readonly recentLan = new Map<string, number>()
+
   constructor(private readonly context: ClientConnectionContext) {}
 
-  async connect(targetDeviceId: string, signal?: AbortSignal, options: { background?: boolean } = {}): Promise<ConnectedRemote> {
+  async connect(targetDeviceId: string, signal?: AbortSignal, options: { background?: boolean; share?: AgentShareGrant } = {}): Promise<ConnectedRemote> {
     signal?.throwIfAborted()
     let progressRunId = options.background ? -1 : this.context.connectionProgressRun + 1
     let currentPhase: ConnectionProgressState['phase'] = 'checking-host'
@@ -99,6 +102,7 @@ export class ClientConnection {
         stopProgressTimer = this.beginAttemptProgress(progressRunId, 'direct')
       }
     }, progressRunId >= 0 ? progressRunId : undefined)
+    const dialStarted = performance.now()
     const identity = this.context.requireIdentity()
     let client: RemoteClientCore | undefined
     let closed = false
@@ -112,20 +116,30 @@ export class ClientConnection {
     const onAbort = () => { void client?.close().catch(() => undefined) }
     signal?.addEventListener('abort', onAbort, { once: true })
     try {
-      const serverDevice = (await this.context.server.listDevices(signal)).find(device => device.deviceId === targetDeviceId)
-      signal?.throwIfAborted()
-      if (serverDevice === undefined) {
-        throw new ClientModeError('MEMBERSHIP_REQUIRED', 'The selected Host is not authorized for this account.')
+      const { share } = options
+      if (share && (share.hostDeviceId !== targetDeviceId || share.clientDeviceId !== identity.deviceId || share.expiresAt <= Date.now())) {
+        throw new ClientModeError('AGENT_SHARE_FORBIDDEN', 'Invalid agent share.')
       }
-      publishProgress('authorizing-peer')
-      const target = await this.authorizeHostPeer(serverDevice, signal)
+      const serverDevice = share ? undefined : (await this.context.server.listDevices(signal)).find(device => device.deviceId === targetDeviceId)
       signal?.throwIfAborted()
-      const presence = await this.context.server.presenceFor(targetDeviceId, signal)
+      let target: ConnectedRemote['target']
+      let gatewayBaseUrl: string
+      if (share) {
+        target = { deviceId: targetDeviceId, name: share.hostName, platform: 'unknown',
+          publicKey: share.hostIdentityKey, grantId: share.grantId }
+        gatewayBaseUrl = await this.context.server.discoverShareGateway(share, signal)
+      } else {
+        if (!serverDevice) throw new ClientModeError('MEMBERSHIP_REQUIRED', 'The selected Host is not authorized for this account.')
+        publishProgress('authorizing-peer')
+        target = await this.authorizeHostPeer(serverDevice, signal)
+        signal?.throwIfAborted()
+        const presence = await this.context.server.presenceFor(targetDeviceId, signal)
+        signal?.throwIfAborted()
+        if (!presence.online) throw new ClientModeError('HOST_OFFLINE', 'The selected Host is offline.', true)
+        gatewayBaseUrl = await this.context.server.discoverPeerGateway(targetDeviceId, signal)
+      }
       signal?.throwIfAborted()
-      if (!presence.online) throw new ClientModeError('HOST_OFFLINE', 'The selected Host is offline.', true)
-      const gatewayBaseUrl = await this.context.server.discoverPeerGateway(targetDeviceId, signal)
-      signal?.throwIfAborted()
-      releaseGatewayGate = (await this.context.beforeGatewayConnect?.(gatewayBaseUrl, targetDeviceId, signal, options)) ?? undefined
+      if (!share) releaseGatewayGate = (await this.context.beforeGatewayConnect?.(gatewayBaseUrl, targetDeviceId, signal, options)) ?? undefined
       signal?.throwIfAborted()
       const credentials = await this.context.server.authenticate(identity)
       signal?.throwIfAborted()
@@ -137,18 +151,25 @@ export class ClientConnection {
           targetDeviceId: shortId(target.deviceId),
         })
       }
-      const forgetRoute = () => this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl)
+      const forgetRoute = () => { if (!share) this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl) }
       invalidateGateway = forgetRoute
+      const lanScope = JSON.stringify([this.context.server.baseUrl, identity.deviceId, identity.publicKey,
+        target.deviceId, target.publicKey, target.membershipId])
+      const fastLan = recentLanSuccess(this.recentLan.get(lanScope) ?? 0)
+      // Consume the hint once. Only a successful authenticated LAN path renews it.
+      this.recentLan.delete(lanScope)
       const createTransport = (attempt: TransportAttempt, hooks: Partial<AdaptiveTransportOptions> = {}): AdaptiveTransport => new AdaptiveTransport(
         websocketUrl(gatewayBaseUrl),
         {
           role: 'client',
-          capabilities: [...DEFAULT_ADAPTIVE_CAPABILITIES, 'gateway.discovery.v1'],
+          capabilities: [...DEFAULT_ADAPTIVE_CAPABILITIES, 'gateway.discovery.v1', ...(share ? [AGENT_SHARE_CAPABILITY] : [])],
+          ...(share ? { grantId: share.grantId } : {}),
           deviceId: identity.deviceId,
           accessToken: credentials.accessToken,
           refreshAccessToken: async () => (await this.context.server.authenticate(identity)).accessToken,
           targetDeviceId,
           forceRelay: this.context.config.forceRelay || attempt === 'relay',
+          fastLan: attempt === 'direct' && fastLan,
           preferredTransports: preferredTransportsForAttempt(attempt),
           ...(rtcFactory === undefined || attempt === 'relay' ? {} : { rtcFactory }),
           fetchIceServers: async connectionId => {
@@ -182,7 +203,7 @@ export class ClientConnection {
           onConnectAccepted: info => {
             observedParallelConnections = info.parallelConnections
             hooks.onConnectAccepted?.(info)
-            this.context.onGatewayParallelConnections?.(gatewayBaseUrl, info.parallelConnections)
+            if (!share) this.context.onGatewayParallelConnections?.(gatewayBaseUrl, info.parallelConnections)
           },
           onWebRtcFallback: (error, diagnostics) => {
             this.context.logger.warn(attempt === 'direct'
@@ -207,6 +228,7 @@ export class ClientConnection {
       currentActiveTransports = ['lan']
       stopProgressTimer = progressRunId < 0 ? () => undefined : this.beginAttemptProgress(progressRunId, 'direct')
       let transport: AdaptiveTransport
+      let totalMs: number
       try {
         signal?.throwIfAborted()
         if (this.context.config.forceRelay || rtcFactory === undefined) {
@@ -220,6 +242,7 @@ export class ClientConnection {
         closeError = undefined
         client.onClose(error => { closed = true; closeError = error })
         await client.connect()
+        totalMs = Math.round(performance.now() - dialStarted)
         signal?.throwIfAborted()
       } finally {
         probing = false
@@ -235,7 +258,13 @@ export class ClientConnection {
         connectedPreference === undefined ? undefined : [connectedPreference],
       )
       const connectionDetails = await connectedTransport.connectionDetails().catch(() => undefined)
+      if (connectedClient.getStats().mode === 'LAN' && connectionDetails?.fastLan !== 'miss') {
+        if (this.recentLan.size >= 64) this.recentLan.delete(this.recentLan.keys().next().value!)
+        this.recentLan.set(lanScope, Date.now())
+      }
       this.context.logger.info('remote Harness transport ready', {
+        fastLan: connectionDetails?.fastLan,
+        ...connectionDetails?.timings, totalMs,
         targetDeviceId: shortId(target.deviceId),
         transport: connectedClient.getStats().mode,
         ...(connectionDetails === undefined ? {} : {
@@ -250,7 +279,8 @@ export class ClientConnection {
           ...webrtcDiagnosticsLogFields(connectionDetails.webRtc.diagnostics),
         })
       }
-      const features = await probeRemoteHostFeatures(connectedClient, serverDevice.clientVersion)
+      const features = share ? { ...remoteHostFeatures(), pluginStream: true }
+        : await probeRemoteHostFeatures(connectedClient, serverDevice?.clientVersion)
       signal?.throwIfAborted()
       if (closed) throw closeError ?? new ClientModeError('TRANSPORT_CLOSED', 'The Remote connection closed during discovery.', true)
       connectSucceeded = true
@@ -262,8 +292,8 @@ export class ClientConnection {
         progressRunId,
         gatewayBaseUrl,
         ...(observedParallelConnections === undefined ? {} : { parallelConnections: observedParallelConnections }),
-        ...(serverDevice.clientVersion === undefined ? {} : { clientVersion: serverDevice.clientVersion }),
-        ...(serverDevice.harnessVersion === undefined ? {} : { harnessVersion: serverDevice.harnessVersion }),
+        ...(serverDevice?.clientVersion === undefined ? {} : { clientVersion: serverDevice.clientVersion }),
+        ...(serverDevice?.harnessVersion === undefined ? {} : { harnessVersion: serverDevice.harnessVersion }),
       }
     } catch (error) {
       if (!signal?.aborted) invalidateGateway?.()

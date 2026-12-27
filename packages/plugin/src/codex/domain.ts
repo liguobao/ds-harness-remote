@@ -43,6 +43,7 @@ import {
   sanitizeCodexInboundParams, type CodexThreadMeta,
 } from './sanitizers.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
+import { CodexAutoTitles } from './auto-title.js'
 import { CodexWorkspaceAuthorityService } from './workspace-authority.js'
 
 export { codexBinaryCandidates, codexBinaryCandidatesAsync, MAX_BUFFERED_CODEX_FRAMES }
@@ -66,7 +67,7 @@ export class CodexRemoteDomain {
   private readonly threadGoals = new Map<string, { active: boolean; goalActive?: boolean }>()
   private readonly peerDeviceIds = new Map<string, string>()
   private readonly permissionPresets = new Map<string, CodexPermissionPreset>()
-  // A released thread has no live policy. Keep a bounded display hint only.
+  // A released thread has no live policy. Only the Host may restore its bounded record.
   private readonly lastConfirmedPresets = new Map<string, CodexPermissionPreset>()
   private readonly threadMeta = new Map<string, CodexThreadMeta>()
   private readonly pendingTaskNames = new Map<string, symbol>()
@@ -104,8 +105,13 @@ export class CodexRemoteDomain {
   ) {
     const callUpstream = (method: string, params: unknown, timeoutMs?: number) => this.callUpstream(method, params, timeoutMs)
     this.workspaceAuthority = new CodexWorkspaceAuthorityService(callUpstream)
+    // Only chat RPCs can opt in. File, terminal and upload lookups continue to
+    // use the original project authority and its own in-flight checks.
+    const chatAuthority = process.env.DSH_REMOTE_CODEX_INCLUDE_PROJECTLESS === '1'
+      ? new CodexWorkspaceAuthorityService(callUpstream, true)
+      : this.workspaceAuthority
     this.historyReader = new CodexHistoryReader(
-      threadId => this.workspaceAuthority.readKnownThread(threadId),
+      threadId => chatAuthority.readHistoryThread(threadId),
       callUpstream,
       this.logger,
     )
@@ -146,7 +152,7 @@ export class CodexRemoteDomain {
       getPeerDeviceId: connectionId => this.peerDeviceIds.get(connectionId) ?? connectionId,
       hasSubscriber: threadId => this.hasSubscriber(threadId),
       callUpstream,
-      workspaceAuthority: this.workspaceAuthority,
+      workspaceAuthority: chatAuthority,
       historyReader: this.historyReader,
       frameBuffer: this.frameBuffer,
       approvalsAndTurns: this.approvalsAndTurns,
@@ -344,6 +350,7 @@ export class CodexRemoteDomain {
     this.peerThreads.delete(connectionId)
     if (this.peers.has(connectionId)) this.peers.delete(connectionId)
     this.peerDeviceIds.delete(connectionId)
+    await this.rpcContext.titles?.detach(connectionId)
     await this.approvalsAndTurns.detachPeer(connectionId, threadIds)
     await Promise.allSettled([...threadIds].map(threadId => this.releaseThread(threadId)))
   }
@@ -500,6 +507,12 @@ export class CodexRemoteDomain {
         return
       }
       this.available = true
+      this.rpcContext.titles = new CodexAutoTitles(
+        appServer,
+        () => this.createAppServer(binary, this.logger),
+        threadId => this.rpcContext.workspaceAuthority.readKnownThread(threadId),
+        () => this.isAvailable() && this.appServer === appServer && generation === this.lifecycleGeneration,
+      )
       this.state = 'ready'
       this.restartAttempt = 0
       this.unavailableCode = undefined
@@ -528,6 +541,7 @@ export class CodexRemoteDomain {
   }
 
   private resetLifecycleMaps(): void {
+    void this.rpcContext.titles?.close()
     this.threadMeta.clear()
     this.pendingTaskNames.clear()
     this.threadLifecycle.reset()
@@ -540,6 +554,7 @@ export class CodexRemoteDomain {
     this.lastConfirmedPresets.clear()
     this.frameBuffer.clear()
     this.workspaceAuthority.reset()
+    if (this.rpcContext.workspaceAuthority !== this.workspaceAuthority) this.rpcContext.workspaceAuthority.reset()
     return this.approvalsAndTurns.resetAndCollectPending()
   }
 
@@ -605,6 +620,10 @@ export class CodexRemoteDomain {
 
   private async disposeAppServer(appServer: CodexAppServerLike | undefined): Promise<void> {
     if (appServer === undefined || this.appServer !== appServer) return
+    const titles = this.rpcContext.titles
+    await titles?.close()
+    if (this.appServer !== appServer) return
+    if (this.rpcContext.titles === titles) this.rpcContext.titles = undefined
     this.unsubscribeInbound?.()
     this.unsubscribeInbound = undefined
     this.unsubscribeUnavailable?.()
@@ -739,6 +758,9 @@ export class CodexRemoteDomain {
       return
     }
     const threadId = extractThreadId(message.params)
+    if (threadId !== undefined && ['thread/name/updated', 'thread/archived', 'thread/closed'].includes(message.method)) {
+      void this.rpcContext.titles?.cancel(threadId)
+    }
     if (threadId !== undefined && (message.method === 'thread/goal/updated' || message.method === 'thread/goal/cleared')) {
       await this.handleGoalNotification(threadId, message.method, message.params, receivedAt)
       return
@@ -858,8 +880,11 @@ export class CodexRemoteDomain {
 
   private rememberPermission(threadId: string, value: unknown): void {
     const preset = codexPermissionPresetFromResponse(value)
-    if (preset === undefined) this.permissionPresets.delete(threadId)
-    else {
+    if (preset === undefined) {
+      this.permissionPresets.delete(threadId)
+      // An unrepresentable policy supersedes any previously confirmed grant.
+      if (value !== undefined) this.lastConfirmedPresets.delete(threadId)
+    } else {
       this.permissionPresets.set(threadId, preset)
       setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES)
     }

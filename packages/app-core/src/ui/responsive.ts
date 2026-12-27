@@ -67,6 +67,12 @@ export function drawerWidthForWindow(width: number): number {
   return width < WINDOW_SIZE_MEDIUM ? width : Math.min(width, DRAWER_MAX_WIDTH)
 }
 
+/** Shared overlay drawer width for both `ChatScreen` and `HostSessionsDrawer`. */
+export function resolveOverlayDrawerWidth(screenWidth: number, dismissible: boolean): number {
+  if (!Number.isFinite(screenWidth) || screenWidth <= 0) return DRAWER_MAX_WIDTH
+  return !dismissible ? screenWidth : drawerWidthForWindow(screenWidth)
+}
+
 /**
  * Whether bottom sheets render as centered dialog cards. Height-guarded like
  * `persistentPaneForWindow` so landscape phones keep the full-width bottom

@@ -1,9 +1,10 @@
+import { HISTORY_PAGE_SIZE } from '../lib/history-page-size'
 import { cursorNativeId, finalizeAssistantLive, foldAcpHistory, mergeAcpHistoryAndLive, readAcpHistory, reconcileAcpCachedPrompts } from '../services/cursor'
 import { browseScope, saveSessionMessagesSnapshot } from '../services/browse-memory'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { settleTurnItems } from './event-reducer'
 import { isPendingInteraction, isTerminalLocalMessage, prependHistory } from './message-helpers'
-import { ACP_PAGE_SIZE, acpClientForBackend, cachedSnapshotItems, resolveAcpHistoryPage } from './session-actions'
+import { acpClientForBackend, cachedSnapshotItems, resolveAcpHistoryPage } from './session-actions'
 import type { SessionAccess } from './session-runtime'
 import type { RemoteSession } from '../types'
 
@@ -17,20 +18,22 @@ export async function reconcileAcpStream(
   const generation = runtime.connectionGeneration
   runtime.flushPendingCursorFrames()
   const stream = runtime.activeCursorStream
+  const requestGeneration = ++runtime.acpReconcileGeneration
   const frameRevision = runtime.acpFrameRevision
   const sessionGeneration = runtime.sessionLoadGeneration
   const messagesAtRead = get().messages[selected.sessionId]
   const acpClient = acpClientForBackend(runtime.connection, selected.backend)
-  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: HISTORY_PAGE_SIZE } : undefined
   return readAcpHistory(acpClient, cursorNativeId(selected), selected.backend, quietRead, readOptions).then(details => {
     // Settle only if Host explicitly ended the turn, nothing streamed or mutated
     // messages while reading, and the stream/connection/session generation is unchanged.
-    if (quietRead?.aborted || details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
+    if (requestGeneration !== runtime.acpReconcileGeneration || quietRead?.aborted
+      || details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
       || stream !== runtime.activeCursorStream || frameRevision !== runtime.acpFrameRevision
       || get().busyAction?.startsWith('session:') || get().busyAction === 'send-message'
       || get().messages[selected.sessionId] !== messagesAtRead
       || get().selectedSession?.sessionId !== selected.sessionId || get().connection.phase !== 'connected') return
-    const folded = foldAcpHistory(details.events, selected.sessionId)
+    const folded = foldAcpHistory(details.events, selected.sessionId, messagesAtRead)
     const canPersistSnapshot = Boolean(get().config?.baseUrl && get().selectedDevice?.identityKey)
     const memoryScope = browseScope(get())
     set(state => {
@@ -81,7 +84,7 @@ export async function reconcileAcpStream(
         const preserved = existing.filter(item =>
           isTerminalLocalMessage(item) || isPendingInteraction(item))
         const merged = settleTurnItems(mergeAcpHistoryAndLive(folded, preserved))
-        const paged = resolveAcpHistoryPage(selected.sessionId, merged, details, existing.length)
+        const paged = resolveAcpHistoryPage(runtime.acpOlderHistory, selected.sessionId, merged, details, existing.length)
         const boundary = details.oldestSeq
         const older = details.hasMore && boundary !== undefined
           ? existing.filter(item => item.nativeSeq !== undefined && item.nativeSeq < boundary)

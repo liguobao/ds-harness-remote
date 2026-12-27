@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
@@ -5,7 +6,8 @@ import { HiveHost } from '../src/hive/host.js'
 import { AsyncValueQueue } from '../src/virtual-harness-core.js'
 
 const envelope = (request: unknown) => ({ args: { request } })
-const room = { op: 'room-open', agents: ['dsh'], modes: { dsh: 'default' }, text: 'hello', cwd: '/project' }
+const project = resolve('/project')
+const room = { op: 'room-open', agents: ['dsh'], modes: { dsh: 'default' }, text: 'hello', cwd: project }
 function fixture(headerId = 'native', mixed = false) {
   const codex = { call: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
   const call = vi.fn().mockResolvedValueOnce({ ok: true, value: { sessionId: 'native' } })
@@ -15,7 +17,7 @@ function fixture(headerId = 'native', mixed = false) {
     const queue = new AsyncValueQueue(signal)
     if (endpoint === 'workspace/follow') {
       queue.push({ type: 'baseline', value: { items: [
-        { workspaceId: 'registered', path: '/project' }, ...(mixed ? [] : [{ workspaceId: 'other', path: '/other' }]),
+        { workspaceId: 'registered', path: project }, ...(mixed ? [] : [{ workspaceId: 'other', path: resolve('/other') }]),
       ] } })
     } else {
       frames = queue
@@ -23,7 +25,7 @@ function fixture(headerId = 'native', mixed = false) {
     }
     return queue
   })
-  const acp = { hasStreamFor: vi.fn(() => false), call: vi.fn().mockResolvedValue([{ path: '/project' }]), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(),
+  const acp = { hasStreamFor: vi.fn(() => false), call: vi.fn().mockResolvedValue([{ path: project }]), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(),
     callHive: vi.fn(async ({ method, params }) => method === 'session/new' ? { sessionId: params.backend } : {}) }
   const hive = new HiveHost(codex, () => mixed, mixed ? acp : undefined, () => ['pi', 'antigravity'], { bridge: { call }, gateway: { open } })
   const send = (req: unknown) => hive.call(envelope(req))
@@ -32,17 +34,25 @@ function fixture(headerId = 'native', mixed = false) {
 }
 
 describe('native DSH Hive seat', () => {
+  it('omits the duplicate native DSH drawer on Go scans but keeps explicit lookup', async () => {
+    const { send, hive } = fixture()
+    expect((await send({ op: 'list', mode: 'fast' })).result).toMatchObject({ backends: [] })
+    expect((await send({ op: 'list', mode: 'full' })).result).toMatchObject({ backends: [] })
+    expect((await send({ op: 'list', only: ['dsh'] })).result).toMatchObject({ backends: [{ id: 'dsh' }] })
+    hive.close()
+  })
+
   it('opens all four local Go seats on their unique roots with only Codex speaking first', async () => {
     const { send, codex, hive, call, acp } = fixture('native', true)
-    const thread = { id: 't', cwd: '/project' }
-    codex.call.mockResolvedValueOnce({ data: [{ roots: [{ path: '/project' }] }] })
+    const thread = { id: 't', cwd: project }
+    codex.call.mockResolvedValueOnce({ data: [{ roots: [{ path: project }] }] })
       .mockResolvedValueOnce({ thread, sandbox: { type: 'dangerFullAccess' }, approvalPolicy: 'never' })
       .mockResolvedValueOnce({ turn: { id: 'turn' } })
     const modes = { dsh: 'bypassPermissions', codex: 'full-access', 'acp:pi': 'bypassPermissions', 'acp:antigravity': 'bypassPermissions' }
     const result = await send({ ...room, agents: Object.keys(modes), modes, first: ['codex'], cwd: '~' })
     expect(result.ok).toBe(true)
     expect(codex.call.mock.calls.map(([req]) => req.method)).toEqual(['project/list', 'thread/start', 'turn/start'])
-    expect(codex.call.mock.calls[1]![0].params).toEqual({ cwd: '/project', permissionPreset: 'danger-full-access' })
+    expect(codex.call.mock.calls[1]![0].params).toEqual({ cwd: project, permissionPreset: 'danger-full-access' })
     expect(call).toHaveBeenCalledOnce()
     expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes', 'session/new', 'dsh/sessionModes'])
     expect((await send({ op: 'list' })).result).toMatchObject({ live: Object.entries(modes).map(([backendId, current]) => ({
@@ -102,8 +112,8 @@ describe('native DSH Hive seat', () => {
   it('requires a registered workspace and a matching snapshot before prompting', async () => {
     await runScenarios([
       { name: 'ambiguous', cwd: undefined, calls: 0 },
-      { name: 'unregistered', cwd: '/project/sub', calls: 0 },
-      { name: 'mismatched session', cwd: '/project', calls: 1 },
+      { name: 'unregistered', cwd: resolve(project, 'sub'), calls: 0 },
+      { name: 'mismatched session', cwd: project, calls: 1 },
     ].map(({ name, cwd, calls }) => ({ name, run: async () => {
       const f = fixture('unrelated')
       expect((await f.send({ ...room, cwd })).ok).toBe(false)
@@ -125,6 +135,8 @@ describe('native DSH Hive seat', () => {
     expect(request).toMatchObject({ sessionId: 'native', mode: 'queue', content: [{ type: 'text', text: 'hello' }] })
     event('turn/start', { turn: 1 })
     event('user/message', { source: { kind: 'user', rpcId: request.requestId } })
+    // DSH 0.3 delivers AGENTS.md as its own context source kind; it does not own the turn.
+    event('user/message', { source: { kind: 'agent-instructions', form: 'instructions' } })
     event('user/message', { source: { kind: 'runtime-context' } })
     event('user/message', { source: { kind: 'time-context' } })
     const answer = (turn: number, text: string) => event('assistant/message', { turn, message: { content: [
@@ -151,7 +163,7 @@ describe('native DSH Hive seat', () => {
 
   it('keeps DSH and Codex reachable for the next broadcast after Harness injects its skill catalog', async () => {
     const { hive, send, event, call, codex } = fixture('native', true)
-    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: project } })
       .mockResolvedValueOnce({ turn: { id: 'first' } })
       .mockResolvedValueOnce({ turn: { id: 'second' } })
     const result = await send({ ...room, agents: ['dsh', 'codex'], each: true })

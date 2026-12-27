@@ -22,6 +22,7 @@ import type { AccountVerification, ClientServerApi, OAuthProvider } from './serv
 /** Collaborates with one ClientModeRuntime; never creates a second session or connection state. */
 export interface ClientControlContext {
   readonly detailedStatus: () => Promise<Record<string, unknown>>
+  readonly activeBackend: () => unknown
   readonly devices: () => Promise<RemoteDeviceView[]>
   readonly server: ClientServerApi
   readonly authorizeClientWithAccount: (email: string, password: string, verification?: AccountVerification) => Promise<unknown>
@@ -32,7 +33,7 @@ export interface ClientControlContext {
   readonly listRemoteDirectory: (targetDeviceId: string, path?: string, signal?: AbortSignal) => Promise<RemoteDirectoryListing>
   readonly listRemoteWorkspaces: (targetDeviceId: string, signal?: AbortSignal) => Promise<RemoteWorkspaceView[]>
   readonly listCodexWorkspaces: (targetDeviceId: string, signal?: AbortSignal) => Promise<CodexVirtualWorkspaceView[]>
-  readonly openRemoteWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
+  readonly openRemoteWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal, existingWorkspaceId?: string) => Promise<Record<string, unknown>>
   readonly openCodexWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
   readonly createCodexWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
   readonly listCursorWorkspaces: (targetDeviceId: string, signal?: AbortSignal, backend?: string) => Promise<AcpVirtualWorkspaceView[]>
@@ -141,10 +142,12 @@ function buildWorkspaceHandlers(context: ClientControlContext): readonly Control
     }],
     ['workspace.open', (payload, signal) => {
       const value = record(payload)
-      if (typeof value.targetDeviceId !== 'string' || typeof value.path !== 'string') {
-        throw new ClientModeError('INVALID_MESSAGE', 'A Host and working directory are required.')
+      if (typeof value.targetDeviceId !== 'string'
+        || (value.workspaceId !== undefined && (typeof value.workspaceId !== 'string' || value.workspaceId.trim() === ''))
+        || (value.workspaceId === undefined && typeof value.path !== 'string')) {
+        throw new ClientModeError('INVALID_MESSAGE', 'A Host and Workspace or working directory are required.')
       }
-      return context.openRemoteWorkspace(value.targetDeviceId, value.path, signal)
+      return context.openRemoteWorkspace(value.targetDeviceId, typeof value.path === 'string' ? value.path : '', signal, value.workspaceId as string | undefined)
     }],
     ['acp.workspaces.list', (payload, signal) => {
       const value = record(payload)
@@ -248,7 +251,8 @@ function buildHostAndRouteHandlers(context: ClientControlContext): readonly Cont
         throw new ClientModeError('INVALID_MESSAGE', 'A valid plugin route is required.')
       }
       if (value.route === 'api/session/uploadFileBinary'
-        && (typeof value.targetDeviceId !== 'string' || context.activeRemote()?.target.deviceId !== value.targetDeviceId)) {
+        && (typeof value.targetDeviceId !== 'string' || context.activeRemote()?.target.deviceId !== value.targetDeviceId
+          || (value.backend !== undefined && value.backend !== context.activeBackend()))) {
         throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected upload Host changed. Select the file again.')
       }
       if (!isRecord(value.body)) throw new ClientModeError('INVALID_MESSAGE', 'A plugin route body object is required.')

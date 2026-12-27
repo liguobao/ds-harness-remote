@@ -12,7 +12,7 @@ import { createPreferenceActions } from '../src/state/preference-actions'
 afterEach(() => vi.restoreAllMocks())
 
 describe('explicit transport selection', () => {
-  it('clears automatic downgrade and retires an active attempt before reconnecting', async () => {
+  it('retires an active attempt before reconnecting', async () => {
     await runScenarios((['connected', 'connecting', 'reconnecting', 'offline', 'disconnected'] as const).flatMap(phase =>
       (['auto', 'turn', 'relay'] as const).map(preference => ({ name: `${phase} -> ${preference}`, run: async () => {
         storage.saveTransportPreference.mockClear()
@@ -24,7 +24,6 @@ describe('explicit transport selection', () => {
         } as SessionRuntime
         const reconnect = vi.fn(async () => {
           expect(state.transportPreference).toBe(preference)
-          expect(state.relayDowngrades).toBeUndefined()
           expect(state.connection.phase).toBe('offline')
           expect(runtime.connectionGeneration).toBe(5)
           expect(runtime.reconnectFlight).toBeUndefined()
@@ -32,7 +31,6 @@ describe('explicit transport selection', () => {
         })
         let state = {
           transportPreference: preference, // Reselecting the current mode must also retry it.
-          relayDowngrades: { 'lan+p2p+turn+relay': { until: Date.now() + 600_000, learnedTransport: 'p2p' } },
           connection: { phase, stats: { mode: 'Relay', connected: phase === 'connected' } },
           reconnect,
         } as unknown as AppState
@@ -42,8 +40,8 @@ describe('explicit transport selection', () => {
         }
         const actions = createPreferenceActions({ ...access, runtime })
         await actions.setTransportPreference(preference)
+        expect(state.transportPreference).toBe(preference)
         expect(storage.saveTransportPreference).toHaveBeenCalledWith(preference)
-        expect(state.relayDowngrades).toBeUndefined()
         expect(reconnect).toHaveBeenCalledTimes(active ? 1 : 0)
         expect(runtime.connectionGeneration).toBe(active ? 5 : 4)
         expect(runtime.sessionLoadGeneration).toBe(active ? 9 : 8)

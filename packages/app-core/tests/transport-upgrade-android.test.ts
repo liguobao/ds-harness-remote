@@ -334,6 +334,7 @@ describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
     await secure.connect()
 
     let lanConnected = true
+    let closeLan!: () => void
     let onSeq: ((counter: number, cipher: Uint8Array) => void) | undefined
     const lanLeg: SequencedOutboundTransport = {
       isSequencedUpgradeLeg: true,
@@ -344,7 +345,7 @@ describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
       sendSequenced: async () => undefined,
       onSequencedMessage: cb => { onSeq = cb; return () => { onSeq = undefined } },
       onMessage: () => () => undefined,
-      onClose: () => () => undefined,
+      onClose: cb => { closeLan = () => cb(); return () => undefined },
       close: async () => { lanConnected = false },
       getStats: () => ({ mode: 'LAN', connected: lanConnected, bytesSent: 0, bytesReceived: 0 }),
       connectionDetails: async () => ({ mode: 'LAN', transport: 'lan', connectionState: 'connected', iceConnectionState: 'connected', diagnostics: {} as never }),
@@ -381,11 +382,15 @@ describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
     ;(dataSocketOnClose as (() => void) | null)?.()
     expect(closed).not.toHaveBeenCalled()
     expect(secure.getStats().mode).toBe('LAN')
+    expect(secure.failedUpgradeTransport).toBeUndefined()
 
     // Once the upgraded leg disconnects or SecureTransport closes, liveness reports false.
     lanConnected = false
     expect(capturedUpgradedAlive?.()).toBe(false)
 
+    closeLan()
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce())
+    expect(secure.failedUpgradeTransport).toBe('lan')
     await secure.close()
   })
 

@@ -65,9 +65,10 @@ const isHostcTunnel = (() => {
   }
 })()
 const originalPluginFetch = window.fetch
-const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown }
+const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown; dshDesktop?: unknown }
 const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
   || desktopWindow.__TAURI__ !== undefined
+  || desktopWindow.dshDesktop !== undefined
   || (typeof document !== 'undefined'
     && typeof document.documentElement?.hasAttribute === 'function'
     && document.documentElement.hasAttribute('data-windows-titlebar'))
@@ -675,7 +676,7 @@ window.__ModuleLoader__.load({
               return () => { pluginNavigationListeners.delete(listener) }
             },
           },
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           portal,
         }),
@@ -695,7 +696,7 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           onSignIn: openRemote,
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           remoteTools,
           taskNotifications,
@@ -711,7 +712,7 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           onSignIn: openRemote,
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           remoteTools,
           taskNotifications,

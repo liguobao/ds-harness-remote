@@ -257,26 +257,10 @@ describe('cross-host presence attentionDigest parsing and reconciliation', () =>
       },
     ]
     const dirApi: DeviceDirectoryApi = {
-      listDevices: async () => [{
-        deviceId: 'host-1',
-        name: 'Desk',
-        platform: 'linux',
-        role: 'host',
-        membershipId: 'm1',
-        identityKey: '',
-        online: false,
-        trusted: false,
-      }],
-      deviceFor: async () => ({
-        deviceId: 'host-1',
-        name: 'Desk',
-        role: 'host',
-        platform: 'linux',
-        identityKey: 'k1',
-        membershipId: 'm1',
-        online: false,
+      deviceDirectory: async () => ({
+        items: [{ ...trusted[0]!, online: false, trusted: false }],
+        unavailableDeviceIds: [],
       }),
-      getPresence: async () => ({ deviceId: 'host-1', online: false }),
     }
     const reconciled = await reconcileTrustedDevices(dirApi, trusted)
     expect(reconciled.devices[0]?.online).toBe(false)

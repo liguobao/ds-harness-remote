@@ -77,6 +77,7 @@ function collectPeerFeatureCapabilities(deps: NormalizedRpcRouterDeps): string[]
   if (deps.dshWeb?.supportsServices()) extras.push(DSH_WEB_SERVICE_CAPABILITY)
   if (deps.transportUpgrade !== undefined) extras.push(TRANSPORT_UPGRADE_CAPABILITY)
   if (deps.attention !== undefined) extras.push(ATTENTION_INBOX_CAPABILITY)
+  if (deps.pluginStream) extras.push('plugin.stream.v1')
   // Clients gate the whole feature on this flag. Only advertise lending when this Host can serve it.
   if (deps.modelShare !== undefined) extras.push(MODEL_SHARE_CAPABILITY)
   return extras
@@ -116,7 +117,7 @@ export async function describeTransport(deps: NormalizedRpcRouterDeps, params: u
   ]
   const workspaceTypes = resolveWorkspaceTypes(deps.workspaceTypes)
   const sameLinkIpv6Endpoints = await probeSameLinkIpv6Endpoints(deps, sameLinkIpv6Pair)
-  const dshWebLanReady = capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? await deps.lanWeb?.onLan() === true : undefined
+  const dshWebLanReady = capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? await deps.lanWeb?.onLan(sameLinkIpv6Pair) === true : undefined
 
   return {
     capabilities,

@@ -1,4 +1,5 @@
 import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
+import { beginCatalogRefresh, catalogMutationVersion, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import { loadAcpModels } from '../services/acp-models'
 import type { AcpStream, CodexStream, CodexTimelineState } from '@ds-harness-remote/client-core'
 import { isAcpManagedBackend, workspaceStableKey, type AcpCatalogFilterOptions, type AcpManagedBackend } from '../lib/workspace-key'
@@ -7,9 +8,10 @@ import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-b
 import * as browseMemory from '../services/browse-memory'
 import { codexModelSelectionFromSession, loadCodexModels } from '../services/codex'
 import { cursorNativeId } from '../services/cursor'
+import { connectionLog } from '../services/connection-log'
 import { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveRecentWorkspaces } from '../services/storage'
-import type { ModelSelection, MuxStreamFrame, RemoteSession, SessionModels, WorkspaceShortcut, WorkspaceView } from '../types'
+import type { ChatItem, HistoryEntry, ModelSelection, MuxStreamFrame, RemoteSession, SessionModels, WorkspaceShortcut, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
 import { reconcileAcpStream } from './acp-reconcile'
 import type { StoreAccess } from './store-state'
@@ -81,6 +83,8 @@ export class SessionRuntime {
   activeCodexStream: CodexStream | undefined
   activeCodexTimeline: CodexTimelineState | undefined
   activeCursorStream: AcpStream | undefined
+  codexReconcileGeneration = 0
+  acpReconcileGeneration = 0
   acpFrameRevision = 0
   /** Last terminal (`prompt_completed` / `prompt_failed`) frame ordinal per session. */
   readonly acpTerminalRevisions = new Map<string, number>()
@@ -125,6 +129,22 @@ export class SessionRuntime {
   readonly offlineOnlySessionIds = new Set<string>()
   historyCompactMode?: boolean
   readonly browsePages = new Map<string, {oldestLoadedSeq?: number; historyHasMore: boolean}>()
+  private readonly olderAcpPages = new Map<string, ChatItem[]>()
+  private olderAcpScope?: string
+  get acpOlderHistory(): Map<string, ChatItem[]> {
+    const scope = browseMemory.browseScope(this.store.get())
+    if (scope !== this.olderAcpScope) {
+      this.olderAcpPages.clear()
+      this.olderAcpScope = scope
+    }
+    return this.olderAcpPages
+  }
+  pendingFollow?: {
+    sessionId: string
+    current: () => boolean
+    hasLifecycle: boolean
+    deltas: HistoryEntry[]
+  }
   sessionReadAbort: AbortController | undefined
   sessionReadRetry = false
   sessionLoadGeneration = 0
@@ -138,7 +158,49 @@ export class SessionRuntime {
   private catalogSyncInFlight = false
   private catalogSyncQueued = false
 
-  constructor(private readonly store: StoreAccess) {}
+  constructor(private readonly store: StoreAccess, private readonly subscribe?: (listener: () => void) => () => void) {}
+
+  /** Wait for the current operation without spending another read or replacing a new session. */
+  scheduleSessionRestore(session: RemoteSession, attempt: number, delayMs: number, matches?: (id: string) => boolean): void {
+    const generation = this.connectionGeneration
+    const load = this.sessionLoadGeneration
+    const host = this.store.get().selectedDevice?.deviceId
+    const signal = this.sessionReadAbort?.signal
+    let unsubscribe: (() => void) | undefined
+    const cancel = () => {
+      clearTimeout(timer)
+      unsubscribe?.()
+      unsubscribe = undefined
+      signal?.removeEventListener('abort', cancel)
+    }
+    const restore = () => {
+      const state = this.store.get()
+      const selected = state.selectedSession
+      if (signal?.aborted || generation !== this.connectionGeneration || load !== this.sessionLoadGeneration
+        || state.reauthRequired || state.connection.phase !== 'connected' || !host || state.selectedDevice?.deviceId !== host
+        || selected?.sessionId !== session.sessionId || selected.backend !== session.backend
+        || matches?.(session.sessionId) === false) return cancel()
+      if (state.busyAction) {
+        if (!unsubscribe) {
+          connectionLog('session-restore', { generation, phase: 'paused', reason: 'busy', attempt })
+          unsubscribe = this.subscribe?.(restore)
+        }
+        return
+      }
+      unsubscribe?.()
+      unsubscribe = undefined
+      if (this.reconnectFlight) {
+        connectionLog('session-restore', { generation, phase: 'paused', reason: 'reconnect', attempt })
+        void this.reconnectFlight.then(restore, restore)
+        return
+      }
+      cancel()
+      void state.openSession(selected, { fillCompletedTurn: false, recoveryAttempt: attempt })
+    }
+    connectionLog('session-restore', { generation, phase: 'scheduled', attempt, delayMs })
+    const timer = setTimeout(restore, delayMs)
+    signal?.addEventListener('abort', cancel, { once: true })
+  }
 
   /** Keep native list scheduling outside the synchronous encrypted receive path. */
   enqueueCodexFrame(generation: number, frame: { method: string; params: unknown }): void {
@@ -274,15 +336,20 @@ export class SessionRuntime {
     if (!hasAcpBackendFor(this.connection, backend)) return
     const client = acpClientForBackend(this.connection, backend)
     const deviceId = this.store.get().selectedDevice?.deviceId
+    const metadataVersion = beginCatalogRefresh(this.connection, backend)
     try {
       const options = this.acpCatalogOptions()
       const catalog = await loadAcpBackendCatalog(backend, client, this.store.get().workspaces, undefined, options)
       if (!hasAcpBackendFor(this.connection, backend)
         || acpClientForBackend(this.connection, backend) !== client
-        || this.store.get().selectedDevice?.deviceId !== deviceId) return
+        || this.store.get().selectedDevice?.deviceId !== deviceId
+        || metadataVersion !== catalogMutationVersion(this.connection, backend)) return
       this.store.set(state => {
         const merged = mergeAcpBackendCatalog(backend, catalog, state.workspaces, state.sessions, this.acpCatalogOptions())
         return {
+          ...(backend === 'opencode' && merged.pinnedSessionIds !== undefined
+            ? { pinnedSessionIds: mergeBackendPinnedSessionIds(state.pinnedSessionIds, backend, merged.pinnedSessionIds) }
+            : {}),
           workspaces: [...state.workspaces.filter(item => item.backend !== backend), ...merged.workspaces],
           sessions: [...state.sessions.filter(item => item.backend !== backend), ...merged.sessions],
           selectedSession: state.selectedSession?.backend === backend
