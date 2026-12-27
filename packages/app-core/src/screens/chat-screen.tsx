@@ -205,59 +205,64 @@ function useEdgeSwipeOpen(
 ) {
   const handlersRef = useRef(handlers)
   handlersRef.current = handlers
-  const draggingRef = useRef(false)
+  const dragPhase = useRef<'idle' | 'dragging' | 'rejected'>('idle')
   const touchStartXRef = useRef<number | undefined>(undefined)
   const preGrantDxRef = useRef(0)
+  const cancelDrag = useCallback((phase: 'idle' | 'rejected') => {
+    if (dragPhase.current !== 'dragging') return
+    dragPhase.current = phase
+    touchStartXRef.current = undefined
+    preGrantDxRef.current = 0
+    handlersRef.current.onDragCancel()
+  }, [])
   const edgeSwipeResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: evt => {
+          if (dragPhase.current === 'rejected') dragPhase.current = 'idle'
           const pageX = evt.nativeEvent?.pageX
           touchStartXRef.current = Number.isFinite(pageX) ? pageX : undefined
           preGrantDxRef.current = 0
           return false
         },
         onMoveShouldSetPanResponder: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
+          if (dragPhase.current === 'rejected' || splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
           const startX = resolveSwipeStartX(touchStartXRef.current, evt.nativeEvent?.pageX, g.dx)
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: startX }, trajectoryRef.current)
         },
         onMoveShouldSetPanResponderCapture: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
+          if (dragPhase.current === 'rejected' || splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
           const startX = resolveSwipeStartX(touchStartXRef.current, evt.nativeEvent?.pageX, g.dx)
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: startX }, trajectoryRef.current)
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return
-          draggingRef.current = true
+          if (dragPhase.current === 'rejected' || splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return
+          dragPhase.current = 'dragging'
           const grantX = Number.isFinite(g.x0) && g.x0 !== 0 ? g.x0 : evt.nativeEvent?.pageX
           const preGrantDx = computePreGrantDx(touchStartXRef.current, grantX, g.dx)
           preGrantDxRef.current = preGrantDx
           handlersRef.current.onDragStart(preGrantDx)
         },
         onPanResponderMove: (_evt, g) => {
-          if (!draggingRef.current) return
+          if (dragPhase.current !== 'dragging') return
           handlersRef.current.onDragMove(preGrantDxRef.current + g.dx)
         },
         onPanResponderRelease: (_evt, g) => {
-          if (!draggingRef.current) return
-          draggingRef.current = false
+          if (dragPhase.current !== 'dragging') return
+          dragPhase.current = 'idle'
           const totalDx = preGrantDxRef.current + g.dx
           touchStartXRef.current = undefined
           preGrantDxRef.current = 0
           handlersRef.current.onDragEnd(totalDx, g.vx)
         },
-        onPanResponderTerminate: () => {
-          if (!draggingRef.current) return
-          draggingRef.current = false
-          touchStartXRef.current = undefined
-          preGrantDxRef.current = 0
-          handlersRef.current.onDragCancel()
-        },
+        // RN grants before asking the scroll view to yield. A rejected swipe
+        // gets no release and can otherwise claim the same touch on every move.
+        onPanResponderReject: () => cancelDrag('rejected'),
+        onPanResponderTerminate: () => cancelDrag('idle'),
       }),
-    [splitNav, drawerOpenRef, trajectoryRef],
+    [splitNav, drawerOpenRef, trajectoryRef, cancelDrag],
   )
   return edgeSwipeResponder.panHandlers
 }
