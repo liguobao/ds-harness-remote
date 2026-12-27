@@ -637,7 +637,238 @@ describe('werift RTC backend', () => {
       vi.resetModules()
     }
 
-    // 2. wrapLocalCandidateFilterFactory refreshes blocked addresses when preferred routes change (e.g. DHCP renewal)
+    // 2. Real werift backend refreshes internal candidates, pair filter, IPv6 flag, and outer filter across
+    //    DHCP IP change, gateway changes with unchanged IP (TTL), probe timeout recovery, and late Hyper-V switch.
+    await runScenarios([
+      { name: 'werift DHCP IP change refreshes internal candidates, pair filter, and ICE forwarding' },
+      { name: 'unchanged IP refreshes after TTL when default gateway is removed and restored' },
+      { name: 'first route probe timeout recovers after bounded failure retry' },
+      { name: 'late-appearing Hyper-V external switch after Host initialization is discovered automatically' },
+      { name: 'native helper fallback to werift uses the latest refreshed route snapshot' },
+    ].map(({ name }) => ({
+      name,
+      run: async () => {
+        const prev = process.env.DSH_REMOTE_WEBRTC_BACKEND
+        const isNativeFallback = name.startsWith('native helper fallback')
+        if (isNativeFallback) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+        else process.env.DSH_REMOTE_WEBRTC_BACKEND = 'werift'
+
+        let helperDisabled = false
+        const nativeRawInstances: Array<{ createOffer: () => Promise<RtcSessionDescriptionInit> }> = []
+        CapturingWeriftPeerConnection.configs = []
+        CapturingWeriftPeerConnection.instances = []
+        vi.resetModules()
+        vi.doMock('werift', () => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
+        if (isNativeFallback) {
+          vi.doMock('../src/native-rtc-helper.js', () => ({
+            loadExternalNativeRtcFactory: vi.fn(async () => ({
+              create() {
+                const inst = {
+                  connectionState: 'new',
+                  iceConnectionState: 'new',
+                  iceGatheringState: 'new',
+                  signalingState: 'stable',
+                  onconnectionstatechange: null,
+                  oniceconnectionstatechange: null,
+                  onicegatheringstatechange: null,
+                  onicecandidate: null,
+                  ondatachannel: null,
+                  createDataChannel() { throw new Error('not used') },
+                  async createOffer() { return { type: 'offer' as const, sdp: 'v=0' } },
+                  async createAnswer() { return { type: 'answer' as const, sdp: 'v=0' } },
+                  async setLocalDescription() {},
+                  async setRemoteDescription() {},
+                  async addIceCandidate() {},
+                  async getStats() { return [] },
+                  close() {},
+                }
+                nativeRawInstances.push(inst)
+                return inst as unknown as RtcPeerConnection
+              },
+            })),
+            isExternalNativeRtcDisabled: () => helperDisabled,
+            externalNativeRtcFailureReason: () => 'helper-crashed',
+          }))
+        }
+
+        try {
+          const { loadNodeRtcFactory: loadFreshFactory } = await import('../src/werift-rtc.js')
+          let nowMs = 1_000
+          let currentInterfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined> = name.startsWith('late-appearing')
+            ? { Ethernet: [ipv4('192.168.1.10')] }
+            : {
+                'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+                'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+                Mihomo: [ipv4('198.18.0.1')],
+              }
+
+          let probeCalls = 0
+          let gatewayResult: { kind: 'ok'; ips: string[] } | { kind: 'throw' } =
+            name.startsWith('first route probe timeout')
+              ? { kind: 'throw' }
+              : { kind: 'ok', ips: ['192.168.50.21'] }
+
+          const gatewayProbe = vi.fn(async () => {
+            probeCalls += 1
+            if (gatewayResult.kind === 'throw') throw new Error('route.exe timeout')
+            return gatewayResult.ips
+          })
+
+          const factory = await loadFreshFactory({
+            readInterfaces: () => currentInterfaces,
+            detectGatewayHostIpv4Candidates: gatewayProbe,
+            routeCacheTtlMs: 30_000,
+            routeFailureRetryMs: 2_000,
+            now: () => nowMs,
+          })
+          expect(factory).toBeDefined()
+
+          type WeriftCapturedConfig = {
+            iceAdditionalHostAddresses?: string[]
+            iceUseIpv6?: boolean
+            iceFilterCandidatePair?: (pair: { localCandidate?: { type?: string; host?: string } }) => boolean
+          }
+
+          if (name.startsWith('werift DHCP IP change')) {
+            expect(probeCalls).toBe(1)
+            const pc1 = factory!.create({ iceServers: [] })
+            await pc1.createOffer()
+            const cfg1 = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfg1.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+            expect(cfg1.iceUseIpv6).toBe(true)
+            expect(cfg1.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(true)
+
+            // DHCP updates Hyper-V IPv4 + IPv6 immediately without waiting for TTL
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.20.30.40'), ipv6('240e:1234::40')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+              Mihomo: [ipv4('198.18.0.1')],
+            }
+            gatewayResult = { kind: 'ok', ips: ['10.20.30.40'] }
+
+            const pc2 = factory!.create({ iceServers: [] })
+            const emitted: Array<string | null> = []
+            pc2.onicecandidate = event => emitted.push(event.candidate?.candidate ?? null)
+            await pc2.createOffer()
+            expect(probeCalls).toBe(2)
+
+            const cfg2 = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            const raw2 = CapturingWeriftPeerConnection.instances.at(-1)!
+            expect(cfg2.iceAdditionalHostAddresses).toEqual(['10.20.30.40', '240e:1234::40'])
+            expect(cfg2.iceUseIpv6).toBe(true)
+            expect(cfg2.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.20.30.40' } })).toBe(true)
+            expect(cfg2.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(false)
+            expect(cfg2.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.137.1' } })).toBe(false)
+
+            raw2.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: updatedIpLine }) } })
+            raw2.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: allowedLine }) } })
+            raw2.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: internalSwitchLine }) } })
+            expect(emitted).toEqual([updatedIpLine])
+          } else if (name.startsWith('unchanged IP refreshes after TTL')) {
+            expect(probeCalls).toBe(1)
+            // Gateway disappears while IP stays unchanged: cached within 30s TTL
+            gatewayResult = { kind: 'ok', ips: [] }
+            nowMs += 10_000
+            const pcCached = factory!.create({ iceServers: [] })
+            await pcCached.createOffer()
+            expect(probeCalls).toBe(1)
+            expect((CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig).iceAdditionalHostAddresses)
+              .toEqual(['192.168.50.21', '240e:1234::21'])
+
+            // Past 30s TTL: re-probes and revokes unrouted switch
+            nowMs += 25_000
+            const pcRevoked = factory!.create({ iceServers: [] })
+            await pcRevoked.createOffer()
+            expect(probeCalls).toBe(2)
+            const cfgRevoked = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgRevoked.iceAdditionalHostAddresses).toBeUndefined()
+            expect(cfgRevoked.iceUseIpv6).toBe(false)
+
+            // Gateway returns: recovers after short 2s retry window
+            gatewayResult = { kind: 'ok', ips: ['192.168.50.21'] }
+            nowMs += 2_500
+            const pcRestored = factory!.create({ iceServers: [] })
+            await pcRestored.createOffer()
+            expect(probeCalls).toBe(3)
+            const cfgRestored = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgRestored.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+            expect(cfgRestored.iceUseIpv6).toBe(true)
+          } else if (name.startsWith('first route probe timeout')) {
+            expect(probeCalls).toBe(1)
+            const pc1 = factory!.create({ iceServers: [] })
+            await pc1.createOffer()
+            expect((CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig).iceAdditionalHostAddresses)
+              .toBeUndefined()
+
+            // Within 2s retry cooldown: bounded, does not immediately re-probe
+            gatewayResult = { kind: 'ok', ips: ['192.168.50.21'] }
+            nowMs += 500
+            const pcCooldown = factory!.create({ iceServers: [] })
+            await pcCooldown.createOffer()
+            expect(probeCalls).toBe(1)
+
+            // Past 2s retry cooldown: recovers cleanly
+            nowMs += 2_000
+            const pcRecovered = factory!.create({ iceServers: [] })
+            await pcRecovered.createOffer()
+            expect(probeCalls).toBe(2)
+            const cfgRecovered = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgRecovered.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+            expect(cfgRecovered.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(true)
+          } else if (name.startsWith('late-appearing Hyper-V')) {
+            // No Hyper-V switch at startup: zero gateway probes
+            expect(probeCalls).toBe(0)
+            const pc1 = factory!.create({ iceServers: [] })
+            await pc1.createOffer()
+            expect(probeCalls).toBe(0)
+
+            // Hyper-V external switch appears later
+            currentInterfaces = {
+              Ethernet: [ipv4('192.168.1.10')],
+              'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+            }
+            const pc2 = factory!.create({ iceServers: [] })
+            await pc2.createOffer()
+            expect(probeCalls).toBe(1)
+            const cfg2 = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfg2.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '192.168.1.10', '240e:1234::21'])
+            expect(cfg2.iceUseIpv6).toBe(true)
+          } else {
+            // Native helper initially active; DHCP changes IP before helper crashes and falls back to werift
+            expect(probeCalls).toBe(1)
+            const pcNative = factory!.create({ iceServers: [] })
+            await pcNative.createOffer()
+            expect(nativeRawInstances).toHaveLength(1)
+            expect(CapturingWeriftPeerConnection.configs).toHaveLength(0)
+
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.20.30.40'), ipv6('240e:1234::40')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+            }
+            gatewayResult = { kind: 'ok', ips: ['10.20.30.40'] }
+            helperDisabled = true
+
+            const pcFallback = factory!.create({ iceServers: [] })
+            await pcFallback.createOffer()
+            expect(probeCalls).toBe(2)
+            expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
+            const cfgFallback = CapturingWeriftPeerConnection.configs[0] as WeriftCapturedConfig
+            expect(cfgFallback.iceAdditionalHostAddresses).toEqual(['10.20.30.40', '240e:1234::40'])
+            expect(cfgFallback.iceUseIpv6).toBe(true)
+            expect(cfgFallback.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.20.30.40' } })).toBe(true)
+            expect(cfgFallback.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(false)
+          }
+        } finally {
+          if (prev === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+          else process.env.DSH_REMOTE_WEBRTC_BACKEND = prev
+          vi.doUnmock('werift')
+          if (isNativeFallback) vi.doUnmock('../src/native-rtc-helper.js')
+          vi.resetModules()
+        }
+      },
+    })))
+
+    // 3. Direct wrapLocalCandidateFilterFactory refresh callback compatibility
     let currentRoutes = ['192.168.50.21']
     const interfaces = {
       'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv4('10.20.30.40')],

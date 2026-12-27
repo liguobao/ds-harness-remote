@@ -27,8 +27,8 @@ import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from './logging.js'
 import { externalNativeRtcFailureReason, isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
 import {
-  detectWindowsGatewayHostIpv4Candidates,
   parseWindowsIpv4DefaultGatewayInterfaces,
+  probeWindowsGatewayHostIpv4Candidates,
 } from './windows-gateway-routes.js'
 
 export { parseWindowsIpv4DefaultGatewayInterfaces }
@@ -161,52 +161,22 @@ export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Pr
     : inProcess
       ? await loadNativeRtcFactory().catch(() => undefined)
       : await loadExternalNativeRtcFactory().catch(() => undefined)
-  // Resolve once for the native SDP/trickle filter and any werift fallback.
-  // Avoid adding route/gateway probes to hosts without Hyper-V adapters.
-  const canProbeGateways = process.platform === 'win32' || options.detectGatewayHostIpv4Candidates !== undefined
-  const currentInterfaces = options.interfaces ?? networkInterfaces()
-  let refreshPreferredHostIpv4Candidates: (() => Promise<readonly string[] | undefined>) | undefined
-  if (options.preferredHostIpv4Candidates === undefined
-    && (canProbeGateways || (options.routeTargets?.length ?? 0) > 0)
-    && (canProbeGateways || options.interfaces !== undefined)
-    && hasHyperVSwitch(currentInterfaces)) {
-    const gatewayDetector = options.detectGatewayHostIpv4Candidates
-      ?? (process.platform === 'win32' ? detectWindowsGatewayHostIpv4Candidates : async () => [])
-    let cachedPreferred = await detectHyperVRouteHostIpv4Candidates(
-      options.routeTargets ?? [],
-      options.routeProbeTimeoutMs,
-      gatewayDetector,
-    )
-    options = { ...options, preferredHostIpv4Candidates: cachedPreferred }
-    // Refresh only when live Hyper-V IPv4 addresses change (e.g. DHCP renewal or sleep/wake).
-    if (options.interfaces === undefined && canProbeGateways) {
-      let lastSignature = hyperVInterfaceSignature(currentInterfaces)
-      let inFlight: Promise<readonly string[]> | undefined
-      refreshPreferredHostIpv4Candidates = async () => {
-        const nextSignature = hyperVInterfaceSignature(networkInterfaces())
-        if (nextSignature === lastSignature) return cachedPreferred
-        inFlight ??= detectHyperVRouteHostIpv4Candidates(
-          options.routeTargets ?? [],
-          options.routeProbeTimeoutMs,
-          gatewayDetector,
-        ).then(next => {
-          cachedPreferred = next
-          lastSignature = nextSignature
-          return next
-        }).finally(() => {
-          inFlight = undefined
-        })
-        return await inFlight
-      }
-    }
+  // Share one bounded route-probe cache across native SDP/trickle filtering,
+  // werift construction, and native->werift fallback so all paths stay in sync
+  // across DHCP renewals, route changes, probe timeouts, and late Hyper-V switches.
+  const routeCache = createHyperVRouteCache(options)
+  if (routeCache !== undefined && hasHyperVSwitch(readInterfaces(options))) {
+    await routeCache.refresh(readInterfaces(options))
   }
   const factory = nativeFactory === undefined
-    ? await loadWeriftFactory(options)
-    : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options)
+    ? await loadWeriftFactoryInternal(options, routeCache)
+    : inProcess
+      ? nativeFactory
+      : wrapNativeRuntimeFallbackFactory(nativeFactory, options, () => loadWeriftFactoryInternal(options, routeCache))
   if (!useWerift && !inProcess && nativeFactory === undefined && factory !== undefined) warnNativeFallback(options.logger)
   return factory === undefined
     ? undefined
-    : wrapLocalCandidateFilterFactory(factory, { ...options, refreshPreferredHostIpv4Candidates })
+    : wrapLocalCandidateFilterFactory(factory, options, routeCache)
 }
 
 const warnedFallback = new WeakSet<SafeLogger>()
@@ -246,22 +216,33 @@ function linuxGlibcVersion(): string | undefined {
 
 /** Load (once) a werift-backed factory, or `undefined` when it cannot be loaded. */
 export async function loadWeriftFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
-  const cacheable = isCacheableFactoryOptions(options)
+  return loadWeriftFactoryInternal(options)
+}
+
+async function loadWeriftFactoryInternal(
+  options: WeriftFactoryOptions = {},
+  sharedRouteCache?: HyperVRouteCache,
+): Promise<RtcPeerConnectionFactory | undefined> {
+  const cacheable = sharedRouteCache === undefined && isCacheableFactoryOptions(options)
   if (cacheable && cachedFactory !== undefined) return cachedFactory
   try {
     const werift = cachedWerift ?? ((await import('werift')) as unknown as WeriftModule)
     cachedWerift = werift
-    const routeCandidates = options.preferredHostIpv4Candidates ?? await (
-      (process.platform === 'win32' || options.detectGatewayHostIpv4Candidates !== undefined)
-      && hasHyperVSwitch(options.interfaces ?? networkInterfaces())
-        ? detectHyperVRouteHostIpv4Candidates(
-            options.routeTargets ?? [],
-            options.routeProbeTimeoutMs,
-            options.detectGatewayHostIpv4Candidates ?? detectWindowsGatewayHostIpv4Candidates,
-          )
-        : detectRouteHostIpv4Candidates(options.routeTargets ?? [], options.routeProbeTimeoutMs)
-    )
-    const factory = buildWeriftFactory(werift, { ...options, preferredHostIpv4Candidates: routeCandidates })
+    let routeCache = sharedRouteCache
+    let factoryOptions = options
+    const currentInterfaces = readInterfaces(options)
+    if (routeCache !== undefined) {
+      if (routeCache.needsRefresh(currentInterfaces)) await routeCache.refresh(currentInterfaces)
+    } else if (options.preferredHostIpv4Candidates === undefined) {
+      routeCache = createHyperVRouteCache(options)
+      if (routeCache !== undefined && hasHyperVSwitch(currentInterfaces)) {
+        await routeCache.refresh(currentInterfaces)
+      } else if (routeCache === undefined && (options.routeTargets?.length ?? 0) > 0) {
+        const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets!, options.routeProbeTimeoutMs)
+        factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates }
+      }
+    }
+    const factory = buildWeriftFactoryInternal(werift, factoryOptions, routeCache)
     if (cacheable) cachedFactory = factory
     return factory
   } catch {
@@ -578,9 +559,13 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
 export interface WeriftFactoryOptions {
   logger?: SafeLogger
   interfaces?: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>
+  readInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[] | undefined>
   preferredHostIpv4Candidates?: readonly string[]
   routeTargets?: readonly string[]
   routeProbeTimeoutMs?: number
+  routeCacheTtlMs?: number
+  routeFailureRetryMs?: number
+  now?: () => number
   stunProbeTimeoutMs?: number
   detectGatewayHostIpv4Candidates?: (timeoutMs: number) => Promise<readonly string[]>
 }
@@ -599,10 +584,34 @@ interface ParsedStunServer {
 
 /** Synchronous factory for tests and callers that already resolved werift. */
 export function buildWeriftFactory(werift: WeriftModule, options: WeriftFactoryOptions = {}): RtcPeerConnectionFactory {
+  return buildWeriftFactoryInternal(werift, options)
+}
+
+function buildWeriftFactoryInternal(
+  werift: WeriftModule,
+  options: WeriftFactoryOptions = {},
+  routeCache?: HyperVRouteCache,
+): RtcPeerConnectionFactory {
   return {
     create(configuration) {
       const servers = weriftIceServers(orderIceServersForWerift(configuration.iceServers ?? []))
-      return buildWeriftPeerConnection(werift, servers, configuration, options)
+      const interfaces = readInterfaces(options)
+      if (routeCache?.needsRefresh(interfaces)) {
+        return new DeferredFallbackPeerConnection(
+          routeCache.refresh(interfaces).then(preferred =>
+            buildWeriftPeerConnection(werift, servers, configuration, {
+              ...options,
+              interfaces: readInterfaces(options),
+              preferredHostIpv4Candidates: preferred,
+            }),
+          ),
+        )
+      }
+      return buildWeriftPeerConnection(werift, servers, configuration, {
+        ...options,
+        interfaces,
+        preferredHostIpv4Candidates: routeCache ? routeCache.current() : options.preferredHostIpv4Candidates,
+      })
     },
   }
 }
@@ -613,7 +622,7 @@ function buildWeriftPeerConnection(
   configuration: WeriftPeerConfiguration,
   options: WeriftFactoryOptions,
 ): RtcPeerConnection {
-  const interfaces = options.interfaces ?? networkInterfaces()
+  const interfaces = readInterfaces(options)
   const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates)
   const hostIpv6Candidates = detectHostIpv6Candidates(interfaces, options.preferredHostIpv4Candidates)
   const allowedHostAddresses = new Set([...hostIpv4Candidates, ...hostIpv6Candidates])
@@ -1085,26 +1094,30 @@ function shouldUseLocalCandidate(candidate: WeriftCandidate, allowedHostAddresse
  */
 export function wrapLocalCandidateFilterFactory(
   factory: RtcPeerConnectionFactory,
-  options: Pick<WeriftFactoryOptions, 'interfaces' | 'preferredHostIpv4Candidates'> & {
+  options: Pick<WeriftFactoryOptions, 'interfaces' | 'readInterfaces' | 'preferredHostIpv4Candidates'> & {
     refreshPreferredHostIpv4Candidates?: () => Promise<readonly string[] | undefined>
   } = {},
+  routeCache?: HyperVRouteCache,
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      let currentPreferred = options.preferredHostIpv4Candidates
+      let currentPreferred = routeCache ? routeCache.current() : options.preferredHostIpv4Candidates
       let blockedHostAddresses = detectBlockedHostAddresses(
-        options.interfaces ?? networkInterfaces(),
+        readInterfaces(options),
         currentPreferred,
       )
       const refreshBlockedAddresses = async (): Promise<void> => {
+        const currentInterfaces = readInterfaces(options)
+        if (routeCache !== undefined) {
+          currentPreferred = await routeCache.ensureFresh(currentInterfaces)
+          blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred)
+          return
+        }
         if (options.refreshPreferredHostIpv4Candidates === undefined) return
         const refreshed = await options.refreshPreferredHostIpv4Candidates().catch(() => undefined)
         if (refreshed === undefined) return
         currentPreferred = refreshed
-        blockedHostAddresses = detectBlockedHostAddresses(
-          options.interfaces ?? networkInterfaces(),
-          currentPreferred,
-        )
+        blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred)
       }
       const raw = factory.create(configuration)
       let onIceCandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
@@ -1182,7 +1195,8 @@ export function wrapLocalCandidateFilterFactory(
           await refreshBlockedAddresses()
           return filterDescription(await raw.createAnswer(), true)
         },
-        setLocalDescription(description) {
+        async setLocalDescription(description) {
+          await refreshBlockedAddresses()
           return raw.setLocalDescription(description === undefined ? undefined : filterDescription(description, false))
         },
         setRemoteDescription(description) { return raw.setRemoteDescription(description) },
@@ -1332,27 +1346,127 @@ async function detectRouteHostIpv4(target: ParsedRouteTarget, timeoutMs: number)
   }
 }
 
+const DEFAULT_ROUTE_CACHE_TTL_MS = 30_000
+const DEFAULT_ROUTE_FAILURE_RETRY_MS = 2_000
+
+interface HyperVRouteCache {
+  current(): readonly string[]
+  needsRefresh(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean
+  refresh(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): Promise<readonly string[]>
+  ensureFresh(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): Promise<readonly string[]>
+}
+
 function isCacheableFactoryOptions(options: WeriftFactoryOptions): boolean {
   return options.interfaces === undefined
+    && options.readInterfaces === undefined
     && options.preferredHostIpv4Candidates === undefined
     && options.routeTargets === undefined
+    && options.routeCacheTtlMs === undefined
+    && options.routeFailureRetryMs === undefined
+    && options.now === undefined
     && options.detectGatewayHostIpv4Candidates === undefined
+}
+
+function readInterfaces(
+  options: Pick<WeriftFactoryOptions, 'interfaces' | 'readInterfaces'>,
+): NodeJS.Dict<NetworkInterfaceInfo[] | undefined> {
+  return options.readInterfaces?.() ?? options.interfaces ?? networkInterfaces()
+}
+
+function createHyperVRouteCache(options: WeriftFactoryOptions): HyperVRouteCache | undefined {
+  if (options.preferredHostIpv4Candidates !== undefined) return undefined
+  const canProbeGateways = process.platform === 'win32' || options.detectGatewayHostIpv4Candidates !== undefined
+  const hasRouteTargets = (options.routeTargets?.length ?? 0) > 0
+  if (!canProbeGateways && !hasRouteTargets) return undefined
+  if (!canProbeGateways && options.interfaces === undefined && options.readInterfaces === undefined) return undefined
+
+  const ttlMs = options.routeCacheTtlMs ?? DEFAULT_ROUTE_CACHE_TTL_MS
+  const failureRetryMs = options.routeFailureRetryMs ?? DEFAULT_ROUTE_FAILURE_RETRY_MS
+  const now = options.now ?? Date.now
+  const gatewayProbe: (timeoutMs: number) => Promise<{ candidates: readonly string[]; ok: boolean }> =
+    options.detectGatewayHostIpv4Candidates !== undefined
+      ? async timeoutMs => {
+          try {
+            return { candidates: await options.detectGatewayHostIpv4Candidates!(timeoutMs), ok: true }
+          } catch {
+            return { candidates: [], ok: false }
+          }
+        }
+      : process.platform === 'win32'
+        ? probeWindowsGatewayHostIpv4Candidates
+        : async () => ({ candidates: [], ok: true })
+
+  let cachedPreferred: readonly string[] = []
+  let lastSignature = ''
+  let lastResolvedAt: number | undefined
+  let lastRetryDelayMs = ttlMs
+  let inFlight: Promise<readonly string[]> | undefined
+
+  const needsRefresh = (interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean => {
+    if (!hasHyperVSwitch(interfaces)) {
+      if (lastSignature !== '' || lastResolvedAt !== undefined) {
+        lastSignature = ''
+        lastResolvedAt = undefined
+        cachedPreferred = []
+      }
+      return false
+    }
+    const nextSignature = hyperVInterfaceSignature(interfaces)
+    if (lastResolvedAt === undefined || nextSignature !== lastSignature) return true
+    const elapsed = now() - lastResolvedAt
+    return elapsed < 0 || elapsed >= lastRetryDelayMs
+  }
+
+  const refresh = async (interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): Promise<readonly string[]> => {
+    if (!hasHyperVSwitch(interfaces)) {
+      lastSignature = ''
+      lastResolvedAt = undefined
+      cachedPreferred = []
+      return cachedPreferred
+    }
+    const probeSignature = hyperVInterfaceSignature(interfaces)
+    inFlight ??= detectHyperVRouteHostIpv4Candidates(
+      options.routeTargets ?? [],
+      options.routeProbeTimeoutMs,
+      gatewayProbe,
+    ).then(({ candidates, ok }) => {
+      cachedPreferred = candidates
+      lastSignature = probeSignature
+      lastResolvedAt = now()
+      const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0
+      lastRetryDelayMs = !ok || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs
+      return candidates
+    }).finally(() => {
+      inFlight = undefined
+    })
+    return await inFlight
+  }
+
+  return {
+    current: () => cachedPreferred,
+    needsRefresh,
+    refresh,
+    ensureFresh: interfaces => (needsRefresh(interfaces) ? refresh(interfaces) : Promise.resolve(cachedPreferred)),
+  }
 }
 
 async function detectHyperVRouteHostIpv4Candidates(
   routeTargets: readonly string[],
   timeoutMs: number | undefined,
-  detectGatewayHostIpv4Candidates: (timeoutMs: number) => Promise<readonly string[]> = detectWindowsGatewayHostIpv4Candidates,
-): Promise<string[]> {
+  probeGateways: (timeoutMs: number) => Promise<{ candidates: readonly string[]; ok: boolean }> = probeWindowsGatewayHostIpv4Candidates,
+): Promise<{ candidates: string[]; ok: boolean }> {
   const effectiveTimeout = timeoutMs ?? 500
-  const [probeCandidates, gatewayCandidates] = await Promise.all([
+  const [probeCandidates, gatewayResult] = await Promise.all([
     routeTargets.length > 0 ? detectRouteHostIpv4Candidates(routeTargets, effectiveTimeout) : Promise.resolve([]),
-    Promise.resolve().then(() => detectGatewayHostIpv4Candidates(effectiveTimeout)).catch(() => [] as readonly string[]),
+    probeGateways(effectiveTimeout).catch(() => ({ candidates: [] as readonly string[], ok: false })),
   ])
-  return [...new Set([
-    ...probeCandidates,
-    ...gatewayCandidates.filter(ip => isUsableIpv4(ip) && !isCgnat(ip)),
-  ])]
+  return {
+    candidates: [...new Set([
+      ...probeCandidates,
+      ...gatewayResult.candidates.filter(ip => isUsableIpv4(ip) && !isCgnat(ip)),
+    ])],
+    ok: gatewayResult.ok,
+  }
 }
 
 function hasHyperVSwitch(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean {

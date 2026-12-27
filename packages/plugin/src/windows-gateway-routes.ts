@@ -42,8 +42,10 @@ export function parseWindowsIpv4DefaultGatewayInterfaces(output: string): string
     .map(([ip]) => ip)
 }
 
-export async function detectWindowsGatewayHostIpv4Candidates(timeoutMs = 500): Promise<string[]> {
-  if (process.platform !== 'win32') return []
+export async function probeWindowsGatewayHostIpv4Candidates(
+  timeoutMs = 500,
+): Promise<{ candidates: string[]; ok: boolean }> {
+  if (process.platform !== 'win32') return { candidates: [], ok: true }
   const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows'
   const routeBinary = `${systemRoot.replace(/[\\/]+$/, '')}\\System32\\route.exe`
   try {
@@ -52,9 +54,9 @@ export async function detectWindowsGatewayHostIpv4Candidates(timeoutMs = 500): P
       maxBuffer: 65_536,
       windowsHide: true,
     })
-    return parseWindowsIpv4DefaultGatewayInterfaces(stdout)
+    return { candidates: parseWindowsIpv4DefaultGatewayInterfaces(stdout), ok: true }
   } catch {
-    return []
+    return { candidates: [], ok: false }
   }
 }
 

@@ -98294,8 +98294,8 @@ function parseWindowsIpv4DefaultGatewayInterfaces(output2) {
   }
   return [...routes.entries()].sort((left, right) => left[1] - right[1] || left[0].localeCompare(right[0], "en", { numeric: true })).map(([ip]) => ip);
 }
-async function detectWindowsGatewayHostIpv4Candidates(timeoutMs = 500) {
-  if (process.platform !== "win32") return [];
+async function probeWindowsGatewayHostIpv4Candidates(timeoutMs = 500) {
+  if (process.platform !== "win32") return { candidates: [], ok: true };
   const systemRoot = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
   const routeBinary = `${systemRoot.replace(/[\\/]+$/, "")}\\System32\\route.exe`;
   try {
@@ -98304,9 +98304,9 @@ async function detectWindowsGatewayHostIpv4Candidates(timeoutMs = 500) {
       maxBuffer: 65536,
       windowsHide: true
     });
-    return parseWindowsIpv4DefaultGatewayInterfaces(stdout);
+    return { candidates: parseWindowsIpv4DefaultGatewayInterfaces(stdout), ok: true };
   } catch {
-    return [];
+    return { candidates: [], ok: false };
   }
 }
 function parseIpv4Octets(ip) {
@@ -98335,41 +98335,13 @@ async function loadNodeRtcFactory(options = {}) {
   const inProcess = backend === "native-inprocess" && !isElectronRuntime2();
   const useWerift = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion());
   const nativeFactory = useWerift ? void 0 : inProcess ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
-  const canProbeGateways = process.platform === "win32" || options.detectGatewayHostIpv4Candidates !== void 0;
-  const currentInterfaces = options.interfaces ?? networkInterfaces2();
-  let refreshPreferredHostIpv4Candidates;
-  if (options.preferredHostIpv4Candidates === void 0 && (canProbeGateways || (options.routeTargets?.length ?? 0) > 0) && (canProbeGateways || options.interfaces !== void 0) && hasHyperVSwitch(currentInterfaces)) {
-    const gatewayDetector = options.detectGatewayHostIpv4Candidates ?? (process.platform === "win32" ? detectWindowsGatewayHostIpv4Candidates : async () => []);
-    let cachedPreferred = await detectHyperVRouteHostIpv4Candidates(
-      options.routeTargets ?? [],
-      options.routeProbeTimeoutMs,
-      gatewayDetector
-    );
-    options = { ...options, preferredHostIpv4Candidates: cachedPreferred };
-    if (options.interfaces === void 0 && canProbeGateways) {
-      let lastSignature = hyperVInterfaceSignature(currentInterfaces);
-      let inFlight;
-      refreshPreferredHostIpv4Candidates = async () => {
-        const nextSignature = hyperVInterfaceSignature(networkInterfaces2());
-        if (nextSignature === lastSignature) return cachedPreferred;
-        inFlight ??= detectHyperVRouteHostIpv4Candidates(
-          options.routeTargets ?? [],
-          options.routeProbeTimeoutMs,
-          gatewayDetector
-        ).then((next) => {
-          cachedPreferred = next;
-          lastSignature = nextSignature;
-          return next;
-        }).finally(() => {
-          inFlight = void 0;
-        });
-        return await inFlight;
-      };
-    }
+  const routeCache = createHyperVRouteCache(options);
+  if (routeCache !== void 0 && hasHyperVSwitch(readInterfaces(options))) {
+    await routeCache.refresh(readInterfaces(options));
   }
-  const factory = nativeFactory === void 0 ? await loadWeriftFactory(options) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options);
+  const factory = nativeFactory === void 0 ? await loadWeriftFactoryInternal(options, routeCache) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options, () => loadWeriftFactoryInternal(options, routeCache));
   if (!useWerift && !inProcess && nativeFactory === void 0 && factory !== void 0) warnNativeFallback(options.logger);
-  return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, { ...options, refreshPreferredHostIpv4Candidates });
+  return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options, routeCache);
 }
 var warnedFallback = /* @__PURE__ */ new WeakSet();
 function warnNativeFallback(logger2) {
@@ -98403,17 +98375,29 @@ function linuxGlibcVersion() {
   }
 }
 async function loadWeriftFactory(options = {}) {
-  const cacheable = isCacheableFactoryOptions(options);
+  return loadWeriftFactoryInternal(options);
+}
+async function loadWeriftFactoryInternal(options = {}, sharedRouteCache) {
+  const cacheable = sharedRouteCache === void 0 && isCacheableFactoryOptions(options);
   if (cacheable && cachedFactory !== void 0) return cachedFactory;
   try {
     const werift = cachedWerift ?? await Promise.resolve().then(() => (init_lib(), lib_exports));
     cachedWerift = werift;
-    const routeCandidates = options.preferredHostIpv4Candidates ?? await ((process.platform === "win32" || options.detectGatewayHostIpv4Candidates !== void 0) && hasHyperVSwitch(options.interfaces ?? networkInterfaces2()) ? detectHyperVRouteHostIpv4Candidates(
-      options.routeTargets ?? [],
-      options.routeProbeTimeoutMs,
-      options.detectGatewayHostIpv4Candidates ?? detectWindowsGatewayHostIpv4Candidates
-    ) : detectRouteHostIpv4Candidates(options.routeTargets ?? [], options.routeProbeTimeoutMs));
-    const factory = buildWeriftFactory(werift, { ...options, preferredHostIpv4Candidates: routeCandidates });
+    let routeCache = sharedRouteCache;
+    let factoryOptions = options;
+    const currentInterfaces = readInterfaces(options);
+    if (routeCache !== void 0) {
+      if (routeCache.needsRefresh(currentInterfaces)) await routeCache.refresh(currentInterfaces);
+    } else if (options.preferredHostIpv4Candidates === void 0) {
+      routeCache = createHyperVRouteCache(options);
+      if (routeCache !== void 0 && hasHyperVSwitch(currentInterfaces)) {
+        await routeCache.refresh(currentInterfaces);
+      } else if (routeCache === void 0 && (options.routeTargets?.length ?? 0) > 0) {
+        const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
+        factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates };
+      }
+    }
+    const factory = buildWeriftFactoryInternal(werift, factoryOptions, routeCache);
     if (cacheable) cachedFactory = factory;
     return factory;
   } catch {
@@ -98732,16 +98716,32 @@ var DEFAULT_STUN_PROBE_TIMEOUT_MS = 500;
 var STUN_BINDING_REQUEST = 1;
 var STUN_BINDING_SUCCESS_RESPONSE = 257;
 var STUN_MAGIC_COOKIE = 554869826;
-function buildWeriftFactory(werift, options = {}) {
+function buildWeriftFactoryInternal(werift, options = {}, routeCache) {
   return {
     create(configuration) {
       const servers = weriftIceServers(orderIceServersForWerift(configuration.iceServers ?? []));
-      return buildWeriftPeerConnection(werift, servers, configuration, options);
+      const interfaces = readInterfaces(options);
+      if (routeCache?.needsRefresh(interfaces)) {
+        return new DeferredFallbackPeerConnection(
+          routeCache.refresh(interfaces).then(
+            (preferred) => buildWeriftPeerConnection(werift, servers, configuration, {
+              ...options,
+              interfaces: readInterfaces(options),
+              preferredHostIpv4Candidates: preferred
+            })
+          )
+        );
+      }
+      return buildWeriftPeerConnection(werift, servers, configuration, {
+        ...options,
+        interfaces,
+        preferredHostIpv4Candidates: routeCache ? routeCache.current() : options.preferredHostIpv4Candidates
+      });
     }
   };
 }
 function buildWeriftPeerConnection(werift, orderedIceServers, configuration, options) {
-  const interfaces = options.interfaces ?? networkInterfaces2();
+  const interfaces = readInterfaces(options);
   const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates);
   const hostIpv6Candidates = detectHostIpv6Candidates(interfaces, options.preferredHostIpv4Candidates);
   const allowedHostAddresses = /* @__PURE__ */ new Set([...hostIpv4Candidates, ...hostIpv6Candidates]);
@@ -99235,23 +99235,26 @@ function shouldUseLocalCandidate(candidate, allowedHostAddresses) {
   }
   return true;
 }
-function wrapLocalCandidateFilterFactory(factory, options = {}) {
+function wrapLocalCandidateFilterFactory(factory, options = {}, routeCache) {
   return {
     create(configuration) {
-      let currentPreferred = options.preferredHostIpv4Candidates;
+      let currentPreferred = routeCache ? routeCache.current() : options.preferredHostIpv4Candidates;
       let blockedHostAddresses = detectBlockedHostAddresses(
-        options.interfaces ?? networkInterfaces2(),
+        readInterfaces(options),
         currentPreferred
       );
       const refreshBlockedAddresses = async () => {
+        const currentInterfaces = readInterfaces(options);
+        if (routeCache !== void 0) {
+          currentPreferred = await routeCache.ensureFresh(currentInterfaces);
+          blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred);
+          return;
+        }
         if (options.refreshPreferredHostIpv4Candidates === void 0) return;
         const refreshed = await options.refreshPreferredHostIpv4Candidates().catch(() => void 0);
         if (refreshed === void 0) return;
         currentPreferred = refreshed;
-        blockedHostAddresses = detectBlockedHostAddresses(
-          options.interfaces ?? networkInterfaces2(),
-          currentPreferred
-        );
+        blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred);
       };
       const raw = factory.create(configuration);
       let onIceCandidate = null;
@@ -99347,7 +99350,8 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
           await refreshBlockedAddresses();
           return filterDescription(await raw.createAnswer(), true);
         },
-        setLocalDescription(description) {
+        async setLocalDescription(description) {
+          await refreshBlockedAddresses();
           return raw.setLocalDescription(description === void 0 ? void 0 : filterDescription(description, false));
         },
         setRemoteDescription(description) {
@@ -99479,19 +99483,93 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
     socket.close();
   }
 }
+var DEFAULT_ROUTE_CACHE_TTL_MS = 3e4;
+var DEFAULT_ROUTE_FAILURE_RETRY_MS = 2e3;
 function isCacheableFactoryOptions(options) {
-  return options.interfaces === void 0 && options.preferredHostIpv4Candidates === void 0 && options.routeTargets === void 0 && options.detectGatewayHostIpv4Candidates === void 0;
+  return options.interfaces === void 0 && options.readInterfaces === void 0 && options.preferredHostIpv4Candidates === void 0 && options.routeTargets === void 0 && options.routeCacheTtlMs === void 0 && options.routeFailureRetryMs === void 0 && options.now === void 0 && options.detectGatewayHostIpv4Candidates === void 0;
 }
-async function detectHyperVRouteHostIpv4Candidates(routeTargets, timeoutMs, detectGatewayHostIpv4Candidates = detectWindowsGatewayHostIpv4Candidates) {
+function readInterfaces(options) {
+  return options.readInterfaces?.() ?? options.interfaces ?? networkInterfaces2();
+}
+function createHyperVRouteCache(options) {
+  if (options.preferredHostIpv4Candidates !== void 0) return void 0;
+  const canProbeGateways = process.platform === "win32" || options.detectGatewayHostIpv4Candidates !== void 0;
+  const hasRouteTargets = (options.routeTargets?.length ?? 0) > 0;
+  if (!canProbeGateways && !hasRouteTargets) return void 0;
+  if (!canProbeGateways && options.interfaces === void 0 && options.readInterfaces === void 0) return void 0;
+  const ttlMs = options.routeCacheTtlMs ?? DEFAULT_ROUTE_CACHE_TTL_MS;
+  const failureRetryMs = options.routeFailureRetryMs ?? DEFAULT_ROUTE_FAILURE_RETRY_MS;
+  const now = options.now ?? Date.now;
+  const gatewayProbe = options.detectGatewayHostIpv4Candidates !== void 0 ? async (timeoutMs) => {
+    try {
+      return { candidates: await options.detectGatewayHostIpv4Candidates(timeoutMs), ok: true };
+    } catch {
+      return { candidates: [], ok: false };
+    }
+  } : process.platform === "win32" ? probeWindowsGatewayHostIpv4Candidates : async () => ({ candidates: [], ok: true });
+  let cachedPreferred = [];
+  let lastSignature = "";
+  let lastResolvedAt;
+  let lastRetryDelayMs = ttlMs;
+  let inFlight;
+  const needsRefresh = (interfaces) => {
+    if (!hasHyperVSwitch(interfaces)) {
+      if (lastSignature !== "" || lastResolvedAt !== void 0) {
+        lastSignature = "";
+        lastResolvedAt = void 0;
+        cachedPreferred = [];
+      }
+      return false;
+    }
+    const nextSignature = hyperVInterfaceSignature(interfaces);
+    if (lastResolvedAt === void 0 || nextSignature !== lastSignature) return true;
+    const elapsed = now() - lastResolvedAt;
+    return elapsed < 0 || elapsed >= lastRetryDelayMs;
+  };
+  const refresh = async (interfaces) => {
+    if (!hasHyperVSwitch(interfaces)) {
+      lastSignature = "";
+      lastResolvedAt = void 0;
+      cachedPreferred = [];
+      return cachedPreferred;
+    }
+    const probeSignature = hyperVInterfaceSignature(interfaces);
+    inFlight ??= detectHyperVRouteHostIpv4Candidates(
+      options.routeTargets ?? [],
+      options.routeProbeTimeoutMs,
+      gatewayProbe
+    ).then(({ candidates, ok: ok4 }) => {
+      cachedPreferred = candidates;
+      lastSignature = probeSignature;
+      lastResolvedAt = now();
+      const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0;
+      lastRetryDelayMs = !ok4 || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs;
+      return candidates;
+    }).finally(() => {
+      inFlight = void 0;
+    });
+    return await inFlight;
+  };
+  return {
+    current: () => cachedPreferred,
+    needsRefresh,
+    refresh,
+    ensureFresh: (interfaces) => needsRefresh(interfaces) ? refresh(interfaces) : Promise.resolve(cachedPreferred)
+  };
+}
+async function detectHyperVRouteHostIpv4Candidates(routeTargets, timeoutMs, probeGateways = probeWindowsGatewayHostIpv4Candidates) {
   const effectiveTimeout = timeoutMs ?? 500;
-  const [probeCandidates, gatewayCandidates] = await Promise.all([
+  const [probeCandidates, gatewayResult] = await Promise.all([
     routeTargets.length > 0 ? detectRouteHostIpv4Candidates(routeTargets, effectiveTimeout) : Promise.resolve([]),
-    Promise.resolve().then(() => detectGatewayHostIpv4Candidates(effectiveTimeout)).catch(() => [])
+    probeGateways(effectiveTimeout).catch(() => ({ candidates: [], ok: false }))
   ]);
-  return [.../* @__PURE__ */ new Set([
-    ...probeCandidates,
-    ...gatewayCandidates.filter((ip) => isUsableIpv4(ip) && !isCgnat(ip))
-  ])];
+  return {
+    candidates: [.../* @__PURE__ */ new Set([
+      ...probeCandidates,
+      ...gatewayResult.candidates.filter((ip) => isUsableIpv4(ip) && !isCgnat(ip))
+    ])],
+    ok: gatewayResult.ok
+  };
 }
 function hasHyperVSwitch(interfaces) {
   return Object.keys(interfaces).some((name2) => HYPERV_SWITCH.test(name2));
