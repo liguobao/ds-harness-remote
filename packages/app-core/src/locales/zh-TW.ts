@@ -1096,7 +1096,7 @@ const zhTW = {
 
      openHostSessions: '開啟當前主機的對話列表',
     quickCheckChanges: '檢查改動', quickCheckChangesPrompt: '檢查當前程式碼改動並指出問題。', quickCommit: '提交程式碼', quickCommitPrompt: '檢查當前改動並直接提交程式碼，不要再詢問確認。', quickViewScreenshot: '檢視截圖', quickViewScreenshotPrompt: '檢視最新截圖並檢查介面問題。',
-    fullAccessTitle: '開啟完全訪問許可權？', fullAccessBody: '開啟後，DeepSeek Harness 可以直接修改檔案和執行命令。只建議在你信任當前任務時使用。', codexFullAccessTitle: '允許 Codex 完全訪問電腦？', codexFullAccessBody: '開啟後，Codex 可訪問電腦上的全部檔案，並在後續回合中不再逐次請求命令或檔案修改確認。只建議在你完全信任當前任務時使用。', enable: '開啟完全訪問', stop: '停止回覆', selectModel: '選擇模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作許可權',  reconnect: '重新連線當前對話', reconnecting: '正在恢復當前對話…', offline: '裝置連線已斷開，點選此處重新連線。', offlineNotice: '離線唯讀模式，連線至電腦後自動同步', offlineSendBlocked: '連線恢復後才能傳送', syncingHistory: '正在同步最新訊息…',  hostOperation: (name: string) => `${name}（電腦端）`,
+    fullAccessTitle: '開啟完全訪問許可權？', fullAccessBody: '開啟後，DeepSeek Harness 可以直接修改檔案和執行命令。只建議在你信任當前任務時使用。', codexFullAccessTitle: '允許 Codex 完全訪問電腦？', codexFullAccessBody: '開啟後，Codex 可訪問電腦上的全部檔案，並在後續回合中不再逐次請求命令或檔案修改確認。只建議在你完全信任當前任務時使用。', enable: '開啟完全訪問', stop: '停止回覆', selectModel: '選擇模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作許可權',  reconnect: '重新連線當前對話', reconnecting: '正在恢復當前對話…', offline: '裝置連線已斷開，點選此處重新連線。', offlineNotice: '離線唯讀模式，連線至電腦後自動同步', offlineSendBlocked: '連線恢復後才能傳送', syncingHistory: '同步中…',  hostOperation: (name: string) => `${name}（電腦端）`,
     completeTurn: '繼續載入本輪',
     olderPage: '載入更早的 60 則',
     loadingHistory: '正在載入歷史訊息',

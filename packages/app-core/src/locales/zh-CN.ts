@@ -1096,7 +1096,7 @@ const zhCN = {
 
      openHostSessions: '打开当前主机的对话列表',
     quickCheckChanges: '检查改动', quickCheckChangesPrompt: '检查当前代码改动并指出问题。', quickCommit: '提交代码', quickCommitPrompt: '检查当前改动并直接提交代码，不要再询问确认。', quickViewScreenshot: '查看截图', quickViewScreenshotPrompt: '查看最新截图并检查界面问题。',
-    fullAccessTitle: '开启完全访问权限？', fullAccessBody: '开启后，DeepSeek Harness 可以直接修改文件和运行命令。只建议在你信任当前任务时使用。', codexFullAccessTitle: '允许 Codex 完全访问电脑？', codexFullAccessBody: '开启后，Codex 可访问电脑上的全部文件，并在后续回合中不再逐次请求命令或文件修改确认。只建议在你完全信任当前任务时使用。', enable: '开启完全访问', stop: '停止回复', selectModel: '选择模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作权限',  reconnect: '重新连接当前对话', reconnecting: '正在恢复当前对话…', offline: '设备连接已断开，点击此处重新连接。', offlineNotice: '离线只读模式，连接电脑后自动同步', offlineSendBlocked: '连接恢复后才能发送', syncingHistory: '正在同步最新消息…',  hostOperation: (name: string) => `${name}（电脑端）`,
+    fullAccessTitle: '开启完全访问权限？', fullAccessBody: '开启后，DeepSeek Harness 可以直接修改文件和运行命令。只建议在你信任当前任务时使用。', codexFullAccessTitle: '允许 Codex 完全访问电脑？', codexFullAccessBody: '开启后，Codex 可访问电脑上的全部文件，并在后续回合中不再逐次请求命令或文件修改确认。只建议在你完全信任当前任务时使用。', enable: '开启完全访问', stop: '停止回复', selectModel: '选择模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作权限',  reconnect: '重新连接当前对话', reconnecting: '正在恢复当前对话…', offline: '设备连接已断开，点击此处重新连接。', offlineNotice: '离线只读模式，连接电脑后自动同步', offlineSendBlocked: '连接恢复后才能发送', syncingHistory: '同步中…',  hostOperation: (name: string) => `${name}（电脑端）`,
     completeTurn: '继续补齐本轮',
     olderPage: '加载更早 60 条',
     loadingHistory: '正在加载历史消息',

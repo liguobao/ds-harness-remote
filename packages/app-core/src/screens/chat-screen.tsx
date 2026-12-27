@@ -2783,9 +2783,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
-          subtitle={syncingHistory ? undefined
+          subtitle={syncingHistory ? strings.chat.syncingHistory
             : sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined}
-          subtitleLabel={syncingHistory ? strings.chat.syncingHistory : strings.chat.selectModel}
+          subtitleLabel={syncingHistory ? undefined : strings.chat.selectModel}
           subtitleAccessory={syncingHistory || (modelSelecting && !loadingSession)
             ? <View style={{ width: 13, height: 13, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.65 }] }} /></View>
             : undefined}

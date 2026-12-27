@@ -250,8 +250,7 @@ export function TopBar({
   const blurTarget = useContext(HeaderBlurTargetContext)
   const blurSuspended = useContext(HeaderBlurSuspendedContext)
   const styles = useThemedStyles(createStyles)
-  const hasSubtitleText = subtitle !== undefined && subtitle.length > 0
-  const hasSubtitle = hasSubtitleText || subtitleAccessory != null
+  const hasSubtitle = subtitle !== undefined && subtitle.length > 0
   const leftAligned = titleAlign === 'left'
   const betweenAligned = titleAlign === 'between'
   const compactHeader = leftAligned || betweenAligned
@@ -356,11 +355,11 @@ export function TopBar({
                 hitSlop={subtitleRowHitSlop}
                 style={({ pressed }) => [
                   compactHeader ? styles.topBarSubtitleRowCompact : styles.topBarSubtitleRow,
-                  betweenAligned && hasSubtitleText && styles.topBarSubtitleRowBetween,
+                  betweenAligned && styles.topBarSubtitleRowBetween,
                   pressed && styles.iconButtonPressed,
                 ]}
               >
-                {hasSubtitleText && <Text style={[styles.topBarSubtitle, compactHeader && styles.topBarSubtitleCompact, leftAligned && styles.topBarSubtitleLeft]} numberOfLines={1} ellipsizeMode="tail">{subtitle}</Text>}
+                <Text style={[styles.topBarSubtitle, compactHeader && styles.topBarSubtitleCompact, leftAligned && styles.topBarSubtitleLeft]} numberOfLines={1} ellipsizeMode="tail">{subtitle}</Text>
                 {subtitleAccessory ?? (compactHeader ? <ChevronDown size={13} color={colors.muted} /> : <ChevronRight size={14} color={colors.subtle} />)}
               </Pressable>
             )
