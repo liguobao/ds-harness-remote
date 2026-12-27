@@ -1665,7 +1665,10 @@ describe('CodexRemoteDomain', () => {
     const other = domain.createPeer({ connectionId: 'second', peerDeviceId: 'two' }, async () => undefined)!
     const threadId = 'allowed-thread'
     const original = app.call.bind(app)
+    let invalid = true
     app.call = async (method, params) => {
+      if (invalid && method === 'review/start') return { turn: { id: 'review' }, reviewThreadId: 'wrong' }
+      if (invalid && method === 'thread/compact/start') return null
       if (method === 'skills/list') {
         expect(params).toEqual({ cwds: [root] })
         return { data: [{ cwd: root, skills: [
@@ -1694,6 +1697,9 @@ describe('CodexRemoteDomain', () => {
       await expect(peer.call({ method: 'review/start', params: { threadId, target: { type: 'custom' } } }))
         .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
       await expect(peer.call({ method: 'dsh/skills', params: { threadId } })).resolves.toEqual({ names: ['enabled'], truncated: false })
+      await expect(peer.call({ method: 'review/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
+      await expect(peer.call({ method: 'thread/compact/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
+      invalid = false
       await expect(peer.call({ method: 'review/start', params: { threadId } })).resolves.toEqual({ started: true })
       await expect(peer.call({ method: 'thread/compact/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_THREAD_BUSY' })
       await expect(other.call({ method: 'thread/compact/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })

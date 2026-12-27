@@ -95136,6 +95136,10 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         const method = name2 === "review" ? "review/start" : "thread/compact/start";
         const result = record5(await this.client.request(method, { threadId }, signal));
         if (result.started !== true) return reject(t.unconfirmed);
+        if (name2 === "review") {
+          this.blankThreads.delete(threadId);
+          this.historyCache.invalidateThread(threadId);
+        }
         return done(name2 === "review" ? t.reviewStarted : t.compactStarted);
       }
       default:
@@ -120540,22 +120544,22 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
       assertCurrent();
       throw error62;
     }
+    const startedTurnId = extractTurnId(result);
+    if (method !== "turn/start" && (!isRecord16(result) || method === "review/start" && (result.reviewThreadId !== threadId || !startedTurnId))) {
+      throw new RpcError("CODEX_INVALID_RESPONSE", "Invalid Codex command response.");
+    }
     finishStart(true);
     assertCurrent();
     ctx.threadLifecycle.endDraft(threadId);
-    const startedTurnId = extractTurnId(result);
     ctx.approvalsAndTurns.rememberTurnId(threadId, connectionId, startedTurnId);
     ctx.approvalsAndTurns.armTurnWatchdog(threadId);
     ctx.attention?.onSessionRunning(ctx.attentionSessionInfo(threadId));
     ctx.turnDiff?.onTurnStarted(`codex:${threadId}`, startedTurnId);
-    ctx.titles?.schedule(connectionId, threadId, params, allowedThread);
+    if (method === "turn/start") ctx.titles?.schedule(connectionId, threadId, params, allowedThread);
     if (params.permissionPreset !== void 0) {
       await ctx.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread.cwd));
     }
     if (method !== "turn/start") {
-      if (!isRecord16(result) || method === "review/start" && (result.reviewThreadId !== threadId || !startedTurnId)) {
-        throw new RpcError("CODEX_INVALID_RESPONSE", "Invalid Codex command response.");
-      }
       return { started: true };
     }
     return result;
