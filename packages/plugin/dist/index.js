@@ -98386,16 +98386,18 @@ async function loadWeriftFactoryInternal(options = {}, sharedRouteCache) {
     let routeCache = sharedRouteCache;
     let factoryOptions = options;
     const currentInterfaces = readInterfaces(options);
+    const hasHyperV = hasHyperVSwitch(currentInterfaces);
     if (routeCache !== void 0) {
       if (routeCache.needsRefresh(currentInterfaces)) await routeCache.refresh(currentInterfaces);
     } else if (options.preferredHostIpv4Candidates === void 0) {
       routeCache = createHyperVRouteCache(options);
-      if (routeCache !== void 0 && hasHyperVSwitch(currentInterfaces)) {
+      if (routeCache !== void 0 && hasHyperV) {
         await routeCache.refresh(currentInterfaces);
-      } else if (routeCache === void 0 && (options.routeTargets?.length ?? 0) > 0) {
-        const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
-        factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates };
       }
+    }
+    if (!hasHyperV && options.preferredHostIpv4Candidates === void 0 && (options.routeTargets?.length ?? 0) > 0) {
+      const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
+      factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates };
     }
     const factory = buildWeriftFactoryInternal(werift, factoryOptions, routeCache);
     if (cacheable) cachedFactory = factory;
@@ -98726,7 +98728,7 @@ function buildWeriftFactoryInternal(werift, options = {}, routeCache) {
           routeCache.refresh(interfaces).then(
             (preferred) => buildWeriftPeerConnection(werift, servers, configuration, {
               ...options,
-              interfaces: readInterfaces(options),
+              interfaces,
               preferredHostIpv4Candidates: preferred
             })
           )
@@ -98735,7 +98737,7 @@ function buildWeriftFactoryInternal(werift, options = {}, routeCache) {
       return buildWeriftPeerConnection(werift, servers, configuration, {
         ...options,
         interfaces,
-        preferredHostIpv4Candidates: routeCache ? routeCache.current() : options.preferredHostIpv4Candidates
+        preferredHostIpv4Candidates: routeCache !== void 0 && hasHyperVSwitch(interfaces) ? routeCache.current() : options.preferredHostIpv4Candidates
       });
     }
   };
@@ -99238,7 +99240,7 @@ function shouldUseLocalCandidate(candidate, allowedHostAddresses) {
 function wrapLocalCandidateFilterFactory(factory, options = {}, routeCache) {
   return {
     create(configuration) {
-      let currentPreferred = routeCache ? routeCache.current() : options.preferredHostIpv4Candidates;
+      let currentPreferred = routeCache !== void 0 && hasHyperVSwitch(readInterfaces(options)) ? routeCache.current() : options.preferredHostIpv4Candidates;
       let blockedHostAddresses = detectBlockedHostAddresses(
         readInterfaces(options),
         currentPreferred
@@ -99246,7 +99248,7 @@ function wrapLocalCandidateFilterFactory(factory, options = {}, routeCache) {
       const refreshBlockedAddresses = async () => {
         const currentInterfaces = readInterfaces(options);
         if (routeCache !== void 0) {
-          currentPreferred = await routeCache.ensureFresh(currentInterfaces);
+          currentPreferred = hasHyperVSwitch(currentInterfaces) ? await routeCache.ensureFresh(currentInterfaces) : options.preferredHostIpv4Candidates;
           blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred);
           return;
         }
@@ -99511,10 +99513,13 @@ function createHyperVRouteCache(options) {
   let lastSignature = "";
   let lastResolvedAt;
   let lastRetryDelayMs = ttlMs;
+  let probeGeneration = 0;
   let inFlight;
   const needsRefresh = (interfaces) => {
     if (!hasHyperVSwitch(interfaces)) {
       if (lastSignature !== "" || lastResolvedAt !== void 0) {
+        probeGeneration += 1;
+        inFlight = void 0;
         lastSignature = "";
         lastResolvedAt = void 0;
         cachedPreferred = [];
@@ -99528,27 +99533,36 @@ function createHyperVRouteCache(options) {
   };
   const refresh = async (interfaces) => {
     if (!hasHyperVSwitch(interfaces)) {
+      probeGeneration += 1;
+      inFlight = void 0;
       lastSignature = "";
       lastResolvedAt = void 0;
       cachedPreferred = [];
       return cachedPreferred;
     }
     const probeSignature = hyperVInterfaceSignature(interfaces);
-    inFlight ??= detectHyperVRouteHostIpv4Candidates(
+    if (inFlight !== void 0 && inFlight.signature === probeSignature) {
+      return await inFlight.promise;
+    }
+    const generation = ++probeGeneration;
+    const promise2 = detectHyperVRouteHostIpv4Candidates(
       options.routeTargets ?? [],
       options.routeProbeTimeoutMs,
       gatewayProbe
     ).then(({ candidates, ok: ok4 }) => {
-      cachedPreferred = candidates;
-      lastSignature = probeSignature;
-      lastResolvedAt = now();
-      const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0;
-      lastRetryDelayMs = !ok4 || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs;
+      if (generation === probeGeneration) {
+        cachedPreferred = candidates;
+        lastSignature = probeSignature;
+        lastResolvedAt = now();
+        const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0;
+        lastRetryDelayMs = !ok4 || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs;
+      }
       return candidates;
     }).finally(() => {
-      inFlight = void 0;
+      if (inFlight?.generation === generation) inFlight = void 0;
     });
-    return await inFlight;
+    inFlight = { signature: probeSignature, generation, promise: promise2 };
+    return await promise2;
   };
   return {
     current: () => cachedPreferred,

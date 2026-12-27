@@ -231,16 +231,20 @@ async function loadWeriftFactoryInternal(
     let routeCache = sharedRouteCache
     let factoryOptions = options
     const currentInterfaces = readInterfaces(options)
+    const hasHyperV = hasHyperVSwitch(currentInterfaces)
     if (routeCache !== undefined) {
       if (routeCache.needsRefresh(currentInterfaces)) await routeCache.refresh(currentInterfaces)
     } else if (options.preferredHostIpv4Candidates === undefined) {
       routeCache = createHyperVRouteCache(options)
-      if (routeCache !== undefined && hasHyperVSwitch(currentInterfaces)) {
+      if (routeCache !== undefined && hasHyperV) {
         await routeCache.refresh(currentInterfaces)
-      } else if (routeCache === undefined && (options.routeTargets?.length ?? 0) > 0) {
-        const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets!, options.routeProbeTimeoutMs)
-        factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates }
       }
+    }
+    // Preserve baseline werift UDP route prioritization on hosts without Hyper-V adapters
+    // (including Windows multi-NIC hosts where routeCache stays idle until a Hyper-V switch appears).
+    if (!hasHyperV && options.preferredHostIpv4Candidates === undefined && (options.routeTargets?.length ?? 0) > 0) {
+      const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets!, options.routeProbeTimeoutMs)
+      factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates }
     }
     const factory = buildWeriftFactoryInternal(werift, factoryOptions, routeCache)
     if (cacheable) cachedFactory = factory
@@ -601,7 +605,7 @@ function buildWeriftFactoryInternal(
           routeCache.refresh(interfaces).then(preferred =>
             buildWeriftPeerConnection(werift, servers, configuration, {
               ...options,
-              interfaces: readInterfaces(options),
+              interfaces,
               preferredHostIpv4Candidates: preferred,
             }),
           ),
@@ -610,7 +614,9 @@ function buildWeriftFactoryInternal(
       return buildWeriftPeerConnection(werift, servers, configuration, {
         ...options,
         interfaces,
-        preferredHostIpv4Candidates: routeCache ? routeCache.current() : options.preferredHostIpv4Candidates,
+        preferredHostIpv4Candidates: routeCache !== undefined && hasHyperVSwitch(interfaces)
+          ? routeCache.current()
+          : options.preferredHostIpv4Candidates,
       })
     },
   }
@@ -1101,7 +1107,9 @@ export function wrapLocalCandidateFilterFactory(
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      let currentPreferred = routeCache ? routeCache.current() : options.preferredHostIpv4Candidates
+      let currentPreferred = routeCache !== undefined && hasHyperVSwitch(readInterfaces(options))
+        ? routeCache.current()
+        : options.preferredHostIpv4Candidates
       let blockedHostAddresses = detectBlockedHostAddresses(
         readInterfaces(options),
         currentPreferred,
@@ -1109,7 +1117,9 @@ export function wrapLocalCandidateFilterFactory(
       const refreshBlockedAddresses = async (): Promise<void> => {
         const currentInterfaces = readInterfaces(options)
         if (routeCache !== undefined) {
-          currentPreferred = await routeCache.ensureFresh(currentInterfaces)
+          currentPreferred = hasHyperVSwitch(currentInterfaces)
+            ? await routeCache.ensureFresh(currentInterfaces)
+            : options.preferredHostIpv4Candidates
           blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred)
           return
         }
@@ -1400,11 +1410,14 @@ function createHyperVRouteCache(options: WeriftFactoryOptions): HyperVRouteCache
   let lastSignature = ''
   let lastResolvedAt: number | undefined
   let lastRetryDelayMs = ttlMs
-  let inFlight: Promise<readonly string[]> | undefined
+  let probeGeneration = 0
+  let inFlight: { signature: string; generation: number; promise: Promise<readonly string[]> } | undefined
 
   const needsRefresh = (interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean => {
     if (!hasHyperVSwitch(interfaces)) {
       if (lastSignature !== '' || lastResolvedAt !== undefined) {
+        probeGeneration += 1
+        inFlight = undefined
         lastSignature = ''
         lastResolvedAt = undefined
         cachedPreferred = []
@@ -1419,27 +1432,36 @@ function createHyperVRouteCache(options: WeriftFactoryOptions): HyperVRouteCache
 
   const refresh = async (interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): Promise<readonly string[]> => {
     if (!hasHyperVSwitch(interfaces)) {
+      probeGeneration += 1
+      inFlight = undefined
       lastSignature = ''
       lastResolvedAt = undefined
       cachedPreferred = []
       return cachedPreferred
     }
     const probeSignature = hyperVInterfaceSignature(interfaces)
-    inFlight ??= detectHyperVRouteHostIpv4Candidates(
+    if (inFlight !== undefined && inFlight.signature === probeSignature) {
+      return await inFlight.promise
+    }
+    const generation = ++probeGeneration
+    const promise = detectHyperVRouteHostIpv4Candidates(
       options.routeTargets ?? [],
       options.routeProbeTimeoutMs,
       gatewayProbe,
     ).then(({ candidates, ok }) => {
-      cachedPreferred = candidates
-      lastSignature = probeSignature
-      lastResolvedAt = now()
-      const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0
-      lastRetryDelayMs = !ok || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs
+      if (generation === probeGeneration) {
+        cachedPreferred = candidates
+        lastSignature = probeSignature
+        lastResolvedAt = now()
+        const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0
+        lastRetryDelayMs = !ok || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs
+      }
       return candidates
     }).finally(() => {
-      inFlight = undefined
+      if (inFlight?.generation === generation) inFlight = undefined
     })
-    return await inFlight
+    inFlight = { signature: probeSignature, generation, promise }
+    return await promise
   }
 
   return {

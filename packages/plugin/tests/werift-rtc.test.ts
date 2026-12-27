@@ -645,20 +645,40 @@ describe('werift RTC backend', () => {
       { name: 'first route probe timeout recovers after bounded failure retry' },
       { name: 'late-appearing Hyper-V external switch after Host initialization is discovered automatically' },
       { name: 'native helper fallback to werift uses the latest refreshed route snapshot' },
+      { name: 'concurrent in-flight probe for signature A is not reused when interfaces change to signature B' },
+      { name: 'non-Hyper-V Windows multi-NIC host preserves baseline werift UDP route priority' },
     ].map(({ name }) => ({
       name,
       run: async () => {
         const prev = process.env.DSH_REMOTE_WEBRTC_BACKEND
         const isNativeFallback = name.startsWith('native helper fallback')
+        const isConcurrentSignature = name.startsWith('concurrent in-flight probe')
+        const isNonHyperVMultiNic = name.startsWith('non-Hyper-V Windows multi-NIC')
         if (isNativeFallback) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
         else process.env.DSH_REMOTE_WEBRTC_BACKEND = 'werift'
 
         let helperDisabled = false
+        let udpRouteProbeCalls = 0
+        const platformSpy = isNonHyperVMultiNic ? vi.spyOn(process, 'platform', 'get').mockReturnValue('win32') : undefined
         const nativeRawInstances: Array<{ createOffer: () => Promise<RtcSessionDescriptionInit> }> = []
         CapturingWeriftPeerConnection.configs = []
         CapturingWeriftPeerConnection.instances = []
         vi.resetModules()
         vi.doMock('werift', () => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
+        if (isNonHyperVMultiNic) {
+          vi.doMock('node:dgram', () => ({
+            createSocket: () => ({
+              once: () => undefined,
+              off: () => undefined,
+              connect: (_port: number, _host: string, cb?: () => void) => {
+                udpRouteProbeCalls += 1
+                cb?.()
+              },
+              address: () => ({ address: '192.168.1.50', family: 'IPv4', port: 54321 }),
+              close: () => undefined,
+            }),
+          }))
+        }
         if (isNativeFallback) {
           vi.doMock('../src/native-rtc-helper.js', () => ({
             loadExternalNativeRtcFactory: vi.fn(async () => ({
@@ -696,20 +716,30 @@ describe('werift RTC backend', () => {
           let nowMs = 1_000
           let currentInterfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined> = name.startsWith('late-appearing')
             ? { Ethernet: [ipv4('192.168.1.10')] }
-            : {
-                'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
-                'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
-                Mihomo: [ipv4('198.18.0.1')],
-              }
+            : isNonHyperVMultiNic
+              ? {
+                  eth0: [ipv4('192.168.1.10')],
+                  'Wi-Fi': [ipv4('192.168.1.50')],
+                }
+              : {
+                  'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+                  'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+                  Mihomo: [ipv4('198.18.0.1')],
+                }
 
           let probeCalls = 0
           let gatewayResult: { kind: 'ok'; ips: string[] } | { kind: 'throw' } =
             name.startsWith('first route probe timeout')
               ? { kind: 'throw' }
               : { kind: 'ok', ips: ['192.168.50.21'] }
+          const pendingDeferredProbes: Array<(ips: string[]) => void> = []
+          let deferProbes = false
 
           const gatewayProbe = vi.fn(async () => {
             probeCalls += 1
+            if (deferProbes) {
+              return await new Promise<string[]>(resolve => { pendingDeferredProbes.push(resolve) })
+            }
             if (gatewayResult.kind === 'throw') throw new Error('route.exe timeout')
             return gatewayResult.ips
           })
@@ -717,6 +747,7 @@ describe('werift RTC backend', () => {
           const factory = await loadFreshFactory({
             readInterfaces: () => currentInterfaces,
             detectGatewayHostIpv4Candidates: gatewayProbe,
+            ...(isNonHyperVMultiNic ? { routeTargets: ['https://server.example'] } : {}),
             routeCacheTtlMs: 30_000,
             routeFailureRetryMs: 2_000,
             now: () => nowMs,
@@ -833,6 +864,56 @@ describe('werift RTC backend', () => {
             const cfg2 = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
             expect(cfg2.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '192.168.1.10', '240e:1234::21'])
             expect(cfg2.iceUseIpv6).toBe(true)
+          } else if (isConcurrentSignature) {
+            expect(probeCalls).toBe(1)
+            deferProbes = true
+
+            // Connection 1 sees signature A (10.10.10.1) and starts probe A (remains in flight)
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.10.10.1')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+            }
+            const pcA = factory!.create({ iceServers: [] })
+            const offerA = pcA.createOffer()
+            expect(probeCalls).toBe(2)
+            expect(pendingDeferredProbes).toHaveLength(1)
+
+            // Before probe A resolves, DHCP switches to signature B (10.20.30.40) and Connection 2 connects
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.20.30.40')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+            }
+            const pcB = factory!.create({ iceServers: [] })
+            const offerB = pcB.createOffer()
+            expect(probeCalls).toBe(3)
+            expect(pendingDeferredProbes).toHaveLength(2)
+
+            // Probe B resolves FIRST with 10.20.30.40
+            pendingDeferredProbes[1]!(['10.20.30.40'])
+            await offerB
+            const cfgB = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgB.iceAdditionalHostAddresses).toEqual(['10.20.30.40'])
+            expect(cfgB.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.20.30.40' } })).toBe(true)
+            expect(cfgB.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.10.10.1' } })).toBe(false)
+
+            // Late probe A resolves AFTER probe B — must not clobber signature B's cached routes
+            pendingDeferredProbes[0]!(['10.10.10.1'])
+            await offerA
+
+            deferProbes = false
+            const pcC = factory!.create({ iceServers: [] })
+            await pcC.createOffer()
+            expect(probeCalls).toBe(3)
+            const cfgC = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgC.iceAdditionalHostAddresses).toEqual(['10.20.30.40'])
+          } else if (isNonHyperVMultiNic) {
+            expect(probeCalls).toBe(0)
+            expect(udpRouteProbeCalls).toBe(1)
+            const pc = factory!.create({ iceServers: [] })
+            await pc.createOffer()
+            const cfg = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            // Wi-Fi (192.168.1.50) matched the UDP route probe so it must sort ahead of eth0 (192.168.1.10)
+            expect(cfg.iceAdditionalHostAddresses).toEqual(['192.168.1.50', '192.168.1.10'])
           } else {
             // Native helper initially active; DHCP changes IP before helper crashes and falls back to werift
             expect(probeCalls).toBe(1)
@@ -859,9 +940,11 @@ describe('werift RTC backend', () => {
             expect(cfgFallback.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(false)
           }
         } finally {
+          platformSpy?.mockRestore()
           if (prev === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
           else process.env.DSH_REMOTE_WEBRTC_BACKEND = prev
           vi.doUnmock('werift')
+          if (isNonHyperVMultiNic) vi.doUnmock('node:dgram')
           if (isNativeFallback) vi.doUnmock('../src/native-rtc-helper.js')
           vi.resetModules()
         }
