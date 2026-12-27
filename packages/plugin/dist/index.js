@@ -133404,6 +133404,15 @@ var history = external_exports.strictObject({
 function fail5(code, message) {
   throw new RpcError(code, message);
 }
+function prepareImport(id7, version3, prepare) {
+  try {
+    const { header } = prepare();
+    if (header.id !== id7 || header.version !== version3) throw new Error();
+    return header;
+  } catch {
+    return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
+  }
+}
 var SessionTransferHost = class {
   constructor(services, onSessionImported) {
     this.services = services;
@@ -133635,7 +133644,7 @@ var SessionTransferPeer = class {
     return JSON.stringify([this.deviceId, batchId, request2]);
   }
   async write(workspaceId, data2) {
-    const { persistence, sessions } = this.services();
+    const { persistence, sessions, sessionData } = this.services();
     if (!persistence || !sessions) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
     let source;
     try {
@@ -133658,31 +133667,45 @@ var SessionTransferPeer = class {
       }
       return item;
     });
-    let header;
-    try {
-      header = sessions.prepare(sessionId, {
-        seed: events,
-        inheritedEventCount,
-        meta: { createdAt: source.createdAt, cwd: cwd2, isSeeded: inheritedEventCount > 0 }
-      }).header;
-      if (header.id !== sessionId || header.version !== source.version) throw new Error();
-    } catch {
-      return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
-    }
-    let handle;
-    try {
-      handle = await persistence.create(header, { inheritedEventCount });
-    } catch {
-      return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+    const meta3 = { createdAt: source.createdAt, cwd: cwd2, isSeeded: inheritedEventCount > 0 };
+    const seed = { seed: events, inheritedEventCount };
+    let writer;
+    if (sessionData) {
+      try {
+        writer = await sessionData.create({ id: sessionId, version: source.version, ...meta3 }, seed);
+      } catch (error62) {
+        if (error62 instanceof Error && "code" in error62) {
+          return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+        }
+        return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
+      }
+    } else {
+      const header = prepareImport(sessionId, source.version, () => sessions.prepare(sessionId, { ...seed, meta: meta3 }));
+      try {
+        const handle = await persistence.create(header, { inheritedEventCount });
+        writer = {
+          flush: async () => {
+            await handle.append(events);
+            await handle.flush();
+          },
+          close: () => handle.close()
+        };
+      } catch {
+        return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+      }
     }
     try {
       try {
-        await handle.append(events);
-        await handle.flush();
+        if (sessionData) prepareImport(sessionId, source.version, () => sessions.prepare(writer, { mode: "create" }));
+        if (this.importTarget(workspaceId).cwd !== cwd2) {
+          fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
+        }
+        await writer.flush();
       } finally {
-        await handle.close();
+        await writer.close();
       }
-    } catch {
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
       throw new RpcError("SESSION_TRANSFER_WRITE_FAILED", "The target could not confirm the session write.", { sessionId });
     }
     this.notifySessionImported();
@@ -145557,6 +145580,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         () => ({
           query: ctx.get("sessionQuery", false),
           sessions: ctx.get("sessions", false),
+          sessionData: ctx.get("sessionData", false),
           persistence: ctx.get("sessionPersistence", false),
           workspaces: ctx.get("workspaceRegistry", false)
         }),
