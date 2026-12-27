@@ -20,6 +20,7 @@ Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionC
 
 - **会话** · 适配 Harness 0.4.0-rc.1，兼容 0.3。Codex 未命名会话首次发送文字成功后自动生成标题，修复消息错序、图片重复和 OpenCode 续聊问题。
 - **连接与传输** · 加快手机重连和 LAN/P2P 大文件下载，断线后可回退到 Relay。
+- **第三方插件授权** · Host 可按插件和流名称单独授权双向二进制流。Client 须指定目标设备，撤权后已打开的流随即关闭。
 - **[Agent Share](https://github.com/AkaraChen/agent-share)** · Agent 在分享方运行，命令按会话权限在使用方执行。源码和输出可能传给分享方及模型服务。Host 默认允许该插件使用 `sshDevice`，可设 `agentShareEnabled: false` 关闭。跨账号共享需另行授权。
 - **自部署 Server** · `DSH_SERVER_WEBRTC_ENABLED=0` 可仅用 Relay。`DSH_SERVER_MAX_UPLOAD_BYTES` 可调整 TURN/Relay 文件上限，最高 1 GiB。
 
@@ -37,6 +38,7 @@ Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionC
 
 - **Sessions** · Supports Harness 0.4.0-rc.1 and 0.3. Codex titles unnamed chats after the first successful text message. Fixed message ordering, duplicate images and OpenCode session resumption.
 - **Connections and transfers** · Faster mobile reconnection and large LAN/P2P downloads. Mobile clients can fall back to Relay after a disconnect.
+- **Third-party plugin permissions** · Hosts can authorize bidirectional binary streams by plugin and stream name. Clients must specify the target device. Revoking access closes active streams.
 - **[Agent Share](https://github.com/AkaraChen/agent-share)** · Agents run on the provider’s computer. Commands run on the recipient’s computer under session permissions. Code and output may reach the provider and model service. Set `agentShareEnabled: false` to disable the plugin’s default access to `sshDevice`. Cross-account sharing requires separate authorization.
 - **Self-hosting** · Set `DSH_SERVER_WEBRTC_ENABLED=0` for Relay only. Use `DSH_SERVER_MAX_UPLOAD_BYTES` to set the TURN/Relay file limit up to 1 GiB.
 
