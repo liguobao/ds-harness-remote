@@ -84,13 +84,12 @@ export function SessionActivityDock({
       section: current.scope === panelScopeKey && current.section === section ? undefined : section,
     }))
   const [activeModalState, setActiveModalState] = useState<{
-    editGoal?: boolean
     scope: string
     section: 'todos' | 'goal' | 'jobs' | 'subagents' | 'team' | undefined
   }>({ scope: panelScopeKey, section: undefined })
   const activeModal = activeModalState.scope === panelScopeKey ? activeModalState.section : undefined
-  const setActiveModal = (section: 'todos' | 'goal' | 'jobs' | 'subagents' | 'team' | undefined, editGoal = false) =>
-    setActiveModalState({ scope: panelScopeKey, section, editGoal })
+  const setActiveModal = (section: 'todos' | 'goal' | 'jobs' | 'subagents' | 'team' | undefined) =>
+    setActiveModalState({ scope: panelScopeKey, section })
   const { height } = useWindowDimensions()
   const detailsHeight = Math.min(180, height * 0.24)
   const modalDetailsHeight = Math.min(380, height * 0.52)
@@ -228,7 +227,7 @@ export function SessionActivityDock({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${copy.goal} · ${phase(goal.phase)} · ${String(goal.objective)}`}
-          onPress={() => setActiveModal('goal', true)}
+          onPress={() => setActiveModal('goal')}
           style={({ pressed }) => [styles.goalLabel, pressed && styles.pressed]}
           testID="activity-pill-goal"
         >
@@ -240,7 +239,7 @@ export function SessionActivityDock({
         </Pressable>
         <CodexGoalControls key={panelScopeKey} sessionId={session.sessionId}
           objective={String(goal.objective)} status={String(goal.phase)}
-          onEdit={() => setActiveModal('goal', true)} />
+          onEdit={() => setActiveModal('goal')} />
       </View>
     )}
 
@@ -470,7 +469,7 @@ export function SessionActivityDock({
             </Pressable>
           </View>
           <ScrollView style={{ maxHeight: modalDetailsHeight }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-            <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.goalObjective}>{String(goal.objective)}</Text>
+            {session.backend !== 'codex' && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.goalObjective}>{String(goal.objective)}</Text>}
             <Text style={styles.muted}>
               {phase(goal.phase)}
               {typeof projection?.roundsStarted === 'number' && typeof goal.maxGoalRounds === 'number'
@@ -481,7 +480,7 @@ export function SessionActivityDock({
               <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.goalBlocked}>{goal.blockedReason.message}</Text>
             )}
             {session.backend === 'codex' && <CodexGoalControls key={panelScopeKey}
-              initialEditing={activeModalState.editGoal === true}
+              initialEditing onDone={() => setActiveModal(undefined)}
               sessionId={session.sessionId} objective={String(goal.objective)} status={String(goal.phase)} />}
           </ScrollView>
         </View>

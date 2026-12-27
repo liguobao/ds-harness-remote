@@ -9,12 +9,13 @@ import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 
 /** Goal actions scoped to the current session and connection. */
-export function CodexGoalControls({ sessionId, objective, status, onEdit, initialEditing = false }: {
+export function CodexGoalControls({ sessionId, objective, status, onEdit, initialEditing = false, onDone }: {
   sessionId: string
   objective: string
   status: string
   onEdit?: () => void
   initialEditing?: boolean
+  onDone?: () => void
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -41,8 +42,10 @@ export function CodexGoalControls({ sessionId, objective, status, onEdit, initia
     try {
       const saved = await useAppStore.getState().updateCodexGoal(sessionId, update)
       if (!mounted.current) return
-      if (saved) setEditing(false)
-      else reportError(useAppStore.getState().error ?? copy.goalUpdateFailed)
+      if (saved) {
+        if (onDone) onDone()
+        else setEditing(false)
+      } else reportError(useAppStore.getState().error ?? copy.goalUpdateFailed)
     } catch {
       if (mounted.current) reportError(copy.goalUpdateFailed)
     } finally {
@@ -69,14 +72,17 @@ export function CodexGoalControls({ sessionId, objective, status, onEdit, initia
   </View>
   return <View style={styles.controls}>
     {editing ? <>
-      <Field label={copy.editGoal} value={draft} onChangeText={setDraft} multiline
+      <Field label={copy.editGoal} value={draft} onChangeText={setDraft} multiline autoFocus={initialEditing}
         maxLength={64 * 1024} editable={enabled && !pending} textAlignVertical="top"
         style={styles.input} />
       <View style={styles.actions}>
         <Button label={copy.saveGoal} loading={pending} disabled={!enabled || !draft.trim()}
           onPress={() => void submit({ objective: draft })} />
         <Button label={strings.common.cancel} variant="quiet" disabled={pending}
-          onPress={() => { setEditing(false); setError(undefined) }} />
+          onPress={() => {
+            if (onDone) onDone()
+            else { setEditing(false); setError(undefined) }
+          }} />
       </View>
     </> : <View style={styles.actions}>
       <Button label={copy.editGoal} variant="secondary" disabled={!enabled || pending}
