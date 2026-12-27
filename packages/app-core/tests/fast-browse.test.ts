@@ -202,7 +202,7 @@ describe('Codex permission inheritance', () => {
 
 describe('fast browsing without changing writer ownership', () => {
   it('keeps each Codex send before its reply across late echoes, steering and history recovery', async () => {
-    const scenarios = ['external completion', 'external steer', 'late echo', 'completion', 'steer', 'history only', 'mid-turn history', 'paged history']
+    const scenarios = ['external completion', 'external steer', 'late echo', 'completion', 'steer', 'history only', 'image history', 'mid-turn history', 'paged history']
     await runScenarios(scenarios.map(name => ({
       name, run: async () => {
         const target = session('a')
@@ -255,7 +255,8 @@ describe('fast browsing without changing writer ownership', () => {
           runtime.enqueueCodexFrame(runtime.sessionLoadGeneration, { method: 'turn/started', params: { turn: { id: turnId } } })
           runtime.enqueueCodexFrame(runtime.sessionLoadGeneration, frame({ ...reply, id: 'before-steer' }))
         }
-        expect(await state.sendMessage('again')).toBe('sent')
+        const image = { uri: 'file:///prompt.png', mediaType: 'image/png' as const, data: 'YQ==', bytes: 1, width: 1, height: 1 }
+        expect(await state.sendMessage('again', name === 'image history' ? [image] : [])).toBe('sent')
         const ids = () => state.messages[target.sessionId]?.map(row => row.id)
         if (name.includes('history')) {
           refreshed = true
@@ -263,6 +264,9 @@ describe('fast browsing without changing writer ownership', () => {
           if (name === 'paged history') {
             expect(ids()).toEqual([expect.stringMatching(/^local:/), 'a2'])
             await state.loadOlderHistory()
+          }
+          if (name === 'image history') {
+            expect(state.messages[target.sessionId]?.find(row => row.id === 'u2')).toMatchObject({ images: [{ uri: image.uri }] })
           }
           expect(ids()).toEqual(name === 'mid-turn history' ? ['u2', 'a2'] : ['u1', 'a1', 'u2', 'a2'])
         } else {

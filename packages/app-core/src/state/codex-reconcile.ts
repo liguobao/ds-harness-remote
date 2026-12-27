@@ -13,23 +13,36 @@ import { stringValue, withActiveCodexTurn } from './session-state'
  * Align IDs before merging so history supplies order and keeps local files. */
 function matchCodexHistoryPrompts(events: HistoryEntry[], history: ChatItem[], existing: ChatItem[]): ChatItem[] {
   const known = new Set(existing.map(item => item.id))
+  const firstPrompts = new Map<string, number>()
   const promptTurns = new Map<number, string>()
   // A page may start mid-turn, with only the reply or end carrying its ID.
   const firstMarker = events.find(({ event }) => event.type === 'turn/start' || event.type === 'turn/end'
     || (event.type === 'assistant/message' && event.data.codexTurnId !== undefined))?.event
   let turnId = firstMarker?.type === 'turn/start' ? undefined
     : stringValue(firstMarker?.data.codexTurnId ?? firstMarker?.data.nativeTurnId)
+  let sawStart = false
   for (const { event } of events) {
-    if (event.type === 'turn/start') turnId = stringValue(event.data.nativeTurnId)
+    if (event.type === 'turn/start') {
+      turnId = stringValue(event.data.nativeTurnId)
+      sawStart = true
+    }
     if (event.type === 'turn/end') turnId = undefined
-    if (event.type === 'user/message' && turnId !== undefined) promptTurns.set(event.seq, turnId)
+    if (event.type === 'user/message' && turnId !== undefined) {
+      promptTurns.set(event.seq, turnId)
+      if (sawStart && !firstPrompts.has(turnId)) firstPrompts.set(turnId, event.seq)
+    }
   }
   return existing.map(local => {
     if (local.kind !== 'message' || local.role !== 'user' || !local.id.startsWith('local:')
       || !local.codexTurnId || local.sendState !== undefined) return local
+    // History may omit the local image. Only a witnessed turn start identifies
+    // its initial prompt unambiguously, even with later same-text steers.
+    const first = local.submittedWhileIdle ? firstPrompts.get(local.codexTurnId) : undefined
     const echo = history.find(item => item.kind === 'message' && item.role === 'user'
       && item.nativeSeq !== undefined && promptTurns.get(item.nativeSeq) === local.codexTurnId
-      && !known.has(item.id) && item.text === local.text && (item.images?.length ?? 0) === (local.images?.length ?? 0))
+      && !known.has(item.id) && item.text === local.text
+      && (first === undefined || item.nativeSeq === first)
+      && ((item.images?.length ?? 0) === (local.images?.length ?? 0) || (first !== undefined && !item.images?.length)))
     if (echo === undefined) return local
     known.add(echo.id)
     return { ...local, id: echo.id }
