@@ -26,7 +26,7 @@
 
 ## 刷新响应丢失恢复
 
-刷新成功但响应丢失时，重试旧 refresh token 会返回同一组后继凭据，Server 重启后也可恢复。恢复持续到后继再次轮换、撤销或过期，不延长任何 token 的生命周期。若恢复的 access token 已过期，可用恢复的 refresh token 再次轮换。更早的旧 token 会被拒绝，但不撤销当前有效凭据。
+刷新成功但响应丢失时，重试旧 refresh token 会返回同一组后继凭据，Server 重启后也可恢复。恢复要求旧凭据仍在有效期内，后继再次轮换、撤销或过期时也会停止恢复，不延长任何 token 的生命周期。若恢复的 access token 已过期，可用恢复的 refresh token 再次轮换。更早的旧 token 会被拒绝，但不撤销当前有效凭据。
 
 已有设备数据保持兼容。升级前已经消耗的 token 没有恢复元数据，无法恢复；已撤销或过期的凭据仍需重新登录。仅更新 Plugin 不会增加此 Server 行为。恢复元数据不保存明文 bearer token，详见 [刷新协议](../../docs/protocol.md#82-refresh)。
 
@@ -141,6 +141,8 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_MAX_UPLOAD_BYTES` | 可选的 TURN/Relay 文件传输上限（字节，1–1073741824）。留空保持插件默认额度（20 MiB，会员 100 MiB）；LAN/P2P 仍由插件限制为 1 GiB。 |
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | 可选，零明文盲唤醒 Webhook 地址；留空（默认）关闭。仅允许 `https:` 或本机回环 `http://127.0.0.1` / `http://localhost` / `http://[::1]`，禁止内嵌用户名/密码且不跟随 HTTP 重定向 |
 | `DSH_SERVER_DEVICE_PAIRING_ENABLED` | 设备扫码配对（`dsh-pairing-v1` / `fragment-ticket-v1`），默认 `1`。设为 `0` 时关闭 `/api/v1/device-pairing/*` 并不在 `/api/v1/auth/oauth/providers` 中声明配对能力 |
+| `DSH_SERVER_REFRESH_SLIDING_ENABLED` | 默认 `0`，设备凭据自首次授权起固定有效 30 天。设为 `1` 后，每次成功轮换 refresh token 都从当时起续期 30 天。过期后不能续期。被盗凭据若持续使用，可能一直有效到设备撤销或达到总期限。 |
+| `DSH_SERVER_REFRESH_MAX_LIFETIME_DAYS` | 仅开启滑动续期时可选。填入 30 至 36500 的整数（如 `365`），从本次设备授权起限制续期总天数。留空表示不限。配置变更在轮换时生效，已签发凭据的期限不会被改写。 |
 
 公网使用 HTTPS 反向代理，并将 `DSH_SERVER_PUBLIC_URL` 设为实际域名；代理需支持 `/ws/v1/connect` 的 WebSocket Upgrade，空闲超时大于 75 秒。
 
