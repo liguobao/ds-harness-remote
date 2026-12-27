@@ -603,6 +603,10 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         const method = name === 'review' ? 'review/start' : 'thread/compact/start'
         const result = record(await this.client.request(method, { threadId }, signal))
         if (result.started !== true) return reject(t.unconfirmed)
+        if (name === 'review') {
+          this.blankThreads.delete(threadId)
+          this.historyCache.invalidateThread(threadId)
+        }
         return done(name === 'review' ? t.reviewStarted : t.compactStarted)
       }
       default: return reject(t.unsupported)

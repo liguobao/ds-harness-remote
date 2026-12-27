@@ -1640,6 +1640,21 @@ describe('CodexVirtualHarness', () => {
     await target.close()
   })
 
+  it('keeps a reviewed draft subscribed when closing the workspace', async () => {
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined, { codexCommands: true })
+    const signal = new AbortController().signal
+    const workspaceId = 'codex-workspace:project:repo-project'
+    await target.selectWorkspace(workspaceId)
+    await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
+    client.request.mockResolvedValueOnce({ started: true })
+    await expect(target.invoke({
+      namespace: 'commands', method: 'execute', args: { agentId: 'codex:new_1', line: '/review', images: [] }, signal,
+    })).resolves.toMatchObject({ result: { kind: 'success' } })
+    await target.close()
+    expect(client.request).not.toHaveBeenCalledWith('thread/unsubscribe', { threadId: 'new_1' })
+  })
+
   it('opens a freshly created blank CodeX Thread with empty history and a follow snapshot', async () => {
     const client = fakeCodex()
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })

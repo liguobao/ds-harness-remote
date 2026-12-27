@@ -666,22 +666,23 @@ async function handleTurnStart(
       assertCurrent()
       throw error
     }
+    const startedTurnId = extractTurnId(result)
+    if (method !== 'turn/start' && (!isRecord(result)
+      || (method === 'review/start' && (result.reviewThreadId !== threadId || !startedTurnId)))) {
+      throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex command response.')
+    }
     finishStart(true)
     assertCurrent()
     ctx.threadLifecycle.endDraft(threadId)
-    const startedTurnId = extractTurnId(result)
     ctx.approvalsAndTurns.rememberTurnId(threadId, connectionId, startedTurnId)
     ctx.approvalsAndTurns.armTurnWatchdog(threadId)
     ctx.attention?.onSessionRunning(ctx.attentionSessionInfo(threadId))
     ctx.turnDiff?.onTurnStarted(`codex:${threadId}`, startedTurnId)
-    ctx.titles?.schedule(connectionId, threadId, params, allowedThread)
+    if (method === 'turn/start') ctx.titles?.schedule(connectionId, threadId, params, allowedThread)
     if (params.permissionPreset !== undefined) {
       await ctx.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread.cwd))
     }
     if (method !== 'turn/start') {
-      if (!isRecord(result) || (method === 'review/start' && (result.reviewThreadId !== threadId || !startedTurnId))) {
-        throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex command response.')
-      }
       return { started: true }
     }
     return result
