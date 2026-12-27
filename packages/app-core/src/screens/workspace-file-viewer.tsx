@@ -382,7 +382,7 @@ export function WorkspaceFileViewer({
         setError({
           message: e instanceof DownloadUnavailable ? t.tools.noLocalCopy
             : imageError === 'imagePreviewBytesTooLarge' ? t.chat.imagePreviewBytesTooLarge
-            : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
+            : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e, 'file'),
           retryable: !isOutsideWorkspaceError(e),
           previewUnavailable: code === WORKSPACE_PREVIEW_TOO_LARGE || code === WORKSPACE_PREVIEW_INVALID
             || code === WORKSPACE_PREVIEW_UNSUPPORTED || (kind === 'office' && isUnsupportedSessionTool(code))
@@ -471,7 +471,7 @@ export function WorkspaceFileViewer({
       if (!signal.aborted) {
         const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
         Alert.alert(iosFileActionLabel[destination], isPhotosPermissionDenied(error) ? t.tools.photosPermissionDenied
-          : code === WORKSPACE_PREVIEW_TOO_LARGE ? t.tools.downloadTooLarge : sessionToolsError(error))
+          : code === WORKSPACE_PREVIEW_TOO_LARGE ? t.tools.downloadTooLarge : sessionToolsError(error, 'file'))
       }
     } finally {
       if (shareController.current === controller) {
@@ -570,14 +570,14 @@ export function WorkspaceFileViewer({
           t.tools.download,
           typeof e === 'object' && e !== null && 'code' in e && e.code === 'workspace-preview/too-large'
             ? t.tools.downloadTooLarge
-            : sessionToolsError(e),
+            : sessionToolsError(e, 'file'),
         )
       }
     } finally {
       try {
         if (temporary?.exists) temporary.delete()
       } catch (e) {
-        if (!controller.signal.aborted) Alert.alert(t.tools.download, sessionToolsError(e))
+        if (!controller.signal.aborted) Alert.alert(t.tools.download, sessionToolsError(e, 'file'))
       }
       if (uri) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {})
       if (downloadController.current === controller) {
@@ -655,7 +655,7 @@ export function WorkspaceFileViewer({
           e instanceof VideoUnavailable ? t.tools.videoPlaybackFailed
             : typeof e === 'object' && e !== null && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
             ? t.tools.downloadTooLarge
-            : sessionToolsError(e),
+            : sessionToolsError(e, 'file'),
         )
       }
     } finally {
