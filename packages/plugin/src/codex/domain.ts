@@ -43,6 +43,7 @@ import {
   sanitizeCodexInboundParams, type CodexThreadMeta,
 } from './sanitizers.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
+import { CodexAutoTitles } from './auto-title.js'
 import { CodexWorkspaceAuthorityService } from './workspace-authority.js'
 
 export { codexBinaryCandidates, codexBinaryCandidatesAsync, MAX_BUFFERED_CODEX_FRAMES }
@@ -349,6 +350,7 @@ export class CodexRemoteDomain {
     this.peerThreads.delete(connectionId)
     if (this.peers.has(connectionId)) this.peers.delete(connectionId)
     this.peerDeviceIds.delete(connectionId)
+    await this.rpcContext.titles?.detach(connectionId)
     await this.approvalsAndTurns.detachPeer(connectionId, threadIds)
     await Promise.allSettled([...threadIds].map(threadId => this.releaseThread(threadId)))
   }
@@ -505,6 +507,12 @@ export class CodexRemoteDomain {
         return
       }
       this.available = true
+      this.rpcContext.titles = new CodexAutoTitles(
+        appServer,
+        () => this.createAppServer(binary, this.logger),
+        threadId => this.rpcContext.workspaceAuthority.readKnownThread(threadId),
+        () => this.isAvailable() && this.appServer === appServer && generation === this.lifecycleGeneration,
+      )
       this.state = 'ready'
       this.restartAttempt = 0
       this.unavailableCode = undefined
@@ -533,6 +541,7 @@ export class CodexRemoteDomain {
   }
 
   private resetLifecycleMaps(): void {
+    void this.rpcContext.titles?.close()
     this.threadMeta.clear()
     this.pendingTaskNames.clear()
     this.threadLifecycle.reset()
@@ -611,6 +620,10 @@ export class CodexRemoteDomain {
 
   private async disposeAppServer(appServer: CodexAppServerLike | undefined): Promise<void> {
     if (appServer === undefined || this.appServer !== appServer) return
+    const titles = this.rpcContext.titles
+    await titles?.close()
+    if (this.appServer !== appServer) return
+    if (this.rpcContext.titles === titles) this.rpcContext.titles = undefined
     this.unsubscribeInbound?.()
     this.unsubscribeInbound = undefined
     this.unsubscribeUnavailable?.()
@@ -745,6 +758,9 @@ export class CodexRemoteDomain {
       return
     }
     const threadId = extractThreadId(message.params)
+    if (threadId !== undefined && ['thread/name/updated', 'thread/archived', 'thread/closed'].includes(message.method)) {
+      void this.rpcContext.titles?.cancel(threadId)
+    }
     if (threadId !== undefined && (message.method === 'thread/goal/updated' || message.method === 'thread/goal/cleared')) {
       await this.handleGoalNotification(threadId, message.method, message.params, receivedAt)
       return

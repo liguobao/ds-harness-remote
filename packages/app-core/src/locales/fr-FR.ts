@@ -1159,6 +1159,11 @@ const frFR = {
     feature: "Consultez les tâches, la progression, les rapports périodiques et les discussions. Remplace Todo par défaut. Les rapports peuvent consommer des jetons supplémentaires.",
   },
   sessionActivity: {
+    editGoal: "Modifier l’objectif",
+    saveGoal: "Enregistrer l’objectif",
+    resumeGoal: "Reprendre l’objectif",
+    pauseGoal: "Suspendre l’objectif",
+    goalUpdateFailed: "L’action n’a pas abouti. Vérifiez la connexion et l’état actuel de l’objectif avant de réessayer.",
     relatedFiles: "Fichiers associés",
     todos: "À faire",
     taskChecklist: "Liste de progression des tâches",

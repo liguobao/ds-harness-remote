@@ -211,6 +211,10 @@ export class ForegroundConnectionRecovery {
       && ['P2P', 'LAN', 'TURN'].includes(this.lastMode)
     let delayMs: number
     if (hostOffline) delayMs = baseDelay * (0.5 + Math.random() * 0.5)
+    // A confirmed local network return is a fresh route, not evidence of a
+    // fleet-wide gateway outage. Keep a short stagger without resetting the
+    // retry budget or bypassing explicit Host-offline backoff.
+    else if (networkRestored && this.armed) delayMs = 500 + Math.random() * 1_000
     else if (networkRestored || (baseDelay === 0 && !fastRelay)) delayMs = 1_000 + Math.random() * 8_000
     // A fast 503 can otherwise fit several rounds into the first jitter
     // window. Keep cold connection retries short and stagger the fleet.

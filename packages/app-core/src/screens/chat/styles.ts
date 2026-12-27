@@ -346,6 +346,7 @@ export function createStyles(
     processLabelWrap: { flex: 1, minWidth: 0 },
     processLabelCapped: { maxWidth: '45%', flexShrink: 1, minWidth: 0 },
     processChevronSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+    toolGlyphSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     toolTile: {
       width: 28,
       height: 28,
@@ -357,7 +358,7 @@ export function createStyles(
       justifyContent: 'center',
       flexShrink: 0,
     },
-    processLabel: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
+    processLabel: { fontSize: 12.5, lineHeight: 17, includeFontPadding: false, textAlignVertical: 'center', fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
     processLabelActive: { color: colors.ink, fontWeight: '600' },
     processLabelPending: { color: colors.warning, fontWeight: '600' },
     processCountPill: {
@@ -394,14 +395,6 @@ export function createStyles(
       borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     processTimelineWrap: { flexDirection: 'column' },
-    processTimelineLine: {
-      position: 'absolute',
-      left: 25.5,
-      top: 2,
-      bottom: 2,
-      width: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
-    },
     processBody: { gap: 3, paddingVertical: 1 },
     streamingCursor: { width: 7, height: 14, backgroundColor: colors.ink, borderRadius: 2, marginTop: 3 },
     toolCard: {

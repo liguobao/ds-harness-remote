@@ -483,6 +483,114 @@ describe('Codex turn completion recovery (#655)', () => {
     expect(mocks.codexRequest.mock.calls.some(([method]) => method === 'turn/start' || method === 'turn/steer')).toBe(false)
   })
 
+  it('refreshes external Goals while idle and fences failed or superseded reads', async () => {
+    await runScenarios(['external', 'foreground', 'failed-initial', 'live-update', 'switch', 'failed-refresh', 'clear'].map(name => ({ name, run: async () => {
+      mocks.codexRequest.mockReset()
+      const { store, runtime } = createHarness()
+      const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+      expect(await store.getState().connectDevice(device)).toBe(true)
+      const goal = { threadId: 'thread-1', objective: 'Finish checks', status: 'paused', tokensUsed: 0 }
+      let refresh = false
+      let finish!: (value: unknown) => void
+      const pending = new Promise(resolve => { finish = resolve })
+      mocks.codexRequest.mockImplementation(async method => {
+        if (method === 'thread/read') return { thread: {
+          id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+        } }
+        if (method === 'dsh/sessionHistory') return completedHistoryPage()
+        if (method === 'model/list') return { data: [] }
+        if (method === 'thread/goal/get') {
+          if (refresh) return pending
+          if (name === 'failed-initial') throw Error('Temporary failure')
+          return { goal: name === 'failed-refresh' || name === 'clear' ? goal : null }
+        }
+        throw Error(method)
+      })
+      const session = codexSessionFixture(false, 200_000)
+      store.setState({ sessions: [session] })
+      expect(await store.getState().openSession(session)).toBe(true)
+      await vi.waitFor(() => expect(mocks.codexRequest.mock.calls.some(([method]) => method === 'thread/goal/get')).toBe(true))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      refresh = true
+      const access = { get: store.getState, set: store.setState, runtime }
+      if (name === 'foreground') await store.getState().resumeConnection()
+      else reconcileCodexSessionIfNeeded(access, store.getState().selectedSession!)
+      await vi.waitFor(() => expect(mocks.codexRequest.mock.calls.filter(([method]) => method === 'thread/goal/get')).toHaveLength(2))
+      if (name === 'live-update') store.getState().handleCodexFrame({
+        method: 'thread/goal/updated', params: { threadId: 'thread-1', goal: { ...goal, status: 'complete' } },
+      })
+      if (name === 'switch') {
+        runtime.sessionLoadGeneration++
+        store.setState({ selectedSession: { ...session, sessionId: 'codex:other' } })
+      }
+      finish(name === 'failed-refresh' ? {} : { goal: name === 'clear' ? null : { ...goal, status: 'active' } })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const projection = store.getState().selectedSession?.projections?.values?.goal
+      if (name === 'switch') expect(projection).toBeUndefined()
+      else if (name === 'clear') expect(projection).toBeNull()
+      else expect(projection).toMatchObject({ goal: { phase: name === 'live-update' ? 'complete' : name === 'failed-refresh' ? 'paused' : 'active' } })
+      expect(mocks.codexRequest.mock.calls.some(([method]) => ['thread/goal/set', 'turn/start', 'turn/steer'].includes(method))).toBe(false)
+      await runtime.closeActiveCodexStream()
+    } })))
+  })
+
+  it('routes explicit goal controls once and fences offline, busy and superseded actions', async () => {
+    await runScenarios(['edit', 'resume', 'pause', 'offline', 'not-ready', 'busy', 'wrong-session', 'empty', 'failure', 'switch', 'live'].map(name => ({ name, run: async () => {
+      mocks.codexRequest.mockReset()
+      const { store, runtime } = createHarness()
+      const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+      expect(await store.getState().connectDevice(device)).toBe(true)
+      const goal = { threadId: 'thread-1', objective: 'Original', status: 'blocked', tokensUsed: 0 }
+      let finish!: (value: unknown) => void
+      const pending = new Promise(resolve => { finish = resolve })
+      mocks.codexRequest.mockImplementation(async (method, params) => {
+        if (method === 'thread/read') return { thread: {
+          id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+        } }
+        if (method === 'dsh/sessionHistory') return completedHistoryPage()
+        if (method === 'model/list') return { data: [] }
+        if (method === 'thread/goal/get') return { goal }
+        if (method === 'thread/goal/set') {
+          if (name === 'failure') throw Error('Unconfirmed')
+          if (name === 'switch' || name === 'live') return pending
+          return { goal: { ...goal, ...params as object } }
+        }
+        throw Error(method)
+      })
+      const session = codexSessionFixture(false, 200_000)
+      store.setState({ sessions: [session] })
+      expect(await store.getState().openSession(session)).toBe(true)
+      await vi.waitFor(() => expect(runtime.activeCodexTimeline?.session.goal).toEqual(goal))
+      if (name === 'offline') store.setState({ connection: disconnected })
+      if (name === 'not-ready') store.setState({ codexReadySessionId: undefined })
+      if (name === 'busy') store.setState({ busyAction: 'command' })
+      const update = name === 'edit' ? { objective: 'resume' }
+        : name === 'empty' ? { objective: '   ' } : { status: name === 'pause' ? 'paused' as const : 'active' as const }
+      const action = store.getState().updateCodexGoal(name === 'wrong-session' ? 'codex:other' : session.sessionId, update)
+      if (name === 'switch' || name === 'live') {
+        expect(await store.getState().updateCodexGoal(session.sessionId, { status: 'active' })).toBe(false)
+        if (name === 'switch') {
+          runtime.sessionLoadGeneration++
+          // Even returning to the same thread must not accept the old response.
+        } else store.getState().handleCodexFrame({
+          method: 'thread/goal/updated', params: { threadId: 'thread-1', goal: { ...goal, status: 'complete' } },
+        })
+        finish({ goal: { ...goal, status: 'active' } })
+      }
+      const result = await action
+      const rejected = ['offline', 'not-ready', 'busy', 'wrong-session', 'empty'].includes(name)
+      expect(mocks.codexRequest.mock.calls.filter(([method]) => method === 'thread/goal/set')).toHaveLength(rejected ? 0 : 1)
+      if (rejected || name === 'failure') expect(result).toBe(false)
+      if (name === 'edit') {
+        expect(mocks.codexRequest).toHaveBeenCalledWith('thread/goal/set', { threadId: 'thread-1', objective: 'resume', origin: 'user' })
+        expect(runtime.activeCodexTimeline?.session.goal?.objective).toBe('resume')
+      } else expect(runtime.activeCodexTimeline?.session.goal?.status).toBe(name === 'live' ? 'complete'
+        : rejected || name === 'failure' || name === 'switch' ? 'blocked' : name === 'pause' ? 'paused' : 'active')
+      expect(mocks.codexRequest.mock.calls.some(([method]) => ['turn/start', 'turn/steer', 'thread/goal/clear'].includes(method))).toBe(false)
+      await runtime.closeActiveCodexStream()
+    } })))
+  })
+
   it('automatically reopens a session selected while disconnected/connecting once connectDevice finishes', async () => {
     const { store, runtime } = createHarness()
     const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
@@ -550,7 +658,9 @@ describe('Codex turn completion recovery (#655)', () => {
     const read = () => reconcileActiveCodexSession({ get: store.getState, set: store.setState, runtime }, target, runtime.connectionGeneration)
     const older = Promise.withResolvers<ReturnType<typeof completedHistoryPage>>()
     const newer = Promise.withResolvers<ReturnType<typeof completedHistoryPage>>()
-    mocks.codexRequest.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const historyReads = [older, newer]
+    mocks.codexRequest.mockImplementation(async method =>
+      method === 'dsh/sessionHistory' ? historyReads.shift()!.promise : {})
     const first = read()
     const second = read()
     older.resolve(completedHistoryPage('outdated'))
@@ -564,7 +674,10 @@ describe('Codex turn completion recovery (#655)', () => {
     const target = codexSessionFixture(true, 200_000)
     const windows = [createHarness(), createHarness()]
     const reads = windows.map(() => Promise.withResolvers<ReturnType<typeof completedHistoryPage>>())
-    const pending = windows.map(({ store, runtime }, index) => {
+    const historyReads = [...reads]
+    mocks.codexRequest.mockImplementation(async method =>
+      method === 'dsh/sessionHistory' ? historyReads.shift()!.promise : {})
+    const pending = windows.map(({ store, runtime }) => {
       runtime.activeCodexStream = { streamId: 'stream', close: async () => undefined } as CodexStream
       store.setState({
         connection: { ...disconnected, phase: 'connected' }, selectedSession: target, sessions: [target],
@@ -573,7 +686,6 @@ describe('Codex turn completion recovery (#655)', () => {
           createdAt: 1, nativeSeq: 2, text: 'partial', turnEnd: { time: 1_764_300_003_000, reason: 'stopped' },
         }] },
       })
-      mocks.codexRequest.mockReturnValueOnce(reads[index]!.promise)
       return reconcileActiveCodexSession({ get: store.getState, set: store.setState, runtime }, target, runtime.connectionGeneration)
     })
     windows[0]!.runtime.connectionGeneration++

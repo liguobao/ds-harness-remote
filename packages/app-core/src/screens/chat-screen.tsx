@@ -30,6 +30,7 @@ import {
   resolveSwipeStartX,
   shouldCommitDrawerOpen,
   shouldStartSwipeRightToOpen,
+  shouldTranslateOverlayChat,
 } from '../lib/gesture-swipe-rules'
 import { isAndroidModalVisible, useAndroidModalBack } from '../ui/android-modal-back'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
@@ -846,7 +847,8 @@ export function ChatScreen({
               style={[
                 styles.splitRoot,
                 splitNav && styles.splitRootWide,
-                !splitNav && { transform: [{ translateX: chatTranslateX }] },
+                shouldTranslateOverlayChat(splitNav, sessionsOpen, drawerDraggingOpen)
+                  && { transform: [{ translateX: chatTranslateX }] },
               ]}
               pointerEvents={sessionsOpen && !splitNav ? 'none' : 'auto'}
               accessibilityElementsHidden={sessionsOpen && !splitNav}
@@ -2896,11 +2898,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
           ListEmptyComponent={approval !== undefined ? null : busy === `session:${session.sessionId}`
             ? <View style={{ padding: spacing.xl }}><ActivityIndicator size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
-          ListFooterComponent={replyActive && (stopping || modelRetry !== undefined) ? (
+          ListFooterComponent={replyActive ? (
             <ReplyStatusBanner
-              label={stopping || modelRetry === undefined
+              label={stopping
                 ? strings.chat.stopping
-                : strings.chat.modelRetry(modelRetry)}
+                : modelRetry !== undefined ? strings.chat.modelRetry(modelRetry)
+                : strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).generating]}
               stopping={stopping}
             />
           ) : undefined}

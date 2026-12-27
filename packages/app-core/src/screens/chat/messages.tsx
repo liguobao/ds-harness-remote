@@ -1117,7 +1117,7 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         ]}
         pressedStyle={styles.reasoningHeaderPressed}
       >
-        <View style={styles.toolTile}>
+        <View style={styles.toolGlyphSlot}>
           <ToolLeadingGlyph
             state={groupState}
             archetype={focusSemantic?.archetype}
@@ -1184,7 +1184,6 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         {scrollItems.length > 0 && (
           <View style={styles.processBody}>
             <View style={styles.processTimelineWrap}>
-              <View pointerEvents="none" style={styles.processTimelineLine} />
               {scrollItems.map(item => item.kind === 'message' && item.role === 'assistant' && !hasVisibleMessageText(item.text) && !item.images?.length
                 ? <ActivityReasoningRow key={item.id} item={item} />
                 : <ChatItemView key={item.id} item={item} compact={item.kind === 'tool'} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
@@ -1781,7 +1780,7 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
         style={styles.toolRow}
         pressedStyle={hasDetail ? styles.toolRowPressed : undefined}
       >
-        <View style={styles.toolTile}>
+        <View style={styles.toolGlyphSlot}>
           <ToolLeadingGlyph
             state={item.state}
             archetype={semantic.archetype}

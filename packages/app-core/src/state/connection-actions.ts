@@ -422,7 +422,6 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         } else if (
           selected?.backend === 'codex'
           && runtime.activeCodexStream !== undefined
-          && (selected.running || runtime.activeCodexTimeline?.activeTurnId !== undefined)
           && !get().busyAction?.startsWith('session:')
           && get().busyAction !== 'send-message'
         ) {

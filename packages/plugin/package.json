@@ -85,7 +85,7 @@
     "@deepseek-ai/schemastery": "3.21.0",
     "qrcode": "^1.5.4",
     "zod": "^4.6.7",
-    "ws": "^8.21.3",
+    "ws": "^8.23.0",
     "@xterm/headless": "6.0.0",
     "@xterm/addon-serialize": "0.14.0"
   },
