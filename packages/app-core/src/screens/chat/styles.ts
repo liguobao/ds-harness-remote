@@ -358,7 +358,7 @@ export function createStyles(
       justifyContent: 'center',
       flexShrink: 0,
     },
-    processLabel: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
+    processLabel: { fontSize: 12.5, lineHeight: 17, includeFontPadding: false, textAlignVertical: 'center', fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
     processLabelActive: { color: colors.ink, fontWeight: '600' },
     processLabelPending: { color: colors.warning, fontWeight: '600' },
     processCountPill: {
