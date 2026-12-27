@@ -165,6 +165,25 @@ describe('CodexVirtualHarness', () => {
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
     await target.selectWorkspace('codex-workspace:project:repo-project')
     const result = await target.dispatch('workspace/list', { args: {} }, new AbortController().signal)
+    const controller = new AbortController()
+    const stream = await target.open('workspace/follow', { args: {} }, controller.signal)
+    const iterator = stream[Symbol.asyncIterator]()
+    const baseline = await iterator.next()
+    expect(baseline.value).toMatchObject({ type: 'baseline', value: {
+      items: [{
+        workspaceId: 'codex-workspace:project:repo-project',
+        defaultEnvironmentId: 'codex-workspace:project:repo-project:environment',
+        sessionIds: ['codex:thr_1'],
+      }],
+      environments: [{
+        environmentId: 'codex-workspace:project:repo-project:environment',
+        resources: [{ kind: 'dir', path: '/workspace/repo' }],
+        createdAt: expect.any(String), updatedAt: expect.any(String),
+      }],
+    } })
+    expect(result).toMatchObject({ ok: true, value: (baseline.value as { value: unknown }).value })
+    controller.abort()
+    await expect(iterator.next()).resolves.toMatchObject({ done: true })
     expect(result).toMatchObject({ ok: true, value: { items: [
       { workspaceId: 'codex-workspace:project:repo-project', sessionIds: ['codex:thr_1'] },
     ] } })

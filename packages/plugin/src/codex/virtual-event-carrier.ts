@@ -1,5 +1,5 @@
 import type { CatalogState } from './virtual-catalog.js'
-import { nativeVisibleWorkspaces, nativeWorkspace } from './virtual-catalog.js'
+import { nativeVisibleWorkspaces, nativeWorkspace, nativeEnvironment } from './virtual-catalog.js'
 import type { PendingApproval } from './virtual-contract.js'
 import {
   AsyncValueQueue,
@@ -35,6 +35,7 @@ export class CodexEventCarrier {
       type: 'baseline',
       value: {
         items: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(nativeWorkspace),
+        environments: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(nativeEnvironment),
         archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id),
         pinnedSessionIds: [],
       },

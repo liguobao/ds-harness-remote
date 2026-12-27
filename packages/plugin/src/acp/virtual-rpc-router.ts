@@ -1,7 +1,7 @@
 import { ACP_TOOL_CALL_ENDPOINTS } from '@ds-harness-remote/protocol'
 import type { RemoteTypertGatewayTarget, TypertRpcResult } from '../typert-gateway-contract.js'
 import type { AcpCatalogBackend, AcpVirtualWorkspaceView } from './virtual-catalog.js'
-import { modelCatalog, nativeWorkspace } from './virtual-catalog.js'
+import { modelCatalog, nativeWorkspace, nativeEnvironment } from './virtual-catalog.js'
 import type { AcpClientLike, AcpSessionState, JsonRecord } from './virtual-contract.js'
 import {
   acpPermissionCatalog,
@@ -141,6 +141,7 @@ export const ACP_VIRTUAL_RPC_HANDLERS: Readonly<Record<string, AcpRpcHandler>> =
   // Workspace management
   'workspace/list': ctx => success({
     items: ctx.workspaceSessions.visibleWorkspaces().map(nativeWorkspace),
+    environments: ctx.workspaceSessions.visibleWorkspaces().map(nativeEnvironment),
     archivedSessionIds: [...ctx.archivedSessionIds],
     pinnedSessionIds: [...ctx.pinnedSessionIds],
   }),
