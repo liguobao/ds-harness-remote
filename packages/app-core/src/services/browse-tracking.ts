@@ -2,7 +2,7 @@ import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import { resolveSessionDisplayTitle, resolveSubagentRosterTitle } from '../screens/session-title'
 import { AppState, Platform } from 'react-native'
-import { deriveLegacyAttentionItems, useAttentionStore } from '../state/attention-store'
+import { deriveLegacyAttentionItems, selectViewingUnreadItemIds, useAttentionStore } from '../state/attention-store'
 import { isBareSessionId } from '../state/attention-text'
 import { useBotTeamStore } from '../state/bot-store'
 import { useAppStore } from '../state/store'
@@ -320,6 +320,25 @@ export function startBrowseTracking(): () => void {
       ? useBotTeamStore.getState().session?.sessionId ?? selected?.sessionId
       : selected?.sessionId
 
+    // Viewing a session marks its finished turns read: this covers a turn
+    // that completes while the user is watching it, and opening the session
+    // from the drawer or any other entry point (the selected session just
+    // changed). The AppState gate keeps a background restore of the selected
+    // session from clearing unread items the user has not actually seen.
+    if (AppState.currentState === 'active' && activeSessionId !== undefined) {
+      const viewingUnreadIds = selectViewingUnreadItemIds(latestAttention.items, {
+        sessionId: activeSessionId,
+        mode: activeMode,
+      })
+      if (viewingUnreadIds.length > 0) {
+        void latestAttention.ackUnread(viewingUnreadIds)
+      }
+    }
+    // ackUnread updates the store synchronously (optimistic removal), but
+    // the attention subscription's re-observe is swallowed by the observing
+    // gate above — re-read so liveSurface counts reflect the ack immediately.
+    const refreshedAttention = useAttentionStore.getState()
+
     void liveSurface.sync({
       hostId: device.deviceId,
       hostName: device.name,
@@ -331,7 +350,7 @@ export function startBrowseTracking(): () => void {
       localRunningItem: () => {
         const sessions = state.sessions.filter(session =>
           state.sessionLifecycles?.[session.sessionId]?.running === true
-          && !latestAttention.items.some(item => item.sessionId === session.sessionId))
+          && !refreshedAttention.items.some(item => item.sessionId === session.sessionId))
         if (!sessions.length) return undefined
         const runningItems = deriveLegacyAttentionItems({ sessions, sessionLifecycles: state.sessionLifecycles })
         return runningItems.find(item => item.sessionId === activeSessionId) ?? runningItems[0]
@@ -355,10 +374,10 @@ export function startBrowseTracking(): () => void {
         if (title !== undefined && title.length > 0 && !isBareSessionId(title, item.sessionId)) return title
         return resolveSubagentRosterTitle(session, state.sessions)
       },
-      items: latestAttention.items,
+      items: refreshedAttention.items,
       workspaces: state.workspaces,
-      digest: latestAttention.digest,
-      shouldNotifyItem: latestAttention.supported
+      digest: refreshedAttention.digest,
+      shouldNotifyItem: refreshedAttention.supported
         ? undefined
         : item => item.mode === 'bot' || watchedSessions.has(item.sessionId),
     })

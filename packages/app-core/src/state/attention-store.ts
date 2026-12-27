@@ -20,6 +20,7 @@ import {
   selectAttentionCounts,
   selectAttentionGroups,
   selectCrossHostAttentionCounts,
+  selectViewingUnreadItemIds,
   totalAttentionDigestCount,
   type AttentionCounts,
   type AttentionGroups,
@@ -38,6 +39,7 @@ export {
   selectAttentionCounts,
   selectAttentionGroups,
   selectCrossHostAttentionCounts,
+  selectViewingUnreadItemIds,
   totalAttentionDigestCount,
   type AttentionCounts,
   type AttentionGroups,
@@ -377,21 +379,40 @@ export const useAttentionStore = create<AttentionStoreState>((set, get) => ({
   syncLegacyFallback(sources: LegacyAttentionSources) {
     const state = get()
     if (state.supported || state.loading) return
-    const ackedSet = new Set<string>(state.localAckedIds)
+    const localAcked = new Set<string>(state.localAckedIds)
+    const ackedSet = new Set<string>(localAcked)
     if (sources.ackedIds !== undefined) {
       for (const id of sources.ackedIds) ackedSet.add(id)
+    }
+    // Legacy completed/failed item ids are static per session, so an acked id
+    // would suppress that session's unread items forever. Once a session is
+    // running again (a new turn), drop its legacy finished ids so the next
+    // finished turn can surface as unread again.
+    let ackedPruned = false
+    for (const session of sources.sessions ?? []) {
+      const running = Boolean(sources.sessionLifecycles?.[session.sessionId]?.running ?? session.running)
+      if (!running) continue
+      for (const prefix of ['legacy:completed:', 'legacy:failed:']) {
+        const legacyId = `${prefix}${session.sessionId}`
+        ackedSet.delete(legacyId)
+        if (localAcked.delete(legacyId)) ackedPruned = true
+      }
     }
     const nextItems = deriveLegacyAttentionItems({
       ...sources,
       ackedIds: ackedSet,
     })
-    if (itemsEqual(state.items, nextItems) && state.digest !== null) return
+    if (itemsEqual(state.items, nextItems) && state.digest !== null) {
+      if (ackedPruned) set({ localAckedIds: [...localAcked] })
+      return
+    }
     const nextRevision = state.revision + 1
     const nextDigest = deriveAttentionDigest(nextItems, nextRevision, sources.now)
     set(current => ({
       items: nextItems,
       digest: nextDigest,
       revision: nextRevision,
+      ...(ackedPruned ? { localAckedIds: [...localAcked] } : {}),
       ...(current.hostId !== undefined
         ? {
             cachedByHost: withHostCache(current.cachedByHost, {
