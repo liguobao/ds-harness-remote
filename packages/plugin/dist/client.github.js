@@ -8575,6 +8575,29 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/codex-command-locale.ts
+  init_page_globals();
+  function followCodexLocale(locale, status, send) {
+    let applied, sending = !1, disposed = !1, current = () => status.getSnapshot()?.backend === "codex" ? locale.getLocale().active : void 0, sync = () => {
+      if (disposed || sending) return;
+      let language = current();
+      if (!language) {
+        applied = void 0;
+        return;
+      }
+      language !== applied && (sending = !0, send(language).then(() => {
+        applied = language;
+      }, () => {
+        applied = void 0;
+      }).finally(() => {
+        sending = !1, !disposed && current() !== language && sync();
+      }));
+    }, offStatus = status.subscribe(sync), offLocale = locale.subscribe?.(sync);
+    return sync(), () => {
+      disposed = !0, offLocale?.(), offStatus();
+    };
+  }
+
   // packages/plugin/src/client/workspaces.ts
   init_page_globals();
 
@@ -11587,7 +11610,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             console.warn("ds-harness-remote: status event stream unavailable, polling status instead:", reason);
           }
         });
-        ctx.inject(["fileUpload"], (uploadContext) => {
+        isHostcTunnel || ctx.effect(
+          () => followCodexLocale(ctx.locale, statusFeed, (locale) => control("codex.commands.locale", { locale })),
+          "ds-harness-remote: Codex command language"
+        ), ctx.inject(["fileUpload"], (uploadContext) => {
           let service = uploadContext.get("fileUpload");
           service === void 0 || isHostcTunnel || typeof originalPluginFetch != "function" || uploadContext.effect(
             () => installRemoteUploadCarrier(service, statusFeed, originalPluginFetch.bind(page), pageDocument.baseURI, t),

@@ -272,6 +272,7 @@ describe('capability constants', () => {
       'codex.appserver.v1',
       'codex.appserver.transfer.v1',
       'codex.project.manage.v1',
+      'codex.commands.v1',
       'plugin.route.v1',
       'plugin.stream.v1',
       'agent.backends.v1',

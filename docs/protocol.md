@@ -1754,10 +1754,14 @@ Android Client 可在相同 capability 探测后直接消费该 `codex.app.*` ca
 `codex.app.call` envelope 为 `{ "method": string, "params": unknown }`，但它不是通用 JSON-RPC
 代理。Host 编译期 allowlist 仅包含 `account/read`、`model/list`、`project/list`、`project/create`、`project/update`、`project/move`、`project/delete`、`thread/list`、
 `thread/read`、`dsh/sessionHistory`、`dsh/directoryList`、`thread/start`、`thread/resume`、`thread/fork`、
-`thread/name/set`、`thread/goal/get|set|clear`、`thread/archive`、`thread/unarchive`、`thread/unsubscribe`、`turn/start`、
+`thread/compact/start`、`review/start`、`dsh/skills`、`thread/name/set`、`thread/goal/get|set|clear`、`thread/archive`、`thread/unarchive`、`thread/unsubscribe`、`turn/start`、
 `turn/steer` 与 `turn/interrupt`，且每个 params 都必须通过严格 schema。`thread/delete`、
 `thread/shellCommand`、`thread/inject_items`、`thread/rollback`、background terminal、
 `command/*`、`process/*`、`config/*`、登录写接口和未显式列出的实验 API 一律返回 `METHOD_NOT_ALLOWED`。
+
+Host 通过 `codex.commands.v1` 声明压缩、审查和技能查询能力。三种请求都只接受已授权的 `{ threadId }`。
+压缩和审查复用启动 Turn 的审批、归属和并发检查，仅返回 `{ started: true }`，不代表操作已完成。
+审查固定在当前线程检查未提交改动。技能查询由 Host 绑定工作目录，返回 `{ names: string[], truncated: boolean }`，最多 200 个已启用的技能名。
 
 Host 通过 `codex.project.manage.v1` 声明项目管理能力。重命名仅接受 projectId 和 name，排序接受 projectId 和 beforeProjectId（null 表示末尾），移除仅接受 projectId。源项目和排序目标均须在 Host 可见项目列表内。
 

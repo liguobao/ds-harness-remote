@@ -26,6 +26,7 @@ export const HOST_CAPABILITIES = [
   'codex.appserver.v1',
   'codex.appserver.transfer.v1',
   'codex.project.manage.v1',
+  'codex.commands.v1',
   'agent.acp.v1',
   'agent.acp.transfer.v1',
 ] as const

@@ -1,3 +1,4 @@
+import type { CommandMessages } from './command-locale.js'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import { projectCodexModel } from '@ds-harness-remote/client-core'
 import type { HarnessSessionGeneration } from '../harness-version.js'
@@ -49,6 +50,7 @@ export interface CodexLiveProjectionContext {
   readonly follows: Set<FollowState>
   readonly sessionTitle: (sessionId: string) => string | null
   readonly modelSelection: (sessionId: string, directory?: CodexModelDirectory) => CodexModelSelection
+  readonly commandMessages: CommandMessages
   readonly permissionSelection: (sessionId: string) => CodexPermissionPreset | undefined
   readonly sessionGeneration: HarnessSessionGeneration
   readonly client: CodexClientLike
@@ -176,7 +178,7 @@ export class CodexLiveProjection {
           title: this.context.sessionTitle(sessionId),
           sessionListMetadata: { blank: history.cursor < 0, lastPromptAt: null },
           modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory)),
-          permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId)),
+          permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId), this.context.commandMessages),
           imageLimits: codexImageLimitsProjection(),
           ...usageProjectionValues(this.context.usageState(sessionId)),
         },

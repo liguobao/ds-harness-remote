@@ -81,6 +81,110 @@ describe('CodexVirtualHarness', () => {
     await target.close()
   })
 
+  it('invalidates localized catalogs without changing presets, command identities or host state', async () => {
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined,
+      { codexCommands: true })
+    const controller = new AbortController()
+    const args = { agentId: 'codex:thr_1' }
+    const catalog = () => target.invoke({ namespace: 'commands', method: 'list', args }) as Promise<Array<{ name: string; description: string }>>
+    const options = () => target.invoke({ namespace: 'permissionPresets', method: 'catalog', args: {} }) as Promise<{
+      options: Array<{ value: string; description: string }>
+    }>
+    try {
+      const events = (await target.open('$events', { args: {} }, controller.signal))[Symbol.asyncIterator]()
+      await events.next()
+      const baseline = await catalog()
+      const presets = await options()
+      client.request.mockClear()
+      const descriptions = new Set<string>()
+      await runScenarios(['zh-CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt_BR', 'uk', 'en'].map(locale => ({
+        name: locale,
+        run: async () => {
+          target.setCommandLocale(locale)
+          target.setCommandLocale(locale)
+          await expect(events.next()).resolves.toMatchObject({ value: { event: 'commands/change' } })
+          await expect(events.next()).resolves.toMatchObject({ value: { event: 'permission-presets/catalog-changed' } })
+          const commands = await catalog()
+          expect(commands.map(row => row.name)).toEqual(baseline.map(row => row.name))
+          descriptions.add(commands.find(row => row.name === 'review')!.description)
+          const current = await options()
+          expect(current.options.map(row => row.value)).toEqual(presets.options.map(row => row.value))
+          if (locale !== 'en') expect(current).not.toEqual(presets)
+        },
+      })))
+      expect(descriptions.size).toBe(9)
+      target.setCommandLocale('xx')
+      expect(await catalog()).toEqual(baseline)
+      expect(client.request).not.toHaveBeenCalled()
+    } finally { controller.abort(); await target.close() }
+  })
+
+  it('routes virtual commands to the selected thread and shows results only on its live feed', async () => {
+    const client = fakeCodex()
+    const original = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method, params, signal) => {
+      if (method === 'thread/goal/get') return { goal: null }
+      if (method === 'thread/goal/clear') return { cleared: true }
+      if (method === 'thread/goal/set') return { goal: {
+        threadId: 'thr_1', objective: 'check', status: 'active', tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 1,
+      } }
+      if (method === 'thread/fork') return { thread: codexThread('forked', '/workspace/repo', 'Fork') }
+      if (method === 'review/start' || method === 'thread/compact/start') return { started: true }
+      if (method === 'dsh/skills') return { names: ['test-skill'] }
+      return original(method, params, signal)
+    })
+    const diff = vi.fn(async () => ({
+      isGitRepo: true, scope: 'all', diff: '+example', bytes: 8, lines: 1, additions: 1, deletions: 0,
+      isBinary: false, truncated: false,
+    }))
+    const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined,
+      { codexCommands: true, diff })
+    const agentId = 'codex:thr_1'
+    const signal = new AbortController().signal
+    const execute = (line: string, images: unknown[] = []) => target.invoke({
+      namespace: 'commands', method: 'execute', args: { agentId, line, images }, signal,
+    })
+    try {
+      const stream = (await target.open('session/follow', {
+        args: { request: { address: { kind: 'session', sessionId: agentId } } },
+      }, signal))[Symbol.asyncIterator]()
+      await stream.next()
+      await expect(execute('/diff')).resolves.toMatchObject({ result: { kind: 'success', text: expect.stringContaining('+example') } })
+      expect(diff).toHaveBeenCalledWith(agentId, signal)
+      await expect(stream.next()).resolves.toMatchObject({ value: { event: { type: 'command/run', data: { name: 'diff' } } } })
+      await expect(stream.next()).resolves.toMatchObject({ value: { event: { type: 'command/done', data: { kind: 'success' } } } })
+      client.request.mockClear()
+      await expect(execute('/review', [{}])).resolves.toMatchObject({ result: { kind: 'error' } })
+      await expect(execute('/compact extra')).resolves.toMatchObject({ result: { kind: 'error' } })
+      await expect(execute('/unknown')).resolves.toBeUndefined()
+      expect(client.request).not.toHaveBeenCalled()
+      const cases: Array<[string, string, Record<string, unknown>]> = [
+        ['/status', 'thread/read', { includeTurns: false }],
+        ['/目标', 'thread/goal/get', {}],
+        ['/goal check', 'thread/goal/set', { objective: 'check', origin: 'user' }],
+        ['/goal pause', 'thread/goal/set', { status: 'paused', origin: 'user' }],
+        ['/goal resume', 'thread/goal/set', { status: 'active', origin: 'user' }],
+        ['/goal clear', 'thread/goal/clear', { origin: 'user' }],
+        ['/skills', 'dsh/skills', {}],
+        ['/压缩', 'thread/compact/start', {}],
+        ['/review', 'review/start', {}],
+        ['/权限 完全权限', 'thread/resume', { permissionPreset: 'danger-full-access' }],
+        ['/fork', 'thread/fork', {}],
+      ]
+      await runScenarios(cases.map(([line, method, params]) => ({
+        name: line,
+        run: async () => {
+          client.request.mockClear()
+          await expect(execute(line)).resolves.toMatchObject({ result: { kind: 'success' } })
+          expect(client.request.mock.calls.filter(([name]) => name === method)).toEqual([
+            [method, { threadId: 'thr_1', ...params }, signal],
+          ])
+        },
+      })))
+    } finally { await target.close() }
+  })
+
   it('switches the native Session permission projection between workspace and Full access', async () => {
     const client = fakeCodex()
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
@@ -105,7 +209,12 @@ describe('CodexVirtualHarness', () => {
     })).resolves.toMatchObject({ result: { kind: 'error' } })
     expect(client.request).not.toHaveBeenCalled()
     await expect(target.invoke({ namespace: 'commands', method: 'list', args: { agentId: 'codex:thr_1' } }))
-      .resolves.toEqual([expect.objectContaining({ name: 'permission' })])
+      .resolves.toEqual([
+        expect.objectContaining({ name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets' }),
+        expect.objectContaining({ name: 'status' }),
+        expect.objectContaining({ name: 'fork' }),
+        expect.objectContaining({ name: 'goal', definitionId: '@deepseek-ai/dsh-command-goal' }),
+      ])
     await runScenarios(['submittedAttachments', 'attachments', 'images'].map(field => ({
       name: field,
       run: async () => {

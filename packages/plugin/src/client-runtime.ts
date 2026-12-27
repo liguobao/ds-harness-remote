@@ -229,6 +229,7 @@ export class ClientModeRuntime {
   private connected?: ConnectedRemote
   private readonly attentionFollow: ClientAttentionFollow
   private pendingWorkspaceSelection?: RemoteWorkspaceSelection
+  private codexCommandLocale = 'en'
   private codexVirtual?: CodexVirtualHarness
   private codexVirtualSelection?: { targetDeviceId: string; workspaceId: string }
   private readonly codexOpenedSessions = new Map<string, string>()
@@ -567,6 +568,10 @@ export class ClientModeRuntime {
       listRemoteWorkspaces: (...args) => owner.listRemoteWorkspaces(...args),
       listCodexWorkspaces: (...args) => owner.listCodexWorkspaces(...args),
       openRemoteWorkspace: (...args) => owner.openRemoteWorkspace(...args),
+      setCodexCommandLocale: locale => {
+        owner.codexCommandLocale = locale
+        owner.codexVirtual?.setCommandLocale(locale)
+      },
       openCodexWorkspace: (...args) => owner.openCodexWorkspace(...args),
       createCodexWorkspace: (...args) => owner.createCodexWorkspace(...args),
       listCursorWorkspaces: (...args) => owner.listCursorWorkspaces(...args),
@@ -1148,7 +1153,7 @@ export class ClientModeRuntime {
     const virtual = CodexVirtualHarness.remote(remote.client, {
       deviceId: remote.target.deviceId,
       name: remote.target.name,
-    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId))
+    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId), remote.features)
     try {
       let workspace: CodexVirtualWorkspaceView
       try {
@@ -1165,6 +1170,7 @@ export class ClientModeRuntime {
       const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId])
       const preferredSessionId = await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey))
       assertCurrent()
+      virtual.setCommandLocale(this.codexCommandLocale)
       this.codexVirtual = virtual
       this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId }
       this.selectVirtualTarget(virtual, remote)

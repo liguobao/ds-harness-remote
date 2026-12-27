@@ -10149,8 +10149,8 @@ function negotiateRemoteCodecs(localCodecs, remoteMedia) {
     }
     if (existCodec?.name.toLowerCase() === "rtx") {
       const params = codecParametersFromString(existCodec.parameters ?? "");
-      const pt = params["apt"];
-      const origin = remoteMedia.rtp.codecs.find((c) => c.payloadType === pt);
+      const pt2 = params["apt"];
+      const origin = remoteMedia.rtp.codecs.find((c) => c.payloadType === pt2);
       if (!origin) {
         return false;
       }
@@ -26840,7 +26840,7 @@ var init_lib = __esm({
           if (!currentMedia.dtlsParams.role) {
             currentMedia.dtlsParams = void 0;
           }
-          const findCodec = (pt) => currentMedia.rtp.codecs.find((v) => v.payloadType === pt);
+          const findCodec = (pt2) => currentMedia.rtp.codecs.find((v) => v.payloadType === pt2);
           mediaLines.slice(1).forEach((line) => {
             if (line.startsWith("a=")) {
               const [attr, value] = parseAttr(line);
@@ -74316,9 +74316,9 @@ var chachaPoly = /* @__PURE__ */ (() => {
     },
     encryptInPlace(key, nonce, ad, inOut, plaintextLen) {
       const sub = inOut.subarray(0, plaintextLen + tagLen);
-      const pt = inOut.subarray(0, plaintextLen);
+      const pt2 = inOut.subarray(0, plaintextLen);
       try {
-        const ct = chacha20poly1305(key, chachaNonce(nonce), ad).encrypt(pt);
+        const ct = chacha20poly1305(key, chachaNonce(nonce), ad).encrypt(pt2);
         sub.set(ct);
         return ct.length;
       } catch (e) {
@@ -74327,8 +74327,8 @@ var chachaPoly = /* @__PURE__ */ (() => {
     },
     decrypt(key, nonce, ad, ciphertext, out) {
       try {
-        const pt = chacha20poly1305(key, chachaNonce(nonce), ad).decrypt(ciphertext);
-        out.set(pt);
+        const pt2 = chacha20poly1305(key, chachaNonce(nonce), ad).decrypt(ciphertext);
+        out.set(pt2);
       } catch (e) {
         throw asErr(e, "Decrypt");
       }
@@ -74336,9 +74336,9 @@ var chachaPoly = /* @__PURE__ */ (() => {
     decryptInPlace(key, nonce, ad, inOut, ciphertextLen) {
       const sub = inOut.subarray(0, ciphertextLen);
       try {
-        const pt = chacha20poly1305(key, chachaNonce(nonce), ad).decrypt(sub);
-        inOut.set(pt);
-        return pt.length;
+        const pt2 = chacha20poly1305(key, chachaNonce(nonce), ad).decrypt(sub);
+        inOut.set(pt2);
+        return pt2.length;
       } catch (e) {
         throw asErr(e, "Decrypt");
       }
@@ -89492,6 +89492,8 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     remoteGateway,
     ...sessionFormat === void 0 ? {} : { sessionFormat },
     codex,
+    ...codex && capabilities.has("codex.commands.v1") ? { codexCommands: true } : {},
+    ...codex && capabilities.has(WORKSPACE_GIT_CAPABILITY) ? { workspaceGit: true } : {},
     cursor: cursor3,
     antigravity,
     ...pi ? { pi: true } : {},
@@ -91689,6 +91691,14 @@ function buildWorkspaceHandlers(context) {
 }
 function buildCodexHandlers(context) {
   return [
+    ["codex.commands.locale", (payload) => {
+      const { locale } = record4(payload);
+      if (typeof locale !== "string" || !/^[a-zA-Z]{2,8}(?:[-_][a-zA-Z0-9]{1,8}){0,4}$/u.test(locale)) {
+        throw new ClientModeError("INVALID_MESSAGE", "Invalid locale.");
+      }
+      context.setCodexCommandLocale(locale);
+      return {};
+    }],
     ["codex.workspaces.list", (payload, signal) => {
       const value = record4(payload);
       if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
@@ -91914,12 +91924,968 @@ function remoteWorkspaceTitle(path) {
   return normalized.split(/[\\/]+/u).filter(Boolean).at(-1) ?? path;
 }
 
+// packages/plugin/src/codex/command-locale.ts
+var en = {
+  permission: "View or change session permissions",
+  status: "Show session status, model and permissions",
+  fork: "Create a branch and keep the current session",
+  goal: "View or set a session goal",
+  goalHint: "Enter a goal or use get, pause, resume or clear",
+  diff: "Show uncommitted Git changes",
+  compact: "Compact the session context",
+  review: "Review uncommitted changes",
+  skills: "List skills enabled in this workspace",
+  workspaceWrite: "Workspace Write",
+  fullAccess: "Full access",
+  workspaceDetail: "Edit files in the workspace. Operations outside it require one-time approval.",
+  fullDetail: "Access all files on the host without further approval prompts.",
+  unreported: "Host settings (not reported)",
+  permissions: "Permissions",
+  invalidPreset: "Choose workspace-write or danger-full-access.",
+  permissionFailed: "The host did not confirm the change. Check the current permissions.",
+  state: "Status",
+  model: "Model",
+  running: "Running",
+  idle: "Idle",
+  notLoaded: "Not loaded",
+  systemError: "System error",
+  unknown: "Unknown",
+  forked: "Branch created. Open it in the session list.",
+  cleared: "Goal cleared.",
+  noGoal: "No current goal.",
+  active: "Active",
+  paused: "Paused",
+  blocked: "Blocked",
+  complete: "Complete",
+  usageLimited: "Usage limit reached",
+  budgetLimited: "Budget reached",
+  noSkills: "No skills enabled in this workspace.",
+  limitedSkills: "Showing the first 200 skills.",
+  noRepo: "This workspace is not a Git repository.",
+  binary: "Binary files changed.",
+  clean: "No uncommitted changes.",
+  partial: "Only part of the diff is shown.",
+  attachments: "This command does not accept attachments.",
+  invalidAttachments: "Missing or invalid attachment list.",
+  noArguments: "This command takes no arguments.",
+  busy: "Wait for the current task to finish.",
+  unsupported: "This host does not support this command.",
+  unconfirmed: "Result unconfirmed. Check the session status.",
+  reviewStarted: "Reviewing uncommitted changes.",
+  compactStarted: "Compacting the session context.",
+  separator: ", ",
+  colon: ": "
+};
+var zh = {
+  permission: "\u67E5\u770B\u6216\u5207\u6362\u4F1A\u8BDD\u6743\u9650",
+  status: "\u67E5\u770B\u4F1A\u8BDD\u72B6\u6001\u3001\u6A21\u578B\u548C\u6743\u9650",
+  fork: "\u4ECE\u5F53\u524D\u4F1A\u8BDD\u521B\u5EFA\u5206\u652F\uFF0C\u4FDD\u7559\u539F\u4F1A\u8BDD",
+  goal: "\u67E5\u770B\u6216\u8BBE\u7F6E\u4F1A\u8BDD\u76EE\u6807",
+  goalHint: "\u8F93\u5165\u76EE\u6807\uFF0C\u6216\u4F7F\u7528 get\u3001pause\u3001resume\u3001clear",
+  diff: "\u67E5\u770B\u5DE5\u4F5C\u533A\u672A\u63D0\u4EA4\u7684 Git \u6539\u52A8",
+  compact: "\u538B\u7F29\u5F53\u524D\u4F1A\u8BDD\u7684\u4E0A\u4E0B\u6587",
+  review: "\u5BA1\u67E5\u5DE5\u4F5C\u533A\u672A\u63D0\u4EA4\u7684\u6539\u52A8",
+  skills: "\u5217\u51FA\u5F53\u524D\u5DE5\u4F5C\u533A\u5DF2\u542F\u7528\u7684\u6280\u80FD",
+  workspaceWrite: "\u5DE5\u4F5C\u533A\u5185\u4FEE\u6539",
+  fullAccess: "\u5B8C\u5168\u6743\u9650",
+  workspaceDetail: "\u5141\u8BB8\u5728\u5DE5\u4F5C\u533A\u5185\u4FEE\u6539\u6587\u4EF6\uFF0C\u8D85\u51FA\u8303\u56F4\u7684\u64CD\u4F5C\u9700\u8981\u5355\u6B21\u6279\u51C6\u3002",
+  fullDetail: "\u5141\u8BB8\u8BBF\u95EE\u4E3B\u673A\u4E0A\u7684\u6240\u6709\u6587\u4EF6\uFF0C\u540E\u7EED\u64CD\u4F5C\u65E0\u9700\u5BA1\u6279\u3002",
+  unreported: "\u4E3B\u673A\u672A\u62A5\u544A",
+  permissions: "\u6743\u9650",
+  invalidPreset: "\u8BF7\u9009\u62E9\u5DE5\u4F5C\u533A\u5185\u4FEE\u6539\uFF08workspace-write\uFF09\u6216\u5B8C\u5168\u6743\u9650\uFF08danger-full-access\uFF09\u3002",
+  permissionFailed: "\u4E3B\u673A\u672A\u786E\u8BA4\u6240\u9009\u6743\u9650\uFF0C\u8BF7\u68C0\u67E5\u5F53\u524D\u6743\u9650\u3002",
+  state: "\u72B6\u6001",
+  model: "\u6A21\u578B",
+  running: "\u8FD0\u884C\u4E2D",
+  idle: "\u7A7A\u95F2",
+  notLoaded: "\u672A\u52A0\u8F7D",
+  systemError: "\u7CFB\u7EDF\u9519\u8BEF",
+  unknown: "\u672A\u77E5",
+  forked: "\u5DF2\u521B\u5EFA\u5206\u652F\uFF0C\u8BF7\u5728\u4F1A\u8BDD\u5217\u8868\u4E2D\u6253\u5F00\u3002",
+  cleared: "\u5DF2\u6E05\u9664\u76EE\u6807\u3002",
+  noGoal: "\u5F53\u524D\u6CA1\u6709\u76EE\u6807\u3002",
+  active: "\u8FDB\u884C\u4E2D",
+  paused: "\u5DF2\u6682\u505C",
+  blocked: "\u53D7\u963B",
+  complete: "\u5DF2\u5B8C\u6210",
+  usageLimited: "\u5DF2\u8FBE\u4F7F\u7528\u4E0A\u9650",
+  budgetLimited: "\u5DF2\u8FBE\u9884\u7B97\u4E0A\u9650",
+  noSkills: "\u5F53\u524D\u5DE5\u4F5C\u533A\u6CA1\u6709\u5DF2\u542F\u7528\u7684\u6280\u80FD\u3002",
+  limitedSkills: "\u4EC5\u663E\u793A\u524D 200 \u9879\u3002",
+  noRepo: "\u5F53\u524D\u5DE5\u4F5C\u533A\u4E0D\u662F Git \u4ED3\u5E93\u3002",
+  binary: "\u5B58\u5728\u4E8C\u8FDB\u5236\u6587\u4EF6\u6539\u52A8\u3002",
+  clean: "\u6CA1\u6709\u672A\u63D0\u4EA4\u7684\u6539\u52A8\u3002",
+  partial: "\u4EC5\u663E\u793A\u90E8\u5206\u6539\u52A8\u3002",
+  attachments: "\u6B64\u6307\u4EE4\u4E0D\u63A5\u53D7\u9644\u4EF6\u3002",
+  invalidAttachments: "\u9644\u4EF6\u5217\u8868\u7F3A\u5931\u6216\u65E0\u6548\u3002",
+  noArguments: "\u6B64\u6307\u4EE4\u4E0D\u63A5\u53D7\u53C2\u6570\u3002",
+  busy: "\u8BF7\u7B49\u5F53\u524D\u4EFB\u52A1\u7ED3\u675F\u3002",
+  unsupported: "\u5F53\u524D\u4E3B\u673A\u4E0D\u652F\u6301\u6B64\u6307\u4EE4\u3002",
+  unconfirmed: "\u65E0\u6CD5\u786E\u8BA4\u6267\u884C\u7ED3\u679C\uFF0C\u8BF7\u5148\u68C0\u67E5\u4F1A\u8BDD\u72B6\u6001\u3002",
+  reviewStarted: "\u5DF2\u5F00\u59CB\u5BA1\u67E5\u672A\u63D0\u4EA4\u7684\u6539\u52A8\u3002",
+  compactStarted: "\u5DF2\u5F00\u59CB\u538B\u7F29\u4E0A\u4E0B\u6587\u3002",
+  separator: "\u3001",
+  colon: "\uFF1A"
+};
+var ja = {
+  permission: "\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u6A29\u9650\u3092\u78BA\u8A8D\u30FB\u5909\u66F4",
+  status: "\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u72B6\u614B\u3001\u30E2\u30C7\u30EB\u3001\u6A29\u9650\u3092\u8868\u793A",
+  fork: "\u73FE\u5728\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u6B8B\u3057\u3066\u5206\u5C90\u3092\u4F5C\u6210",
+  goal: "\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u76EE\u6A19\u3092\u78BA\u8A8D\u30FB\u8A2D\u5B9A",
+  goalHint: "\u76EE\u6A19\u3092\u5165\u529B\u3059\u308B\u304B\u3001get\u3001pause\u3001resume\u3001clear \u3092\u4F7F\u7528",
+  diff: "Git \u306E\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u3092\u8868\u793A",
+  compact: "\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30B3\u30F3\u30C6\u30AD\u30B9\u30C8\u3092\u5727\u7E2E",
+  review: "\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u3092\u30EC\u30D3\u30E5\u30FC",
+  skills: "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u6709\u52B9\u306A\u30B9\u30AD\u30EB\u3092\u8868\u793A",
+  workspaceWrite: "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u66F8\u304D\u8FBC\u307F",
+  fullAccess: "\u30D5\u30EB\u30A2\u30AF\u30BB\u30B9",
+  workspaceDetail: "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u5185\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u7DE8\u96C6\u3067\u304D\u307E\u3059\u3002\u7BC4\u56F2\u5916\u306E\u64CD\u4F5C\u306B\u306F\u6BCE\u56DE\u627F\u8A8D\u304C\u5FC5\u8981\u3067\u3059\u3002",
+  fullDetail: "\u30DB\u30B9\u30C8\u4E0A\u306E\u3059\u3079\u3066\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u30A2\u30AF\u30BB\u30B9\u3067\u304D\u307E\u3059\u3002\u4EE5\u964D\u306E\u64CD\u4F5C\u306B\u627F\u8A8D\u306F\u4E0D\u8981\u3067\u3059\u3002",
+  unreported: "\u30DB\u30B9\u30C8\u304B\u3089\u306E\u5831\u544A\u306A\u3057",
+  permissions: "\u6A29\u9650",
+  invalidPreset: "workspace-write \u307E\u305F\u306F danger-full-access \u3092\u9078\u629E\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  permissionFailed: "\u30DB\u30B9\u30C8\u304C\u5909\u66F4\u3092\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u73FE\u5728\u306E\u6A29\u9650\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  state: "\u72B6\u614B",
+  model: "\u30E2\u30C7\u30EB",
+  running: "\u5B9F\u884C\u4E2D",
+  idle: "\u5F85\u6A5F\u4E2D",
+  notLoaded: "\u672A\u8AAD\u307F\u8FBC\u307F",
+  systemError: "\u30B7\u30B9\u30C6\u30E0\u30A8\u30E9\u30FC",
+  unknown: "\u4E0D\u660E",
+  forked: "\u5206\u5C90\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u4E00\u89A7\u304B\u3089\u958B\u3051\u307E\u3059\u3002",
+  cleared: "\u76EE\u6A19\u3092\u524A\u9664\u3057\u307E\u3057\u305F\u3002",
+  noGoal: "\u76EE\u6A19\u306F\u672A\u8A2D\u5B9A\u3067\u3059\u3002",
+  active: "\u9032\u884C\u4E2D",
+  paused: "\u4E00\u6642\u505C\u6B62\u4E2D",
+  blocked: "\u30D6\u30ED\u30C3\u30AF\u4E2D",
+  complete: "\u5B8C\u4E86",
+  usageLimited: "\u4F7F\u7528\u4E0A\u9650\u306B\u5230\u9054",
+  budgetLimited: "\u4E88\u7B97\u4E0A\u9650\u306B\u5230\u9054",
+  noSkills: "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u6709\u52B9\u306A\u30B9\u30AD\u30EB\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  limitedSkills: "\u6700\u521D\u306E 200 \u4EF6\u306E\u307F\u8868\u793A\u3057\u3066\u3044\u307E\u3059\u3002",
+  noRepo: "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306F Git \u30EA\u30DD\u30B8\u30C8\u30EA\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  binary: "\u30D0\u30A4\u30CA\u30EA\u30D5\u30A1\u30A4\u30EB\u306B\u5909\u66F4\u304C\u3042\u308A\u307E\u3059\u3002",
+  clean: "\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  partial: "\u5909\u66F4\u306E\u4E00\u90E8\u306E\u307F\u3092\u8868\u793A\u3057\u3066\u3044\u307E\u3059\u3002",
+  attachments: "\u3053\u306E\u30B3\u30DE\u30F3\u30C9\u306B\u6DFB\u4ED8\u30D5\u30A1\u30A4\u30EB\u306F\u4F7F\u7528\u3067\u304D\u307E\u305B\u3093\u3002",
+  invalidAttachments: "\u6DFB\u4ED8\u30D5\u30A1\u30A4\u30EB\u4E00\u89A7\u304C\u306A\u3044\u304B\u7121\u52B9\u3067\u3059\u3002",
+  noArguments: "\u3053\u306E\u30B3\u30DE\u30F3\u30C9\u306F\u5F15\u6570\u3092\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002",
+  busy: "\u73FE\u5728\u306E\u30BF\u30B9\u30AF\u304C\u7D42\u4E86\u3059\u308B\u307E\u3067\u304A\u5F85\u3061\u304F\u3060\u3055\u3044\u3002",
+  unsupported: "\u3053\u306E\u30DB\u30B9\u30C8\u306F\u3053\u306E\u30B3\u30DE\u30F3\u30C9\u306B\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002",
+  unconfirmed: "\u7D50\u679C\u3092\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u72B6\u614B\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  reviewStarted: "\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u59CB\u3057\u307E\u3057\u305F\u3002",
+  compactStarted: "\u30B3\u30F3\u30C6\u30AD\u30B9\u30C8\u306E\u5727\u7E2E\u3092\u958B\u59CB\u3057\u307E\u3057\u305F\u3002",
+  separator: "\u3001",
+  colon: "\uFF1A"
+};
+var es = {
+  permission: "Ver o cambiar los permisos de la sesi\xF3n",
+  status: "Ver el estado, el modelo y los permisos de la sesi\xF3n",
+  fork: "Crear una rama y conservar la sesi\xF3n actual",
+  goal: "Ver o definir el objetivo de la sesi\xF3n",
+  goalHint: "Escribe un objetivo o usa get, pause, resume o clear",
+  diff: "Ver cambios de Git sin confirmar",
+  compact: "Compactar el contexto de la sesi\xF3n",
+  review: "Revisar los cambios sin confirmar",
+  skills: "Ver las habilidades activadas en este espacio de trabajo",
+  workspaceWrite: "Escritura en el espacio de trabajo",
+  fullAccess: "Acceso completo",
+  workspaceDetail: "Permite editar archivos del espacio de trabajo. Cada operaci\xF3n fuera de \xE9l requiere aprobaci\xF3n.",
+  fullDetail: "Permite acceder a todos los archivos del host sin m\xE1s solicitudes de aprobaci\xF3n.",
+  unreported: "El host no ha informado",
+  permissions: "Permisos",
+  invalidPreset: "Elige workspace-write o danger-full-access.",
+  permissionFailed: "El host no confirm\xF3 el cambio. Comprueba los permisos actuales.",
+  state: "Estado",
+  model: "Modelo",
+  running: "En ejecuci\xF3n",
+  idle: "Inactiva",
+  notLoaded: "Sin cargar",
+  systemError: "Error del sistema",
+  unknown: "Desconocido",
+  forked: "Rama creada. \xC1brela en la lista de sesiones.",
+  cleared: "Objetivo eliminado.",
+  noGoal: "No hay objetivo activo.",
+  active: "Activo",
+  paused: "En pausa",
+  blocked: "Bloqueado",
+  complete: "Completado",
+  usageLimited: "L\xEDmite de uso alcanzado",
+  budgetLimited: "Presupuesto agotado",
+  noSkills: "No hay habilidades activadas en este espacio de trabajo.",
+  limitedSkills: "Se muestran las primeras 200 habilidades.",
+  noRepo: "Este espacio de trabajo no es un repositorio Git.",
+  binary: "Hay cambios en archivos binarios.",
+  clean: "No hay cambios sin confirmar.",
+  partial: "Solo se muestra parte de los cambios.",
+  attachments: "Este comando no admite adjuntos.",
+  invalidAttachments: "Falta la lista de adjuntos o no es v\xE1lida.",
+  noArguments: "Este comando no admite argumentos.",
+  busy: "Espera a que termine la tarea actual.",
+  unsupported: "Este host no admite este comando.",
+  unconfirmed: "Resultado sin confirmar. Comprueba el estado de la sesi\xF3n.",
+  reviewStarted: "Se inici\xF3 la revisi\xF3n de los cambios sin confirmar.",
+  compactStarted: "Se inici\xF3 la compactaci\xF3n del contexto.",
+  separator: ", ",
+  colon: ": "
+};
+var fr = {
+  permission: "Afficher ou modifier les autorisations de la session",
+  status: "Afficher l\u2019\xE9tat, le mod\xE8le et les autorisations de la session",
+  fork: "Cr\xE9er une branche en conservant la session actuelle",
+  goal: "Afficher ou d\xE9finir l\u2019objectif de la session",
+  goalHint: "Saisissez un objectif ou utilisez get, pause, resume ou clear",
+  diff: "Afficher les modifications Git non valid\xE9es",
+  compact: "Compacter le contexte de la session",
+  review: "Examiner les modifications non valid\xE9es",
+  skills: "Lister les comp\xE9tences activ\xE9es dans cet espace de travail",
+  workspaceWrite: "\xC9criture dans l'espace de travail",
+  fullAccess: "Acc\xE8s complet",
+  workspaceDetail: "Autorise la modification des fichiers de l\u2019espace de travail. Chaque op\xE9ration en dehors n\xE9cessite une approbation.",
+  fullDetail: "Acc\xE8s \xE0 tous les fichiers de l\u2019h\xF4te sans autre demande d\u2019approbation.",
+  unreported: "Non indiqu\xE9 par l\u2019h\xF4te",
+  permissions: "Autorisations",
+  invalidPreset: "Choisissez workspace-write ou danger-full-access.",
+  permissionFailed: "L\u2019h\xF4te n\u2019a pas confirm\xE9 la modification. V\xE9rifiez les autorisations actuelles.",
+  state: "\xC9tat",
+  model: "Mod\xE8le",
+  running: "En cours",
+  idle: "Inactive",
+  notLoaded: "Non charg\xE9e",
+  systemError: "Erreur syst\xE8me",
+  unknown: "Inconnu",
+  forked: "Branche cr\xE9\xE9e. Ouvrez-la dans la liste des sessions.",
+  cleared: "Objectif supprim\xE9.",
+  noGoal: "Aucun objectif d\xE9fini.",
+  active: "Actif",
+  paused: "En pause",
+  blocked: "Bloqu\xE9",
+  complete: "Termin\xE9",
+  usageLimited: "Limite d\u2019utilisation atteinte",
+  budgetLimited: "Budget \xE9puis\xE9",
+  noSkills: "Aucune comp\xE9tence activ\xE9e dans cet espace de travail.",
+  limitedSkills: "Seules les 200 premi\xE8res comp\xE9tences sont affich\xE9es.",
+  noRepo: "Cet espace de travail n\u2019est pas un d\xE9p\xF4t Git.",
+  binary: "Des fichiers binaires ont \xE9t\xE9 modifi\xE9s.",
+  clean: "Aucune modification non valid\xE9e.",
+  partial: "Seule une partie des modifications est affich\xE9e.",
+  attachments: "Cette commande n\u2019accepte pas de pi\xE8ces jointes.",
+  invalidAttachments: "Liste des pi\xE8ces jointes manquante ou incorrecte.",
+  noArguments: "Cette commande n\u2019accepte pas d\u2019arguments.",
+  busy: "Attendez la fin de la t\xE2che en cours.",
+  unsupported: "Cet h\xF4te ne prend pas en charge cette commande.",
+  unconfirmed: "R\xE9sultat non confirm\xE9. V\xE9rifiez l\u2019\xE9tat de la session.",
+  reviewStarted: "Examen des modifications non valid\xE9es en cours.",
+  compactStarted: "Compactage du contexte en cours.",
+  separator: ", ",
+  colon: " : "
+};
+var de = {
+  permission: "Sitzungsberechtigungen anzeigen oder \xE4ndern",
+  status: "Sitzungsstatus, Modell und Berechtigungen anzeigen",
+  fork: "Sitzung verzweigen und Original behalten",
+  goal: "Sitzungsziel anzeigen oder festlegen",
+  goalHint: "Ziel eingeben oder get, pause, resume oder clear verwenden",
+  diff: "Nicht committete Git-\xC4nderungen anzeigen",
+  compact: "Sitzungskontext komprimieren",
+  review: "Nicht committete \xC4nderungen pr\xFCfen",
+  skills: "Aktivierte Skills im Arbeitsbereich auflisten",
+  workspaceWrite: "Arbeitsbereich schreiben",
+  fullAccess: "Voller Zugriff",
+  workspaceDetail: "Dateien im Arbeitsbereich bearbeiten. Aktionen au\xDFerhalb m\xFCssen einzeln genehmigt werden.",
+  fullDetail: "Zugriff auf alle Dateien des Hosts ohne weitere Genehmigung.",
+  unreported: "Vom Host nicht gemeldet",
+  permissions: "Berechtigungen",
+  invalidPreset: "W\xE4hlen Sie workspace-write oder danger-full-access.",
+  permissionFailed: "Der Host hat die \xC4nderung nicht best\xE4tigt. Pr\xFCfen Sie die aktuellen Berechtigungen.",
+  state: "Status",
+  model: "Modell",
+  running: "L\xE4uft",
+  idle: "Inaktiv",
+  notLoaded: "Nicht geladen",
+  systemError: "Systemfehler",
+  unknown: "Unbekannt",
+  forked: "Abzweigung erstellt. \xD6ffnen Sie sie in der Sitzungsliste.",
+  cleared: "Ziel gel\xF6scht.",
+  noGoal: "Kein Ziel festgelegt.",
+  active: "Aktiv",
+  paused: "Pausiert",
+  blocked: "Blockiert",
+  complete: "Abgeschlossen",
+  usageLimited: "Nutzungslimit erreicht",
+  budgetLimited: "Budget ausgesch\xF6pft",
+  noSkills: "Keine Skills in diesem Arbeitsbereich aktiviert.",
+  limitedSkills: "Die ersten 200 Skills werden angezeigt.",
+  noRepo: "Dieser Arbeitsbereich ist kein Git-Repository.",
+  binary: "Bin\xE4rdateien wurden ge\xE4ndert.",
+  clean: "Keine ausstehenden \xC4nderungen.",
+  partial: "Nur ein Teil der \xC4nderungen wird angezeigt.",
+  attachments: "Dieser Befehl akzeptiert keine Anh\xE4nge.",
+  invalidAttachments: "Anhangsliste fehlt oder ist ung\xFCltig.",
+  noArguments: "Dieser Befehl akzeptiert keine Argumente.",
+  busy: "Warten Sie, bis die aktuelle Aufgabe abgeschlossen ist.",
+  unsupported: "Dieser Host unterst\xFCtzt diesen Befehl nicht.",
+  unconfirmed: "Ergebnis nicht best\xE4tigt. Pr\xFCfen Sie den Sitzungsstatus.",
+  reviewStarted: "Pr\xFCfung der ausstehenden \xC4nderungen gestartet.",
+  compactStarted: "Kontextkomprimierung gestartet.",
+  separator: ", ",
+  colon: ": "
+};
+var ru = {
+  permission: "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u044F \u0441\u0435\u0430\u043D\u0441\u0430",
+  status: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0441\u0435\u0430\u043D\u0441\u0430, \u043C\u043E\u0434\u0435\u043B\u044C \u0438 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u044F",
+  fork: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043E\u0442\u0432\u0435\u0442\u0432\u043B\u0435\u043D\u0438\u0435 \u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0441\u0435\u0430\u043D\u0441",
+  goal: "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C \u0438\u043B\u0438 \u0437\u0430\u0434\u0430\u0442\u044C \u0446\u0435\u043B\u044C \u0441\u0435\u0430\u043D\u0441\u0430",
+  goalHint: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0446\u0435\u043B\u044C \u0438\u043B\u0438 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 get, pause, resume, clear",
+  diff: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F Git",
+  compact: "\u0421\u0436\u0430\u0442\u044C \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0430\u043D\u0441\u0430",
+  review: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
+  skills: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u043D\u0430\u0432\u044B\u043A\u0438 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+  workspaceWrite: "\u0417\u0430\u043F\u0438\u0441\u044C \u0432 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+  fullAccess: "\u041F\u043E\u043B\u043D\u044B\u0439 \u0434\u043E\u0441\u0442\u0443\u043F",
+  workspaceDetail: "\u041C\u043E\u0436\u043D\u043E \u043C\u0435\u043D\u044F\u0442\u044C \u0444\u0430\u0439\u043B\u044B \u0432 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438. \u0417\u0430 \u0435\u0451 \u043F\u0440\u0435\u0434\u0435\u043B\u0430\u043C\u0438 \u043A\u0430\u0436\u0434\u0430\u044F \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u044F \u0442\u0440\u0435\u0431\u0443\u0435\u0442 \u043E\u0434\u043E\u0431\u0440\u0435\u043D\u0438\u044F.",
+  fullDetail: "\u0414\u043E\u0441\u0442\u0443\u043F \u043A\u043E \u0432\u0441\u0435\u043C \u0444\u0430\u0439\u043B\u0430\u043C \u0445\u043E\u0441\u0442\u0430 \u0431\u0435\u0437 \u0434\u0430\u043B\u044C\u043D\u0435\u0439\u0448\u0438\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043D\u0430 \u043E\u0434\u043E\u0431\u0440\u0435\u043D\u0438\u0435.",
+  unreported: "\u0425\u043E\u0441\u0442 \u043D\u0435 \u0441\u043E\u043E\u0431\u0449\u0438\u043B",
+  permissions: "\u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u044F",
+  invalidPreset: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 workspace-write \u0438\u043B\u0438 danger-full-access.",
+  permissionFailed: "\u0425\u043E\u0441\u0442 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0442\u0435\u043A\u0443\u0449\u0438\u0435 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u044F.",
+  state: "\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435",
+  model: "\u041C\u043E\u0434\u0435\u043B\u044C",
+  running: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F",
+  idle: "\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435",
+  notLoaded: "\u041D\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D",
+  systemError: "\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430",
+  unknown: "\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E",
+  forked: "\u041E\u0442\u0432\u0435\u0442\u0432\u043B\u0435\u043D\u0438\u0435 \u0441\u043E\u0437\u0434\u0430\u043D\u043E. \u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0435\u0433\u043E \u0432 \u0441\u043F\u0438\u0441\u043A\u0435 \u0441\u0435\u0430\u043D\u0441\u043E\u0432.",
+  cleared: "\u0426\u0435\u043B\u044C \u0443\u0434\u0430\u043B\u0435\u043D\u0430.",
+  noGoal: "\u0426\u0435\u043B\u044C \u043D\u0435 \u0437\u0430\u0434\u0430\u043D\u0430.",
+  active: "\u0412 \u0440\u0430\u0431\u043E\u0442\u0435",
+  paused: "\u041F\u0440\u0438\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E",
+  blocked: "\u0417\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D\u043E",
+  complete: "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E",
+  usageLimited: "\u0414\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442 \u043B\u0438\u043C\u0438\u0442 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043D\u0438\u044F",
+  budgetLimited: "\u0411\u044E\u0434\u0436\u0435\u0442 \u0438\u0441\u0447\u0435\u0440\u043F\u0430\u043D",
+  noSkills: "\u0412 \u044D\u0442\u043E\u0439 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 \u043D\u0435\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043D\u0430\u0432\u044B\u043A\u043E\u0432.",
+  limitedSkills: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u0435\u0440\u0432\u044B\u0435 200 \u043D\u0430\u0432\u044B\u043A\u043E\u0432.",
+  noRepo: "\u042D\u0442\u0430 \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C \u043D\u0435 \u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0435\u043C Git.",
+  binary: "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u044B \u0434\u0432\u043E\u0438\u0447\u043D\u044B\u0435 \u0444\u0430\u0439\u043B\u044B.",
+  clean: "\u041D\u0435\u0442 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0445 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439.",
+  partial: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0430\u0441\u0442\u044C \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439.",
+  attachments: "\u042D\u0442\u0430 \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u043D\u0435 \u043F\u0440\u0438\u043D\u0438\u043C\u0430\u0435\u0442 \u0432\u043B\u043E\u0436\u0435\u043D\u0438\u044F.",
+  invalidAttachments: "\u0421\u043F\u0438\u0441\u043E\u043A \u0432\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u043E\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0438\u043B\u0438 \u043D\u0435\u0432\u0435\u0440\u0435\u043D.",
+  noArguments: "\u042D\u0442\u0430 \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u043D\u0435 \u043F\u0440\u0438\u043D\u0438\u043C\u0430\u0435\u0442 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442\u044B.",
+  busy: "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u0437\u0430\u0434\u0430\u0447\u0438.",
+  unsupported: "\u0425\u043E\u0441\u0442 \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u044D\u0442\u0443 \u043A\u043E\u043C\u0430\u043D\u0434\u0443.",
+  unconfirmed: "\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0441\u0435\u0430\u043D\u0441\u0430.",
+  reviewStarted: "\u041D\u0430\u0447\u0430\u0442\u0430 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0445 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439.",
+  compactStarted: "\u041D\u0430\u0447\u0430\u0442\u043E \u0441\u0436\u0430\u0442\u0438\u0435 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0430.",
+  separator: ", ",
+  colon: ": "
+};
+var pt = {
+  permission: "Ver ou alterar as permiss\xF5es da sess\xE3o",
+  status: "Ver o estado da sess\xE3o, o modelo e as permiss\xF5es",
+  fork: "Criar uma ramifica\xE7\xE3o e manter a sess\xE3o atual",
+  goal: "Ver ou definir o objetivo da sess\xE3o",
+  goalHint: "Digite um objetivo ou use get, pause, resume ou clear",
+  diff: "Ver altera\xE7\xF5es do Git sem commit",
+  compact: "Compactar o contexto da sess\xE3o",
+  review: "Revisar altera\xE7\xF5es sem commit",
+  skills: "Listar habilidades ativas neste espa\xE7o de trabalho",
+  workspaceWrite: "Grava\xE7\xE3o no espa\xE7o de trabalho",
+  fullAccess: "Acesso total",
+  workspaceDetail: "Permite editar arquivos no espa\xE7o de trabalho. Cada opera\xE7\xE3o fora dele exige aprova\xE7\xE3o.",
+  fullDetail: "Acesso a todos os arquivos do host sem novas solicita\xE7\xF5es de aprova\xE7\xE3o.",
+  unreported: "N\xE3o informado pelo host",
+  permissions: "Permiss\xF5es",
+  invalidPreset: "Escolha workspace-write ou danger-full-access.",
+  permissionFailed: "O host n\xE3o confirmou a altera\xE7\xE3o. Confira as permiss\xF5es atuais.",
+  state: "Estado",
+  model: "Modelo",
+  running: "Em execu\xE7\xE3o",
+  idle: "Ociosa",
+  notLoaded: "N\xE3o carregada",
+  systemError: "Erro do sistema",
+  unknown: "Desconhecido",
+  forked: "Ramifica\xE7\xE3o criada. Abra na lista de sess\xF5es.",
+  cleared: "Objetivo removido.",
+  noGoal: "Nenhum objetivo definido.",
+  active: "Ativo",
+  paused: "Em pausa",
+  blocked: "Bloqueado",
+  complete: "Conclu\xEDdo",
+  usageLimited: "Limite de uso atingido",
+  budgetLimited: "Or\xE7amento esgotado",
+  noSkills: "Nenhuma habilidade ativa neste espa\xE7o de trabalho.",
+  limitedSkills: "Exibindo as primeiras 200 habilidades.",
+  noRepo: "Este espa\xE7o de trabalho n\xE3o \xE9 um reposit\xF3rio Git.",
+  binary: "Arquivos bin\xE1rios foram alterados.",
+  clean: "Nenhuma altera\xE7\xE3o sem commit.",
+  partial: "Apenas parte das altera\xE7\xF5es \xE9 exibida.",
+  attachments: "Este comando n\xE3o aceita anexos.",
+  invalidAttachments: "Lista de anexos ausente ou inv\xE1lida.",
+  noArguments: "Este comando n\xE3o aceita argumentos.",
+  busy: "Aguarde a conclus\xE3o da tarefa atual.",
+  unsupported: "Este host n\xE3o oferece suporte a este comando.",
+  unconfirmed: "Resultado n\xE3o confirmado. Confira o estado da sess\xE3o.",
+  reviewStarted: "Revis\xE3o das altera\xE7\xF5es sem commit iniciada.",
+  compactStarted: "Compacta\xE7\xE3o do contexto iniciada.",
+  separator: ", ",
+  colon: ": "
+};
+var uk = {
+  permission: "\u041F\u0435\u0440\u0435\u0433\u043B\u044F\u043D\u0443\u0442\u0438 \u0430\u0431\u043E \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0434\u043E\u0437\u0432\u043E\u043B\u0438 \u0441\u0435\u0430\u043D\u0441\u0443",
+  status: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0441\u0442\u0430\u043D \u0441\u0435\u0430\u043D\u0441\u0443, \u043C\u043E\u0434\u0435\u043B\u044C \u0456 \u0434\u043E\u0437\u0432\u043E\u043B\u0438",
+  fork: "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0432\u0456\u0434\u0433\u0430\u043B\u0443\u0436\u0435\u043D\u043D\u044F \u0442\u0430 \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u0441\u0435\u0430\u043D\u0441",
+  goal: "\u041F\u0435\u0440\u0435\u0433\u043B\u044F\u043D\u0443\u0442\u0438 \u0430\u0431\u043E \u0437\u0430\u0434\u0430\u0442\u0438 \u043C\u0435\u0442\u0443 \u0441\u0435\u0430\u043D\u0441\u0443",
+  goalHint: "\u0412\u0432\u0435\u0434\u0456\u0442\u044C \u043C\u0435\u0442\u0443 \u0430\u0431\u043E \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u0439\u0442\u0435 get, pause, resume, clear",
+  diff: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438 Git",
+  compact: "\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0430\u043D\u0441\u0443",
+  review: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438",
+  skills: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0430\u043A\u0442\u0438\u0432\u043D\u0456 \u043D\u0430\u0432\u0438\u0447\u043A\u0438 \u0440\u043E\u0431\u043E\u0447\u043E\u0457 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+  workspaceWrite: "\u0417\u0430\u043F\u0438\u0441 \u0443 \u0440\u043E\u0431\u043E\u0447\u0456\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+  fullAccess: "\u041F\u043E\u0432\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F",
+  workspaceDetail: "\u041C\u043E\u0436\u043D\u0430 \u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 \u0444\u0430\u0439\u043B\u0438 \u0432 \u0440\u043E\u0431\u043E\u0447\u0456\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0456. \u041A\u043E\u0436\u043D\u0430 \u0434\u0456\u044F \u043F\u043E\u0437\u0430 \u043D\u0435\u044E \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u0454 \u0441\u0445\u0432\u0430\u043B\u0435\u043D\u043D\u044F.",
+  fullDetail: "\u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043E \u0432\u0441\u0456\u0445 \u0444\u0430\u0439\u043B\u0456\u0432 \u0445\u043E\u0441\u0442\u0430 \u0431\u0435\u0437 \u043F\u043E\u0434\u0430\u043B\u044C\u0448\u0438\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432 \u043D\u0430 \u0441\u0445\u0432\u0430\u043B\u0435\u043D\u043D\u044F.",
+  unreported: "\u0425\u043E\u0441\u0442 \u043D\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0438\u0432",
+  permissions: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438",
+  invalidPreset: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C workspace-write \u0430\u0431\u043E danger-full-access.",
+  permissionFailed: "\u0425\u043E\u0441\u0442 \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432 \u0437\u043C\u0456\u043D\u0443. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u043F\u043E\u0442\u043E\u0447\u043D\u0456 \u0434\u043E\u0437\u0432\u043E\u043B\u0438.",
+  state: "\u0421\u0442\u0430\u043D",
+  model: "\u041C\u043E\u0434\u0435\u043B\u044C",
+  running: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F",
+  idle: "\u041E\u0447\u0456\u043A\u0443\u0432\u0430\u043D\u043D\u044F",
+  notLoaded: "\u041D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E",
+  systemError: "\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u0430 \u043F\u043E\u043C\u0438\u043B\u043A\u0430",
+  unknown: "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u043E",
+  forked: "\u0412\u0456\u0434\u0433\u0430\u043B\u0443\u0436\u0435\u043D\u043D\u044F \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E. \u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0439\u043E\u0433\u043E \u0443 \u0441\u043F\u0438\u0441\u043A\u0443 \u0441\u0435\u0430\u043D\u0441\u0456\u0432.",
+  cleared: "\u041C\u0435\u0442\u0443 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E.",
+  noGoal: "\u041C\u0435\u0442\u0443 \u043D\u0435 \u0437\u0430\u0434\u0430\u043D\u043E.",
+  active: "\u0410\u043A\u0442\u0438\u0432\u043D\u0430",
+  paused: "\u041F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E",
+  blocked: "\u0417\u0430\u0431\u043B\u043E\u043A\u043E\u0432\u0430\u043D\u043E",
+  complete: "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E",
+  usageLimited: "\u0414\u043E\u0441\u044F\u0433\u043D\u0443\u0442\u043E \u043B\u0456\u043C\u0456\u0442\u0443 \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u043D\u043D\u044F",
+  budgetLimited: "\u0411\u044E\u0434\u0436\u0435\u0442 \u0432\u0438\u0447\u0435\u0440\u043F\u0430\u043D\u043E",
+  noSkills: "\u0423 \u0446\u0456\u0439 \u0440\u043E\u0431\u043E\u0447\u0456\u0439 \u043E\u0431\u043B\u0430\u0441\u0442\u0456 \u043D\u0435\u043C\u0430\u0454 \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445 \u043D\u0430\u0432\u0438\u0447\u043E\u043A.",
+  limitedSkills: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u043F\u0435\u0440\u0448\u0456 200 \u043D\u0430\u0432\u0438\u0447\u043E\u043A.",
+  noRepo: "\u0426\u044F \u0440\u043E\u0431\u043E\u0447\u0430 \u043E\u0431\u043B\u0430\u0441\u0442\u044C \u043D\u0435 \u0454 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0454\u043C Git.",
+  binary: "\u0417\u043C\u0456\u043D\u0435\u043D\u043E \u0434\u0432\u0456\u0439\u043A\u043E\u0432\u0456 \u0444\u0430\u0439\u043B\u0438.",
+  clean: "\u041D\u0435\u043C\u0430\u0454 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0438\u0445 \u0437\u043C\u0456\u043D.",
+  partial: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u043B\u0438\u0448\u0435 \u0447\u0430\u0441\u0442\u0438\u043D\u0443 \u0437\u043C\u0456\u043D.",
+  attachments: "\u0426\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0432\u043A\u043B\u0430\u0434\u0435\u043D\u044C.",
+  invalidAttachments: "\u0421\u043F\u0438\u0441\u043E\u043A \u0432\u043A\u043B\u0430\u0434\u0435\u043D\u044C \u0432\u0456\u0434\u0441\u0443\u0442\u043D\u0456\u0439 \u0430\u0431\u043E \u043D\u0435\u0434\u0456\u0439\u0441\u043D\u0438\u0439.",
+  noArguments: "\u0426\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442\u0456\u0432.",
+  busy: "\u0414\u043E\u0447\u0435\u043A\u0430\u0439\u0442\u0435\u0441\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u043E\u0447\u043D\u043E\u0433\u043E \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F.",
+  unsupported: "\u0425\u043E\u0441\u0442 \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 \u0446\u044E \u043A\u043E\u043C\u0430\u043D\u0434\u0443.",
+  unconfirmed: "\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0441\u0442\u0430\u043D \u0441\u0435\u0430\u043D\u0441\u0443.",
+  reviewStarted: "\u0420\u043E\u0437\u043F\u043E\u0447\u0430\u0442\u043E \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0443 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0438\u0445 \u0437\u043C\u0456\u043D.",
+  compactStarted: "\u0420\u043E\u0437\u043F\u043E\u0447\u0430\u0442\u043E \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443.",
+  separator: ", ",
+  colon: ": "
+};
+var dictionaries = { en, zh, ja, es, fr, de, ru, pt, uk };
+function commandMessages(locale) {
+  const language = locale.toLowerCase().split(/[-_]/u, 1)[0];
+  return Object.hasOwn(dictionaries, language) ? dictionaries[language] : en;
+}
+
+// packages/plugin/src/codex/codex-image-codec.ts
+var CODEX_IMAGE_MEDIA_TYPES2 = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+var CODEX_IMAGE_ATTACHMENT_PREFIX = "codex-image:";
+var MAX_CODEX_IMAGE_BASE64 = 288 * 1024 * 1024;
+var DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u;
+function string5(value) {
+  return typeof value === "string" ? value : void 0;
+}
+function isRecord8(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function record7(value) {
+  return isRecord8(value) ? value : {};
+}
+function toolOutputImageBlocks(item, attachmentSeed) {
+  for (const candidate of codexToolImageSources(item)) {
+    const images = [];
+    for (const value of candidate) {
+      const image = imageContentBlock(record7(value), attachmentSeed, images.length);
+      if (image) images.push(image);
+    }
+    if (images.length > 0) return images;
+  }
+  return [];
+}
+function contentBlocks(value, attachmentSeed) {
+  if (typeof value === "string") return [{ type: "text", text: value }];
+  if (!Array.isArray(value)) return [];
+  const blocks = [];
+  let imageIndex = 0;
+  for (const raw of value) {
+    if (typeof raw === "string") {
+      blocks.push({ type: "text", text: raw });
+      continue;
+    }
+    const block = record7(raw);
+    const image = imageContentBlock(block, attachmentSeed, imageIndex);
+    if (image !== void 0) {
+      imageIndex += 1;
+      blocks.push(image);
+      continue;
+    }
+    const text = string5(block.text) ?? string5(block.content);
+    if (text !== void 0) blocks.push({ type: block.type === "reasoning" ? "reasoning" : "text", text });
+  }
+  return blocks;
+}
+function imageContentBlock(block, attachmentSeed, index) {
+  if (!isImageContent2(block)) return void 0;
+  const image = parseImageBlock(block);
+  if (image === void 0) return void 0;
+  const dimensions2 = codexImageDimensions(image.mediaType, image.data) ?? { width: 1, height: 1 };
+  const name2 = string5(block.name);
+  const attachment = {
+    attachmentId: `${CODEX_IMAGE_ATTACHMENT_PREFIX}${hashString(`${attachmentSeed}:${index}`)}:${index}`,
+    mediaType: image.mediaType,
+    bytes: base64ByteLength(image.data),
+    width: dimensions2.width,
+    height: dimensions2.height,
+    ...name2 === void 0 ? {} : { name: name2 }
+  };
+  return {
+    type: "image",
+    attachment,
+    mediaType: image.mediaType,
+    data: image.data,
+    url: image.url,
+    ...name2 === void 0 ? {} : { name: name2 }
+  };
+}
+function isImageContent2(block) {
+  return block.type === "image" || block.type === "input_image";
+}
+function parseImageBlock(block) {
+  const url2 = string5(block.url) ?? string5(block.image_url) ?? string5(record7(block.image_url).url);
+  const parsed = url2 === void 0 ? void 0 : parseDataImageUrl(url2);
+  if (parsed !== void 0) return parsed;
+  const data2 = string5(block.data);
+  if (data2 === void 0 || !isCanonicalBase64(data2)) return void 0;
+  if (data2.length > MAX_CODEX_IMAGE_BASE64) return void 0;
+  const mediaType = string5(block.mediaType) ?? string5(block.mimeType) ?? sniffImageMediaType2(data2);
+  return mediaType !== void 0 && CODEX_IMAGE_MEDIA_TYPES2.has(mediaType) ? { mediaType, data: data2, url: `data:${mediaType};base64,${data2}` } : void 0;
+}
+function parseDataImageUrl(value) {
+  const match = DATA_IMAGE_URL.exec(value);
+  if (match === null) return void 0;
+  const mediaType = match[1];
+  const data2 = match[2];
+  if (!CODEX_IMAGE_MEDIA_TYPES2.has(mediaType) || !isCanonicalBase64(data2)) return void 0;
+  return { mediaType, data: data2, url: `data:${mediaType};base64,${data2}` };
+}
+function collectImageBlocks(value, output2 = []) {
+  if (Array.isArray(value)) {
+    for (const item of value) collectImageBlocks(item, output2);
+    return output2;
+  }
+  if (!isRecord8(value)) return output2;
+  if (value.type === "image") output2.push(value);
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "attachment") continue;
+    if (key === "content" || key === "message" || key === "inserted" || key === "chunk" || key === "block") {
+      collectImageBlocks(child, output2);
+    }
+  }
+  return output2;
+}
+function base64ByteLength(value) {
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  return Math.max(1, Math.floor(value.length * 3 / 4) - padding);
+}
+function codexImageDimensions(mediaType, data2) {
+  const bytes = base64PrefixBytes2(data2, 256 * 1024);
+  return mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions2(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
+}
+function pngDimensions(bytes) {
+  if (bytes.length < 24 || bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71 || bytes[4] !== 13 || bytes[5] !== 10 || bytes[6] !== 26 || bytes[7] !== 10) return void 0;
+  return positiveDimensions(readUint32BE(bytes, 16), readUint32BE(bytes, 20));
+}
+function jpegDimensions2(bytes) {
+  if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return void 0;
+  let offset2 = 2;
+  while (offset2 + 9 < bytes.length) {
+    if (bytes[offset2] !== 255) {
+      offset2 += 1;
+      continue;
+    }
+    const marker = bytes[offset2 + 1];
+    offset2 += 2;
+    if (marker === 216 || marker === 217) continue;
+    if (offset2 + 2 > bytes.length) return void 0;
+    const length = readUint16BE(bytes, offset2);
+    if (length < 2 || offset2 + length > bytes.length) return void 0;
+    if (isJpegSof(marker) && length >= 7) {
+      return positiveDimensions(readUint16BE(bytes, offset2 + 5), readUint16BE(bytes, offset2 + 3));
+    }
+    offset2 += length;
+  }
+  return void 0;
+}
+function gifDimensions(bytes) {
+  if (bytes.length < 10 || bytes[0] !== 71 || bytes[1] !== 73 || bytes[2] !== 70 || bytes[3] !== 56 || bytes[4] !== 55 && bytes[4] !== 57 || bytes[5] !== 97) return void 0;
+  return positiveDimensions(readUint16LE(bytes, 6), readUint16LE(bytes, 8));
+}
+function webpDimensions(bytes) {
+  if (bytes.length < 30 || stringFromBytes(bytes, 0, 4) !== "RIFF" || stringFromBytes(bytes, 8, 12) !== "WEBP") return void 0;
+  const chunk = stringFromBytes(bytes, 12, 16);
+  if (chunk === "VP8X") {
+    return positiveDimensions(1 + readUint24LE(bytes, 24), 1 + readUint24LE(bytes, 27));
+  }
+  if (chunk === "VP8L" && bytes[20] === 47) {
+    const b0 = bytes[21];
+    const b1 = bytes[22];
+    const b2 = bytes[23];
+    const b3 = bytes[24];
+    const width = 1 + b0 + ((b1 & 63) << 8);
+    const height = 1 + ((b1 & 192) >> 6) + (b2 << 2) + ((b3 & 15) << 10);
+    return positiveDimensions(width, height);
+  }
+  if (chunk === "VP8 " && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) {
+    return positiveDimensions(readUint16LE(bytes, 26) & 16383, readUint16LE(bytes, 28) & 16383);
+  }
+  return void 0;
+}
+function sniffImageMediaType2(data2) {
+  const bytes = base64PrefixBytes2(data2, 32);
+  if (pngDimensions(bytes) !== void 0) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  if (gifDimensions(bytes) !== void 0) return "image/gif";
+  if (bytes.length >= 12 && stringFromBytes(bytes, 0, 4) === "RIFF" && stringFromBytes(bytes, 8, 12) === "WEBP") return "image/webp";
+  return void 0;
+}
+function base64PrefixBytes2(value, maxBytes2) {
+  const chars = value.slice(0, Math.ceil(maxBytes2 / 3) * 4);
+  let binary;
+  try {
+    binary = atob(chars);
+  } catch {
+    return new Uint8Array();
+  }
+  const bytes = new Uint8Array(Math.min(binary.length, maxBytes2));
+  for (let index = 0; index < bytes.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+function readUint16BE(bytes, offset2) {
+  return (bytes[offset2] << 8) + bytes[offset2 + 1];
+}
+function readUint16LE(bytes, offset2) {
+  return bytes[offset2] + (bytes[offset2 + 1] << 8);
+}
+function readUint24LE(bytes, offset2) {
+  return bytes[offset2] + (bytes[offset2 + 1] << 8) + (bytes[offset2 + 2] << 16);
+}
+function readUint32BE(bytes, offset2) {
+  return bytes[offset2] * 16777216 + bytes[offset2 + 1] * 65536 + bytes[offset2 + 2] * 256 + bytes[offset2 + 3];
+}
+function positiveDimensions(width, height) {
+  return width > 0 && height > 0 ? { width, height } : void 0;
+}
+function isJpegSof(marker) {
+  return marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
+}
+function stringFromBytes(bytes, start, end) {
+  if (bytes.length < end) return "";
+  let output2 = "";
+  for (let index = start; index < end; index += 1) output2 += String.fromCharCode(bytes[index]);
+  return output2;
+}
+function isCanonicalBase64(value) {
+  if (value.length < 4 || value.length % 4 !== 0) return false;
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  return !/[^A-Za-z0-9+/]/u.test(value.slice(0, value.length - padding));
+}
+function hashString(value) {
+  let hash3 = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash3 ^= value.charCodeAt(index);
+    hash3 = Math.imul(hash3, 16777619);
+  }
+  return (hash3 >>> 0).toString(16).padStart(8, "0");
+}
+
+// packages/plugin/src/codex/virtual-values.ts
+var CODEX_SESSION_PREFIX = "codex:";
+var CODEX_HISTORY_PAGE_MAX_MESSAGES = VIRTUAL_HISTORY_MAX_MESSAGES;
+function nativeThreadId(sessionId) {
+  if (!sessionId.startsWith(CODEX_SESSION_PREFIX) || sessionId.length === CODEX_SESSION_PREFIX.length) {
+    throw new Error("The selected Session does not belong to CodeX.");
+  }
+  return sessionId.slice(CODEX_SESSION_PREFIX.length);
+}
+function finiteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function optionalInteger2(value) {
+  return optionalInteger(value, "The CodeX History cursor is invalid.");
+}
+function optionalNonNegativeInteger(value) {
+  const parsed = optionalInteger2(value);
+  if (parsed !== void 0 && parsed < 0) throw new Error("The CodeX History cursor is invalid.");
+  return parsed;
+}
+function optionalPositiveInteger2(value) {
+  return optionalPositiveInteger(value, "The CodeX History page size is invalid.");
+}
+function boundedCodexHistoryPageSize(value) {
+  return value === void 0 ? void 0 : Math.min(value, CODEX_HISTORY_PAGE_MAX_MESSAGES);
+}
+function requiredString2(value, field) {
+  return requiredString(value, field, "CodeX ");
+}
+function normalizeTime(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
+  return value < 1e10 ? Math.floor(value * 1e3) : Math.floor(value);
+}
+function isoTime(value) {
+  return new Date(normalizeTime(value) || Date.now()).toISOString();
+}
+function basename2(path) {
+  const normalized = path.replace(/[\\/]+$/u, "");
+  const parts = normalized.split(/[\\/]/u);
+  return parts.at(-1) || path;
+}
+function hashString2(value) {
+  let hash3 = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash3 ^= value.charCodeAt(index);
+    hash3 = Math.imul(hash3, 16777619);
+  }
+  return (hash3 >>> 0).toString(36);
+}
+function errorCode(error62) {
+  return "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
+}
+
+// packages/plugin/src/codex/method-policy.ts
+var id3 = external_exports.string().min(1).max(256);
+var cursor = external_exports.string().min(1).max(4096).nullable().optional();
+var goalObjective = external_exports.string().trim().min(1).max(64 * 1024);
+var goalStatus = external_exports.enum(["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"]);
+var codexThreadGoal = external_exports.object({
+  threadId: id3,
+  objective: external_exports.string().max(64 * 1024),
+  status: goalStatus,
+  tokenBudget: external_exports.number().int().nullable().optional(),
+  tokensUsed: external_exports.number().int().nonnegative(),
+  timeUsedSeconds: external_exports.number().int().nonnegative(),
+  createdAt: external_exports.number().int(),
+  updatedAt: external_exports.number().int()
+});
+var textInput = external_exports.object({
+  type: external_exports.literal("text"),
+  text: external_exports.string().min(1).max(256 * 1024)
+}).strict();
+var imageMediaType = external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+var canonicalBase64 = external_exports.string().min(4).max(288 * 1024 * 1024).refine(isCanonicalBase64, {
+  message: "Image data must use canonical base64."
+});
+var imageInput = external_exports.object({
+  type: external_exports.literal("image"),
+  mediaType: imageMediaType,
+  data: canonicalBase64
+}).strict();
+var input2 = external_exports.array(external_exports.union([textInput, imageInput])).min(1).max(16);
+var permissionPreset = external_exports.enum(["workspace-write", "danger-full-access"]);
+var projectRoot = external_exports.object({
+  path: external_exports.string().min(1).max(4096)
+}).strict();
+var turnWindow = external_exports.union([
+  external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES),
+  external_exports.object({
+    minMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
+    minTurns: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional()
+  }).strict().refine(
+    (value) => value.minMessages !== void 0 || value.minTurns !== void 0,
+    { message: "turnWindow requires minMessages or minTurns." }
+  )
+]);
+var schemas2 = {
+  "account/read": external_exports.object({ refreshToken: external_exports.literal(false).optional() }).strict(),
+  "model/list": external_exports.object({
+    cursor,
+    limit: external_exports.number().int().min(1).max(100).optional(),
+    includeHidden: external_exports.boolean().optional()
+  }).strict(),
+  "project/list": external_exports.object({
+    cursor,
+    limit: external_exports.number().int().min(1).max(100).optional()
+  }).strict(),
+  "project/update": external_exports.object({ projectId: id3, name: external_exports.string().trim().min(1).max(256) }).strict(),
+  "project/move": external_exports.object({ projectId: id3, beforeProjectId: id3.nullable() }).strict(),
+  "project/delete": external_exports.object({ projectId: id3 }).strict(),
+  "project/create": external_exports.object({
+    name: external_exports.string().trim().min(1).max(256),
+    roots: external_exports.array(projectRoot).length(1),
+    idempotencyKey: external_exports.string().min(16).max(256)
+  }).strict(),
+  "thread/list": external_exports.object({
+    cursor,
+    limit: external_exports.number().int().min(1).max(100).optional(),
+    sortKey: external_exports.enum(["created_at", "updated_at", "recency_at"]).optional(),
+    sortDirection: external_exports.enum(["asc", "desc"]).optional(),
+    modelProviders: external_exports.array(external_exports.string().min(1).max(128)).max(32).nullable().optional(),
+    sourceKinds: external_exports.array(external_exports.enum(["cli", "vscode", "exec", "appServer", "unknown"])).max(8).optional(),
+    archived: external_exports.boolean().optional(),
+    isPinned: external_exports.boolean().optional(),
+    cwd: external_exports.union([external_exports.string().min(1).max(4096), external_exports.array(external_exports.string().min(1).max(4096)).min(1).max(32)]).optional(),
+    useStateDbOnly: external_exports.boolean().optional(),
+    searchTerm: external_exports.string().max(1024).optional()
+  }).strict(),
+  "thread/read": external_exports.object({ threadId: id3, includeTurns: external_exports.boolean().optional() }).strict(),
+  "dsh/sessionHistory": external_exports.object({
+    threadId: id3,
+    beforeSeq: external_exports.number().int().nonnegative().optional(),
+    throughSeq: external_exports.number().int().min(-1).optional(),
+    maxMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
+    turnWindow: turnWindow.optional()
+  }).strict(),
+  "dsh/sessionAttachment": external_exports.object({
+    threadId: id3,
+    attachmentId: id3
+  }).strict(),
+  "dsh/directoryList": external_exports.object({
+    path: external_exports.string().min(1).max(4096)
+  }).strict(),
+  "thread/start": external_exports.object({
+    cwd: external_exports.string().min(1).max(4096),
+    model: external_exports.string().min(1).max(128).optional(),
+    personality: external_exports.string().min(1).max(64).optional(),
+    permissionPreset: permissionPreset.optional()
+  }).strict(),
+  "thread/resume": external_exports.union([
+    external_exports.object({
+      threadId: id3,
+      model: external_exports.string().min(1).max(128).optional(),
+      permissionPreset: permissionPreset.optional()
+    }).strict(),
+    external_exports.object({ threadId: id3, restoreLastConfirmed: external_exports.literal(true) }).strict()
+  ]),
+  "thread/compact/start": external_exports.object({ threadId: id3 }).strict(),
+  "review/start": external_exports.object({ threadId: id3 }).strict(),
+  "dsh/skills": external_exports.object({ threadId: id3 }).strict(),
+  "thread/fork": external_exports.object({
+    threadId: id3,
+    lastTurnId: id3.optional(),
+    permissionPreset: permissionPreset.optional()
+  }).strict(),
+  "thread/name/set": external_exports.object({ threadId: id3, name: external_exports.string().trim().min(1).max(256) }).strict(),
+  "thread/goal/get": external_exports.object({ threadId: id3 }).strict(),
+  "thread/goal/set": external_exports.object({
+    threadId: id3,
+    objective: goalObjective.optional(),
+    status: external_exports.enum(["active", "paused"]).optional(),
+    origin: external_exports.literal("user")
+  }).strict().refine((params) => params.objective !== void 0 || params.status !== void 0),
+  "thread/goal/clear": external_exports.object({ threadId: id3, origin: external_exports.literal("user") }).strict(),
+  "thread/archive": external_exports.object({ threadId: id3 }).strict(),
+  "thread/unarchive": external_exports.object({ threadId: id3 }).strict(),
+  "thread/unsubscribe": external_exports.object({ threadId: id3 }).strict(),
+  "turn/start": external_exports.object({
+    threadId: id3,
+    input: input2,
+    model: external_exports.string().min(1).max(128).optional(),
+    effort: external_exports.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(),
+    summary: external_exports.enum(["auto", "concise", "detailed", "none"]).optional(),
+    personality: external_exports.string().min(1).max(64).optional(),
+    permissionPreset: permissionPreset.optional()
+  }).strict(),
+  "turn/steer": external_exports.object({ threadId: id3, input: input2, expectedTurnId: id3 }).strict(),
+  "turn/interrupt": external_exports.object({ threadId: id3, turnId: id3 }).strict()
+};
+var CODEX_APP_ALLOWLIST = Object.freeze(Object.keys(schemas2));
+function parseCodexCall(method, params) {
+  if (!Object.prototype.hasOwnProperty.call(schemas2, method)) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "The requested Codex method is not available over Remote.");
+  }
+  const schema = schemas2[method];
+  const parsed = schema.safeParse(params);
+  if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "The CodeX call parameters are invalid.");
+  return { method, params: parsed.data };
+}
+function threadIdFromParams(params) {
+  return typeof params.threadId === "string" ? params.threadId : void 0;
+}
+
+// packages/plugin/src/codex/virtual-commands.ts
+function commandCatalog(features, t) {
+  return [
+    {
+      name: "permission",
+      definitionId: "@deepseek-ai/dsh-permission-presets",
+      description: t.permission,
+      input: { hint: `${t.workspaceWrite} / ${t.fullAccess}` }
+    },
+    { name: "status", description: t.status },
+    { name: "fork", description: t.fork },
+    {
+      name: "goal",
+      definitionId: "@deepseek-ai/dsh-command-goal",
+      description: t.goal,
+      input: { hint: t.goalHint }
+    },
+    ...features.diff ? [{ name: "diff", description: t.diff }] : [],
+    ...features.codexCommands ? [
+      { name: "compact", definitionId: "@deepseek-ai/dsh-command-compact", description: t.compact },
+      { name: "review", description: t.review },
+      { name: "skills", description: t.skills }
+    ] : []
+  ];
+}
+function parseCommand(line, features, t) {
+  const match = /^\/([^\s]+)(?:\s+([\s\S]*))?$/u.exec(line.trim());
+  if (!match) return void 0;
+  const token = match[1];
+  const name2 = token === "\u6743\u9650" ? "permission" : token === "\u538B\u7F29" ? "compact" : token === "\u76EE\u6807" ? "goal" : token;
+  const command2 = commandCatalog(features, t).find((item) => item.name === name2);
+  return command2 && { name: command2.name, argument: (match[2] ?? "").trim() };
+}
+function permissionLabel(t, preset) {
+  if (preset === "workspace-write") return t.workspaceWrite;
+  if (preset === "danger-full-access") return t.fullAccess;
+  return t.unreported;
+}
+async function goalCommand(client, threadId, argument, signal, t) {
+  if (argument === "clear") {
+    const result2 = record5(await client.request("thread/goal/clear", { threadId, origin: "user" }, signal));
+    if (typeof result2.cleared !== "boolean") throw new Error("Invalid goal response");
+    return result2.cleared ? t.cleared : t.noGoal;
+  }
+  const update = argument === "pause" ? { status: "paused" } : argument === "resume" ? { status: "active" } : { objective: argument };
+  const result = record5(argument === "" || argument === "get" ? await client.request("thread/goal/get", { threadId }, signal) : await client.request("thread/goal/set", { threadId, ...update, origin: "user" }, signal));
+  if (result.goal === null && (argument === "" || argument === "get")) return t.noGoal;
+  const goal = codexThreadGoal.parse(result.goal);
+  if (goal.threadId !== threadId) throw new Error("Mismatched goal");
+  return `${t[goal.status]} \xB7 ${goal.objective}`;
+}
+function formatSkills(value, t) {
+  const result = record5(value);
+  if (!Array.isArray(result.names)) throw new Error("Invalid skills response");
+  const names = array2(result.names).filter((name2) => typeof name2 === "string").slice(0, 200);
+  return names.length ? names.join(t.separator) + (result.truncated ? "\n" + t.limitedSkills : "") : t.noSkills;
+}
+function formatDiff(value, t) {
+  const result = workspaceGitDiffResultSchema.parse(value);
+  if (!result.isGitRepo) return t.noRepo;
+  if (!result.diff) return result.isBinary ? t.binary : t.clean;
+  const limit = 16e3;
+  return `+${result.additions} \u2212${result.deletions}
+${result.diff.slice(0, limit)}` + (result.truncated || result.diff.length > limit ? "\n" + t.partial : "");
+}
+
 // packages/plugin/src/codex/permissions.ts
 function codexPermissionPresetFromResponse(value) {
-  const root2 = record7(value);
-  for (const settings of [root2, record7(root2.threadSettings)]) {
+  const root2 = record8(value);
+  for (const settings of [root2, record8(root2.threadSettings)]) {
     const sandbox = settings.sandbox ?? settings.sandboxPolicy;
-    const type = record7(sandbox).type;
+    const type = record8(sandbox).type;
     if (settings.approvalPolicy === "never" && (sandbox === "danger-full-access" || type === "dangerFullAccess")) {
       return "danger-full-access";
     }
@@ -91929,7 +92895,7 @@ function codexPermissionPresetFromResponse(value) {
   }
   return void 0;
 }
-function record7(value) {
+function record8(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
@@ -91993,59 +92959,6 @@ async function* codexThreadPages(request2) {
     yield result.data.filter(isRecord6);
     if (cursor3 === void 0) return;
   }
-}
-
-// packages/plugin/src/codex/virtual-values.ts
-var CODEX_SESSION_PREFIX = "codex:";
-var CODEX_HISTORY_PAGE_MAX_MESSAGES = VIRTUAL_HISTORY_MAX_MESSAGES;
-function nativeThreadId(sessionId) {
-  if (!sessionId.startsWith(CODEX_SESSION_PREFIX) || sessionId.length === CODEX_SESSION_PREFIX.length) {
-    throw new Error("The selected Session does not belong to CodeX.");
-  }
-  return sessionId.slice(CODEX_SESSION_PREFIX.length);
-}
-function finiteNumber(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
-}
-function optionalInteger2(value) {
-  return optionalInteger(value, "The CodeX History cursor is invalid.");
-}
-function optionalNonNegativeInteger(value) {
-  const parsed = optionalInteger2(value);
-  if (parsed !== void 0 && parsed < 0) throw new Error("The CodeX History cursor is invalid.");
-  return parsed;
-}
-function optionalPositiveInteger2(value) {
-  return optionalPositiveInteger(value, "The CodeX History page size is invalid.");
-}
-function boundedCodexHistoryPageSize(value) {
-  return value === void 0 ? void 0 : Math.min(value, CODEX_HISTORY_PAGE_MAX_MESSAGES);
-}
-function requiredString2(value, field) {
-  return requiredString(value, field, "CodeX ");
-}
-function normalizeTime(value) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
-  return value < 1e10 ? Math.floor(value * 1e3) : Math.floor(value);
-}
-function isoTime(value) {
-  return new Date(normalizeTime(value) || Date.now()).toISOString();
-}
-function basename2(path) {
-  const normalized = path.replace(/[\\/]+$/u, "");
-  const parts = normalized.split(/[\\/]/u);
-  return parts.at(-1) || path;
-}
-function hashString(value) {
-  let hash3 = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash3 ^= value.charCodeAt(index);
-    hash3 = Math.imul(hash3, 16777619);
-  }
-  return (hash3 >>> 0).toString(36);
-}
-function errorCode(error62) {
-  return "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
 }
 
 // packages/plugin/src/codex/virtual-catalog.ts
@@ -92325,227 +93238,6 @@ function isProjectListUnsupported(error62) {
   return code === "METHOD_NOT_ALLOWED" || code === "METHOD_NOT_FOUND" || code === "CODEX_UPSTREAM_ERROR" || error62.message.includes("The requested Codex method is not available over Remote.");
 }
 
-// packages/plugin/src/codex/codex-image-codec.ts
-var CODEX_IMAGE_MEDIA_TYPES2 = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-var CODEX_IMAGE_ATTACHMENT_PREFIX = "codex-image:";
-var MAX_CODEX_IMAGE_BASE64 = 288 * 1024 * 1024;
-var DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u;
-function string5(value) {
-  return typeof value === "string" ? value : void 0;
-}
-function isRecord8(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function record8(value) {
-  return isRecord8(value) ? value : {};
-}
-function toolOutputImageBlocks(item, attachmentSeed) {
-  for (const candidate of codexToolImageSources(item)) {
-    const images = [];
-    for (const value of candidate) {
-      const image = imageContentBlock(record8(value), attachmentSeed, images.length);
-      if (image) images.push(image);
-    }
-    if (images.length > 0) return images;
-  }
-  return [];
-}
-function contentBlocks(value, attachmentSeed) {
-  if (typeof value === "string") return [{ type: "text", text: value }];
-  if (!Array.isArray(value)) return [];
-  const blocks = [];
-  let imageIndex = 0;
-  for (const raw of value) {
-    if (typeof raw === "string") {
-      blocks.push({ type: "text", text: raw });
-      continue;
-    }
-    const block = record8(raw);
-    const image = imageContentBlock(block, attachmentSeed, imageIndex);
-    if (image !== void 0) {
-      imageIndex += 1;
-      blocks.push(image);
-      continue;
-    }
-    const text = string5(block.text) ?? string5(block.content);
-    if (text !== void 0) blocks.push({ type: block.type === "reasoning" ? "reasoning" : "text", text });
-  }
-  return blocks;
-}
-function imageContentBlock(block, attachmentSeed, index) {
-  if (!isImageContent2(block)) return void 0;
-  const image = parseImageBlock(block);
-  if (image === void 0) return void 0;
-  const dimensions2 = codexImageDimensions(image.mediaType, image.data) ?? { width: 1, height: 1 };
-  const name2 = string5(block.name);
-  const attachment = {
-    attachmentId: `${CODEX_IMAGE_ATTACHMENT_PREFIX}${hashString2(`${attachmentSeed}:${index}`)}:${index}`,
-    mediaType: image.mediaType,
-    bytes: base64ByteLength(image.data),
-    width: dimensions2.width,
-    height: dimensions2.height,
-    ...name2 === void 0 ? {} : { name: name2 }
-  };
-  return {
-    type: "image",
-    attachment,
-    mediaType: image.mediaType,
-    data: image.data,
-    url: image.url,
-    ...name2 === void 0 ? {} : { name: name2 }
-  };
-}
-function isImageContent2(block) {
-  return block.type === "image" || block.type === "input_image";
-}
-function parseImageBlock(block) {
-  const url2 = string5(block.url) ?? string5(block.image_url) ?? string5(record8(block.image_url).url);
-  const parsed = url2 === void 0 ? void 0 : parseDataImageUrl(url2);
-  if (parsed !== void 0) return parsed;
-  const data2 = string5(block.data);
-  if (data2 === void 0 || !isCanonicalBase64(data2)) return void 0;
-  if (data2.length > MAX_CODEX_IMAGE_BASE64) return void 0;
-  const mediaType = string5(block.mediaType) ?? string5(block.mimeType) ?? sniffImageMediaType2(data2);
-  return mediaType !== void 0 && CODEX_IMAGE_MEDIA_TYPES2.has(mediaType) ? { mediaType, data: data2, url: `data:${mediaType};base64,${data2}` } : void 0;
-}
-function parseDataImageUrl(value) {
-  const match = DATA_IMAGE_URL.exec(value);
-  if (match === null) return void 0;
-  const mediaType = match[1];
-  const data2 = match[2];
-  if (!CODEX_IMAGE_MEDIA_TYPES2.has(mediaType) || !isCanonicalBase64(data2)) return void 0;
-  return { mediaType, data: data2, url: `data:${mediaType};base64,${data2}` };
-}
-function collectImageBlocks(value, output2 = []) {
-  if (Array.isArray(value)) {
-    for (const item of value) collectImageBlocks(item, output2);
-    return output2;
-  }
-  if (!isRecord8(value)) return output2;
-  if (value.type === "image") output2.push(value);
-  for (const [key, child] of Object.entries(value)) {
-    if (key === "attachment") continue;
-    if (key === "content" || key === "message" || key === "inserted" || key === "chunk" || key === "block") {
-      collectImageBlocks(child, output2);
-    }
-  }
-  return output2;
-}
-function base64ByteLength(value) {
-  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
-  return Math.max(1, Math.floor(value.length * 3 / 4) - padding);
-}
-function codexImageDimensions(mediaType, data2) {
-  const bytes = base64PrefixBytes2(data2, 256 * 1024);
-  return mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions2(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
-}
-function pngDimensions(bytes) {
-  if (bytes.length < 24 || bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71 || bytes[4] !== 13 || bytes[5] !== 10 || bytes[6] !== 26 || bytes[7] !== 10) return void 0;
-  return positiveDimensions(readUint32BE(bytes, 16), readUint32BE(bytes, 20));
-}
-function jpegDimensions2(bytes) {
-  if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return void 0;
-  let offset2 = 2;
-  while (offset2 + 9 < bytes.length) {
-    if (bytes[offset2] !== 255) {
-      offset2 += 1;
-      continue;
-    }
-    const marker = bytes[offset2 + 1];
-    offset2 += 2;
-    if (marker === 216 || marker === 217) continue;
-    if (offset2 + 2 > bytes.length) return void 0;
-    const length = readUint16BE(bytes, offset2);
-    if (length < 2 || offset2 + length > bytes.length) return void 0;
-    if (isJpegSof(marker) && length >= 7) {
-      return positiveDimensions(readUint16BE(bytes, offset2 + 5), readUint16BE(bytes, offset2 + 3));
-    }
-    offset2 += length;
-  }
-  return void 0;
-}
-function gifDimensions(bytes) {
-  if (bytes.length < 10 || bytes[0] !== 71 || bytes[1] !== 73 || bytes[2] !== 70 || bytes[3] !== 56 || bytes[4] !== 55 && bytes[4] !== 57 || bytes[5] !== 97) return void 0;
-  return positiveDimensions(readUint16LE(bytes, 6), readUint16LE(bytes, 8));
-}
-function webpDimensions(bytes) {
-  if (bytes.length < 30 || stringFromBytes(bytes, 0, 4) !== "RIFF" || stringFromBytes(bytes, 8, 12) !== "WEBP") return void 0;
-  const chunk = stringFromBytes(bytes, 12, 16);
-  if (chunk === "VP8X") {
-    return positiveDimensions(1 + readUint24LE(bytes, 24), 1 + readUint24LE(bytes, 27));
-  }
-  if (chunk === "VP8L" && bytes[20] === 47) {
-    const b0 = bytes[21];
-    const b1 = bytes[22];
-    const b2 = bytes[23];
-    const b3 = bytes[24];
-    const width = 1 + b0 + ((b1 & 63) << 8);
-    const height = 1 + ((b1 & 192) >> 6) + (b2 << 2) + ((b3 & 15) << 10);
-    return positiveDimensions(width, height);
-  }
-  if (chunk === "VP8 " && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) {
-    return positiveDimensions(readUint16LE(bytes, 26) & 16383, readUint16LE(bytes, 28) & 16383);
-  }
-  return void 0;
-}
-function sniffImageMediaType2(data2) {
-  const bytes = base64PrefixBytes2(data2, 32);
-  if (pngDimensions(bytes) !== void 0) return "image/png";
-  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
-  if (gifDimensions(bytes) !== void 0) return "image/gif";
-  if (bytes.length >= 12 && stringFromBytes(bytes, 0, 4) === "RIFF" && stringFromBytes(bytes, 8, 12) === "WEBP") return "image/webp";
-  return void 0;
-}
-function base64PrefixBytes2(value, maxBytes2) {
-  const chars = value.slice(0, Math.ceil(maxBytes2 / 3) * 4);
-  let binary;
-  try {
-    binary = atob(chars);
-  } catch {
-    return new Uint8Array();
-  }
-  const bytes = new Uint8Array(Math.min(binary.length, maxBytes2));
-  for (let index = 0; index < bytes.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return bytes;
-}
-function readUint16BE(bytes, offset2) {
-  return (bytes[offset2] << 8) + bytes[offset2 + 1];
-}
-function readUint16LE(bytes, offset2) {
-  return bytes[offset2] + (bytes[offset2 + 1] << 8);
-}
-function readUint24LE(bytes, offset2) {
-  return bytes[offset2] + (bytes[offset2 + 1] << 8) + (bytes[offset2 + 2] << 16);
-}
-function readUint32BE(bytes, offset2) {
-  return bytes[offset2] * 16777216 + bytes[offset2 + 1] * 65536 + bytes[offset2 + 2] * 256 + bytes[offset2 + 3];
-}
-function positiveDimensions(width, height) {
-  return width > 0 && height > 0 ? { width, height } : void 0;
-}
-function isJpegSof(marker) {
-  return marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
-}
-function stringFromBytes(bytes, start, end) {
-  if (bytes.length < end) return "";
-  let output2 = "";
-  for (let index = start; index < end; index += 1) output2 += String.fromCharCode(bytes[index]);
-  return output2;
-}
-function isCanonicalBase64(value) {
-  if (value.length < 4 || value.length % 4 !== 0) return false;
-  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
-  return !/[^A-Za-z0-9+/]/u.test(value.slice(0, value.length - padding));
-}
-function hashString2(value) {
-  let hash3 = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash3 ^= value.charCodeAt(index);
-    hash3 = Math.imul(hash3, 16777619);
-  }
-  return (hash3 >>> 0).toString(16).padStart(8, "0");
-}
-
 // packages/plugin/src/codex/virtual-contract.ts
 var SESSION_SEARCH_RESULT_LIMIT = 20;
 var SESSION_SEARCH_SNIPPET_CODE_POINTS = 240;
@@ -92597,33 +93289,33 @@ function codexPromptInput(content) {
   }
   return input4;
 }
-function permissionOptions() {
+function permissionOptions(t) {
   return [
     {
       value: "workspace-write",
-      name: "workspace-write",
-      description: "Write inside the workspace; wider command and file access requires one-time approval."
+      name: t.workspaceWrite,
+      description: t.workspaceDetail
     },
     {
       value: "danger-full-access",
-      name: "danger-full-access",
-      description: "Full Host file access without approval prompts for subsequent turns in this virtual Session."
+      name: t.fullAccess,
+      description: t.fullDetail
     }
   ];
 }
-function codexPermissionCatalog() {
-  const options = permissionOptions();
+function codexPermissionCatalog(t) {
+  const options = permissionOptions(t);
   return {
     options,
     defaultOptions: options.filter((option) => option.value === CODEX_DEFAULT_PERMISSION),
     defaultPreset: CODEX_DEFAULT_PERMISSION
   };
 }
-function codexPermissionsProjection(preset) {
+function codexPermissionsProjection(preset, t) {
   return {
     // Older DSH clients read options from the Session instead of the catalog.
-    options: permissionOptions(),
-    currentValue: preset ?? "Host settings (not reported)"
+    options: permissionOptions(t),
+    currentValue: preset ?? t.unreported
   };
 }
 function codexImageLimitsProjection() {
@@ -92978,7 +93670,7 @@ function isAssistantItem(type) {
 }
 function itemEvents(item, turn, step, requestId2, selection = modelSelection(), sessionId = CODEX_SESSION_PREFIX, supplementalImages = [], cacheToolImages) {
   const type = string4(item.type);
-  const id7 = string4(item.id) ?? `${turn}:${step}:${hashString(JSON.stringify(item))}`;
+  const id7 = string4(item.id) ?? `${turn}:${step}:${hashString2(JSON.stringify(item))}`;
   const text = itemText2(item);
   const itemModel = projectCodexModel(item);
   const effectiveSelection = itemModel.model === void 0 ? selection : {
@@ -93417,7 +94109,7 @@ var CodexLiveProjection = class {
           title: this.context.sessionTitle(sessionId),
           sessionListMetadata: { blank: history2.cursor < 0, lastPromptAt: null },
           modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory)),
-          permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId)),
+          permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId), this.context.commandMessages),
           imageLimits: codexImageLimitsProjection(),
           ...usageProjectionValues(this.context.usageState(sessionId))
         }
@@ -93944,12 +94636,13 @@ var CodexLiveProjection = class {
 // packages/plugin/src/codex/virtual-harness.ts
 var CODEX_CATALOG_CACHE_MS = 2e3;
 var CodexVirtualHarness = class _CodexVirtualHarness {
-  constructor(client, host, sessionGeneration = "legacy", hostCarrier, historyCache = new CodexSessionHistoryCache()) {
+  constructor(client, host, sessionGeneration = "legacy", hostCarrier, historyCache = new CodexSessionHistoryCache(), commands = {}) {
     this.client = client;
     this.host = host;
     this.sessionGeneration = sessionGeneration;
     this.hostCarrier = hostCarrier;
     this.historyCache = historyCache;
+    this.commands = commands;
     const owner = this;
     this.live = new CodexLiveProjection({
       readHistoryPage: (...args) => owner.readHistoryPage(...args),
@@ -93962,6 +94655,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       },
       sessionTitle: (...args) => owner.sessionTitle(...args),
       modelSelection: (...args) => owner.modelSelection(...args),
+      get commandMessages() {
+        return owner.messages;
+      },
       permissionSelection: (...args) => owner.permissionSelection(...args),
       get sessionGeneration() {
         return owner.sessionGeneration;
@@ -94045,12 +94741,31 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   catalogLoadedAt = 0;
   lastProjectionSeq = 0;
   commandSeq = 0;
+  messages = commandMessages("en");
+  setCommandLocale(locale) {
+    const next = commandMessages(locale);
+    if (next === this.messages) return;
+    this.messages = next;
+    this.events.emitRemoteEvent("commands/change", []);
+    this.events.emitRemoteEvent("permission-presets/catalog-changed", []);
+    for (const sessionId of new Set([...this.follows].map((follow) => follow.sessionId))) {
+      this.events.publishProjection(
+        sessionId,
+        "permissions",
+        codexPermissionsProjection(this.permissionSelection(sessionId), next),
+        this.nextProjectionSeq()
+      );
+    }
+  }
   selectedWorkspaceId;
   lastOpenedSessionId;
   openedWorkspaceSessions = /* @__PURE__ */ new Map();
   closed = false;
-  static remote(core, host, sessionGeneration = "legacy", hostCarrier, historyCache) {
-    return new _CodexVirtualHarness(new CodexRemoteClient(core), host, sessionGeneration, hostCarrier, historyCache);
+  static remote(core, host, sessionGeneration = "legacy", hostCarrier, historyCache, features = {}) {
+    return new _CodexVirtualHarness(new CodexRemoteClient(core), host, sessionGeneration, hostCarrier, historyCache, {
+      codexCommands: features.codexCommands,
+      ...features.workspaceGit ? { diff: (sessionId, signal) => core.rpc("workspace.git.diff", { sessionId }, signal) } : {}
+    });
   }
   async workspaces(signal) {
     return (await this.refreshCatalog(signal)).workspaces;
@@ -94208,7 +94923,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         case "job/kill":
           return this.hostCarrier === void 0 ? business2(success2({ outcome: "already-finished" })) : await this.hostCarrier.dispatch(endpoint, payload, signal);
         case "permissionPresets/catalog":
-          return ok2(codexPermissionCatalog());
+          return ok2(codexPermissionCatalog(this.messages));
         case "commands/list":
           return ok2(this.commandList(args));
         case "commands/execute":
@@ -94332,48 +95047,100 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   setPermissionSelection(sessionId, preset) {
     if (preset === void 0) this.selectedPermissions.delete(sessionId);
     else this.selectedPermissions.set(sessionId, preset);
-    this.events.publishProjection(sessionId, "permissions", codexPermissionsProjection(preset), this.nextProjectionSeq());
+    this.events.publishProjection(sessionId, "permissions", codexPermissionsProjection(preset, this.messages), this.nextProjectionSeq());
   }
   commandList(args) {
     nativeThreadId(requiredString2(args.agentId, "agentId"));
-    return [{
-      name: "permission",
-      description: "Switch the CodeX Remote sandbox mode and approval policy",
-      input: { hint: "<preset>" }
-    }];
+    return commandCatalog(this.commands, this.messages);
   }
   async executeCommand(args, signal) {
     const sessionId = requiredString2(args.agentId, "agentId");
     const threadId = nativeThreadId(sessionId);
-    const line = requiredString2(args.line, "command line").trim();
+    const t = this.messages;
+    const command2 = parseCommand(requiredString2(args.line, "command line"), this.commands, t);
+    if (!command2) return void 0;
     const lists = [args.submittedAttachments, args.attachments, args.images].filter((value) => value !== void 0);
-    if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error("The CodeX command attachment list is required.");
-    const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
-    if (match === null) return void 0;
-    const commandId = `codex-permission:${++this.commandSeq}`;
-    if (lists.some((list2) => list2.length > 0)) return {
-      commandId,
-      result: { kind: "error", text: "CodeX Remote permission commands do not accept attachments." }
+    if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error(t.invalidAttachments);
+    const { name: name2, argument } = command2;
+    const commandId = `codex-${name2}:${++this.commandSeq}`;
+    const emit2 = (type, data2) => {
+      for (const follow of this.follows) {
+        if (follow.sessionId === sessionId) this.live.pushEvent(follow, type, { commandId, ...data2 });
+      }
     };
-    const requested = (match[1] ?? "").trim();
-    if (requested === "") {
-      await this.readHistoryPage(threadId, { maxMessages: 1 }, signal);
-      return {
-        commandId,
-        result: { kind: "success", text: `current preset ${this.permissionSelection(sessionId) ?? "Host settings (not reported)"}` }
-      };
+    emit2("command/run", { name: name2, source: { kind: "user" } });
+    let result;
+    try {
+      if (lists.some((list2) => list2.length > 0)) result = { kind: "error", text: t.attachments };
+      else if (argument && name2 !== "permission" && name2 !== "goal") {
+        result = { kind: "error", text: `/${name2} \xB7 ${t.noArguments}` };
+      } else {
+        result = await this.runCommand(sessionId, threadId, name2, argument, signal, t);
+      }
+    } catch (error62) {
+      const code = error62 instanceof Error ? errorCode(error62) : void 0;
+      const text = code === "CODEX_THREAD_BUSY" || code === "CODEX_TURN_OWNED" ? t.busy : code === "METHOD_NOT_ALLOWED" || code === "CODEX_GOALS_UNAVAILABLE" ? t.unsupported : `/${name2} \xB7 ${t.unconfirmed}`;
+      result = { kind: "error", text };
     }
-    if (!isCodexPermissionPreset(requested)) return {
-      commandId,
-      result: { kind: "error", text: `unknown preset "${requested}" (available: workspace-write, danger-full-access)` }
-    };
-    const result = await this.client.request("thread/resume", { threadId, permissionPreset: requested }, signal);
-    const effective = codexPermissionPresetFromResponse(result);
-    this.historyCache.invalidateThread(threadId);
-    this.setPermissionSelection(sessionId, effective);
-    if (effective === void 0) throw new Error("The Host did not confirm the CodeX permission preset.");
-    if (effective !== requested) throw new Error("The Host did not apply the requested CodeX permission preset.");
-    return { commandId, result: { kind: "success", text: `preset ${effective}` } };
+    emit2("command/done", result);
+    return { commandId, result };
+  }
+  async runCommand(sessionId, threadId, name2, argument, signal, t) {
+    const done = (text) => ({ kind: "success", text });
+    const reject = (text) => ({ kind: "error", text });
+    switch (name2) {
+      case "permission": {
+        if (!argument) {
+          await this.readHistoryPage(threadId, { maxMessages: 1 }, signal);
+          return done(`${t.permissions}${t.colon}${permissionLabel(t, this.permissionSelection(sessionId))}`);
+        }
+        const requested = argument === "\u5DE5\u4F5C\u533A\u5185\u4FEE\u6539" ? "workspace-write" : argument === "\u5B8C\u5168\u6743\u9650" ? "danger-full-access" : argument;
+        if (!isCodexPermissionPreset(requested)) return reject(t.invalidPreset);
+        const result = await this.client.request("thread/resume", { threadId, permissionPreset: requested }, signal);
+        const effective = codexPermissionPresetFromResponse(result);
+        this.historyCache.invalidateThread(threadId);
+        this.setPermissionSelection(sessionId, effective);
+        if (effective !== requested) return reject(t.permissionFailed);
+        return done(`${t.permissions}${t.colon}${permissionLabel(t, effective)}`);
+      }
+      case "status": {
+        const thread = record5(record5(await this.client.request("thread/read", { threadId, includeTurns: false }, signal)).thread);
+        if (thread.id !== threadId) return reject(t.unconfirmed);
+        const state2 = record5(thread.status).type;
+        const label = state2 === "active" ? t.running : state2 === "idle" ? t.idle : state2 === "notLoaded" ? t.notLoaded : state2 === "systemError" ? t.systemError : t.unknown;
+        const model = this.modelSelection(sessionId, await this.models(signal));
+        const permission = state2 === "notLoaded" ? void 0 : this.permissionSelection(sessionId);
+        const selection = [model.model, model.reasoningEffort].filter(Boolean).join(" ");
+        return done([
+          `${t.state}${t.colon}${label}`,
+          `${t.model}${t.colon}${selection}`,
+          `${t.permissions}${t.colon}${permissionLabel(t, permission)}`
+        ].join(" \xB7 "));
+      }
+      case "fork": {
+        const fork = await this.forkSession({ sessionId }, signal);
+        return fork.ok ? done(`${t.forked} ${fork.value.sessionId}`) : reject(t.unconfirmed);
+      }
+      case "goal":
+        return done(await goalCommand(this.client, threadId, argument, signal, t));
+      case "diff":
+        return this.commands.diff ? done(formatDiff(await this.commands.diff(sessionId, signal), t)) : reject(t.unsupported);
+      case "skills":
+        return done(formatSkills(await this.client.request("dsh/skills", { threadId }, signal), t));
+      case "review":
+      case "compact": {
+        if (this.activeTurnId(threadId)) return reject(t.busy);
+        if (!this.blankThreads.has(threadId) && !this.pendingThreads.has(threadId)) {
+          await this.client.request("thread/resume", { threadId }, signal);
+        }
+        const method = name2 === "review" ? "review/start" : "thread/compact/start";
+        const result = record5(await this.client.request(method, { threadId }, signal));
+        if (result.started !== true) return reject(t.unconfirmed);
+        return done(name2 === "review" ? t.reviewStarted : t.compactStarted);
+      }
+      default:
+        return reject(t.unsupported);
+    }
   }
   sessionTitle(sessionId) {
     const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
@@ -94449,7 +95216,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           title: displayTitle(session2) ?? this.firstPreviews.get(session2.id) ?? null,
           sessionListMetadata: { blank: options.blank, lastPromptAt: options.lastPromptAt },
           modelSelection: modelSelectionProjection(options.modelSelection),
-          permissions: codexPermissionsProjection(this.permissionSelection(session2.id)),
+          permissions: codexPermissionsProjection(this.permissionSelection(session2.id), this.messages),
           imageLimits: codexImageLimitsProjection(),
           ...usageProjectionValues(this.usageStates.get(session2.id))
         }
@@ -94904,7 +95671,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
             title: this.sessionTitle(sessionId),
             sessionListMetadata: { blank: history2.cursor < 0, lastPromptAt: null },
             modelSelection: modelSelectionProjection(this.modelSelection(sessionId, directory)),
-            permissions: codexPermissionsProjection(this.permissionSelection(sessionId)),
+            permissions: codexPermissionsProjection(this.permissionSelection(sessionId), this.messages),
             imageLimits: codexImageLimitsProjection(),
             ...usageProjectionValues(this.usageStates.get(sessionId))
           }
@@ -96535,16 +97302,16 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
 
 // packages/plugin/src/remote-session-tools.ts
 import { createHash } from "node:crypto";
-var id3 = external_exports.string().min(1).max(256);
+var id4 = external_exports.string().min(1).max(256);
 var presetId = external_exports.string().min(1).max(128).refine((value) => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value));
 var MAX_REMOTE_WORKSPACES = 512;
 var MAX_REMOTE_SESSIONS = 2048;
 var MAX_SESSIONS_PER_WORKSPACE = 2048;
 var MAX_REMOTE_PRESETS = 256;
 var sequence = external_exports.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-var hostTarget = external_exports.object({ hostId: id3, backend: external_exports.literal("harness") }).strict();
-var harnessWorkspace = hostTarget.extend({ workspaceId: id3 });
-var harnessSession = harnessWorkspace.extend({ sessionId: id3 });
+var hostTarget = external_exports.object({ hostId: id4, backend: external_exports.literal("harness") }).strict();
+var harnessWorkspace = hostTarget.extend({ workspaceId: id4 });
+var harnessSession = harnessWorkspace.extend({ sessionId: id4 });
 var workspace = harnessWorkspace.extend({
   backend: external_exports.string().refine((value) => value === "harness" || value === value.trim() && isValidAcpBackendId(value), {
     error: (issue2) => issue2.input === "codex" ? "BACKEND_NOT_SUPPORTED_FOR_AGENT_TOOLS: Open Codex workspaces in the Remote sidebar." : "Expected harness or a registered ACP backend."
@@ -96553,7 +97320,7 @@ var workspace = harnessWorkspace.extend({
 });
 var session = workspace.extend({ sessionId: external_exports.string().min(1).max(290) });
 var operationId = external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
-var cursor = external_exports.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine((value) => value.beforeSeq <= value.throughSeq);
+var cursor2 = external_exports.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine((value) => value.beforeSeq <= value.throughSeq);
 var sessionToolInputs = {
   remote_upload_file: harnessSession.extend({
     operationId,
@@ -96565,9 +97332,9 @@ var sessionToolInputs = {
     const path = value.startsWith("/") ? normalized.slice(1) : normalized;
     return !/[\0\\:]/u.test(path) && path.split("/").every((part) => part !== ".." && part !== "");
   }) }),
-  remote_list_presets: hostTarget.extend({ workspaceId: id3.optional() }),
+  remote_list_presets: hostTarget.extend({ workspaceId: id4.optional() }),
   remote_list_sessions: workspace.extend({ offset: sequence.max(1e5).default(0), limit: external_exports.number().int().min(1).max(100).default(30) }),
-  remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: external_exports.number().int().min(1).max(50).default(20) }),
+  remote_read_session: session.extend({ cursor: cursor2.optional(), maxMessages: external_exports.number().int().min(1).max(50).default(20) }),
   remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }).refine((args) => args.backend === "harness" || args.preset === void 0),
   remote_create_worktree: harnessWorkspace.extend({
     operationId,
@@ -96582,7 +97349,7 @@ var sessionToolInputs = {
   remote_get_operation: external_exports.object({ operationId }).strict()
 };
 var rowSchema = external_exports.object({
-  sessionId: id3,
+  sessionId: id4,
   title: external_exports.string().optional(),
   running: external_exports.boolean(),
   blank: external_exports.boolean(),
@@ -96592,7 +97359,7 @@ var rowSchema = external_exports.object({
   agentPreset: external_exports.union([external_exports.string(), external_exports.null()]).optional(),
   projections: external_exports.unknown().optional()
 });
-var workspaceRow = external_exports.object({ workspaceId: id3, path: external_exports.string(), title: external_exports.string(), sessionIds: external_exports.array(id3).max(MAX_SESSIONS_PER_WORKSPACE) });
+var workspaceRow = external_exports.object({ workspaceId: id4, path: external_exports.string(), title: external_exports.string(), sessionIds: external_exports.array(id4).max(MAX_SESSIONS_PER_WORKSPACE) });
 var record9 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 var fail3 = (code, explicit = false) => {
   throw new RemoteSessionToolError(code, explicit);
@@ -96941,7 +97708,7 @@ var RemoteSessionTools = class {
                   entry2.receipt = { ...receipt, status: "rejected" };
                   return;
                 }
-                const sessionId2 = id3.parse(record9(fallback.value).sessionId);
+                const sessionId2 = id4.parse(record9(fallback.value).sessionId);
                 receipt.sessionId = sessionId2;
                 entry2.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId2, args.preset, active2);
                 return;
@@ -96954,7 +97721,7 @@ var RemoteSessionTools = class {
               return;
             }
             const value2 = record9(result2.value);
-            const sessionId = id3.parse(value2.sessionId);
+            const sessionId = id4.parse(value2.sessionId);
             receipt.sessionId = sessionId;
             const createdPreset = extractAgentPreset(value2);
             if (args.preset === void 0) {
@@ -97270,7 +98037,7 @@ var attachmentArgs = external_exports.object({ agentId: identity2, id: identity2
 var dimensions = { cols: external_exports.number().int().min(1).max(1e3), rows: external_exports.number().int().min(1).max(1e3) };
 var writeInput = external_exports.object({ type: external_exports.literal("write"), sequence: external_exports.number().int().positive().safe(), data: external_exports.string().max(64 * 1024) }).strict();
 var resizeInput = external_exports.object({ type: external_exports.literal("resize"), sequence: external_exports.number().int().positive().safe(), ...dimensions }).strict();
-var input2 = external_exports.discriminatedUnion("type", [writeInput, resizeInput]);
+var input3 = external_exports.discriminatedUnion("type", [writeInput, resizeInput]);
 var desktopInput = external_exports.discriminatedUnion("type", [writeInput.extend({ typed: external_exports.boolean().optional() }), resizeInput]);
 function usesDuplexTerminal(version3) {
   const match = /^(?:dsh-)?v?0\.(\d+)\.(\d+)(?:-([^+]+))?(?:\+.*)?$/.exec(version3 ?? "");
@@ -97381,7 +98148,7 @@ var TerminalCarrierCompat = class {
     if (entry2.pending.size >= 32) throw new RpcError("RATE_LIMITED", "Too many unacknowledged terminal inputs.");
     signal.throwIfAborted();
     const sequence2 = ++entry2.sequence;
-    const value = input2.parse({
+    const value = input3.parse({
       type: endpoint === "terminal/write" ? "write" : "resize",
       sequence: sequence2,
       ..."data" in args ? { data: args.data } : { cols: args.cols, rows: args.rows }
@@ -107504,6 +108271,10 @@ var ClientModeRuntime = class {
       listRemoteWorkspaces: (...args) => owner.listRemoteWorkspaces(...args),
       listCodexWorkspaces: (...args) => owner.listCodexWorkspaces(...args),
       openRemoteWorkspace: (...args) => owner.openRemoteWorkspace(...args),
+      setCodexCommandLocale: (locale) => {
+        owner.codexCommandLocale = locale;
+        owner.codexVirtual?.setCommandLocale(locale);
+      },
       openCodexWorkspace: (...args) => owner.openCodexWorkspace(...args),
       createCodexWorkspace: (...args) => owner.createCodexWorkspace(...args),
       listCursorWorkspaces: (...args) => owner.listCursorWorkspaces(...args),
@@ -107612,6 +108383,7 @@ var ClientModeRuntime = class {
   connected;
   attentionFollow;
   pendingWorkspaceSelection;
+  codexCommandLocale = "en";
   codexVirtual;
   codexVirtualSelection;
   codexOpenedSessions = /* @__PURE__ */ new Map();
@@ -108389,7 +109161,7 @@ var ClientModeRuntime = class {
     const virtual = CodexVirtualHarness.remote(remote.client, {
       deviceId: remote.target.deviceId,
       name: remote.target.name
-    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId));
+    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId), remote.features);
     try {
       let workspace2;
       try {
@@ -108406,6 +109178,7 @@ var ClientModeRuntime = class {
       const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId]);
       const preferredSessionId = await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey));
       assertCurrent();
+      virtual.setCommandLocale(this.codexCommandLocale);
       this.codexVirtual = virtual;
       this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId };
       this.selectVirtualTarget(virtual, remote);
@@ -114563,153 +115336,6 @@ function findImageBlock(value, attachmentId) {
   return void 0;
 }
 
-// packages/plugin/src/codex/method-policy.ts
-var id4 = external_exports.string().min(1).max(256);
-var cursor2 = external_exports.string().min(1).max(4096).nullable().optional();
-var goalObjective = external_exports.string().trim().min(1).max(64 * 1024);
-var goalStatus = external_exports.enum(["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"]);
-var codexThreadGoal = external_exports.object({
-  threadId: id4,
-  objective: external_exports.string().max(64 * 1024),
-  status: goalStatus,
-  tokenBudget: external_exports.number().int().nullable().optional(),
-  tokensUsed: external_exports.number().int().nonnegative(),
-  timeUsedSeconds: external_exports.number().int().nonnegative(),
-  createdAt: external_exports.number().int(),
-  updatedAt: external_exports.number().int()
-});
-var textInput = external_exports.object({
-  type: external_exports.literal("text"),
-  text: external_exports.string().min(1).max(256 * 1024)
-}).strict();
-var imageMediaType = external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-var canonicalBase64 = external_exports.string().min(4).max(288 * 1024 * 1024).refine(isCanonicalBase64, {
-  message: "Image data must use canonical base64."
-});
-var imageInput = external_exports.object({
-  type: external_exports.literal("image"),
-  mediaType: imageMediaType,
-  data: canonicalBase64
-}).strict();
-var input3 = external_exports.array(external_exports.union([textInput, imageInput])).min(1).max(16);
-var permissionPreset = external_exports.enum(["workspace-write", "danger-full-access"]);
-var projectRoot = external_exports.object({
-  path: external_exports.string().min(1).max(4096)
-}).strict();
-var turnWindow = external_exports.union([
-  external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES),
-  external_exports.object({
-    minMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
-    minTurns: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional()
-  }).strict().refine(
-    (value) => value.minMessages !== void 0 || value.minTurns !== void 0,
-    { message: "turnWindow requires minMessages or minTurns." }
-  )
-]);
-var schemas2 = {
-  "account/read": external_exports.object({ refreshToken: external_exports.literal(false).optional() }).strict(),
-  "model/list": external_exports.object({
-    cursor: cursor2,
-    limit: external_exports.number().int().min(1).max(100).optional(),
-    includeHidden: external_exports.boolean().optional()
-  }).strict(),
-  "project/list": external_exports.object({
-    cursor: cursor2,
-    limit: external_exports.number().int().min(1).max(100).optional()
-  }).strict(),
-  "project/update": external_exports.object({ projectId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
-  "project/move": external_exports.object({ projectId: id4, beforeProjectId: id4.nullable() }).strict(),
-  "project/delete": external_exports.object({ projectId: id4 }).strict(),
-  "project/create": external_exports.object({
-    name: external_exports.string().trim().min(1).max(256),
-    roots: external_exports.array(projectRoot).length(1),
-    idempotencyKey: external_exports.string().min(16).max(256)
-  }).strict(),
-  "thread/list": external_exports.object({
-    cursor: cursor2,
-    limit: external_exports.number().int().min(1).max(100).optional(),
-    sortKey: external_exports.enum(["created_at", "updated_at", "recency_at"]).optional(),
-    sortDirection: external_exports.enum(["asc", "desc"]).optional(),
-    modelProviders: external_exports.array(external_exports.string().min(1).max(128)).max(32).nullable().optional(),
-    sourceKinds: external_exports.array(external_exports.enum(["cli", "vscode", "exec", "appServer", "unknown"])).max(8).optional(),
-    archived: external_exports.boolean().optional(),
-    isPinned: external_exports.boolean().optional(),
-    cwd: external_exports.union([external_exports.string().min(1).max(4096), external_exports.array(external_exports.string().min(1).max(4096)).min(1).max(32)]).optional(),
-    useStateDbOnly: external_exports.boolean().optional(),
-    searchTerm: external_exports.string().max(1024).optional()
-  }).strict(),
-  "thread/read": external_exports.object({ threadId: id4, includeTurns: external_exports.boolean().optional() }).strict(),
-  "dsh/sessionHistory": external_exports.object({
-    threadId: id4,
-    beforeSeq: external_exports.number().int().nonnegative().optional(),
-    throughSeq: external_exports.number().int().min(-1).optional(),
-    maxMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
-    turnWindow: turnWindow.optional()
-  }).strict(),
-  "dsh/sessionAttachment": external_exports.object({
-    threadId: id4,
-    attachmentId: id4
-  }).strict(),
-  "dsh/directoryList": external_exports.object({
-    path: external_exports.string().min(1).max(4096)
-  }).strict(),
-  "thread/start": external_exports.object({
-    cwd: external_exports.string().min(1).max(4096),
-    model: external_exports.string().min(1).max(128).optional(),
-    personality: external_exports.string().min(1).max(64).optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
-  "thread/resume": external_exports.union([
-    external_exports.object({
-      threadId: id4,
-      model: external_exports.string().min(1).max(128).optional(),
-      permissionPreset: permissionPreset.optional()
-    }).strict(),
-    external_exports.object({ threadId: id4, restoreLastConfirmed: external_exports.literal(true) }).strict()
-  ]),
-  "thread/fork": external_exports.object({
-    threadId: id4,
-    lastTurnId: id4.optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
-  "thread/name/set": external_exports.object({ threadId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
-  "thread/goal/get": external_exports.object({ threadId: id4 }).strict(),
-  "thread/goal/set": external_exports.object({
-    threadId: id4,
-    objective: goalObjective.optional(),
-    status: external_exports.enum(["active", "paused"]).optional(),
-    origin: external_exports.literal("user")
-  }).strict().refine((params) => params.objective !== void 0 || params.status !== void 0),
-  "thread/goal/clear": external_exports.object({ threadId: id4, origin: external_exports.literal("user") }).strict(),
-  "thread/archive": external_exports.object({ threadId: id4 }).strict(),
-  "thread/unarchive": external_exports.object({ threadId: id4 }).strict(),
-  "thread/unsubscribe": external_exports.object({ threadId: id4 }).strict(),
-  "turn/start": external_exports.object({
-    threadId: id4,
-    input: input3,
-    model: external_exports.string().min(1).max(128).optional(),
-    effort: external_exports.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(),
-    summary: external_exports.enum(["auto", "concise", "detailed", "none"]).optional(),
-    personality: external_exports.string().min(1).max(64).optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
-  "turn/steer": external_exports.object({ threadId: id4, input: input3, expectedTurnId: id4 }).strict(),
-  "turn/interrupt": external_exports.object({ threadId: id4, turnId: id4 }).strict()
-};
-var CODEX_APP_ALLOWLIST = Object.freeze(Object.keys(schemas2));
-function parseCodexCall(method, params) {
-  if (!Object.prototype.hasOwnProperty.call(schemas2, method)) {
-    throw new RpcError("METHOD_NOT_ALLOWED", "The requested Codex method is not available over Remote.");
-  }
-  const schema = schemas2[method];
-  const parsed = schema.safeParse(params);
-  if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "The CodeX call parameters are invalid.");
-  return { method, params: parsed.data };
-}
-function threadIdFromParams(params) {
-  return typeof params.threadId === "string" ? params.threadId : void 0;
-}
-
 // packages/plugin/src/image-frame.ts
 import { randomUUID as randomUUID16 } from "node:crypto";
 import { Buffer as Buffer4 } from "node:buffer";
@@ -119672,6 +120298,23 @@ async function handleThreadRead(ctx, connectionId, params, assertCurrent, diagno
   }
   return sanitizeCodexThreadReadResult(result);
 }
+var handleSkills = async (ctx, connectionId, params, assertCurrent, scope3) => {
+  const { cwd: cwd2 } = await authorizeThread(ctx, connectionId, params.threadId, assertCurrent, scope3);
+  assertCurrent();
+  if (!cwd2) throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "Missing authorized workspace.");
+  const result = await ctx.callUpstream("skills/list", { cwds: [cwd2] });
+  assertCurrent();
+  const entry2 = isRecord16(result) && Array.isArray(result.data) ? result.data.find((row) => isRecord16(row) && row.cwd === cwd2) : void 0;
+  if (!isRecord16(entry2) || !Array.isArray(entry2.skills)) {
+    throw new RpcError("CODEX_INVALID_RESPONSE", "Invalid Codex skills response.");
+  }
+  const names = /* @__PURE__ */ new Set();
+  for (const skill of entry2.skills) {
+    if (isRecord16(skill) && skill.enabled === true && typeof skill.name === "string" && /^[\p{L}\p{N}_.:-]{1,128}$/u.test(skill.name)) names.add(skill.name);
+    if (names.size > 200) break;
+  }
+  return { names: [...names].slice(0, 200), truncated: names.size > 200 };
+};
 async function handleThreadGoal(method, ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
@@ -119857,7 +120500,7 @@ async function handleThreadSimpleMutation(method, ctx, connectionId, params, ass
   }
   return result;
 }
-async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnosticScope) {
+async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnosticScope, method = "turn/start") {
   const threadId = params.threadId;
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
   assertCurrent();
@@ -119869,6 +120512,16 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
     }
     throw new RpcError("CODEX_THREAD_BUSY", "Resolve pending CodeX approvals before starting a new turn.");
   }
+  if (method !== "turn/start") {
+    const owner = ctx.approvalsAndTurns.getTurnOwner(threadId);
+    if (owner && owner.connectionId !== connectionId && owner.peerDeviceId !== ctx.getPeerDeviceId(connectionId)) {
+      throw new RpcError("CODEX_TURN_OWNED", "Another Remote connection owns the active Codex turn.");
+    }
+    const status2 = allowedThread.thread.status;
+    if (owner || isRecord16(status2) && status2.type === "active") {
+      throw new RpcError("CODEX_THREAD_BUSY", "Wait for the active Codex turn to finish.");
+    }
+  }
   const claim2 = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, "turn/start");
   const finishStart = ctx.threadLifecycle.starting(threadId);
   try {
@@ -119877,11 +120530,12 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
     assertCurrent();
     let result;
     try {
-      result = await ctx.callUpstream("turn/start", {
+      const upstream = method === "review/start" ? { threadId, target: { type: "uncommittedChanges" }, delivery: "inline" } : method === "thread/compact/start" ? { threadId } : {
         ...permission.params,
         ...allowedThread.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
         ...codexTurnPermissionParams(permission, allowedThread.cwd)
-      });
+      };
+      result = await ctx.callUpstream(method, upstream);
     } catch (error62) {
       assertCurrent();
       throw error62;
@@ -119897,6 +120551,12 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
     ctx.titles?.schedule(connectionId, threadId, params, allowedThread);
     if (params.permissionPreset !== void 0) {
       await ctx.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread.cwd));
+    }
+    if (method !== "turn/start") {
+      if (!isRecord16(result) || method === "review/start" && (result.reviewThreadId !== threadId || !startedTurnId)) {
+        throw new RpcError("CODEX_INVALID_RESPONSE", "Invalid Codex command response.");
+      }
+      return { started: true };
     }
     return result;
   } catch (error62) {
@@ -119974,6 +120634,9 @@ var CODEX_RPC_HANDLERS = {
   "thread/unarchive": (ctx, c, params, assertCurrent, scope3) => handleThreadSimpleMutation("thread/unarchive", ctx, c, params, assertCurrent, scope3),
   "thread/unsubscribe": handleThreadUnsubscribe,
   // Turn Mutation
+  "dsh/skills": handleSkills,
+  "thread/compact/start": (...args) => handleTurnStart(...args, "thread/compact/start"),
+  "review/start": (...args) => handleTurnStart(...args, "review/start"),
   "turn/start": handleTurnStart,
   "turn/steer": handleTurnSteer,
   "turn/interrupt": handleTurnInterrupt
@@ -135211,6 +135874,7 @@ var HOST_CAPABILITIES = [
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
   "codex.project.manage.v1",
+  "codex.commands.v1",
   "agent.acp.v1",
   "agent.acp.transfer.v1"
 ];
@@ -144255,7 +144919,7 @@ var HostPluginRuntime = class {
     }
     if (this.localGateway?.supportsCarrier && this.terminalEnabled) capabilities.push("harness.terminal.v1");
     if (this.pluginRoutes?.() !== void 0) capabilities.push("plugin.route.v1");
-    if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1", "codex.project.manage.v1");
+    if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1", "codex.project.manage.v1", "codex.commands.v1");
     if (this.acp.enabledBackends().length > 0) {
       capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1", "agent.acp.history.page.v1", ACP_SESSION_TOOLS_CAPABILITY);
       if (this.acp.supportsOpencodeArchive()) capabilities.push("agent.acp.opencode.archive.v1");

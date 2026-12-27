@@ -110,6 +110,9 @@ const schemas = {
     }).strict(),
     z.object({ threadId: id, restoreLastConfirmed: z.literal(true) }).strict(),
   ]),
+  'thread/compact/start': z.object({ threadId: id }).strict(),
+  'review/start': z.object({ threadId: id }).strict(),
+  'dsh/skills': z.object({ threadId: id }).strict(),
   'thread/fork': z.object({
     threadId: id,
     lastTurnId: id.optional(),
@@ -154,7 +157,7 @@ export function parseCodexCall(method: string, params: unknown): { method: Allow
 }
 
 export function isThreadMutation(method: AllowedCodexAppMethod): boolean {
-  return method === 'turn/start' || method === 'turn/steer' || method === 'turn/interrupt'
+  return method === 'review/start' || method === 'thread/compact/start' || method === 'turn/start' || method === 'turn/steer' || method === 'turn/interrupt'
 }
 
 export function threadIdFromParams(params: Record<string, unknown>): string | undefined {
