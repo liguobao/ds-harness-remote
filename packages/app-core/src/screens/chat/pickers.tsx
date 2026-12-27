@@ -108,10 +108,11 @@ export function PermissionPicker({ visible, permissions, onClose, onPick, loadin
   )
 }
 
-export function ToolAccessPicker({ visible, supportsChanges = true, onClose, onPick }: {
+export function ToolAccessPicker({ visible, supportsChanges = true, onClose, onDismiss, onPick }: {
   visible: boolean
   supportsChanges?: boolean
   onClose: () => void
+  onDismiss?: () => void
   onPick: (mode: SessionToolsMode) => void
 }) {
   const { colors } = useTheme()
@@ -125,7 +126,7 @@ export function ToolAccessPicker({ visible, supportsChanges = true, onClose, onP
     { id: 'terminal', icon: Terminal, name: zhCN.tools.terminal, description: zhCN.chat.toolTerminalDescription },
   ]
   return (
-    <SheetModal visible={visible} onClose={onClose}>
+    <SheetModal visible={visible} onClose={onClose} onDismiss={onDismiss}>
         <View style={styles.modalHeader}><Text style={styles.modalTitle}>{zhCN.chat.toolAccess}</Text><IconButton label={zhCN.common.close} icon={X} onPress={onClose} /></View>
         <ScrollView
           style={{ flexShrink: 1, maxHeight: listMaxHeight }}
