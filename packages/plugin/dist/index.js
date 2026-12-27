@@ -6595,18 +6595,18 @@ import {
   generateKeyPair as generateKeyPair2,
   X509Certificate
 } from "node:crypto";
-import { promisify as promisify2 } from "node:util";
+import { promisify as promisify3 } from "node:util";
 import { randomBytes as randomBytes32, sign } from "node:crypto";
 import { randomBytes as randomBytes42 } from "crypto";
 import { createHash as createHash22, randomUUID as randomUUID22 } from "crypto";
-import { isIPv4 } from "net";
+import { isIPv4 as isIPv42 } from "net";
 import * as timers from "node:timers/promises";
 import { randomBytes as randomBytes72 } from "crypto";
 import { isIPv4 as isIPv44 } from "net";
 import { randomBytes as randomBytes52 } from "crypto";
 import { randomUUID as randomUUID32 } from "crypto";
 import { createHmac as createHmac4, randomBytes as randomBytes62 } from "crypto";
-import { isIPv4 as isIPv42, isIPv6 } from "node:net";
+import { isIPv4 as isIPv422, isIPv6 } from "node:net";
 import { isIPv4 as isIPv43 } from "node:net";
 import { promises as dns } from "node:dns";
 import { isIP as isIP2, SocketAddress } from "node:net";
@@ -8486,7 +8486,7 @@ function isStunMessage(data2) {
   return data2.length === HEADER_LENGTH + length;
 }
 function ipAddressToBuffer(address2) {
-  if (isIPv42(address2)) {
+  if (isIPv422(address2)) {
     const buf = Buffer.allocUnsafe(4);
     const parts = address2.split(".");
     for (let i = 0; i < 4; i++) {
@@ -8500,7 +8500,7 @@ function ipAddressToBuffer(address2) {
   const sections = address2.split(":", 8);
   for (let i = 0; i < sections.length; i++) {
     let v4Buffer;
-    if (isIPv42(sections[i])) {
+    if (isIPv422(sections[i])) {
       v4Buffer = ipAddressToBuffer(sections[i]);
       sections[i] = v4Buffer.subarray(0, 2).toString("hex");
     }
@@ -8547,7 +8547,7 @@ function bufferToIpAddress(buf) {
   return result;
 }
 function isIpV4Address(address2) {
-  return isIPv42(address2);
+  return isIPv422(address2);
 }
 function packAddress(value) {
   const [address2] = value;
@@ -17340,7 +17340,7 @@ var init_lib = __esm({
       CN: "2.5.4.3"
     };
     ({ encode: encode17, types: types17 } = binaryData_exports);
-    generateKeyPairAsync = promisify2(generateKeyPair2);
+    generateKeyPairAsync = promisify3(generateKeyPair2);
     CipherContext = class {
       constructor(sessionType, certPem, keyPem, signatureHashAlgorithm) {
         this.sessionType = sessionType;
@@ -18482,8 +18482,8 @@ var init_lib = __esm({
         );
       }
       canPairWith(other) {
-        const a = isIPv4(this.host);
-        const b = isIPv4(other.host);
+        const a = isIPv42(this.host);
+        const b = isIPv42(other.host);
         return this.component === other.component && this.transport.toLowerCase() === other.transport.toLowerCase() && canPairTcpCandidates(this, other) && a === b;
       }
       toSdp() {
@@ -98503,6 +98503,70 @@ process.stdin.on('end', () => {
 })
 `;
 
+// packages/plugin/src/windows-gateway-routes.ts
+import { execFile as execFile2 } from "node:child_process";
+import { isIPv4 } from "node:net";
+import { promisify as promisify2 } from "node:util";
+var execFileAsync = promisify2(execFile2);
+function parseWindowsIpv4DefaultGatewayInterfaces(output2) {
+  const routes = /* @__PURE__ */ new Map();
+  let seenActiveRouteRow = false;
+  for (const rawLine of output2.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0) continue;
+    if (/^={5,}$/.test(line)) {
+      if (seenActiveRouteRow) break;
+      continue;
+    }
+    const parts = line.split(/\s+/);
+    if (parts.length >= 4 && isIPv4(parts[0]) && isIPv4(parts[1])) {
+      seenActiveRouteRow = true;
+    }
+    if (parts.length !== 5 || parts[0] !== "0.0.0.0" || parts[1] !== "0.0.0.0") continue;
+    const gateway = parts[2];
+    const iface = parts[3];
+    const metricText = parts[4];
+    if (!/^\d+$/.test(metricText)) continue;
+    if (!isUsableRouteIpv4(gateway) || !isUsableRouteIpv4(iface) || isCgnatIpv4(iface) || gateway === iface) continue;
+    const metric = Number(metricText);
+    if (!Number.isSafeInteger(metric)) continue;
+    const existing = routes.get(iface);
+    if (existing === void 0 || metric < existing) routes.set(iface, metric);
+  }
+  return [...routes.entries()].sort((left, right) => left[1] - right[1] || left[0].localeCompare(right[0], "en", { numeric: true })).map(([ip]) => ip);
+}
+async function probeWindowsGatewayHostIpv4Candidates(timeoutMs = 500) {
+  if (process.platform !== "win32") return { candidates: [], ok: true };
+  const systemRoot = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+  const routeBinary = `${systemRoot.replace(/[\\/]+$/, "")}\\System32\\route.exe`;
+  try {
+    const { stdout } = await execFileAsync(routeBinary, ["print", "-4"], {
+      timeout: timeoutMs,
+      maxBuffer: 65536,
+      windowsHide: true
+    });
+    return { candidates: parseWindowsIpv4DefaultGatewayInterfaces(stdout), ok: true };
+  } catch {
+    return { candidates: [], ok: false };
+  }
+}
+function parseIpv4Octets(ip) {
+  if (!isIPv4(ip)) return void 0;
+  return ip.split(".").map(Number);
+}
+function isUsableRouteIpv4(ip) {
+  const parts = parseIpv4Octets(ip);
+  if (parts === void 0) return false;
+  if (parts[0] === 0 || parts[0] === 127 || parts[0] >= 224) return false;
+  if (parts[0] === 169 && parts[1] === 254) return false;
+  if (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) return false;
+  return true;
+}
+function isCgnatIpv4(ip) {
+  const parts = parseIpv4Octets(ip);
+  return parts !== void 0 && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+}
+
 // packages/plugin/src/werift-rtc.ts
 var cachedFactory;
 var cachedWerift;
@@ -98512,13 +98576,13 @@ async function loadNodeRtcFactory(options = {}) {
   const inProcess = backend === "native-inprocess" && !isElectronRuntime2();
   const useWerift = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion());
   const nativeFactory = useWerift ? void 0 : inProcess ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
-  if (options.preferredHostIpv4Candidates === void 0 && options.routeTargets?.length && (process.platform === "win32" || options.interfaces !== void 0) && Object.keys(options.interfaces ?? networkInterfaces2()).some((name2) => HYPERV_SWITCH.test(name2))) {
-    const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
-    options = { ...options, preferredHostIpv4Candidates };
+  const routeCache = createHyperVRouteCache(options);
+  if (routeCache !== void 0 && hasHyperVSwitch(readInterfaces(options))) {
+    await routeCache.refresh(readInterfaces(options));
   }
-  const factory = nativeFactory === void 0 ? await loadWeriftFactory(options) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options);
+  const factory = nativeFactory === void 0 ? await loadWeriftFactoryInternal(options, routeCache) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options, () => loadWeriftFactoryInternal(options, routeCache));
   if (!useWerift && !inProcess && nativeFactory === void 0 && factory !== void 0) warnNativeFallback(options.logger);
-  return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
+  return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options, routeCache);
 }
 var warnedFallback = /* @__PURE__ */ new WeakSet();
 function warnNativeFallback(logger2) {
@@ -98552,13 +98616,31 @@ function linuxGlibcVersion() {
   }
 }
 async function loadWeriftFactory(options = {}) {
-  const cacheable = isCacheableFactoryOptions(options);
+  return loadWeriftFactoryInternal(options);
+}
+async function loadWeriftFactoryInternal(options = {}, sharedRouteCache) {
+  const cacheable = sharedRouteCache === void 0 && isCacheableFactoryOptions(options);
   if (cacheable && cachedFactory !== void 0) return cachedFactory;
   try {
     const werift = cachedWerift ?? await Promise.resolve().then(() => (init_lib(), lib_exports));
     cachedWerift = werift;
-    const routeCandidates = options.preferredHostIpv4Candidates ?? await detectRouteHostIpv4Candidates(options.routeTargets ?? [], options.routeProbeTimeoutMs);
-    const factory = buildWeriftFactory(werift, { ...options, preferredHostIpv4Candidates: routeCandidates });
+    let routeCache = sharedRouteCache;
+    let factoryOptions = options;
+    const currentInterfaces = readInterfaces(options);
+    const hasHyperV = hasHyperVSwitch(currentInterfaces);
+    if (routeCache !== void 0) {
+      if (routeCache.needsRefresh(currentInterfaces)) await routeCache.refresh(currentInterfaces);
+    } else if (options.preferredHostIpv4Candidates === void 0) {
+      routeCache = createHyperVRouteCache(options);
+      if (routeCache !== void 0 && hasHyperV) {
+        await routeCache.refresh(currentInterfaces);
+      }
+    }
+    if (!hasHyperV && options.preferredHostIpv4Candidates === void 0 && (options.routeTargets?.length ?? 0) > 0) {
+      const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
+      factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates };
+    }
+    const factory = buildWeriftFactoryInternal(werift, factoryOptions, routeCache);
     if (cacheable) cachedFactory = factory;
     return factory;
   } catch {
@@ -98877,18 +98959,34 @@ var DEFAULT_STUN_PROBE_TIMEOUT_MS = 500;
 var STUN_BINDING_REQUEST = 1;
 var STUN_BINDING_SUCCESS_RESPONSE = 257;
 var STUN_MAGIC_COOKIE = 554869826;
-function buildWeriftFactory(werift, options = {}) {
+function buildWeriftFactoryInternal(werift, options = {}, routeCache) {
   return {
     create(configuration) {
       const servers = weriftIceServers(orderIceServersForWerift(configuration.iceServers ?? []));
-      return buildWeriftPeerConnection(werift, servers, configuration, options);
+      const interfaces = readInterfaces(options);
+      if (routeCache?.needsRefresh(interfaces)) {
+        return new DeferredFallbackPeerConnection(
+          routeCache.refresh(interfaces).then(
+            (preferred) => buildWeriftPeerConnection(werift, servers, configuration, {
+              ...options,
+              interfaces,
+              preferredHostIpv4Candidates: preferred
+            })
+          )
+        );
+      }
+      return buildWeriftPeerConnection(werift, servers, configuration, {
+        ...options,
+        interfaces,
+        preferredHostIpv4Candidates: routeCache !== void 0 && hasHyperVSwitch(interfaces) ? routeCache.current() : options.preferredHostIpv4Candidates
+      });
     }
   };
 }
 function buildWeriftPeerConnection(werift, orderedIceServers, configuration, options) {
-  const interfaces = options.interfaces ?? networkInterfaces2();
+  const interfaces = readInterfaces(options);
   const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates);
-  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces);
+  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces, options.preferredHostIpv4Candidates);
   const allowedHostAddresses = /* @__PURE__ */ new Set([...hostIpv4Candidates, ...hostIpv6Candidates]);
   const raw = new werift.RTCPeerConnection({
     iceServers: [...orderedIceServers],
@@ -99348,10 +99446,11 @@ async function detectRouteHostIpv4Candidates(targets, timeoutMs = 500) {
   }));
   return [...new Set(detected.filter((ip) => ip !== void 0 && isUsableIpv4(ip)))];
 }
-function detectHostIpv6Candidates(interfaces) {
+function detectHostIpv6Candidates(interfaces, preferredHostIpv4Candidates = []) {
+  const routedIpv4s = new Set(preferredHostIpv4Candidates);
   const candidates = [];
   for (const [name2, addresses = []] of Object.entries(interfaces)) {
-    if (physicalInterfaceScore(name2) === void 0) continue;
+    if (physicalInterfaceScore(name2, interfaceHasRoutedIpv4(addresses, routedIpv4s)) === void 0) continue;
     for (const { address: address2, internal } of addresses) {
       if (internal) continue;
       if (/^[23][0-9a-f]{3}:/i.test(address2) && !address2.includes("%") && isIPv63(address2)) {
@@ -99379,13 +99478,27 @@ function shouldUseLocalCandidate(candidate, allowedHostAddresses) {
   }
   return true;
 }
-function wrapLocalCandidateFilterFactory(factory, options = {}) {
+function wrapLocalCandidateFilterFactory(factory, options = {}, routeCache) {
   return {
     create(configuration) {
-      const blockedHostAddresses = detectBlockedHostAddresses(
-        options.interfaces ?? networkInterfaces2(),
-        options.preferredHostIpv4Candidates
+      let currentPreferred = routeCache !== void 0 && hasHyperVSwitch(readInterfaces(options)) ? routeCache.current() : options.preferredHostIpv4Candidates;
+      let blockedHostAddresses = detectBlockedHostAddresses(
+        readInterfaces(options),
+        currentPreferred
       );
+      const refreshBlockedAddresses = async () => {
+        const currentInterfaces = readInterfaces(options);
+        if (routeCache !== void 0) {
+          currentPreferred = hasHyperVSwitch(currentInterfaces) ? await routeCache.ensureFresh(currentInterfaces) : options.preferredHostIpv4Candidates;
+          blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred);
+          return;
+        }
+        if (options.refreshPreferredHostIpv4Candidates === void 0) return;
+        const refreshed = await options.refreshPreferredHostIpv4Candidates().catch(() => void 0);
+        if (refreshed === void 0) return;
+        currentPreferred = refreshed;
+        blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred);
+      };
       const raw = factory.create(configuration);
       let onIceCandidate = null;
       const shouldAllow = (candidate) => {
@@ -99473,12 +99586,15 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
           return raw.createDataChannel(label, init);
         },
         async createOffer() {
+          await refreshBlockedAddresses();
           return filterDescription(await raw.createOffer(), true);
         },
         async createAnswer() {
+          await refreshBlockedAddresses();
           return filterDescription(await raw.createAnswer(), true);
         },
-        setLocalDescription(description) {
+        async setLocalDescription(description) {
+          await refreshBlockedAddresses();
           return raw.setLocalDescription(description === void 0 ? void 0 : filterDescription(description, false));
         },
         setRemoteDescription(description) {
@@ -99502,9 +99618,11 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
 function detectBlockedHostAddresses(interfaces, preferredHostIpv4Candidates = []) {
   const allowed = /* @__PURE__ */ new Set();
   const blocked = /* @__PURE__ */ new Set();
+  const routedIpv4s = new Set(preferredHostIpv4Candidates);
   for (const [name2, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name2, addresses);
-    for (const { address: address2, internal } of addresses) {
+    const interfaceRouted = interfaceHasRoutedIpv4(addresses, routedIpv4s);
+    for (const { address: address2, family, internal } of addresses) {
       if (internal) continue;
       const normalized = normalizeHostAddress(address2);
       if (normalized.length === 0) continue;
@@ -99516,7 +99634,8 @@ function detectBlockedHostAddresses(interfaces, preferredHostIpv4Candidates = []
         }
         continue;
       }
-      if (physicalInterfaceScore(name2, preferredHostIpv4Candidates.includes(address2)) !== void 0) {
+      const routed = isIpv4Family(family) ? routedIpv4s.has(address2) : interfaceRouted;
+      if (physicalInterfaceScore(name2, routed) !== void 0) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized);
         continue;
       }
@@ -99607,8 +99726,125 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
     socket.close();
   }
 }
+var DEFAULT_ROUTE_CACHE_TTL_MS = 3e4;
+var DEFAULT_ROUTE_FAILURE_RETRY_MS = 2e3;
 function isCacheableFactoryOptions(options) {
-  return options.interfaces === void 0 && options.preferredHostIpv4Candidates === void 0 && options.routeTargets === void 0;
+  return options.interfaces === void 0 && options.readInterfaces === void 0 && options.preferredHostIpv4Candidates === void 0 && options.routeTargets === void 0 && options.routeCacheTtlMs === void 0 && options.routeFailureRetryMs === void 0 && options.now === void 0 && options.detectGatewayHostIpv4Candidates === void 0;
+}
+function readInterfaces(options) {
+  return options.readInterfaces?.() ?? options.interfaces ?? networkInterfaces2();
+}
+function createHyperVRouteCache(options) {
+  if (options.preferredHostIpv4Candidates !== void 0) return void 0;
+  const canProbeGateways = process.platform === "win32" || options.detectGatewayHostIpv4Candidates !== void 0;
+  const hasRouteTargets = (options.routeTargets?.length ?? 0) > 0;
+  if (!canProbeGateways && !hasRouteTargets) return void 0;
+  if (!canProbeGateways && options.interfaces === void 0 && options.readInterfaces === void 0) return void 0;
+  const ttlMs = options.routeCacheTtlMs ?? DEFAULT_ROUTE_CACHE_TTL_MS;
+  const failureRetryMs = options.routeFailureRetryMs ?? DEFAULT_ROUTE_FAILURE_RETRY_MS;
+  const now = options.now ?? Date.now;
+  const gatewayProbe = options.detectGatewayHostIpv4Candidates !== void 0 ? async (timeoutMs) => {
+    try {
+      return { candidates: await options.detectGatewayHostIpv4Candidates(timeoutMs), ok: true };
+    } catch {
+      return { candidates: [], ok: false };
+    }
+  } : process.platform === "win32" ? probeWindowsGatewayHostIpv4Candidates : async () => ({ candidates: [], ok: true });
+  let cachedPreferred = [];
+  let lastSignature = "";
+  let lastResolvedAt;
+  let lastRetryDelayMs = ttlMs;
+  let probeGeneration = 0;
+  let inFlight;
+  const needsRefresh = (interfaces) => {
+    if (!hasHyperVSwitch(interfaces)) {
+      if (lastSignature !== "" || lastResolvedAt !== void 0) {
+        probeGeneration += 1;
+        inFlight = void 0;
+        lastSignature = "";
+        lastResolvedAt = void 0;
+        cachedPreferred = [];
+      }
+      return false;
+    }
+    const nextSignature = hyperVInterfaceSignature(interfaces);
+    if (lastResolvedAt === void 0 || nextSignature !== lastSignature) return true;
+    const elapsed = now() - lastResolvedAt;
+    return elapsed < 0 || elapsed >= lastRetryDelayMs;
+  };
+  const refresh = async (interfaces) => {
+    if (!hasHyperVSwitch(interfaces)) {
+      probeGeneration += 1;
+      inFlight = void 0;
+      lastSignature = "";
+      lastResolvedAt = void 0;
+      cachedPreferred = [];
+      return cachedPreferred;
+    }
+    const probeSignature = hyperVInterfaceSignature(interfaces);
+    if (inFlight !== void 0 && inFlight.signature === probeSignature) {
+      return await inFlight.promise;
+    }
+    const generation = ++probeGeneration;
+    const promise2 = detectHyperVRouteHostIpv4Candidates(
+      options.routeTargets ?? [],
+      options.routeProbeTimeoutMs,
+      gatewayProbe
+    ).then(({ candidates, ok: ok4 }) => {
+      if (generation === probeGeneration) {
+        cachedPreferred = candidates;
+        lastSignature = probeSignature;
+        lastResolvedAt = now();
+        const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0;
+        lastRetryDelayMs = !ok4 || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs;
+      }
+      return candidates;
+    }).finally(() => {
+      if (inFlight?.generation === generation) inFlight = void 0;
+    });
+    inFlight = { signature: probeSignature, generation, promise: promise2 };
+    return await promise2;
+  };
+  return {
+    current: () => cachedPreferred,
+    needsRefresh,
+    refresh,
+    ensureFresh: (interfaces) => needsRefresh(interfaces) ? refresh(interfaces) : Promise.resolve(cachedPreferred)
+  };
+}
+async function detectHyperVRouteHostIpv4Candidates(routeTargets, timeoutMs, probeGateways = probeWindowsGatewayHostIpv4Candidates) {
+  const effectiveTimeout = timeoutMs ?? 500;
+  const [probeCandidates, gatewayResult] = await Promise.all([
+    routeTargets.length > 0 ? detectRouteHostIpv4Candidates(routeTargets, effectiveTimeout) : Promise.resolve([]),
+    probeGateways(effectiveTimeout).catch(() => ({ candidates: [], ok: false }))
+  ]);
+  return {
+    candidates: [.../* @__PURE__ */ new Set([
+      ...probeCandidates,
+      ...gatewayResult.candidates.filter((ip) => isUsableIpv4(ip) && !isCgnat(ip))
+    ])],
+    ok: gatewayResult.ok
+  };
+}
+function hasHyperVSwitch(interfaces) {
+  return Object.keys(interfaces).some((name2) => HYPERV_SWITCH.test(name2));
+}
+function hyperVInterfaceSignature(interfaces) {
+  const entries = [];
+  for (const [name2, addresses = []] of Object.entries(interfaces)) {
+    const switchName = HYPERV_SWITCH.exec(name2)?.[1]?.trim();
+    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) continue;
+    for (const address2 of addresses) {
+      if (address2.internal || !isIpv4Family(address2.family) || !isUsableIpv4(address2.address)) continue;
+      entries.push(`${name2}=${address2.address}`);
+    }
+  }
+  entries.sort();
+  return entries.join("|");
+}
+function interfaceHasRoutedIpv4(addresses, routedIpv4s) {
+  if (routedIpv4s.size === 0) return false;
+  return addresses.some((entry2) => !entry2.internal && isIpv4Family(entry2.family) && routedIpv4s.has(entry2.address));
 }
 function parseIceCandidate(candidate) {
   const value = candidate.candidate?.trim();
@@ -109594,24 +109830,24 @@ function isRecord13(value) {
 }
 
 // packages/plugin/src/acp/backend-installer.ts
-import { execFile as execFile3, execFileSync as execFileSync2 } from "node:child_process";
+import { execFile as execFile4, execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync, constants as constants2, accessSync, statSync as statSync2 } from "node:fs";
 import { access, stat as stat5 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname7, join as join9, posix as posix2, win32 as win323 } from "node:path";
-import { promisify as promisify4 } from "node:util";
+import { promisify as promisify5 } from "node:util";
 
 // packages/plugin/src/acp/windows-spawn.ts
 import {
   ChildProcess,
-  execFile as execFile2,
+  execFile as execFile3,
   execFileSync,
   spawn as spawn2
 } from "node:child_process";
 import { readFile as readFile7, stat as stat4 } from "node:fs/promises";
 import { win32 as win322 } from "node:path";
-import { promisify as promisify3 } from "node:util";
-var execFileAsync = promisify3(execFile2);
+import { promisify as promisify4 } from "node:util";
+var execFileAsync2 = promisify4(execFile3);
 var WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
 var EXTENSION_PRIORITY = Object.freeze({
   ".exe": 0,
@@ -109659,7 +109895,7 @@ async function selectWindowsExecutableAsync(lines, checkExecutable = defaultIsFi
 async function lookupWindowsPathExecutableAsync(command2, checkExecutable = defaultIsFileAsync, signal) {
   signal?.throwIfAborted();
   try {
-    const { stdout } = await execFileAsync("where", [command2], {
+    const { stdout } = await execFileAsync2("where", [command2], {
       encoding: "utf8",
       timeout: 5e3,
       windowsHide: true,
@@ -109784,7 +110020,7 @@ async function execFileCommand(command2, args, options = {}) {
     options.signal ? { signal: options.signal } : {}
   );
   options.signal?.throwIfAborted();
-  const result = await execFileAsync(target3.file, target3.args, target3.options);
+  const result = await execFileAsync2(target3.file, target3.args, target3.options);
   return {
     stdout: String(result.stdout ?? ""),
     stderr: String(result.stderr ?? "")
@@ -109850,7 +110086,7 @@ async function defaultIsFileAsync(candidate) {
 }
 
 // packages/plugin/src/acp/backend-installer.ts
-var execFileAsync2 = promisify4(execFile3);
+var execFileAsync3 = promisify5(execFile4);
 var BUILTIN_ACP_SPECS = Object.freeze({
   codex: Object.freeze({
     id: "codex",
@@ -109940,7 +110176,7 @@ function discoverSystemNpmPrefixAsync(_platform = process.platform) {
       return void 0;
     }
     try {
-      const { stdout } = await execFileAsync2(process.execPath, [npmCli, "config", "get", "prefix"], {
+      const { stdout } = await execFileAsync3(process.execPath, [npmCli, "config", "get", "prefix"], {
         encoding: "utf8",
         timeout: 3e3,
         windowsHide: true,
@@ -110155,7 +110391,7 @@ var DEFAULT_BACKEND_COMMANDS = {
 async function lookupSystemPathAsync(command2, platform3 = process.platform, checkExecutable = (candidate) => defaultCheckExecutableAsync(candidate, platform3)) {
   try {
     const probe = platform3 === "win32" ? "where" : "which";
-    const { stdout } = await execFileAsync2(probe, [command2], {
+    const { stdout } = await execFileAsync3(probe, [command2], {
       encoding: "utf8",
       timeout: 5e3,
       windowsHide: true
@@ -110260,7 +110496,7 @@ async function installOrConfigureBackend(backendId2, options = {}) {
   const fileToExec = npmCli ? process.execPath : "npm";
   const argsToExec = npmCli ? [npmCli, "install", "-g", spec.npmPackage, "--no-fund", "--no-audit"] : ["install", "-g", spec.npmPackage, "--no-fund", "--no-audit"];
   const runner = options.execFileImpl ?? (async (file2, cmdArgs, opts) => {
-    return execFileAsync2(file2, cmdArgs, opts);
+    return execFileAsync3(file2, cmdArgs, opts);
   });
   try {
     await runner(fileToExec, argsToExec, {
@@ -122705,7 +122941,7 @@ var import_headless = __toESM(require_xterm_headless(), 1);
 var import_addon_serialize = __toESM(require_addon_serialize(), 1);
 
 // packages/plugin/src/remote-terminal-provider.ts
-import { execFile as execFile4, spawn as spawn4 } from "node:child_process";
+import { execFile as execFile5, spawn as spawn4 } from "node:child_process";
 import { access as access4 } from "node:fs/promises";
 import { constants as constants6 } from "node:fs";
 import { userInfo } from "node:os";
@@ -122804,7 +123040,7 @@ function terminatePosixTree(child, force) {
 function pipeTerminalSpawner(hooks) {
   const platform3 = hooks?.platform ?? process.platform;
   const runSpawn = hooks?.spawn ?? spawn4;
-  const runExecFile = hooks?.execFile ?? execFile4;
+  const runExecFile = hooks?.execFile ?? execFile5;
   return Object.assign(async (spec) => {
     spec.signal.throwIfAborted();
     const child = runSpawn(spec.argv[0], spec.argv.slice(1), {
@@ -125043,9 +125279,9 @@ function agyReply(content, images) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/models.ts
-import { execFile as execFile5 } from "node:child_process";
-import { promisify as promisify5 } from "node:util";
-var exec2 = promisify5(execFile5);
+import { execFile as execFile6 } from "node:child_process";
+import { promisify as promisify6 } from "node:util";
+var exec2 = promisify6(execFile6);
 function cachedAgyModels(load) {
   let catalog;
   let pending;
@@ -127646,15 +127882,15 @@ async function querySqliteJson(dbPath, sql, params = []) {
   } catch {
   }
   try {
-    const { execFile: execFile7 } = await import("node:child_process");
-    const { promisify: promisify8 } = await import("node:util");
-    const execFileAsync3 = promisify8(execFile7);
+    const { execFile: execFile8 } = await import("node:child_process");
+    const { promisify: promisify9 } = await import("node:util");
+    const execFileAsync4 = promisify9(execFile8);
     let formattedSql = sql;
     for (const p of params) {
       const val = typeof p === "number" ? String(p) : `'${String(p).replace(/'/g, "''")}'`;
       formattedSql = formattedSql.replace("?", val);
     }
-    const { stdout } = await execFileAsync3("sqlite3", [dbPath, "-json", formattedSql], { windowsHide: true });
+    const { stdout } = await execFileAsync4("sqlite3", [dbPath, "-json", formattedSql], { windowsHide: true });
     return JSON.parse(stdout || "[]");
   } catch {
     return [];
@@ -133480,10 +133716,10 @@ var DshWebLanPeer = class {
 // packages/plugin/src/session-transfer.ts
 import { createHash as createHash9, randomUUID as randomUUID23 } from "node:crypto";
 import { stat as stat12 } from "node:fs/promises";
-import { promisify as promisify6 } from "node:util";
+import { promisify as promisify7 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-var pack = promisify6(gzip);
-var unpack = promisify6(gunzip);
+var pack = promisify7(gzip);
+var unpack = promisify7(gunzip);
 var transferVersion = 1;
 var maxBytes = 8 * 1024 * 1024;
 var chunkBytes = 256 * 1024;
@@ -135620,11 +135856,11 @@ function createNodeWebSocket(url2) {
 }
 
 // packages/plugin/src/ipv6-on-link.ts
-import { execFile as execFile6 } from "node:child_process";
+import { execFile as execFile7 } from "node:child_process";
 import { isIP as isIP4 } from "node:net";
 import { networkInterfaces as networkInterfaces5 } from "node:os";
-import { promisify as promisify7 } from "node:util";
-var run = promisify7(execFile6);
+import { promisify as promisify8 } from "node:util";
+var run = promisify8(execFile7);
 var reachableNeighborStates = /* @__PURE__ */ new Set(["REACHABLE", "STALE", "DELAY", "PROBE"]);
 async function isIpv6OnLink(local, remote) {
   if (process.platform !== "linux" || isIP4(local) !== 6 || isIP4(remote) !== 6) return false;
