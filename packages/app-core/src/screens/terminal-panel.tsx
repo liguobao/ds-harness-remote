@@ -258,6 +258,7 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
     )}
     <View style={styles.terminal}>
       <WebView accessibilityLabel={t.tools.terminal} ref={web} source={SOURCE} style={styles.container} originWhitelist={['*']} javaScriptEnabled
+        keyboardDisplayRequiresUserAction={false}
         allowFileAccess={false} allowUniversalAccessFromFileURLs={false} mixedContentMode="never" setSupportMultipleWindows
         onOpenWindow={() => undefined} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
         onError={() => { attachment.current?.dispose(); setWritable(false); setReady(false); setError(t.tools.failed) }}

@@ -36,9 +36,10 @@ function androidNativeKeyboardInsets(): KeyboardInsetsNativeModule | undefined {
  *    window resizes (rotation/split screen) and AppState transitions
  *    automatically re-sync or clear any stale state from dropped events.
  */
-export function KeyboardInset({ children }: { children: ReactNode }) {
+export function KeyboardInset({ children, independent = false }: { children: ReactNode; independent?: boolean }) {
   const parentActive = useContext(KeyboardInsetActiveContext)
-  if (parentActive) {
+  // A native Modal has its own layout even when its React parent reserves IME space.
+  if (parentActive && !independent) {
     return <View style={{ flex: 1 }}>{children}</View>
   }
   const nativeModule = androidNativeKeyboardInsets()
