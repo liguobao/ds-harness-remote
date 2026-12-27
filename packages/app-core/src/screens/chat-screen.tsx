@@ -2783,7 +2783,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
-          subtitle={syncingHistory ? strings.chat.syncingHistory
+          subtitle={syncingHistory ? undefined
             : sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined}
           subtitleLabel={syncingHistory ? strings.chat.syncingHistory : strings.chat.selectModel}
           subtitleAccessory={syncingHistory || (modelSelecting && !loadingSession)
