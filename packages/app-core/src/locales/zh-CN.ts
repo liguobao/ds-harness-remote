@@ -615,7 +615,7 @@ const zhCN = {
   },
   tools: {
     download: '保存到手机',
-    downloadToInbox: '下载到收件箱',
+    downloadFile: '下载',
     backgroundDownloadHint: '正在后台下载，可在收件箱查看进度。',
     downloading: '保存中…',
     openDownload: '打开文件',

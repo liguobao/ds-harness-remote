@@ -625,7 +625,7 @@ const ruRU = {
   },
   tools: {
     download: 'Сохранить на телефон',
-    downloadToInbox: 'Скачать во «Входящие»',
+    downloadFile: 'Скачать',
     backgroundDownloadHint: 'Файл загружается в фоне. Ход загрузки можно проверить в разделе «Входящие».',
     downloading: 'Сохранение…',
     openDownload: 'Открыть файл',
