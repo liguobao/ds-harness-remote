@@ -124,7 +124,7 @@ export function SessionToolsPanel({
           }
           : undefined}
       >
-        <KeyboardInset>
+        <KeyboardInset independent>
           {effectiveMode === 'files' ? (
             <WorkspaceFilesPanel
               sessionId={sessionId}
