@@ -629,7 +629,6 @@ const ruRU = {
     openDownload: 'Открыть файл',
     removeDownloadRecord: 'Убрать из истории загрузок',
     shareDownloadFailed: 'Не удалось поделиться файлом',
-    downloadInInbox: 'Загрузка продолжается. Следите за ходом во входящих.',
     savedToDownloads: 'Сохранено в «Загрузки»',
     confirmRedownload: "В загрузках уже есть файл с тем же именем и размером. Версия неизвестна. Скачать ещё одну копию?",
     redownload: "Скачать снова",

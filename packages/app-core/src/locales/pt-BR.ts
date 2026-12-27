@@ -621,7 +621,6 @@ const ptBR = {
     openDownload: 'Abrir arquivo',
     removeDownloadRecord: 'Remover do histórico de downloads',
     shareDownloadFailed: 'Não foi possível compartilhar o arquivo',
-    downloadInInbox: 'O download continua. Confira o progresso na caixa de entrada.',
     savedToDownloads: "Salvo em downloads",
     confirmRedownload: "Downloads contém um arquivo com o mesmo nome e tamanho. Sua versão não pôde ser verificada. Baixar outra cópia?",
     redownload: "Baixe novamente",

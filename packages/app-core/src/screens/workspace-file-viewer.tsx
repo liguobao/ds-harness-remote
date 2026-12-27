@@ -4,7 +4,6 @@ import {
   FlatList,
   Image,
   Modal,
-  ToastAndroid,
   Platform,
   Pressable,
   ScrollView,
@@ -299,10 +298,6 @@ export function WorkspaceFileViewer({
     setNotice(undefined)
     setSelectingText(false)
     return () => {
-      if (Platform.OS === 'android' && useDownloadTasks.getState().tasks.some(item =>
-        item.ref.key === downloadKey && item.state === 'running')) {
-        ToastAndroid.show(t.tools.downloadInInbox, ToastAndroid.SHORT)
-      }
       downloadController.current?.abort()
       downloadController.current = undefined
       shareController.current?.abort()
@@ -312,7 +307,7 @@ export function WorkspaceFileViewer({
       // A confirmed save can finish caching after navigation. Ignore its UI updates.
       pendingCopy.current = undefined
     }
-  }, [sessionId, file, scope, botRef, downloadKey, revision, setMenuOpen, setRailOpen])
+  }, [sessionId, file, scope, botRef, revision, setMenuOpen, setRailOpen])
 
   useEffect(() => {
     const controller = new AbortController()

@@ -621,7 +621,6 @@ const esES = {
     openDownload: 'Abrir archivo',
     removeDownloadRecord: 'Quitar del historial de descargas',
     shareDownloadFailed: 'No se pudo compartir el archivo',
-    downloadInInbox: 'La descarga continúa. Consulta el progreso en la bandeja de entrada.',
     savedToDownloads: 'Guardado en Descargas',
     confirmRedownload: "En Descargas hay un archivo del mismo nombre y tamaño. No se pudo verificar la versión. ¿Descargar otra copia?",
     redownload: "Volver a descargar",
