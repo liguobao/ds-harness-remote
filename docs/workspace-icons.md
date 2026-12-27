@@ -1,6 +1,6 @@
 # Workspace backend artwork
 
-The Host plugin uses locally bundled official artwork in `packages/plugin/src/client/icons.ts`. All workspace icons occupy a 22 × 22 CSS-pixel box and retain their original aspect ratio. DSH uses blue and CodeX uses blue-purple in the workspace list. Cursor uses its official silver-gray 2.5D artwork and Pi uses its official three-color artwork. Copilot is tinted with GitHub Purple 3 (`#B870FF`); OpenCode uses a muted warm-gray treatment (`#B7B1B1` / `#5A5858`). Other color artwork retains its original colors. Custom ACP adapters use a generic terminal glyph because they do not declare brand artwork.
+The Host plugin uses locally bundled official artwork in `packages/plugin/src/client/icons.ts`. All workspace icons occupy a 22 × 22 CSS-pixel box and retain their original aspect ratio. DSH uses blue; CodeX uses the theme’s primary label color (light in dark mode and dark in light mode) in the workspace list. Cursor uses its official silver-gray 2.5D artwork and Pi uses its official three-color artwork. Copilot is tinted with GitHub Purple 3 (`#B870FF`); OpenCode uses a muted warm-gray treatment (`#B7B1B1` / `#5A5858`). Other color artwork retains its original colors. Custom ACP adapters use a generic terminal glyph because they do not declare brand artwork.
 
 | Backend | Official source | Asset |
 | --- | --- | --- |

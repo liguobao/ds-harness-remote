@@ -106495,6 +106495,9 @@ function sameStringList(left, right) {
 function sameSharedModel(left, right) {
   return left !== void 0 && left.id === right.id && left.name === right.name && left.contextWindow === right.contextWindow && left.maxTokens === right.maxTokens && sameStringList(left.reasoningEfforts, right.reasoningEfforts) && sameStringList(left.inputModalities, right.inputModalities);
 }
+function syncErrorCode(error62) {
+  return typeof error62 === "object" && error62 !== null && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
+}
 var BorrowerRuntime = class {
   constructor(llm, store, logger2) {
     this.llm = llm;
@@ -106570,7 +106573,7 @@ var BorrowerRuntime = class {
         hostId,
         reason: "unavailable"
       });
-      this.states.set(hostId, { outcome: "failed", error: error62 instanceof Error ? error62.message : String(error62) });
+      this.states.set(hostId, { outcome: "failed", error: error62 instanceof Error ? error62.message : String(error62), errorCode: syncErrorCode(error62) });
       dropTransport();
       return;
     }
@@ -106777,7 +106780,8 @@ var BorrowerRuntime = class {
       });
       this.states.set(hostId, {
         outcome: "failed",
-        error: error62 instanceof Error ? error62.message : String(error62)
+        error: error62 instanceof Error ? error62.message : String(error62),
+        errorCode: syncErrorCode(error62)
       });
     }
   }
@@ -106865,7 +106869,8 @@ var BorrowerRuntime = class {
         modelCount: existing?.models.length ?? 0,
         models: existing?.models.map(({ id: id7, name: name2 }) => ({ id: id7, name: name2 })) ?? [],
         outcome,
-        ...state2?.error === void 0 ? {} : { error: state2.error }
+        ...state2?.error === void 0 ? {} : { error: state2.error },
+        ...state2?.errorCode === void 0 ? {} : { errorCode: state2.errorCode }
       };
     });
   }
