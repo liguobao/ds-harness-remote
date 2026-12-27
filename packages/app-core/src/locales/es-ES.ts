@@ -618,6 +618,9 @@ const esES = {
   tools: {
     download: "guardar en el teléfono",
     downloading: "Guardando…",
+    openDownload: 'Abrir archivo',
+    removeDownloadRecord: 'Quitar del historial de descargas',
+    shareDownloadFailed: 'No se pudo compartir el archivo',
     savedToDownloads: 'Guardado en Descargas',
     confirmRedownload: "En Descargas hay un archivo del mismo nombre y tamaño. No se pudo verificar la versión. ¿Descargar otra copia?",
     redownload: "Volver a descargar",

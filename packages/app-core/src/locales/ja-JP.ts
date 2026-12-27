@@ -618,6 +618,9 @@ const jaJP = {
   tools: {
     download: "携帯電話に保存",
     downloading: "保存中…",
+    openDownload: 'ファイルを開く',
+    removeDownloadRecord: 'ダウンロード履歴から削除',
+    shareDownloadFailed: 'このファイルを共有できません',
     savedToDownloads: 'ダウンロードに保存しました',
     confirmRedownload: "ダウンロードに同名で同じサイズのファイルがあります。バージョンを確認できません。もう一度ダウンロードしますか？",
     redownload: "再ダウンロード",

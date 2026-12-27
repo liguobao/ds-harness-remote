@@ -78,10 +78,10 @@ export function AttentionInboxSheet({
   const sheetWidth = sheetAsDialog ? Math.min(width - spacing.xl, DIALOG_SHEET_MAX_WIDTH) : width
   const dropdownMaxWidth = Math.max(200, Math.min(316, sheetWidth - spacing.lg * 2))
   const dropdownMaxHeight = Math.max(160, Math.min(300, steadySheetHeight - 136))
-  const inspectedTotal = activeOverview?.totalActive ?? 0
+  const inspectedTotal = (activeOverview?.totalActive ?? 0) + state.downloadCount
   const backendSelectorDisabled = state.backendFilters.length === 0
   const activeBackendLabel = state.selectedBackendOption?.label ?? strings.attention.filterAllPlatforms
-  const activeBackendCount = state.selectedBackendOption?.count ?? state.displayItems.length
+  const activeBackendCount = state.selectedBackendOption?.count ?? state.displayItems.length + state.downloadCount
 
   return (
     <SheetModal
@@ -161,7 +161,7 @@ export function AttentionInboxSheet({
       )}
 
       <View style={styles.bodyStage}>
-        {isConnectedHostView && state.loading && state.displayItems.length === 0 ? (
+        {isConnectedHostView && state.loading && !state.downloadCount && state.displayItems.length === 0 ? (
           <View style={styles.emptyState}>
             <ActivityIndicator size="small" color={colors.muted} />
           </View>

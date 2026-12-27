@@ -618,6 +618,9 @@ const deDE = {
   tools: {
     download: "Auf Telefon speichern",
     downloading: "Speichern…",
+    openDownload: 'Datei öffnen',
+    removeDownloadRecord: 'Aus Downloadverlauf entfernen',
+    shareDownloadFailed: 'Datei konnte nicht geteilt werden',
     savedToDownloads: 'In Downloads gespeichert',
     confirmRedownload: "In Downloads liegt eine gleichnamige Datei gleicher Größe. Die Version ist unbekannt. Eine weitere Kopie herunterladen?",
     redownload: "Erneut herunterladen",

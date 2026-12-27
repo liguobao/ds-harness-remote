@@ -166,7 +166,7 @@ export function resolveAttentionBackendIdentity(
 
 /** Builds deterministically ordered platform filter chips with counts from items. */
 export function selectAttentionBackendFilters(
-  items: readonly AttentionItem[],
+  items: readonly Pick<AttentionItem, 'backend' | 'acpAdapter'>[],
 ): AttentionBackendFilterOption[] {
   const byKey = new Map<string, AttentionBackendFilterOption>()
   for (const item of items) {
