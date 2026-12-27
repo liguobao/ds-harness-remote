@@ -26,6 +26,12 @@ import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@
 import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from './logging.js'
 import { externalNativeRtcFailureReason, isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
+import {
+  detectWindowsGatewayHostIpv4Candidates,
+  parseWindowsIpv4DefaultGatewayInterfaces,
+} from './windows-gateway-routes.js'
+
+export { parseWindowsIpv4DefaultGatewayInterfaces }
 
 interface WeriftModule {
   RTCPeerConnection: new (config?: WeriftConfig) => WeriftPeerConnection
@@ -156,18 +162,51 @@ export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Pr
       ? await loadNativeRtcFactory().catch(() => undefined)
       : await loadExternalNativeRtcFactory().catch(() => undefined)
   // Resolve once for the native SDP/trickle filter and any werift fallback.
-  // Avoid adding a route probe to native hosts without Hyper-V adapters.
-  if (options.preferredHostIpv4Candidates === undefined && options.routeTargets?.length
-    && (process.platform === 'win32' || options.interfaces !== undefined)
-    && Object.keys(options.interfaces ?? networkInterfaces()).some(name => HYPERV_SWITCH.test(name))) {
-    const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs)
-    options = { ...options, preferredHostIpv4Candidates }
+  // Avoid adding route/gateway probes to hosts without Hyper-V adapters.
+  const canProbeGateways = process.platform === 'win32' || options.detectGatewayHostIpv4Candidates !== undefined
+  const currentInterfaces = options.interfaces ?? networkInterfaces()
+  let refreshPreferredHostIpv4Candidates: (() => Promise<readonly string[] | undefined>) | undefined
+  if (options.preferredHostIpv4Candidates === undefined
+    && (canProbeGateways || (options.routeTargets?.length ?? 0) > 0)
+    && (canProbeGateways || options.interfaces !== undefined)
+    && hasHyperVSwitch(currentInterfaces)) {
+    const gatewayDetector = options.detectGatewayHostIpv4Candidates
+      ?? (process.platform === 'win32' ? detectWindowsGatewayHostIpv4Candidates : async () => [])
+    let cachedPreferred = await detectHyperVRouteHostIpv4Candidates(
+      options.routeTargets ?? [],
+      options.routeProbeTimeoutMs,
+      gatewayDetector,
+    )
+    options = { ...options, preferredHostIpv4Candidates: cachedPreferred }
+    // Refresh only when live Hyper-V IPv4 addresses change (e.g. DHCP renewal or sleep/wake).
+    if (options.interfaces === undefined && canProbeGateways) {
+      let lastSignature = hyperVInterfaceSignature(currentInterfaces)
+      let inFlight: Promise<readonly string[]> | undefined
+      refreshPreferredHostIpv4Candidates = async () => {
+        const nextSignature = hyperVInterfaceSignature(networkInterfaces())
+        if (nextSignature === lastSignature) return cachedPreferred
+        inFlight ??= detectHyperVRouteHostIpv4Candidates(
+          options.routeTargets ?? [],
+          options.routeProbeTimeoutMs,
+          gatewayDetector,
+        ).then(next => {
+          cachedPreferred = next
+          lastSignature = nextSignature
+          return next
+        }).finally(() => {
+          inFlight = undefined
+        })
+        return await inFlight
+      }
+    }
   }
   const factory = nativeFactory === undefined
     ? await loadWeriftFactory(options)
     : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options)
   if (!useWerift && !inProcess && nativeFactory === undefined && factory !== undefined) warnNativeFallback(options.logger)
-  return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
+  return factory === undefined
+    ? undefined
+    : wrapLocalCandidateFilterFactory(factory, { ...options, refreshPreferredHostIpv4Candidates })
 }
 
 const warnedFallback = new WeakSet<SafeLogger>()
@@ -212,8 +251,16 @@ export async function loadWeriftFactory(options: WeriftFactoryOptions = {}): Pro
   try {
     const werift = cachedWerift ?? ((await import('werift')) as unknown as WeriftModule)
     cachedWerift = werift
-    const routeCandidates = options.preferredHostIpv4Candidates
-      ?? await detectRouteHostIpv4Candidates(options.routeTargets ?? [], options.routeProbeTimeoutMs)
+    const routeCandidates = options.preferredHostIpv4Candidates ?? await (
+      (process.platform === 'win32' || options.detectGatewayHostIpv4Candidates !== undefined)
+      && hasHyperVSwitch(options.interfaces ?? networkInterfaces())
+        ? detectHyperVRouteHostIpv4Candidates(
+            options.routeTargets ?? [],
+            options.routeProbeTimeoutMs,
+            options.detectGatewayHostIpv4Candidates ?? detectWindowsGatewayHostIpv4Candidates,
+          )
+        : detectRouteHostIpv4Candidates(options.routeTargets ?? [], options.routeProbeTimeoutMs)
+    )
     const factory = buildWeriftFactory(werift, { ...options, preferredHostIpv4Candidates: routeCandidates })
     if (cacheable) cachedFactory = factory
     return factory
@@ -535,6 +582,7 @@ export interface WeriftFactoryOptions {
   routeTargets?: readonly string[]
   routeProbeTimeoutMs?: number
   stunProbeTimeoutMs?: number
+  detectGatewayHostIpv4Candidates?: (timeoutMs: number) => Promise<readonly string[]>
 }
 
 type WeriftPeerConfiguration = Parameters<RtcPeerConnectionFactory['create']>[0]
@@ -567,7 +615,7 @@ function buildWeriftPeerConnection(
 ): RtcPeerConnection {
   const interfaces = options.interfaces ?? networkInterfaces()
   const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates)
-  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces)
+  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces, options.preferredHostIpv4Candidates)
   const allowedHostAddresses = new Set([...hostIpv4Candidates, ...hostIpv6Candidates])
   const raw = new werift.RTCPeerConnection({
     iceServers: [...orderedIceServers] as RtcIceServer[],
@@ -991,10 +1039,14 @@ export async function detectRouteHostIpv4Candidates(
   return [...new Set(detected.filter((ip): ip is string => ip !== undefined && isUsableIpv4(ip)))]
 }
 
-function detectHostIpv6Candidates(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): string[] {
+export function detectHostIpv6Candidates(
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>,
+  preferredHostIpv4Candidates: readonly string[] = [],
+): string[] {
+  const routedIpv4s = new Set(preferredHostIpv4Candidates)
   const candidates: string[] = []
   for (const [name, addresses = []] of Object.entries(interfaces)) {
-    if (physicalInterfaceScore(name) === undefined) continue
+    if (physicalInterfaceScore(name, interfaceHasRoutedIpv4(addresses, routedIpv4s)) === undefined) continue
     for (const { address, internal } of addresses) {
       if (internal) continue
       // Only global unicast candidates. Keep ULA and scoped addresses out of ICE.
@@ -1033,14 +1085,27 @@ function shouldUseLocalCandidate(candidate: WeriftCandidate, allowedHostAddresse
  */
 export function wrapLocalCandidateFilterFactory(
   factory: RtcPeerConnectionFactory,
-  options: Pick<WeriftFactoryOptions, 'interfaces' | 'preferredHostIpv4Candidates'> = {},
+  options: Pick<WeriftFactoryOptions, 'interfaces' | 'preferredHostIpv4Candidates'> & {
+    refreshPreferredHostIpv4Candidates?: () => Promise<readonly string[] | undefined>
+  } = {},
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      const blockedHostAddresses = detectBlockedHostAddresses(
+      let currentPreferred = options.preferredHostIpv4Candidates
+      let blockedHostAddresses = detectBlockedHostAddresses(
         options.interfaces ?? networkInterfaces(),
-        options.preferredHostIpv4Candidates,
+        currentPreferred,
       )
+      const refreshBlockedAddresses = async (): Promise<void> => {
+        if (options.refreshPreferredHostIpv4Candidates === undefined) return
+        const refreshed = await options.refreshPreferredHostIpv4Candidates().catch(() => undefined)
+        if (refreshed === undefined) return
+        currentPreferred = refreshed
+        blockedHostAddresses = detectBlockedHostAddresses(
+          options.interfaces ?? networkInterfaces(),
+          currentPreferred,
+        )
+      }
       const raw = factory.create(configuration)
       let onIceCandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
 
@@ -1109,8 +1174,14 @@ export function wrapLocalCandidateFilterFactory(
         set ondatachannel(value) { raw.ondatachannel = value },
         get ondatachannel() { return raw.ondatachannel },
         createDataChannel(label, init) { return raw.createDataChannel(label, init) },
-        async createOffer() { return filterDescription(await raw.createOffer(), true) },
-        async createAnswer() { return filterDescription(await raw.createAnswer(), true) },
+        async createOffer() {
+          await refreshBlockedAddresses()
+          return filterDescription(await raw.createOffer(), true)
+        },
+        async createAnswer() {
+          await refreshBlockedAddresses()
+          return filterDescription(await raw.createAnswer(), true)
+        },
         setLocalDescription(description) {
           return raw.setLocalDescription(description === undefined ? undefined : filterDescription(description, false))
         },
@@ -1133,9 +1204,11 @@ export function detectBlockedHostAddresses(
 ): Set<string> {
   const allowed = new Set<string>()
   const blocked = new Set<string>()
+  const routedIpv4s = new Set(preferredHostIpv4Candidates)
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
-    for (const { address, internal } of addresses) {
+    const interfaceRouted = interfaceHasRoutedIpv4(addresses, routedIpv4s)
+    for (const { address, family, internal } of addresses) {
       if (internal) continue
       const normalized = normalizeHostAddress(address)
       if (normalized.length === 0) continue
@@ -1147,7 +1220,8 @@ export function detectBlockedHostAddresses(
         }
         continue
       }
-      if (physicalInterfaceScore(name, preferredHostIpv4Candidates.includes(address)) !== undefined) {
+      const routed = isIpv4Family(family) ? routedIpv4s.has(address) : interfaceRouted
+      if (physicalInterfaceScore(name, routed) !== undefined) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized)
         continue
       }
@@ -1262,6 +1336,49 @@ function isCacheableFactoryOptions(options: WeriftFactoryOptions): boolean {
   return options.interfaces === undefined
     && options.preferredHostIpv4Candidates === undefined
     && options.routeTargets === undefined
+    && options.detectGatewayHostIpv4Candidates === undefined
+}
+
+async function detectHyperVRouteHostIpv4Candidates(
+  routeTargets: readonly string[],
+  timeoutMs: number | undefined,
+  detectGatewayHostIpv4Candidates: (timeoutMs: number) => Promise<readonly string[]> = detectWindowsGatewayHostIpv4Candidates,
+): Promise<string[]> {
+  const effectiveTimeout = timeoutMs ?? 500
+  const [probeCandidates, gatewayCandidates] = await Promise.all([
+    routeTargets.length > 0 ? detectRouteHostIpv4Candidates(routeTargets, effectiveTimeout) : Promise.resolve([]),
+    Promise.resolve().then(() => detectGatewayHostIpv4Candidates(effectiveTimeout)).catch(() => [] as readonly string[]),
+  ])
+  return [...new Set([
+    ...probeCandidates,
+    ...gatewayCandidates.filter(ip => isUsableIpv4(ip) && !isCgnat(ip)),
+  ])]
+}
+
+function hasHyperVSwitch(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean {
+  return Object.keys(interfaces).some(name => HYPERV_SWITCH.test(name))
+}
+
+function hyperVInterfaceSignature(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): string {
+  const entries: string[] = []
+  for (const [name, addresses = []] of Object.entries(interfaces)) {
+    const switchName = HYPERV_SWITCH.exec(name)?.[1]?.trim()
+    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) continue
+    for (const address of addresses) {
+      if (address.internal || !isIpv4Family(address.family) || !isUsableIpv4(address.address)) continue
+      entries.push(`${name}=${address.address}`)
+    }
+  }
+  entries.sort()
+  return entries.join('|')
+}
+
+function interfaceHasRoutedIpv4(
+  addresses: readonly NetworkInterfaceInfo[],
+  routedIpv4s: ReadonlySet<string>,
+): boolean {
+  if (routedIpv4s.size === 0) return false
+  return addresses.some(entry => !entry.internal && isIpv4Family(entry.family) && routedIpv4s.has(entry.address))
 }
 
 function parseIceCandidate(candidate: RtcIceCandidateInit): WeriftCandidate | undefined {

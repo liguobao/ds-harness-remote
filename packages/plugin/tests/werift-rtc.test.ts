@@ -28,6 +28,9 @@ import {
   buildWeriftFactory,
   detectBlockedHostAddresses,
   detectHostIpv4Candidates,
+  detectHostIpv6Candidates,
+  parseWindowsIpv4DefaultGatewayInterfaces,
+  shouldAdvertiseFilteredLocalCandidate,
   shouldUseWeriftForLinuxLibc,
   loadNodeRtcFactory,
   loadWeriftFactory,
@@ -412,6 +415,249 @@ describe('werift RTC backend', () => {
         expect(detectBlockedHostAddresses(interfaces, routes)).toEqual(new Set(allowed ? [other] : [ip, other]))
       },
     })))
+  })
+
+  it('parses Windows active IPv4 default-gateway interfaces across locales while ignoring TUN and persistent routes (#1165)', async () => {
+    const englishOutput = [
+      '===========================================================================',
+      'Interface List',
+      ' 15...00 15 5d 01 02 03 ......Hyper-V Virtual Ethernet Adapter #2',
+      '===========================================================================',
+      '',
+      'IPv4 Route Table',
+      '===========================================================================',
+      'Active Routes:',
+      'Network Destination        Netmask          Gateway       Interface  Metric',
+      '          0.0.0.0          0.0.0.0     192.168.50.1    192.168.50.21     25',
+      '          0.0.0.0          0.0.0.0         On-link       198.18.0.1      5',
+      '          0.0.0.0          0.0.0.0       198.18.0.2      198.18.0.1      6',
+      '          0.0.0.0          0.0.0.0       100.64.0.1      100.64.0.8     10',
+      '          0.0.0.0          0.0.0.0    192.168.50.21   192.168.50.21     15',
+      '          0.0.0.0          0.0.0.0        127.0.0.1       127.0.0.1    331',
+      '          0.0.0.0          0.0.0.0      169.254.0.1     169.254.1.2     50',
+      '     172.24.176.0    255.255.240.0         On-link     172.24.176.1    256',
+      '===========================================================================',
+      'Persistent Routes:',
+      '  Network Address          Netmask  Gateway Address  Metric',
+      '          0.0.0.0          0.0.0.0     192.168.99.1  Default',
+      '          0.0.0.0          0.0.0.0     192.168.99.1    192.168.99.2     1',
+      '===========================================================================',
+    ].join('\r\n')
+
+    const chineseMojibakeOutput = [
+      '===========================================================================',
+      '\ufffd\u043f\ufffd',
+      '===========================================================================',
+      'IPv4 \u8def\u7531\u8868',
+      '===========================================================================',
+      '\u6d3b\u52a8\u8def\u7531:',
+      '          0.0.0.0          0.0.0.0      192.168.1.1     192.168.1.10     35',
+      '          0.0.0.0          0.0.0.0     192.168.50.1    192.168.50.21     25',
+      '          0.0.0.0          0.0.0.0     192.168.50.2    192.168.50.21     45',
+      '          0.0.0.0          0.0.0.0        \u5728\u94fe\u8def\u4e0a       198.18.0.1      5',
+      '          0.0.0.0          0.0.0.0       En vinculo     192.168.88.1     10',
+      '    192.168.137.0    255.255.255.0        \u5728\u94fe\u8def\u4e0a    192.168.137.1    281',
+      '===========================================================================',
+      '\u6c38\u4e45\u8def\u7531:',
+      '          0.0.0.0          0.0.0.0     10.200.0.1       1',
+      '===========================================================================',
+    ].join('\n')
+
+    await runScenarios([
+      { name: 'English route table with TUN and persistent routes', input: englishOutput, expected: ['192.168.50.21'] },
+      { name: 'Chinese/mojibake multi-NIC route table sorted by lowest metric', input: chineseMojibakeOutput, expected: ['192.168.50.21', '192.168.1.10'] },
+      { name: 'Empty output fails closed', input: '', expected: [] },
+      { name: 'Persistent-only 4-column output fails closed', input: '0.0.0.0 0.0.0.0 192.168.1.1 1', expected: [] },
+    ].map(({ name, input, expected }) => ({
+      name,
+      run() {
+        expect(parseWindowsIpv4DefaultGatewayInterfaces(input)).toEqual(expected)
+      },
+    })))
+  })
+
+  it('distinguishes localized external vs internal Hyper-V switches via gateway routes across multi-NIC and TUN setups (#1165)', async () => {
+    await runScenarios([
+      {
+        name: 'localized external switch sole uplink under Mihomo TUN keeps IPv4 and IPv6',
+        interfaces: {
+          'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21'), ipv6('fe80::21')],
+          Mihomo: [ipv4('198.18.0.1'), ipv6('fd00:99::1')],
+          'vEthernet (WSL)': [ipv4('172.24.176.1')],
+        },
+        routed: ['192.168.50.21'],
+        expectedIpv4: ['192.168.50.21'],
+        expectedIpv6: ['240e:1234::21'],
+        mustAllowBlockedCheck: ['192.168.50.21', '240e:1234::21'],
+        mustBlock: ['198.18.0.1', 'fd00:99::1', '172.24.176.1'],
+      },
+      {
+        name: 'localized internal switch without gateway is strictly blocked even when sole adapter',
+        interfaces: {
+          'vEthernet (内部交换机)': [ipv4('192.168.137.1'), ipv6('240e:1234::99')],
+        },
+        routed: [],
+        expectedIpv4: [],
+        expectedIpv6: [],
+        mustAllowBlockedCheck: [],
+        mustBlock: ['192.168.137.1', '240e:1234::99'],
+      },
+      {
+        name: 'multi-NIC Wi-Fi + localized external switch + localized internal switch + WSL',
+        interfaces: {
+          'Wi-Fi': [ipv4('192.168.1.10'), ipv6('240e:1234::10')],
+          'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+          'vEthernet (内部交换机)': [ipv4('10.10.0.1'), ipv6('240e:1234::55')],
+          'vEthernet (WSL)': [ipv4('172.24.176.1')],
+        },
+        routed: ['192.168.50.21', '192.168.1.10'],
+        expectedIpv4: ['192.168.1.10', '192.168.50.21'],
+        expectedIpv6: ['240e:1234::10', '240e:1234::21'],
+        mustAllowBlockedCheck: ['192.168.50.21', '192.168.1.10', '240e:1234::21', '240e:1234::10'],
+        mustBlock: ['10.10.0.1', '240e:1234::55', '172.24.176.1'],
+      },
+      {
+        name: 'multi-NIC Ethernet + secondary External Switch without default gateway preserves both',
+        interfaces: {
+          Ethernet: [ipv4('192.168.1.10')],
+          'vEthernet (External Switch)': [ipv4('192.168.50.21')],
+          'vEthernet (Default Switch)': [ipv4('172.20.16.1')],
+        },
+        routed: ['192.168.1.10'],
+        expectedIpv4: ['192.168.1.10', '192.168.50.21'],
+        expectedIpv6: [],
+        mustAllowBlockedCheck: ['192.168.1.10', '192.168.50.21'],
+        mustBlock: ['172.20.16.1'],
+      },
+      {
+        name: 'sibling adapter with only APIPA/link-local/benchmark does not suppress gateway-verified external switch',
+        interfaces: {
+          'Ethernet 2': [ipv4('169.254.12.34'), ipv6('fe80::1234')],
+          unknownProxy: [ipv4('198.18.0.1')],
+          'vEthernet (物理网卡桥接)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+        },
+        routed: ['192.168.50.21'],
+        expectedIpv4: ['192.168.50.21'],
+        expectedIpv6: ['240e:1234::21'],
+        mustAllowBlockedCheck: ['192.168.50.21', '240e:1234::21'],
+        mustBlock: [],
+        mustFilterCandidate: ['198.18.0.1'],
+      },
+      {
+        name: 'named internal switches stay blocked even when present in routed list',
+        interfaces: {
+          'vEthernet (WSL)': [ipv4('172.24.176.1'), ipv6('240e:1234::88')],
+          'vEthernet (Internal Switch)': [ipv4('10.0.5.1'), ipv6('240e:1234::89')],
+        },
+        routed: ['172.24.176.1', '10.0.5.1'],
+        expectedIpv4: [],
+        expectedIpv6: [],
+        mustAllowBlockedCheck: [],
+        mustBlock: ['172.24.176.1', '240e:1234::88', '10.0.5.1', '240e:1234::89'],
+      },
+    ].map(row => ({
+      name: row.name,
+      run() {
+        expect(detectHostIpv4Candidates(row.interfaces, row.routed)).toEqual(row.expectedIpv4)
+        expect(detectHostIpv6Candidates(row.interfaces, row.routed)).toEqual(row.expectedIpv6)
+        const blocked = detectBlockedHostAddresses(row.interfaces, row.routed)
+        for (const ip of row.mustAllowBlockedCheck) expect(blocked.has(ip)).toBe(false)
+        for (const ip of row.mustBlock) expect(blocked.has(ip)).toBe(true)
+        for (const ip of row.mustFilterCandidate ?? []) {
+          expect(shouldAdvertiseFilteredLocalCandidate({
+            candidate: `candidate:1 1 udp 2130706431 ${ip} 5000 typ host generation 0`,
+          }, blocked)).toBe(false)
+        }
+      },
+    })))
+  })
+
+  it('uses gateway route discovery in loadNodeRtcFactory and refreshes filtered candidates on DHCP IP change (#1165)', async () => {
+    const allowedLine = 'candidate:1 1 udp 2130706431 192.168.50.21 5000 typ host generation 0'
+    const allowedIpv6Line = 'candidate:2 1 udp 2130706431 240e:1234::21 5001 typ host generation 0'
+    const internalSwitchLine = 'candidate:3 1 udp 2130706431 192.168.137.1 5002 typ host generation 0'
+    const tunLine = 'candidate:4 1 udp 2130706431 198.18.0.1 5003 typ host generation 0'
+    const updatedIpLine = 'candidate:5 1 udp 2130706431 10.20.30.40 5004 typ host generation 0'
+
+    const sdp = (lines: string[]) => ['v=0', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', ...lines.map(l => `a=${l}`)].join('\r\n')
+
+    const makeRawFactory = (lines: () => string[]): RtcPeerConnectionFactory => ({
+      create() {
+        const pc: RtcPeerConnection = {
+          connectionState: 'new',
+          iceConnectionState: 'new',
+          iceGatheringState: 'new',
+          signalingState: 'stable',
+          onconnectionstatechange: null,
+          oniceconnectionstatechange: null,
+          onicegatheringstatechange: null,
+          onicecandidate: null,
+          ondatachannel: null,
+          createDataChannel() { throw new Error('not used') },
+          async createOffer() { return { type: 'offer', sdp: sdp(lines()) } },
+          async createAnswer() { return { type: 'answer', sdp: sdp(lines()) } },
+          async setLocalDescription() {},
+          async setRemoteDescription() {},
+          async addIceCandidate() {},
+          async getStats() { return [] },
+          close() {},
+        }
+        return pc
+      },
+    })
+
+    // 1. loadNodeRtcFactory resolves localized external switch via gateway detector without routeTargets
+    const prevBackend = process.env.DSH_REMOTE_WEBRTC_BACKEND
+    process.env.DSH_REMOTE_WEBRTC_BACKEND = 'werift'
+    vi.resetModules()
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    vi.doMock('werift', () => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
+    try {
+      const { loadNodeRtcFactory: loadFreshFactory } = await import('../src/werift-rtc.js')
+      const gatewayProbe = vi.fn(async () => ['192.168.50.21'])
+      const factory = await loadFreshFactory({
+        interfaces: {
+          'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+          'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+          Mihomo: [ipv4('198.18.0.1')],
+        },
+        detectGatewayHostIpv4Candidates: gatewayProbe,
+      })
+      expect(gatewayProbe).toHaveBeenCalledOnce()
+      expect(factory).toBeDefined()
+      factory!.create({ iceServers: [] })
+      const weriftConfig = CapturingWeriftPeerConnection.configs[0] as { iceAdditionalHostAddresses?: string[]; iceUseIpv6?: boolean }
+      expect(weriftConfig.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+      expect(weriftConfig.iceUseIpv6).toBe(true)
+    } finally {
+      if (prevBackend === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+      else process.env.DSH_REMOTE_WEBRTC_BACKEND = prevBackend
+      vi.doUnmock('werift')
+      vi.resetModules()
+    }
+
+    // 2. wrapLocalCandidateFilterFactory refreshes blocked addresses when preferred routes change (e.g. DHCP renewal)
+    let currentRoutes = ['192.168.50.21']
+    const interfaces = {
+      'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv4('10.20.30.40')],
+      'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+      Mihomo: [ipv4('198.18.0.1')],
+    }
+    const filteredFactory = wrapLocalCandidateFilterFactory(
+      makeRawFactory(() => [allowedLine, allowedIpv6Line, internalSwitchLine, tunLine, updatedIpLine]),
+      {
+        interfaces,
+        preferredHostIpv4Candidates: currentRoutes,
+        refreshPreferredHostIpv4Candidates: async () => currentRoutes,
+      },
+    )
+    const pc1 = filteredFactory.create({ iceServers: [] })
+    expect((await pc1.createOffer()).sdp).toBe(sdp([allowedLine, allowedIpv6Line]))
+
+    currentRoutes = ['10.20.30.40']
+    const pc2 = filteredFactory.create({ iceServers: [] })
+    expect((await pc2.createAnswer()).sdp).toBe(sdp([allowedIpv6Line, updatedIpLine]))
   })
 
   it('orders TURN urls for werift so TCP/TLS is not hidden behind UDP', () => {
