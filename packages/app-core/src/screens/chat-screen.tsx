@@ -2753,7 +2753,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     </>
   ) : undefined
 
-  const syncingHistory = !trajectory && connected && !sessionBlank && busy === `session:${session.sessionId}`
+  const syncingHistory = !trajectory && connected && !sessionBlank && displaySections.length > 0 && busy === `session:${session.sessionId}`
   const header = <>
       {searchActive ? (
         <ChatSearchBar
@@ -2908,7 +2908,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onMomentumScrollBegin={onMomentumScrollBegin}
           onMomentumScrollEnd={onListMomentumEnd}
           ListEmptyComponent={approval !== undefined ? null : busy === `session:${session.sessionId}`
-            ? <View style={{ padding: spacing.xl }}><ActivityIndicator size="large" color={colors.muted} /></View>
+            ? <View style={{ padding: spacing.xl }}><ActivityIndicator accessibilityLabel={strings.chat.syncingHistory} size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
           ListFooterComponent={replyActive ? (
             <ReplyStatusBanner
