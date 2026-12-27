@@ -615,7 +615,7 @@ const zhCN = {
   },
   tools: {
     download: '保存到手机',
-    backgroundDownloadHint: '正在后台下载，可点按提醒铃铛查看进度。',
+    backgroundDownloadHint: '正在后台下载，可在收件箱查看进度。',
     downloading: '保存中…',
     openDownload: '打开文件',
     removeDownloadRecord: '删除下载记录',
@@ -1313,7 +1313,7 @@ const zhCN = {
     autoConnectDetail: '关闭后启动停留在设备列表',
   },
   attention: {
-    title: '待处理收件箱',
+    title: '收件箱',
     markAllRead: '全部标为已读',
     sectionAttention: '待处理',
     sectionFinished: '刚完成',
@@ -1342,10 +1342,10 @@ const zhCN = {
     hostSnapshotStale: '历史缓存快照（该主机有新动态，切换后同步最新）',
     hostSnapshotCleared: '服务端显示该主机当前无待处理或运行中任务。',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `待处理收件箱，${urgent} 项紧急，共 ${total} 项`
+      ? `收件箱，${urgent} 项紧急，共 ${total} 项`
       : total > 0
-        ? `待处理收件箱，共 ${total} 项活跃`
-        : '待处理收件箱',
+        ? `收件箱，共 ${total} 项活跃`
+        : '收件箱',
   },
   errors: {
     CURSOR_SESSION_OWNED: '另一台设备正在控制此会话。你仍可查看历史。若要在这里继续，请先从另一台设备断开 Host，再重新打开会话。',

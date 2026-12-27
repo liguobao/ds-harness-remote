@@ -617,7 +617,7 @@ const enUS = {
   },
   tools: {
     download: 'Save to phone',
-    backgroundDownloadHint: 'Downloading in the background. Tap the bell to check progress.',
+    backgroundDownloadHint: 'Downloading in the background. Check progress in your inbox.',
     downloading: 'Saving…',
     openDownload: 'Open file',
     removeDownloadRecord: 'Remove download record',
@@ -1315,7 +1315,7 @@ const enUS = {
     autoConnectDetail: 'Stay on the device list on startup when turned off',
   },
   attention: {
-    title: 'Attention inbox',
+    title: 'Inbox',
     markAllRead: 'Mark all read',
     sectionAttention: 'Needs attention',
     sectionFinished: 'Finished',
@@ -1344,10 +1344,10 @@ const enUS = {
     hostSnapshotStale: 'Earlier snapshot (newer activity reported on host)',
     hostSnapshotCleared: 'Server reports no active or unread items on this host.',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `Attention inbox, ${urgent} urgent, ${total} total`
+      ? `Inbox, ${urgent} urgent, ${total} total`
       : total > 0
-        ? `Attention inbox, ${total} active`
-        : 'Attention inbox',
+        ? `Inbox, ${total} active`
+        : 'Inbox',
   },
   errors: {
     CURSOR_SESSION_OWNED: 'Another device controls this conversation. You can still view its history. To continue here, disconnect the other device from the Host and reopen the conversation.',

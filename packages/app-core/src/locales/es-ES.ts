@@ -617,7 +617,7 @@ const esES = {
   },
   tools: {
     download: "guardar en el teléfono",
-    backgroundDownloadHint: 'Descargando en segundo plano. Toca la campana para ver el progreso.',
+    backgroundDownloadHint: 'Descargando en segundo plano. Consulta el progreso en la bandeja de entrada.',
     downloading: "Guardando…",
     openDownload: 'Abrir archivo',
     removeDownloadRecord: 'Quitar del historial de descargas',
@@ -1303,7 +1303,7 @@ const esES = {
     autoConnectDetail: "Si se desactiva, permanece en la lista de dispositivos al iniciar",
   },
   attention: {
-    title: 'Bandeja de atención',
+    title: 'Bandeja de entrada',
     markAllRead: 'Marcar todo como leído',
     sectionAttention: 'Requiere atención',
     sectionFinished: 'Finalizadas',
@@ -1332,10 +1332,10 @@ const esES = {
     hostSnapshotStale: 'Instantánea anterior (hay actividad nueva en el host)',
     hostSnapshotCleared: 'El servidor no reporta elementos activos ni sin leer en este host.',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `Bandeja de atención, ${urgent} ${urgent === 1 ? 'urgente' : 'urgentes'}, ${total} en total`
+      ? `Bandeja de entrada, ${urgent} ${urgent === 1 ? 'urgente' : 'urgentes'}, ${total} en total`
       : total > 0
-        ? `Bandeja de atención, ${total} ${total === 1 ? 'activa' : 'activas'}`
-        : 'Bandeja de atención',
+        ? `Bandeja de entrada, ${total} ${total === 1 ? 'activa' : 'activas'}`
+        : 'Bandeja de entrada',
   },
   errors: {
     CURSOR_SESSION_OWNED: 'Otro dispositivo controla esta conversación. Puedes seguir consultando el historial. Para continuar aquí, desconecta el otro dispositivo del Host y vuelve a abrir la conversación.',

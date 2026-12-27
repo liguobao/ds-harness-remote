@@ -617,7 +617,7 @@ const deDE = {
   },
   tools: {
     download: "Auf Telefon speichern",
-    backgroundDownloadHint: 'Download läuft im Hintergrund. Tippe auf die Glocke, um den Fortschritt zu sehen.',
+    backgroundDownloadHint: 'Download läuft im Hintergrund. Den Fortschritt siehst du im Posteingang.',
     downloading: "Speichern…",
     openDownload: 'Datei öffnen',
     removeDownloadRecord: 'Aus Downloadverlauf entfernen',
@@ -1303,7 +1303,7 @@ const deDE = {
     autoConnectDetail: "Deaktiviert: Beim Start in der Geräteliste bleiben",
   },
   attention: {
-    title: 'Aufgaben-Posteingang',
+    title: 'Posteingang',
     markAllRead: 'Alle als gelesen markieren',
     sectionAttention: 'Handlungsbedarf',
     sectionFinished: 'Abgeschlossen',
@@ -1332,10 +1332,10 @@ const deDE = {
     hostSnapshotStale: 'Älterer Stand (Host meldet neue Aktivität)',
     hostSnapshotCleared: 'Der Server meldet keine offenen oder laufenden Einträge auf diesem Host.',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `Aufgaben-Posteingang, ${urgent} dringend, ${total} gesamt`
+      ? `Posteingang, ${urgent} dringend, ${total} gesamt`
       : total > 0
-        ? `Aufgaben-Posteingang, ${total} aktiv`
-        : 'Aufgaben-Posteingang',
+        ? `Posteingang, ${total} aktiv`
+        : 'Posteingang',
   },
   errors: {
     CURSOR_SESSION_OWNED: 'Ein anderes Gerät steuert diese Unterhaltung. Der Verlauf bleibt verfügbar. Um hier fortzufahren, trenne das andere Gerät vom Host und öffne die Unterhaltung erneut.',

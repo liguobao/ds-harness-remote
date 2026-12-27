@@ -617,7 +617,7 @@ const jaJP = {
   },
   tools: {
     download: "携帯電話に保存",
-    backgroundDownloadHint: 'バックグラウンドでダウンロード中です。ベルをタップすると進捗を確認できます。',
+    backgroundDownloadHint: 'バックグラウンドでダウンロード中です。受信トレイで進捗を確認できます。',
     downloading: "保存中…",
     openDownload: 'ファイルを開く',
     removeDownloadRecord: 'ダウンロード履歴から削除',
@@ -1303,7 +1303,7 @@ const jaJP = {
     autoConnectDetail: "オフの場合、起動時にデバイス一覧を表示します",
   },
   attention: {
-    title: '要対応インボックス',
+    title: '受信トレイ',
     markAllRead: 'すべて既読にする',
     sectionAttention: '要対応',
     sectionFinished: '完了',
@@ -1332,10 +1332,10 @@ const jaJP = {
     hostSnapshotStale: '以前のスナップショット（ホストに新しい更新があります）',
     hostSnapshotCleared: 'このホストには保留中・実行中の項目はありません。',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `要対応インボックス、緊急 ${urgent} 件、合計 ${total} 件`
+      ? `受信トレイ、緊急 ${urgent} 件、合計 ${total} 件`
       : total > 0
-        ? `要対応インボックス、アクティブ ${total} 件`
-        : '要対応インボックス',
+        ? `受信トレイ、アクティブ ${total} 件`
+        : '受信トレイ',
   },
   errors: {
     CURSOR_SESSION_OWNED: '別のデバイスがこの会話を操作しています。履歴は引き続き閲覧できます。ここで続けるには、別のデバイスをホストから切断し、会話を開き直してください。',

@@ -615,7 +615,7 @@ const zhTW = {
   },
   tools: {
     download: '儲存到手機',
-    backgroundDownloadHint: '正在背景下載，可點選通知鈴鐺查看進度。',
+    backgroundDownloadHint: '正在背景下載，可在收件匣查看進度。',
     downloading: '儲存中…',
     openDownload: '開啟檔案',
     removeDownloadRecord: '移除下載記錄',
@@ -1313,7 +1313,7 @@ const zhTW = {
     autoConnectDetail: '關閉後，啟動時停留在裝置清單',
   },
   attention: {
-    title: '待處理收件匣',
+    title: '收件匣',
     markAllRead: '全部標為已讀',
     sectionAttention: '待處理',
     sectionFinished: '已完成',
@@ -1342,10 +1342,10 @@ const zhTW = {
     hostSnapshotStale: '歷史快取快照（該主機有新動態，切換後同步最新）',
     hostSnapshotCleared: '伺服器顯示該主機目前無待處理或執行中任務。',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `待處理收件匣，${urgent} 項緊急，共 ${total} 項`
+      ? `收件匣，${urgent} 項緊急，共 ${total} 項`
       : total > 0
-        ? `待處理收件匣，共 ${total} 項進行中`
-        : '待處理收件匣',
+        ? `收件匣，共 ${total} 項進行中`
+        : '收件匣',
   },
   errors: {
     CURSOR_SESSION_OWNED: '另一部裝置正在控制此對話。你仍可查看記錄。若要在這裡繼續，請先從另一部裝置中斷與主機的連線，再重新開啟對話。',

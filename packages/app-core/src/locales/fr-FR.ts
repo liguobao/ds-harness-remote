@@ -617,7 +617,7 @@ const frFR = {
   },
   tools: {
     download: "Enregistrer sur le téléphone",
-    backgroundDownloadHint: 'Téléchargement en arrière-plan. Touchez la cloche pour voir la progression.',
+    backgroundDownloadHint: 'Téléchargement en arrière-plan. Consultez la progression dans la boîte de réception.',
     downloading: "Enregistrement…",
     openDownload: 'Ouvrir le fichier',
     removeDownloadRecord: 'Retirer de l’historique des téléchargements',
@@ -1303,7 +1303,7 @@ const frFR = {
     autoConnectDetail: "Si désactivé, reste sur la liste des appareils au démarrage",
   },
   attention: {
-    title: 'Boîte d’actions',
+    title: 'Boîte de réception',
     markAllRead: 'Tout marquer comme lu',
     sectionAttention: 'À traiter',
     sectionFinished: 'Terminées',
@@ -1332,10 +1332,10 @@ const frFR = {
     hostSnapshotStale: 'Ancienne capture (nouvelle activité signalée sur l’hôte)',
     hostSnapshotCleared: 'Le serveur ne signale aucune tâche active ou non lue sur cet hôte.',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `Boîte d’actions, ${urgent} ${urgent > 1 ? 'urgentes' : 'urgente'}, ${total} au total`
+      ? `Boîte de réception, ${urgent} ${urgent > 1 ? 'urgentes' : 'urgente'}, ${total} au total`
       : total > 0
-        ? `Boîte d’actions, ${total} ${total > 1 ? 'actives' : 'active'}`
-        : 'Boîte d’actions',
+        ? `Boîte de réception, ${total} ${total > 1 ? 'actives' : 'active'}`
+        : 'Boîte de réception',
   },
   errors: {
     CURSOR_SESSION_OWNED: 'Un autre appareil contrôle cette conversation. Vous pouvez toujours consulter son historique. Pour continuer ici, déconnectez l’autre appareil de l’hôte et rouvrez la conversation.',

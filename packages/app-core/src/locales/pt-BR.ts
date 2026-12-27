@@ -617,7 +617,7 @@ const ptBR = {
   },
   tools: {
     download: "Salvar no telefone",
-    backgroundDownloadHint: 'Baixando em segundo plano. Toque no sino para ver o progresso.',
+    backgroundDownloadHint: 'Baixando em segundo plano. Veja o progresso na caixa de entrada.',
     downloading: "Salvar…",
     openDownload: 'Abrir arquivo',
     removeDownloadRecord: 'Remover do histórico de downloads',
@@ -1315,7 +1315,7 @@ const ptBR = {
     autoConnectDetail: "Permanecer na lista de dispositivos na inicialização quando desligado",
   },
   attention: {
-    title: "Central de notificações",
+    title: "Caixa de entrada",
     markAllRead: "Marcar tudo como lido",
     sectionAttention: "Requer atenção",
     sectionFinished: "Concluído",
@@ -1344,10 +1344,10 @@ const ptBR = {
     hostSnapshotStale: "Dados anteriores (há atividade mais recente no host)",
     hostSnapshotCleared: "O servidor não relata nenhum item ativo ou não lido neste host.",
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `Central de notificações, ${urgent} ${urgent === 1 ? "urgente" : "urgentes"} de ${total}`
+      ? `Caixa de entrada, ${urgent} ${urgent === 1 ? "urgente" : "urgentes"} de ${total}`
       : total > 0
-        ? `Central de notificações, ${total} ${total === 1 ? "ativa" : "ativas"}`
-        : "Central de notificações",
+        ? `Caixa de entrada, ${total} ${total === 1 ? "ativa" : "ativas"}`
+        : "Caixa de entrada",
   },
   errors: {
     CURSOR_SESSION_OWNED: "Outro dispositivo controla esta conversa. Você ainda pode ver seu histórico. Para continuar aqui, desconecte o outro dispositivo do Host e reabra a conversa.",
