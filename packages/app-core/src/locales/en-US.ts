@@ -618,6 +618,9 @@ const enUS = {
   tools: {
     download: 'Save to phone',
     downloading: 'Saving…',
+    openDownload: 'Open file',
+    removeDownloadRecord: 'Remove download record',
+    shareDownloadFailed: 'Could not share this file',
     downloadInInbox: 'Download continues. Check progress in your inbox.',
     savedToDownloads: 'Saved to Downloads',
     confirmRedownload: "Downloads contains a file with the same name and size. Its version could not be verified. Download another copy?",

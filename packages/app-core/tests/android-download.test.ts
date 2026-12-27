@@ -1,8 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { clearDownloadTasks, dismissDownload, useDownloadTasks } from '../src/state/download-tasks'
-import { saveAndroidDownload } from '../src/screens/android-download'
+import { openAndroidDownload, saveAndroidDownload } from '../src/screens/android-download'
 
 const mocks = vi.hoisted(() => ({
+  openDownload: vi.fn(),
+  chooseFileViewer: vi.fn(),
+  shareDownload: vi.fn(),
   prepare: vi.fn(async () => 'content://file'),
   finish: vi.fn(async (_uri: string, _publish: boolean) => {}),
   remove: vi.fn(),
@@ -11,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' },
-  NativeModules: { DshRemoteDownloads: { supported: true, prepare: mocks.prepare, finish: mocks.finish } },
+  NativeModules: { DshRemoteDownloads: { supported: true, ...mocks } },
   ToastAndroid: { show: vi.fn() },
 }))
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'id' }))
@@ -36,6 +39,7 @@ vi.mock('../src/services/download-cache', () => ({
   recordAndroidExport: mocks.record,
 }))
 vi.mock('../src/services/workspace-file-preview', () => ({
+  androidViewerMimeType: async () => 'application/vnd.android.package-archive',
   sanitizeOpenFileName: (name: string) => name,
   loadWorkspaceDownload: mocks.read,
 }))
@@ -75,4 +79,23 @@ it('requires explicit retry after a failed read and publishes exactly once', asy
   expect(mocks.finish).toHaveBeenCalledWith('content://file', true)
   expect(mocks.record).toHaveBeenCalledOnce()
   expect(useDownloadTasks.getState().tasks[0]).toMatchObject({ state: 'finished', uri: 'content://file' })
+})
+
+it('keeps direct open, explicit chooser and share separate and refuses non-content URIs', async () => {
+  const controller = new AbortController()
+  const launch = (action: 'open' | 'choose' | 'share', uri = 'content://downloads/1') =>
+    openAndroidDownload(uri, 'test.apk', controller.signal, action)
+  await launch('open')
+  expect(mocks.openDownload).toHaveBeenCalledWith('content://downloads/1', 'application/vnd.android.package-archive')
+  expect(mocks.chooseFileViewer).not.toHaveBeenCalled()
+  expect(mocks.shareDownload).not.toHaveBeenCalled()
+  await launch('choose')
+  expect(mocks.chooseFileViewer).toHaveBeenCalledOnce()
+  expect(mocks.shareDownload).not.toHaveBeenCalled()
+  await launch('share')
+  await launch('share', 'file:///private')
+  controller.abort()
+  await launch('share')
+  expect(mocks.shareDownload).toHaveBeenCalledOnce()
+  expect(mocks.openDownload).toHaveBeenCalledOnce()
 })

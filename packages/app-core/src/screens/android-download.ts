@@ -13,6 +13,8 @@ import { sessionToolsError } from './session-tools-error'
 export const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
   supported: boolean
   mimeForExtension?(extension: string): Promise<string | null>
+  openDownload?(uri: string, mimeType: string): Promise<void>
+  shareDownload?(uri: string, mimeType: string, title: string): Promise<void>
   chooseFileViewer?(uri: string, mimeType: string, title: string): Promise<void>
   hasPriorExport?(name: string, bytes: number): Promise<boolean>
   prepare(source: string, name: string): Promise<string>
@@ -24,11 +26,18 @@ useAppStore.subscribe((state, previous) => {
     && downloadScope(state) !== downloadScope(previous)) clearDownloadTasks()
 })
 
-export async function openAndroidDownload(uri: string, safeName: string, signal: AbortSignal) {
+export async function openAndroidDownload(
+  uri: string, safeName: string, signal: AbortSignal, action: 'open' | 'choose' | 'share' = 'choose',
+) {
   if (Platform.OS !== 'android' || !uri.startsWith('content://')) return
   const type = await androidViewerMimeType(safeName, downloads?.mimeForExtension)
   if (signal.aborted) return
-  if (downloads?.chooseFileViewer) {
+  if (action === 'share') {
+    if (!downloads?.shareDownload) throw new DownloadUnavailable()
+    await downloads.shareDownload(uri, type, t.tools.shareFile)
+  } else if (action === 'open' && downloads?.openDownload) {
+    await downloads.openDownload(uri, type)
+  } else if (action === 'choose' && downloads?.chooseFileViewer) {
     await downloads.chooseFileViewer(uri, type, t.tools.openExternal)
   } else {
     const launcher = await import('expo-intent-launcher')

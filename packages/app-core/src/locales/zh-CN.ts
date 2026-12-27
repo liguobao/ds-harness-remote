@@ -616,6 +616,9 @@ const zhCN = {
   tools: {
     download: '保存到手机',
     downloading: '保存中…',
+    openDownload: '打开文件',
+    removeDownloadRecord: '删除下载记录',
+    shareDownloadFailed: '无法分享此文件',
     downloadInInbox: '下载继续进行，可在收件箱查看进度',
     savedToDownloads: '已保存到下载文件夹',
     confirmRedownload: "下载文件夹已有同名、同大小的文件，无法确认版本。要再下载一份吗？",
