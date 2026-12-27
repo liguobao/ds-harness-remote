@@ -618,6 +618,9 @@ const frFR = {
   tools: {
     download: "Enregistrer sur le téléphone",
     downloading: "Enregistrement…",
+    openDownload: 'Ouvrir le fichier',
+    removeDownloadRecord: 'Retirer de l’historique des téléchargements',
+    shareDownloadFailed: 'Impossible de partager ce fichier',
     savedToDownloads: 'Enregistré dans Téléchargements',
     confirmRedownload: "Un fichier de même nom et de même taille existe dans Téléchargements. Sa version est inconnue. Télécharger une autre copie ?",
     redownload: "Télécharger à nouveau",

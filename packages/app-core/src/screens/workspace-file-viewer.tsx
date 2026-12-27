@@ -4,7 +4,6 @@ import {
   FlatList,
   Image,
   Modal,
-  NativeModules,
   Platform,
   Pressable,
   ScrollView,
@@ -14,6 +13,8 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
+import { checkExport, downloads, openAndroidDownload, saveAndroidDownload } from './android-download'
+import { useDownloadTasks } from '../state/download-tasks'
 import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
 import { File as LocalFile, FileMode, Paths } from 'expo-file-system'
@@ -27,8 +28,8 @@ import { chatImageErrorKey } from '../services/chat-image-error'
 import { exportIosFile, isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
 import { orphanedVideo, playWorkspaceVideo, resolveStagedVideo, VideoUnavailable, type StagedVideo } from '../services/workspace-video'
 import {
-  cacheDownload, downloadScope, DownloadUnavailable, currentAndroidExport, recordAndroidExport, resolveDownload, workspaceDownloadRef,
-  type DownloadRef, type OfficeCopy,
+  cacheDownload, downloadScope, DownloadUnavailable, recordAndroidExport, resolveDownload, workspaceDownloadRef,
+  type DownloadRef, type LocalDownload, type OfficeCopy,
 } from '../services/download-cache'
 import type { WorkspaceFileStat } from '../services/session-tools'
 import { PdfPreview } from './pdf-preview'
@@ -40,7 +41,6 @@ import {
   loadWorkspacePreview,
   loadWorkspaceTextPreview,
   PREVIEW_CHUNK_BYTES,
-  androidViewerMimeType,
   safeOpenMimeType,
   sameFileIdentity,
   sanitizeOpenFileName,
@@ -65,15 +65,6 @@ import { IosFileActions, iosFileActionLabel } from '../ui/ios-file-actions'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
-
-const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
-  supported: boolean
-  mimeForExtension?(extension: string): Promise<string | null>
-  chooseFileViewer?(uri: string, mimeType: string, title: string): Promise<void>
-  hasPriorExport?(name: string, bytes: number): Promise<boolean>
-  prepare(source: string, name: string): Promise<string>
-  finish(uri: string, publish: boolean): Promise<void>
-} | undefined
 
 const NOTICE_DISMISS_MS = 2500
 const OPEN_CACHE_PREFIX = 'workspace-open-'
@@ -141,6 +132,7 @@ async function sweepStaleOpenTempFiles(maxAgeMs = STALE_OPEN_CACHE_MS): Promise<
 
 type FileSourceProps = {
   offline?: boolean
+  savedFile?: { local: LocalDownload; uri: string }
   botFile?: { ref: DownloadRef; onRefresh?: () => void }
 }
 
@@ -148,6 +140,7 @@ export function WorkspaceFileViewer({
   sessionId,
   file,
   offline,
+  savedFile,
   botFile,
   leadingMode,
   onLeadingPress,
@@ -184,13 +177,17 @@ export function WorkspaceFileViewer({
   const [htmlSource, setHtmlSource] = useState(false)
   const sourceScrollY = useRef(0)
   const [fileBytes, setFileBytes] = useState<number>()
-  const [downloading, setDownloading] = useState(false)
+  const [preparing, setDownloading] = useState(false)
+  const downloadKey = workspaceDownloadRef(scope, sessionId, file)?.key
+  const activeDownload = useDownloadTasks(state => state.tasks.find(item => item.ref.key === downloadKey && item.state === 'running'))
+  const downloading = preparing || !!activeDownload
   const [opening, setOpening] = useState<'external' | 'video'>()
   const [videoFailed, setVideoFailed] = useState(false)
   const stagedVideo = useRef<StagedVideo | undefined>(undefined)
   const sharing = opening !== undefined
   const [iosDestination, setIosDestination] = useState<IosFileDestination>()
-  const [transferProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
+  const [localProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
+  const transferProgress = activeDownload ?? localProgress
   const [uncontrolledMenuOpen, setUncontrolledMenuOpen] = useState(false)
   const [uncontrolledRailOpen, setUncontrolledRailOpen] = useState(false)
   const downloadController = useRef<AbortController | undefined>(undefined)
@@ -237,7 +234,7 @@ export function WorkspaceFileViewer({
   const botRef = botFile?.ref
   const forceRefresh = useRef(false)
   const source = useCallback(async (signal: AbortSignal, refresh = false) => {
-    const remote = offline || botRef ? undefined : requireSessionTools(sessionId)
+    const remote = savedFile || offline || botRef ? undefined : requireSessionTools(sessionId)
     const ref = botRef ?? workspaceDownloadRef(scope, sessionId, file)
     // Only structured, content-addressed journal attachments are immutable.
     // A matching path in Markdown alone is not an attachment reference.
@@ -260,13 +257,14 @@ export function WorkspaceFileViewer({
         }
       }
     }
-    const { local: cached, changed } = refresh && remote ? {} : await resolveDownload(ref, remoteStat)
+    const { local: cached, changed } = savedFile ? { local: savedFile.local, changed: false }
+      : refresh && remote ? {} : await resolveDownload(ref, remoteStat)
     // After a disconnect, the last explicit save may predate the video we just played.
     const local = video && cached && !sameFileIdentity(video.stat, cached.stat) ? undefined : cached
     if (signal.aborted || scope !== downloadScope(useAppStore.getState()) || (botRef && botRef.scope !== scope)) throw new DownloadUnavailable()
     if (!local && !remote && !video) throw new DownloadUnavailable()
     return { ref, local, changed, remote, video }
-  }, [scope, sessionId, file, offline, botRef])
+  }, [scope, sessionId, file, offline, botRef, savedFile])
 
   const showNotice = useCallback((message: string) => {
     setNotice(message)
@@ -496,27 +494,24 @@ export function WorkspaceFileViewer({
       stat = await remote.statFile(sessionId, file, signal)
       return stat
     }
-    const exported = await currentAndroidExport(ref, currentStat, signal)
-    if (signal.aborted) return
-    // External previews create no public copy. Only warn before saving a possible duplicate.
-    if (saving && !exported && downloads?.supported && downloads.hasPriorExport) {
-      const size = (await currentStat()).bytes
-      if (size !== undefined && await downloads.hasPriorExport(filename, size)) {
-        if (signal.aborted) return
-        const repeat = await new Promise<boolean>(resolve => Alert.alert(t.tools.download, t.tools.confirmRedownload, [
-          { text: t.common.cancel, style: 'cancel', onPress: () => resolve(false) },
-          { text: t.tools.redownload, onPress: () => resolve(true) },
-        ], { onDismiss: () => resolve(false) }))
-        if (!repeat || signal.aborted) return
-      }
-    }
+    const exported = await checkExport(ref, currentStat, filename, signal, saving)
+    if (exported === false) return
     return { resolved, exported }
   }
 
   const download = async () => {
-    if (Platform.OS !== 'android' || tooLargeToSave || downloadController.current || shareController.current) return
+    if (Platform.OS !== 'android' || tooLargeToSave || downloading || downloadController.current || shareController.current) return
     if (pendingCopy.current) {
       showNotice(t.tools.downloaded)
+      return
+    }
+    const ref = workspaceDownloadRef(scope, sessionId, file)
+    if (downloads?.supported && ref && !offline && !botRef && !stagedVideo.current) {
+      const session = useAppStore.getState().sessions.find(item => item.sessionId === sessionId)
+      void saveAndroidDownload({
+        ref, sessionId, path: file, filename, totalBytes: fileBytes,
+        backend: session?.backend ?? (sessionId.startsWith('codex:') ? 'codex' : 'harness'),
+      }, source, officeCopy.current)
       return
     }
     const controller = new AbortController()
@@ -618,6 +613,10 @@ export function WorkspaceFileViewer({
         if (!controller.signal.aborted) setVideoFailed(false)
         return
       }
+      if (savedFile) {
+        await openAndroidDownload(savedFile.uri, safeName, controller.signal)
+        return
+      }
       await sweepStaleOpenTempFiles()
       const selection = await androidSource(controller.signal, false)
       if (!selection || controller.signal.aborted) return
@@ -632,20 +631,7 @@ export function WorkspaceFileViewer({
       if (controller.signal.aborted) return
       setTransferProgress(undefined)
       try {
-        const viewerMime = await androidViewerMimeType(safeName, downloads?.mimeForExtension)
-        if (controller.signal.aborted) return
-        if (downloads?.chooseFileViewer) {
-          await downloads.chooseFileViewer(contentUri, viewerMime, t.tools.openExternal)
-        } else {
-          const IntentLauncher = await import('expo-intent-launcher')
-          if (controller.signal.aborted) return
-          await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-            data: contentUri,
-            // Read-only grant (`FLAG_GRANT_READ_URI_PERMISSION`); never pass write flags.
-            flags: 1,
-            type: viewerMime,
-          })
-        }
+        await openAndroidDownload(contentUri, safeName, controller.signal)
         // External Android apps read `content://` asynchronously; leave cleanup to stale sweep.
         temporary = undefined
       } catch {
@@ -673,6 +659,13 @@ export function WorkspaceFileViewer({
       }
     }
   }
+
+  const autoPlayed = useRef(false)
+  useEffect(() => {
+    if (!savedFile || !canPlay || loading || error || autoPlayed.current) return
+    autoPlayed.current = true
+    void openFile('video')
+  }, [savedFile, canPlay, loading, error, openFile])
 
   const copyPath = async () => {
     setMenuOpen(false)
@@ -752,7 +745,7 @@ export function WorkspaceFileViewer({
                   {error.message}
                 </Text>
                 {error.retryable && <Button label={t.tools.retry} disabled={refreshDisabled} onPress={() => setRevision(v => v + 1)} />}
-                {error.previewUnavailable && externalAction}
+                {(savedFile || error.previewUnavailable) && externalAction}
               </View>
             )}
 
@@ -784,7 +777,7 @@ export function WorkspaceFileViewer({
                         onPress={() => void openFile('video')} />
                     )}
                     {(!canPlay || videoFailed) && externalAction}
-                    {Platform.OS === 'android' && (
+                    {Platform.OS === 'android' && !savedFile && (
                       <Button
                         label={t.tools.download}
                         loadingLabel={t.tools.downloading}
@@ -1005,7 +998,7 @@ export function WorkspaceFileViewer({
               </Pressable>
             )}
 
-            {!ios && (
+            {!ios && !savedFile && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={downloading ? t.tools.downloading : t.tools.download}
@@ -1119,6 +1112,7 @@ export function FileViewerModal({
   sessionId,
   file,
   offline,
+  savedFile,
   botFile,
   onClose,
   onDismiss,
@@ -1179,6 +1173,7 @@ export function FileViewerModal({
           <WorkspaceFileViewer
             sessionId={sessionId}
             offline={offline}
+            savedFile={savedFile}
             botFile={botFile}
             file={file}
             leadingMode="close"
