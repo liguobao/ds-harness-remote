@@ -11,14 +11,13 @@ import {
   Server,
   X,
 } from 'lucide-react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { harnessDisplayName } from '../../lib/handoff-preview'
 import { strings } from '../../locales/i18n'
 import type { AgentBackend, WorkspaceView } from '../../types'
 import { GroupCard, GroupRow, IconButton } from '../../ui/components'
 import { continuousRadius } from '../../ui/platform-style'
 import { SheetModal } from '../../ui/sheet'
-import { compactType, floatingShadow, radius, spacing } from '../../ui/theme'
+import { compactType, radius, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { HARNESS_OPTIONS } from '../host-sessions-drawer/types'
@@ -42,34 +41,41 @@ function resolveHostDotColor(connectionPhase: string, colors: ThemeColors) {
   return colors.disabled
 }
 
-export interface NewSessionTopBarProps {
-  showCloseButton: boolean
+export interface NewSessionTargetBarProps {
   deviceName?: string
   devicePlatform?: string
   connectionPhase: string
+  backend: AgentBackend
+  workspaceTitle?: string
+  busy?: boolean
   canSwitchDevice: boolean
   onPressDevice?: () => void
-  onClose: () => void
+  onPressAgent: () => void
+  onPressProject: () => void
 }
 
-export const NewSessionTopBar = memo(function NewSessionTopBar({
-  showCloseButton,
+export const NewSessionTargetBar = memo(function NewSessionTargetBar({
   deviceName,
   devicePlatform,
   connectionPhase,
+  backend,
+  workspaceTitle,
+  busy = false,
   canSwitchDevice,
   onPressDevice,
-  onClose,
-}: NewSessionTopBarProps) {
+  onPressAgent,
+  onPressProject,
+}: NewSessionTargetBarProps) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const insets = useSafeAreaInsets()
   const HostIcon = resolveHostPlatformIcon(devicePlatform)
   const dotColor = resolveHostDotColor(connectionPhase, colors)
   const deviceLabel = deviceName ?? strings.devices.title
+  const agentLabel = harnessDisplayName(backend)
+  const projectLabel = workspaceTitle ?? strings.chat.noProject
 
   return (
-    <View style={[styles.topBar, { paddingTop: insets.top + spacing.xs }]}>
+    <View style={styles.unifiedBar}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectDevice} · ${deviceLabel}`}
@@ -79,67 +85,23 @@ export const NewSessionTopBar = memo(function NewSessionTopBar({
           onPressDevice?.()
         }}
         style={({ pressed }) => [
-          styles.deviceTopPill,
-          (!canSwitchDevice || onPressDevice === undefined) && styles.pillDisabled,
-          pressed && canSwitchDevice && styles.pillPressed,
+          styles.segmentFlex,
+          (!canSwitchDevice || onPressDevice === undefined) && styles.segmentDisabled,
+          pressed && canSwitchDevice && styles.segmentPressed,
         ]}
       >
         <View style={styles.hostIconWrap}>
-          <HostIcon size={15} color={colors.ink} strokeWidth={1.9} />
+          <HostIcon size={14} color={colors.muted} strokeWidth={1.9} />
           <View style={[styles.hostDot, { backgroundColor: dotColor }]} />
         </View>
-        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.deviceTopPillText}>
+        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.segmentText}>
           {deviceLabel}
         </Text>
-        <ChevronDown size={13} color={colors.muted} strokeWidth={2} />
+        <ChevronDown size={12} color={colors.muted} strokeWidth={2} />
       </Pressable>
 
-      {showCloseButton && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={strings.chat.openHostSessions}
-          hitSlop={6}
-          onPress={() => {
-            Keyboard.dismiss()
-            onClose()
-          }}
-          style={({ pressed }) => [styles.closeBtn, pressed && styles.pillPressed]}
-        >
-          <X size={19} color={colors.ink} strokeWidth={2.1} />
-        </Pressable>
-      )}
-    </View>
-  )
-})
+      <View style={styles.segmentDivider} />
 
-export interface NewSessionTargetBarProps {
-  backend: AgentBackend
-  workspaceTitle?: string
-  busy?: boolean
-  onPressAgent: () => void
-  onPressProject: () => void
-}
-
-export const NewSessionTargetBar = memo(function NewSessionTargetBar({
-  backend,
-  workspaceTitle,
-  busy = false,
-  onPressAgent,
-  onPressProject,
-}: NewSessionTargetBarProps) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  const agentLabel = harnessDisplayName(backend)
-  const projectLabel = workspaceTitle ?? strings.chat.noProject
-
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="always"
-      contentContainerStyle={styles.targetBarContent}
-      style={styles.targetBar}
-    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectAgent} · ${agentLabel}`}
@@ -149,17 +111,19 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
           onPressAgent()
         }}
         style={({ pressed }) => [
-          styles.targetPill,
-          busy && styles.pillDisabled,
-          pressed && !busy && styles.pillPressed,
+          styles.segmentCompact,
+          busy && styles.segmentDisabled,
+          pressed && !busy && styles.segmentPressed,
         ]}
       >
-        <Bot size={15} color={colors.muted} strokeWidth={1.9} />
-        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.targetPillText}>
+        <Bot size={14} color={colors.muted} strokeWidth={1.9} />
+        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.segmentText}>
           {agentLabel}
         </Text>
-        <ChevronDown size={13} color={colors.muted} strokeWidth={2} />
+        <ChevronDown size={12} color={colors.muted} strokeWidth={2} />
       </Pressable>
+
+      <View style={styles.segmentDivider} />
 
       <Pressable
         accessibilityRole="button"
@@ -170,26 +134,26 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
           onPressProject()
         }}
         style={({ pressed }) => [
-          styles.targetPill,
-          busy && styles.pillDisabled,
-          pressed && !busy && styles.pillPressed,
+          styles.segmentFlex,
+          busy && styles.segmentDisabled,
+          pressed && !busy && styles.segmentPressed,
         ]}
       >
         {workspaceTitle !== undefined ? (
-          <Folder size={15} color={colors.muted} strokeWidth={1.9} />
+          <Folder size={14} color={colors.muted} strokeWidth={1.9} />
         ) : (
-          <FolderPlus size={15} color={colors.muted} strokeWidth={1.9} />
+          <FolderPlus size={14} color={colors.muted} strokeWidth={1.9} />
         )}
         <Text
           numberOfLines={1}
           ellipsizeMode="tail"
-          style={[styles.targetPillText, workspaceTitle === undefined && styles.targetPillTextMuted]}
+          style={[styles.segmentText, workspaceTitle === undefined && styles.segmentTextMuted]}
         >
           {projectLabel}
         </Text>
-        <ChevronDown size={13} color={colors.muted} strokeWidth={2} />
+        <ChevronDown size={12} color={colors.muted} strokeWidth={2} />
       </Pressable>
-    </ScrollView>
+    </View>
   )
 })
 
@@ -336,83 +300,64 @@ function createStyles(colors: ThemeColors) {
   const t = compactType
 
   return StyleSheet.create({
-    topBar: {
+    unifiedBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-      paddingHorizontal: spacing.md,
-      paddingBottom: spacing.xs,
-    },
-    deviceTopPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 7,
       height: 36,
-      maxWidth: '78%',
-      paddingHorizontal: 12,
+      marginBottom: 8,
       ...continuousRadius(radius.pill),
       backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
-      borderWidth: highContrast ? colors.outlineWidth : 0,
-      borderColor: colors.outline,
-      flexShrink: 1,
+      borderWidth: boundaryWidth,
+      borderColor: boundaryColor,
+      overflow: 'hidden',
     },
-    deviceTopPillText: {
-      ...t.small,
-      fontSize: 13.5,
-      lineHeight: 18,
-      fontWeight: '500',
-      color: colors.ink,
-      flexShrink: 1,
-    },
-    closeBtn: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
+    segmentFlex: {
+      flex: 1,
+      minWidth: 0,
+      height: '100%',
+      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
+    },
+    segmentCompact: {
       flexShrink: 0,
-      backgroundColor: colors.elevated,
-      borderWidth: boundaryWidth,
-      borderColor: boundaryColor,
-      ...floatingShadow(colors, 'low'),
-    },
-    targetBar: {
-      flexGrow: 0,
-      marginBottom: 8,
-    },
-    targetBarContent: {
+      maxWidth: '34%',
+      height: '100%',
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      paddingHorizontal: 2,
+      justifyContent: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
     },
-    targetPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      height: 34,
-      maxWidth: 210,
-      paddingHorizontal: 12,
-      ...continuousRadius(radius.pill),
-      backgroundColor: colors.elevated,
-      borderWidth: boundaryWidth,
-      borderColor: boundaryColor,
+    segmentDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 16,
+      backgroundColor: colors.separator,
+      flexShrink: 0,
     },
-    targetPillText: {
+    segmentText: {
       ...t.small,
-      fontSize: 13.5,
-      lineHeight: 18,
+      fontSize: 12.5,
+      lineHeight: 16,
       fontWeight: '500',
       color: colors.ink,
       flexShrink: 1,
     },
-    targetPillTextMuted: {
+    segmentTextMuted: {
       color: colors.muted,
     },
+    segmentPressed: {
+      backgroundColor: colors.surfaceStrong,
+      opacity: highContrast ? 0.94 : 0.85,
+    },
+    segmentDisabled: {
+      opacity: highContrast ? 0.78 : 0.55,
+    },
     hostIconWrap: {
-      width: 17,
-      height: 17,
+      width: 16,
+      height: 16,
       alignItems: 'center',
       justifyContent: 'center',
       position: 'relative',
@@ -422,18 +367,11 @@ function createStyles(colors: ThemeColors) {
       position: 'absolute',
       top: -1,
       right: -2,
-      width: 7,
-      height: 7,
-      borderRadius: 3.5,
+      width: 6.5,
+      height: 6.5,
+      borderRadius: 3.25,
       borderWidth: 1.2,
       borderColor: colors.surfaceMuted ?? colors.surfaceStrong,
-    },
-    pillPressed: {
-      backgroundColor: colors.surfaceStrong,
-      opacity: highContrast ? 0.94 : 0.88,
-    },
-    pillDisabled: {
-      opacity: highContrast ? 0.78 : 0.55,
     },
     sheetHeader: {
       flexDirection: 'row',

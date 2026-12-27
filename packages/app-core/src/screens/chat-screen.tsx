@@ -163,7 +163,6 @@ import {
   NewSessionAgentPickerModal,
   NewSessionProjectPickerModal,
   NewSessionTargetBar,
-  NewSessionTopBar,
 } from './chat/new-session-chrome'
 import { createStyles } from './chat/styles'
 import { formatUploadedChatFiles } from './chat/submitted-files'
@@ -2948,16 +2947,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onSubmit={() => Keyboard.dismiss()}
           onClose={closeSearchInChat}
         />
-      ) : isNewSessionCanvas ? (
-        <NewSessionTopBar
-          showCloseButton={!splitNav}
-          deviceName={hostName}
-          devicePlatform={hostPlatform}
-          connectionPhase={connection.phase}
-          canSwitchDevice={onOpenHostSwitcher !== undefined}
-          onPressDevice={onOpenHostSwitcher}
-          onClose={onOpenSessionsDrawer}
-        />
       ) : (
         <TopBar
           title={chatSessionTitle}
@@ -2967,13 +2956,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
-          reserveSubtitle
-          subtitle={statusLabel ?? (sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined)}
+          reserveSubtitle={!isNewSessionCanvas}
+          subtitle={statusLabel ?? (isNewSessionCanvas ? undefined : (sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined))}
           subtitleLabel={statusLabel ?? strings.chat.selectModel}
-          subtitleAccessory={!showCenterLoader && (statusLabel !== undefined || (modelSelecting && !loadingSession))
+          subtitleAccessory={!showCenterLoader && (statusLabel !== undefined || (!isNewSessionCanvas && modelSelecting && !loadingSession))
             ? <View style={{ width: 13, height: 13, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.65 }] }} /></View>
             : undefined}
-          onSubtitlePress={canOpenModelPicker ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
+          onSubtitlePress={!isNewSessionCanvas && canOpenModelPicker ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
           titleLines={1}
           titleAlign="between"
           onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
@@ -3190,9 +3179,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
           {isNewSessionCanvas && (
             <NewSessionTargetBar
+              deviceName={hostName}
+              devicePlatform={hostPlatform}
+              connectionPhase={connection.phase}
               backend={sessionBackend}
               workspaceTitle={currentWorkspace?.title}
               busy={busy !== undefined}
+              canSwitchDevice={onOpenHostSwitcher !== undefined}
+              onPressDevice={onOpenHostSwitcher}
               onPressAgent={() => setNewSessionAgentPickerOpen(true)}
               onPressProject={() => setNewSessionProjectPickerOpen(true)}
             />

@@ -1,7 +1,9 @@
 import { Animated, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { ChevronRight, FolderPlus, Info, Laptop, Monitor, Server } from 'lucide-react-native'
+import { Bot, ChevronRight, FolderPlus, Info, Laptop, Monitor, Server } from 'lucide-react-native'
+import { harnessDisplayName } from '../../lib/handoff-preview'
 import { strings } from '../../locales/i18n'
 import type { SessionFilterMode, SessionGroupBy, SessionOrderBy } from '../../services/storage'
+import type { AgentBackend } from '../../types'
 import type { ThemeColors } from '../../ui/theme-context'
 import type { DrawerStyles } from './types'
 
@@ -85,6 +87,7 @@ export interface ViewConfigPopoverProps {
   connectionPhase: string
   deviceName?: string
   platform?: string
+  backend: AgentBackend
   groupBy: SessionGroupBy
   orderBy: SessionOrderBy
   filterMode: SessionFilterMode
@@ -92,6 +95,7 @@ export interface ViewConfigPopoverProps {
   styles: DrawerStyles
   onOpenHostSwitcher?: () => void
   onOpenDeviceInfo?: () => void
+  onOpenHarnessPicker: () => void
   onOpenCreateWorkspace: () => void
   onSelectGroupBy: (next: SessionGroupBy) => void
   onSelectOrderBy: (next: SessionOrderBy) => void
@@ -109,6 +113,7 @@ export function ViewConfigPopover({
   connectionPhase,
   deviceName,
   platform,
+  backend,
   groupBy,
   orderBy,
   filterMode,
@@ -116,6 +121,7 @@ export function ViewConfigPopover({
   styles,
   onOpenHostSwitcher,
   onOpenDeviceInfo,
+  onOpenHarnessPicker,
   onOpenCreateWorkspace,
   onSelectGroupBy,
   onSelectOrderBy,
@@ -204,6 +210,24 @@ export function ViewConfigPopover({
 
           {drawerMode === 'agent' && (
             <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
+                style={({ pressed }) => [styles.popoverDeviceSwitchBtn, pressed && styles.pressedBg]}
+                onPress={() => {
+                  Keyboard.dismiss()
+                  onClose()
+                  onOpenHarnessPicker()
+                }}
+              >
+                <View style={styles.deviceIconWrap}>
+                  <Bot size={16} color={colors.ink} strokeWidth={1.9} />
+                </View>
+                <Text style={styles.modalItemText} numberOfLines={1}>{strings.sessions.agentPlatform}</Text>
+                <Text style={styles.modalItemValue} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
+                <ChevronRight size={14} color={colors.muted} strokeWidth={2} />
+              </Pressable>
+
               <View style={styles.modalDivider} />
               <View style={styles.popoverSegStack}>
                 <PopoverSegmentedControl

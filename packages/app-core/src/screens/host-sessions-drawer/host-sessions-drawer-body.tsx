@@ -925,6 +925,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         connectionPhase={store.connectionPhase}
         deviceName={store.deviceName}
         platform={store.platform}
+        backend={backend}
         groupBy={prefs.groupBy}
         orderBy={prefs.orderBy}
         filterMode={prefs.filterMode}
@@ -932,6 +933,10 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         styles={styles}
         onOpenHostSwitcher={onOpenHostSwitcher}
         onOpenDeviceInfo={onOpenDeviceInfo}
+        onOpenHarnessPicker={() => {
+          overlays.setHarnessPickerEverOpened(true)
+          overlays.setHarnessPickerOpen(true)
+        }}
         onOpenCreateWorkspace={() => {
           overlays.setCreateWorkspaceEverOpened(true)
           overlays.setCreateWorkspaceOpen(true)
@@ -944,7 +949,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
       <DrawerModals
         inline={inline}
-        drawerMode={drawerMode}
         language={store.language}
         connected={store.connected}
         busy={store.busy}
@@ -1003,10 +1007,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         }}
         onConfirmRename={() => void handleConfirmRename()}
         onSetToastMessage={overlays.setToastMessage}
-        onOpenHarnessPicker={() => {
-          overlays.setHarnessPickerEverOpened(true)
-          overlays.setHarnessPickerOpen(true)
-        }}
         onCloseHarnessPicker={() => overlays.setHarnessPickerOpen(false)}
         onSelectHarness={handleSelectHarness}
         onCloseCreateWorkspace={() => overlays.setCreateWorkspaceOpen(false)}
