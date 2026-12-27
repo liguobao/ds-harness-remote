@@ -154,6 +154,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const [kimiWorkspaces, setKimiWorkspaces] = React.useState<CursorWorkspaceView[]>([])
     const [copilotWorkspaces, setCopilotWorkspaces] = React.useState<CursorWorkspaceView[]>([])
     const [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState<Record<string, CursorWorkspaceView[]>>({})
+    const [harnessWorkspaceId, setHarnessWorkspaceId] = React.useState<string | undefined>(undefined)
     const [workspaceBackend, setWorkspaceBackend] = React.useState<string>('harness')
     const [codexWorkspaceId, setCodexWorkspaceId] = React.useState<string | undefined>(undefined)
     const [cursorWorkspaceId, setCursorWorkspaceId] = React.useState<string | undefined>(undefined)
@@ -680,6 +681,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         setCopilotWorkspaceId(undefined)
         setCustomAcpWorkspaceIds({})
         setSelectedHost(host)
+        setHarnessWorkspaceId(undefined)
         setPath('')
         setAddingWorkspace(false)
         setDirectory(undefined)
@@ -770,6 +772,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       setShowAllCopilotWorkspaces(false)
       setShowAllCustomAcpWorkspaces({})
       setDirectory(undefined)
+      setHarnessWorkspaceId(undefined)
       setPath('')
       void browseDirectory()
     }
@@ -790,6 +793,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       setCopilotWorkspaceId(undefined)
       setCustomAcpWorkspaceIds({})
       setDirectory(undefined)
+      setHarnessWorkspaceId(undefined)
       setPath('')
     }
 
@@ -840,6 +844,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           setHermesWorkspaceId(undefined)
           setKimiWorkspaceId(undefined)
           setCopilotWorkspaceId(undefined)
+          setHarnessWorkspaceId(undefined)
           setPath('')
           setAddingWorkspace(false)
           setDirectory(undefined)
@@ -889,6 +894,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           setHermesWorkspaceId(undefined)
           setKimiWorkspaceId(undefined)
           setCopilotWorkspaceId(undefined)
+          setHarnessWorkspaceId(undefined)
           setPath('')
           setAddingWorkspace(false)
           setDirectory(undefined)
@@ -942,6 +948,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               setHermesWorkspaceId(undefined)
               setKimiWorkspaceId(undefined)
               setCopilotWorkspaceId(undefined)
+              setHarnessWorkspaceId(undefined)
               setPath('')
               setAddingWorkspace(false)
               setDirectory(undefined)
@@ -1009,6 +1016,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             setHermesWorkspaceId(undefined)
             setKimiWorkspaceId(undefined)
             setCopilotWorkspaceId(undefined)
+            setHarnessWorkspaceId(undefined)
             setPath('')
             setAddingWorkspace(false)
             setDirectory(undefined)
@@ -1108,6 +1116,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       setKimiWorkspaceId(undefined)
       setCopilotWorkspaceId(undefined)
       setDirectory(undefined)
+      setHarnessWorkspaceId(undefined)
       setPath('')
       setAddingWorkspace(false)
       setError(undefined)
@@ -1256,6 +1265,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         setKimiWorkspaces([])
         setCopilotWorkspaces([])
         setDirectory(undefined)
+        setHarnessWorkspaceId(undefined)
         setPath('')
         setPassword('')
         setProgress(undefined)
@@ -1276,6 +1286,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       | { backend: string; path: string; workspaceId?: string }): Promise<void> => {
       const targetBackend = selection?.backend ?? workspaceBackend
       const targetPath = (selection?.path ?? path).trim()
+      const targetHarnessWorkspaceId = selection?.backend === 'harness'
+        ? selection.workspaceId
+        : selection === undefined ? harnessWorkspaceId : undefined
       const targetCodexWorkspaceId = selection?.backend === 'codex'
         ? selection.workspaceId
         : selection === undefined ? codexWorkspaceId : undefined
@@ -1306,6 +1319,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       const createWorkspace = selection === undefined && addingWorkspace
       if (selectedHost === undefined
         || targetPath === ''
+        || !createWorkspace && targetBackend === 'harness' && targetHarnessWorkspaceId === undefined
         || !createWorkspace && targetBackend === 'codex' && targetCodexWorkspaceId === undefined
         || !createWorkspace && targetBackend === 'cursor' && targetCursorWorkspaceId === undefined && targetPath === ''
         || !createWorkspace && targetBackend === 'antigravity' && targetAntigravityWorkspaceId === undefined && targetPath === '') return
@@ -1342,6 +1356,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   : props.control<RemoteStatus>('workspace.open', {
                     targetDeviceId: selectedHost.deviceId,
                     path: targetPath,
+                    ...(!createWorkspace && targetHarnessWorkspaceId !== undefined ? { workspaceId: targetHarnessWorkspaceId } : {}),
                   }))
         setStatus(nextStatus)
         if (nextStatus.workspaceSelection !== undefined) {
@@ -2012,10 +2027,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                           ? React.createElement('p', null, t('noRemoteWorkspaces'))
                           : visibleWorkspaces.map(workspace => React.createElement('button', {
                             type: 'button', key: workspace.workspaceId, disabled: busy,
-                            className: workspaceBackend === 'harness' && path === workspace.path ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'harness' && path === workspace.path,
-                            onClick: () => { setWorkspaceBackend('harness'); setCodexWorkspaceId(undefined); setCursorWorkspaceId(undefined); setPath(workspace.path) },
-                            onDoubleClick: () => void openWorkspace({ backend: 'harness', path: workspace.path }),
+                            className: workspaceBackend === 'harness' && harnessWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': workspaceBackend === 'harness' && harnessWorkspaceId === workspace.workspaceId,
+                            onClick: () => { setHarnessWorkspaceId(workspace.workspaceId); setWorkspaceBackend('harness'); setCodexWorkspaceId(undefined); setCursorWorkspaceId(undefined); setPath(workspace.path) },
+                            onDoubleClick: () => void openWorkspace({ backend: 'harness', path: workspace.path, workspaceId: workspace.workspaceId }),
                           }, harnessWorkspaceIcon(React),
                             workspaceLabel(workspace))),
                           workspaces.length <= 3 || showAllWorkspaces ? null : showMoreWorkspaces(
