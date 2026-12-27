@@ -75,7 +75,7 @@ export function beginDownload(request: DownloadRequest) {
       update({ ...value, speed })
     },
     publishing: () => update({ publishing: true }),
-    complete: (uri: string, stat?: WorkspaceFileStat) => update({ state: 'finished', uri, stat, publishing: false }),
+    complete: (uri: string | undefined, stat?: WorkspaceFileStat) => update({ state: 'finished', uri, stat, publishing: false }),
     fail: (error: string) => update({ state: 'attention', error, publishing: false }),
   }
 }

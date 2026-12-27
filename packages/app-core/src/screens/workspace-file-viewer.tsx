@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import { checkExport, downloads, openAndroidDownload, saveAndroidDownload } from './android-download'
+import { checkExport, downloads, openAndroidDownload, saveWorkspaceDownload } from './workspace-download'
 import { useDownloadTasks } from '../state/download-tasks'
 import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
@@ -133,7 +133,7 @@ async function sweepStaleOpenTempFiles(maxAgeMs = STALE_OPEN_CACHE_MS): Promise<
 
 type FileSourceProps = {
   offline?: boolean
-  savedFile?: { local: LocalDownload; uri: string }
+  savedFile?: { local: LocalDownload; uri?: string }
   botFile?: { ref: DownloadRef; onRefresh?: () => void }
 }
 
@@ -501,20 +501,21 @@ export function WorkspaceFileViewer({
   }
 
   const download = async () => {
-    if (Platform.OS !== 'android' || tooLargeToSave || downloading || downloadController.current || shareController.current) return
+    if ((!ios && Platform.OS !== 'android') || iosDestination || tooLargeToSave || downloading || downloadController.current || shareController.current) return
     if (pendingCopy.current) {
       showNotice(t.tools.downloaded)
       return
     }
     const ref = workspaceDownloadRef(scope, sessionId, file)
-    if (downloads?.supported && ref && !offline && !botRef && !stagedVideo.current) {
+    if (ref && !offline && !botFile && (ios || (downloads?.supported && !stagedVideo.current))) {
       const session = useAppStore.getState().sessions.find(item => item.sessionId === sessionId)
-      void saveAndroidDownload({
+      void saveWorkspaceDownload({
         ref, sessionId, path: file, filename, totalBytes: fileBytes,
         backend: session?.backend ?? (sessionId.startsWith('codex:') ? 'codex' : 'harness'),
       }, source, officeCopy.current)
       return
     }
+    if (ios) return
     const controller = new AbortController()
     downloadController.current = controller
     setDownloading(true)
@@ -615,7 +616,7 @@ export function WorkspaceFileViewer({
         if (!controller.signal.aborted) setVideoFailed(false)
         return
       }
-      if (savedFile) {
+      if (savedFile?.uri) {
         await openAndroidDownload(savedFile.uri, safeName, controller.signal, action)
         return
       }
@@ -688,6 +689,8 @@ export function WorkspaceFileViewer({
   }
 
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
+  const canDownloadToInbox = ios && !!downloadKey && !offline && !botFile && !savedFile
+  const downloadLabel = ios ? t.tools.downloadToInbox : t.tools.download
   const refreshDisabled = loading || downloading || sharing || iosDestination !== undefined || (!!botFile && !botFile.onRefresh)
   const showFileActions = !loading && error === undefined && (kind === 'unsupported' || kind === 'video' || originalOnly)
   const defaultAction = kind === 'unsupported' ? 'open' : 'choose'
@@ -930,7 +933,8 @@ export function WorkspaceFileViewer({
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{t.tools.downloadTooLarge}</Text>
                 )}
                 {ios && (
-                  <IosFileActions image={kind === 'image'} busy={iosDestination} disabled={tooLargeToSave || sharing}
+                  <IosFileActions image={kind === 'image'} busy={iosDestination} disabled={tooLargeToSave || sharing || downloading}
+                    onDownload={canDownloadToInbox ? () => void download() : undefined}
                     onExport={destination => void exportFile(destination)} />
                 )}
                 {downloading && (
@@ -1011,10 +1015,10 @@ export function WorkspaceFileViewer({
               </Pressable>
             )}
 
-            {!ios && !savedFile && (
+            {((!ios && !savedFile) || canDownloadToInbox) && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={downloading ? t.tools.downloading : t.tools.download}
+                accessibilityLabel={downloading ? t.tools.downloading : downloadLabel}
                 accessibilityState={{ busy: downloading, disabled: tooLargeToSave || downloading || sharing }}
                 disabled={tooLargeToSave || downloading || sharing}
                 onPress={() => {
@@ -1029,7 +1033,7 @@ export function WorkspaceFileViewer({
               >
                 {!downloading && <Download size={18} color={colors.ink} strokeWidth={1.9} />}
                 <Text style={[styles.menuRowText, { color: colors.ink }]}>
-                  {downloading ? <AnimatedEllipsisLabel label={t.tools.downloading} /> : t.tools.download}
+                  {downloading ? <AnimatedEllipsisLabel label={t.tools.downloading} /> : downloadLabel}
                 </Text>
               </Pressable>
             )}

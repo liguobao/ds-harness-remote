@@ -305,11 +305,17 @@ export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | u
 
 // An inbox entry refers to the saved revision, even if the workspace path
 // has since been reused. Never feed a mutable public export to a renderer.
+export async function findSavedDownload(ref: DownloadRef | undefined, saved?: WorkspaceFileStat) {
+  if (!saved) return
+  const local = await findDownload(ref)
+  return local && sameFileIdentity(saved, local.stat) ? local : undefined
+}
+
 export async function findSavedPreview(ref: DownloadRef | undefined, path: string, saved?: WorkspaceFileStat) {
   const kind = classifyWorkspaceFile(path)
   if (kind === 'unsupported' || !saved) return
-  const local = await findDownload(ref)
-  if (!local || !sameFileIdentity(saved, local.stat) || (kind === 'office' && !local.office)) return
+  const local = await findSavedDownload(ref, saved)
+  if (!local || (kind === 'office' && !local.office)) return
   return local
 }
 

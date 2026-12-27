@@ -617,6 +617,7 @@ const deDE = {
   },
   tools: {
     download: "Auf Telefon speichern",
+    downloadToInbox: 'In den Posteingang laden',
     backgroundDownloadHint: 'Download läuft im Hintergrund. Den Fortschritt siehst du im Posteingang.',
     downloading: "Speichern…",
     openDownload: 'Datei öffnen',

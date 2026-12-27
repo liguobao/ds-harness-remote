@@ -617,6 +617,7 @@ const esES = {
   },
   tools: {
     download: "guardar en el teléfono",
+    downloadToInbox: 'Descargar a la bandeja de entrada',
     backgroundDownloadHint: 'Descargando en segundo plano. Consulta el progreso en la bandeja de entrada.',
     downloading: "Guardando…",
     openDownload: 'Abrir archivo',

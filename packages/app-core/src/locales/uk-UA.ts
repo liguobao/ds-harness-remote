@@ -628,6 +628,7 @@ const ukUA = {
   },
   tools: {
     download: 'Зберегти на телефон',
+    downloadToInbox: 'Завантажити у «Вхідні»',
     backgroundDownloadHint: 'Файл завантажується у фоновому режимі. Перебіг завантаження можна переглянути в розділі «Вхідні».',
     downloading: 'Збереження…',
     openDownload: 'Відкрити файл',

@@ -617,6 +617,7 @@ const jaJP = {
   },
   tools: {
     download: "携帯電話に保存",
+    downloadToInbox: '受信トレイにダウンロード',
     backgroundDownloadHint: 'バックグラウンドでダウンロード中です。受信トレイで進捗を確認できます。',
     downloading: "保存中…",
     openDownload: 'ファイルを開く',
