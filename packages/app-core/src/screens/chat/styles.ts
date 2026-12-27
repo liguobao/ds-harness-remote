@@ -346,6 +346,7 @@ export function createStyles(
     processLabelWrap: { flex: 1, minWidth: 0 },
     processLabelCapped: { maxWidth: '45%', flexShrink: 1, minWidth: 0 },
     processChevronSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+    toolGlyphSlot: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     toolTile: {
       width: 28,
       height: 28,
