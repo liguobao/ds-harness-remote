@@ -30,6 +30,39 @@ export function allowsHtmlPreviewNavigation(url: string): boolean {
   return url === 'about:blank' || url === 'about:srcdoc'
 }
 
+// Bound work before parse5 allocates a tree. Dense tables can exhaust the
+// mobile JS heap well below the ordinary 8 MiB text reader limit.
+const HTML_BYTES = 256 * 1024
+const HTML_MARKERS = 4096
+
+export function tryHtmlPreview(source: string): string | undefined {
+  if (source.length > HTML_BYTES || new TextEncoder().encode(source).length > HTML_BYTES) return undefined
+  let markers = 0
+  for (let i = source.indexOf('<'); i !== -1; i = source.indexOf('<', i + 1)) {
+    if (++markers > HTML_MARKERS) return undefined
+  }
+  try {
+    return prepareHtmlPreviewDocument(source)
+  } catch {
+    // A deeply nested document can exceed the serializer's call stack.
+    return undefined
+  }
+}
+
+export function htmlSourceChunks(source: string): string[] {
+  const chunks: string[] = []
+  for (let start = 0; start < source.length;) {
+    let end = Math.min(start + 4096, source.length)
+    if (end < source.length) {
+      const last = source.charCodeAt(end - 1)
+      if ((last >= 0xd800 && last <= 0xdbff) || (last === 13 && source.charCodeAt(end) === 10)) end--
+    }
+    chunks.push(source.slice(start, end))
+    start = end
+  }
+  return chunks
+}
+
 export function prepareHtmlPreviewDocument(source: string): string {
   const inner = prepareInnerDocument(source)
   return '<!doctype html><html><head>'

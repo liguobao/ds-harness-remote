@@ -739,6 +739,7 @@ const esES = {
     textPreview: "Volver a la vista previa",
     selectionHint: "Mantén pulsado y arrastra para seleccionar y copiar. Markdown se muestra como texto fuente.",
     viewSource: "Ver código fuente",
+    htmlSourceOnly: "Este HTML es grande o complejo. Solo se muestra el código fuente.",
     htmlPreviewHint: "Vista estática: scripts, formularios, enlaces y recursos externos desactivados.",
     copyPath: "Copiar ruta",
     pathCopied: "Ruta copiada",

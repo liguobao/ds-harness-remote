@@ -88073,38 +88073,67 @@ var AcpVirtualHistory = class {
 };
 
 // packages/plugin/src/desktop-upload-receipts.ts
+var MAX_IMAGE_CHARS = Math.ceil(100 * 1024 * 1024 / 3) * 4;
+var IMAGE_LIFETIME_MS = 30 * 60 * 1e3;
 var DesktopUploadReceipts = class {
   pending = /* @__PURE__ */ new Map();
-  register(sessionId, receiptId, part) {
-    if (part.type === "image" && typeof part.data === "string") {
-      let size2 = part.data.length;
-      for (const receipt of this.pending.values()) {
-        if (typeof receipt.part.data === "string") size2 += receipt.part.data.length;
-      }
-      if (size2 > Math.ceil(100 * 1024 * 1024 / 3) * 4) throw new Error("Too many pending images.");
+  remove(id7) {
+    clearTimeout(this.pending.get(id7)?.timer);
+    this.pending.delete(id7);
+  }
+  expire() {
+    const now = Date.now();
+    for (const [id7, receipt] of this.pending) {
+      if (receipt.expiresAt !== void 0 && receipt.expiresAt <= now) this.remove(id7);
     }
-    this.pending.set(receiptId, { sessionId, part });
-    if (this.pending.size > 64) this.pending.delete(this.pending.keys().next().value);
+  }
+  register(sessionId, receiptId, part) {
+    this.expire();
+    if (this.pending.has(receiptId)) throw new Error("Duplicate upload receipt.");
+    const size2 = part.type === "image" && typeof part.data === "string" ? part.data.length : 0;
+    const receipt = { sessionId, part, size: size2 };
+    if (size2) {
+      let total = size2;
+      const victims = [];
+      for (const entry2 of this.pending.values()) total += entry2.size;
+      for (const [id7, entry2] of this.pending) {
+        if (total <= MAX_IMAGE_CHARS) break;
+        if (!entry2.size || entry2.sessionId === sessionId) continue;
+        victims.push(id7);
+        total -= entry2.size;
+      }
+      if (total > MAX_IMAGE_CHARS) throw new Error("Too many pending images.");
+      for (const id7 of victims) this.remove(id7);
+      receipt.expiresAt = Date.now() + IMAGE_LIFETIME_MS;
+      receipt.timer = setTimeout(() => this.remove(receiptId), IMAGE_LIFETIME_MS);
+      receipt.timer.unref();
+    }
+    this.pending.set(receiptId, receipt);
+    if (this.pending.size > 64) this.remove(this.pending.keys().next().value);
   }
   resolve(sessionId, raw) {
-    const ids = /* @__PURE__ */ new Set();
+    this.expire();
+    const ids = /* @__PURE__ */ new Map();
     const content = array2(raw).map((part) => {
       const block = record5(part);
       if (block.type !== "file" || typeof block.receiptId !== "string") return part;
       const receipt = this.pending.get(block.receiptId);
       if (receipt?.sessionId !== sessionId || ids.has(block.receiptId)) return part;
-      ids.add(block.receiptId);
+      ids.set(block.receiptId, receipt);
       return receipt.part;
     });
     const consume = () => {
-      for (const id7 of ids) if (!this.pending.has(id7)) return false;
-      for (const id7 of ids) this.pending.delete(id7);
+      this.expire();
+      for (const [id7, receipt] of ids) if (this.pending.get(id7) !== receipt) return false;
+      for (const id7 of ids.keys()) this.remove(id7);
       return true;
     };
     return { content, consume };
   }
-  clear() {
-    this.pending.clear();
+  clear(sessionId) {
+    for (const [id7, receipt] of this.pending) {
+      if (sessionId === void 0 || receipt.sessionId === sessionId) this.remove(id7);
+    }
   }
 };
 
@@ -89142,7 +89171,10 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       permissionsProjection: (sessionId) => owner.promptCommands.permissionsProjection(sessionId),
       hydrateSession: (session2) => owner.history.hydrateSession(session2),
       syncSessionCache: (session2) => owner.history.syncSessionCache(session2),
-      deleteCachedSession: (sessionId) => owner.history.deleteCachedSession(sessionId)
+      deleteCachedSession: (sessionId) => {
+        owner.promptCommands.uploads.clear(sessionId);
+        owner.history.deleteCachedSession(sessionId);
+      }
     });
     this.live = new AcpLiveProjection({
       lookupSession: (sessionId) => owner.workspaceSessions.lookupSession(sessionId),
@@ -94466,6 +94498,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const threadId = nativeThreadId(sessionId);
     await this.client.request("thread/archive", { threadId }, signal);
+    this.desktopFileReceipts.clear(sessionId);
     this.firstPreviews.delete(sessionId);
     this.pendingThreads.delete(threadId);
     this.blankThreads.delete(threadId);

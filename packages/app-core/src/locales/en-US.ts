@@ -739,6 +739,7 @@ const enUS = {
     textPreview: "Back to preview",
     selectionHint: "Touch and hold, then drag to select and copy. Markdown is shown as source.",
     viewSource: "View source",
+    htmlSourceOnly: "This HTML file is large or complex. Only the source is shown.",
     htmlPreviewHint: "Static preview: scripts, forms, links and external resources are disabled.",
     copyPath: 'Copy path',
     pathCopied: 'Path copied',

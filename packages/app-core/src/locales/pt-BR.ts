@@ -739,6 +739,7 @@ const ptBR = {
     textPreview: "Voltar à visualização",
     selectionHint: "Toque e segure e arraste para selecionar e copiar. Markdown é mostrado como origem.",
     viewSource: "Ver código-fonte",
+    htmlSourceOnly: "Este HTML é grande ou complexo. Apenas o código-fonte é exibido.",
     htmlPreviewHint: "Pré-visualização estática: scripts, formulários, links e recursos externos desativados.",
     copyPath: "Copiar caminho",
     pathCopied: "Caminho copiado",

@@ -737,6 +737,7 @@ const zhCN = {
     textPreview: "返回预览",
     selectionHint: "长按并拖动选区复制；Markdown 显示原文。",
     viewSource: "查看源码",
+    htmlSourceOnly: "此 HTML 文件较大或结构复杂，仅显示源码。",
     htmlPreviewHint: "静态预览：已禁用脚本、表单、外链和外部资源。",
     copyPath: '复制路径',
     pathCopied: '已复制路径',

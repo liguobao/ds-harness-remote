@@ -739,6 +739,7 @@ const frFR = {
     textPreview: "Revenir à l’aperçu",
     selectionHint: "Appuyez longuement, puis faites glisser pour sélectionner et copier. Le Markdown est affiché en texte source.",
     viewSource: "Voir le code source",
+    htmlSourceOnly: "Ce fichier HTML est volumineux ou complexe. Seul le code source est affiché.",
     htmlPreviewHint: "Aperçu statique : scripts, formulaires, liens et ressources externes désactivés.",
     copyPath: "Copier le chemin",
     pathCopied: "Chemin copié",

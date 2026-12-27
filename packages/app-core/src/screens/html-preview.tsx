@@ -1,15 +1,14 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Platform, StyleSheet, Text, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { strings as t } from '../locales/i18n'
-import { allowsHtmlPreviewNavigation, prepareHtmlPreviewDocument } from '../services/html-preview'
+import { allowsHtmlPreviewNavigation } from '../services/html-preview'
 import { Button } from '../ui/components'
 import { spacing } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 
-export function HtmlPreview({ source, label }: { source: string; label: string }) {
+export function HtmlPreview({ html, label }: { html: string; label: string }) {
   const { colors } = useTheme()
-  const html = useMemo(() => prepareHtmlPreviewDocument(source), [source])
   const [revision, setRevision] = useState(0)
   const [failed, setFailed] = useState(false)
   const fail = useCallback(() => setFailed(true), [])

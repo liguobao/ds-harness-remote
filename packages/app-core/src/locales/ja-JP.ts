@@ -739,6 +739,7 @@ const jaJP = {
     textPreview: "プレビューに戻る",
     selectionHint: "長押しして範囲をドラッグするとコピーできます。Markdown はソースを表示します。",
     viewSource: "ソースを表示",
+    htmlSourceOnly: "サイズが大きいか構造が複雑な HTML のため、ソースのみを表示します。",
     htmlPreviewHint: "静的プレビュー：スクリプト、フォーム、リンク、外部リソースは無効です。",
     copyPath: "パスをコピー",
     pathCopied: "パスをコピーしました",
