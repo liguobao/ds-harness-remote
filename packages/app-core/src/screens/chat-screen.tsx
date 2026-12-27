@@ -2753,6 +2753,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     </>
   ) : undefined
 
+  const syncingHistory = !trajectory && connected && !sessionBlank && busy === `session:${session.sessionId}`
   const header = <>
       {searchActive ? (
         <ChatSearchBar
@@ -2774,9 +2775,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
       ) : (
         <TopBar
           title={chatSessionTitle}
-          titleAccessory={handoffSourceLabel !== undefined
-            ? <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact />
-            : undefined}
+          titleAccessory={handoffSourceLabel !== undefined || syncingHistory ? <>
+            {handoffSourceLabel !== undefined && <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact />}
+            {syncingHistory && (
+              <ActivityIndicator
+                accessibilityLabel={strings.chat.syncingHistory}
+                size="small"
+                color={colors.muted}
+                style={{ transform: [{ scale: 0.7 }] }}
+              />
+            )}
+          </> : undefined}
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
@@ -2850,7 +2859,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
         </View>
       )}
     </>
-  const showSyncBanner = connected && !sessionBlank && busy === `session:${session.sessionId}`
   const expandedComposerInput = {
     selection: mentionInput.selection,
     onChangeText: (value: string) => {
@@ -2872,14 +2880,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
         <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={transcript} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
         <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
         <>
-        {showSyncBanner && (
-          <View pointerEvents="none" style={styles.syncBanner} accessibilityRole="summary">
-            <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
-            <Text style={styles.connectionBannerText} numberOfLines={1}>
-              {strings.chat.syncingHistory}
-            </Text>
-          </View>
-        )}
         <FlatList
           key={readingListKey}
           contentOffset={initialContentOffset}
