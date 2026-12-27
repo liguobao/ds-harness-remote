@@ -63,6 +63,7 @@ export interface Config {
   logLevel?: LogLevel
   ice?: IceConfig
   p2p?: { enabled: boolean; history?: P2pHistory }
+  refreshPolicy?: import('./config.js').RefreshPolicy
   devicePairing?: boolean | DevicePairingConfig
   attentionWebhookUrl?: string
   attentionWebhookOptions?: Omit<AttentionWebhookOptions, 'logger'>
@@ -202,7 +203,7 @@ export function createRemoteServer(config: Config) {
     ? { enabled: config.devicePairing }
     : (config.devicePairing ?? {})
   const pairingEnabled = pairingCfg.enabled !== false
-  const store = new Store(config.dataFile, config.account.trim(), config.password, pairingEnabled)
+  const store = new Store(config.dataFile, config.account.trim(), config.password, pairingEnabled, config.refreshPolicy)
   const assets = readAssets()
   const sessions = new Map<string, number>()
   const limits = new Map<string, { count: number; until: number }>()
