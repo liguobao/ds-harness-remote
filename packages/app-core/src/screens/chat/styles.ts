@@ -257,7 +257,11 @@ export function createStyles(
     reasoningLabel: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.muted },
     reasoningPreview: { ...toolInlineText, fontSize: 12, color: highContrastOutline ? colors.ink : colors.muted, flexShrink: 1 },
     activitySeparator: { ...toolInlineText, fontSize: 12, color: highContrastOutline ? colors.ink : colors.muted },
-    processGroup: { alignSelf: 'stretch', gap: 4 },
+    processGroup: { alignSelf: 'stretch', gap: spacing.xxs },
+    // The centered header already provides space above and below its label.
+    // Cancel only the group gap, keeping the full touch target outside the prose.
+    proseAfterActivity: { marginTop: -spacing.xxs },
+    proseBeforeActivity: { marginBottom: -spacing.xxs },
     activityGroup: { alignSelf: 'stretch' },
     activityGroupPending: {
       ...continuousRadius(13),

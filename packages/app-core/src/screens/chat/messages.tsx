@@ -313,6 +313,12 @@ function cachedBotReplyPayload(item: ToolActivity): ReturnType<typeof parseBotRe
   return value
 }
 
+function isInlineActivity(segment: ProcessSegment | { kind: 'botReplies' } | undefined) {
+  return segment?.kind === 'activity' && !segment.items.some(item =>
+    ((item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined)
+    || (item.kind === 'tool' && item.images?.length))
+}
+
 /** Only activity ranges fold; completing a turn must never hide spoken replies. */
 export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, artifacts, updatedArtifacts, availableUiIds, busyAction, isTurnRunning = false, turnUsage, hiddenResponseItemId, searchHighlight, turnDiffs, onOpenTurnDiff, onApproval, onQuestion }: {
   items: ChatItem[]
@@ -457,6 +463,8 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
             key={segment.key}
             item={segment.item}
             compact
+            afterActivity={isInlineActivity(segments[index - 1])}
+            beforeActivity={isInlineActivity(segments[index + 1])}
             showActions={showActions}
             processItems={items}
             turnUsage={showActions ? resolvedTurnUsage : undefined}
@@ -1240,7 +1248,7 @@ function HeartbeatMessage({ text, body, palette, searchHighlight }: { text: stri
  * When text is selected, floating callout menu [询问智能体] [拷贝] appears
  * right above the selection.
  */
-function AssistantMessageCallout({ item, processItems, searchHighlight }: { item: ChatMessage; processItems?: ChatItem[]; searchHighlight?: SearchHighlightState }) {
+function AssistantMessageCallout({ item, processItems, searchHighlight, beforeActivity }: { item: ChatMessage; beforeActivity?: boolean; processItems?: ChatItem[]; searchHighlight?: SearchHighlightState }) {
   const styles = useThemedStyles(createStyles)
   const body = heartbeatMessageBody(item.text, 'assistant')
   return (
@@ -1252,7 +1260,7 @@ function AssistantMessageCallout({ item, processItems, searchHighlight }: { item
         getPlainText={markdownPlainText}
       >
         {body === undefined
-          ? <NativeMarkdown text={item.text} searchHighlight={searchHighlight} />
+          ? <NativeMarkdown text={item.text} searchHighlight={searchHighlight} trimLastParagraph={beforeActivity} />
           : <HeartbeatMessage text={item.text} body={body} searchHighlight={searchHighlight} />}
       </TextSelectionScopeProvider>
     </View>
@@ -1398,9 +1406,11 @@ function PagedUserText({
   </View>
 }
 
-function MessageBubble({ item, compact, showActions = true, processItems, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
+function MessageBubble({ item, compact, afterActivity, beforeActivity, showActions = true, processItems, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
   item: ChatMessage
   compact: boolean
+  afterActivity?: boolean
+  beforeActivity?: boolean
   showActions?: boolean
   processItems?: ChatItem[]
   turnUsage?: ChatMessage['usage']
@@ -1441,6 +1451,7 @@ function MessageBubble({ item, compact, showActions = true, processItems, turnUs
 
   // Harness renders assistant prose directly on the conversation canvas.
   if (remote) {
+    const endsWithProse = beforeActivity && showText && !showActions && !hasArtifacts && !editedFiles?.length && !showStreaming
     const actionText = showActions && processItems ? turnResponseText(processItems) : undefined
     const actionsItem = turnUsage === undefined || turnUsage === item.usage ? item : { ...item, usage: turnUsage }
     const standaloneTurnDiff = !compact && showActions && !item.streaming && item.turnEnd !== undefined
@@ -1453,11 +1464,15 @@ function MessageBubble({ item, compact, showActions = true, processItems, turnUs
         )
       : undefined
     return (
-      <View style={styles.assistantBlock}>
+      <View style={[
+        styles.assistantBlock,
+        afterActivity && showText && !showImages && styles.proseAfterActivity,
+        endsWithProse && styles.proseBeforeActivity,
+      ]}>
         {showReasoning && <ReasoningDisclosure item={item} />}
         {showImages && <ReplyImages item={item} />}
         {showText && (
-          <AssistantMessageCallout item={item} processItems={processItems} searchHighlight={searchHighlight} />
+          <AssistantMessageCallout item={item} beforeActivity={endsWithProse} processItems={processItems} searchHighlight={searchHighlight} />
         )}
         {showStreaming && (
           <View style={styles.assistantText}>
