@@ -279,6 +279,8 @@ describe('Issue #469 ACP parity (plugin)', () => {
 
       const store2 = AcpWorkspaceStore.inDirectory(dir)
       const list = await store2.listWorkspaces('cursor')
+      expect(list.manualOrder).toBe(true)
+      expect((await store2.listWorkspaces('claude')).manualOrder).toBe(false)
       expect(list.workspaces.map(w => ({ path: w.path, title: w.title }))).toEqual([
         { path: '/srv/app-b', title: 'Renamed B' },
       ])

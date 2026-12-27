@@ -83377,7 +83377,10 @@ var AgentAcpClient = class {
   }
   async reorderWorkspaces(backend, paths, signal) {
     const result = await this.call("dsh/workspaceReorder", { backend, paths }, signal);
-    return isRecord4(result) && Array.isArray(result.paths) ? result.paths.filter((item) => typeof item === "string") : paths;
+    if (!isRecord4(result) || !Array.isArray(result.paths) || !result.paths.every((item) => typeof item === "string")) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "ACP did not confirm the workspace order.");
+    }
+    return result.paths;
   }
   async pinSession(sessionId, backend, signal) {
     const result = await this.call("dsh/sessionPin", { backend, sessionId }, signal);
@@ -88449,7 +88452,11 @@ var AcpPromptCommands = class {
       input: { hint: "<preset>" }
     }];
     const remote = await this.loadRemoteCommands(sessionId, session2);
-    return mergeAvailableCommands(base, remote, this.ctx.backendLabel(), this.ctx.client.sessionCommands !== void 0);
+    return mergeAvailableCommands(base, remote, this.ctx.backendLabel(), this.ctx.client.sessionCommands !== void 0).map((command2) => {
+      if (command2.name === "permission") return { ...command2, definitionId: "@deepseek-ai/dsh-permission-presets" };
+      if (command2.name === "compact") return { ...command2, definitionId: "@deepseek-ai/dsh-command-compact" };
+      return command2;
+    });
   }
   async loadRemoteCommands(sessionId, session2) {
     const cached2 = session2?.availableCommands ?? [];
@@ -88618,8 +88625,8 @@ var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
   "workspace/create": (ctx, args) => ctx.workspaceSessions.createWorkspace(requestArg(args)),
   "workspace/rename": (ctx, args) => ctx.workspaceSessions.renameWorkspace(requestArg(args)),
   "workspace/delete": (ctx, args) => ctx.workspaceSessions.deleteWorkspace(requestArg(args)),
-  "workspace/insertBefore": (ctx, args) => ctx.workspaceSessions.reorderWorkspaces(requestArg(args)),
-  "workspace/insertSessionBefore": (ctx, args) => ctx.workspaceSessions.workspaceForSession(requestArg(args)),
+  "workspace/insertBefore": (ctx, args, signal) => ctx.workspaceSessions.reorderWorkspaces(requestArg(args), signal),
+  "workspace/insertSessionBefore": (ctx, args) => ctx.workspaceSessions.moveSession(requestArg(args)),
   "workspace/archiveSession": (ctx, args) => ctx.workspaceSessions.archiveSession(requestArg(args)),
   "workspace/pinSession": (ctx, args) => ctx.workspaceSessions.pinSession(requestArg(args)),
   "workspace/unpinSession": (ctx, args) => ctx.workspaceSessions.unpinSession(requestArg(args)),
@@ -88756,6 +88763,15 @@ function waitForTitle(delay2, signal) {
   });
 }
 
+// packages/plugin/src/virtual-order.ts
+function moveBefore(ids, id7, before) {
+  if (!ids.includes(id7) || before !== void 0 && (typeof before !== "string" || !ids.includes(before))) return void 0;
+  if (before === id7) return ids;
+  const next = ids.filter((item) => item !== id7);
+  next.splice(before === void 0 ? next.length : next.indexOf(before), 0, id7);
+  return next.every((item, i) => item === ids[i]) ? ids : next;
+}
+
 // packages/plugin/src/acp/virtual-workspace-sessions.ts
 var STRICT_DISCOVERY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "hermes", "kimi", "copilot"]);
 function isMethodNotFoundError(err5) {
@@ -88775,7 +88791,7 @@ var AcpWorkspaceSessions = class {
   lastOpenedSessionId;
   openedWorkspaceSessions = /* @__PURE__ */ new Map();
   workspaceOrder = [];
-  hasExplicitWorkspaceOrder = false;
+  orderQueue = Promise.resolve();
   get selectedWorkspaceId() {
     return this._selectedWorkspaceId;
   }
@@ -88799,26 +88815,17 @@ var AcpWorkspaceSessions = class {
     }
   }
   async workspaces() {
-    for (const workspace2 of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
-    const latest = (workspace2) => {
-      const first2 = workspace2.sessionIds[0];
-      return first2 === void 0 ? 0 : this.ctx.sessions.get(first2)?.updatedAt ?? 0;
-    };
-    return [...this.ctx.workspaceById.values()].sort((a, b) => latest(b) - latest(a));
+    return this.visibleWorkspaces();
   }
   visibleWorkspaces() {
-    for (const workspace2 of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
     const ordered = [];
     for (const id7 of this.workspaceOrder) {
-      const item = this.ctx.workspaceById.get(id7);
-      if (item !== void 0) ordered.push(item);
+      const workspace2 = this.ctx.workspaceById.get(id7);
+      if (workspace2 === void 0) continue;
+      this.sortWorkspaceSessions(workspace2);
+      ordered.push(workspace2);
     }
-    for (const item of this.ctx.workspaceById.values()) {
-      if (!ordered.some((existing) => existing.workspaceId === item.workspaceId)) ordered.push(item);
-    }
-    if (this.hasExplicitWorkspaceOrder || this._selectedWorkspaceId === void 0) return ordered;
-    const selected = this.ctx.workspaceById.get(this._selectedWorkspaceId);
-    return selected === void 0 ? ordered : [selected, ...ordered.filter((item) => item.workspaceId !== selected.workspaceId)];
+    return ordered;
   }
   rememberWorkspace(workspace2) {
     this.ctx.workspaceById.set(workspace2.workspaceId, workspace2);
@@ -88881,34 +88888,56 @@ var AcpWorkspaceSessions = class {
     if (workspace2 === void 0) return this.workspaceNotFound();
     if (this.ctx.client.deleteWorkspace !== void 0) await this.ctx.client.deleteWorkspace(workspace2.path, this.ctx.backend);
     this.ctx.workspaceById.delete(workspaceId);
+    this.ctx.sessionOrders.delete(workspaceId);
     const idx = this.workspaceOrder.indexOf(workspaceId);
     if (idx !== -1) this.workspaceOrder.splice(idx, 1);
     if (this._selectedWorkspaceId === workspaceId) this._selectedWorkspaceId = this.visibleWorkspaces()[0]?.workspaceId;
     this.ctx.publishWorkspaceBaseline();
     return success2({ workspaceIds: this.visibleWorkspaces().map((item) => item.workspaceId) });
   }
-  async reorderWorkspaces(request2) {
-    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
-    const beforeWorkspaceId = string4(request2.beforeWorkspaceId);
-    const current = this.visibleWorkspaces().map((item) => item.workspaceId);
-    if (!current.includes(workspaceId)) return this.workspaceNotFound();
-    const remaining = current.filter((id7) => id7 !== workspaceId);
-    const targetIdx = beforeWorkspaceId !== void 0 ? remaining.indexOf(beforeWorkspaceId) : -1;
-    if (targetIdx === -1) remaining.push(workspaceId);
-    else remaining.splice(targetIdx, 0, workspaceId);
-    this.workspaceOrder.splice(0, this.workspaceOrder.length, ...remaining);
-    this.hasExplicitWorkspaceOrder = true;
-    if (this.ctx.client.reorderWorkspaces !== void 0) {
-      const paths = remaining.map((id7) => this.ctx.workspaceById.get(id7)?.path).filter((p) => p !== void 0);
-      await this.ctx.client.reorderWorkspaces(this.ctx.backend, paths);
-    }
-    this.ctx.publishWorkspaceBaseline();
-    return success2({ workspaceIds: remaining });
+  reorderWorkspaces(request2, signal) {
+    const operation = this.orderQueue.then(() => this.moveWorkspace(request2, signal));
+    this.orderQueue = operation.then(() => void 0, () => void 0);
+    return operation;
   }
-  async workspaceForSession(request2) {
-    const sessionId = string4(request2.sessionId);
-    const workspace2 = [...this.ctx.workspaceById.values()].find((item) => sessionId !== void 0 && item.sessionIds.includes(sessionId));
-    return workspace2 === void 0 ? this.workspaceNotFound() : success2({ workspace: nativeWorkspace(workspace2) });
+  async moveWorkspace(request2, signal) {
+    signal.throwIfAborted();
+    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
+    const current = this.visibleWorkspaces().map((item) => item.workspaceId);
+    const next = moveBefore(current, workspaceId, request2.beforeWorkspaceId);
+    if (!next || this.ctx.isClosed()) return this.workspaceNotFound();
+    if (next === current) return success2({ workspaceIds: current });
+    if (this.ctx.client.reorderWorkspaces !== void 0) {
+      const paths = next.map((id7) => this.ctx.workspaceById.get(id7).path);
+      const confirmed = await this.ctx.client.reorderWorkspaces(this.ctx.backend, paths, signal);
+      if (paths.some((path, index) => confirmed[index] !== path)) {
+        return failure3("workspace/move-invalid", "The ACP Host did not confirm the workspace order.");
+      }
+    }
+    const ordered = moveBefore(this.workspaceOrder, workspaceId, request2.beforeWorkspaceId);
+    if (!ordered || this.ctx.isClosed()) return this.workspaceNotFound();
+    this.workspaceOrder.splice(0, this.workspaceOrder.length, ...ordered);
+    this.ctx.publishOrder(ordered);
+    return success2({ workspaceIds: ordered });
+  }
+  moveSession(request2) {
+    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
+    const sessionId = requiredString(request2.sessionId, "sessionId");
+    const workspace2 = this.ctx.workspaceById.get(workspaceId);
+    if (!workspace2 || this.ctx.isClosed()) return this.workspaceNotFound();
+    this.sortWorkspaceSessions(workspace2);
+    const order = moveBefore(workspace2.sessionIds, sessionId, request2.beforeSessionId);
+    if (!order) return failure3("workspace/move-invalid", "Session or anchor is outside this workspace.", {
+      workspaceId,
+      sessionId,
+      ...typeof request2.beforeSessionId === "string" ? { beforeSessionId: request2.beforeSessionId } : {}
+    });
+    if (order !== workspace2.sessionIds) {
+      this.ctx.sessionOrders.set(workspaceId, [...order]);
+      workspace2.sessionIds = order;
+      this.ctx.publishWorkspaceBaseline();
+    }
+    return success2({ workspace: nativeWorkspace(workspace2) });
   }
   async preferredSessionId(preferred = this.openedWorkspaceSessions.get(this._selectedWorkspaceId ?? "")) {
     const selected = this._selectedWorkspaceId === void 0 ? void 0 : this.ctx.workspaceById.get(this._selectedWorkspaceId);
@@ -89080,6 +89109,7 @@ var AcpWorkspaceSessions = class {
   }
   async handleSessionList() {
     for (const workspace2 of this.ctx.workspaceById.values()) {
+      if (workspace2.workspaceId !== this._selectedWorkspaceId) continue;
       await this.discoverAndAttachSessions(workspace2);
     }
     return this.sessionSummaries();
@@ -89090,7 +89120,9 @@ var AcpWorkspaceSessions = class {
     return [...this.ctx.sessions.values()].filter((session2) => allowed.has(session2.sessionId) && !this.ctx.archivedSessionIds.has(session2.sessionId)).sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId)).map((session2) => this.sessionSummary(session2, session2.projectionSeq ?? -1));
   }
   sortWorkspaceSessions(workspace2) {
-    workspace2.sessionIds.sort((a, b) => (this.ctx.sessions.get(b)?.updatedAt ?? 0) - (this.ctx.sessions.get(a)?.updatedAt ?? 0) || a.localeCompare(b));
+    const order = this.ctx.sessionOrders.get(workspace2.workspaceId);
+    const ranks = new Map(order?.map((id7, i) => [id7, i]));
+    workspace2.sessionIds.sort((a, b) => (ranks.get(a) ?? -1) - (ranks.get(b) ?? -1) || (this.ctx.sessions.get(b)?.updatedAt ?? 0) - (this.ctx.sessions.get(a)?.updatedAt ?? 0) || a.localeCompare(b));
   }
   sessionSummary(session2, asOfSeq) {
     return {
@@ -89149,7 +89181,7 @@ var AcpWorkspaceSessions = class {
 
 // packages/plugin/src/acp/virtual-harness.ts
 var AcpVirtualHarness = class _AcpVirtualHarness {
-  constructor(client, host, backend = "cursor", hostCarrier, historyCache = new AcpSessionHistoryCache()) {
+  constructor(client, host, backend = "cursor", hostCarrier, historyCache = new AcpSessionHistoryCache(), sessionOrders = /* @__PURE__ */ new Map()) {
     this.client = client;
     this.host = host;
     this.backend = backend;
@@ -89193,6 +89225,10 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       applyPromptTitle: (session2, text) => owner.titles.applyPrompt(session2, text)
     });
     this.workspaceSessions = new AcpWorkspaceSessions({
+      sessionOrders,
+      publishOrder: (workspaceIds) => {
+        for (const queue of this.workspaceStreams) queue.push({ type: "order", workspaceIds });
+      },
       client: this.client,
       backend: this.backend,
       workspaceById: this.workspaceById,
@@ -89302,8 +89338,8 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   lastProjectionSeq = 0;
   closed = false;
   unsubscribeArchived;
-  static remote(core, host, backend = "cursor", capabilities = [], hostCarrier, historyCache) {
-    return new _AcpVirtualHarness(new AgentAcpClient(core, capabilities), host, backend, hostCarrier, historyCache);
+  static remote(core, host, backend = "cursor", capabilities = [], hostCarrier, historyCache, sessionOrders) {
+    return new _AcpVirtualHarness(new AgentAcpClient(core, capabilities), host, backend, hostCarrier, historyCache, sessionOrders);
   }
   get openedSessionId() {
     return this.workspaceSessions.openedSessionId;
@@ -89311,13 +89347,21 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   get openedSessions() {
     return this.workspaceSessions.openedSessions;
   }
+  async loadWorkspaceCatalog(signal) {
+    if (this.workspaceById.size > 0) return;
+    const items = await discoverAcpVirtualWorkspaces(this.client, this.backend, signal);
+    signal?.throwIfAborted();
+    for (const item of items) this.workspaceSessions.rememberWorkspace(item);
+  }
   workspaces() {
     return this.workspaceSessions.workspaces();
   }
-  selectWorkspace(workspaceId) {
+  async selectWorkspace(workspaceId, signal) {
+    await this.loadWorkspaceCatalog(signal);
     return this.workspaceSessions.selectWorkspace(workspaceId);
   }
-  selectOrCreateWorkspace(path, title) {
+  async selectOrCreateWorkspace(path, title, signal) {
+    await this.loadWorkspaceCatalog(signal);
     return this.workspaceSessions.selectOrCreateWorkspace(path, title);
   }
   preferredSessionId(preferredSessionId) {
@@ -89492,6 +89536,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     remoteGateway,
     ...sessionFormat === void 0 ? {} : { sessionFormat },
     codex,
+    ...codex && capabilities.has("codex.project.manage.v1") ? { codexProjectManagement: true } : {},
     ...codex && capabilities.has("codex.commands.v1") ? { codexCommands: true } : {},
     ...codex && capabilities.has(WORKSPACE_GIT_CAPABILITY) ? { workspaceGit: true } : {},
     cursor: cursor3,
@@ -91924,6 +91969,24 @@ function remoteWorkspaceTitle(path) {
   return normalized.split(/[\\/]+/u).filter(Boolean).at(-1) ?? path;
 }
 
+// packages/plugin/src/codex/virtual-order.ts
+var CodexManualOrder = class {
+  workspaceIds;
+  sessions = /* @__PURE__ */ new Map();
+  apply(items) {
+    if (this.workspaceIds) {
+      const ranks = new Map(this.workspaceIds.map((id7, i) => [id7, i]));
+      items.sort((a, b) => (ranks.get(a.workspaceId) ?? ranks.size) - (ranks.get(b.workspaceId) ?? ranks.size));
+    }
+    for (const workspace2 of items) {
+      const order = this.sessions.get(workspace2.workspaceId);
+      if (!order) continue;
+      const ranks = new Map(order.map((id7, i) => [id7, i]));
+      workspace2.sessionIds.sort((a, b) => (ranks.get(a) ?? -1) - (ranks.get(b) ?? -1));
+    }
+  }
+};
+
 // packages/plugin/src/codex/command-locale.ts
 var en = {
   permission: "View or change session permissions",
@@ -93026,6 +93089,7 @@ async function loadCatalog(client, signal, pendingThreads) {
   }
   const sessions = projected.map((value) => value.session).filter((session2) => visibleSessionIds.has(session2.id));
   return {
+    nativeProjects: projectsResult.length > 0,
     threads: visibleThreads,
     sessions,
     projects,
@@ -94636,13 +94700,15 @@ var CodexLiveProjection = class {
 // packages/plugin/src/codex/virtual-harness.ts
 var CODEX_CATALOG_CACHE_MS = 2e3;
 var CodexVirtualHarness = class _CodexVirtualHarness {
-  constructor(client, host, sessionGeneration = "legacy", hostCarrier, historyCache = new CodexSessionHistoryCache(), commands = {}) {
+  constructor(client, host, sessionGeneration = "legacy", hostCarrier, historyCache = new CodexSessionHistoryCache(), commands = {}, order = new CodexManualOrder(), projectManagement = false) {
     this.client = client;
     this.host = host;
     this.sessionGeneration = sessionGeneration;
     this.hostCarrier = hostCarrier;
     this.historyCache = historyCache;
     this.commands = commands;
+    this.order = order;
+    this.projectManagement = projectManagement;
     const owner = this;
     this.live = new CodexLiveProjection({
       readHistoryPage: (...args) => owner.readHistoryPage(...args),
@@ -94740,6 +94806,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   catalogPromise;
   catalogLoadedAt = 0;
   lastProjectionSeq = 0;
+  orderQueue = Promise.resolve();
   commandSeq = 0;
   messages = commandMessages("en");
   setCommandLocale(locale) {
@@ -94761,11 +94828,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   lastOpenedSessionId;
   openedWorkspaceSessions = /* @__PURE__ */ new Map();
   closed = false;
-  static remote(core, host, sessionGeneration = "legacy", hostCarrier, historyCache, features = {}) {
+  static remote(core, host, sessionGeneration = "legacy", hostCarrier, historyCache, features = {}, order = new CodexManualOrder()) {
     return new _CodexVirtualHarness(new CodexRemoteClient(core), host, sessionGeneration, hostCarrier, historyCache, {
       codexCommands: features.codexCommands,
       ...features.workspaceGit ? { diff: (sessionId, signal) => core.rpc("workspace.git.diff", { sessionId }, signal) } : {}
-    });
+    }, order, features.codexProjectManagement);
   }
   async workspaces(signal) {
     return (await this.refreshCatalog(signal)).workspaces;
@@ -94859,12 +94926,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           return business2(await this.renameWorkspace(requestArg(args)));
         case "workspace/delete":
           return business2(failure3("workspace-read-only", "CodeX virtual Workspaces cannot be deleted."));
-        case "workspace/insertBefore":
-          return business2({
-            workspaceIds: nativeVisibleWorkspaces(await this.currentCatalog(signal), this.selectedWorkspaceId).map((item) => item.workspaceId)
-          });
+        case "workspace/insertBefore": {
+          const operation = this.orderQueue.then(() => this.moveWorkspace(requestArg(args), signal));
+          this.orderQueue = operation.then(() => void 0, () => void 0);
+          return business2(await operation);
+        }
         case "workspace/insertSessionBefore":
-          return business2(await this.workspaceForSession(requestArg(args), signal));
+          return business2(await this.moveSession(requestArg(args), signal));
         case "workspace/archiveSession":
           return business2(await this.archiveSession(requestArg(args), signal));
         case "session/list":
@@ -94999,6 +95067,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const pending = this.catalogPromise;
     if (!force && pending !== void 0) return awaitWithAbort(pending, signal);
     const current = loadCatalog(this.client, void 0, this.pendingThreads).then((catalog) => {
+      this.order.apply(catalog.workspaces);
       if (this.selectedWorkspaceId !== void 0 && !catalog.workspaces.some((workspace2) => workspace2.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = void 0;
       }
@@ -95254,11 +95323,52 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async renameWorkspace(request2) {
     return failure3("workspace-read-only", `CodeX virtual Workspace ${string4(request2.workspaceId) ?? ""} cannot be renamed.`);
   }
-  async workspaceForSession(request2, signal) {
-    const sessionId = string4(request2.sessionId);
+  async moveWorkspace(request2, signal) {
     const catalog = await this.currentCatalog(signal);
-    const workspace2 = catalog.workspaces.find((item) => sessionId !== void 0 && item.sessionIds.includes(sessionId));
-    return workspace2 === void 0 ? failure3("workspace-not-found", "The CodeX virtual Workspace was not found.") : success2({ workspace: nativeWorkspace2(workspace2) });
+    const workspaceId = requiredString2(request2.workspaceId, "workspaceId");
+    const before = request2.beforeWorkspaceId;
+    const current = nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map((item) => item.workspaceId);
+    const workspaceIds = moveBefore(current, workspaceId, before);
+    if (!workspaceIds) return failure3("workspace/not-found", "Unknown workspace or anchor.", { workspaceId: current.includes(workspaceId) && typeof before === "string" ? before : workspaceId });
+    if (workspaceIds === current) return success2({ workspaceIds });
+    signal.throwIfAborted();
+    if (this.closed) throw new Error("The CodeX workspace is closed.");
+    if (catalog.nativeProjects && this.projectManagement) {
+      const projects = new Map(catalog.projects.map((project2) => [codexProjectWorkspaceId(project2.id), project2.id]));
+      const projectId = projects.get(workspaceId);
+      const beforeProjectId = typeof before === "string" ? projects.get(before) : null;
+      if (!projectId || beforeProjectId === void 0) return failure3("workspace/not-found", "Unknown Codex project.", { workspaceId });
+      await this.client.request("project/move", { projectId, beforeProjectId }, signal);
+    }
+    const latest = this.catalog ?? catalog;
+    const ordered = moveBefore(latest.workspaces.map((item) => item.workspaceId), workspaceId, before);
+    if (!ordered || this.closed) return failure3("workspace/not-found", "The workspace selection changed.", { workspaceId });
+    this.order.workspaceIds = ordered;
+    this.order.apply(latest.workspaces);
+    const value = { workspaceIds: nativeVisibleWorkspaces(latest, this.selectedWorkspaceId).map((item) => item.workspaceId) };
+    for (const queue of this.workspaceStreams) queue.push({ type: "order", ...value });
+    return success2(value);
+  }
+  async moveSession(request2, signal) {
+    const catalog = await this.currentCatalog(signal);
+    const workspaceId = requiredString2(request2.workspaceId, "workspaceId");
+    const sessionId = requiredString2(request2.sessionId, "sessionId");
+    const workspace2 = nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).find((item) => item.workspaceId === workspaceId);
+    if (!workspace2) return failure3("workspace/not-found", "Unknown workspace.", { workspaceId });
+    const sessionIds = moveBefore(workspace2.sessionIds, sessionId, request2.beforeSessionId);
+    if (!sessionIds) return failure3("workspace/move-invalid", "Session or anchor is outside this workspace.", {
+      workspaceId,
+      sessionId,
+      ...typeof request2.beforeSessionId === "string" ? { beforeSessionId: request2.beforeSessionId } : {}
+    });
+    signal.throwIfAborted();
+    if (this.closed) throw new Error("The CodeX workspace is closed.");
+    if (sessionIds !== workspace2.sessionIds) {
+      this.order.sessions.set(workspaceId, sessionIds);
+      workspace2.sessionIds = sessionIds;
+      for (const queue of this.workspaceStreams) queue.push({ type: "upsert", workspace: nativeWorkspace2(workspace2) });
+    }
+    return success2({ workspace: nativeWorkspace2(workspace2) });
   }
   selectedWorkspace(catalog) {
     return this.selectedWorkspaceId === void 0 ? void 0 : catalog.workspaces.find((item) => item.workspaceId === this.selectedWorkspaceId);
@@ -108393,8 +108503,8 @@ var ClientModeRuntime = class {
   acpOpenedSessions = /* @__PURE__ */ new Map();
   acpVirtualBackend = "cursor";
   remoteHistoryCaches = /* @__PURE__ */ new Map();
-  codexHistoryCaches = /* @__PURE__ */ new Map();
-  acpHistoryCaches = /* @__PURE__ */ new Map();
+  codexViews = /* @__PURE__ */ new Map();
+  acpViews = /* @__PURE__ */ new Map();
   gatewaySwitch;
   codexStreams = /* @__PURE__ */ new Map();
   connectionProgress;
@@ -109140,7 +109250,9 @@ var ClientModeRuntime = class {
     if (!remote.features.codex) {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
     }
-    return discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal, "recent");
+    const workspaces = await discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal, "recent");
+    this.codexViews.get(targetDeviceId)?.order.apply(workspaces);
+    return workspaces;
   }
   async openCodexWorkspace(targetDeviceId, workspaceId, signal) {
     const generation = ++this.codexOpenGeneration;
@@ -109158,10 +109270,11 @@ var ClientModeRuntime = class {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
     }
     this.assertLocalHarnessCarrierAvailable();
+    const view = this.codexView(remote.target.deviceId);
     const virtual = CodexVirtualHarness.remote(remote.client, {
       deviceId: remote.target.deviceId,
       name: remote.target.name
-    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId), remote.features);
+    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), view.history, remote.features, view.order);
     try {
       let workspace2;
       try {
@@ -109236,6 +109349,7 @@ var ClientModeRuntime = class {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", `The selected Host does not provide ${backend} workspaces.`);
     }
     this.assertLocalHarnessCarrierAvailable();
+    const view = this.acpView(remote.target.deviceId, backend);
     const virtual = AcpVirtualHarness.remote(
       remote.client,
       {
@@ -109245,12 +109359,13 @@ var ClientModeRuntime = class {
       backend,
       remoteAcpCapabilities(remote.features),
       this.remoteTypertGateway(remote),
-      this.acpHistoryCache(remote.target.deviceId, backend)
+      view.history,
+      view.sessionOrders
     );
     let workspace2;
     try {
       try {
-        workspace2 = await virtual.selectWorkspace(workspaceId);
+        workspace2 = await virtual.selectWorkspace(workspaceId, signal);
       } catch {
         this.assertRemoteCurrent(remote, signal);
         throw new ClientModeError("WORKSPACE_NOT_FOUND", `The selected ${backend} workspace is no longer available.`);
@@ -109290,6 +109405,7 @@ var ClientModeRuntime = class {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", `The selected Host does not provide ${backend} workspaces.`);
     }
     this.assertLocalHarnessCarrierAvailable();
+    const view = this.acpView(remote.target.deviceId, backend);
     const virtual = AcpVirtualHarness.remote(
       remote.client,
       {
@@ -109299,10 +109415,11 @@ var ClientModeRuntime = class {
       backend,
       remoteAcpCapabilities(remote.features),
       this.remoteTypertGateway(remote),
-      this.acpHistoryCache(remote.target.deviceId, backend)
+      view.history,
+      view.sessionOrders
     );
     try {
-      const workspace2 = await virtual.selectOrCreateWorkspace(trimmedPath);
+      const workspace2 = await virtual.selectOrCreateWorkspace(trimmedPath, void 0, signal);
       this.assertRemoteCurrent(remote, signal);
       await this.closeCodexVirtual();
       this.assertRemoteCurrent(remote, signal);
@@ -109486,46 +109603,38 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     }
     return cache;
   }
-  codexHistoryCache(deviceId) {
-    let cache = this.codexHistoryCaches.get(deviceId);
-    if (cache === void 0) {
-      cache = new CodexSessionHistoryCache();
-    } else {
-      this.codexHistoryCaches.delete(deviceId);
-    }
-    this.codexHistoryCaches.set(deviceId, cache);
-    while (this.codexHistoryCaches.size > 16) {
-      const oldest = this.codexHistoryCaches.keys().next().value;
+  codexView(deviceId) {
+    const view = this.codexViews.get(deviceId) ?? { history: new CodexSessionHistoryCache(), order: new CodexManualOrder() };
+    this.codexViews.delete(deviceId);
+    this.codexViews.set(deviceId, view);
+    while (this.codexViews.size > 16) {
+      const oldest = this.codexViews.keys().next().value;
       if (oldest === void 0) break;
-      this.codexHistoryCaches.get(oldest)?.clear();
-      this.codexHistoryCaches.delete(oldest);
+      this.codexViews.get(oldest)?.history.clear();
+      this.codexViews.delete(oldest);
     }
-    return cache;
+    return view;
   }
-  acpHistoryCache(deviceId, backend) {
-    const key = `${deviceId}:${backend}`;
-    let cache = this.acpHistoryCaches.get(key);
-    if (cache === void 0) {
-      cache = new AcpSessionHistoryCache();
-    } else {
-      this.acpHistoryCaches.delete(key);
-    }
-    this.acpHistoryCaches.set(key, cache);
-    while (this.acpHistoryCaches.size > 32) {
-      const oldest = this.acpHistoryCaches.keys().next().value;
+  acpView(deviceId, backend) {
+    const key = JSON.stringify([deviceId, backend]);
+    const view = this.acpViews.get(key) ?? { history: new AcpSessionHistoryCache(), sessionOrders: /* @__PURE__ */ new Map() };
+    this.acpViews.delete(key);
+    this.acpViews.set(key, view);
+    while (this.acpViews.size > 32) {
+      const oldest = this.acpViews.keys().next().value;
       if (oldest === void 0) break;
-      this.acpHistoryCaches.get(oldest)?.clear();
-      this.acpHistoryCaches.delete(oldest);
+      this.acpViews.get(oldest)?.history.clear();
+      this.acpViews.delete(oldest);
     }
-    return cache;
+    return view;
   }
   clearHistoryCaches() {
     for (const cache of this.remoteHistoryCaches.values()) cache.clear();
-    for (const cache of this.codexHistoryCaches.values()) cache.clear();
-    for (const cache of this.acpHistoryCaches.values()) cache.clear();
+    for (const view of this.codexViews.values()) view.history.clear();
+    for (const view of this.acpViews.values()) view.history.clear();
     this.remoteHistoryCaches.clear();
-    this.codexHistoryCaches.clear();
-    this.acpHistoryCaches.clear();
+    this.codexViews.clear();
+    this.acpViews.clear();
   }
   selectVirtualTarget(virtual, remote) {
     this.recoverable = void 0;
@@ -129286,6 +129395,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     await this.load();
     const entry2 = this.getBackend(backend);
     return {
+      manualOrder: entry2?.manualOrder === true,
       workspaces: (entry2?.workspaces ?? []).map((item) => ({ ...item })),
       deletedPaths: new Set(entry2?.deletedPaths ?? [])
     };
@@ -129354,8 +129464,19 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     for (const item of entry2.workspaces) {
       if (!seen.has(item.path)) next.push(item);
     }
+    const previous = entry2.workspaces;
+    const wasManual = entry2.manualOrder;
     entry2.workspaces = next;
-    await this.persist();
+    entry2.manualOrder = true;
+    try {
+      await this.persist();
+    } catch (error62) {
+      if (entry2.workspaces === next) {
+        entry2.workspaces = previous;
+        entry2.manualOrder = wasManual;
+      }
+      throw error62;
+    }
     return next.map((item) => item.path);
   }
   async getSessionTitles(backend) {
@@ -129422,7 +129543,7 @@ function normalizeStore2(value) {
           if (typeof title === "string" && title.trim()) sessionTitles[id7] = title;
         }
       }
-      backends[key] = { workspaces, deletedPaths, pinnedSessionIds, sessionTitles };
+      backends[key] = { workspaces, deletedPaths, pinnedSessionIds, sessionTitles, manualOrder: raw.manualOrder === true };
     }
   }
   const sessionPermissions = emptyPermissions();
@@ -129982,7 +130103,7 @@ var AcpRemoteGateway = class {
     }
     if (call2.method === "dsh/workspaceList") {
       const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
-      const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend);
+      const { workspaces: persisted, deletedPaths, manualOrder } = await this.workspaceStore.listWorkspaces(requestedBackend);
       assertCurrent();
       const activity = /* @__PURE__ */ new Map();
       const byActivity = (a, b) => (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0);
@@ -130013,7 +130134,8 @@ var AcpRemoteGateway = class {
           }
           return [...defaultCandidates].map((path) => ({ path, title: basename9(path) || "workspace" }));
         }
-        return [...merged.values()].sort(byActivity);
+        const items = [...merged.values()];
+        return manualOrder ? items : items.sort(byActivity);
       }
       const candidates = /* @__PURE__ */ new Set();
       if (merged.size === 0 && deletedPaths.size === 0) {
@@ -130054,7 +130176,7 @@ var AcpRemoteGateway = class {
           ...sessionCount > 0 ? { sessionCount } : {}
         };
       }));
-      return results.sort(byActivity);
+      return manualOrder ? results : results.sort(byActivity);
     }
     if (call2.method === "dsh/sessionList") {
       const limit = typeof call2.params.limit === "number" ? call2.params.limit : 30;

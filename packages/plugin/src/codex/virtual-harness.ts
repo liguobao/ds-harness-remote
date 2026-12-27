@@ -1,3 +1,5 @@
+import { moveBefore } from '../virtual-order.js'
+import { CodexManualOrder } from './virtual-order.js'
 import { commandMessages, type CommandMessages } from './command-locale.js'
 import { commandCatalog, parseCommand, permissionLabel, goalCommand, formatDiff, formatSkills, type CommandFeatures } from './virtual-commands.js'
 import { DesktopUploadReceipts } from '../desktop-upload-receipts.js'
@@ -23,6 +25,7 @@ import type {
 import {
   CODEX_PROVIDER,
   codexModelParams,
+  codexProjectWorkspaceId,
   containsPath,
   displayTitle,
   isCodexDirectoryListing,
@@ -122,6 +125,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private catalogPromise?: Promise<CatalogState>
   private catalogLoadedAt = 0
   private lastProjectionSeq = 0
+  private orderQueue = Promise.resolve()
   private commandSeq = 0
   private messages = commandMessages('en')
 
@@ -149,6 +153,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     private readonly hostCarrier?: RemoteTypertGatewayTarget,
     private readonly historyCache: CodexSessionHistoryCache = new CodexSessionHistoryCache(),
     private readonly commands: CommandFeatures = {},
+    private readonly order = new CodexManualOrder(),
+    private readonly projectManagement = false,
   ) {
     const owner = this
     this.live = new CodexLiveProjection({
@@ -202,12 +208,13 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     sessionGeneration: HarnessSessionGeneration = 'legacy',
     hostCarrier?: RemoteTypertGatewayTarget,
     historyCache?: CodexSessionHistoryCache,
-    features: { codexCommands?: boolean; workspaceGit?: boolean } = {},
+    features: { codexCommands?: boolean; workspaceGit?: boolean; codexProjectManagement?: boolean } = {},
+    order = new CodexManualOrder(),
   ): CodexVirtualHarness {
     return new CodexVirtualHarness(new CodexRemoteClient(core), host, sessionGeneration, hostCarrier, historyCache, {
       codexCommands: features.codexCommands,
       ...(features.workspaceGit ? { diff: (sessionId, signal) => core.rpc('workspace.git.diff', { sessionId }, signal) } : {}),
-    })
+    }, order, features.codexProjectManagement)
   }
 
   async workspaces(signal?: AbortSignal): Promise<CodexVirtualWorkspaceView[]> {
@@ -321,10 +328,12 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'workspace/create': return business(await this.createWorkspace(requestArg(args), signal))
         case 'workspace/rename': return business(await this.renameWorkspace(requestArg(args)))
         case 'workspace/delete': return business(failure('workspace-read-only', 'CodeX virtual Workspaces cannot be deleted.'))
-        case 'workspace/insertBefore': return business({
-          workspaceIds: nativeVisibleWorkspaces(await this.currentCatalog(signal), this.selectedWorkspaceId).map(item => item.workspaceId),
-        })
-        case 'workspace/insertSessionBefore': return business(await this.workspaceForSession(requestArg(args), signal))
+        case 'workspace/insertBefore': {
+          const operation = this.orderQueue.then(() => this.moveWorkspace(requestArg(args), signal))
+          this.orderQueue = operation.then(() => undefined, () => undefined)
+          return business(await operation)
+        }
+        case 'workspace/insertSessionBefore': return business(await this.moveSession(requestArg(args), signal))
         case 'workspace/archiveSession': return business(await this.archiveSession(requestArg(args), signal))
         case 'session/list': return business(success({ items: await this.sessionSummaries(signal) }))
         case 'session/projections': return business(await this.sessionProjections(requestArg(args), signal))
@@ -449,6 +458,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     if (!force && pending !== undefined) return awaitWithAbort(pending, signal)
 
     const current = loadCatalog(this.client, undefined, this.pendingThreads).then(catalog => {
+      this.order.apply(catalog.workspaces)
       if (this.selectedWorkspaceId !== undefined
         && !catalog.workspaces.some(workspace => workspace.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = undefined
@@ -725,13 +735,52 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return failure('workspace-read-only', `CodeX virtual Workspace ${string(request.workspaceId) ?? ''} cannot be renamed.`)
   }
 
-  private async workspaceForSession(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
-    const sessionId = string(request.sessionId)
+  private async moveWorkspace(request: JsonRecord, signal: AbortSignal) {
     const catalog = await this.currentCatalog(signal)
-    const workspace = catalog.workspaces.find(item => sessionId !== undefined && item.sessionIds.includes(sessionId))
-    return workspace === undefined
-      ? failure('workspace-not-found', 'The CodeX virtual Workspace was not found.')
-      : success({ workspace: nativeWorkspace(workspace) })
+    const workspaceId = requiredString(request.workspaceId, 'workspaceId')
+    const before = request.beforeWorkspaceId
+    const current = nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(item => item.workspaceId)
+    const workspaceIds = moveBefore(current, workspaceId, before)
+    if (!workspaceIds) return failure('workspace/not-found', 'Unknown workspace or anchor.', { workspaceId: current.includes(workspaceId) && typeof before === 'string' ? before : workspaceId })
+    if (workspaceIds === current) return success({ workspaceIds })
+    signal.throwIfAborted()
+    if (this.closed) throw new Error('The CodeX workspace is closed.')
+    if (catalog.nativeProjects && this.projectManagement) {
+      const projects = new Map(catalog.projects.map(project => [codexProjectWorkspaceId(project.id), project.id]))
+      const projectId = projects.get(workspaceId)
+      const beforeProjectId = typeof before === 'string' ? projects.get(before) : null
+      if (!projectId || beforeProjectId === undefined) return failure('workspace/not-found', 'Unknown Codex project.', { workspaceId })
+      await this.client.request('project/move', { projectId, beforeProjectId }, signal)
+    }
+    // A refresh may have completed while the Host was processing the move.
+    const latest = this.catalog ?? catalog
+    const ordered = moveBefore(latest.workspaces.map(item => item.workspaceId), workspaceId, before)
+    if (!ordered || this.closed) return failure('workspace/not-found', 'The workspace selection changed.', { workspaceId })
+    this.order.workspaceIds = ordered
+    this.order.apply(latest.workspaces)
+    const value = { workspaceIds: nativeVisibleWorkspaces(latest, this.selectedWorkspaceId).map(item => item.workspaceId) }
+    for (const queue of this.workspaceStreams) queue.push({ type: 'order', ...value })
+    return success(value)
+  }
+
+  private async moveSession(request: JsonRecord, signal: AbortSignal) {
+    const catalog = await this.currentCatalog(signal)
+    const workspaceId = requiredString(request.workspaceId, 'workspaceId')
+    const sessionId = requiredString(request.sessionId, 'sessionId')
+    const workspace = nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).find(item => item.workspaceId === workspaceId)
+    if (!workspace) return failure('workspace/not-found', 'Unknown workspace.', { workspaceId })
+    const sessionIds = moveBefore(workspace.sessionIds, sessionId, request.beforeSessionId)
+    if (!sessionIds) return failure('workspace/move-invalid', 'Session or anchor is outside this workspace.', {
+      workspaceId, sessionId, ...(typeof request.beforeSessionId === 'string' ? { beforeSessionId: request.beforeSessionId } : {}),
+    })
+    signal.throwIfAborted()
+    if (this.closed) throw new Error('The CodeX workspace is closed.')
+    if (sessionIds !== workspace.sessionIds) {
+      this.order.sessions.set(workspaceId, sessionIds)
+      workspace.sessionIds = sessionIds
+      for (const queue of this.workspaceStreams) queue.push({ type: 'upsert', workspace: nativeWorkspace(workspace) })
+    }
+    return success({ workspace: nativeWorkspace(workspace) })
   }
 
   private selectedWorkspace(catalog: CatalogState): CodexVirtualWorkspaceView | undefined {

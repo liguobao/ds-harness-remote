@@ -38,6 +38,7 @@ export interface RemoteHostFeatures {
   remoteGateway: boolean
   sessionFormat?: 3
   codex: boolean
+  codexProjectManagement?: boolean
   codexCommands?: boolean
   workspaceGit?: boolean
   cursor: boolean

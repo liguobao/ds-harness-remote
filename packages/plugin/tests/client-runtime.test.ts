@@ -2155,6 +2155,7 @@ describe('ClientModeRuntime Host account control', () => {
         ['agent.acp.antigravity.model-load.v1', 'agent.acp.opencode.archive.v1'],
         expect.anything(),
         expect.anything(),
+        expect.any(Map),
       )
       await runtime.createCursorWorkspace('host-1', '/repo-create', undefined, 'opencode')
       expect(spy).toHaveBeenLastCalledWith(
@@ -2164,6 +2165,7 @@ describe('ClientModeRuntime Host account control', () => {
         ['agent.acp.antigravity.model-load.v1', 'agent.acp.opencode.archive.v1'],
         expect.anything(),
         expect.anything(),
+        expect.any(Map),
       )
     } finally {
       spy.mockRestore()

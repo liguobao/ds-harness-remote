@@ -10,6 +10,7 @@ export interface PersistedAcpWorkspaceEntry {
 }
 
 interface PersistedBackendState {
+  manualOrder?: boolean
   workspaces: PersistedAcpWorkspaceEntry[]
   deletedPaths: string[]
   pinnedSessionIds: string[]
@@ -113,10 +114,11 @@ export class AcpWorkspaceStore {
     return next
   }
 
-  async listWorkspaces(backend: string): Promise<{ workspaces: PersistedAcpWorkspaceEntry[]; deletedPaths: Set<string> }> {
+  async listWorkspaces(backend: string): Promise<{ workspaces: PersistedAcpWorkspaceEntry[]; deletedPaths: Set<string>; manualOrder: boolean }> {
     await this.load()
     const entry = this.getBackend(backend)
     return {
+      manualOrder: entry?.manualOrder === true,
       workspaces: (entry?.workspaces ?? []).map(item => ({ ...item })),
       deletedPaths: new Set(entry?.deletedPaths ?? []),
     }
@@ -189,8 +191,19 @@ export class AcpWorkspaceStore {
     for (const item of entry.workspaces) {
       if (!seen.has(item.path)) next.push(item)
     }
+    const previous = entry.workspaces
+    const wasManual = entry.manualOrder
     entry.workspaces = next
-    await this.persist()
+    entry.manualOrder = true
+    try {
+      await this.persist()
+    } catch (error) {
+      if (entry.workspaces === next) {
+        entry.workspaces = previous
+        entry.manualOrder = wasManual
+      }
+      throw error
+    }
     return next.map(item => item.path)
   }
 
@@ -276,7 +289,7 @@ function normalizeStore(value: unknown): PersistedAcpStoreShape {
           if (typeof title === 'string' && title.trim()) sessionTitles[id] = title
         }
       }
-      backends[key] = { workspaces, deletedPaths, pinnedSessionIds, sessionTitles }
+      backends[key] = { workspaces, deletedPaths, pinnedSessionIds, sessionTitles, manualOrder: raw.manualOrder === true }
     }
   }
   const sessionPermissions = emptyPermissions()

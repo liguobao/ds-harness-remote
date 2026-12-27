@@ -351,7 +351,14 @@ export class AcpPromptCommands {
       name: 'permission', description: `Switch the ${this.ctx.backendLabel()} Remote tool approval policy`, input: { hint: '<preset>' },
     }]
     const remote = await this.loadRemoteCommands(sessionId, session)
+    // Only our own command identities opt into DSH's localized menu faces.
+    // Never trust a backend-supplied definitionId.
     return mergeAvailableCommands(base, remote, this.ctx.backendLabel(), this.ctx.client.sessionCommands !== undefined)
+      .map(command => {
+        if (command.name === 'permission') return { ...command, definitionId: '@deepseek-ai/dsh-permission-presets' }
+        if (command.name === 'compact') return { ...command, definitionId: '@deepseek-ai/dsh-command-compact' }
+        return command
+      })
   }
 
   private async loadRemoteCommands(sessionId: string | undefined, session: AcpSessionState | undefined): Promise<AcpAvailableCommand[]> {

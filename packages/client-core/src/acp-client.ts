@@ -237,9 +237,10 @@ export class AgentAcpClient {
 
   async reorderWorkspaces(backend: AcpAgentBackend, paths: string[], signal?: AbortSignal): Promise<string[]> {
     const result = await this.call('dsh/workspaceReorder', { backend, paths }, signal)
-    return isRecord(result) && Array.isArray(result.paths)
-      ? result.paths.filter((item): item is string => typeof item === 'string')
-      : paths
+    if (!isRecord(result) || !Array.isArray(result.paths) || !result.paths.every(item => typeof item === 'string')) {
+      throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP did not confirm the workspace order.')
+    }
+    return result.paths
   }
 
   async pinSession(sessionId: string, backend: AcpAgentBackend, signal?: AbortSignal): Promise<string[]> {
