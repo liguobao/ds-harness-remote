@@ -133,6 +133,8 @@ it('settles unmatched OpenCode replay without inventing a terminal state', () =>
   const row = rows[0]!
   if (row.kind !== 'message') throw new Error('Expected an assistant message')
   const cached = { ...row, turnEnd: { reason: 'stopped' as const, time: 1 } }
+  const stale = [...events.slice(0, 1), { event: { type: 'turn/end', time: 1, data: { turn: 1, reason: 'completed' } } }]
+  expect(foldAcpHistory(stale, 'opencode:s', [cached])[0]?.turnEnd).toEqual(cached.turnEnd)
   const replay = events.slice(0, 1)
   expect(foldAcpHistory(replay, 'opencode:s', [cached])[0]?.turnEnd).toEqual(cached.turnEnd)
   expect(foldAcpHistory(replay, 'opencode:s', [{ ...cached, acpMessageId: 'other' }])[0]?.turnEnd).toBeUndefined()
