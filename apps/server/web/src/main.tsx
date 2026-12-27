@@ -21,7 +21,9 @@ function App() {
   const dark = colorTheme === 'dark'
   const [account, setAccount] = useState<Account | null>()
   const [error, setError] = useState<string>()
-  const [path, setPath] = useState(() => window.location.pathname)
+  const [pathname, setPath] = useState(() => window.location.pathname)
+  // The workbench links to /app/hosts; self-hosted servers use the same device page and login guard.
+  const path = pathname === '/app/hosts' ? '/app/remote' : pathname
   // Keep route state and URL in sync without dispatching popstate: dispatching synchronously makes
   // React commit the route change separately, so an auth transition can render an intermediate
   // unauthenticated route and the guard below bounces /app/remote back to /app/login.

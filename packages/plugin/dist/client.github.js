@@ -1986,6 +1986,7 @@ If a code was sent, recover the original submission without changing it.`,
     thisMachineLocal: "This machine (Local)",
     currentDevice: "Current device",
     noRemoteHosts: "No remote hosts are currently available.",
+    localOnlineOnly: "This computer is online. No other remote hosts are available. Phones that control this computer are listed as clients.",
     online: "Online",
     offline: "Offline",
     thisMachineHost: "This machine as Remote Host",
@@ -2185,8 +2186,8 @@ If a code was sent, recover the original submission without changing it.`,
     startSignIn: "Start sign-in",
     allowControlCurrentDevice: "Allow control of this device",
     allowControlDevice: "Allow control of this device",
-    noConnectedDevices: "No devices connected",
-    connectedClientCount: "{count} connected",
+    noConnectedDevices: "No clients connected to this computer",
+    connectedClientCount: "Clients connected to this computer: {count}",
     checkAcp: "Check backend",
     checkingAcp: "Checking ACP\u2026",
     acpAvailable: "ACP available",
@@ -2506,6 +2507,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     thisMachineLocal: "\u6B64\u8BBE\u5907\uFF08\u672C\u5730\uFF09",
     currentDevice: "\u5F53\u524D\u8BBE\u5907",
     noRemoteHosts: "\u5F53\u524D\u65E0\u53EF\u7528\u7684\u8FDC\u7A0B\u4E3B\u673A\u3002",
+    localOnlineOnly: "\u672C\u673A\u5728\u7EBF\uFF0C\u6682\u65E0\u5176\u4ED6\u53EF\u8FDE\u63A5\u7684\u8FDC\u7A0B\u4E3B\u673A\u3002\u63A7\u5236\u672C\u673A\u7684\u624B\u673A\u5C5E\u4E8E\u63A7\u5236\u7AEF\uFF0C\u4E0D\u4F1A\u5217\u5728\u8FD9\u91CC\u3002",
     online: "\u5728\u7EBF",
     offline: "\u79BB\u7EBF",
     thisMachineHost: "\u5C06\u6B64\u8BBE\u5907\u4F5C\u4E3A\u8FDC\u7A0B Host",
@@ -2705,8 +2707,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     startSignIn: "\u5F00\u59CB\u767B\u5F55",
     allowControlCurrentDevice: "\u5141\u8BB8\u63A7\u5236\u672C\u673A",
     allowControlDevice: "\u5141\u8BB8\u63A7\u5236\u672C\u673A",
-    noConnectedDevices: "\u6682\u65E0\u8BBE\u5907\u8FDE\u63A5",
-    connectedClientCount: "{count} \u53F0\u5DF2\u8FDE\u63A5",
+    noConnectedDevices: "\u6682\u65E0\u63A7\u5236\u7AEF\u8FDE\u63A5\u672C\u673A",
+    connectedClientCount: "\u5DF2\u8FDE\u63A5\u672C\u673A\u7684\u63A7\u5236\u7AEF\uFF1A{count} \u53F0",
     checkAcp: "\u68C0\u6D4B\u540E\u7AEF",
     checkingAcp: "\u6B63\u5728\u68C0\u6D4B ACP\u2026",
     acpAvailable: "ACP \u53EF\u7528",
@@ -3026,6 +3028,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     thisMachineLocal: "\u042D\u0442\u043E\u0442 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440 (\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E)",
     currentDevice: "\u0422\u0435\u043A\u0443\u0449\u0435\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
     noRemoteHosts: "\u0421\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0442 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0445 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0445\u043E\u0441\u0442\u043E\u0432.",
+    localOnlineOnly: "\u042D\u0442\u043E\u0442 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440 \u0432 \u0441\u0435\u0442\u0438. \u0414\u0440\u0443\u0433\u0438\u0445 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0445 \u0445\u043E\u0441\u0442\u043E\u0432 \u043D\u0435\u0442. \u0422\u0435\u043B\u0435\u0444\u043E\u043D\u044B, \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u044D\u0442\u0438\u043C \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u043E\u043C, \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0430\u044E\u0442\u0441\u044F \u043A\u0430\u043A \u043A\u043B\u0438\u0435\u043D\u0442\u044B.",
     online: "\u0412 \u0441\u0435\u0442\u0438",
     offline: "\u041D\u0435 \u0432 \u0441\u0435\u0442\u0438",
     thisMachineHost: "\u042D\u0442\u043E\u0442 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440 \u043A\u0430\u043A \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 \u0445\u043E\u0441\u0442",
@@ -3225,8 +3228,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     startSignIn: "\u041D\u0430\u0447\u0430\u0442\u044C \u0432\u0445\u043E\u0434",
     allowControlCurrentDevice: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u044D\u0442\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E\u043C",
     allowControlDevice: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u044D\u0442\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E\u043C",
-    noConnectedDevices: "\u041D\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D\u043D\u044B\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432",
-    connectedClientCount: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E: {count}",
+    noConnectedDevices: "\u041A \u044D\u0442\u043E\u043C\u0443 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u0443 \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u044B \u043A\u043B\u0438\u0435\u043D\u0442\u044B",
+    connectedClientCount: "\u041A\u043B\u0438\u0435\u043D\u0442\u043E\u0432 \u043D\u0430 \u044D\u0442\u043E\u043C \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u0435: {count}",
     checkAcp: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0431\u044D\u043A\u0435\u043D\u0434",
     checkingAcp: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 ACP\u2026",
     acpAvailable: "ACP \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
@@ -3546,6 +3549,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     thisMachineLocal: "\u0426\u0435\u0439 \u043A\u043E\u043C\u043F\u02BC\u044E\u0442\u0435\u0440 (\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E)",
     currentDevice: "\u041F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
     noRemoteHosts: "\u0417\u0430\u0440\u0430\u0437 \u043D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0445 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0445 \u0445\u043E\u0441\u0442\u0456\u0432.",
+    localOnlineOnly: "\u0426\u0435\u0439 \u043A\u043E\u043C\u043F\u2019\u044E\u0442\u0435\u0440 \u0443 \u043C\u0435\u0440\u0435\u0436\u0456. \u0406\u043D\u0448\u0438\u0445 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0445 \u0445\u043E\u0441\u0442\u0456\u0432 \u043D\u0435\u043C\u0430\u0454. \u0422\u0435\u043B\u0435\u0444\u043E\u043D\u0438, \u0449\u043E \u043A\u0435\u0440\u0443\u044E\u0442\u044C \u0446\u0438\u043C \u043A\u043E\u043C\u043F\u2019\u044E\u0442\u0435\u0440\u043E\u043C, \u0432\u0456\u0434\u043E\u0431\u0440\u0430\u0436\u0430\u044E\u0442\u044C\u0441\u044F \u044F\u043A \u043A\u043B\u0456\u0454\u043D\u0442\u0438.",
     online: "\u0423 \u043C\u0435\u0440\u0435\u0436\u0456",
     offline: "\u041D\u0435 \u0432 \u043C\u0435\u0440\u0435\u0436\u0456",
     thisMachineHost: "\u0426\u0435\u0439 \u043A\u043E\u043C\u043F\u02BC\u044E\u0442\u0435\u0440 \u044F\u043A \u0445\u043E\u0441\u0442 Remote",
@@ -3745,8 +3749,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     startSignIn: "\u041F\u043E\u0447\u0430\u0442\u0438 \u0432\u0445\u0456\u0434",
     allowControlCurrentDevice: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0446\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0454\u043C",
     allowControlDevice: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u0446\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0454\u043C",
-    noConnectedDevices: "\u041D\u0435\u043C\u0430\u0454 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432",
-    connectedClientCount: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E: {count}",
+    noConnectedDevices: "\u0414\u043E \u0446\u044C\u043E\u0433\u043E \u043A\u043E\u043C\u043F\u2019\u044E\u0442\u0435\u0440\u0430 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432",
+    connectedClientCount: "\u041A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u043A\u043E\u043C\u043F\u2019\u044E\u0442\u0435\u0440\u0456: {count}",
     checkAcp: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u0431\u0435\u043A\u0435\u043D\u0434",
     checkingAcp: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 ACP\u2026",
     acpAvailable: "ACP \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
@@ -9504,7 +9508,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             ))
           )
         ) : null
-      ) : null, serverUnavailable = discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting && (status.host.lastActiveAt !== void 0 || status.host.error === "CONNECTION_FAILED"), listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === void 0 ? devices : [connectingHost], showHeaderDescription = !(needsAuthorization === !1 && selectedHost === void 0 && connectingHost === void 0), computerIcon = React.createElement(
+      ) : null, serverUnavailable = discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting && (status.host.lastActiveAt !== void 0 || status.host.error === "CONNECTION_FAILED"), listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === void 0 ? devices : [connectingHost], emptyHostMessage = status?.host?.pairingHostOnly ? "pairingHostOnlyDetail" : serverUnavailable ? "serverUnavailableShort" : status?.host?.online === !0 && status.host.authorized === !0 ? "localOnlineOnly" : "noRemoteHosts", showHeaderDescription = !(needsAuthorization === !1 && selectedHost === void 0 && connectingHost === void 0), computerIcon = React.createElement(
         "svg",
         {
           className: "dshRemoteComputerIcon",
@@ -9952,7 +9956,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   }, listedHosts.length === 0 ? error !== void 0 || refreshingHosts ? null : React.createElement(
                     "p",
                     { role: "status" },
-                    t(status?.host?.pairingHostOnly ? "pairingHostOnlyDetail" : serverUnavailable ? "serverUnavailableShort" : "noRemoteHosts")
+                    t(emptyHostMessage)
                   ) : listedHosts.map((device) => React.createElement(
                     "button",
                     {

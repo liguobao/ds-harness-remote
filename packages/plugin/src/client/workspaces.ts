@@ -1543,6 +1543,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const serverUnavailable = discoveryUnavailable || (status?.host?.online === false
       && status.host.reconnecting && (status.host.lastActiveAt !== undefined || status.host.error === 'CONNECTION_FAILED'))
     const listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === undefined ? devices : [connectingHost]
+    const emptyHostMessage = status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail'
+      : serverUnavailable ? 'serverUnavailableShort'
+      : status?.host?.online === true && status.host.authorized === true ? 'localOnlineOnly' : 'noRemoteHosts'
     const showHeaderDescription = !(needsAuthorization === false && selectedHost === undefined && connectingHost === undefined)
     const computerIcon = React.createElement('svg', {
       className: 'dshRemoteComputerIcon',
@@ -1851,7 +1854,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   'aria-busy': refreshingHosts || connectingHost !== undefined,
                 }, listedHosts.length === 0
                   ? (error !== undefined || refreshingHosts ? null : React.createElement('p', { role: 'status' },
-                    t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : serverUnavailable ? 'serverUnavailableShort' : 'noRemoteHosts')))
+                    t(emptyHostMessage)))
                   : listedHosts.map(device => React.createElement('button', {
                     type: 'button',
                     key: device.deviceId,
