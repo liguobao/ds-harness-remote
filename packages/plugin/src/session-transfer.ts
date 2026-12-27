@@ -102,6 +102,13 @@ function fail(code: string, message: string): never {
   throw new RpcError(code, message)
 }
 
+// Harness checkSessionLog throws plain Errors for invalid headers, seeds and
+// inherited cuts. Storage failures can also lack a code. Never expose the text.
+function invalidImportHistory(error: unknown): boolean {
+  return error instanceof Error && error.name === 'Error' && !('code' in error)
+    && /^(?:session header |seed |(?:un)?seeded session |session inherited event count )/.test(error.message)
+}
+
 function prepareImport(id: string, version: number, prepare: () => { header: TargetHeader }): TargetHeader {
   try {
     const { header } = prepare()
@@ -190,6 +197,15 @@ export class SessionTransferPeer {
       // 环境已失效时，不能回退到工作区的旧目录。
     }
     return fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
+  }
+
+  private async checkedWorkspace(workspaceId: string, cwd: string): Promise<TransferWorkspace> {
+    const directory = await stat(cwd).catch(() => undefined)
+    const target = this.importTarget(workspaceId)
+    if (!directory?.isDirectory() || target.cwd !== cwd) {
+      fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
+    }
+    return target.workspace
   }
 
   private async snapshot(sessionId: string) {
@@ -354,8 +370,6 @@ export class SessionTransferPeer {
   }
 
   private async write(workspaceId: string, data: Buffer): Promise<CommitResult> {
-    const { persistence, sessions, sessionData } = this.services()
-    if (!persistence || !sessions) fail('FEATURE_NOT_SUPPORTED', 'Session import is unavailable.')
     let source: History
     try {
       const raw = await unpack(data, { maxOutputLength: maxBytes })
@@ -368,9 +382,7 @@ export class SessionTransferPeer {
       return fail('SESSION_TRANSFER_INVALID_HISTORY', 'The session history is invalid or unsupported.')
     }
     const { cwd } = this.importTarget(workspaceId)
-    if (!(await stat(cwd).catch(() => undefined))?.isDirectory() || this.importTarget(workspaceId).cwd !== cwd) {
-      fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
-    }
+    await this.checkedWorkspace(workspaceId, cwd)
     const sessionId = `session-${randomUUID()}`
     const { inheritedEventCount } = source
     const events = source.events.map(item => {
@@ -384,16 +396,20 @@ export class SessionTransferPeer {
     })
     const meta = { createdAt: source.createdAt, cwd, isSeeded: inheritedEventCount > 0 }
     const seed = { seed: events, inheritedEventCount }
+    // Resolve immediately before creation. Without persistence, SessionData
+    // silently creates an in-memory writer whose flush succeeds without saving.
+    const { persistence, sessions, sessionData } = this.services()
+    if (!persistence || !sessions) fail('FEATURE_NOT_SUPPORTED', 'Session import is unavailable.')
     let writer: ImportWriter
     if (sessionData) {
       // 新宿主由 SessionData 校验并持有种子和写句柄，不能再通过 persistence 追加一次。
       try {
         writer = await sessionData.create({ id: sessionId, version: source.version, ...meta }, seed)
       } catch (error) {
-        if (error instanceof Error && 'code' in error) {
-          return fail('SESSION_TRANSFER_WRITE_FAILED', 'The target could not create the session.')
+        if (invalidImportHistory(error)) {
+          return fail('SESSION_TRANSFER_INVALID_HISTORY', 'Harness rejected the imported history.')
         }
-        return fail('SESSION_TRANSFER_INVALID_HISTORY', 'Harness rejected the imported history.')
+        return fail('SESSION_TRANSFER_WRITE_FAILED', 'The target could not create the session.')
       }
     } else {
       const header = prepareImport(sessionId, source.version, () => sessions.prepare(sessionId, { ...seed, meta }))
@@ -413,9 +429,7 @@ export class SessionTransferPeer {
     try {
       try {
         if (sessionData) prepareImport(sessionId, source.version, () => sessions.prepare(writer, { mode: 'create' }))
-        if (this.importTarget(workspaceId).cwd !== cwd) {
-          fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
-        }
+        await this.checkedWorkspace(workspaceId, cwd)
         await writer.flush()
       } finally {
         await writer.close()
@@ -426,8 +440,7 @@ export class SessionTransferPeer {
     }
     this.notifySessionImported()
     try {
-      const { workspace, cwd: current } = this.importTarget(workspaceId)
-      if (current !== cwd) return { sessionId, workspaceAttached: false }
+      const workspace = await this.checkedWorkspace(workspaceId, cwd)
       await workspace.attachSession(sessionId)
       return { sessionId, workspaceAttached: true }
     } catch {

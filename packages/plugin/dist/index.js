@@ -133743,6 +133743,9 @@ var history = external_exports.strictObject({
 function fail5(code, message) {
   throw new RpcError(code, message);
 }
+function invalidImportHistory(error62) {
+  return error62 instanceof Error && error62.name === "Error" && !("code" in error62) && /^(?:session header |seed |(?:un)?seeded session |session inherited event count )/.test(error62.message);
+}
 function prepareImport(id7, version3, prepare) {
   try {
     const { header } = prepare();
@@ -133815,6 +133818,14 @@ var SessionTransferPeer = class {
     } catch {
     }
     return fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
+  }
+  async checkedWorkspace(workspaceId, cwd2) {
+    const directory = await stat12(cwd2).catch(() => void 0);
+    const target3 = this.importTarget(workspaceId);
+    if (!directory?.isDirectory() || target3.cwd !== cwd2) {
+      fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
+    }
+    return target3.workspace;
   }
   async snapshot(sessionId) {
     const query = this.services().query ?? fail5("FEATURE_NOT_SUPPORTED", "Session export is unavailable.");
@@ -133983,8 +133994,6 @@ var SessionTransferPeer = class {
     return JSON.stringify([this.deviceId, batchId, request2]);
   }
   async write(workspaceId, data2) {
-    const { persistence, sessions, sessionData } = this.services();
-    if (!persistence || !sessions) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
     let source;
     try {
       const raw = await unpack(data2, { maxOutputLength: maxBytes });
@@ -133994,9 +134003,7 @@ var SessionTransferPeer = class {
       return fail5("SESSION_TRANSFER_INVALID_HISTORY", "The session history is invalid or unsupported.");
     }
     const { cwd: cwd2 } = this.importTarget(workspaceId);
-    if (!(await stat12(cwd2).catch(() => void 0))?.isDirectory() || this.importTarget(workspaceId).cwd !== cwd2) {
-      fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
-    }
+    await this.checkedWorkspace(workspaceId, cwd2);
     const sessionId = `session-${randomUUID23()}`;
     const { inheritedEventCount } = source;
     const events = source.events.map((item) => {
@@ -134008,15 +134015,17 @@ var SessionTransferPeer = class {
     });
     const meta3 = { createdAt: source.createdAt, cwd: cwd2, isSeeded: inheritedEventCount > 0 };
     const seed = { seed: events, inheritedEventCount };
+    const { persistence, sessions, sessionData } = this.services();
+    if (!persistence || !sessions) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
     let writer;
     if (sessionData) {
       try {
         writer = await sessionData.create({ id: sessionId, version: source.version, ...meta3 }, seed);
       } catch (error62) {
-        if (error62 instanceof Error && "code" in error62) {
-          return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+        if (invalidImportHistory(error62)) {
+          return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
         }
-        return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
+        return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
       }
     } else {
       const header = prepareImport(sessionId, source.version, () => sessions.prepare(sessionId, { ...seed, meta: meta3 }));
@@ -134036,9 +134045,7 @@ var SessionTransferPeer = class {
     try {
       try {
         if (sessionData) prepareImport(sessionId, source.version, () => sessions.prepare(writer, { mode: "create" }));
-        if (this.importTarget(workspaceId).cwd !== cwd2) {
-          fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
-        }
+        await this.checkedWorkspace(workspaceId, cwd2);
         await writer.flush();
       } finally {
         await writer.close();
@@ -134049,8 +134056,7 @@ var SessionTransferPeer = class {
     }
     this.notifySessionImported();
     try {
-      const { workspace: workspace2, cwd: current } = this.importTarget(workspaceId);
-      if (current !== cwd2) return { sessionId, workspaceAttached: false };
+      const workspace2 = await this.checkedWorkspace(workspaceId, cwd2);
       await workspace2.attachSession(sessionId);
       return { sessionId, workspaceAttached: true };
     } catch {
