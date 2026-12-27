@@ -1,25 +1,22 @@
 import { memo, useEffect, useRef } from 'react'
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native'
+import { LoaderCircle } from 'lucide-react-native'
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
-import { hexToRgba, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { OfficialMenuIcons } from '../../ui/official-menu-icons'
 import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
+import { nestedSessionIndent, sessionIconSize } from './styles'
 import type { DrawerStyles } from './types'
 
 const RunningRing = memo(function RunningRing({
   color,
-  highContrast,
-  scheme,
-  style,
+  strokeWidth,
 }: {
   color: string
-  highContrast: boolean
-  scheme: Parameters<typeof attentionStatusVisual>[2]
-  style: DrawerStyles['statusSpinnerRing']
+  strokeWidth: number
 }) {
   const spin = useRef(new Animated.Value(0)).current
 
@@ -46,16 +43,9 @@ const RunningRing = memo(function RunningRing({
   })
 
   return (
-    <Animated.View
-      style={[
-        style,
-        {
-          borderColor: hexToRgba(color, highContrast ? 0.36 : scheme === 'dark' ? 0.34 : 0.24),
-          borderTopColor: color,
-          transform: [{ rotate }],
-        },
-      ]}
-    />
+    <Animated.View style={{ transform: [{ rotate }] }}>
+      <LoaderCircle size={sessionIconSize} color={color} strokeWidth={strokeWidth} />
+    </Animated.View>
   )
 })
 
@@ -126,9 +116,9 @@ export const SessionListRow = memo(function SessionListRow({
 }: SessionListRowProps) {
   const { highContrast } = useTheme()
   const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
+  const strokeWidth = highContrast ? 2.8 : 2.2
   const titleStyle = StyleSheet.flatten([
     styles.sessionText,
-    status !== undefined && !isSelected && !isArchived && styles.sessionTextActive,
     isSelected && styles.sessionTextSelected,
     isArchived && styles.archivedText,
   ])
@@ -156,7 +146,7 @@ export const SessionListRow = memo(function SessionListRow({
         outlinedGroup && isFirstInCard && styles.groupedSessionTop,
         outlinedGroup && isLastInCard && styles.groupedSessionBottom,
         isLastInCard && styles.sessionRowCardBottom,
-        depth > 0 && { paddingLeft: spacing.lg + spacing.xs + depth * 14 },
+        depth > 0 && { paddingLeft: styles.sessionRow.paddingLeft + nestedSessionIndent(depth) },
         isSelected && styles.sessionRowSelected,
         pressed && styles.pressedBg,
         isDragging && styles.sessionRowDragging,
@@ -164,28 +154,10 @@ export const SessionListRow = memo(function SessionListRow({
         dropBelow && styles.dropTargetBelow,
       ]}
     >
-      {status && <View pointerEvents="none" style={[styles.statusAccentBar, { backgroundColor: status.border }]} />}
       <View style={styles.statusIndicatorSlot}>
-        {status && (
-          <View
-            style={[
-              styles.statusBadge,
-              {
-                backgroundColor: status.bg,
-                borderColor: highContrast
-                  ? status.border
-                  : scheme === 'dark'
-                    ? hexToRgba(status.border, 0.75)
-                    : hexToRgba(status.border, 0.45),
-                ...(highContrast ? { borderWidth: 1.5 } : scheme === 'dark' ? { borderWidth: 1 } : undefined),
-              },
-            ]}
-          >
-            {animateRunning
-              ? <RunningRing color={status.fg} highContrast={highContrast} scheme={scheme} style={styles.statusSpinnerRing} />
-              : <status.Icon size={12} color={status.fg} strokeWidth={2.4} />}
-          </View>
-        )}
+        {status && (animateRunning
+          ? <RunningRing color={status.fg} strokeWidth={strokeWidth} />
+          : <status.Icon size={sessionIconSize} color={status.fg} strokeWidth={strokeWidth} />)}
       </View>
       <Text style={titleStyle} numberOfLines={1}>
         {displayTitle}
