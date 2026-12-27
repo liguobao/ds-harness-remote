@@ -143377,18 +143377,22 @@ function rejectedRequest(payload, issue2, logger2) {
   const operation = schema?.shape.op.value ?? "unknown";
   const field = Object.keys(schema?.shape ?? {}).find((key) => key === issue2.path[2]) ?? "request";
   const reason = issue2.code;
+  const member = field === "members" && typeof issue2.path[3] === "number" ? issue2.path[3] : -1;
+  const memberKey = member >= 0 ? issue2.path[4] : void 0;
   let hint = "Unsupported Agent operation or arguments.";
   if (field === "decision" || operation === "ask-answer" && field === "option") {
     hint = "This Host supports Allow once or Reject. Answer each pending request separately.";
-  } else if (field === "mode" || field === "modes") {
-    const member = field === "modes" && Array.isArray(request2.agents) ? request2.agents.indexOf(issue2.path[3]) : -1;
-    hint = (member >= 0 ? `Member #${member + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
-  } else if ((field === "agents" || field === "first") && reason === "too_big") {
+  } else if (field === "mode" || field === "modes" || memberKey === "mode") {
+    const index = field === "modes" && Array.isArray(request2.agents) ? request2.agents.indexOf(issue2.path[3]) : member;
+    hint = (index >= 0 ? `Member #${index + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
+  } else if ((field === "agents" || field === "members" || field === "first") && reason === "too_big") {
     hint = `Select at most ${issue2.maximum} members.`;
   } else if (field === "text" && reason === "too_big") {
     hint = `Shorten the room message to ${issue2.maximum} characters or fewer.`;
-  } else if (field === "cwd" || field === "folders") {
+  } else if (field === "cwd" || field === "folders" || memberKey === "cwd") {
     hint = "Select an existing workspace on the host.";
+  } else if (reason === "custom" && issue2.message === "provide agents or members") {
+    hint = "Use agents or members for the seats of a new room.";
   } else if (field === "placement") {
     hint = "Wait for the current turn to finish before sending another message.";
   } else if (field === "feed") {

@@ -751,6 +751,27 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('points at the failing members[] seat when a room-open request is rejected', async () => {
+    const { hive } = fixture()
+    const message = async (request: unknown) => {
+      const reply = await hive.call(envelope(request))
+      expect(reply).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+      return (reply as { error: { message: string } }).error.message
+    }
+    expect(await message({ op: 'room-open', text: 'x', members: Array(17).fill({ agent: 'claude' }) }))
+      .toBe('Select at most 16 members. [room-open.members/too_big]')
+    expect(await message({ op: 'room-open', text: 'x', members: [
+      { agent: 'claude' }, { agent: 'claude' }, { agent: 'claude' }, { agent: 'claude', mode: 'nope' },
+    ] })).toBe('Member #4: Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex. [room-open.members/invalid_union]')
+    expect(await message({ op: 'room-open', text: 'x', members: [{ agent: 'claude', cwd: 42 }] }))
+      .toBe('Select an existing workspace on the host. [room-open.members/invalid_type]')
+    expect(await message({ op: 'room-open', text: 'x', agents: ['claude'], members: [{ agent: 'claude' }] }))
+      .toBe('Use agents or members for the seats of a new room. [room-open.request/custom]')
+    expect(await message({ op: 'room-open', text: 'x' }))
+      .toBe('Use agents or members for the seats of a new room. [room-open.request/custom]')
+    hive.close()
+  })
+
   it('limits local Hive management to the selected live roster and preserves other seats', async () => {
     const { hive, acp } = fixture()
     let n = 0
