@@ -12,6 +12,23 @@ import {
 } from '../src/workspace-path-guard.js'
 
 describe('workspace-path-guard', () => {
+  it('scopes a verified home exception to the exact path and keeps storage and system protections', async () => {
+    const home = '/home/fixture'
+    const options = { platform: 'linux' as const, homedir: () => home, existingUserHome: home,
+      resolveRealpath: async (path: string) => path === '/alias' ? home : path }
+    expect(await inspectWorkspacePath(home, { ...options, env: {} })).toEqual({ allowed: true })
+    await runScenarios([
+      { path: '/alias', env: {}, reason: 'home' },
+      { path: '/home', env: {}, reason: 'home' },
+      { path: home, env: { DSH_HOME: home }, reason: 'dsh-home' },
+      { path: home, env: { DSH_REMOTE_STORAGE_HOME: home }, reason: 'dsh-home' },
+      { path: home + '/.dsh', env: {}, reason: 'dsh-home' },
+      { path: '/etc', env: {}, reason: 'system' },
+    ].map(({ path, env, reason }) => ({ name: path + Object.keys(env).join(), run: async () => {
+      expect(await inspectWorkspacePath(path, { ...options, env })).toMatchObject({ allowed: false, reason })
+    } })))
+  })
+
   it('enforces POSIX home, DSH_HOME, root, and system directory rules across linux and darwin', async () => {
     const posixHome = '/home/alice'
     const darwinHome = '/Users/alice'

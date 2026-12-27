@@ -12,6 +12,10 @@ Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi、Copilot 使用�
 CodeX 和全部 ACP 后端默认关闭。Host 必须明确开启所需后端。未就绪的后端不能自动替换为其他后端。
 工作目录须在 Host 上已存在；Codex 新增 Project 仅注册真实目录，不创建目录或写入 Harness 存储。
 
+打开已有 ACP 工作区或刷新会话列表时，Client 不会自动新建会话。即使没有历史会话，也可以打开
+Host 已登记的用户主目录并手动新建首个会话。Host 按后端核对登记记录或原生会话目录，已删除的
+工作区不再生效。此规则不允许远程新增主目录工作区，也不改变系统目录和存储目录的限制。
+
 | 后端 | Host 接入 | 使用范围 |
 | --- | --- | --- |
 | Cursor | `agent acp` stdio，每个会话独立进程 | 文字 Prompt、流式回复、中断、单次审批、真实模型选择 |
