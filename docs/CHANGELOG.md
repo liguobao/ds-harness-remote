@@ -10,9 +10,9 @@ Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionC
 
 #### 客户端
 
-- **Android 与 iOS** · 聊天页新增收件箱和未读角标，支持管理 Codex 目标、取消附件上传、切换 HTML 预览与源码。可在会话抽屉中确认归档 Codex 和 OpenCode 会话。
+- **Android 与 iOS** · 聊天页新增收件箱和未读角标，支持管理 Codex 目标、取消附件上传、切换 HTML 预览与源码。在会话抽屉可确认归档 Codex 和 OpenCode 会话。点击 Markdown 中的文件链接可打开工作区预览。
 - **Android** · 工作区文件支持后台下载，可在收件箱查看进度、管理记录或用其他应用打开。
-- **iOS** · 轻点下载即可将工作区文件加密保存到收件箱。终端键盘弹出时操作栏保持可见，加快加密握手。
+- **iOS** · 轻点下载即可将工作区文件加密保存到收件箱，并查看保存结果。终端键盘弹出时操作栏保持可见，加快加密握手。
 - **HarmonyOS** · 与 Android、iOS 统一历史加载，每页最多 64 条消息。
 - **桌面端** · 工作区按最近活动排序，也可拖动调整工作区和会话顺序，在 Codex 输入框键入 `/` 查看可用指令。切换到 DSH Go 时自动显示配对二维码。
 
@@ -28,9 +28,9 @@ Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionC
 
 #### Clients
 
-- **Android and iOS** · Open the Inbox and see unread counts in chat, manage Codex goals, cancel uploads and switch between HTML preview and source. Archive Codex and OpenCode sessions from the session drawer after confirmation.
+- **Android and iOS** · Open the Inbox and see unread counts in chat, manage Codex goals, cancel uploads and switch between HTML preview and source. Archive Codex and OpenCode sessions from the session drawer after confirmation. Tap file links in Markdown to preview files in the workspace.
 - **Android** · Download workspace files in the background. Track progress, manage records or open files in other apps from the Inbox.
-- **iOS** · Tap once to save workspace files to encrypted storage in the Inbox. The terminal toolbar stays visible above the keyboard. Encrypted handshakes are faster.
+- **iOS** · Tap once to save workspace files to encrypted storage in the Inbox and see whether the save succeeded. The terminal toolbar stays visible above the keyboard. Encrypted handshakes are faster.
 - **HarmonyOS** · Chat history now loads up to 64 messages per page, matching Android and iOS.
 - **Desktop** · Workspaces sort by recent activity. Drag to reorder workspaces and sessions. Type `/` in Codex to see available commands. Switching to DSH Go shows the pairing QR code.
 
