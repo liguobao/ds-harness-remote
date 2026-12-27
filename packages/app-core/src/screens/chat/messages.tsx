@@ -1072,11 +1072,11 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
   const detail = focusTool !== undefined ? (commandPreview ? focusSemantic.primaryTarget : processDetail(focusTool))
     : runningReasoning && runningReasoning.kind === 'message' ? compactActivityText(runningReasoning.reasoning)?.slice(-160) : undefined
   const focusRunning = !closed && focusTool?.state === 'running'
-  // Keep the header stable across tool changes and gaps between commands.
+  // Keep the latest tool icon between commands. Only a change of tool type replaces it.
   const groupIcon = completedSummary ? (
     <CircleCheck size={16} color={colors.success} strokeWidth={1.9} />
-  ) : tools.length > 0 ? (
-    <Wrench size={16} color={colors.muted} strokeWidth={1.85} />
+  ) : focusSemantic !== undefined ? (
+    renderToolSemanticIcon(focusSemantic.archetype, colors.muted, 16)
   ) : (
     <Sparkles size={16} color={colors.muted} strokeWidth={1.8} />
   )
