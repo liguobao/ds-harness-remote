@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native'
-import { compactType, DEFAULT_CHAT_APPEARANCE, isDarkHex, radius, resolveChatMetrics, SEMANTIC_INFO_TOKENS } from './theme'
+import { compactType, DEFAULT_CHAT_APPEARANCE, radius, resolveChatMetrics } from './theme'
 import type { ChatAppearance, ThemeColors } from './theme'
 import { monoFontFamily } from './platform-style'
 import type { Token } from 'markdown-it'
@@ -214,8 +214,7 @@ export function createMarkdownStyles(
     strike: { textDecorationLine: 'line-through' },
     link: { ...link, fontWeight: '500' },
     actionLink: {
-      color: highContrast || colors.ink === colors.primary
-        ? colors.ink : SEMANTIC_INFO_TOKENS[isDarkHex(colors.background) ? 'dark' : 'light'].fg,
+      color: link.color,
       fontWeight: '600',
       textDecorationLine: 'underline',
     },
