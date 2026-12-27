@@ -31,6 +31,10 @@ vi.mock('react-native', () => ({
   View: 'View',
 }))
 
+vi.mock('lucide-react-native', () => ({
+  LoaderCircle: 'LoaderCircle',
+}))
+
 vi.mock('../src/ui/haptics', () => ({
   triggerLightHaptic: vi.fn(),
   triggerMediumHaptic: vi.fn(),
@@ -278,6 +282,7 @@ describe('useDrawerDragReorder and SessionListRow accessibility menu access', ()
             index: 0,
             isSelected: false,
             indented: true,
+            animateRunning: false,
             scheme: 'light',
             isPinned: false,
             isArchived: false,

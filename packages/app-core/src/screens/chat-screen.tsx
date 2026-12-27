@@ -2951,6 +2951,11 @@ const ChatConversationPane = memo(function ChatConversationPane({
       ) : isNewSessionCanvas ? (
         <NewSessionTopBar
           showCloseButton={!splitNav}
+          deviceName={hostName}
+          devicePlatform={hostPlatform}
+          connectionPhase={connection.phase}
+          canSwitchDevice={onOpenHostSwitcher !== undefined}
+          onPressDevice={onOpenHostSwitcher}
           onClose={onOpenSessionsDrawer}
         />
       ) : (
@@ -3185,14 +3190,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
           {isNewSessionCanvas && (
             <NewSessionTargetBar
-              deviceName={hostName}
-              devicePlatform={hostPlatform}
-              connectionPhase={connection.phase}
               backend={sessionBackend}
               workspaceTitle={currentWorkspace?.title}
               busy={busy !== undefined}
-              canSwitchDevice={onOpenHostSwitcher !== undefined}
-              onPressDevice={onOpenHostSwitcher}
               onPressAgent={() => setNewSessionAgentPickerOpen(true)}
               onPressProject={() => setNewSessionProjectPickerOpen(true)}
             />
@@ -3214,7 +3214,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               compactComposer={compactComposer} composerInputMaxHeight={composerInputMaxHeight}
               onOpenExpand={() => { closeMentionRef.current?.(); setComposerExpanded(true) }}
               onOpenActions={openPlusMenu}
-              onOpenPrompts={openPromptsPicker}
+              onOpenPrompts={isNewSessionCanvas ? undefined : openPromptsPicker}
               onSubmit={() => void submit()} onStop={() => void stopSession()}
             />
           </ComposerFocusGate>

@@ -98,7 +98,7 @@ export const WorkspaceSectionFooter = memo(function WorkspaceSectionFooter({
       style={({ pressed }) => [
         styles.showMoreRow,
         pressed && styles.pressedBg,
-        depth > 0 && { paddingLeft: styles.showMoreRow.paddingLeft + nestedSessionIndent(depth) },
+        depth > 0 && { paddingLeft: spacing.lg + spacing.sm + nestedSessionIndent(depth) },
       ]}
     >
       <Text style={styles.showMoreText}>{strings.sessions.showMoreSessions(remaining)}</Text>

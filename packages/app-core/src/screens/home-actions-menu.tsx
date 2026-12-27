@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Clock, Download, Info, Laptop, Puzzle, RotateCcw, Settings, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react-native'
+import { Bot, Clock, Download, Info, Laptop, Puzzle, RotateCcw, Settings, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUpdateCheck } from '../services/app-update'
 import { openMembershipPlan } from '../services/membership'
@@ -16,7 +16,7 @@ import { strings as zhCN } from '../locales/i18n'
 
 export type { HomeActionsMenuAnchor }
 
-export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, onPlugins, pluginsDisabled = false, onAutomationTasks }: {
+export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, onPlugins, pluginsDisabled = false, onAutomationTasks, agentPlatformLabel, onSelectAgentPlatform }: {
   anchor?: HomeActionsMenuAnchor
   visible: boolean
   onClose: () => void
@@ -28,6 +28,8 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
   onPlugins?: () => void
   pluginsDisabled?: boolean
   onAutomationTasks?: () => void
+  agentPlatformLabel?: string
+  onSelectAgentPlatform?: () => void
 }) {
   const language = useAppStore(state => state.language)
   const insets = useSafeAreaInsets()
@@ -95,6 +97,14 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
         }]}
       >
         <ScrollView style={styles.homeMenuScroll} bounces={false} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+          {onSelectAgentPlatform !== undefined && (
+            <HomeMenuRow
+              icon={Bot}
+              label={zhCN.sessions.agentPlatform}
+              subtitle={agentPlatformLabel}
+              onPress={onSelectAgentPlatform}
+            />
+          )}
           {onPlugins !== undefined && (
             <HomeMenuRow
               icon={Puzzle}
@@ -107,7 +117,7 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
           {onAutomationTasks !== undefined && (
             <HomeMenuRow icon={Clock} label={zhCN.automation.nav} onPress={onAutomationTasks} />
           )}
-          {(onPlugins !== undefined || onAutomationTasks !== undefined) && (
+          {(onSelectAgentPlatform !== undefined || onPlugins !== undefined || onAutomationTasks !== undefined) && (
             <View style={styles.homeMenuDivider} />
           )}
           {onDevices !== undefined && (

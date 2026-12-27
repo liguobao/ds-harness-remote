@@ -144,36 +144,6 @@ export const createStyles = (colors: ThemeColors) => {
       width: 32,
       height: 32,
     },
-    agentBarRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.lg,
-      paddingBottom: spacing.xs,
-    },
-    agentBarRowInline: {
-      paddingHorizontal: spacing.md,
-    },
-    agentSelectorPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      height: 34,
-      maxWidth: '100%',
-      paddingHorizontal: 12,
-      ...continuousRadius(radius.pill),
-      backgroundColor: colors.elevated,
-      borderWidth: boundaryWidth,
-      borderColor: boundaryColor,
-      ...floatingShadow(colors, 'low'),
-    },
-    agentSelectorText: {
-      ...type.small,
-      fontSize: 13.5,
-      lineHeight: 18,
-      fontWeight: '600',
-      color: colors.ink,
-      flexShrink: 1,
-    },
 
     drawerErrorBanner: { marginHorizontal: spacing.md, marginBottom: spacing.xs },
     favoritesWrap: {

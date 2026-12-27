@@ -134,7 +134,6 @@ vi.mock('react-native', () => {
       spring: anim,
       parallel: anim,
     },
-    AppState: { addEventListener: () => ({ remove: () => undefined }) },
     Easing: {
       bezier: () => (t: number) => t,
       cubic: (t: number) => t,

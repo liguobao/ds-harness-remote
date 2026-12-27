@@ -44,20 +44,57 @@ function resolveHostDotColor(connectionPhase: string, colors: ThemeColors) {
 
 export interface NewSessionTopBarProps {
   showCloseButton: boolean
+  deviceName?: string
+  devicePlatform?: string
+  connectionPhase: string
+  canSwitchDevice: boolean
+  onPressDevice?: () => void
   onClose: () => void
 }
 
 export const NewSessionTopBar = memo(function NewSessionTopBar({
   showCloseButton,
+  deviceName,
+  devicePlatform,
+  connectionPhase,
+  canSwitchDevice,
+  onPressDevice,
   onClose,
 }: NewSessionTopBarProps) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
+  const HostIcon = resolveHostPlatformIcon(devicePlatform)
+  const dotColor = resolveHostDotColor(connectionPhase, colors)
+  const deviceLabel = deviceName ?? strings.devices.title
 
   return (
     <View style={[styles.topBar, { paddingTop: insets.top + spacing.xs }]}>
-      {showCloseButton ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.chat.selectDevice} · ${deviceLabel}`}
+        disabled={!canSwitchDevice || onPressDevice === undefined}
+        onPress={() => {
+          Keyboard.dismiss()
+          onPressDevice?.()
+        }}
+        style={({ pressed }) => [
+          styles.deviceTopPill,
+          (!canSwitchDevice || onPressDevice === undefined) && styles.pillDisabled,
+          pressed && canSwitchDevice && styles.pillPressed,
+        ]}
+      >
+        <View style={styles.hostIconWrap}>
+          <HostIcon size={15} color={colors.ink} strokeWidth={1.9} />
+          <View style={[styles.hostDot, { backgroundColor: dotColor }]} />
+        </View>
+        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.deviceTopPillText}>
+          {deviceLabel}
+        </Text>
+        <ChevronDown size={13} color={colors.muted} strokeWidth={2} />
+      </Pressable>
+
+      {showCloseButton && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={strings.chat.openHostSessions}
@@ -68,45 +105,30 @@ export const NewSessionTopBar = memo(function NewSessionTopBar({
           }}
           style={({ pressed }) => [styles.closeBtn, pressed && styles.pillPressed]}
         >
-          <X size={20} color={colors.ink} strokeWidth={2.1} />
+          <X size={19} color={colors.ink} strokeWidth={2.1} />
         </Pressable>
-      ) : (
-        <View style={styles.topBarSpacer} />
       )}
     </View>
   )
 })
 
 export interface NewSessionTargetBarProps {
-  deviceName?: string
-  devicePlatform?: string
-  connectionPhase: string
   backend: AgentBackend
   workspaceTitle?: string
   busy?: boolean
-  canSwitchDevice: boolean
-  onPressDevice?: () => void
   onPressAgent: () => void
   onPressProject: () => void
 }
 
 export const NewSessionTargetBar = memo(function NewSessionTargetBar({
-  deviceName,
-  devicePlatform,
-  connectionPhase,
   backend,
   workspaceTitle,
   busy = false,
-  canSwitchDevice,
-  onPressDevice,
   onPressAgent,
   onPressProject,
 }: NewSessionTargetBarProps) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const HostIcon = resolveHostPlatformIcon(devicePlatform)
-  const dotColor = resolveHostDotColor(connectionPhase, colors)
-  const deviceLabel = deviceName ?? strings.devices.title
   const agentLabel = harnessDisplayName(backend)
   const projectLabel = workspaceTitle ?? strings.chat.noProject
 
@@ -118,30 +140,6 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
       contentContainerStyle={styles.targetBarContent}
       style={styles.targetBar}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${strings.chat.selectDevice} · ${deviceLabel}`}
-        disabled={!canSwitchDevice || onPressDevice === undefined}
-        onPress={() => {
-          Keyboard.dismiss()
-          onPressDevice?.()
-        }}
-        style={({ pressed }) => [
-          styles.targetPill,
-          (!canSwitchDevice || onPressDevice === undefined) && styles.pillDisabled,
-          pressed && canSwitchDevice && styles.pillPressed,
-        ]}
-      >
-        <View style={styles.hostIconWrap}>
-          <HostIcon size={15} color={colors.ink} strokeWidth={1.9} />
-          <View style={[styles.hostDot, { backgroundColor: dotColor }]} />
-        </View>
-        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.targetPillText}>
-          {deviceLabel}
-        </Text>
-        <ChevronDown size={13} color={colors.muted} strokeWidth={2} />
-      </Pressable>
-
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectAgent} · ${agentLabel}`}
@@ -156,7 +154,7 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
           pressed && !busy && styles.pillPressed,
         ]}
       >
-        <Bot size={15} color={colors.ink} strokeWidth={1.9} />
+        <Bot size={15} color={colors.muted} strokeWidth={1.9} />
         <Text numberOfLines={1} ellipsizeMode="tail" style={styles.targetPillText}>
           {agentLabel}
         </Text>
@@ -178,7 +176,7 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
         ]}
       >
         {workspaceTitle !== undefined ? (
-          <Folder size={15} color={colors.ink} strokeWidth={1.9} />
+          <Folder size={15} color={colors.muted} strokeWidth={1.9} />
         ) : (
           <FolderPlus size={15} color={colors.muted} strokeWidth={1.9} />
         )}
@@ -341,19 +339,39 @@ function createStyles(colors: ThemeColors) {
     topBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'flex-end',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.xs,
     },
-    topBarSpacer: {
-      height: 40,
+    deviceTopPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      height: 36,
+      maxWidth: '78%',
+      paddingHorizontal: 12,
+      ...continuousRadius(radius.pill),
+      backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
+      borderWidth: highContrast ? colors.outlineWidth : 0,
+      borderColor: colors.outline,
+      flexShrink: 1,
+    },
+    deviceTopPillText: {
+      ...t.small,
+      fontSize: 13.5,
+      lineHeight: 18,
+      fontWeight: '500',
+      color: colors.ink,
+      flexShrink: 1,
     },
     closeBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       alignItems: 'center',
       justifyContent: 'center',
+      flexShrink: 0,
       backgroundColor: colors.elevated,
       borderWidth: boundaryWidth,
       borderColor: boundaryColor,
@@ -361,32 +379,30 @@ function createStyles(colors: ThemeColors) {
     },
     targetBar: {
       flexGrow: 0,
-      marginBottom: 10,
+      marginBottom: 8,
     },
     targetBarContent: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 6,
+      gap: 8,
       paddingHorizontal: 2,
-      paddingVertical: 2,
     },
     targetPill: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      gap: 6,
       height: 34,
-      maxWidth: 128,
-      paddingHorizontal: 10,
+      maxWidth: 210,
+      paddingHorizontal: 12,
       ...continuousRadius(radius.pill),
       backgroundColor: colors.elevated,
       borderWidth: boundaryWidth,
       borderColor: boundaryColor,
-      ...floatingShadow(colors, 'low'),
     },
     targetPillText: {
       ...t.small,
-      fontSize: 13,
-      lineHeight: 17,
+      fontSize: 13.5,
+      lineHeight: 18,
       fontWeight: '500',
       color: colors.ink,
       flexShrink: 1,
@@ -410,7 +426,7 @@ function createStyles(colors: ThemeColors) {
       height: 7,
       borderRadius: 3.5,
       borderWidth: 1.2,
-      borderColor: colors.elevated,
+      borderColor: colors.surfaceMuted ?? colors.surfaceStrong,
     },
     pillPressed: {
       backgroundColor: colors.surfaceStrong,

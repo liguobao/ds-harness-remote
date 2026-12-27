@@ -2271,19 +2271,14 @@ export function WelcomeMessage({
     return (
       <View style={[styles.welcome, styles.welcomeNewSession]}>
         <Svg
-          width={56}
-          height={(56 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
+          width={52}
+          height={(52 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
           viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
         >
           <Path d={FISH_LOGO_PATH} fill={colors.ink} />
         </Svg>
         <Text style={styles.welcomeGreeting}>{resolvedGreeting}</Text>
         <Text style={styles.welcomePrompt}>{zhCN.chat.newSessionPrompt}</Text>
-        {policyHint !== undefined && policyHint.length > 0 && (
-          <Text style={styles.welcomePolicyHint} numberOfLines={2}>
-            {policyHint}
-          </Text>
-        )}
       </View>
     )
   }

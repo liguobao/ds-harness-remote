@@ -4,7 +4,7 @@ import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { isSubagentSession } from '../../lib/session-kind'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
-import type { SessionHandoffOrigin } from '../../lib/handoff-preview'
+import { harnessDisplayName, type SessionHandoffOrigin } from '../../lib/handoff-preview'
 import type { ThemeColors } from '../../ui/theme-context'
 import { Alert } from '../../ui/alert'
 import { resolveSessionDisplayTitle } from '../session-title'
@@ -56,6 +56,7 @@ const CREATE_WORKSPACE_BUSY_ACTIONS = new Set([
 
 export interface DrawerModalsProps {
   inline: boolean
+  drawerMode: 'agent' | 'bot'
   language: string
   connected: boolean
   busy?: string
@@ -105,6 +106,7 @@ export interface DrawerModalsProps {
   onCancelRename: () => void
   onConfirmRename: () => void
   onSetToastMessage: (msg: string | null) => void
+  onOpenHarnessPicker: () => void
   onCloseHarnessPicker: () => void
   onSelectHarness: (target: AgentBackend) => void
   onCloseCreateWorkspace: () => void
@@ -135,6 +137,7 @@ export interface DrawerModalsProps {
 
 export function DrawerModals({
   inline,
+  drawerMode,
   language,
   connected,
   busy,
@@ -184,6 +187,7 @@ export function DrawerModals({
   onCancelRename,
   onConfirmRename,
   onSetToastMessage,
+  onOpenHarnessPicker,
   onCloseHarnessPicker,
   onSelectHarness,
   onCloseCreateWorkspace,
@@ -407,6 +411,11 @@ export function DrawerModals({
               anchor={appMenuAnchor}
               visible
               onClose={onCloseAppMenu}
+              agentPlatformLabel={drawerMode === 'agent' ? harnessDisplayName(backend) : undefined}
+              onSelectAgentPlatform={drawerMode === 'agent' ? () => {
+                onCloseAppMenu()
+                onOpenHarnessPicker()
+              } : undefined}
               onPlugins={() => {
                 onCloseAppMenu()
                 onOpenPlugins?.()
