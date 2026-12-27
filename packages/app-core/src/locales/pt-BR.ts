@@ -617,7 +617,7 @@ const ptBR = {
   },
   tools: {
     download: "Salvar no telefone",
-    downloadToInbox: 'Baixar na caixa de entrada',
+    downloadFile: 'Baixar',
     backgroundDownloadHint: 'Baixando em segundo plano. Veja o progresso na caixa de entrada.',
     downloading: "Salvar…",
     openDownload: 'Abrir arquivo',

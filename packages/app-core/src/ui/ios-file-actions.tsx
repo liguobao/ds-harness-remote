@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native'
-import { Download, Inbox, ImagePlus, Share } from 'lucide-react-native'
+import { Download, ImagePlus, Share } from 'lucide-react-native'
 import { strings } from '../locales/i18n'
 import type { IosFileDestination } from '../services/ios-file-export'
 import { Button } from './components'
@@ -22,18 +22,14 @@ export function IosFileActions({ image, busy, disabled, inverse, onDownload, onE
   const variant = inverse ? 'inverse' : 'secondary'
   return (
     <View style={styles.row}>
-      {onDownload && (
-        <Button label={strings.tools.downloadToInbox} icon={Inbox} variant={variant}
-          disabled={disabled || busy !== undefined} onPress={onDownload} />
-      )}
       {image && (
         <Button label={iosFileActionLabel.photos} loadingLabel={strings.tools.downloading} icon={ImagePlus} variant={variant}
           disabled={disabled || busy !== undefined} loading={busy === 'photos'} onPress={() => onExport('photos')} />
       )}
       <Button label={iosFileActionLabel.share} icon={Share} variant={variant}
         disabled={disabled || busy !== undefined} loading={busy === 'share'} onPress={() => onExport('share')} />
-      <Button label={iosFileActionLabel.files} loadingLabel={strings.tools.downloading} icon={Download} variant={variant}
-        disabled={disabled || busy !== undefined} loading={busy === 'files'} onPress={() => onExport('files')} />
+      <Button label={onDownload ? strings.tools.downloadFile : iosFileActionLabel.files} loadingLabel={strings.tools.downloading} icon={Download} variant={variant}
+        disabled={disabled || busy !== undefined} loading={busy === 'files'} onPress={onDownload ?? (() => onExport('files'))} />
     </View>
   )
 }

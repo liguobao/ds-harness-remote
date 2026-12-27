@@ -690,7 +690,6 @@ export function WorkspaceFileViewer({
 
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
   const canDownloadToInbox = ios && !!downloadKey && !offline && !botFile && !savedFile
-  const downloadLabel = ios ? t.tools.downloadToInbox : t.tools.download
   const refreshDisabled = loading || downloading || sharing || iosDestination !== undefined || (!!botFile && !botFile.onRefresh)
   const showFileActions = !loading && error === undefined && (kind === 'unsupported' || kind === 'video' || originalOnly)
   const defaultAction = kind === 'unsupported' ? 'open' : 'choose'
@@ -1015,10 +1014,10 @@ export function WorkspaceFileViewer({
               </Pressable>
             )}
 
-            {((!ios && !savedFile) || canDownloadToInbox) && (
+            {!ios && !savedFile && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={downloading ? t.tools.downloading : downloadLabel}
+                accessibilityLabel={downloading ? t.tools.downloading : t.tools.download}
                 accessibilityState={{ busy: downloading, disabled: tooLargeToSave || downloading || sharing }}
                 disabled={tooLargeToSave || downloading || sharing}
                 onPress={() => {
@@ -1033,7 +1032,7 @@ export function WorkspaceFileViewer({
               >
                 {!downloading && <Download size={18} color={colors.ink} strokeWidth={1.9} />}
                 <Text style={[styles.menuRowText, { color: colors.ink }]}>
-                  {downloading ? <AnimatedEllipsisLabel label={t.tools.downloading} /> : downloadLabel}
+                  {downloading ? <AnimatedEllipsisLabel label={t.tools.downloading} /> : t.tools.download}
                 </Text>
               </Pressable>
             )}
