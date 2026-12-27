@@ -25,7 +25,7 @@ function createMinimalPayload(turn = 1): { data: Buffer, base64: string, sha256:
   }
 }
 
-async function createTestTransferPeer(target: string) {
+async function createTestTransferPeer(target: string, mainDirectory?: (id: string) => string) {
   const append = vi.fn<Awaited<ReturnType<TransferPersistence['create']>>['append']>(async () => {})
   const create = vi.fn<TransferPersistence['create']>(async () => ({
     append, flush: async () => {}, close: async () => {},
@@ -35,14 +35,19 @@ async function createTestTransferPeer(target: string) {
   }))
   const attachSession = vi.fn(async () => {})
   const host = new SessionTransferHost(() => ({
-    workspaces: { get: workspaceId => workspaceId === 'target' ? { path: target, sessionIds: [], attachSession } : undefined },
+    workspaces: {
+      get: workspaceId => workspaceId === 'target'
+        ? { path: target, ...(mainDirectory && { defaultEnvironmentId: 'env' }), sessionIds: [], attachSession }
+        : undefined,
+      ...(mainDirectory && { environments: { mainDirectory } }),
+    },
     persistence: { create },
     sessions: { prepare },
   }))
   return { host, peer: host.peer('client'), create, prepare, append, attachSession }
 }
 
-it('imports history without carrying the source directories or worktree ownership into the target workspace', async () => {
+it.each(['legacy', 'environment'])('imports history without carrying source directories or worktree ownership into a %s workspace', async mode => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-session-transfer-'))
   try {
     const source = join(root, 'source')
@@ -72,7 +77,12 @@ it('imports history without carrying the source directories or worktree ownershi
     }))
     const attachSession = vi.fn(async () => {})
     const peer = new SessionTransferHost(() => ({
-      workspaces: { get: workspaceId => workspaceId === 'target' ? { path: target, sessionIds: [], attachSession } : undefined },
+      workspaces: mode === 'legacy'
+        ? { get: workspaceId => workspaceId === 'target' ? { path: target, sessionIds: [], attachSession } : undefined }
+        : {
+            get: workspaceId => workspaceId === 'target' ? { defaultEnvironmentId: 'env', sessionIds: [], attachSession } : undefined,
+            environments: { mainDirectory: id => id === 'env' ? target : source },
+          },
       persistence: { create },
       sessions: { prepare },
     })).peer('client')
@@ -107,6 +117,39 @@ it('imports history without carrying the source directories or worktree ownershi
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it.each(['missing environment', 'changed before write', 'changed before attach'] as const)(
+  'rechecks the import directory without falling back to a stale workspace path: %s',
+  async scenario => {
+    const target = tmpdir()
+    const mainDirectory = vi.fn(() => join(target, 'changed'))
+    if (scenario === 'missing environment') mainDirectory.mockImplementation(() => { throw new Error('unknown environment') })
+    else mainDirectory.mockReturnValueOnce(target)
+    if (scenario === 'changed before attach') mainDirectory.mockReturnValueOnce(target)
+    const { peer, create, prepare, attachSession } = await createTestTransferPeer(target, mainDirectory)
+    try {
+      const payload = createMinimalPayload()
+      const { handle } = await peer.call('session.transfer.import.open', {
+        workspaceId: 'target', batchId: 'batch', sourceSessionId: 'source', formatVersion: 1,
+      }) as { handle: string }
+      await peer.call('session.transfer.import.chunk', { handle, offset: 0, data: payload.base64 })
+      const commit = peer.call('session.transfer.import.commit', {
+        handle, requestId: 'commit', totalBytes: payload.data.length, sha256: payload.sha256,
+      })
+      if (scenario === 'changed before attach') {
+        await expect(commit).resolves.toEqual({ sessionId: expect.any(String), workspaceAttached: false })
+        expect(create).toHaveBeenCalledTimes(1)
+      } else {
+        await expect(commit).rejects.toMatchObject({ code: 'SESSION_TRANSFER_WORKSPACE_UNAVAILABLE' })
+        expect(prepare).not.toHaveBeenCalled()
+        expect(create).not.toHaveBeenCalled()
+      }
+      expect(attachSession).not.toHaveBeenCalled()
+    } finally {
+      peer.close()
+    }
+  },
+)
 
 it('preserves the staged upload when commit requestId collides with a different import', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-session-transfer-'))

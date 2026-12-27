@@ -133458,6 +133458,16 @@ var SessionTransferPeer = class {
   workspace(workspaceId) {
     return this.services().workspaces?.get(workspaceId) ?? fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The workspace is unavailable.");
   }
+  importTarget(workspaceId) {
+    const { workspaces } = this.services();
+    const workspace2 = workspaces?.get(workspaceId) ?? fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The workspace is unavailable.");
+    try {
+      const cwd2 = workspace2.defaultEnvironmentId === void 0 ? workspace2.path : workspaces?.environments?.mainDirectory(workspace2.defaultEnvironmentId);
+      if (typeof cwd2 === "string" && cwd2) return { workspace: workspace2, cwd: cwd2 };
+    } catch {
+    }
+    return fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
+  }
   async snapshot(sessionId) {
     const query = this.services().query ?? fail5("FEATURE_NOT_SUPPORTED", "Session export is unavailable.");
     try {
@@ -133635,8 +133645,8 @@ var SessionTransferPeer = class {
     } catch {
       return fail5("SESSION_TRANSFER_INVALID_HISTORY", "The session history is invalid or unsupported.");
     }
-    const cwd2 = this.workspace(workspaceId).path;
-    if (!(await stat12(cwd2).catch(() => void 0))?.isDirectory() || this.workspace(workspaceId).path !== cwd2) {
+    const { cwd: cwd2 } = this.importTarget(workspaceId);
+    if (!(await stat12(cwd2).catch(() => void 0))?.isDirectory() || this.importTarget(workspaceId).cwd !== cwd2) {
       fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
     }
     const sessionId = `session-${randomUUID23()}`;
@@ -133677,8 +133687,8 @@ var SessionTransferPeer = class {
     }
     this.notifySessionImported();
     try {
-      const workspace2 = this.workspace(workspaceId);
-      if (workspace2.path !== cwd2) return { sessionId, workspaceAttached: false };
+      const { workspace: workspace2, cwd: current } = this.importTarget(workspaceId);
+      if (current !== cwd2) return { sessionId, workspaceAttached: false };
       await workspace2.attachSession(sessionId);
       return { sessionId, workspaceAttached: true };
     } catch {

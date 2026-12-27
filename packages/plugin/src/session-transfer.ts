@@ -50,7 +50,8 @@ export interface TransferPersistence {
 }
 
 interface TransferWorkspace {
-  path: string
+  path?: string
+  defaultEnvironmentId?: string
   sessionIds: readonly string[]
   attachSession(id: string): Promise<void>
 }
@@ -67,6 +68,7 @@ export interface TransferServices {
   }
   workspaces?: {
     get(id: string): TransferWorkspace | undefined
+    environments?: { mainDirectory(id: string): string }
     archivedSessionIds?: readonly string[]
   }
 }
@@ -154,6 +156,21 @@ export class SessionTransferPeer {
   private workspace(workspaceId: string): TransferWorkspace {
     return this.services().workspaces?.get(workspaceId)
       ?? fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The workspace is unavailable.')
+  }
+
+  private importTarget(workspaceId: string) {
+    const { workspaces } = this.services()
+    const workspace = workspaces?.get(workspaceId)
+      ?? fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The workspace is unavailable.')
+    try {
+      const cwd = workspace.defaultEnvironmentId === undefined
+        ? workspace.path
+        : workspaces?.environments?.mainDirectory(workspace.defaultEnvironmentId)
+      if (typeof cwd === 'string' && cwd) return { workspace, cwd }
+    } catch {
+      // 环境已失效时，不能回退到工作区的旧目录。
+    }
+    return fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
   }
 
   private async snapshot(sessionId: string) {
@@ -331,8 +348,8 @@ export class SessionTransferPeer {
     } catch {
       return fail('SESSION_TRANSFER_INVALID_HISTORY', 'The session history is invalid or unsupported.')
     }
-    const cwd = this.workspace(workspaceId).path
-    if (!(await stat(cwd).catch(() => undefined))?.isDirectory() || this.workspace(workspaceId).path !== cwd) {
+    const { cwd } = this.importTarget(workspaceId)
+    if (!(await stat(cwd).catch(() => undefined))?.isDirectory() || this.importTarget(workspaceId).cwd !== cwd) {
       fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
     }
     const sessionId = `session-${randomUUID()}`
@@ -374,8 +391,8 @@ export class SessionTransferPeer {
     }
     this.notifySessionImported()
     try {
-      const workspace = this.workspace(workspaceId)
-      if (workspace.path !== cwd) return { sessionId, workspaceAttached: false }
+      const { workspace, cwd: current } = this.importTarget(workspaceId)
+      if (current !== cwd) return { sessionId, workspaceAttached: false }
       await workspace.attachSession(sessionId)
       return { sessionId, workspaceAttached: true }
     } catch {
