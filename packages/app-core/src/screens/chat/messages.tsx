@@ -1072,10 +1072,11 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
   const detail = focusTool !== undefined ? (commandPreview ? focusSemantic.primaryTarget : processDetail(focusTool))
     : runningReasoning && runningReasoning.kind === 'message' ? compactActivityText(runningReasoning.reasoning)?.slice(-160) : undefined
   const focusRunning = !closed && focusTool?.state === 'running'
-  const settledGroupIcon = completedSummary ? (
+  // Keep the header stable across tool changes and gaps between commands.
+  const groupIcon = completedSummary ? (
     <CircleCheck size={16} color={colors.success} strokeWidth={1.9} />
-  ) : focusSemantic !== undefined ? (
-    renderToolSemanticIcon(focusSemantic.archetype, colors.muted, 16)
+  ) : tools.length > 0 ? (
+    <Wrench size={16} color={colors.muted} strokeWidth={1.85} />
   ) : (
     <Sparkles size={16} color={colors.muted} strokeWidth={1.8} />
   )
@@ -1112,20 +1113,21 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         hitSlop={{ top: 6, bottom: 6 }}
         style={[
           styles.processHeader,
-          (dense || (!running && !pending && !expanded)) && styles.processHeaderCompact,
+          (dense || (closed && !pending && !expanded)) && styles.processHeaderCompact,
           groupState === 'pending' && styles.processHeaderPending,
         ]}
         pressedStyle={styles.reasoningHeaderPressed}
       >
         <View style={styles.toolGlyphSlot}>
-          <ToolLeadingGlyph
-            state={groupState}
-            archetype={focusSemantic?.archetype}
-            colors={colors}
-            reduceMotion={reduceMotion}
-            size={16}
-            settledIcon={settledGroupIcon}
-          />
+          {groupState === 'pending' || groupState === 'failed' ? (
+            <ToolLeadingGlyph
+              state={groupState}
+              colors={colors}
+              reduceMotion={reduceMotion}
+              size={16}
+              settledIcon={groupIcon}
+            />
+          ) : groupIcon}
         </View>
         <ToolLiveLabel
           active={running}
