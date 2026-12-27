@@ -2850,7 +2850,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         </View>
       )}
     </>
-  const showSyncBanner = connected && busy === `session:${session.sessionId}`
+  const showSyncBanner = connected && !sessionBlank && busy === `session:${session.sessionId}`
   const expandedComposerInput = {
     selection: mentionInput.selection,
     onChangeText: (value: string) => {
