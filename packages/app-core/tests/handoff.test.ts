@@ -866,7 +866,7 @@ describe('session-actions handoff integration', () => {
       acp.transferCall.mockResolvedValueOnce({ events })
 
       expect(await useAppStore.getState().openSession(acpSession)).toBe(true)
-      expect(useAppStore.getState().messages[acpSession.sessionId]).toHaveLength(60)
+      expect(useAppStore.getState().messages[acpSession.sessionId]).toHaveLength(64)
       expect(useAppStore.getState().historyHasMore).toBe(true)
 
       acp.transferCall.mockClear()
@@ -897,7 +897,7 @@ describe('session-actions handoff integration', () => {
         sessionId: 'claude:shared', nativeId: 'shared', backend: 'claude',
         updatedAt: 10, running: false, blank: false,
       }
-      const events = Array.from({ length: 61 }, (_, i) => historyEvent(i + 1, 'user', 'original'))
+      const events = Array.from({ length: 65 }, (_, i) => historyEvent(i + 1, 'user', 'original'))
       const original = useAppStore.getState()
       await runScenarios([
         { name: 'account', config: { ...original.config!, account: 'bob' }, selectedDevice: defaultDevice },
@@ -907,6 +907,7 @@ describe('session-actions handoff integration', () => {
           useAppStore.setState(original)
           acp.transferCall.mockResolvedValueOnce({ events })
           expect(await useAppStore.getState().openSession(session)).toBe(true)
+          expect(useAppStore.getState().historyHasMore).toBe(true)
           useAppStore.setState({ config, selectedDevice, messages: {}, connection: { ...original.connection, phase: 'offline' } })
           expect(await useAppStore.getState().loadSessionHandoffItems(session)).toEqual([])
         },

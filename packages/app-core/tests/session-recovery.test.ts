@@ -206,9 +206,9 @@ describe('Harness session history routing', () => {
       useAppStore.setState({ sessions: [target], selectedSession: target })
       proxy.sessionHistory.mockResolvedValueOnce({ ...page([call()]), hasMore: true })
       expect(await useAppStore.getState().openSession(target)).toBe(true)
-      expect(proxy.sessionHistory).toHaveBeenNthCalledWith(1, 's1', undefined, 16, parent)
+      expect(proxy.sessionHistory).toHaveBeenNthCalledWith(1, 's1', undefined, 64, parent)
       await useAppStore.getState().loadOlderHistory()
-      expect(proxy.sessionHistory).toHaveBeenNthCalledWith(2, 's1', 2, 60, parent)
+      expect(proxy.sessionHistory).toHaveBeenNthCalledWith(2, 's1', 2, 64, parent)
       expect(useAppStore.getState().error).toBeUndefined()
       expect(useAppStore.getState().selectedSession).toMatchObject(target)
     } })), prepareScenario1)
@@ -263,7 +263,7 @@ describe('Harness session history routing', () => {
       if (recover) expect(reconnect).toHaveBeenCalledWith({ forceRelay: true, restoreSession: false })
       expect(proxy.sessionHistory).toHaveBeenCalledTimes(recover ? 2 : 1)
       for (const args of proxy.sessionHistory.mock.calls) {
-        expect(args).toEqual(['s1', undefined, 16, origin === 'subagent' ? 'source' : undefined])
+        expect(args).toEqual(['s1', undefined, 64, origin === 'subagent' ? 'source' : undefined])
       }
     } })), prepareScenario1)
   })
@@ -2861,20 +2861,20 @@ describe('authoritative permission projection', () => {
           await useBotTeamStore.getState().refresh()
           await useBotTeamStore.getState().syncSelectedSession()
           expect(useBotTeamStore.getState().session?.sessionId).toBe('chief-part-2')
-          expect(proxy.sessionHistory).toHaveBeenLastCalledWith('chief-part-2', undefined, 16, undefined)
+          expect(proxy.sessionHistory).toHaveBeenLastCalledWith('chief-part-2', undefined, 64, undefined)
 
           // Switch Chief to its earlier historical part.
           await useBotTeamStore.getState().perform('bot-open-part', { botId: 'chief', sessionId: 'chief-part-1' })
           expect(useBotTeamStore.getState().session?.sessionId).toBe('chief-part-1')
           expect(useAppStore.getState().selectedSession?.sessionId).toBe('chief-part-1')
-          expect(proxy.sessionHistory).toHaveBeenLastCalledWith('chief-part-1', undefined, 16, undefined)
+          expect(proxy.sessionHistory).toHaveBeenLastCalledWith('chief-part-1', undefined, 64, undefined)
 
           // Switch to another Bot.
           useBotTeamStore.getState().setSelectedId('writer')
           await useBotTeamStore.getState().syncSelectedSession()
           expect(useBotTeamStore.getState().session?.sessionId).toBe('writer-part-1')
           expect(useAppStore.getState().selectedSession?.sessionId).toBe('writer-part-1')
-          expect(proxy.sessionHistory).toHaveBeenLastCalledWith('writer-part-1', undefined, 16, undefined)
+          expect(proxy.sessionHistory).toHaveBeenLastCalledWith('writer-part-1', undefined, 64, undefined)
         },
       },
       {
@@ -4340,12 +4340,12 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
           Object.assign(acp, { supportsHistoryPagination: () => true, loadSessionDetails })
           try {
             expect(await useAppStore.getState().openSession(agySession)).toBe(true)
-            expect(loadSessionDetails).toHaveBeenNthCalledWith(1, 'paged-1', 'antigravity', expect.any(AbortSignal), { maxMessages: 60 })
+            expect(loadSessionDetails).toHaveBeenNthCalledWith(1, 'paged-1', 'antigravity', expect.any(AbortSignal), { maxMessages: 64 })
             expect(useAppStore.getState().historyHasMore).toBe(true)
             expect(useAppStore.getState().oldestLoadedSeq).toBe(10)
 
             await useAppStore.getState().loadOlderHistory()
-            expect(loadSessionDetails).toHaveBeenNthCalledWith(2, 'paged-1', 'antigravity', expect.any(AbortSignal), { beforeSeq: 10, maxMessages: 60 })
+            expect(loadSessionDetails).toHaveBeenNthCalledWith(2, 'paged-1', 'antigravity', expect.any(AbortSignal), { beforeSeq: 10, maxMessages: 64 })
             expect(useAppStore.getState().historyHasMore).toBe(false)
             expect(useAppStore.getState().oldestLoadedSeq).toBeUndefined()
             expect((useAppStore.getState().messages[agySession.sessionId] ?? []).map(m => m.id)).toEqual(['u1', 'unfinished', 'u2'])

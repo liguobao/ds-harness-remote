@@ -1,3 +1,4 @@
+import { HISTORY_PAGE_SIZE } from '../lib/history-page-size'
 import { triggerLightHaptic, triggerSelectionHaptic } from '../ui/haptics'
 import { extractHandoffOriginFromItems, formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { firstLineSnippet } from '../lib/handoff-preview'
@@ -14,8 +15,6 @@ import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStream
 import { connectionErrorCode, connectionLog } from '../services/connection-log'
 import { strings as zhCN } from '../locales/i18n'
 import {
-  CODEX_HISTORY_PAGE_SIZE,
-  CODEX_INITIAL_HISTORY_SIZE,
   codexPermissionPresetFromResponse,
   codexSession,
   codexGoalFrame,
@@ -97,7 +96,7 @@ export function resolveAcpHistoryPage(
   sessionId: string,
   merged: import('../types').ChatItem[],
   details: { hasMore?: boolean; oldestSeq?: number },
-  visibleCount = ACP_PAGE_SIZE,
+  visibleCount = HISTORY_PAGE_SIZE,
 ): { tail: import('../types').ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
   if (details.hasMore !== undefined) {
     acpOlderHistory.delete(sessionId)
@@ -109,7 +108,7 @@ export function resolveAcpHistoryPage(
     }
   }
 
-  const splitAt = Math.max(0, merged.length - Math.max(ACP_PAGE_SIZE, visibleCount))
+  const splitAt = Math.max(0, merged.length - Math.max(HISTORY_PAGE_SIZE, visibleCount))
   const older = merged.slice(0, splitAt)
   const tail = merged.slice(splitAt)
   if (older.length > 0) acpOlderHistory.set(sessionId, older)
@@ -926,7 +925,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               const goalBeforeRefresh = runtime.activeCodexTimeline?.session.goalActive
               let refreshed: Awaited<ReturnType<typeof readCodexHistoryPage>>
               try {
-                refreshed = await readCodexHistoryPage(client, threadId, undefined, CODEX_INITIAL_HISTORY_SIZE, readAbort.signal)
+                refreshed = await readCodexHistoryPage(client, threadId, undefined, HISTORY_PAGE_SIZE, readAbort.signal)
               } catch (error) {
                 if (runtime.activeCodexStream === stream) {
                   runtime.activeCodexStream = undefined
@@ -970,7 +969,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const titleAtRead = get().sessions.find(item => item.sessionId === session.sessionId)?.title
             const [read, history] = await Promise.all([
               readCodexSession(client, threadId, readAbort.signal),
-              readCodexHistoryPage(client, threadId, undefined, CODEX_INITIAL_HISTORY_SIZE, readAbort.signal),
+              readCodexHistoryPage(client, threadId, undefined, HISTORY_PAGE_SIZE, readAbort.signal),
             ])
             if (!activeCheck()) return false
             if (restorePermission && history.lastConfirmedPermissionPreset && !history.activeTurnId && !history.goalActive) {
@@ -1051,7 +1050,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             (async () => {
               if (typeof acpClient.loadSessionDetails === 'function') {
                 try {
-                  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+                  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: HISTORY_PAGE_SIZE } : undefined
                   return await readAcpHistory(acpClient, cursorNativeId(session), acpBackend, readAbort.signal, readOptions)
                 } catch (err) {
                   if (acpBackend !== 'cursor') throw err
@@ -1264,7 +1263,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         let history
         runtime.pendingFollow = follow
         try {
-          history = await proxy.sessionHistory(id, undefined, 16, isSubagentSession(session) ? session.parentSessionId : undefined)
+          history = await proxy.sessionHistory(id, undefined, HISTORY_PAGE_SIZE, isSubagentSession(session) ? session.parentSessionId : undefined)
           if (!current()) return
           // Include queued deltas and the snapshot's inbox before reconciling delivery.
           runtime.flushPendingMuxFrames()
@@ -2484,7 +2483,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           if (isAcpManagedBackend(session.backend)) {
             const buffer = runtime.acpOlderHistory.get(id) ?? []
             if (buffer.length > 0) {
-              let start = Math.max(0, buffer.length - ACP_PAGE_SIZE * (filling ? budget : 1))
+              let start = Math.max(0, buffer.length - HISTORY_PAGE_SIZE * (filling ? budget : 1))
               if (filling) {
                 for (let index = buffer.length - 1; index >= start; index--) {
                   if (isHistoryPrompt(buffer[index]!)) {
@@ -2514,7 +2513,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               cursorNativeId(session),
               session.backend,
               runtime.sessionReadAbort?.signal,
-              { beforeSeq, maxMessages: ACP_PAGE_SIZE },
+              { beforeSeq, maxMessages: HISTORY_PAGE_SIZE },
             )
             if (!current() || get().oldestLoadedSeq !== beforeSeq) return
             if (filling && !canFillTurn(get(), id)) {
@@ -2547,8 +2546,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             continue
           }
           const page: SessionHistoryPage = session.backend === 'codex'
-            ? await readCodexHistoryPage(runtime.connection.requireCodex(), codexThreadId(session), beforeSeq, CODEX_HISTORY_PAGE_SIZE, runtime.sessionReadAbort?.signal)
-            : await runtime.connection.requireProxy().sessionHistory(id, beforeSeq, 60, isSubagentSession(session) ? session.parentSessionId : undefined)
+            ? await readCodexHistoryPage(runtime.connection.requireCodex(), codexThreadId(session), beforeSeq, HISTORY_PAGE_SIZE, runtime.sessionReadAbort?.signal)
+            : await runtime.connection.requireProxy().sessionHistory(id, beforeSeq, HISTORY_PAGE_SIZE, isSubagentSession(session) ? session.parentSessionId : undefined)
           if (!current() || get().oldestLoadedSeq !== beforeSeq) return
           if (filling && !canFillTurn(get(), id)) {
             set({ historyTurnIncomplete: false })

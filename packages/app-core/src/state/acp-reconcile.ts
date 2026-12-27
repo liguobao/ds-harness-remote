@@ -1,9 +1,10 @@
+import { HISTORY_PAGE_SIZE } from '../lib/history-page-size'
 import { cursorNativeId, finalizeAssistantLive, foldAcpHistory, mergeAcpHistoryAndLive, readAcpHistory, reconcileAcpCachedPrompts } from '../services/cursor'
 import { browseScope, saveSessionMessagesSnapshot } from '../services/browse-memory'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { settleTurnItems } from './event-reducer'
 import { isPendingInteraction, isTerminalLocalMessage, prependHistory } from './message-helpers'
-import { ACP_PAGE_SIZE, acpClientForBackend, cachedSnapshotItems, resolveAcpHistoryPage } from './session-actions'
+import { acpClientForBackend, cachedSnapshotItems, resolveAcpHistoryPage } from './session-actions'
 import type { SessionAccess } from './session-runtime'
 import type { RemoteSession } from '../types'
 
@@ -22,7 +23,7 @@ export async function reconcileAcpStream(
   const sessionGeneration = runtime.sessionLoadGeneration
   const messagesAtRead = get().messages[selected.sessionId]
   const acpClient = acpClientForBackend(runtime.connection, selected.backend)
-  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: HISTORY_PAGE_SIZE } : undefined
   return readAcpHistory(acpClient, cursorNativeId(selected), selected.backend, quietRead, readOptions).then(details => {
     // Settle only if Host explicitly ended the turn, nothing streamed or mutated
     // messages while reading, and the stream/connection/session generation is unchanged.
