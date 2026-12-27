@@ -267,6 +267,7 @@ export function createStyles(
       borderRadius: radius.sm,
     },
     processHeaderCompact: { minHeight: 44 },
+    processStepHeader: { minHeight: 36 },
     processHeaderPending: {
       paddingHorizontal: 12,
       borderRadius: 0,
@@ -279,7 +280,6 @@ export function createStyles(
     processDetailText: { ...toolInlineText, fontSize: 12, color: colors.muted, flex: 1 },
     processDetailTextActive: { color: colors.ink },
     processLabelWrap: { flexShrink: 1, minWidth: 0 },
-    processLabelMeasure: { opacity: 0 },
     processLabelCapped: { maxWidth: '45%', flexShrink: 1, minWidth: 0 },
     toolGlyphSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     processLabel: { ...toolInlineText, fontSize: 13, fontWeight: '500', color: highContrastOutline ? colors.ink : colors.muted },

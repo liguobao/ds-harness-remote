@@ -1022,10 +1022,10 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
   const completedSummary = tools.length > 0 && !running && !pending && closed
   // Retain only the last successful step in this open group, never a running
   // status after the tool has stopped or a preview behind an approval.
-  const retainedLabels = !closed && !expanded && !activeTool && latestTool?.state === 'finished' && !progress.failed
-    ? labels[toolActivity(latestTool)]
+  const retainedLabel = !closed && !expanded && !activeTool && latestTool?.state === 'finished' && !progress.failed
+    ? labels[toolActivity(latestTool)].done
     : undefined
-  const label = retainedLabels?.done ?? (pending
+  const label = retainedLabel ?? (pending
     ? labels.questions.running
     : running
       ? labels[activeTool === undefined ? 'thinking' : toolActivity(activeTool)].running
@@ -1049,10 +1049,10 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
     && !focusSemantic.primaryTarget && !focusSemantic.secondaryContext
     && !focusSemantic.metaBadge && !focusSemantic.diffStats && !focusSemantic.planProgress
   const showPreview = !expanded && !closed && !repeatsLabel && (
-    activeTool !== undefined || retainedLabels !== undefined
+    activeTool !== undefined || retainedLabel !== undefined
     || (focusTool === undefined && runningReasoning !== undefined && detail !== undefined)
   )
-  const showStepCounter = (running || retainedLabels !== undefined) && progress.total > 1
+  const showStepCounter = (running || retainedLabel !== undefined) && progress.total > 1
   const stepCounter = showStepCounter ? `${progress.completed}/${progress.total}` : undefined
   const failedCount = !running && !pending && progress.failed > 0 ? zhCN.chatProcess.failedCount(progress.failed) : undefined
 
@@ -1087,20 +1087,13 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
           style={showPreview ? styles.processHeaderCopy : styles.processLabelWrap}
         >
           <View style={showPreview ? styles.processLabelCapped : undefined}>
-            {/* Reserve the running label's width so the preview stays put between calls. */}
-            {retainedLabels && (
-              <Text accessible={false} numberOfLines={1} style={[styles.processLabel, styles.processLabelActive, styles.processLabelMeasure]}>
-                {retainedLabels.running}
-              </Text>
-            )}
             <ToolActivityLabel
               active={groupState === 'running'}
               reduceMotion={reduceMotion || colors.outlineWidth > 0}
               style={[
                 styles.processLabel,
-                (groupState === 'running' || retainedLabels !== undefined) && styles.processLabelActive,
+                (groupState === 'running' || retainedLabel !== undefined) && styles.processLabelActive,
                 groupState === 'pending' && styles.processLabelPending,
-                retainedLabels && StyleSheet.absoluteFill,
               ]}
             >
               {label}
@@ -1135,7 +1128,7 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         {scrollItems.length > 0 && (
           <View style={styles.processTimeline}>
             {scrollItems.map(item => item.kind === 'message' && item.role === 'assistant' && !hasVisibleMessageText(item.text) && !item.images?.length
-              ? <ReasoningDisclosure key={item.id} item={item} />
+              ? <ReasoningDisclosure key={item.id} item={item} compact />
               : <ChatItemView key={item.id} item={item} compact={item.kind === 'tool'} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
           </View>
         )}
@@ -1604,7 +1597,7 @@ function MessageBubble({ item, compact, afterActivity, beforeActivity, showActio
   )
 }
 
-function ReasoningDisclosure({ item }: { item: ChatMessage }) {
+function ReasoningDisclosure({ item, compact = false }: { item: ChatMessage; compact?: boolean }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const reduceMotion = useReduceMotion()
@@ -1625,7 +1618,7 @@ function ReasoningDisclosure({ item }: { item: ChatMessage }) {
           triggerSelectionHaptic()
           setExpanded(value => !value)
         }}
-        style={styles.processHeader}
+        style={[styles.processHeader, compact && styles.processStepHeader]}
         pressedStyle={styles.processHeaderPressed}
       >
         <ToolActivityLabel
@@ -1649,7 +1642,7 @@ function ReasoningDisclosure({ item }: { item: ChatMessage }) {
   )
 }
 
-function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
+function ToolRow({ item: original, compact }: { item: ToolActivity; compact: boolean }) {
   const [loaded, setLoaded] = useState<ToolActivity>()
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [detailError, setDetailError] = useState<string>()
@@ -1728,7 +1721,7 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
           void loadDetail()
           setSheetOpen(true)
         }}
-        style={styles.processHeader}
+        style={[styles.processHeader, compact && styles.processStepHeader]}
         pressedStyle={hasDetail ? styles.processHeaderPressed : undefined}
       >
         <View style={styles.toolGlyphSlot}>
