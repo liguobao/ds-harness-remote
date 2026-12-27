@@ -88,6 +88,7 @@ import {
   SEARCH_HIGHLIGHT_TOKENS,
   SEMANTIC_DANGER_TOKENS,
   SEMANTIC_INFO_TOKENS,
+  SEMANTIC_RUNNING_TOKENS,
   SEMANTIC_SUCCESS_TOKENS,
   SEMANTIC_WARNING_TOKENS,
   THEME_PALETTE_IDS,
@@ -354,6 +355,7 @@ describe('chat appearance settings and syntax highlighting', () => {
           const success = SEMANTIC_SUCCESS_TOKENS[scheme]
           const warning = SEMANTIC_WARNING_TOKENS[scheme]
           const info = SEMANTIC_INFO_TOKENS[scheme]
+          const running = SEMANTIC_RUNNING_TOKENS[scheme]
           const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
           const brandTokens = BRAND_COLORS[scheme]
           const attention = attentionSurfacePalette(colors, scheme)
@@ -392,10 +394,10 @@ describe('chat appearance settings and syntax highlighting', () => {
             dot: info.dot,
           })
           expect(attention.running).toEqual({
-            fg: colors.primaryStrong ?? colors.primary,
-            bg: colors.primarySoft,
-            border: colors.primary,
-            dot: colors.primaryStrong ?? colors.primary,
+            fg: running.fg,
+            bg: running.bg,
+            border: running.border,
+            dot: running.dot,
           })
           expect(attention.completed).toEqual({
             fg: success.success,
@@ -919,6 +921,7 @@ describe('chat appearance settings and syntax highlighting', () => {
           const success = freshTheme.SEMANTIC_SUCCESS_TOKENS[scheme]
           const warning = freshTheme.SEMANTIC_WARNING_TOKENS[scheme]
           const info = freshTheme.SEMANTIC_INFO_TOKENS[scheme]
+          const running = freshTheme.SEMANTIC_RUNNING_TOKENS[scheme]
           const built = freshTheme.buildThemeFromPalette(paletteId, scheme)
           const attention = freshAttention.attentionSurfacePalette(built, scheme)
 
@@ -949,10 +952,10 @@ describe('chat appearance settings and syntax highlighting', () => {
             dot: info.dot,
           })
           expect(attention.running).toEqual({
-            fg: built.primaryStrong ?? built.primary,
-            bg: built.primarySoft,
-            border: built.primary,
-            dot: built.primaryStrong ?? built.primary,
+            fg: running.fg,
+            bg: running.bg,
+            border: running.border,
+            dot: running.dot,
           })
           expect(attention.completed).toEqual({
             fg: success.success,

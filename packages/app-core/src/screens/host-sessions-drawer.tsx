@@ -1,5 +1,5 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
-import { Animated, Pressable, StyleSheet, View } from 'react-native'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Animated, AppState, Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GlassBackdrop } from '../ui/components'
 import { useTheme } from '../ui/theme-context'
@@ -35,6 +35,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   onSelectBot,
   inline = false,
   open = true,
+  active = true,
   errorBannerVisible = true,
   dismissible = true,
   entrance = 'immediate',
@@ -44,6 +45,15 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   backdropBlurTarget,
 }: HostSessionsDrawerProps) {
   const visible = inline || open
+  const [appForeground, setAppForeground] = useState(() => (AppState.currentState ?? 'active') === 'active')
+  useEffect(() => {
+    const subscription = AppState.addEventListener?.('change', nextState => {
+      setAppForeground(nextState === 'active')
+    })
+    return () => {
+      subscription?.remove()
+    }
+  }, [])
   const gateRef = useRef<StoreGate | null>(null)
   if (gateRef.current === null) {
     gateRef.current = createStoreGate(visible)
@@ -96,9 +106,12 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
     dragActiveRef,
   })
 
+  const animateVisible = active && appForeground && (inline || (open && !motion.closing))
+
   const body = (
     <HostSessionsDrawerBody
       visible={visible}
+      animateVisible={animateVisible}
       inline={inline}
       hasBottomInset={insets.bottom > 0}
       errorBannerVisible={errorBannerVisible && visible}

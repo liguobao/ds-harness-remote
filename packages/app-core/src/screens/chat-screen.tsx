@@ -653,6 +653,7 @@ export function ChatScreen({
       inline={inlineMode}
       backdropBlurTarget={inlineMode ? undefined : drawerGlassTarget}
       open={inlineMode ? true : sessionsOpen}
+      active={active}
       errorBannerVisible={active}
       entrance={inlineMode ? 'immediate' : drawerEntrance}
       backRef={inlineMode ? undefined : drawerBackRef}

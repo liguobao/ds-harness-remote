@@ -47,6 +47,7 @@ function confirmShareForCreatedSession() {
 
 export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   visible,
+  animateVisible = visible,
   inline,
   hasBottomInset,
   errorBannerVisible,
@@ -642,7 +643,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   )
 
   const selectedSessionId = store.selected?.sessionId
-  const animateRunning = visible && !reduceMotion
+  const animateRunning = animateVisible && !reduceMotion
   const renderItem = useCallback(
     ({ item, section, index }: { item: RemoteSession; section: DrawerSection; index: number }) => {
       const activeDrag = dragState
