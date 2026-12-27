@@ -23,7 +23,7 @@ import { confirmInboundShareSessionIfPicking } from '../../services/inbound-shar
 import { saveWorkspaceBackend } from '../../services/storage'
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
 import { BotSidebarSection } from '../bot-sidebar-section'
-import { DrawerBottomActionBar, DrawerTopDeviceBar } from './drawer-chrome'
+import { DrawerAgentBar, DrawerBottomActionBar, DrawerTopDeviceBar } from './drawer-chrome'
 import { DrawerModals } from './drawer-modals'
 import { buildDrawerSections, filterDrawerSessions, formatRelativeTime } from './drawer-sections'
 import { SessionListRow } from './session-list-row'
@@ -866,6 +866,17 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           />
         ) : (
           <>
+            <DrawerAgentBar
+              inline={inline}
+              backend={backend}
+              colors={colors}
+              styles={styles}
+              onOpenHarnessPicker={() => {
+                overlays.setHarnessPickerEverOpened(true)
+                overlays.setHarnessPickerOpen(true)
+              }}
+            />
+
             {prefs.groupStorageError && (
               <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>
                 {prefs.groupStorageError}
@@ -925,7 +936,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         connectionPhase={store.connectionPhase}
         deviceName={store.deviceName}
         platform={store.platform}
-        backend={backend}
         groupBy={prefs.groupBy}
         orderBy={prefs.orderBy}
         filterMode={prefs.filterMode}
@@ -933,10 +943,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         styles={styles}
         onOpenHostSwitcher={onOpenHostSwitcher}
         onOpenDeviceInfo={onOpenDeviceInfo}
-        onOpenHarnessPicker={() => {
-          overlays.setHarnessPickerEverOpened(true)
-          overlays.setHarnessPickerOpen(true)
-        }}
         onOpenCreateWorkspace={() => {
           overlays.setCreateWorkspaceEverOpened(true)
           overlays.setCreateWorkspaceOpen(true)

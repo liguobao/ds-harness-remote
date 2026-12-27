@@ -1,9 +1,7 @@
 import { Animated, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Check, ChevronRight, FolderPlus, Laptop, Monitor, Server } from 'lucide-react-native'
-import { harnessDisplayName } from '../../lib/handoff-preview'
+import { ChevronRight, FolderPlus, Info, Laptop, Monitor, Server } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
 import type { SessionFilterMode, SessionGroupBy, SessionOrderBy } from '../../services/storage'
-import type { AgentBackend } from '../../types'
 import type { ThemeColors } from '../../ui/theme-context'
 import type { DrawerStyles } from './types'
 
@@ -23,6 +21,60 @@ function resolveHostPlatformIcon(platform?: string) {
   return Laptop
 }
 
+interface SegmentOption<T extends string> {
+  value: T
+  label: string
+  accessibilityLabel: string
+}
+
+function PopoverSegmentedControl<T extends string>({
+  label,
+  value,
+  options,
+  styles,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: readonly SegmentOption<T>[]
+  styles: DrawerStyles
+  onChange: (next: T) => void
+}) {
+  return (
+    <View style={styles.popoverSegBlock}>
+      <Text style={styles.popoverSegLabel}>{label}</Text>
+      <View style={styles.popoverSegTrack} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {options.map(option => {
+          const active = option.value === value
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityLabel={option.accessibilityLabel}
+              accessibilityState={{ selected: active, checked: active }}
+              onPress={() => onChange(option.value)}
+              style={({ pressed }) => [
+                styles.popoverSegBtn,
+                active && styles.popoverSegBtnActive,
+                pressed && !active && styles.pressedFade,
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[styles.popoverSegText, active && styles.popoverSegTextActive]}
+              >
+                {option.label}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </View>
+    </View>
+  )
+}
+
 export interface ViewConfigPopoverProps {
   visible: boolean
   drawerMode: 'agent' | 'bot'
@@ -33,7 +85,6 @@ export interface ViewConfigPopoverProps {
   connectionPhase: string
   deviceName?: string
   platform?: string
-  backend: AgentBackend
   groupBy: SessionGroupBy
   orderBy: SessionOrderBy
   filterMode: SessionFilterMode
@@ -41,7 +92,6 @@ export interface ViewConfigPopoverProps {
   styles: DrawerStyles
   onOpenHostSwitcher?: () => void
   onOpenDeviceInfo?: () => void
-  onOpenHarnessPicker: () => void
   onOpenCreateWorkspace: () => void
   onSelectGroupBy: (next: SessionGroupBy) => void
   onSelectOrderBy: (next: SessionOrderBy) => void
@@ -59,7 +109,6 @@ export function ViewConfigPopover({
   connectionPhase,
   deviceName,
   platform,
-  backend,
   groupBy,
   orderBy,
   filterMode,
@@ -67,7 +116,6 @@ export function ViewConfigPopover({
   styles,
   onOpenHostSwitcher,
   onOpenDeviceInfo,
-  onOpenHarnessPicker,
   onOpenCreateWorkspace,
   onSelectGroupBy,
   onSelectOrderBy,
@@ -81,16 +129,29 @@ export function ViewConfigPopover({
   const hostTitle = deviceName ?? strings.devices.title
   const canOpenDeviceInfo = connectionPhase === 'connected' && onOpenDeviceInfo !== undefined
 
+  const groupOptions: SegmentOption<SessionGroupBy>[] = [
+    { value: 'workspace', label: strings.sessions.groupByWorkspaceShort, accessibilityLabel: strings.sessions.groupByWorkspace },
+    { value: 'workspace-tree', label: strings.sessions.groupByWorkspaceTreeShort, accessibilityLabel: strings.sessions.groupByWorkspaceTree },
+    { value: 'list', label: strings.sessions.groupByListShort, accessibilityLabel: strings.sessions.groupByList },
+  ]
+  const orderOptions: SegmentOption<SessionOrderBy>[] = [
+    { value: 'manual', label: strings.sessions.orderManualShort, accessibilityLabel: strings.sessions.orderManual },
+    { value: 'updated', label: strings.sessions.orderUpdatedShort, accessibilityLabel: strings.sessions.orderUpdated },
+  ]
+  const filterOptions: SegmentOption<SessionFilterMode>[] = [
+    { value: 'hideArchived', label: strings.sessions.filterHideArchivedShort, accessibilityLabel: strings.sessions.filterHideArchived },
+    { value: 'all', label: strings.sessions.filterAllShort, accessibilityLabel: strings.sessions.filterAll },
+    { value: 'archivedOnly', label: strings.sessions.filterArchivedOnlyShort, accessibilityLabel: strings.sessions.filterArchivedOnly },
+  ]
+
   return (
     <View style={styles.popoverLayer} pointerEvents="box-none">
-      {/* 全屏透明遮罩：点击关闭浮窗，不会穿透到下层 */}
       <Pressable
         style={StyleSheet.absoluteFill}
         accessibilityRole="button"
         accessibilityLabel={strings.common.close}
         onPress={onClose}
       />
-      {/* 浮窗内容：位于遮罩之上，点击不会穿透 */}
       <Animated.View
         style={[
           styles.configPopover,
@@ -102,123 +163,85 @@ export function ViewConfigPopover({
         ]}
       >
         <ScrollView bounces={false} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-          <Text style={styles.modalSectionLabel}>{strings.devices.title}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${hostTitle} · ${hostStatusLabel} · ${strings.remoteHosts.switchTitle}`}
-            disabled={onOpenHostSwitcher === undefined}
-            style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]}
-            onPress={() => {
-              Keyboard.dismiss()
-              onClose()
-              onOpenHostSwitcher?.()
-            }}
-          >
-            <View style={styles.modalDeviceLeading}>
+          <View style={styles.popoverDeviceHeaderRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${hostTitle} · ${hostStatusLabel} · ${strings.remoteHosts.switchTitle}`}
+              disabled={onOpenHostSwitcher === undefined}
+              style={({ pressed }) => [styles.popoverDeviceSwitchBtn, pressed && styles.pressedBg]}
+              onPress={() => {
+                Keyboard.dismiss()
+                onClose()
+                onOpenHostSwitcher?.()
+              }}
+            >
               <View style={styles.deviceIconWrap}>
                 <HostIcon size={16} color={colors.ink} strokeWidth={1.9} />
                 <View style={[styles.popoverDeviceStatusDot, { backgroundColor: hostStatusDotColor }]} />
               </View>
               <Text style={styles.modalItemText} numberOfLines={1}>{hostTitle}</Text>
-            </View>
-            <View style={styles.modalItemTrailing}>
               <Text style={styles.modalItemValue} numberOfLines={1}>{hostStatusLabel}</Text>
               {onOpenHostSwitcher !== undefined && (
                 <ChevronRight size={14} color={colors.muted} strokeWidth={2} />
               )}
-            </View>
-          </Pressable>
-          {canOpenDeviceInfo && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.devices.openInfo}
-              style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]}
-              onPress={() => {
-                Keyboard.dismiss()
-                onClose()
-                onOpenDeviceInfo()
-              }}
-            >
-              <Text style={styles.modalItemText} numberOfLines={1}>{strings.devices.info}</Text>
-              <ChevronRight size={14} color={colors.muted} strokeWidth={2} />
             </Pressable>
-          )}
+            {canOpenDeviceInfo && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.devices.openInfo}
+                hitSlop={4}
+                style={({ pressed }) => [styles.popoverDeviceInfoBtn, pressed && styles.pressedBg]}
+                onPress={() => {
+                  Keyboard.dismiss()
+                  onClose()
+                  onOpenDeviceInfo()
+                }}
+              >
+                <Info size={15} color={colors.muted} strokeWidth={1.9} />
+              </Pressable>
+            )}
+          </View>
 
           {drawerMode === 'agent' && (
             <>
               <View style={styles.modalDivider} />
+              <View style={styles.popoverSegStack}>
+                <PopoverSegmentedControl
+                  label={strings.sessions.groupBy}
+                  value={groupBy}
+                  options={groupOptions}
+                  styles={styles}
+                  onChange={onSelectGroupBy}
+                />
+                <PopoverSegmentedControl
+                  label={strings.sessions.orderBy}
+                  value={orderBy}
+                  options={orderOptions}
+                  styles={styles}
+                  onChange={onSelectOrderBy}
+                />
+                <PopoverSegmentedControl
+                  label={strings.sessions.filterSessions}
+                  value={filterMode}
+                  options={filterOptions}
+                  styles={styles}
+                  onChange={onSelectFilterMode}
+                />
+              </View>
 
-              <Text style={styles.modalSectionLabel}>{strings.sessions.workspaces}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
-                style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]}
-                onPress={() => {
-                  onClose()
-                  onOpenHarnessPicker()
-                }}
-              >
-                <Text style={styles.modalItemText} numberOfLines={1}>{strings.sessions.agentPlatform}</Text>
-                <View style={styles.modalItemTrailing}>
-                  <Text style={styles.modalItemValue} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
-                  <ChevronRight size={14} color={colors.muted} strokeWidth={2} />
-                </View>
-              </Pressable>
+              <View style={styles.modalDivider} />
+
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={strings.sessions.addWorkspace}
-                style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]}
+                style={({ pressed }) => [styles.popoverActionRow, pressed && styles.pressedBg]}
                 onPress={() => {
                   onClose()
                   onOpenCreateWorkspace()
                 }}
               >
+                <FolderPlus size={15} color={colors.ink} strokeWidth={1.9} />
                 <Text style={styles.modalItemText} numberOfLines={1}>{strings.sessions.addWorkspace}</Text>
-                <FolderPlus size={15} color={colors.muted} strokeWidth={1.9} />
-              </Pressable>
-
-              <View style={styles.modalDivider} />
-
-              <Text style={styles.modalSectionLabel}>{strings.sessions.groupBy}</Text>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectGroupBy('workspace'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.groupByWorkspace}</Text>
-                {groupBy === 'workspace' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectGroupBy('workspace-tree'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.groupByWorkspaceTree}</Text>
-                {groupBy === 'workspace-tree' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectGroupBy('list'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.groupByList}</Text>
-                {groupBy === 'list' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
-              </Pressable>
-
-              <View style={styles.modalDivider} />
-
-              <Text style={styles.modalSectionLabel}>{strings.sessions.orderBy}</Text>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectOrderBy('manual'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.orderManual}</Text>
-                {orderBy === 'manual' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectOrderBy('updated'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.orderUpdated}</Text>
-                {orderBy === 'updated' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
-              </Pressable>
-
-              <View style={styles.modalDivider} />
-
-              <Text style={styles.modalSectionLabel}>{strings.sessions.filterSessions}</Text>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectFilterMode('hideArchived'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.filterHideArchived}</Text>
-                {filterMode === 'hideArchived' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectFilterMode('all'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.filterAll}</Text>
-                {filterMode === 'all' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.modalItem, pressed && styles.pressedBg]} onPress={() => { onSelectFilterMode('archivedOnly'); onClose() }}>
-                <Text style={styles.modalItemText}>{strings.sessions.filterArchivedOnly}</Text>
-                {filterMode === 'archivedOnly' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
               </Pressable>
             </>
           )}

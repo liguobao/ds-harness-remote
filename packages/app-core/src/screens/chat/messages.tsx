@@ -2250,9 +2250,43 @@ export function ReplyStatusBanner({ label, stopping }: { label: string; stopping
   )
 }
 
-export function WelcomeMessage({ policyHint }: { policyHint?: string } = {}) {
+export function WelcomeMessage({
+  policyHint,
+  variant = 'default',
+  greeting,
+}: {
+  policyHint?: string
+  variant?: 'default' | 'new-session'
+  greeting?: string
+} = {}) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  if (variant === 'new-session') {
+    const resolvedGreeting = greeting ?? (() => {
+      const hour = new Date().getHours()
+      if (hour >= 5 && hour < 12) return zhCN.chat.greetingMorning
+      if (hour >= 12 && hour < 18) return zhCN.chat.greetingAfternoon
+      return zhCN.chat.greetingEvening
+    })()
+    return (
+      <View style={[styles.welcome, styles.welcomeNewSession]}>
+        <Svg
+          width={56}
+          height={(56 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
+          viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
+        >
+          <Path d={FISH_LOGO_PATH} fill={colors.ink} />
+        </Svg>
+        <Text style={styles.welcomeGreeting}>{resolvedGreeting}</Text>
+        <Text style={styles.welcomePrompt}>{zhCN.chat.newSessionPrompt}</Text>
+        {policyHint !== undefined && policyHint.length > 0 && (
+          <Text style={styles.welcomePolicyHint} numberOfLines={2}>
+            {policyHint}
+          </Text>
+        )}
+      </View>
+    )
+  }
   return (
     <View style={styles.welcome}>
       <Svg

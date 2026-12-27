@@ -1,5 +1,5 @@
 import { useAttentionStore } from '../state/attention-store'
-import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
+import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, Shield, Sparkles, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import {
   AccessibilityInfo,
@@ -58,12 +58,14 @@ import { cancelPendingInboundShare } from '../services/share-intent'
 import { sessionPermissions } from '../services/session-permissions'
 import { sessionImageLimits } from './chat-images'
 import type { CustomPrompt } from '../services/storage'
-import { BUILT_IN_PROMPTS } from '../services/storage'
+import { BUILT_IN_PROMPTS, saveWorkspaceBackend } from '../services/storage'
 import type { ChatSection } from '../state/message-helpers'
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import { chatImageConnectionGeneration, requireConnectionRpc, requireSessionTools, selectCommandRunning, sessionChatImageLoader, useAppStore } from '../state/store'
+import { selectCustomAcpBackends } from '../state/store-state'
 import { type UiArtifact } from '../state/ui-artifacts'
 import type {
+  AgentBackend,
   ApprovalActivity,
   ChatFile,
   ChatItem,
@@ -157,6 +159,12 @@ import { HandoffDraftPreviewModal, HandoffModal } from './chat/handoff-modal'
 import { resolveSessionHandoffBadge } from './session-title'
 import { harnessDisplayName } from '../lib/handoff-preview'
 import { SessionInfo } from './chat/session-info'
+import {
+  NewSessionAgentPickerModal,
+  NewSessionProjectPickerModal,
+  NewSessionTargetBar,
+  NewSessionTopBar,
+} from './chat/new-session-chrome'
 import { createStyles } from './chat/styles'
 import { formatUploadedChatFiles } from './chat/submitted-files'
 import { useChatAttachments } from './chat/use-chat-attachments'
@@ -168,7 +176,9 @@ import { useChatTranscript } from './chat/use-chat-transcript'
 import { BotModeScreen } from './bot-mode-screen'
 import { useLiveSessionStatus } from './device-screens'
 import { HostSessionsDrawer } from './host-sessions-drawer'
+import { isDrawerBackendAvailable } from './host-sessions-drawer/use-drawer-store'
 import { useOverlayDrawerMotionController } from './host-sessions-drawer/use-drawer-overlay-motion'
+import { CreateWorkspaceModal } from './workspace-modals'
 import { PluginsModal } from './plugins-modal'
 import { ReferenceChatModal, ReferencedChatPills } from './bot/reference-chat-modal'
 import type { ReferenceChatCandidate } from './bot/at-menu'
@@ -1015,7 +1025,20 @@ const ChatConversationPane = memo(function ChatConversationPane({
   // Keep this mounted in chat so subagent/running updates still arrive when list screens unmount.
   useLiveSessionStatus(session !== undefined && (session.backend ?? 'harness') === 'harness')
   const hostId = useAppStore(state => state.selectedDevice?.deviceId)
+  const hostName = useAppStore(state => state.selectedDevice?.name)
   const hostPlatform = useAppStore(state => state.selectedDevice?.platform)
+  const agentsOnly = useAppStore(state => state.agentsOnly)
+  const codexAvailable = useAppStore(state => state.codexAvailable)
+  const cursorAvailable = useAppStore(state => state.cursorAvailable)
+  const antigravityAvailable = useAppStore(state => state.antigravityAvailable)
+  const piAvailable = useAppStore(state => state.piAvailable)
+  const opencodeAvailable = useAppStore(state => state.opencodeAvailable)
+  const claudeAvailable = useAppStore(state => state.claudeAvailable)
+  const hermesAvailable = useAppStore(state => state.hermesAvailable)
+  const kimiAvailable = useAppStore(state => state.kimiAvailable)
+  const copilotAvailable = useAppStore(state => state.copilotAvailable)
+  const customAcpBackends = useAppStore(selectCustomAcpBackends)
+  const createWorkspace = useAppStore(state => state.workspaceCreate)
   const messages = useAppStore(state => session === undefined ? EMPTY_CHAT_ITEMS : state.messages[session.sessionId] ?? EMPTY_CHAT_ITEMS)
   const storeError = useAppStore(state => state.error)
   const clearError = useAppStore(state => state.clearError)
@@ -1370,6 +1393,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [memoryKey, draft, quotes, images, stagedFiles, stagedReferences, pendingHandoff])
 
   const [modePickerOpen, setModePickerOpen] = useState(false)
+  const [newSessionAgentPickerOpen, setNewSessionAgentPickerOpen] = useState(false)
+  const [newSessionProjectPickerOpen, setNewSessionProjectPickerOpen] = useState(false)
+  const [newSessionCreateWorkspaceOpen, setNewSessionCreateWorkspaceOpen] = useState(false)
   const [headerPopoverView, setHeaderPopoverView] = useState<HeaderPopoverView | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -1457,6 +1483,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
+    || newSessionAgentPickerOpen || newSessionProjectPickerOpen || newSessionCreateWorkspaceOpen
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
     || promptsPickerOpen || promptsManagerOpen || promptEditing !== null || sessionInfoOpen
     || pendingHandoffPreviewOpen
@@ -1465,6 +1492,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     setHeaderPopoverView(null)
     setModelPickerOpen(false)
     setPermissionPickerOpen(false)
+    setNewSessionAgentPickerOpen(false)
+    setNewSessionProjectPickerOpen(false)
+    setNewSessionCreateWorkspaceOpen(false)
     setSearchOpen(false)
     setSearchQuery('')
     setDebouncedSearchQuery('')
@@ -2526,40 +2556,92 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
   }
 
+  const cleanupReplacedBlankSession = async (
+    previousId: string,
+    previousBackend: RemoteSession['backend'],
+    preservedDraft: string,
+  ) => {
+    const nextSelected = useAppStore.getState().selectedSession
+    if (nextSelected === undefined || nextSelected.sessionId === previousId) return
+    if (preservedDraft.length > 0) {
+      updateBrowseEntry(memoryScope, nextSelected.sessionId, { draft: preservedDraft })
+      updateBrowseEntry(memoryScope, previousId, { draft: '' })
+    }
+    const supportsNativeArchive = previousBackend === undefined
+      || previousBackend === 'harness'
+      || previousBackend === 'codex'
+      || (previousBackend === 'opencode' && opencodeArchiveSupported)
+    if (supportsNativeArchive) {
+      await archiveSession(previousId)
+    } else {
+      useAppStore.setState(state => ({
+        sessions: state.sessions.filter(item => item.sessionId !== previousId),
+        workspaces: state.workspaces.map(item => ({
+          ...item,
+          sessionIds: item.sessionIds.filter(id => id !== previousId),
+        })),
+      }))
+    }
+  }
+
   const moveSessionToWorkspace = async (workspace: WorkspaceView) => {
     if (!connected) {
       Alert.alert(strings.chat.moveFailedTitle, strings.chat.offlineNotice)
       return
     }
     const previousId = session.sessionId
-    const opened = await createSession(workspace.workspaceId)
+    const previousBackend = session.backend
+    const preservedDraft = sessionBlank ? draftRef.current : ''
+    const targetBackend = workspace.backend ?? session.backend
+    const opened = await createSession(workspace.workspaceId, targetBackend)
     if (!opened) {
       Alert.alert(strings.chat.moveFailedTitle, strings.chat.moveFailedBody)
       return
     }
     // A blank conversation carries nothing to lose: recreate it inside the
     // chosen workspace and archive or drop the old placeholder so it reads as a move.
-    if (sessionBlank && useAppStore.getState().selectedSession?.sessionId !== previousId) {
-      const supportsNativeArchive = session.backend === undefined
-        || session.backend === 'harness'
-        || session.backend === 'codex'
-        || (session.backend === 'opencode' && opencodeArchiveSupported)
-      if (supportsNativeArchive) {
-        await archiveSession(previousId)
-      } else {
-        useAppStore.setState(state => ({
-          sessions: state.sessions.filter(item => item.sessionId !== previousId),
-          workspaces: state.workspaces.map(item => ({
-            ...item,
-            sessionIds: item.sessionIds.filter(id => id !== previousId),
-          })),
-        }))
-      }
+    if (sessionBlank) {
+      await cleanupReplacedBlankSession(previousId, previousBackend, preservedDraft)
+    }
+  }
+
+  const switchBlankSessionBackend = async (targetBackend: AgentBackend) => {
+    setNewSessionAgentPickerOpen(false)
+    if (!connected) {
+      Alert.alert(strings.chat.newChatFailedTitle, strings.chat.offlineNotice)
+      return
+    }
+    const currentBackend = session.backend ?? 'harness'
+    if (targetBackend === currentBackend) return
+    if (!isDrawerBackendAvailable(targetBackend)) {
+      Alert.alert(
+        strings.common.unavailable,
+        strings.sessions.backendUnavailable(harnessDisplayName(targetBackend)),
+      )
+      return
+    }
+    const previousId = session.sessionId
+    const previousBackend = session.backend
+    const preservedDraft = sessionBlank ? draftRef.current : ''
+    const backendWorkspaces = workspaces.filter(w => (w.backend ?? 'harness') === targetBackend)
+    const targetWorkspace = (currentWorkspace?.path
+      ? backendWorkspaces.find(w => w.path === currentWorkspace.path)
+      : undefined)
+      ?? backendWorkspaces[0]
+    if (hostId !== undefined) void saveWorkspaceBackend(hostId, targetBackend)
+    const opened = await createSession(targetWorkspace?.workspaceId, targetBackend)
+    if (!opened) {
+      Alert.alert(strings.chat.newChatFailedTitle, strings.chat.newChatFailedBody)
+      return
+    }
+    if (sessionBlank) {
+      await cleanupReplacedBlankSession(previousId, previousBackend, preservedDraft)
     }
   }
 
   const pickWorkspace = (workspace: WorkspaceView) => {
     setHeaderPopoverView(null)
+    setNewSessionProjectPickerOpen(false)
     if (!connected) {
       Alert.alert(strings.chat.moveFailedTitle, strings.chat.offlineNotice)
       return
@@ -2585,7 +2667,76 @@ const ChatConversationPane = memo(function ChatConversationPane({
     } else apply()
   }
 
-  const sessionBackend = session.backend ?? 'harness'
+  const sessionBackend: AgentBackend = session.backend ?? 'harness'
+  const isNewSessionCanvas = sessionBlank && !trajectory && !searchActive
+  const availableNewSessionBackends: AgentBackend[] = [...new Set<AgentBackend>([
+    ...([
+      !agentsOnly && 'harness',
+      codexAvailable && 'codex',
+      cursorAvailable && 'cursor',
+      antigravityAvailable && 'antigravity',
+      piAvailable && 'pi',
+      opencodeAvailable && 'opencode',
+      claudeAvailable && 'claude',
+      hermesAvailable && 'hermes',
+      kimiAvailable && 'kimi',
+      copilotAvailable && 'copilot',
+      ...customAcpBackends,
+    ].filter(Boolean) as AgentBackend[]),
+    ...workspaces.map(workspace => workspace.backend ?? 'harness'),
+    sessionBackend,
+  ])].filter(id => !agentsOnly || id !== 'harness')
+  const newSessionBackendWorkspaces = workspaces.filter(w => (w.backend ?? 'harness') === sessionBackend)
+  const newSessionLeadingAccessories = isNewSessionCanvas ? (
+    <>
+      {sessionModels !== undefined && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${strings.chat.selectModel} · ${currentModelLabel ?? ''}`}
+          disabled={composerDisabled}
+          onPress={() => {
+            Keyboard.dismiss()
+            setMentionType(null)
+            setModelPickerOpen(true)
+          }}
+          style={({ pressed }) => [
+            styles.composerModelPill,
+            pressed && styles.plusPressed,
+            composerDisabled && styles.plusDisabled,
+          ]}
+        >
+          {modelSelecting ? (
+            <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.65 }] }} />
+          ) : (
+            <Sparkles size={14} color={colors.primary} strokeWidth={2} />
+          )}
+          <Text numberOfLines={1} ellipsizeMode="tail" style={styles.composerModelPillText}>
+            {currentModelLabel || strings.chat.selectModel}
+          </Text>
+        </Pressable>
+      )}
+      {permissions !== undefined && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={strings.chat.approvalMode}
+          disabled={permissionSelecting || composerDisabled}
+          onPress={() => {
+            Keyboard.dismiss()
+            setMentionType(null)
+            setPermissionPickerOpen(true)
+          }}
+          hitSlop={4}
+          style={({ pressed }) => [
+            styles.composerShieldBtn,
+            pressed && styles.plusPressed,
+            (permissionSelecting || composerDisabled) && styles.plusDisabled,
+          ]}
+        >
+          <Shield size={17} color={colors.ink} strokeWidth={1.9} />
+        </Pressable>
+      )}
+    </>
+  ) : undefined
   const showBackArrow = trajectory || codexChild
   const canPinCurrentSession = !isSubagentSession(session)
     && (sessionBackend === 'harness' || isAcpManagedBackend(sessionBackend))
@@ -2797,6 +2948,11 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onSubmit={() => Keyboard.dismiss()}
           onClose={closeSearchInChat}
         />
+      ) : isNewSessionCanvas ? (
+        <NewSessionTopBar
+          showCloseButton={!splitNav}
+          onClose={onOpenSessionsDrawer}
+        />
       ) : (
         <TopBar
           title={chatSessionTitle}
@@ -2927,7 +3083,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onMomentumScrollEnd={onListMomentumEnd}
           ListEmptyComponent={approval !== undefined ? null : showCenterLoader
             ? <View style={{ padding: spacing.xl }}><ActivityIndicator accessibilityLabel={statusLabel ?? strings.chat.syncingHistory} size="large" color={colors.muted} /></View>
-            : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
+            : (
+              <WelcomeMessage
+                variant={isNewSessionCanvas ? 'new-session' : 'default'}
+                policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]}
+              />
+            )}
           ListFooterComponent={replyActive ? (
             <ReplyStatusBanner
               label={stopping
@@ -3022,6 +3183,20 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           )}
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
+          {isNewSessionCanvas && (
+            <NewSessionTargetBar
+              deviceName={hostName}
+              devicePlatform={hostPlatform}
+              connectionPhase={connection.phase}
+              backend={sessionBackend}
+              workspaceTitle={currentWorkspace?.title}
+              busy={busy !== undefined}
+              canSwitchDevice={onOpenHostSwitcher !== undefined}
+              onPressDevice={onOpenHostSwitcher}
+              onPressAgent={() => setNewSessionAgentPickerOpen(true)}
+              onPressProject={() => setNewSessionProjectPickerOpen(true)}
+            />
+          )}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
               // Remounting on session/expand changes resets the display
@@ -3031,6 +3206,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
               backend={session.backend} draft={draft} input={mentionInput}
               quotes={quotes} onRemoveQuote={uploadingFiles ? undefined : removeQuote}
               headerSlot={composerHeaderSlot}
+              alwaysStacked={isNewSessionCanvas}
+              leadingAccessories={newSessionLeadingAccessories}
               replyActive={replyActive && !acpReadOnly} stopping={stopping} commandRunning={commandRunning}
               hasComposerContent={hasComposerContent} connected={connected} editable={inputEditable}
               composerDisabled={composerDisabled} sendDisabled={sendDisabled} sending={sendGraceActive}
@@ -3104,6 +3281,62 @@ const ChatConversationPane = memo(function ChatConversationPane({
         />
       )}
 
+      <LazySheetHost
+        visible={newSessionAgentPickerOpen}
+        render={() => (
+          <NewSessionAgentPickerModal
+            visible={newSessionAgentPickerOpen}
+            backend={sessionBackend}
+            backends={availableNewSessionBackends}
+            customAcpBackends={customAcpBackends}
+            onClose={() => setNewSessionAgentPickerOpen(false)}
+            onSelect={target => void switchBlankSessionBackend(target)}
+          />
+        )}
+      />
+      <LazySheetHost
+        visible={newSessionProjectPickerOpen}
+        render={() => (
+          <NewSessionProjectPickerModal
+            visible={newSessionProjectPickerOpen}
+            workspaces={newSessionBackendWorkspaces}
+            currentWorkspaceId={currentWorkspace?.workspaceId}
+            connected={connected}
+            onClose={() => setNewSessionProjectPickerOpen(false)}
+            onSelect={pickWorkspace}
+            onCreateWorkspace={() => {
+              setNewSessionProjectPickerOpen(false)
+              setNewSessionCreateWorkspaceOpen(true)
+            }}
+          />
+        )}
+      />
+      <LazySheetHost
+        visible={newSessionCreateWorkspaceOpen}
+        render={() => (
+          <CreateWorkspaceModal
+            visible={newSessionCreateWorkspaceOpen}
+            codexAvailable={codexAvailable}
+            cursorAvailable={cursorAvailable}
+            antigravityAvailable={antigravityAvailable}
+            piAvailable={piAvailable}
+            opencodeAvailable={opencodeAvailable}
+            claudeAvailable={claudeAvailable}
+            hermesAvailable={hermesAvailable}
+            kimiAvailable={kimiAvailable}
+            copilotAvailable={copilotAvailable}
+            customAcpBackends={customAcpBackends}
+            initialBackend={sessionBackend}
+            busy={busy !== undefined && busy.startsWith('create-') && busy.endsWith('-workspace')}
+            onClose={() => setNewSessionCreateWorkspaceOpen(false)}
+            onCreate={createWorkspace}
+            onCreated={workspace => {
+              setNewSessionCreateWorkspaceOpen(false)
+              void moveSessionToWorkspace(workspace)
+            }}
+          />
+        )}
+      />
       <LazySheetHost
         visible={modelPickerVisible}
         render={() => (

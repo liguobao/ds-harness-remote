@@ -56,6 +56,10 @@ type Props = {
   onRemoveQuote?: (index: number) => void
   /** Optional unified top tray content (images, files, upload status, referenced chats) mounted inside composerCard. */
   headerSlot?: ReactNode
+  /** Forces the two-row stacked composer layout (input above actions bar, e.g. new-session screen). */
+  alwaysStacked?: boolean
+  /** Optional compact accessories mounted beside `+` in the stacked actions bar (e.g. model pill, permission icon). */
+  leadingAccessories?: ReactNode
   input: ComposerInputBridge
   accessibilityLabel?: string
   placeholder?: string
@@ -81,7 +85,7 @@ type Props = {
   onStop: () => void
 }
 
-export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot, input, accessibilityLabel, placeholder,
+export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot, alwaysStacked = false, leadingAccessories, input, accessibilityLabel, placeholder,
   highlightMentionTokens = true, replyActive, stopping, sending = false, commandRunning,
   hasComposerContent, connected, editable, composerDisabled, sendDisabled, compactComposer,
   composerInputMaxHeight, onOpenExpand, onOpenActions, onOpenPrompts, busyActions, onSubmit, onStop }: Props) {
@@ -170,7 +174,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
       state.onSubmit()
     },
   })
-  const isStacked = dual || hasQuotes || localDraft.includes('\n') || (localDraft.length > 0 && wrapsInline)
+  const isStacked = alwaysStacked || dual || hasQuotes || localDraft.includes('\n') || (localDraft.length > 0 && wrapsInline)
   const showExpand = isStacked && onOpenExpand !== undefined && shouldShowExpandCorner({
     draft: localDraft,
     contentHeight: effectiveContentHeight,
@@ -256,17 +260,20 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
             />
           </View>
           <View pointerEvents="box-none" style={isStacked ? [styles.composerActionsRow, dual && styles.busySendRow] : styles.composerActionsOverlay}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.chat.moreActions}
-              accessibilityState={{ disabled: composerDisabled }}
-              disabled={composerDisabled}
-              onPress={onOpenActions}
-              hitSlop={6}
-              style={({ pressed }) => [styles.plusButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
-            >
-              <Plus size={20} color={!composerDisabled ? colors.ink : colors.disabled} />
-            </Pressable>
+            <View style={styles.composerLeadingGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.chat.moreActions}
+                accessibilityState={{ disabled: composerDisabled }}
+                disabled={composerDisabled}
+                onPress={onOpenActions}
+                hitSlop={6}
+                style={({ pressed }) => [styles.plusButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
+              >
+                <Plus size={20} color={!composerDisabled ? colors.ink : colors.disabled} />
+              </Pressable>
+              {isStacked && leadingAccessories}
+            </View>
             <View style={[styles.composerTrailing, dual && styles.busySendTrailing]}>
               {showPromptsButton && (
                 <Pressable

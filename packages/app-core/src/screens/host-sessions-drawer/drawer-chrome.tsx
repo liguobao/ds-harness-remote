@@ -1,6 +1,8 @@
 import { useEffect, type RefObject } from 'react'
 import { ActivityIndicator, Animated, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
 import {
+  Bot,
+  ChevronDown,
   ListFilter,
   MoreVertical,
   Plus,
@@ -8,7 +10,9 @@ import {
   Settings,
   X,
 } from 'lucide-react-native'
+import { harnessDisplayName } from '../../lib/handoff-preview'
 import { strings } from '../../locales/i18n'
+import type { AgentBackend } from '../../types'
 import { ModeSwitchButton } from '../../ui/mode-switch-button'
 import { useInputFocus } from '../../ui/themed-text-input'
 import type { ThemeColors } from '../../ui/theme-context'
@@ -155,6 +159,44 @@ export function DrawerTopDeviceBar({
           </Pressable>
         </View>
       </View>
+    </View>
+  )
+}
+
+export interface DrawerAgentBarProps {
+  inline: boolean
+  backend: AgentBackend
+  colors: ThemeColors
+  styles: DrawerStyles
+  onOpenHarnessPicker: () => void
+}
+
+export function DrawerAgentBar({
+  inline,
+  backend,
+  colors,
+  styles,
+  onOpenHarnessPicker,
+}: DrawerAgentBarProps) {
+  const agentName = harnessDisplayName(backend)
+  return (
+    <View style={[styles.agentBarRow, inline && styles.agentBarRowInline]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.sessions.agentPlatform} · ${agentName}`}
+        hitSlop={4}
+        onPress={() => {
+          Keyboard.dismiss()
+          onOpenHarnessPicker()
+        }}
+        style={({ pressed }) => [styles.agentSelectorPill, pressed && styles.floatingPillPressed]}
+      >
+        <Bot size={15} color={colors.ink} strokeWidth={1.9} />
+        <Text style={styles.agentSelectorText} numberOfLines={1} ellipsizeMode="tail">
+          {agentName}
+        </Text>
+        <ChevronDown size={14} color={colors.muted} strokeWidth={2} />
+      </Pressable>
     </View>
   )
 }
